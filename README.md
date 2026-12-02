@@ -68,7 +68,7 @@ Danach wie oben `http://127.0.0.1:8099` öffnen. Beenden mit Strg+C. Ohne `HO_HO
 - **Als Programm statt im Browser:** Windows-App als Ordner mit `Zeiterfassung.exe` mit `python werkzeuge/bauen/desktop_bauen.py` (siehe `DESKTOP.md`), Android-App aus `mobil/android` (siehe `mobil/README.md`). Auf dem iPhone: die Web-App ohne Server (`mobil/web/README.md`). iPhone und iPad: Web-App auf iOS nutzen (Seite in Safari öffnen, Teilen unten oder im Menü „…“ → „Zum Home-Bildschirm“ → „Hinzufügen“); eine eigene iOS-App gibt es nicht.
 
 ## Synchronisieren zwischen Geräten (Handy, Desktop, Web-App)
-Version 20261202.1633. Jede Fassung arbeitet ohne Verbindung weiter und synchronisiert, sobald der Speicherort erreichbar ist.
+Version 20261202.2016. Jede Fassung arbeitet ohne Verbindung weiter und synchronisiert, sobald der Speicherort erreichbar ist.
 Jedes Gerät legt seinen Stand als **eine verschlüsselte Datei** `abgleich-<Gerätekennung>.zsich` an einer gemeinsamen Stelle ab und liest die Dateien der anderen. Diese Stelle ist **der eigene Server** (die Web-App im Heimnetz), **ein Cloud-Ordner** (iCloud Drive, Google Drive) oder **ein eigenes Repo bei GitHub** (seit 17.11.2026, alle Fassungen, von überall erreichbar). Mehrere zugleich gehen auch. Für GitHub empfiehlt die App ein privates Repo. Die Seite Synchronisieren nennt unter „Geräte“ zuerst dieses Gerät („<Name> · dieses Gerät“), Einstellungen → Geräte und Anmeldung zeigt dazu oben die Karte „Dieses Gerät“.
 
 | Fassung | Ohne Verbindung nutzbar | Synchronisieren | Speicherort |

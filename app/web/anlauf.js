@@ -81,7 +81,7 @@ fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "
   if (PLATTFORM === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (PLATTFORM === "browser" && seitenName() === "start" && sichernFaellig()) zeigen();
   datenschutzLink();                                     // nur auf GitHub Pages (aufPages)
-}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); versionZeigen(); });
+}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); versionZeigen(); }).finally(() => plattformGemeldet());
 // Erster Start auf diesem Gerät (noch keine Farbe und kein Hell/Dunkel gewählt): Darstellung des Voreinstellungs-Profils übernehmen.
 // Wer schon etwas gewählt hat, behält es; die Regeln ändert das nicht.
 async function voreinstellungUebernehmen() {

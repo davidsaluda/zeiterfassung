@@ -20,7 +20,7 @@
 /* Wochentage als Auswahl-Kapseln */
 .tage-wahl{display:flex;flex-wrap:wrap;gap:6px}
 .tage-wahl label{margin:0;position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:46px;height:var(--h);padding:0 12px;border-radius:calc(var(--h)/2);
-  border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 6%,transparent);color:var(--tx);font-size:14px;font-weight:600;cursor:pointer;user-select:none}
+  border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 6%,transparent);color:var(--tx);font-size:14px;font-weight:600;cursor:pointer;-webkit-user-select:none;user-select:none}
 .tage-wahl label input{position:absolute;opacity:0;inset:0;width:100%!important;height:100%!important;margin:0;cursor:pointer}
 .tage-wahl label:has(input:focus-visible){outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}
 /* Gültigkeit der Regeln: Auswahlkacheln */
@@ -57,7 +57,7 @@ body[data-design=handy] .card>.pausen-stufen{margin-left:16px;margin-right:16px}
 .profil>input+.knoepfe{margin-top:12px}
 .profil-farbe{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;border:1px solid var(--line)}
 /* Einmal-Code in der Verwaltung: Schrift, in der l, I, 1 und O, 0 unterscheidbar sind; ganz markierbar zum Kopieren */
-#blatt .ad-code{font:700 24px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;overflow-wrap:anywhere;user-select:all;margin:4px 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--rr)}
+#blatt .ad-code{font:700 24px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all;margin:4px 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--rr)}
 /* Liste der Unterseiten: ganze Zeile ist der Link (Symbol, Name mit Kurztext, Pfeil) */
 .einst-liste a{min-height:44px;justify-content:flex-start;gap:12px}
 .einst-liste a .ic{flex:none;width:22px;height:22px;color:var(--acc-fg,var(--acc))}
@@ -79,7 +79,7 @@ body[data-design=handy] .card>.pausen-stufen{margin-left:16px;margin-right:16px}
 /* Kacheln anpassen: Name, Pfeilknöpfe (je 44 px, auch gegen die Knopfhöhe des Designs) und Schalter in einer Zeile */
 .anordnen{list-style:none;margin:4px 0 0;padding:0}
 .zeile.geraet>span{flex:1;min-width:0;overflow-wrap:anywhere}   /* langer Gerätename bei großer Schrift: Name bricht um, „Entfernen“ bleibt in der Karte (Prüfbefund 26.11.2026) */
-.anordnen>.zeile>span:first-child{flex:1;min-width:0;overflow-wrap:break-word;hyphens:auto}   /* schmale Zeile oder große Schrift: „Jahreswechsel“ nach Silben trennen, nicht „Jahreswechs|el“ (Prüfbefund 24.11.2026) */
+.anordnen>.zeile>span:first-child{flex:1;min-width:0;overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}   /* schmale Zeile oder große Schrift: „Jahreswechsel“ nach Silben trennen, nicht „Jahreswechs|el“ (Prüfbefund 24.11.2026) */
 .anordnen .pfeile{display:flex;gap:6px;flex:none}
 body[data-design] .anordnen button{min-width:44px;min-height:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .anordnen button:disabled{opacity:.4}

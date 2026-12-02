@@ -188,6 +188,8 @@ const NETZ_WARTEN_MS = 15000;                                        // Abruf be
 const netzFrist = () => AbortSignal.timeout?.(NETZ_WARTEN_MS);
 // Das Gerät meldet keine Verbindung: Automatische Abrufe ins Netz unterbleiben (sie hingen sonst bis zum Zeitlimit).
 const ohneNetz = () => navigator.onLine === false;
+let plattformGemeldet;
+const PLATTFORM_DA = new Promise(ok => { plattformGemeldet = ok; });   // erfüllt anlauf.js, sobald api/version geantwortet hat (oder gescheitert ist)
 let ersteSeiteGezeichnet;
 const ERSTE_SEITE = new Promise(ok => { ersteSeiteGezeichnet = ok; });   // erfüllt anlauf.js nach dem ersten zeigen()
 // Startet aufgabe erst NACH_ZEICHNEN_MS nach dem ersten Zeichnen der Seite: Die Übersicht steht, bevor Sync oder Update-Prüfung Netz und Rechenkern belegen.
@@ -1212,21 +1214,35 @@ function symbolRand(svg, c) {
   return farbHell(c) ? svg.replace("</svg>", '<rect x="2" y="2" width="176" height="176" rx="38" fill="none" stroke="#000" stroke-opacity=".3" stroke-width="4"/></svg>') : svg;
 }
 // Zeichnet das App-Symbol auf der Knopf-Fläche des Akzents (knopfFarbe), die Uhr in der Schrift auf dem Akzent (schriftAufFarbe wie bei Knöpfen), und setzt es
-// als Logo, Tab-Symbol und Symbol für den Home-Bildschirm (PNG über ein Canvas). Knopf-Fläche statt rohem Akzent: auf hellen Akzenten (etwa Orange) hätte die weiße Uhr sonst unter 3:1.
+// als Logo, Tab-Symbol und (verzögert, nicht in den Hüllen: touchSymbolPlanen) Symbol für den Home-Bildschirm. Knopf-Fläche statt rohem Akzent: auf hellen Akzenten (etwa Orange) hätte die weiße Uhr sonst unter 3:1.
 function symbolFarbe(c) {
   try {
     const url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(symbolRand(symbolSvg(knopfFarbe(c)).replace(/(["'])#fff\1/g, `$1${schriftAufFarbe(c)}$1`), knopfFarbe(c)));
     const logo = document.querySelector(".marke img"); if (logo) logo.src = url;
     const fav = document.querySelector('link[rel=icon]'); if (fav) fav.href = url;
-    const img = new Image();
-    img.onload = () => {
-      try {
-        const cv = document.createElement("canvas"); cv.width = cv.height = 180; cv.getContext("2d").drawImage(img, 0, 0, 180, 180);
-        const ap = document.querySelector('link[rel=apple-touch-icon]'); if (ap) ap.href = cv.toDataURL("image/png");
-      } catch (e) {}
-    };
-    img.src = url;
+    touchSymbolPlanen(url);
   } catch (e) {}
+}
+const OHNE_TOUCH_SYMBOL = ["android", "desktop"];             // Hüllen ohne „Zum Home-Bildschirm“: dort nie ein PNG zeichnen
+let touchSymbolUrl = "";
+// Plant das PNG-Symbol für „Zum Home-Bildschirm“ (url: SVG des App-Symbols) erst nach dem ersten Zeichnen und bekannter Plattform:
+// Das Auslesen des Canvas blockierte im Android-WebView den Start um über 2 s (Befund 02.12.2026). Nur der jüngste Auftrag zeichnet.
+function touchSymbolPlanen(url) {
+  touchSymbolUrl = url;
+  Promise.all([PLATTFORM_DA, ERSTE_SEITE]).then(() => setTimeout(() => {
+    if (url === touchSymbolUrl && (FERN || !OHNE_TOUCH_SYMBOL.includes(PLATTFORM))) touchSymbolZeichnen(url);
+  }, NACH_ZEICHNEN_MS));
+}
+// Zeichnet das SVG unter url auf ein 180-px-Canvas und setzt es als Apple-Touch-Symbol (Safari nimmt dort kein SVG).
+function touchSymbolZeichnen(url) {
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const cv = document.createElement("canvas"); cv.width = cv.height = 180; cv.getContext("2d").drawImage(img, 0, 0, 180, 180);
+      const ap = document.querySelector('link[rel=apple-touch-icon]'); if (ap) ap.href = cv.toDataURL("image/png");
+    } catch (e) {}
+  };
+  img.src = url;
 }
 // ---- Zahlenfeld mit − und + (statt der eckigen Browser-Pfeile)
 function stepper(id, wert, schritt, min, name = "") {
@@ -7499,7 +7515,7 @@ fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "
   if (PLATTFORM === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (PLATTFORM === "browser" && seitenName() === "start" && sichernFaellig()) zeigen();
   datenschutzLink();                                     // nur auf GitHub Pages (aufPages)
-}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); versionZeigen(); });
+}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); versionZeigen(); }).finally(() => plattformGemeldet());
 // Erster Start auf diesem Gerät (noch keine Farbe und kein Hell/Dunkel gewählt): Darstellung des Voreinstellungs-Profils übernehmen.
 // Wer schon etwas gewählt hat, behält es; die Regeln ändert das nicht.
 async function voreinstellungUebernehmen() {

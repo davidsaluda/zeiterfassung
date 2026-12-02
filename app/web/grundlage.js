@@ -185,6 +185,8 @@ const NETZ_WARTEN_MS = 15000;                                        // Abruf be
 const netzFrist = () => AbortSignal.timeout?.(NETZ_WARTEN_MS);
 // Das Gerät meldet keine Verbindung: Automatische Abrufe ins Netz unterbleiben (sie hingen sonst bis zum Zeitlimit).
 const ohneNetz = () => navigator.onLine === false;
+let plattformGemeldet;
+const PLATTFORM_DA = new Promise(ok => { plattformGemeldet = ok; });   // erfüllt anlauf.js, sobald api/version geantwortet hat (oder gescheitert ist)
 let ersteSeiteGezeichnet;
 const ERSTE_SEITE = new Promise(ok => { ersteSeiteGezeichnet = ok; });   // erfüllt anlauf.js nach dem ersten zeigen()
 // Startet aufgabe erst NACH_ZEICHNEN_MS nach dem ersten Zeichnen der Seite: Die Übersicht steht, bevor Sync oder Update-Prüfung Netz und Rechenkern belegen.

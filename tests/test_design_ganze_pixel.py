@@ -85,3 +85,22 @@ class RahmenAufGanzenPixeln(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SafariErsatz(unittest.TestCase):
+    """02.12.2026, Befund am iPhone: Safari kennt calc-size() nicht und verwirft die ganze Deklaration. Ohne Ersatzzeile davor galt für
+    „Heute“ die feste Breite der runden Knöpfe, der Text lief über den Pfeil. Jede calc-size-Deklaration braucht im selben Block davor
+    dieselbe Eigenschaft ohne calc-size."""
+
+    def test_calc_size_hat_ersatz(self):
+        """Je Regelblock: vor `eig:calc-size(` steht `eig:` mit einem Wert ohne calc-size."""
+        fehlt = []
+        for pfad in css_dateien():
+            with open(pfad, encoding="utf-8") as f:
+                text = ohne_kommentare(f.read())
+            for block in re.findall(r"\{([^{}]*)\}", text):
+                for m in re.finditer(r"([\w-]+)\s*:\s*calc-size\(", block):
+                    davor = block[:m.start()]
+                    if not re.search(rf"(^|[;{{\s]){re.escape(m.group(1))}\s*:(?!\s*calc-size)", davor):
+                        fehlt.append(f"{os.path.basename(pfad)}: {m.group(1)} in „{block.strip()[:60]}…“")
+        self.assertEqual([], fehlt)

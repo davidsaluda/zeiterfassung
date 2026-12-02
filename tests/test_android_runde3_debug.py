@@ -27,10 +27,10 @@ def _mindest_js() -> int:
     return int(re.search(r"var CHROME_MIN = (\d+);", webtext.lesen(PRUEFUNG)).group(1))
 
 
-CSS_ALLES = ("color-mix", ":has", "round(")               # Safari ab 16.2, Chrome ab 125 (round), Firefox ab 121: alles da
+CSS_ALLES = ("color-mix", ":has", "round(", "mod(100%")   # Safari ab 17.2 (mod mit % und px, 02.12.2026), Chrome ab 125, Firefox ab 125: alles da
 
 
-def _pruefung_laufen(mit_hasown: bool, mit_at: bool, css=CSS_ALLES) -> dict:
+def _pruefung_laufen(mit_hasown: bool, mit_at: bool, css=CSS_ALLES, lookbehind: bool = True) -> dict:
     """Führt browserpruefung.js in Node mit einer Attrappe von window/document/CSS aus. css: welche der Stilmerkmale CSS.supports kennt
     (None: kein CSS-Objekt). -> {"meldung": Text im body oder "", "alt": Merker}."""
     prog = "\n".join([
@@ -40,6 +40,7 @@ def _pruefung_laufen(mit_hasown: bool, mit_at: bool, css=CSS_ALLES) -> dict:
         "" if css is None else f"const CSS = {{supports: (...a) => {json.dumps(list(css))}.some(m => a.join(' ').includes(m))}};",
         "" if mit_hasown else "delete Object.hasOwn;",
         "" if mit_at else "delete Array.prototype.at;",
+        "" if lookbehind else "const _RegExp = RegExp; RegExp = function (q, f) { if (String(q).includes('(?<=')) throw new SyntaxError('lookbehind'); return new _RegExp(q, f); };",
         webtext.lesen(PRUEFUNG),
         "if (hoerer.DOMContentLoaded) hoerer.DOMContentLoaded();",
         "console.log(JSON.stringify({meldung: body.kinder.map(k => k.textContent).join(''), alt: !!window.ZEITERFASSUNG_ZU_ALT}));"])
@@ -97,7 +98,7 @@ class BrowserPruefungSeite(unittest.TestCase):
             self.assertIn("Android System WebView", aus["meldung"])
 
     def test_aktuell_nichts(self):
-        """Auch Safari (iPhone, iPad, Web-App) ab 16.2 ohne Chrome-Versionsnummer: alle Merkmale da, keine Meldung."""
+        """Auch Safari (iPhone, iPad, Web-App) ab 17.2 ohne Chrome-Versionsnummer: alle Merkmale da, keine Meldung."""
         self.assertEqual(_pruefung_laufen(True, True), {"meldung": "", "alt": False})
 
     def test_stile_zu_alt_zeigt_meldung(self):
@@ -105,6 +106,13 @@ class BrowserPruefungSeite(unittest.TestCase):
         for css in (("color-mix",), (":has",), ("color-mix", ":has"), (), None):
             with self.subTest(css=css):
                 self.assertTrue(_pruefung_laufen(True, True, css)["alt"])
+
+    def test_safari_vor_17_2_zeigt_meldung(self):
+        """02.12.2026 (Safari-Prüfung): Safari 16.2–17.1 kennt mod() mit % und px nicht (Leisten verlieren ihren Abstand), 16.2–16.3 kein
+        Lookbehind in Suchmustern (darstellung.js: das Bündel fällt beim Lesen aus). Beides führt zur Meldung statt zu einer kaputten Seite."""
+        self.assertTrue(_pruefung_laufen(True, True, ("color-mix", ":has", "round("))["alt"])
+        self.assertTrue(_pruefung_laufen(True, True, lookbehind=False)["alt"])
+        self.assertIn("Safari 17.2", _pruefung_laufen(True, True, ("color-mix",))["meldung"])
 
     def test_mindestversion_125(self):
         self.assertEqual(_mindest_js(), 125)

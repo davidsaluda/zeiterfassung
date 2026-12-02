@@ -281,6 +281,36 @@ class AkzentHelferInDerApp(unittest.TestCase):
                 self.assertEqual(uhr, {SCHRIFT_DUNKEL if leuchtdichte(c) > SCHRIFT_DUNKEL_AB else "#ffffff"})
                 self.assertGreaterEqual(kontrast(uhr.pop(), grund), BEDIEN)
 
+    def test_touch_symbol_nicht_im_startpfad(self):
+        """Befund Android-Startzeit (02.12.2026): Das PNG für „Zum Home-Bildschirm“ (Canvas drawImage + toDataURL) blockierte im Android-WebView
+        2,1 bis 2,7 s den Start. symbolFarbe erzeugt es nie sofort, sondern erst nach dem ersten Zeichnen und bekannter Plattform; in der
+        Android- und der Windows-Hülle gar nicht, im Browser, auf dem Server und beim Fernzugriff auf die Desktop-Fassung weiter (Lauf in node)."""
+        programm = """const fs = require("fs"), vm = require("vm"); const quelle = fs.readFileSync(process.argv[1], "utf8");
+          const aus = {};
+          (async () => { for (const [plattform, fern] of JSON.parse(process.argv[2])) {
+            const ctx = vm.createContext({});
+            vm.runInContext(`const window = {matchMedia: () => ({matches: false, addEventListener() {}})}; const speicher = {l: () => "hell"};
+              let PLATTFORM = "server", FERN = false; const NACH_ZEICHNEN_MS = 1500; const timer = []; const setTimeout = f => timer.push(f);
+              let plattformGemeldet, ersteSeiteGezeichnet; const PLATTFORM_DA = new Promise(ok => { plattformGemeldet = ok; });
+              const ERSTE_SEITE = new Promise(ok => { ersteSeiteGezeichnet = ok; });
+              const logo = {}, ap = {href: "icon-180.png"}; let bilder = 0;
+              const document = {querySelector: s => s === ".marke img" ? logo : s === "link[rel=apple-touch-icon]" ? ap : null,
+                createElement: () => ({getContext: () => ({drawImage() {}}), toDataURL: () => "data:image/png;base64,AA"})};
+              function Image() { bilder++; setTimeout(() => this.onload()); }` + quelle
+              + `\\nthis.t = {symbolFarbe, ap, timer, setze: (p, f) => { PLATTFORM = p; FERN = f; plattformGemeldet(); ersteSeiteGezeichnet(); }, bilder: () => bilder};`, ctx);
+            const t = ctx.t; t.symbolFarbe("#007aff"); const sofort = t.bilder();
+            t.setze(plattform, fern); await new Promise(r => setImmediate(r));
+            while (t.timer.length) t.timer.shift()();
+            aus[plattform + (fern ? "-fern" : "")] = [sofort, t.ap.href.startsWith("data:image/png")];
+          } console.log(JSON.stringify(aus)); })();"""
+        pfad = os.path.join(HIER, "..", "app", "web", "darstellung.js")
+        faelle = [["android", False], ["desktop", False], ["desktop", True], ["browser", False], ["server", False]]
+        lauf = subprocess.run([NODE, "-e", programm, pfad, json.dumps(faelle)], capture_output=True, text=True, encoding="utf-8", check=True)
+        self.assertEqual(json.loads(lauf.stdout), {"android": [0, False], "desktop": [0, False], "desktop-fern": [0, True],
+                                                   "browser": [0, True], "server": [0, True]})
+        self.assertIn('versionZeigen(); }).finally(() => plattformGemeldet());', lesen("anlauf.js"),
+                        "anlauf.js meldet die Plattform nach api/version auch im Fehlerfall, sonst entsteht nie ein Touch-Symbol")
+
 
 class DatenfarbenImCss(unittest.TestCase):
     """Die Farben der Arten und das Feldrand-Grau im CSS sind die aus design.md 2.1 (nachgestellt, damit sie 3:1 erreichen)."""

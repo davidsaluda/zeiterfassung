@@ -4,18 +4,18 @@
 // 1. Alle Programmdateien im Gerät behalten, damit die App ohne Internet startet. Geladen wird nur von der eigenen Adresse.
 // 2. Anfragen der Oberfläche („api/…“) nicht ins Netz schicken, sondern an die Seite geben; dort rechnet Python im Gerät (start.js, kern.js).
 // VERSION und DATEIEN setzt web_bauen.py ein (Datei -> Kurzform ihrer SHA-256-Summe).
-const VERSION = "20261202.1633";
+const VERSION = "20261202.2016";
 const DATEIEN = {
- "app.zip": "85ea17200a887559",
- "browserpruefung.js": "1a1e384f977bb271",
- "buendel.css": "efe7470cf784d993",
- "buendel.js": "1e35c6840e193d51",
+ "app.zip": "bd1c11f3be68fa56",
+ "browserpruefung.js": "5e0192a6f0400a57",
+ "buendel.css": "43db48af0f38134a",
+ "buendel.js": "e63782fd52f4476d",
  "icon-180.png": "fde9a08b04e87a26",
  "icon-192.png": "96cb413dec9a6aa3",
  "icon-512.png": "bcdaded6225901de",
  "icon-maskable-512.png": "2f537b32a49ba198",
  "icon.svg": "87e078fd4cfa21bb",
- "index.html": "ce9412f4e25ffb62",
+ "index.html": "a2c5f17eec104e2c",
  "kern.js": "27c6c03dc5c43c35",
  "lizenzen/Apache-2.0.txt": "7d5450cb2d142651",
  "lizenzen/Chaquopy-LICENSE.txt": "345a9fdfeed355d3",

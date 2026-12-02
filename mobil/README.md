@@ -1,6 +1,6 @@
 # Zeiterfassung als Android-App (iPhone und iPad: Web-App)
 
-Version 20261202.1633 (Android mit Python 3.15).
+Version 20261202.2016 (Android mit Python 3.15).
 
 | Plattform | Stand | Beleg |
 |-----------|-------|-------|
@@ -99,7 +99,7 @@ Selbsttest der Rechenregeln auf dem Gerät: Vorher die App beenden (`adb shell a
 
 ### Mindestversion der WebView (seit 30.11.2026)
 - Die Oberfläche braucht Chromium 125 (Stile `round()` für ganze Pixel ab 125, seit 02.12.2026, vorher 111; `color-mix` ab 111 und `:has` ab 105, Sprache `Object.hasOwn` ab 93, `??=` ab 85; seit Runde 4 am 30.11.2026, vorher 93). `MainActivity.webViewZuAlt` liest beim Start die Version (ab Android 8 `WebView.getCurrentWebViewPackage()`, sonst „Chrome/NN“ aus `WebSettings.getDefaultUserAgent`) und zeigt bei älterer Version statt der Oberfläche den festen Text `webview_alt` mit Knopf „Im Play Store öffnen“ (`market://details?id=<Paket des Anbieters>`, ohne Play Store die https-Adresse, beides nur als Intent; der Dienst startet nicht). `WEBVIEW_MIN` und `CHROME_MIN` in `app/web/browserpruefung.js` sind dieselbe Zahl (Test).
-- `browserpruefung.js` (ES5, vor allen Skripten, nicht im Bündel: `buendel.VORAB`) meldet einen zu alten Browser in jeder Fassung lesbar, statt eine leere Seite zu lassen; Prüfung über Merkmale, weil die Schutzregel `eval` verbietet: `Object.hasOwn`, `Array.prototype.at` und `CSS.supports` für `color-mix` und `selector(:has(a))`, damit sie auch in Safari und Firefox ohne Chrome-Versionsnummer greift (Safari ab 16.2 hat alles). `sw.js` hält sie offline mit.
+- `browserpruefung.js` (ES5, vor allen Skripten, nicht im Bündel: `buendel.VORAB`) meldet einen zu alten Browser in jeder Fassung lesbar, statt eine leere Seite zu lassen; Prüfung über Merkmale, weil die Schutzregel `eval` verbietet: `Object.hasOwn`, `Array.prototype.at` und `CSS.supports` für `color-mix` und `selector(:has(a))`, damit sie auch in Safari und Firefox ohne Chrome-Versionsnummer greift (Safari ab 17.2: `mod()` mit % und px, Lookbehind). `sw.js` hält sie offline mit.
 
 ### Signierte APK (seit 16.11.2026)
 - Die Debug-APK (`assembleDebug`) ist mit dem Debug-Schlüssel des Rechners signiert und nur zum Testen gedacht. Zum Verteilen gilt die signierte Release-APK.

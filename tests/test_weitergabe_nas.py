@@ -202,6 +202,13 @@ class StammDateienInDerKopie(unittest.TestCase):
         for name in weitergabe_bauen.STAMM_ORDNER:
             self.assertTrue(os.path.isdir(os.path.join(weitergabe_bauen.QUELLE, name)), name)
 
+    def test_gecko_stichprobe_bleibt_draussen(self):
+        """Die Gecko-Stichprobe startet den Prüf-Dienst über pruef_design.py, das nicht in die Kopie kommt: Ihr Skript bliebe dort ohne
+        Dienst (Rückgabe 2) und ihr Test wäre mit Firefox rot. Darum bleiben Skript und Test draußen."""
+        self.assertNotIn("werkzeuge/pruefen/pruef_gecko.mjs", weitergabe_bauen.STAMM_DATEIEN)
+        self.assertNotIn("pruef_design.py", weitergabe_bauen.STAMM_DATEIEN)
+        self.assertIn("test_pruef_gecko.py", weitergabe_bauen.OHNE_TESTS)
+
     def test_jede_datei_gibt_es(self):
         """Ein Tippfehler in der Liste fiele sonst erst beim Bau auf."""
         for name in weitergabe_bauen.STAMM_DATEIEN:

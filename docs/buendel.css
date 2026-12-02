@@ -109,11 +109,11 @@ label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
 #huelle{min-height:100vh}
 header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);
   border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
-header h1{font-size:20px;margin:0;flex:1;letter-spacing:-.01em;height:calc-size(auto,round(up,size,2px))}
+header h1{font-size:20px;margin:0;flex:1;letter-spacing:-.01em;height:auto;height:calc-size(auto,round(up,size,2px))}
 header h1{overflow-wrap:break-word}   /* Schrift 200 %: „Einstellungen“ ragte 54 px aus dem Bild; ein Wort bricht nur, wenn es allein nicht in die Zeile passt */
 /* Ganze Pixel (Regel des Entwicklers 02.12.2026): Die Glas-Fläche .jahr wird so breit wie ihr Text; gerundet auf 2 px, damit sie mittig in der
    Handy-Kopfleiste (rechter Rand mod(100%,2px), Innenbreite gerade) nicht auf einem halben Pixel steht. Ohne calc-size (vor Chrome 129, Safari) gilt die Textbreite. */
-.jahr{display:flex;align-items:center;gap:2px;width:calc-size(fit-content,round(up,size,2px));background:var(--card);border:1px solid var(--line);border-radius:12px;padding:2px}
+.jahr{display:flex;align-items:center;gap:2px;width:fit-content;width:calc-size(fit-content,round(up,size,2px));background:var(--card);border:1px solid var(--line);border-radius:12px;padding:2px}
 .jahr button{border:0;background:transparent;min-width:34px;padding:6px}
 .jahr b{min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
 main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
@@ -127,7 +127,7 @@ main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
 #seite{display:none}
 #nav{position:fixed;left:12px;right:calc(12px + mod(100%,2px));bottom:calc(10px + env(safe-area-inset-bottom));background:var(--card);
   border:1px solid var(--rand);border-radius:26px;box-shadow:0 8px 30px rgba(20,24,34,.18);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:4px 6px;z-index:6;max-width:536px;margin:0 auto}
-.nav-haelfte{display:flex;align-items:center;height:calc-size(auto,round(up,size,2px))}   /* gerade Höhe: der 48 px hohe Stempelknopf steht mittig auf ganzen Pixeln; right mit mod(100%,2px) hält die Leiste gerade breit */   /* gleich breite Hälften: der Stempelknopf sitzt mittig, auch wenn „Abwesenheit“ breiter ist als „Zeit“ */
+.nav-haelfte{display:flex;align-items:center;height:auto;height:calc-size(auto,round(up,size,2px))}   /* gerade Höhe: der 48 px hohe Stempelknopf steht mittig auf ganzen Pixeln; right mit mod(100%,2px) hält die Leiste gerade breit */   /* gleich breite Hälften: der Stempelknopf sitzt mittig, auch wenn „Abwesenheit“ breiter ist als „Zeit“ */
 #nav a{flex:1;text-align:center;padding:7px 5px 6px;font-size:11px;color:var(--mut);text-decoration:none;border-radius:20px}
 #nav .fab{flex:none;width:48px;height:48px;border-radius:50%;padding:0;margin:0 6px;background:var(--acc);border:0;color:var(--acc-t);box-shadow:0 3px 10px color-mix(in srgb,var(--acc) 40%,transparent);display:flex;align-items:center;justify-content:center}
 #nav .fab svg{width:26px;height:26px;stroke-width:2.4}
@@ -278,7 +278,7 @@ body[data-design=web] #blatt .inh{border-radius:var(--r-blatt);max-width:520px}
 .zeile.gr b.rot{color:var(--rot-t,var(--rot))}
 #tag-kappzeit>span{white-space:nowrap;flex-shrink:0}#tag-kappzeit b{white-space:normal;text-align:right}#tag-kappzeit small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
 .kopf-rechts{display:flex;align-items:center;gap:8px}
-.heute-knopf{width:calc-size(auto,round(up,size,1px))!important;height:40px;border-radius:20px!important;padding:0 14px!important;font-size:14px!important;font-weight:600;color:var(--acc-fg,var(--acc));background:var(--acc-bg)!important;border-color:transparent!important}
+.heute-knopf{width:auto!important;width:calc-size(auto,round(up,size,1px))!important;height:40px;border-radius:20px!important;padding:0 14px!important;font-size:14px!important;font-weight:600;color:var(--acc-fg,var(--acc));background:var(--acc-bg)!important;border-color:transparent!important}
 .jahr b{cursor:pointer}
 
 /* ===== Handy-Design: iOS-Look (große Titel, gruppierte Listen, Systemfarben) ===== */
@@ -634,7 +634,7 @@ body[data-design=handy] #zurueck{min-width:44px;height:44px;justify-content:flex
 body[data-design=handy] #menue{width:44px;height:44px}
 body[data-design=handy] .jahr button{min-width:44px;min-height:44px}
 body[data-design=handy] .kopf button{width:44px;height:44px}
-body[data-design=handy] .heute-knopf{width:calc-size(auto,round(up,size,1px))!important;height:44px!important}
+body[data-design=handy] .heute-knopf{width:auto!important;width:calc-size(auto,round(up,size,1px))!important;height:44px!important}
 body[data-design=handy] .kal-wahl button{width:44px;height:44px}
 body[data-design=handy] .seg button{min-height:44px}
 body[data-design=handy] .stepper button{width:44px;min-width:44px}
@@ -1423,7 +1423,7 @@ body[data-design=handy] #papierkorb-liste .zeile{padding-left:0;padding-right:0}
 body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;height:auto;min-height:44px;padding:10px 12px;white-space:normal;--zh:1.35;line-height:round(up,calc(var(--zh) * 1em),1px);overflow-wrap:anywhere}
 .konflikt small{opacity:.8}
 /* Kopplungs-Code: groß und gut abzulesen */
-.koppel-code{font:700 26px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;margin:12px 0 4px;overflow-wrap:anywhere;user-select:all}
+.koppel-code{font:700 26px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;margin:12px 0 4px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .koppel-qr svg{display:block;width:220px;max-width:70%;height:auto;margin:10px auto 0;border-radius:10px}
 .koppel-video{display:block;width:100%;max-height:50vh;margin-top:10px;border-radius:12px;background:#000}.koppel-video[hidden]{display:none}
 /* Luft nach der Liste der Wege, vor der Zeile „Web-App fürs Handy“ und nach dem Aufklapper: der Absatz nach der Liste hat margin-top:0, die Zeile keinen Außenrand */
@@ -1469,7 +1469,7 @@ body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
 /* Wochentage als Auswahl-Kapseln */
 .tage-wahl{display:flex;flex-wrap:wrap;gap:6px}
 .tage-wahl label{margin:0;position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:46px;height:var(--h);padding:0 12px;border-radius:calc(var(--h)/2);
-  border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 6%,transparent);color:var(--tx);font-size:14px;font-weight:600;cursor:pointer;user-select:none}
+  border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 6%,transparent);color:var(--tx);font-size:14px;font-weight:600;cursor:pointer;-webkit-user-select:none;user-select:none}
 .tage-wahl label input{position:absolute;opacity:0;inset:0;width:100%!important;height:100%!important;margin:0;cursor:pointer}
 .tage-wahl label:has(input:focus-visible){outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}
 /* Gültigkeit der Regeln: Auswahlkacheln */
@@ -1506,7 +1506,7 @@ body[data-design=handy] .card>.pausen-stufen{margin-left:16px;margin-right:16px}
 .profil>input+.knoepfe{margin-top:12px}
 .profil-farbe{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;border:1px solid var(--line)}
 /* Einmal-Code in der Verwaltung: Schrift, in der l, I, 1 und O, 0 unterscheidbar sind; ganz markierbar zum Kopieren */
-#blatt .ad-code{font:700 24px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;overflow-wrap:anywhere;user-select:all;margin:4px 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--rr)}
+#blatt .ad-code{font:700 24px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all;margin:4px 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--rr)}
 /* Liste der Unterseiten: ganze Zeile ist der Link (Symbol, Name mit Kurztext, Pfeil) */
 .einst-liste a{min-height:44px;justify-content:flex-start;gap:12px}
 .einst-liste a .ic{flex:none;width:22px;height:22px;color:var(--acc-fg,var(--acc))}
@@ -1528,7 +1528,7 @@ body[data-design=handy] .card>.pausen-stufen{margin-left:16px;margin-right:16px}
 /* Kacheln anpassen: Name, Pfeilknöpfe (je 44 px, auch gegen die Knopfhöhe des Designs) und Schalter in einer Zeile */
 .anordnen{list-style:none;margin:4px 0 0;padding:0}
 .zeile.geraet>span{flex:1;min-width:0;overflow-wrap:anywhere}   /* langer Gerätename bei großer Schrift: Name bricht um, „Entfernen“ bleibt in der Karte (Prüfbefund 26.11.2026) */
-.anordnen>.zeile>span:first-child{flex:1;min-width:0;overflow-wrap:break-word;hyphens:auto}   /* schmale Zeile oder große Schrift: „Jahreswechsel“ nach Silben trennen, nicht „Jahreswechs|el“ (Prüfbefund 24.11.2026) */
+.anordnen>.zeile>span:first-child{flex:1;min-width:0;overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}   /* schmale Zeile oder große Schrift: „Jahreswechsel“ nach Silben trennen, nicht „Jahreswechs|el“ (Prüfbefund 24.11.2026) */
 .anordnen .pfeile{display:flex;gap:6px;flex:none}
 body[data-design] .anordnen button{min-width:44px;min-height:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .anordnen button:disabled{opacity:.4}

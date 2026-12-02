@@ -36,7 +36,7 @@ import server  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 COMPOSE = os.path.join(WURZEL, "compose.yaml")
-GRUEN_REST = {"pruefdaten.py": " 0 Abweichungen", "pruef_design.py": "0 Befunde"}
+GRUEN_REST = {"pruefdaten.py": " 0 Abweichungen", "pruef_design.py": "0 Befunde", "pruef_gecko.mjs": "Gecko: grün"}
 
 
 def zusammenfassung(uebersprungen: int, flackernd_ausgabe: str = "") -> str:
@@ -74,7 +74,7 @@ class GateZaehltUebersprungene(unittest.TestCase):
 
     def test_echte_zusammenfassung_an_der_grenze_ist_gruen(self):
         aufrufe = self.gate(zusammenfassung(release.uebersprungen_grenze()))
-        self.assertEqual(4, len(aufrufe))                       # Pyodide-Lager, Tests, Prüfdaten, Design
+        self.assertEqual(5, len(aufrufe))                       # Pyodide-Lager, Tests, Prüfdaten, Design, Gecko-Stichprobe
 
     def test_echte_zusammenfassung_eins_ueber_der_grenze_ist_rot(self):
         with self.assertRaises(release.Abbruch):
