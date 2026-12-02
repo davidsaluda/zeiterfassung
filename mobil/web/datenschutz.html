@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic). -->
+<!-- Datenschutzerklärung der Web-App auf GitHub Pages. weitergabe_bauen.py legt sie nur ins App-Repo (docs/), nicht in andere Bauten:
+     Sie nennt GitHub als Hoster. Lädt nichts: kein Skript, keine Schrift, kein Bild; fremde Adressen nur als Link-Ziel.
+     Den style-Block erlaubt die Richtlinie per sha256: Wer ihn ändert, setzt den Hash neu (tests/test_webapp.py, test_stil_nur_mit_passendem_hash). -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-uy/siIXDaMeLSLmbLr3Z4Xu4mEe4cacBxd9dzuCHI50='; base-uri 'none'; form-action 'none';">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Datenschutz – Zeiterfassung</title>
+<style>
+/* Farben und Schrift wie die App (app/web/grundlage.css); Links dunkler als der Akzent der App, damit der Kontrast auch hier WCAG AA erreicht */
+:root { --bg: #f2f3f7; --karte: #fff; --tx: #0d0f14; --tx-2: #3c414d; --linie: rgba(17, 19, 24, .10); --link: #0057b8; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #050608; --karte: #15171d; --tx: #f5f5f7; --tx-2: #bcc1ca; --linie: rgba(255, 255, 255, .12); --link: #6cb4ff; }
+}
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--tx);
+  font: 16px/1.55 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+main { box-sizing: border-box; max-width: 44rem; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom)); }
+h1 { font-size: 28px; line-height: 1.2; margin: 8px 0 4px; }
+h2 { font-size: 19px; line-height: 1.3; margin: 0 0 8px; }
+section { background: var(--karte); border: 1px solid var(--linie); border-radius: 16px; padding: 16px 18px; margin: 16px 0; }
+p, ul { margin: 0 0 8px; }
+p:last-child, ul:last-child { margin-bottom: 0; }
+ul { padding-left: 1.3em; }
+li { margin: 4px 0; }
+a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+.stand, footer { color: var(--tx-2); font-size: 14px; }
+.zurueck { display: inline-flex; align-items: center; min-height: 44px; }
+footer { text-align: center; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+<a class="zurueck" href="./">Zurück zur App</a>
+<h1>Datenschutz</h1>
+<p class="stand">Stand: 01.12.2026</p>
+
+<section>
+<h2>Kurz gesagt</h2>
+<p>Diese App verarbeitet deine Eingaben wie Arbeitszeiten, Urlaub und Einstellungen lokal in deinem Browser. Ich erhalte diese Inhalte nicht. Bei der Bereitstellung der Seite verarbeitet GitHub technische Verbindungsdaten. Wenn du das Synchronisieren über dein GitHub-Repo einschaltest, werden zusätzlich verschlüsselte Sync-Dateien und die dafür nötigen technischen Daten an GitHub übermittelt. Schreibst du mir eine E-Mail, verarbeite ich deine Nachricht, um zu antworten. Die App selbst setzt keine Cookies. Für die beschriebenen, technisch erforderlichen Speicherzugriffe in deinem Browser wird keine Einwilligung eingeholt, weil sie nach § 25 Abs. 2 Nr. 2 TDDDG nicht nötig ist. Die Rechtsgrundlagen nach der DSGVO nenne ich in den einzelnen Abschnitten.</p>
+</section>
+
+<section>
+<h2>1. Wer ist verantwortlich?</h2>
+<p>Verantwortlich für diese Seite im Sinne der DSGVO ist:<br>David Saluda<br>E-Mail: <a href="mailto:zeiterfassung.app@icloud.com">zeiterfassung.app@icloud.com</a></p>
+<p>Fragen, Fehler und Wünsche zur App bitte als <a href="https://github.com/davidsaluda/zeiterfassung-app/issues">Issue im Repo davidsaluda/zeiterfassung-app</a>. Issues sind öffentlich und laufen über dein GitHub-Konto; GitHub verarbeitet sie nach seiner eigenen Datenschutzerklärung. Schreib dort bitte keine Zeiten und keine persönlichen Angaben hinein. Für Anliegen, die nicht öffentlich sein sollen – vor allem zu deinen Datenschutzrechten –, schreib an <a href="mailto:zeiterfassung.app@icloud.com">zeiterfassung.app@icloud.com</a>.</p>
+<p><b>E-Mail:</b> Schreibst du mir eine E-Mail, verarbeite ich deine Adresse, deine Nachricht und die Angaben, die du mitschickst, nur um deine Anfrage zu beantworten (Art. 6 Abs. 1 lit. f DSGVO; mein berechtigtes Interesse ist, Anfragen zur App beantworten zu können). Das Postfach liegt bei Apple (iCloud). Laut Datenschutzrichtlinie von Apple werden personenbezogene Daten von Personen im Europäischen Wirtschaftsraum von der Apple Distribution International Limited in Irland kontrolliert und in der Regel von Apple Inc. in den USA gespeichert; die Übermittlung aus dem Europäischen Wirtschaftsraum regelt Apple nach eigenen Angaben durch Standardvertragsklauseln. Einzelheiten nennt die Datenschutzrichtlinie von Apple. Ich entferne deine E-Mail aus meinem Postfach spätestens drei Monate, nachdem deine Anfrage erledigt ist. Die weitere Speicherung bei Apple richtet sich nach den Speicher- und Löschregeln von Apple.</p>
+<p>Einen Datenschutzbeauftragten gibt es nicht; eine Pflicht zur Benennung besteht nach meiner Einschätzung nicht.</p>
+</section>
+
+<section>
+<h2>2. Bereitstellung der Seite durch GitHub Pages</h2>
+<p>Die Seite liegt bei GitHub Pages. Anbieter ist GitHub. Verantwortlicher ist laut GitHub die GitHub, Inc., 88 Colin P. Kelly Jr. St., San Francisco, CA 94107, USA, oder die GitHub B.V., Prins Bernhardplein 200, 1097 JB Amsterdam, Niederlande.</p>
+<p>Bei jedem Aufruf verarbeitet GitHub technische Daten in seinen Server-Protokollen, insbesondere:</p>
+<ul>
+<li>IP-Adresse,</li>
+<li>Datum, Uhrzeit und aufgerufene Datei,</li>
+<li>Angaben des Browsers (Name, Version, Betriebssystem),</li>
+<li>gegebenenfalls die zuvor besuchte Seite (Referrer).</li>
+</ul>
+<p><b>Rollen:</b> Für die in seiner Datenschutzerklärung beschriebenen eigenen Nutzungs- und Sicherheitsdaten, zu denen diese Protokolle gehören, handelt GitHub als eigenständiger Verantwortlicher und stützt die Verarbeitung auf eigene Rechtsgrundlagen; Einzelheiten nennt GitHub. Die datenschutzrechtlichen Rollen können sich je nach Verarbeitungsvorgang unterscheiden. Ich habe auf diese Protokolle keinen Zugriff und werte sie nicht aus.</p>
+<p><b>Speicherdauer:</b> Sie richtet sich nach den Angaben von GitHub (Datenschutzerklärung von GitHub; GitHub Docs zu GitHub Pages: die IP-Adressen der Besucher werden aus Sicherheitsgründen protokolliert).</p>
+<p><b>Übermittlung in die USA:</b> GitHub ist nach eigenen Angaben unter dem EU-US Data Privacy Framework zertifiziert. Soweit eine Verarbeitung von dieser Zertifizierung erfasst ist, erfolgt die Übermittlung auf Grundlage des Angemessenheitsbeschlusses der EU-Kommission (Art. 45 DSGVO). Für andere Übermittlungen können geeignete Garantien gelten, insbesondere Standardvertragsklauseln (Art. 46 Abs. 2 lit. c DSGVO). Einzelheiten ergeben sich aus der <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement">Datenschutzerklärung von GitHub</a>.</p>
+</section>
+
+<section>
+<h2>3. Speicher im Browser</h2>
+<p>Die App selbst setzt keine Cookies. Sie legt diese Daten nur in deinem Browser ab; keine davon dient dem Wiedererkennen, der Analyse oder der Werbung. Beim normalen Betrieb der App werden sie nicht an GitHub oder an mich übertragen. Eine Ausnahme ist das von dir eingeschaltete Synchronisieren: Dabei werden die unter 4. beschriebenen verschlüsselten Sync-Dateien und die nötigen technischen Angaben an GitHub übermittelt.</p>
+<p><b>Lokaler Speicher (localStorage):</b> Einstellungen, die du selbst wählst, z. B. Akzentfarbe, Hintergrund, Glaseffekt, Ansicht von Monat und Urlaub, ob die Demo mit Beispieldaten eingeschaltet ist, ausgeblendete Hinweise und ob automatisch synchronisiert wird. Dazu Merker der App, unter anderem die zuletzt gezeigten Seiten (damit sie sofort wieder erscheinen, sie können deine Zeiten enthalten), eine laufende Pause und ein Fehlerprotokoll (Zeitpunkt, Seite und Text des Fehlers, ohne deine Zeiten und Einträge).</p>
+<p><b>Datenbank im Browser (IndexedDB):</b> deine Einträge, die Einstellungen der App, Sicherungen, die die App selbst anlegt, und die Gerätedatei mit einer zufälligen Kennung dieses Geräts. Wenn du das Synchronisieren eingerichtet hast, stehen in der Gerätedatei auch Token und Schlüssel (siehe 4.).</p>
+<p><b>Zwischenspeicher der App (Service Worker):</b> die Dateien der App selbst, damit sie schnell und auch ohne Netz startet.</p>
+<p><b>Rechtsgrundlage:</b> Die App speichert und liest Informationen im Browser, soweit dies unbedingt erforderlich ist, um die von dir ausdrücklich gewünschte App mit ihren Funktionen bereitzustellen (§ 25 Abs. 2 Nr. 2 TDDDG). Dazu gehören insbesondere deine Einträge und die von dir gewählten Einstellungen, soweit sie für die Nutzung und Darstellung der App benötigt werden. Eine Einwilligung ist für diese Speicherzugriffe nicht erforderlich. Die Ausnahme gilt nur, soweit die jeweiligen Speicherzugriffe tatsächlich unbedingt erforderlich sind.</p>
+<p><b>Speicherdauer:</b> Die lokal gespeicherten App-Daten bleiben grundsätzlich auf deinem Gerät, bis du sie selbst löschst oder der Browser sie entfernt. Den Zwischenspeicher der App-Dateien verwaltet der Browser; er kann ihn automatisch aktualisieren oder löschen.</p>
+<p>Es werden keine Schriften, Skripte oder Bilder von fremden Adressen geladen. Alles kommt von dieser Adresse.</p>
+</section>
+
+<section>
+<h2>4. Deine Zeiten und das Synchronisieren</h2>
+<p>Alles, was du eingibst, bleibt auf deinem Gerät. Die App rechnet dort selbst. Ich erhalte keine Inhalte, die du in die App eingibst.</p>
+<p>Deine App-Inhalte werden nur dann an GitHub übertragen, wenn du das Synchronisieren selbst einschaltest. Eine Sicherungsdatei wird lokal auf deinem Gerät erstellt; wohin du sie danach speicherst oder überträgst, entscheidest du selbst. Unabhängig davon werden beim Abruf der Seite die unter 2. beschriebenen Verbindungsdaten an GitHub übermittelt.</p>
+<p><b>Synchronisieren über dein eigenes GitHub-Repo:</b> Die App überträgt dann selbst Dateien in das Repo, das du eingetragen hast, und spricht dafür direkt mit api.github.com. Ich habe keinen Zugriff auf dein Repo und seine Inhalte. Für dein GitHub-Konto gelten dein Vertrag mit GitHub und dessen Datenschutzerklärung.</p>
+<ul>
+<li><b>Verschlüsselung der Inhalte:</b> Jede Sync-Datei wird bereits auf deinem Gerät verschlüsselt (AES-256-GCM). Den Schlüssel leitet die App aus deinem Passwort ab (PBKDF2 mit SHA-256, 600.000 Runden). Die Übertragung läuft zusätzlich über HTTPS (TLS). In jeder Sync-Datei stehen – ebenso verschlüsselt – auch der Name dieses Geräts, die Fassung der App und grob die Art des Geräts (Browser und System).</li>
+<li><b>Was GitHub unverschlüsselt sieht:</b> Die Verschlüsselung betrifft die Inhalte der Sync-Dateien. Die für die GitHub-API nötigen Angaben verarbeitet GitHub beim Synchronisieren unverschlüsselt: dein GitHub-Konto und das Repo, die Dateinamen (abgleich-….zsich; statt der Punkte steht dort eine zufällige Gerätekennung, nicht dein Name), die Commit-Texte „Synchronisieren“ bzw. „Gerät entfernt“, Zeitpunkte, Dateigrößen sowie IP-Adresse und technische Verbindungsdaten.</li>
+<li><b>Gerätedatei:</b> Damit die App automatisch synchronisieren kann, ohne jedes Mal nach deinem Passwort zu fragen, speichert sie in einer Gerätedatei im Browser-Speicher (IndexedDB) dein GitHub-Token und den aus dem Passwort abgeleiteten Schlüssel. Dein Passwort selbst wird nie gespeichert. Die Gerätedatei ist nicht zusätzlich verschlüsselt: Wer Zugriff auf deinen Browser hat, könnte damit auf dein Repo zugreifen und die Sync-Dateien entschlüsseln. Schütze dein Gerät deshalb mit einer Sperre und gib dem Token nur die nötigen Rechte für dieses eine Repo. Das Token geht nur an api.github.com.</li>
+<li><b>Speicherdauer im Repo:</b> Die Sync-Dateien und ihre Commits bleiben in deinem Repo, bis du sie dort löschst – auch wenn du die App auf deinem Gerät zurücksetzt. Nimmst du ein Gerät in der App aus dem Synchronisieren, löscht die App dessen Sync-Datei; in der Commit-Geschichte des Repos bleibt sie, bis du die Geschichte dort löschst.</li>
+</ul>
+<p><b>Sicherung als Datei:</b> Die App erzeugt eine Datei auf deinem Gerät. Wohin du sie legst, entscheidest du.</p>
+<p>Links zum Wiki, zu den Releases und zum Quelltext rufen GitHub erst auf, wenn du sie antippst.</p>
+</section>
+
+<section>
+<h2>5. Prüfung auf neue Versionen</h2>
+<p>Beim Öffnen, beim Zurückkehren in die App und alle 15 Minuten lädt dein Browser das kleine Dienst-Skript der App von dieser Adresse neu und vergleicht es. Dabei entstehen nur die unter 2. beschriebenen Protokolle bei GitHub; die App sendet keine Daten von dir mit.</p>
+</section>
+
+<section>
+<h2>6. Deine Rechte</h2>
+<p>Die DSGVO gibt dir diese Rechte: Auskunft (Art. 15), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18) und Datenübertragbarkeit (Art. 20).</p>
+<p>Außer E-Mails, die du mir schickst, speichere ich keine Daten von dir; auf eine Anfrage kann ich dir sonst nur bestätigen, dass ich keine habe. Die Protokolle verarbeitet GitHub; für sie wende dich an GitHub. Die Daten der App löschst du selbst: in der App unter <b>Einstellungen → Module und Profile → Alles zurücksetzen</b> (die App legt dabei vorher eine Sicherung des alten Stands im Browser an), oder vollständig, indem du im Browser die Website-Daten dieser Seite (Speicher, Datenbank, Zwischenspeicher) löschst. Sync-Dateien in deinem GitHub-Repo löschst du dort.</p>
+<p><b>Widerspruchsrecht (Art. 21 DSGVO):</b> Soweit eine Verarbeitung auf einem berechtigten Interesse beruht (Art. 6 Abs. 1 lit. f DSGVO), kannst du ihr aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit widersprechen. Schreib dazu formlos an <a href="mailto:zeiterfassung.app@icloud.com">zeiterfassung.app@icloud.com</a>; für die Protokolle von GitHub richte den Widerspruch direkt an GitHub.</p>
+<p><b>Beschwerderecht (Art. 77 DSGVO):</b> Wenn du meinst, dass eine Verarbeitung deiner Daten gegen die DSGVO verstößt, kannst du dich bei einer Datenschutz-Aufsichtsbehörde beschweren, insbesondere in dem Mitgliedstaat, in dem du wohnst, arbeitest oder in dem der mutmaßliche Verstoß stattfand.</p>
+<p><b>Widerrufsrecht (Art. 7 Abs. 3 DSGVO):</b> Soweit eine Verarbeitung auf deiner Einwilligung beruht, kannst du sie jederzeit mit Wirkung für die Zukunft widerrufen. Die Rechtmäßigkeit der bis zum Widerruf erfolgten Verarbeitung bleibt davon unberührt. Derzeit beruht keine Verarbeitung dieser Seite auf einer Einwilligung.</p>
+</section>
+
+<section>
+<h2>7. Sonstiges</h2>
+<p>Es gibt keine automatisierte Entscheidungsfindung und kein Profiling. Du bist nicht verpflichtet, Daten bereitzustellen; ohne den Abruf der Seite kannst du die App allerdings nicht nutzen.</p>
+</section>
+
+
+<footer>© 2026 David Saluda. Lizenz: MIT (siehe LICENSE).<br>Erstellt mit Unterstützung von KI (Claude, Anthropic).</footer>
+</main>
+</body>
+</html>

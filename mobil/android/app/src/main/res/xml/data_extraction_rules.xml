@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 und neuer (android:dataExtractionRules="@xml/data_extraction_rules").
+     cloud-backup: automatische Sicherung ins Google-Konto, nur wenn das Geraet sie verschluesselt (Bildschirmsperre gesetzt).
+     device-transfer: Umzug auf ein neues Geraet per Kabel oder WLAN. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="daten/zeiterfassung.db" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="daten/zeiterfassung.db" />
+    </device-transfer>
+</data-extraction-rules>

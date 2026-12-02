@@ -1,0 +1,24 @@
+// Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+// Zustände der Seite sondertage für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
+// Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
+// dass jeder Zustand zu dieser Seite gehört und in einer Phase steht. Die Seite und ihr Reiter entstehen mit Runde 2.2 (A1: SEITEN, BEREICHE).
+
+import {URLAUB_ALS} from "./gemeinsam.mjs";
+
+export const DEMO = [
+  ["sondertage/zaehler", "sondertage", `${URLAUB_ALS({sonderurlaub: 2, kind_krank: 1, kind_krank_max: 10, kind_krank_rest: 9})}
+    if (!document.querySelector("#inhalt").innerText.includes("noch 9\u00a0von\u00a010")) throw new Error("Zähler Kind krank fehlt");`],
+  ["sondertage/limit-erreicht", "sondertage", `${URLAUB_ALS({kind_krank: 10, kind_krank_max: 10, kind_krank_rest: 0})}
+    if (!document.querySelector("#inhalt").innerText.includes("Das Limit für")) throw new Error("Hinweis Limit fehlt");`],
+  // Auftrag 29.11. freizeit: Karte „Freizeitkonto“ mit Stand heute, Startsaldo und den Listen seit Beginn (Demo) bzw. leer mit Hinweisen
+  ["sondertage/freizeit", "sondertage", `document.querySelector("#so-frei-t").scrollIntoView({block: "start"}); await __ruhig();
+    const k = document.querySelector("#inhalt .freizeitkonto");
+    if (!k || !k.innerText.includes("Verfügbar (heute)") || !k.querySelector("a[href='#/einstellungen/person']")) throw new Error("Karte Freizeitkonto unvollständig");
+    if (!k.querySelector("table[aria-label='Geleistet'] tbody tr")) throw new Error("Liste Geleistet ohne Tage");`],
+  ["sondertage/freizeit-leer", "sondertage", `const echt = api; api = async (m, p, b) => m === "GET" && p === "/freizeit/verlauf"
+      ? {an: true, verfuegbar: "+00:00", verfuegbar_min: 0, start: "+00:00", start_min: 0, geleistet: [], genommen: [], geleistet_min: 0, genommen_min: 0, geleistet_summe: "00:00", genommen_summe: "00:00"}
+      : echt(m, p, b);
+    seitenCacheLeeren(); await zeigen(); await __ruhig(); document.querySelector("#so-frei-t").scrollIntoView({block: "start"}); await __ruhig();
+    const t = document.querySelector("#inhalt .freizeitkonto").innerText;
+    if (!t.includes("Noch keine Arbeit an freien Tagen.") || !t.includes("Noch kein Freizeitausgleich genommen.")) throw new Error("Leerzustand Freizeitkonto fehlt");`],
+];

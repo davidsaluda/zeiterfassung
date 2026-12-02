@@ -1,0 +1,200 @@
+"use strict";
+// Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+// Bereiche der Navigation (aufbau.md 1 bis 3, 5): Seitenschlüssel bleiben, Bereiche und Reiter sind nur Darstellung. Dazu Weiterleitung alter Adressen
+// und die Zahl der offenen Zu-tun-Einträge am Symbol der Übersicht.
+// Acht Bereiche in der gewünschten Reihenfolge (19.11.2026, 00:15); je Reiter [Seite, Beschriftung]. Eine Seite steht in genau einem Bereich.
+const BEREICHE = [["start", "Übersicht", [["start", "Übersicht"]]],
+  ["zeit", "Zeit", [["tag", "Tag"], ["woche", "Woche"], ["monat", "Monat"], ["suche", "Suche"]]],
+  ["homeoffice", "Homeoffice", [["horest", "Spielraum"], ["jahr", "Jahr"]]],
+  ["abwesenheit", "Abwesenheit", [["urlaub", "Urlaub"], ["krank", "Krank"], ["sondertage", "Sondertage"]]],
+  ["auswertung", "Auswertung", [["monatsnachweis", "Monatsnachweis"], ["export", "Export"], ["steuer", "Steuer"]]],
+  ["daten", "Daten", [["sicherung", "Sicherung"], ["sync", "Synchronisieren"]]],
+  ["einstellungen", "Einstellungen", [["einstellungen", "Einstellungen"]]],
+  ["hilfe", "Hilfe", [["hilfe", "Hilfe"]]]];
+// Startreiter, wo nicht der erste: Woche ist die Hauptansicht (Wunsch 18.11.2026, damals in der Tableiste)
+const BEREICH_START = {zeit: "woche"};
+// Kurze Namen für die Tableiste bis 375 px (design.md F-NV1); eigene Tabelle, damit BEREICHE als JSON lesbar bleibt
+const BEREICH_KURZ = {homeoffice: "HO", abwesenheit: "Abwesend"};
+// Symbol je Bereich (Schlüssel aus SYM); neue Seiten ohne eigenes Symbol nutzen das ihres Bereichs
+const BEREICH_SYM = {start: "start", zeit: "woche", homeoffice: "horest", abwesenheit: "urlaub", auswertung: "export", daten: "sicherung", einstellungen: "einstellungen", hilfe: "hilfe"};
+// Unterseiten (#/<seite>/<unterseite>) mit den gewünschten Namen (19.11.2026, 00:15); Reihenfolge = Liste der Einstellungen
+const UNTERSEITEN = {einstellungen: [["arbeitszeit", "Arbeitszeit und Regeln"], ["person", "Person und Startwerte"], ["aussehen", "Aussehen"], ["module", "Module und Profile"], ["geraete", "Geräte und Anmeldung"], ["ueber", "Über die App"]]};
+// Alte Seitenschlüssel und ihr neues Ziel, damit Lesezeichen, Verlauf und ältere Zu-tun-Ziele weiter funktionieren.
+const ALTE_ADRESSEN = {planung: "urlaub/planung", darstellung: "einstellungen/aussehen", abgleich: "sync", mehr: "start", admin: "einstellungen/geraete"};
+// Zuletzt gewählter Reiter je Bereich, nur in dieser Sitzung (nach dem Neuladen wieder wie ab Werk, darum nicht im Browser-Speicher)
+const REITER_ZULETZT = {};
+const ADRESSE_START = "#/start";
+const NAME_OHNE_HOMEOFFICE = "Jahr";                                   // Festlegung A4: ohne Homeoffice gibt es weder Quote noch Spielraum
+const MENUE_WEG = "Menü";                                             // Kopf-Knopf #menue am Handy, Anfang eines Wegs zu Bereichen außerhalb der Leiste
+const WEG_TRENNER = " → ";
+
+// Eintrag [Schlüssel, Name, Reiter] des Bereichs, in dem eine Seite steht; unbekannte Seite: Übersicht.
+function bereichVon(seite) {
+  return BEREICHE.find(([, , reiter]) => reiter.some(([s]) => s === seite)) || BEREICHE[0];
+}
+// Eintrag eines Bereichs über seinen Schlüssel.
+const bereichEintrag = b => BEREICHE.find(([k]) => k === b) || BEREICHE[0];
+// Fehlt eine Seite (Modul aus, Modus, Fassung ohne Sync)? Seiten ohne Funktion in SEITEN gelten als abgeschaltet.
+const seiteWeg = s => !Object.hasOwn(SEITEN, s) || navWeg(s);
+// Reiter eines Bereichs ohne abgeschaltete Seiten; ein Reiter fehlt ganz, er wird nicht ausgegraut.
+const reiterSichtbar = b => bereichEintrag(b)[2].filter(([s]) => !seiteWeg(s));
+// Bereich ohne sichtbaren Reiter: fehlt in Leiste, Seitenleiste und Menü.
+const bereichWeg = b => !reiterSichtbar(b).length;
+// Adresse beim Antippen eines Bereichs: zuletzt gewählter sichtbarer Reiter, sonst der Startreiter, sonst der erste sichtbare; ganz ohne Reiter die Übersicht.
+function bereichZiel(b) {
+  const sichtbar = reiterSichtbar(b).map(([s]) => s);
+  const ziel = [REITER_ZULETZT[b], BEREICH_START[b]].find(s => sichtbar.includes(s)) || sichtbar[0];
+  return ziel ? seitenAdresse(ziel) : ADRESSE_START;
+}
+// Adresse eines Reiters; die Zeit-Reiter tragen das gemeinsame Datum mit (Tag → Woche zeigt die Woche des Tages).
+const seitenAdresse = s => ZEIT_SEITEN.includes(s) ? zeitAdresse(s, zeitDatum) : "#/" + s;
+// Name eines Bereichs für Leiste, Seitenleiste, Menü und Überschrift.
+function bereichName(b) {
+  return b === "homeoffice" && hoModus() === "kein" ? NAME_OHNE_HOMEOFFICE : bereichEintrag(b)[1];
+}
+// Kurzer Name für die Tableiste; ohne Homeoffice heißt der Bereich „Jahr“ und braucht keinen.
+const bereichKurz = b => bereichName(b) === bereichEintrag(b)[1] ? BEREICH_KURZ[b] || "" : "";
+// Bereiche hinter dem Kopf-Knopf „Menü“: alle außerhalb der Handy-Leiste, die nicht ganz abgeschaltet sind.
+const menueBereiche = () => BEREICHE.map(([b]) => b).filter(b => !HANDY_NAV.includes(b) && !bereichWeg(b));
+// Zurück-Pfeil im Kopf: auf allen Seiten der Bereiche außerhalb der Handy-Leiste.
+const zurueckDa = s => !HANDY_NAV.includes(bereichVon(s)[0]);
+// Übergeordnete Seite einer Unterseite (einstellungen/aussehen → einstellungen) oder leer; Ziel des Zurück-Pfeils in beiden Darstellungen.
+const elternSeite = (seite, unter) => unterseiteName(seite, unter) ? seite : "";
+const ZURUECK_NAME = "Zurück";
+// Name des Zurück-Pfeils für Screenreader: auf einer Unterseite mit dem Namen der übergeordneten Seite.
+const zurueckName = eltern => eltern ? `${ZURUECK_NAME} zu ${bereichVon(eltern)[2].find(([s]) => s === eltern)[1]}` : ZURUECK_NAME;
+// Name einer Unterseite (z. B. „Person und Startwerte“) oder leer.
+const unterseiteName = (seite, unter) => ((Object.hasOwn(UNTERSEITEN, seite) ? UNTERSEITEN[seite] : []).find(([u]) => u === unter) || [])[1] || "";
+// Weg zu einer Seite für Hilfe und Meldungen, z. B. „Abwesenheit → Urlaub“; am Handy mit „Menü → “ davor, wenn der Bereich nicht in der Leiste steht.
+function weg(seite, unterseite = "") {
+  const [b, , reiter] = bereichVon(seite), teile = [bereichName(b)];
+  if (reiter.filter(([s]) => !navWeg(s)).length > 1) teile.push(reiter.find(([s]) => s === seite)[1]);   // wie fensterTitel: nur bei mehreren sichtbaren Reitern
+  if (unterseiteName(seite, unterseite)) teile.push(unterseiteName(seite, unterseite));
+  if (document.body.dataset.design === "handy" && !HANDY_NAV.includes(b)) teile.unshift(MENUE_WEG);
+  return teile.join(WEG_TRENNER);
+}
+// Überschrift oben (h1 #titel): Name der Unterseite, sonst der Bereich (Meldung 26.11.2026: auf Unterseiten stand nur „Einstellungen“).
+const kopfTitel = (seite, unter) => unterseiteName(seite, unter) || bereichName(bereichVon(seite)[0]);
+// Titel des Fensters: Unterseite, sonst bei sichtbarer Leiste der Reiter, sonst der Bereich.
+function fensterTitel(seite) {
+  const [b, , reiter] = bereichVon(seite);
+  return unterseiteName(seite, hashTeile()[1]) || (reiterSichtbar(b).length > 1 ? reiter.find(([s]) => s === seite)[1] : bereichName(b));
+}
+// Link eines Bereichs für Seitenleiste und Tableiste (Alias-Adresse); den Text setzt navBeschriften, er hängt an Modus und Modulen.
+const navLink = b => `<a href="#/${b}" data-t="${b}">${sym(BEREICH_SYM[b])}<span class="nav-lang"></span><span class="nav-kurz" aria-hidden="true"></span></a>`;
+// Schreibt Name und Kurzname in einen Link aus navLink; mit Kurzname trägt der Link den vollen Namen für den Screenreader.
+// Die Übersicht hat keinen Kurznamen, ihr aria-label gehört der Zahl am Symbol.
+function navBeschriften(a) {
+  const b = a.dataset.t, kurz = bereichKurz(b);
+  a.querySelector(".nav-lang").textContent = bereichName(b);
+  a.querySelector(".nav-kurz").textContent = kurz;
+  if (kurz) a.setAttribute("aria-label", bereichName(b));
+  else if (b !== "start") a.removeAttribute("aria-label");
+}
+
+// ---- Adressen (aufbau.md 2): immer per replaceState, ohne Eintrag im Verlauf, in genau einem Schritt
+// Neue Adresse zu den Teilen einer alten oder leer, wenn sie bleibt: alter Schlüssel (Rest dahinter bleibt), Alias eines Bereichs, unbekannte Unterseite.
+function neueAdresse([schluessel, ...rest]) {
+  if (Object.hasOwn(ALTE_ADRESSEN, schluessel)) return "#/" + [ALTE_ADRESSEN[schluessel], ...rest].join("/");
+  if (BEREICHE.some(([b, , reiter]) => b === schluessel && !reiter.some(([s]) => s === schluessel))) return bereichZiel(schluessel);
+  if (Object.hasOwn(UNTERSEITEN, schluessel) && rest.length && !unterseiteName(schluessel, rest[0])) return "#/" + schluessel;
+  return "";
+}
+// Ziel einer Adresse mit Abschnitt (…/anordnen, #/woche/gleitzeit): Überschrift h oben ins Bild, Fokus darauf (der Screenreader sagt sie an). Ohne h nichts.
+function ueberschriftZeigen(h) {
+  if (!h) return;
+  h.tabIndex = -1; h.scrollIntoView({block: "start"}); ueberschriftFokus(h, {preventScroll: true});
+}
+// Stellt eine alte Adresse (#/abgleich/…) auf die neue um (#/sync/…), ohne Eintrag im Verlauf. Erste Anweisung von zeigen().
+function adresseUmstellen() {
+  const ziel = neueAdresse(hashTeile());
+  if (ziel) history.replaceState(history.state, "", ziel);
+}
+
+// ---- Zu tun: gemerkte Wahl dieses Geräts und Zahl am Symbol der Übersicht (aufbau.md 5); in der Grundlage, weil Start und Rückkehr sie brauchen
+const ZUTUN_STUFEN = {rot: "Dringend", gelb: "Bald erledigen", info: "Hinweis"};
+// Liest eine gemerkte Liste oder Zuordnung dieses Geräts (JSON in speicher), bei Unsinn leer.
+const zutunGemerkt = (schluessel, leer) => { try { return JSON.parse(speicher.l(schluessel, "")) || leer; } catch (e) { return leer; } };
+// Ist „Zu tun“ an (Modul an und unter „Kacheln anpassen“ nicht ausgeblendet)? Aus heißt ganz aus: keine Karte, keine roten Einträge oben, keine Zahl.
+const zutunAn = () => modulAn("zutun") && !uebersichtLesen().aus.includes("zutun");
+// Einträge „Zu tun“ vom Server; die eigenständige Web-App gibt das Datum der letzten Sicherung mit (liegt nur im Browser). Fehler oder „Zu tun“ aus: null,
+// dann erscheint das Band zur Sicherung (ZUTUN_IDS bleibt leer).
+function zutunLaden() {
+  if (!zutunAn()) return Promise.resolve(null);
+  const sicherung = PLATTFORM === "browser" ? "?letzte_sicherung=" + encodeURIComponent(speicher.l("ho_gesichert", "")) : "";
+  return api("GET", "/zutun" + sicherung).catch(() => null);
+}
+// Ist ein Eintrag auf diesem Gerät ausgeblendet („Später“ noch nicht abgelaufen oder „Nicht mehr zeigen“, das nie für rote gilt)?
+function zutunVersteckt(e) {
+  const bis = zutunGemerkt("ho_zutun_spaeter", {})[e.id];
+  return (bis && Date.parse(bis) > Date.now()) || (e.stufe !== "rot" && zutunGemerkt("ho_zutun_aus", []).includes(e.id));
+}
+// Gültige, nicht ausgeblendete Einträge einer Antwort von GET /api/zutun (die Karte zeigt genau diese).
+const zutunSichtbar = antwort => (antwort?.eintraege || []).filter(e => e && ZUTUN_STUFEN[e.stufe] && typeof e.id === "string" && !zutunVersteckt(e));
+// Zahl am Symbol aus einer Antwort von GET /api/zutun.
+function zutunZahl(antwort) { zutunZahlSetzen(zutunSichtbar(antwort).length); }
+// Setzt die Zahl am Symbol auf n, aber nur, wenn die Karte „Zu tun“ zu sehen wäre: Modul aus oder unter „Kacheln anpassen“ ausgeblendet: keine Zahl.
+function zutunZahlSetzen(n) { zahlAmSymbol(zutunAn() ? n : 0); }
+// Setzt an „Übersicht“ in Tableiste und Seitenleiste ein Abzeichen mit n (nur als Zahl ausgegeben) und den Text für den Screenreader; bei 0 keins.
+function zahlAmSymbol(n) {
+  const zahl = Number(n) > 0 ? Number(n) : 0;
+  document.querySelectorAll("#nav a[data-t=start], #seitennav a[data-t=start]").forEach(a => {
+    a.querySelector(".zahl")?.remove();
+    if (!zahl) { a.removeAttribute("aria-label"); return; }
+    a.insertAdjacentHTML("beforeend", `<span class="zahl" aria-hidden="true">${zahl}</span>`);
+    a.setAttribute("aria-label", `${bereichName("start")}, ${zahl} ${zahl === 1 ? "Hinweis" : "Hinweise"}`);
+  });
+}
+
+// ---- Kacheln anpassen (Wunsch 22.11.2026, bis 24.11.2026 „Übersicht anordnen“): Karten zeigen oder ausblenden und ihre Reihenfolge, je Gerät (speicher, nicht im Profil, nicht synchronisiert).
+// „Heute“ mit der Stempeluhr bleibt fest oben; Einrichtung und Demo-Angebot davor auch. Hier, weil Übersicht und Einstellungen sie brauchen.
+const UEBERSICHT_SPEICHER = "ho_uebersicht";
+// Anordbare Karten in der Standardreihenfolge (Entscheidung des Entwicklers 24.11.2026: Heute | Diese Woche direkt unter der Heute-Karte, dann Gleitzeit,
+// am Computer im Bild neben der Heute-Karte, start.css; dann Zu tun, die Quoten und der Rest; seit Auftrag 29.11.2026 jede Quote-Ampel direkt über ihrem Ring):
+// Name für die Liste und ob es die Karte gibt (Modul an, Quote nur mit zwei Arbeitsorten, Ampel nur mit Grenze).
+const UEBERSICHT_KACHELN = [
+  {id: "tag", name: "Heute", da: () => true},
+  {id: "woche", name: "Diese Woche", da: () => modulAn("woche")},
+  {id: "gleitzeit", name: "Gleitzeit", da: () => modulAn("gleitzeit")},
+  {id: "zutun", name: "Zu tun", da: () => modulAn("zutun")},
+  {id: "jahreswechsel", name: "Jahreswechsel (im Januar)", da: () => true},
+  {id: "quote_monat", name: "Quote-Ampel Monat", da: () => mitGrenze()},
+  {id: "monat", name: "Quote im Monat", da: () => !einOrt()},
+  {id: "quote_jahr", name: "Quote-Ampel Jahr", da: () => mitGrenze()},
+  {id: "jahr", name: "Quote im Jahr", da: () => !einOrt()},
+  {id: "urlaub", name: "Urlaub", da: () => modulAn("urlaub")},
+  {id: "krank", name: "Krank", da: () => modulAn("krank")},
+  {id: "freizeit", name: "Freizeitkonto", da: () => modulAn("freizeit")},
+];
+// Neue Karten, die in einer gemerkten Folge direkt vor einer anderen stehen sollen statt am Ende (Entscheidung des Entwicklers 24.11.2026)
+const UEBERSICHT_VOR = {tag: "woche", quote_monat: "monat", quote_jahr: "jahr"};
+// Alte Namen, die in einer gemerkten Auswahl „aus“ für neue stehen (Auftrag 29.11.2026: eine Quote-Ampel wurde zwei); in der Folge fallen sie weg,
+// die neuen stellt UEBERSICHT_VOR über ihren Ring
+const UEBERSICHT_ALT = {quote: ["quote_monat", "quote_jahr"]};
+// Gemerkte Anordnung {folge, aus}, robust gelesen: nur bekannte Namen ohne Doppelte, fehlende (neue Karten) hängen am Ende an, außer sie stehen in
+// UEBERSICHT_VOR (dann vor ihrer Nachbarin, wenn die gemerkt ist); alte Namen gelten in „aus“ nach UEBERSICHT_ALT; Unlesbares ist der Standard.
+function uebersichtLesen() {
+  let w = null;
+  try { w = JSON.parse(speicher.l(UEBERSICHT_SPEICHER, "")); } catch (e) {}
+  const ids = UEBERSICHT_KACHELN.map(k => k.id);
+  const bekannt = x => Array.isArray(x) ? [...new Set(x.filter(id => ids.includes(id)))] : [];
+  const folge = bekannt(w?.folge);
+  for (const [neu, vor] of Object.entries(UEBERSICHT_VOR)) if (!folge.includes(neu) && folge.includes(vor)) folge.splice(folge.indexOf(vor), 0, neu);
+  const aus = Array.isArray(w?.aus) ? w.aus.flatMap(id => UEBERSICHT_ALT[id] || [id]) : [];
+  return {folge: [...new Set([...folge, ...ids])], aus: bekannt(aus)};
+}
+// Karten für die Liste der Einstellungen in der gemerkten Folge, nur die es gibt.
+function uebersichtListe() {
+  return uebersichtLesen().folge.map(id => UEBERSICHT_KACHELN.find(k => k.id === id)).filter(k => k.da());
+}
+// Schiebt eine Karte um schritt (-1 hoch, 1 runter) an der nächsten gelisteten vorbei und merkt das; Karten, die es nicht gibt, bleiben an ihrem Platz.
+// Rückgabe: ob sich etwas geändert hat (am Rand nicht).
+function uebersichtSchieben(id, schritt) {
+  const stand = uebersichtLesen(), da = uebersichtListe().map(k => k.id);
+  const i = da.indexOf(id), j = i + schritt;
+  if (i < 0 || j < 0 || j >= da.length) return false;
+  const a = stand.folge.indexOf(id), b = stand.folge.indexOf(da[j]);
+  [stand.folge[a], stand.folge[b]] = [stand.folge[b], stand.folge[a]];
+  speicher.s(UEBERSICHT_SPEICHER, JSON.stringify(stand));
+  return true;
+}

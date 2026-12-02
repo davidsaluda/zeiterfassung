@@ -1,0 +1,47 @@
+{
+ "personen": [
+  {
+   "kennung": "0b023659-09e7-47cc-9beb-3fec13bb3755",
+   "benutzer": "anna",
+   "anzeigename": "Anna Beispiel",
+   "ordner": "/ablage/personen/anna",
+   "port": 8101,
+   "salz": "136ca7f34c65f212de80131e44c2bcb4",
+   "hash": "5b55b1db75792355cf642c78630dcd6c650cd4983fa35294787e27f5ac80d82c",
+   "runden": 600000,
+   "admin": true
+  },
+  {
+   "kennung": "6ba2df22-e7af-488c-a32b-8743e3d1c6a9",
+   "benutzer": "ben",
+   "anzeigename": "Ben Muster",
+   "ordner": "/ablage/personen/ben",
+   "port": 8102,
+   "salz": "282cfeaddd5eb55d7929f0de5253953b",
+   "hash": "a5e817a32d390006c6e0609efd6bf87bb4dca5b5deefacb4e67dfd34027878ab",
+   "runden": 600000,
+   "geraete": [
+    {
+     "id": "fa1f779e449b438f88153de3893372f7",
+     "name": "Handy von Ben",
+     "hash": "20e4f0e6b20818c5c60085d96b4100226f3f3199548aa4240c8f08f27f01a2ff",
+     "salz": "282cfeaddd5eb55d7929f0de5253953b",
+     "seit": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "kennung": "787049c6-2c82-468d-a6a7-954854b86c3d",
+   "benutzer": "clara",
+   "anzeigename": "Clara Test",
+   "ordner": "/ablage/personen/clara",
+   "port": 8103,
+   "salz": "9b1471abed5f2b7a556db422b806a508",
+   "hash": "efb6f65ccbc520ff3e0eb60752c4ac0a44976433a537a72c22ec360a5b5bf0de",
+   "runden": 600000,
+   "gesperrt": true
+  }
+ ],
+ "geloescht": [],
+ "geloescht_ordner": []
+}

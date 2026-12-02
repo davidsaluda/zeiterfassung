@@ -1,0 +1,17 @@
+.mit-hilfe{display:inline-flex;align-items:center;gap:6px}
+/* In der Zeile fließt das Label als Text: bricht es um, steht das „?“ direkt hinter dem letzten Wort statt am Wert */
+.zeile>.mit-hilfe{display:block}
+.mit-hilfe .hilfe-knopf{vertical-align:middle;margin-left:6px}
+/* Letztes Wort und „?“ brechen nicht getrennt um; das Popover in der Klammer bricht wieder normal */
+.am-wort{white-space:nowrap}
+.am-wort>.hilfe-pop{white-space:normal}
+/* Spielraum: rote Werte in den Zeilen der Rest-Karte (die Regel .zeile.gr b.rot trifft hier nicht, die Zeilen haben kein .gr) */
+.spiel .zeile b.rot{color:var(--rot-t,var(--rot))}
+/* Kasten „Jahr 2026“ (Entscheidung des Entwicklers 24.11.2026): Etikett oben, Text über die volle Breite; Werte („556:01 Std.“, „00:00 · 0 Tage“) am Stück */
+body[data-seite=horest] .prognose{flex-direction:column;align-items:stretch;gap:4px}
+body[data-seite=horest] .prognose b{white-space:nowrap}
+.spiel .zeile>b{white-space:nowrap}
+/* Quote-Kopf der Karten (Auftrag 26.11.2026): Der Titel steht als Überschrift neben dem Ring, in Größe und Farbe wie der Name im Kopf der Seite Monat */
+.spiel .hero .txt h2{margin:0 0 4px;padding:0;font-size:17px;font-weight:700;color:var(--tx)}
+.spiel>.hero{margin-bottom:8px}
+body[data-design=web] .spiel .hero .hilfe-knopf{margin-left:6px;vertical-align:middle}   /* „?“ klebte am Wert der Ist-Zeit */

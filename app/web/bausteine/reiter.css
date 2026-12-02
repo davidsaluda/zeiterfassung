@@ -1,0 +1,13 @@
+/* Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic). */
+/* Reiter-Leiste unter dem Titel (#reiter, aufbau.md 3, design.md 3.6): Pillen-Leiste aus Glas, 44 px Tippfläche in beiden Designs.
+   Merkmal des gewählten Reiters ist nur aria-selected (F-R1); die ID-Regeln schlagen alle .seg-Regeln. */
+#reiter[role=tablist]{order:5;box-sizing:border-box;display:flex;gap:var(--a-1);padding:var(--a-1);margin:0 0 14px;border-radius:var(--r-pille);background:var(--card);border:1px solid var(--rand);
+  -webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);width:max-content;max-width:min(100%,var(--lesebreite,880px));flex-wrap:wrap;overflow-x:auto;scrollbar-width:none}   /* passen die Reiter nicht (Schrift 200 %), brechen sie in eine zweite Reihe um statt aus dem Bild zu rollen; Rollen nur noch, wenn ein einzelner Reiter breiter ist als die Leiste */
+header:has(>#reiter:not([hidden])){flex-wrap:wrap}   /* am Rechner steht der Kopf in einer Reihe: die Leiste bricht unter den Titel um */
+header:has(>#reiter:not([hidden])) #reiter{flex-basis:100%}   /* eigene Zeile unter dem Titel, höchstens Lesebreite */
+#reiter button{flex:1 1 auto;min-height:44px;white-space:nowrap}   /* Breite nach dem Text: „Monatsnachweis“ passt bei 360 px ohne Kürzung (A13) */
+#reiter [role=tab]{flex:1 1 auto;min-height:44px;padding:0 var(--a-4);border:0;border-radius:var(--r-pille);background:transparent;color:var(--tx-2);font-size:14px;font-weight:600;white-space:nowrap}
+@media (hover:hover){#reiter [role=tab]:hover{background:color-mix(in srgb,var(--tx) 8%,transparent)}}
+#reiter [role=tab][aria-selected=true]{background:var(--pille);color:var(--pille-tx);font-weight:700;box-shadow:var(--sh),var(--reiter-zeichen)}   /* hell: Strich unten in --acc-ui */
+body[data-design=handy] #reiter[role=tablist]{width:auto;margin:0 16px 14px}   /* der Kopf ist am Handy display:contents: Rand wie der Titel, volle Breite */
+#reiter[role=tablist][hidden]{display:none}   /* .seg und die Regel oben setzen display:flex und schlügen sonst das hidden-Attribut: leere Leiste bleibt unsichtbar */

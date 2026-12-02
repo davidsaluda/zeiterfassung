@@ -1,0 +1,262 @@
+// Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+// Zustände der Seite tag (Reiter im Bereich Zeit) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
+// Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
+// dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
+import {STEMPEL_LAEUFT} from "./gemeinsam.mjs";
+
+// Seite Tag mit vorgetäuschten Einträgen am gewählten Tag (GET /woche, nichts gespeichert): liste wie „eintraege“ der Antwort, ho/dst in Minuten.
+const EINTRAEGE = (liste, ho, dst) => `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m !== "GET" || !String(p).startsWith("/woche/")) return r;
+      const l = ${JSON.stringify(liste)}, mit = l.filter(e => e.kommen);
+      return {...r, tage: r.tage.map(z => z.datum !== zeitDatum ? z : {...z, art: "", ho: ${ho} ? zeitText(${ho}) : "", dst: ${dst} ? zeitText(${dst}) : "", ist_min: ${ho + dst}, ist_soll_min: ${ho + dst},
+        kommen: mit.length === l.length ? mit[0].kommen : "", gehen: mit.length === l.length ? mit.at(-1).gehen : "", pause: mit.length === l.length ? "05:23" : "", eintraege_pause: "00:10", eintraege: l})}; };
+    await zeigen(); await __ruhig();`;
+const ZWEI_EINTRAEGE = EINTRAEGE([{art: "ho", kommen: "06:03", gehen: "12:13", dauer: "06:00", pause: "00:10"}, {art: "dst", kommen: "17:36", gehen: "18:37", dauer: "01:01", pause: ""}], 360, 61);
+
+// Formular des Tages (Blatt am Handy, Spalte am Rechner), wie nach „Bearbeiten“
+const FORMULAR_DES_TAGES = `const w = zeitDaneben() ? document.querySelector("#tag-daneben:not([hidden])") : document.querySelector("#blatt.auf #blatt-inh");
+    if (!w || !w.querySelector("#e-ho") || !w.querySelector("#e-plus")) throw new Error("Formular von „Bearbeiten“ fehlt");`;
+export const DEMO_ZEIT = [
+  // Auftrag 29.11. leiste: P4 Band der laufenden Uhr sichtbar kurz „HO seit 08:00“ in einer Zeile (375 px), der Name nennt weiter „Homeoffice“
+  ["tag/laufende-uhr-ho-375", "tag", `${STEMPEL_LAEUFT} await zeigen(); await __ruhig(); const b = document.querySelector("#stempel-banner #b-korrektur"), s = b?.querySelector("span");
+    if (s?.textContent !== "HO seit 08:00") throw new Error("Band zeigt: " + s?.textContent);
+    if (!b.getAttribute("aria-label").includes("Homeoffice seit 08:00")) throw new Error("Name des Bands: " + b.getAttribute("aria-label"));
+    const band = document.querySelector("#stempel-banner"), zeilen = () => { const r = document.createRange(); r.selectNodeContents(s); return new Set([...r.getClientRects()].map(z => Math.round(z.top))).size; };
+    if (zeilen() > 1) throw new Error("„HO seit 08:00“ bricht um");
+    band.style.fontSize = parseFloat(getComputedStyle(band).fontSize) * 1.3 + "px";   // Schrift 130 % kommt erst nach dem Skript dazu: hier vorab probieren
+    const umbruch = zeilen() > 1; band.style.fontSize = ""; if (umbruch) throw new Error("„HO seit 08:00“ bricht bei 130 % Schrift um");`, {nur: "handy"}],
+  // Karte „Gleitzeit-Verlauf“ (Wunsch 25.11.2026): Letzte 10 Tage bis zum gezeigten Tag, Bild mit Achsen, Satz für den Screenreader, Tabelle; ins Bild gerollt
+  ["tag/gleitzeit-verlauf", "tag", `const k = document.querySelector("#inhalt .gz-verlauf");
+    if (!k || !k.closest(".card").querySelector(".sr") || !k.closest(".card").querySelector("details table")) throw new Error("Gleitzeit-Verlauf fehlt");
+    if (!/Letzte\\s10\\sTage/.test(k.closest(".card").textContent)) throw new Error("Zeitraum fehlt: " + k.closest(".card").textContent.slice(0, 120));
+    if (!k.querySelector(".stunde") || !k.querySelector(".kw.grob text")) throw new Error("Achsen fehlen");
+    k.scrollIntoView({block: "center"});`],
+  // Abnahme 30.11.2026: Zeit über die Zeitumstellung (Herbstnacht 22:00–28:00, 6:30 Std.) mit Vermerk „Zeitumstellung“ wie in den Exporten (GET /woche vorgetäuscht)
+  ["tag/zeitumstellung", "tag", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m !== "GET" || !String(p).startsWith("/woche/")) return r;
+      return {...r, tage: r.tage.map(z => z.datum !== zeitDatum ? z : {...z, art: "", ho: "06:30", dst: "", ist_min: 390, ist_soll_min: 390, kommen: "22:00", gehen: "28:00",
+        pause: "00:30", zeitumstellung: true, eintraege: undefined, notiz: ""})}; };
+    await zeigen(); await __ruhig();
+    const info = document.querySelector(\`#inhalt .tag[data-d="\${zeitDatum}"] .info\`);
+    if (!info || !info.textContent.includes("28:00") || !info.textContent.includes("Zeitumstellung")) throw new Error("Vermerk fehlt: " + info?.textContent);`],
+  // Handy: „Bearbeiten“ öffnet das Blatt (am Rechner gibt es den Knopf nicht, das Formular steht daneben)
+  ["tag/blatt", "tag", `document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #e-ho")) throw new Error("„Bearbeiten“ öffnet kein Blatt");`, {nur: "handy"}],
+  // Rechner: Tageskarte links, Formular rechts in #tag-daneben, kein offenes Blatt
+  ["tag/daneben", "tag", `const s = document.querySelector("#tag-daneben");
+    if (s.hidden || !s.querySelector("#e-ho")) throw new Error("Formular steht nicht in #tag-daneben");
+    if (s.dataset.d !== zeitDatum) throw new Error("Spalte zeigt " + s.dataset.d + " statt " + zeitDatum);
+    if (document.querySelector("#blatt.auf")) throw new Error("Blatt offen, obwohl das Formular daneben steht");
+    if (document.querySelector('#inhalt [data-klick="tagBearbeiten"]')) throw new Error("Knopf „Bearbeiten“ am Rechner");`, {nur: "web"}],
+  // Ungültige Eingabe in der Spalte, Speichern: die Meldung steht in der Spalte, der eingetippte Wert bleibt (bis 25.11.2026 woche/tag-daneben-fehler)
+  ["tag/daneben-fehler", "tag", `const s = document.querySelector("#tag-daneben"); if (s.hidden) throw new Error("Spalte fehlt");
+    __f("#tag-daneben #e-ho", "25:99"); const wert = s.querySelector("#e-ho").value; s.querySelector("#e-ok").click(); await __ruhig();
+    if (!s.querySelector("#e-fehler .fehler")) throw new Error("keine Meldung in der Spalte");
+    if (s.querySelector("#e-ho").value !== wert) throw new Error("Eingabe verloren");
+    if (document.querySelector("#blatt.auf")) throw new Error("Blatt offen");`, {nur: "web"}],
+  // Feld geändert, zum nächsten Tag geblättert: erst die Rückfrage (bis 25.11.2026 woche/tag-daneben-verwerfen)
+  ["tag/daneben-verwerfen", "tag", `const s = document.querySelector("#tag-daneben"), vorher = s.dataset.d;
+    __f("#tag-daneben #e-notiz", "Noch nicht gespeichert"); document.querySelector('#inhalt [aria-label="Nächster Tag"]').click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("keine Rückfrage vor dem Verwerfen");
+    if (s.dataset.d !== vorher) throw new Error("Spalte hat schon gewechselt");`, {nur: "web"}],
+  // Abnahme 30.11.2026: Fenster schmaler über die Grenze (Handy-Design) und wieder breit: die ungesicherte Eingabe steht danach wieder in der Spalte
+  ["tag/daneben-breitenwechsel", "tag", `const s = document.querySelector("#tag-daneben");
+    __f("#tag-daneben #e-notiz", "Noch nicht gespeichert"); document.body.dataset.design = "handy"; zeitSpalteAnpassen();
+    if (!s.hidden) throw new Error("Spalte steht im Handy-Design");
+    darstellung(); await __ruhig();
+    if (s.hidden || s.querySelector("#e-notiz")?.value !== "Noch nicht gespeichert") throw new Error("Eingabe nach dem Breitenwechsel verloren");`, {nur: "web"}],
+  // Knopf ›: der nächste Tag, Adresse #/tag/<Datum>
+  ["tag/blaettern", "tag", `const vorher = zeitDatum; document.querySelector('#inhalt [aria-label="Nächster Tag"]').click(); await __ruhig();
+    if (zeitDatum !== zeitBlaetternDatum("tag", vorher, 1) || location.hash !== "#/tag/" + zeitDatum) throw new Error("› blättert nicht: " + location.hash);`],
+  // Laufende Stempeluhr auf dem Tag (23.11.2026): seit 09:51 (39 Minuten, nur im Browser vorgetäuscht), Ist der Karte mit der laufenden Zeit,
+  // darunter die Zeile „HO seit 09:51 · läuft“ als Knopf (44 px, kein Tag zum Bearbeiten), ein Tipp öffnet die Stempeluhr
+  ["tag/stempel-laeuft-live", "tag", `const h = zeitHeuteIso();
+    stempelDaten = {laeuft: true, art: "ho", start: h + "T09:51:00", start_text: "09:51", start_datum: h, sekunden: 39 * 60, heute: {}, t0: Date.now()}; stempelAnzeige(); await __ruhig();
+    const z = document.querySelector("#tag-laufend button.tag.laufend"); if (!z) throw new Error("Zeile der laufenden Uhr fehlt");
+    if (!z.innerText.includes("HO seit 09:51") || !z.innerText.includes("läuft")) throw new Error("Text der Zeile: " + z.innerText);
+    if (z.offsetHeight < 44 || z.matches("[data-d]")) throw new Error("Zeile unter 44 px oder als Tag bearbeitbar");
+    const t = tagLiveStand.t, ist = zeitText((t.soll_min === 0 && t.arbeit_min === 0 ? t.ist_min : t.ist_soll_min) + 39);
+    if (!document.querySelector("#tag-karte").innerText.includes(ist)) throw new Error("Ist der Karte ohne laufende Zeit, erwartet " + ist);
+    z.click(); await __ruhig(); if (!document.querySelector("#blatt.auf #s-stop")) throw new Error("Tipp öffnet die Stempeluhr nicht");
+    blattZu(); await __ruhig();`],
+  // Zwei Einträge an einem Tag (23.11.2026): GET /woche ist vorgetäuscht (nichts gespeichert). Die Tageszeile nennt „2 Einträge“ statt der Lücke als Pause,
+  // darunter je Eintrag ein Knopf (Ort, von–bis, Dauer, eigene Pause), mindestens 44 px, nicht die Tageszeile (ohne data-d); darunter „+ neuer Eintrag“
+  ["tag/mehrere-eintraege", "tag", `${ZWEI_EINTRAEGE}
+    const zeilen = [...document.querySelectorAll("#inhalt .tag.einzel")]; if (zeilen.length !== 2) throw new Error("Einträge: " + zeilen.length + " Zeilen statt 2");
+    const tag = document.querySelector('#inhalt .tag[data-d]:not(.einzel)');
+    if (!tag.innerText.includes("2 Einträge") || tag.innerText.includes("05:23")) throw new Error("Tageszeile: " + tag.innerText);
+    if (!zeilen[1].innerText.replace(/\\u2060/g, "").includes("Büro 17:36–18:37") || zeilen.some(e => e.offsetHeight < 44 || e.matches("[data-d]"))) throw new Error("Zeile eines Eintrags: " + zeilen[1].innerText);
+    if (zeilen[1].compareDocumentPosition(document.querySelector("#tag-laufend")) !== Node.DOCUMENT_POSITION_FOLLOWING) throw new Error("Die Zeile „läuft“ steht nicht unter den Einträgen");
+    const neu = document.querySelector("#inhalt .eintrag-neu"); if (!neu || neu.offsetHeight < 44) throw new Error("„+ neuer Eintrag“ fehlt oder unter 44 px");`],
+  // Seite Tag (Wunsch vom 25.11.2026): Tipp auf einen Eintrag öffnet ein Blatt nur für ihn (Ort, Kommen, Gehen, Pause, „Löschen“), vorbelegt mit seinen Werten
+  ["tag/eintrag-blatt", "tag", `${ZWEI_EINTRAEGE} document.querySelectorAll("#inhalt .tag.einzel")[1].click(); await __ruhig();
+    const w = document.querySelector("#blatt.auf #blatt-inh"); if (!w) throw new Error("Tipp auf den Eintrag öffnet kein Blatt");
+    if (w.querySelector("#ei-b0-kommen").value !== "17:36" || w.querySelector("#ei-b0-gehen").value !== "18:37") throw new Error("Blatt nicht mit dem Eintrag vorbelegt");
+    if (!w.querySelector("[data-weg]") || w.querySelector("[data-weg]").offsetHeight < 44) throw new Error("„Löschen“ fehlt oder unter 44 px");`],
+  // Stunden ohne Uhrzeit (vor zwei Stempeln von Hand eingetragen) stehen als eigener Eintrag „ohne Uhrzeit“; sein Blatt hat nur Ort und Stunden.
+  // Speichern mit ungültigen Stunden: die Meldung steht im Blatt, die Eingabe bleibt (Antwort des Dienstes, nichts gespeichert)
+  ["tag/eintrag-ohne-uhrzeit", "tag", `${EINTRAEGE([{art: "ho", kommen: "", gehen: "", dauer: "02:00", pause: ""}, {art: "ho", kommen: "08:00", gehen: "12:00", dauer: "04:00", pause: ""}], 360, 0)}
+    const z = document.querySelectorAll("#inhalt .tag.einzel"); if (!z[0].innerText.includes("HO ohne Uhrzeit")) throw new Error("Eintrag ohne Uhrzeit: " + z[0].innerText);
+    z[0].click(); await __ruhig(); const w = document.querySelector("#blatt.auf #blatt-inh");
+    if (!w || w.querySelector("#ei-b0-dauer").value !== "02:00" || w.querySelector("#ei-b0-kommen")) throw new Error("Blatt ohne Uhrzeit falsch");
+    __f("#ei-b0-dauer", "25:99"); w.querySelector("#ei-ok").click(); await __ruhig();
+    if (!w.querySelector("#ei-fehler .fehler") || w.querySelector("#ei-b0-dauer").value !== "25:99") throw new Error("Meldung fehlt oder Eingabe weg");`],
+  // Neuer Eintrag in der Zeit der laufenden Stempeluhr (Endprüfung 26.11.2026, sonst zählte „Gehen“ die Zeit doppelt): der Dienst lehnt ab;
+  // seit 29.11.2026 (tagleer) im Formular von „Bearbeiten“ (dritter Block nach „+ neuer Eintrag“)
+  // (Antwort vorgetäuscht, nichts gespeichert), die Meldung steht im Blatt, Kommen und Gehen bleiben
+  ["tag/eintrag-laufende-uhr", "tag", `${ZWEI_EINTRAEGE} const vorPut = api;
+    api = (m, p, b) => m === "PUT" && p === "/tag" ? Promise.reject(new Error("Der Eintrag 13:00–14:00 überschneidet sich mit der laufenden Stempeluhr (seit 12:30 Uhr). Bitte die Zeiten ändern oder erst „Gehen“ buchen.")) : vorPut(m, p, b);
+    document.querySelector("#inhalt .eintrag-neu").click(); await __ruhig(); ${FORMULAR_DES_TAGES}
+    const kommen = w.querySelector("#e-b2-kommen"), gehen = w.querySelector("#e-b2-gehen"); kommen.value = "13:00"; gehen.value = "14:00"; w.querySelector("#e-ok").click(); await __ruhig();
+    const f = w.querySelector("#e-fehler .fehler"); if (!f || !f.innerText.includes("laufenden Stempeluhr")) throw new Error("Meldung fehlt: " + w.querySelector("#e-fehler").innerText);
+    if (kommen.value !== "13:00" || gehen.value !== "14:00") throw new Error("Eingabe weg");`],
+  // Auftrag 29.11. restapp (R3): Tagesgrenze 9 Stunden, Uhr läuft seit 08:00 (nur im Browser vorgetäuscht). Die feste Uhr der Prüfung liegt vor
+  // KAPPZEIT_AB (dort gilt fest 10 Stunden), daher ist die Grenze des Tages selbst vorgetäuscht. Das Band nennt „9-Stunden-Grenze um 17:30“ am Stück,
+  // der Haken im Blatt der Stempeluhr heißt „Über 9 Stunden freigegeben“
+  ["tag/tagesgrenze-9h", "tag", `freigabeGrenze = () => 540; const h = zeitHeuteIso();
+    stempelDaten = {laeuft: true, art: "ho", start: h + "T08:00:00", start_text: "08:00", start_datum: h, sekunden: 60 * 60, heute: {}, t0: Date.now(),
+      soll_erreicht_um: h + "T16:30:00", grenze_10h_um: h + "T17:30:00"}; stempelAnzeige(); await __ruhig();
+    const z = document.querySelector("#b-ziel"); if (!z || !z.innerText.includes("9-Stunden-Grenze um 17:30") || z.innerText.includes("10-Stunden")) throw new Error("Band: " + z?.innerText);
+    await stempelBlatt(); await __ruhig(); const f = document.querySelector("#blatt.auf #s-frei");
+    if (!f || f.getAttribute("aria-label") !== "Über 9 Stunden freigegeben") throw new Error("Haken: " + f?.getAttribute("aria-label"));
+    blattZu(); await __ruhig();`],
+];
+// Tag-Blatt mit den Karten „Art des Tages“ und „Zeiten“ (26.11.2026), Rückgängig-Leiste. Am Handy das Blatt, am Rechner die Spalte daneben.
+const FORMULAR = `await tagBearbeiten(zeitDatum); await __ruhig(); const w = document.querySelector(zeitDaneben() ? "#tag-daneben" : "#blatt-inh");`;
+// Kappzeit (Auftrag vom 25.11.2026): Zeile unter Soll und Ist der Karte des Tages (Antwort von GET /woche vorgetäuscht, nichts gespeichert)
+export const DEMO_KAPPZEIT = [
+  ["tag/kappzeit", "tag", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      return m !== "GET" || !String(p).startsWith("/woche/") ? r : {...r, tage: r.tage.map(z => z.datum !== zeitDatum ? z : {...z, kappzeit: "01:30", kappzeit_min: 90, kappzeit_grund: "vor 06:00 · über 10:00 Std."})}; };
+    await zeigen(); await __ruhig();
+    const z = document.querySelector("#tag-kappzeit"); if (!z || !z.textContent.includes("01:30") || !z.textContent.includes("vor 06:00")) throw new Error("Zeile Kappzeit fehlt");`],
+];
+export const DEMO_BLATT = [
+  // Karte „Art des Tages“: Homeoffice, Büro, Krank (nur, was Profil und Module kennen) und „Mehr“. Jeder Tipp belegt nur vor, keiner schreibt (Entscheidung 26.11.2026):
+  // alle Anfragen außer GET zählen mit; der gewählte Knopf meldet aria-pressed, danach steht das Formular wieder im Ausgangszustand
+  ["tag/blatt-schnellwahl", "tag", `const echt = api; let schreib = 0; api = (m, p, b) => { if (m !== "GET") schreib++; return echt(m, p, b); };
+    ${FORMULAR} const knoepfe = [...w.querySelectorAll(".schnellwahl [data-schnell]:not([data-schnell=mehr])")];
+    if (knoepfe.length !== 3 || !w.querySelector('.schnellwahl [data-schnell="mehr"]')) throw new Error("Knöpfe: " + knoepfe.length + " statt Homeoffice, Büro, Krank und Mehr");
+    for (const k of knoepfe) { k.click(); await __ruhig(); if (k.getAttribute("aria-pressed") !== "true") throw new Error(k.innerText + " nicht gewählt"); }
+    if (w.querySelector("#e-art").value !== "krank" || w.querySelector("#e-ho").value || w.querySelector("#e-dst").value) throw new Error("Krank nicht ohne Stunden vorbelegt");
+    if (schreib || document.querySelector("#rueck:not([hidden])")) throw new Error("Ein Tipp hat gespeichert (" + schreib + " Anfragen)");
+    api = echt; await tagBearbeiten(zeitDatum); await __ruhig();`],
+  // „Mehr“: klappt nur das Auswahlfeld „Art des Tages“ auf (aria-expanded, Fokus im Feld); die Karte „Zeiten“ bleibt, wie sie ist
+  ["tag/blatt-mehr", "tag", `${FORMULAR} const m = w.querySelector('[data-schnell="mehr"]'); if (!w.querySelector("#e-mehr").hidden) throw new Error("Auswahlfeld schon offen");
+    m.click(); await __ruhig();
+    if (w.querySelector("#e-mehr").hidden || m.getAttribute("aria-expanded") !== "true") throw new Error("„Mehr“ öffnet das Auswahlfeld nicht");
+    if (document.activeElement !== w.querySelector("#e-art")) throw new Error("Fokus nicht im Auswahlfeld");`],
+  // Karte „Zeiten“ (Rundgang-Ziel): Tageserfassung offen, Einzelerfassung darunter, ohne nötige Freigabe kein Haken, Anmerkung als Textfeld
+  ["tag/blatt-zeiten", "tag", `${FORMULAR} const t = w.querySelector("#e-zeiten-titel")?.closest(".tb-karte"); if (!t) throw new Error("Karte „Zeiten“ fehlt");
+    if (!t.querySelector("details.e-tages").open || !t.querySelector("#e-ho")) throw new Error("Tageserfassung nicht offen");
+    if (!t.querySelector("details.auf#e-einzel #e-kommen") || !t.querySelector("#e-notiz")) throw new Error("Einzelerfassung oder Anmerkung fehlt");
+    if (t.querySelectorAll("details.auf").length !== 2 || t.querySelector("details:not(.auf)")) throw new Error("Aufklapper nicht im gemeinsamen Stil details.auf");
+    if (!t.querySelector("#frei-zeile").hidden) throw new Error("Freigabe ohne Bedarf sichtbar");
+    t.scrollIntoView({block: "start"}); await __ruhig();`],
+  // Fehler zu einem Feld in der zugeklappten Einzelerfassung klappt sie auf (Antwort von PUT /tag vorgetäuscht, nichts gespeichert)
+  ["tag/blatt-fehler-aufklappen", "tag", `${FORMULAR} const echt = api; api = async (m, p, b) => { if (m === "PUT") throw new Error("Kommen und Gehen passen nicht zusammen."); return echt(m, p, b); };
+    try { const e = w.querySelector("#e-einzel"); e.open = false; __f(zeitDaneben() ? "#tag-daneben #e-ho" : "#blatt-inh #e-ho", "08:00"); w.querySelector("#e-ok").click(); await __ruhig();
+      if (!e.open || !w.querySelector("#e-fehler").textContent.includes("Kommen und Gehen")) throw new Error("Fehler klappt die Einzelerfassung nicht auf"); }
+    finally { api = echt; }`],
+  // Stunden über der Tagesgrenze: erst dann erscheint „Über 10 Stunden freigegeben“
+  ["tag/blatt-freigabe", "tag", `${FORMULAR} __f(zeitDaneben() ? "#tag-daneben #e-ho" : "#blatt-inh #e-ho", "11:00"); await __ruhig();
+    const z = w.querySelector("#frei-zeile"); if (z.hidden) throw new Error("Freigabe fehlt bei 11:00 Std.");
+    z.scrollIntoView({block: "nearest"}); await __ruhig();`],
+  // Debugging 29.11. eingaben2 Runde 2: Ein Urlaubstag, der den Erholungsurlaub ins Minus bringt, zeigt im Blatt denselben Hinweis wie die Seite Urlaub
+  // (Antwort von GET /urlaub/<J> vorgetäuscht: Rest 0, nichts gespeichert; die Demo trägt nie mehr Urlaub ein als verfügbar)
+  ["tag/blatt-urlaub-minus", "tag", `const echt = api; api = async (m, p, b) => m === "GET" && String(p).startsWith("/urlaub/") ? {...await echt(m, p, b), rest: 0} : echt(m, p, b);
+    try { ${FORMULAR} w.querySelector('[data-schnell="mehr"]').click(); await __ruhig(); const a = w.querySelector("#e-art");
+      if (a.value === "urlaub") throw new Error("Tag ist schon Urlaub"); a.value = "urlaub"; a.dispatchEvent(new Event("change")); await __ruhig();
+      const h = w.querySelector("#ur-minus-zeile .ur-minus"); if (!h || !/1\\sTag\\b/.test(h.innerText)) throw new Error("Hinweis Urlaub im Minus fehlt im Blatt");
+      h.scrollIntoView({block: "center"}); await __ruhig(); }
+    finally { api = echt; }`],
+  // „Krank“ belegt nur vor, erst „Speichern“ schreibt: Leiste mit „Gespeichert.“ und Knopf; die Antwort ist vorgetäuscht (nichts gespeichert), die Uhr der Leiste angehalten
+  ["tag/gespeichert-rueckgaengig", "tag", `const echt = api; api = (m, p, b) => m === "PUT" && p === "/tag" ? Promise.resolve({ok: true, rueckgaengig: {id: "0123456789abcdef", text: "Gespeichert."}}) : echt(m, p, b);
+    rueckWarten = () => {}; ${FORMULAR} w.querySelector('[data-schnell="krank"]').click(); await __ruhig();
+    if (document.querySelector("#rueck:not([hidden])")) throw new Error("„Krank“ hat schon gespeichert");
+    w.querySelector("#e-ok").click(); await __ruhig();
+    const r = document.querySelector("#rueck:not([hidden])");
+    if (!r || !r.innerText.includes("Gespeichert.") || !r.querySelector("button")) throw new Error("Rückgängig-Leiste fehlt");
+    // bfc-20: am Handy rollt die Seite den Tag und seine Knöpfe über die Leiste (gemessen vor dem Bild, das auf Bildlauf 0 zurücksetzt)
+    await new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f)));
+    const zeile = [...document.querySelectorAll('#inhalt [data-d="' + zeitDatum + '"]')].find(e => e.offsetParent);
+    const frei = [zeile, ...document.querySelectorAll("#tag-knoepfe button")].filter(e => e?.offsetParent);   // Tag und seine Knöpfe darunter
+    if (!zeitDaneben() && frei.some(e => e.getBoundingClientRect().bottom > r.getBoundingClientRect().top)) throw new Error("Rückgängig-Leiste verdeckt den Tag oder seine Knöpfe");`],
+];
+
+// Auftrag 29.11. tagleer: Leerzustände und „+ neuer Eintrag“ der Seite Tag.
+// Alle Tage der Woche ohne Eintrag (GET /woche vorgetäuscht, nichts gespeichert); danach zeigt die Seite Tag d.
+export const ALLE_LEER = `const echtL = api; api = async (m, p, b) => { const r = await echtL(m, p, b);
+      if (m !== "GET" || !String(p).startsWith("/woche/")) return r;
+      return {...r, tage: r.tage.map(z => ({...z, ho: "", dst: "", art: "", notiz: "", ist_min: 0, ist_soll_min: 0, kommen: "", gehen: "", pause: "", eintraege: [], saldo: "", freizeit: ""}))}; };`;
+const TAG_LEER = d => `${ALLE_LEER} history.replaceState(history.state, "", zeitAdresse("tag", ${d})); await zeigen(); await __ruhig();
+    const k = document.querySelector("#inhalt .zeit-leer button"); if (!k) throw new Error("Leerkarte fehlt");`;
+export const DEMO_TAGLEER = [
+  // P8: Der heutige leere Tag heißt „Heute eintragen“ und öffnet genau heute
+  ["tag/leer-heute", "tag", `${TAG_LEER("zeitHeuteIso()")}
+    if (k.innerText.trim() !== "Heute eintragen" || JSON.parse(k.dataset.arg)[0] !== zeitHeuteIso()) throw new Error("Knopf: " + k.innerText + " " + k.dataset.arg);`],
+  // P8: Ein früherer leerer Tag: „Für diesen Tag eintragen“ öffnet das Formular genau dieses Tages
+  ["tag/leer-anderer-tag", "tag", `const d = zeitBlaetternDatum("tag", zeitHeuteIso(), -3); ${TAG_LEER("d")}
+    if (!inLaufenderWoche(d, zeitHeuteIso()) && document.querySelector("#inhalt .leer-tag")) throw new Error("„noch nichts eingetragen“ in früherer Woche");   // P7
+    if (k.innerText.trim() !== "Für diesen Tag eintragen" || JSON.parse(k.dataset.arg)[0] !== d) throw new Error("Knopf: " + k.innerText + " " + k.dataset.arg);
+    k.click(); await __ruhig(); ${FORMULAR_DES_TAGES}
+    if (zeitDaneben() && w.dataset.d !== d) throw new Error("Spalte zeigt " + w.dataset.d + " statt " + d);`],
+  // P5: „+ neuer Eintrag“ öffnet dasselbe Formular wie „Bearbeiten“, die Einzelerfassung offen mit einem leeren Block unter den zwei Einträgen
+  ["tag/neuer-eintrag", "tag", `${ZWEI_EINTRAEGE} const n = document.querySelector("#inhalt .eintrag-neu");
+    if (!n || n.innerText.trim() !== "+ neuer Eintrag" || n.offsetHeight < 44) throw new Error("„+ neuer Eintrag“ fehlt oder unter 44 px");
+    n.click(); await __ruhig(); ${FORMULAR_DES_TAGES}
+    const b = w.querySelectorAll("#e-liste .e-block"); if (!w.querySelector("#e-einzel").open || b.length !== 3) throw new Error("Blöcke: " + b.length + " statt 3");
+    if (b[2].querySelector('[data-feld="kommen"]').value) throw new Error("neuer Block nicht leer");`],
+  // P1: Unter „Bearbeiten“ und „Stempeluhr“ steht der Gleitzeit-Verlauf mit demselben Abstand wie zwischen zwei Karten (nur am Handy, am Rechner gibt es die Knöpfe nicht)
+  ["tag/gleitzeit-verlauf-abstand", "tag", `const k = document.querySelector("#tag-knoepfe"), v = document.querySelector("#inhalt .gz-verlauf")?.closest(".card");
+    if (!k || !v) throw new Error("Knöpfe oder Verlauf fehlen");
+    const abstand = v.getBoundingClientRect().top - k.getBoundingClientRect().bottom, soll = parseFloat(getComputedStyle(v).marginBottom);   // Rand unten jeder Karte
+    if (Math.abs(abstand - soll) > 1) throw new Error("Abstand " + abstand + " statt " + soll);
+    v.scrollIntoView({block: "center"});`, {nur: "handy"}],
+];
+
+// Auftrag 29.11. sichtfix: Leerkarte nur am wirklich leeren Tag (ein Tag mit Kappzeit ist nicht leer), und mit Leerkarte steht der Satz nur einmal da.
+export const DEMO_SICHTFIX = [
+  ["tag/kappzeit-ohne-leerkarte", "tag", `${ALLE_LEER} const echtK = api; api = async (m, p, b) => { const r = await echtK(m, p, b);
+      return m !== "GET" || !String(p).startsWith("/woche/") ? r : {...r, tage: r.tage.map(z => z.datum !== zeitDatum ? z : {...z, kappzeit: "01:30", kappzeit_min: 90, kappzeit_grund: "vor 06:00 · über 10:00 Std."})}; };
+    await zeigen(); await __ruhig();
+    if (document.querySelector("#inhalt .zeit-leer") || /nichts eingetragen/i.test(document.querySelector("#inhalt").innerText)) throw new Error("Leerkarte oder Leer-Satz trotz Kappzeit");
+    if (!document.querySelector("#tag-kappzeit")?.textContent.includes("01:30")) throw new Error("Zeile Kappzeit fehlt");`],
+  ["tag/leer-satz-einmal", "tag", `${TAG_LEER("zeitHeuteIso()")}
+    const n = (document.querySelector("#inhalt").innerText.match(/nichts eingetragen/gi) || []).length;
+    if (n !== 1) throw new Error("„nichts eingetragen“ steht " + n + "-mal da");`],
+];
+
+// Debugging 29.11. altertag, echte Daten (designfix, Entscheidung des Entwicklers): Urlaubstag am Freitag dieser Woche, der danach frei geworden ist
+// (eigener freier Tag) und so nicht mehr gespeichert werden könnte. Seite Tag: Hinweis mit Knopf „Ändern oder leeren“, am Rechner auch im Formular daneben.
+export const ALTER_TAG = `const __h = isoZuDatum(zeitHeuteIso()); __h.setDate(__h.getDate() + 4 - (__h.getDay() + 6) % 7);
+    const altTag = iso(__h.getFullYear(), __h.getMonth() + 1, __h.getDate());`;
+const URLAUB_AM_ALTTAG = `if (await __api("PUT", "/tag", {datum: altTag, ho: "", dst: "", art: "urlaub", notiz: ""}) !== 200) throw new Error("Urlaubstag lässt sich nicht speichern");`;
+// Vorher im Dienst: Urlaub speichern, danach den Tag zu den eigenen freien Tagen des Jahres nehmen (die bisherigen bleiben)
+export const ALTER_TAG_ANLEGEN = `${ALTER_TAG} ${URLAUB_AM_ALTTAG} const __j = altTag.slice(0, 4), __frei = (await (await fetch("api/urlaub/" + __j)).json()).eigene_frei;
+    if (await __api("PUT", "/urlaub", {jahr: +__j, eigene_frei: [...__frei, {datum: altTag, name: "Freier Tag"}]}) !== 200) throw new Error("Freier Tag lässt sich nicht anlegen");`;
+// Vorher im Dienst: Urlaub speichern, danach eine Elternzeit über die ganze Woche (Regeln nur außerhalb der Demo änderbar, darum Leer-Phase)
+export const ELTERNZEIT_UEBER_ALTTAG = `${ALTER_TAG} ${URLAUB_AM_ALTTAG} const __mo = new Date(__h); __mo.setDate(__mo.getDate() - 4); const __so = new Date(__h); __so.setDate(__so.getDate() + 2);
+    if (await __api("POST", "/abschnitt", {von: iso(__mo.getFullYear(), __mo.getMonth() + 1, __mo.getDate()), bis: iso(__so.getFullYear(), __so.getMonth() + 1, __so.getDate()), art: "elternzeit", wochenstunden: 0, arbeitstage: ""}) !== 200) throw new Error("Elternzeit lässt sich nicht anlegen");`;
+// Seite Tag des alten Tages: Karte mit dem Hinweis und Knopf, am Rechner auch im Formular daneben
+const ALTER_TAG_KARTE = hinweis => `${ALTER_TAG} history.replaceState(history.state, "", zeitAdresse("tag", altTag)); await zeigen(); await __ruhig();
+    const k = document.querySelector("#inhalt .kein-werktag-karte");
+    if (!k || !k.innerText.replace(/ /g, " ").includes(${hinweis})) throw new Error("Hinweis fehlt auf der Seite Tag: " + (k?.innerText || "keine Karte"));
+    const b = k.querySelector('button[data-klick="tagBearbeiten"]'); if (!b || b.innerText !== ALTER_TAG_KNOPF) throw new Error("Knopf zum Ändern oder Leeren fehlt");
+    if (zeitDaneben() && !document.querySelector("#tag-daneben .fehler")?.innerText.replace(/ /g, " ").includes(${hinweis})) throw new Error("Formular daneben ohne Hinweis");`;
+export const DEMO_ALTERTAG = [
+  ["tag/alter-tag-kein-werktag", "tag", ALTER_TAG_KARTE("ALTER_TAG_HINWEIS"), {vorher: ALTER_TAG_ANLEGEN}],
+];
+// Debugging 29.11. brueckenez, echte Wegwerf-Daten: Unbezahlter Urlaub (0 Std.) über die ganze Woche des alten Tages, ohne Urlaubstag
+const UNBEZAHLT_UEBER_ALTTAG = `${ALTER_TAG} const __mo = new Date(__h); __mo.setDate(__mo.getDate() - 4); const __so = new Date(__h); __so.setDate(__so.getDate() + 2);
+    if (await __api("POST", "/abschnitt", {von: iso(__mo.getFullYear(), __mo.getMonth() + 1, __mo.getDate()), bis: iso(__so.getFullYear(), __so.getMonth() + 1, __so.getDate()), art: "sonderurlaub", wochenstunden: 0, arbeitstage: ""}) !== 200) throw new Error("Unbezahlten Urlaub lässt sich nicht anlegen");`;
+// Urlaub an diesem Tag speichern: der Dienst lehnt ab, die Meldung steht im Formular, die gewählte Art bleibt
+const UNBEZAHLT_ABLEHNUNG = `${ALTER_TAG} await tagBearbeiten(altTag); document.querySelector('[data-schnell="mehr"]').click(); __f("#e-art", "urlaub"); await __ruhig();
+    document.querySelector("#e-ok").click(); await __ruhig();
+    if (!document.querySelector("#e-fehler")?.innerText.includes("Im unbezahlten Urlaub wird kein Urlaub gebraucht.")) throw new Error("Ablehnung fehlt: " + (document.querySelector("#e-fehler")?.innerText || "kein Fehlerfeld"));
+    if (document.querySelector("#e-art").value !== "urlaub") throw new Error("Eingabe verloren");
+    if (document.activeElement?.id !== "e-art" || document.querySelector("#e-art").getAttribute("aria-invalid") !== "true") throw new Error("Fokus nicht auf der Art");`;
+// Debugging 29.11. ezurlaub, echte Daten (designfix): Urlaubstag, über den danach eine Elternzeit gelegt wurde (Hinweis seit brueckenez mit der Art)
+export const LEER_ALTERTAG = [
+  ["tag/elternzeit-urlaub", "tag", ALTER_TAG_KARTE('ohneStundenHinweis("Elternzeit (0 Std.)")'), {vorher: ELTERNZEIT_UEBER_ALTTAG}],
+  ["tag/unbezahlt-urlaub-abgelehnt", "tag", UNBEZAHLT_ABLEHNUNG, {vorher: UNBEZAHLT_UEBER_ALTTAG}],
+];

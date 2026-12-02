@@ -1,0 +1,31 @@
+/* Seite Monatsnachweis: Vorschau wie das Dokument (dokument.nachweis_dokument). Den Monat wählt der Kopf ‹ Titel › (grundlage.js, kopfHtml). */
+body[data-design=web][data-seite=monatsnachweis] :is(header,main){max-width:calc(var(--lesebreite) + 64px)}
+body[data-design=web][data-seite=monatsnachweis] #stempel-banner{max-width:var(--lesebreite)}
+/* Titel und „Erstellt am“ wie im PDF, kleiner als der Seitentitel; am Handy rücken sie wie die übrigen Kinder der Karte ein */
+.nachweis-titel{margin:14px 0 0;font-size:20px;font-weight:700}
+.nachweis-datum{margin:2px 0 10px;font-size:13px;color:var(--mut)}
+body[data-design=handy] .card>:is(.nachweis-titel,.nachweis-datum,.nachweis-unterschrift){margin-left:16px;margin-right:16px}
+/* Freie Tage (Wochenende, Feiertag) grau wie im PDF (dokument.Zeile.frei); Werktage ohne Arbeit bei Teilzeit bleiben weiß (U23) */
+.nachweis tr.frei td{background:var(--frei);color:var(--mut)}
+/* Anmerkung und Werte links bündig; ein Wort, das auch in der engen Darstellung nicht passt (130 % Schrift), bricht als Rückfall um; ohne hyphens:auto, denn Chrome lädt das Trenn-Wörterbuch erst nach und trennte sonst je nach Zeitpunkt anders; Gehen nach Mitternacht „02:00 (+1)“ darf vor der Klammer umbrechen */
+.nachweis :is(td,th).anm{text-align:left;white-space:normal;overflow-wrap:anywhere;hyphens:manual}
+.nachweis td.geh{white-space:normal}
+/* Anmerkung neben den Zeiten nie schmaler als 7 em (drei Zeilen für „Gleittag (Überstundenabbau)“, am Handy 360 px rollt nichts) (bei 360 px schrumpfte sie auf 10 px, ein Buchstabe je Zeile); reicht die Karte nicht, rollt die Tabelle (unten) */
+.nachweis.mit-zeiten td.anm{min-width:7em}
+/* Sechs Spalten mit Beginn und Ende passen in eine schmale Karte (Handy 375 px, Web 768 px neben der Seitenleiste) nur mit engerem Abstand und kleinerem Kopf; maßgeblich ist darum die Breite der Tabelle, nicht des Fensters */
+.tbl:has(>.nachweis.mit-zeiten){container-type:inline-size}
+@container (max-width:479px){.nachweis.mit-zeiten{font-size:13px}.nachweis.mit-zeiten :is(th,td){padding-left:2px;padding-right:2px}
+  .nachweis.mit-zeiten th{font-size:11px;text-transform:none;letter-spacing:0}.nachweis.mit-zeiten td.anm{font-size:11px}}
+/* Reichen auch die festen Spalten (Zeiten) nicht (130 % Schrift), rollt die Tabelle in ihrem Rahmen, statt die Seite zu weiten */
+body[data-seite=monatsnachweis] .tbl{overflow-x:auto}
+/* Unterschriften am Ende der Vorschau wie im PDF: Ort und Datum schmal, Unterschrift breit (mit Vorgesetzter/Vorgesetzte drei gleiche Spalten);
+   Platz über der Linie zum Unterschreiben, darunter klein die Beschriftung und der Name. In einer schmalen Karte untereinander. */
+.nachweis-unterschrift{display:grid;grid-template-columns:1fr 2fr;gap:18px;margin:18px 0 0}
+.nachweis-unterschrift.drei{grid-template-columns:repeat(3,1fr)}
+.nu-spalte{display:flex;flex-direction:column;min-width:0}
+.nu-wert{min-height:56px;display:flex;align-items:flex-end;padding-bottom:2px;border-bottom:1px solid var(--tx);overflow-wrap:anywhere}
+.nu-spalte small{font-size:12px;color:var(--mut);margin-top:3px}
+.nu-spalte b{font-size:14px;overflow-wrap:anywhere;min-height:1.3em}
+.card:has(>.nachweis-unterschrift){container-type:inline-size}
+@container (max-width:479px){.nachweis-unterschrift,.nachweis-unterschrift.drei{grid-template-columns:1fr}}
+body[data-design=handy] .card>.nachweis-unterschrift:last-child{margin-bottom:16px}

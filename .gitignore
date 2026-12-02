@@ -1,0 +1,21 @@
+# Daten gehören nie ins Git (data: Server-Fassung, daten: Desktop-Fassung aus dem Quelltext gestartet)
+data/
+/daten/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.zsich
+# Geräte-Schlüssel und Token, Listen und Sitzungen des Anmeldedienstes, Signier-Schlüssel
+geraet.json
+anmeldedienst.json
+pfoertner.json
+sitzungen.json
+*.sperre
+keystore.properties
+*.jks
+__pycache__/
+*.pyc
+.env
+# Wissensgraph der Kopie (graphify), nur lokal
+graphify-out/

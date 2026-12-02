@@ -1,0 +1,499 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""Testläufer der Zeiterfassung: Testdateien, Klassen oder einzelne Methoden, je in einem eigenen Prozess, parallel auf allen Kernen.
+
+Aufruf im Projektordner:
+  py -3.15 tests_laufen.py              alle Tests (vor dem Bau)
+  py -3.15 tests_laufen.py --schnell    nur die Testdateien, die von geänderten Dateien betroffen sind (git gegen HEAD und neue Dateien; während der Arbeit)
+  py -3.15 tests_laufen.py --seit <Stand>   wie --schnell, aber gegen den Abzweig (merge-base) von einem Stand (Zweig, Tag, Commit); geänderte
+                                            Testdateien laufen danach auch in einer frisch gebauten Weitergabe-Kopie (Temp-Ordner)
+  (--geaendert ist der frühere Name von --schnell). Der volle Lauf bleibt Pflicht vor Merge, Bau und Release.
+  Dateinamen nimmt der Testläufer nicht (Rückgabe 2); eine einzelne Datei: py -3.15 -m unittest tests.test_<name>
+
+Dateien, die beim letzten Lauf länger als GRENZE_TEILEN brauchten, laufen als einzelne Testklassen (lange Klassen als einzelne Methoden) parallel; die längsten starten zuerst.
+Die Laufzeiten stehen in tests/__pycache__ (nicht im Git). Eine Datei oder Klasse, die unter Last rot wird, läuft einzeln nach. Ist sie dann grün, steht sie als „FLACKERT“ im Bericht, der Lauf gilt als grün.
+Ein Teil, der länger als ZEITLIMIT_S läuft, wird beendet und ist rot („Zeitüberschreitung“).
+web_bauen.py, weitergabe_bauen.py und alles_bauen.py rufen vor_dem_bau() auf: alle Tests, außer der Stand ist schon grün getestet; rot bricht den Bau ab
+(abschalten nur bewusst mit der Umgebungsvariable TESTS=aus).
+"""
+import ast
+import collections
+import concurrent.futures
+import contextlib
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+from werkzeuge import lauf_sperre
+
+REPO = os.path.dirname(os.path.abspath(__file__))
+TESTORDNER = "tests"
+TEST_PRAEFIX = "test_"
+WEB_ORDNER = "app/web/"
+MODUL_ORDNER = ("app", "", "app/kern", "app/daten", "app/ausgabe", "app/routen", "werkzeuge", "werkzeuge/bauen", "werkzeuge/pruefen")                                          # dort liegen einbindbare Module (app/*.py und Skripte im Stammordner)
+WEB_TESTS = {"test_webapp", "test_sicherheit", "test_waechter", "test_altstand"}   # Wächter und Altstand prüfen die Oberfläche, ohne eine Datei beim Namen zu nennen
+WEB_HELFER = "webtext"                                               # tests/webtext.py: wer die Oberfläche darüber liest, läuft bei jeder Änderung unter app/web mit
+APP_MODUL_TESTS = {"test_bericht", "test_waechter"}                  # test_keine_verbindung_nach_aussen und der Wächter (Schichten) lesen jedes app/*.py
+ALTSTAND_TESTS = {"test_altstand"}
+ZUSTAENDE_ORDNER = "werkzeuge/pruefen/zustaende/"                                      # Zustände der Design-Prüfung je Seite (Team P)
+ZUSTAENDE_TESTS = {"test_webapp", "test_pruef_design"}              # lesen zustaende/*.mjs über glob, ohne einen Dateinamen zu nennen
+DESIGN_SKRIPT, DESIGN_MODUL = "werkzeuge/pruefen/pruef_design.mjs", "pruef_design"   # wer eines nutzt, liest die Zustände (--liste) ohne Dateinamen
+ALTSTAND_MODULE = {"sync", "bericht", "woche", "export"}         # test_altstand prüft ihre Ergebnisse an Altdaten nur über HTTP und Dateien, ohne Import
+SERVER = "app/server.py"
+WIE_SERVER = ("app/routen/", "app/routen/eingabe.py", "app/routen/anschluesse.py", "app/routen/kopplung.py", "app/routen/ziele.py")   # seit dem Schnitt (Runde 1.4): Teile von server.py, die Tests binden server ein
+IMMER_BEI_AENDERUNG = {"test_rechenwerte"}                           # CLAUDE.md: vor und nach jeder Änderung grün
+KERN_ORDNER = "app/kern"
+RECHENKERN = {"regeln", "urlaub", "woche", "bericht"}                # CLAUDE.md „Zählregeln“: besonders streng prüfen
+RECHENKERN_TESTS = {"test_rechenwerte", "test_zaehlregeln", "test_regeln", "test_urlaub", "test_bericht", "test_altstand"}   # dazu jeder Test, der ein Kern-Modul einbindet
+SCHNELL = ("--schnell", "--geaendert")                               # --geaendert: früherer Name
+SEIT = "--seit"
+HILFE = ("--help", "-h")
+NUR_IMPORTE = {"test_tests_laufen"}                                  # ihre Texte sind Beispielpfade, keine gelesenen Dateien
+UMGEBUNG = {**os.environ, "PYTHONPATH": "app"}
+AUSGABE_ENDE = 3000                                                  # so viele Zeichen der Ausgabe einer roten Datei
+ANZAHL_MUSTER = re.compile(r"Ran (\d+) test")
+UEBERSPRUNGEN_MUSTER = re.compile(r"skipped=(\d+)")
+GRENZE_TEILEN = 20.0                                                 # Sekunden; länger laufende Dateien werden in Klassen geteilt
+DAUER_DATEI = os.path.join(REPO, TESTORDNER, "__pycache__", "tests_laufen_dauer.json")
+LANGSAMSTE = 5
+KEINE_TESTS = 5                                                      # Rückgabe von unittest bei „NO TESTS RAN“ (Basisklasse ohne eigene Tests)
+UEBERSPRUNGEN_BEIM_LADEN = "unittest.case.SkipTest"                 # letzte Zeile, wenn eine Datei beim Laden SkipTest wirft
+TESTCASE = "TestCase"
+GEMEINSAMER_AUFBAU = "setUpClass"                                    # Methoden solcher Klassen teilen Zustand und bleiben zusammen
+OHNE_TESTBEZUG = (".md", ".jpg", ".png")                             # Doku und Bilder, die kein Test liest: lösen keine Tests aus
+REFERENZ_ORDNER = "doku/design/referenz/"                            # Referenzen der Design-Prüfung: Bilder ohne Testbezug
+REFERENZ_TESTS = {"test_pruef_design"}                               # prüft alle Referenz-Texte über den Ordner auf Heimnetz-Angaben
+VORLAGEN_ORDNER = ".claude/workflows/vorlagen/"                      # Workflow-Vorlagen
+VORLAGEN_TESTS = {"test_workflow_neu", "test_ablauf_waechter"}       # lesen die Vorlagen über den Ordner, ohne jeden Dateinamen zu nennen
+ZEITLIMIT_S = 900                                                    # Sekunden je Teil; ein hängender Test (wartet auf einen Anschluss) hält sonst alles auf
+MERKER = os.path.join(REPO, "build", "tests-gruen.json")             # {"stand": Summe des letzten vollen grünen Laufs} für vor_dem_bau
+STAND_ORDNER = ("app", TESTORDNER, "anmeldedienst", "mobil", "werkzeuge")             # was die Tests prüfen oder lesen; dazu die Werkzeuge im Stammordner
+GLEICHZEITIG = max(2, (os.cpu_count() or 4) // 2)   # halbe Kernzahl: jeder Teil startet selbst Dienste, node und git; mit allen Kernen war der Rechner überlastet und Tests flackerten (Messung 19.11.2026)
+STAND_DATEIEN = ("doku/design_pruefung.js",)                         # liest test_webapp
+WERKZEUG_ENDUNGEN = (".py", ".mjs", ".yaml")                         # Skripte und compose.yaml (test_sicherheit, test_weitergabe_nas)
+KOPIE_PRAEFIX = "tests-kopie-"                                       # Wegwerf-Ordner der Weitergabe-Kopie bei --seit (Plan 17), im Temp-Ordner
+NICHT_IM_STAND = {"__pycache__", "build", ".gradle"}                 # Dauern des Läufers und Bauergebnisse (mobil/android: über 100 MB): kein Test hängt daran
+
+Ergebnis = collections.namedtuple("Ergebnis", "modul ok anzahl ausgabe dauer uebersprungen", defaults=(0.0, 0))   # modul: Datei, Datei.Klasse oder Datei.Klasse.Methode
+
+
+def testdateien():
+    """Namen aller Testmodule in tests/ (ohne .py), sortiert."""
+    ordner = os.path.join(REPO, TESTORDNER)
+    return sorted(n[:-3] for n in os.listdir(ordner) if n.startswith(TEST_PRAEFIX) and n.endswith(".py"))
+
+
+def bezuege(modul):
+    """Was eine Testdatei braucht: (eingebundene Module, Texte im Quelltext). Texte decken gelesene Dateien wie „app.js“ ab.
+    Bei NUR_IMPORTE zählen nur die Module."""
+    with open(os.path.join(REPO, TESTORDNER, modul + ".py"), encoding="utf-8") as f:
+        baum = ast.parse(f.read())
+    module, texte = set(), set()
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Import):
+            module |= {a.name.split(".")[0] for a in knoten.names}
+        elif isinstance(knoten, ast.ImportFrom) and knoten.module:
+            module |= {knoten.module.split(".")[0], knoten.module.split(".")[-1]} | {a.name for a in knoten.names}
+        elif isinstance(knoten, ast.Constant) and isinstance(knoten.value, str):
+            texte.add(knoten.value.replace("\\", "/"))
+    return module, set() if modul in NUR_IMPORTE else texte
+
+
+def testklassen(modul):
+    """Testklassen einer Datei mit den Methoden, die einzeln laufen dürfen: Klassen auf oberster Ebene, die (auch über Klassen derselben Datei)
+    von einem TestCase erben. Einzeln nur bei Klassen direkt von TestCase ohne GEMEINSAMER_AUFBAU, sonst leer (geerbte Tests, geteilter Zustand)."""
+    with open(os.path.join(REPO, TESTORDNER, modul + ".py"), encoding="utf-8") as f:
+        baum = ast.parse(f.read())
+    klassen = [k for k in baum.body if isinstance(k, ast.ClassDef)]
+    # Basisklassen aus anderen Testdateien (from tests.test_x import Basis) erben von TestCase; sonst fehlten ihre Erben beim Teilen
+    # auch ohne Paketnamen (from test_x import Basis), wie die meisten Testdateien importieren
+    tests = {a.asname or a.name for k in baum.body if isinstance(k, ast.ImportFrom)
+             and ((k.module or "").startswith(TESTORDNER + ".") or (k.module or "").startswith("test_")) for a in k.names}
+    # ebenso Basisklassen über ein eingebundenes Testmodul (import test_x as ts; class K(ts.Basis)), sonst fehlte K beim Teilen
+    module = {a.asname or a.name for k in baum.body if isinstance(k, ast.Import) for a in k.names if a.name.startswith("test_")}
+    fremd = lambda b: isinstance(b, ast.Attribute) and isinstance(b.value, ast.Name) and b.value.id in module
+    while True:
+        neu = {k.name for k in klassen if any(ast.unparse(b).endswith(TESTCASE) or ast.unparse(b) in tests or fremd(b) for b in k.bases)} - tests
+        if not neu:
+            return {k.name: einzeln_startbar(k) for k in klassen if k.name in tests}
+        tests |= neu
+
+
+def einzeln_startbar(klasse):
+    """Testmethoden der Klasse, wenn jede für sich laufen kann, sonst leer."""
+    namen = [f.name for f in klasse.body if isinstance(f, ast.FunctionDef)]
+    nur_testcase = all(ast.unparse(b).endswith(TESTCASE) for b in klasse.bases)
+    return [n for n in namen if n.startswith(TEST_PRAEFIX)] if nur_testcase and GEMEINSAMER_AUFBAU not in namen else []
+
+
+def teilen(modul, dauer):
+    """Teile einer Datei: über der Grenze ihre Klassen; eine lange oder noch ungemessene Klasse, deren Methoden einzeln laufen dürfen, in diese Methoden."""
+    if dauer.get(modul, 0) <= GRENZE_TEILEN:
+        return [modul]
+    try:
+        klassen = testklassen(modul)
+    except SyntaxError:                                              # gerade in Arbeit: ganz starten, dann meldet sie sich rot
+        return [modul]
+    teile = []
+    for klasse, methoden in klassen.items():
+        name = f"{modul}.{klasse}"
+        lang = dauer.get(name, GRENZE_TEILEN + 1) > GRENZE_TEILEN and methoden
+        teile += [f"{name}.{m}" for m in methoden] if lang else [name]
+    return teile or [modul]
+
+
+def einheiten(module, dauer):
+    """Was parallel startet (Datei, „Datei.Klasse“ oder „Datei.Klasse.Methode“), nach letzter Dauer absteigend."""
+    def geschaetzt(einheit):
+        """Gemerkte Dauer der Einheit, sonst die ihres nächsten gemessenen Ganzen."""
+        teile = einheit.split(".")
+        return next((dauer[".".join(teile[:i])] for i in range(len(teile), 0, -1) if ".".join(teile[:i]) in dauer), 0)
+    return sorted((e for m in module for e in teilen(m, dauer)), key=lambda e: -geschaetzt(e))
+
+
+def dauer_je_datei(ergebnisse):
+    """Laufzeit je Einheit, dazu je Klasse und Datei die Summe ihrer Teile."""
+    dauer = {}
+    for e in ergebnisse:
+        teile = e.modul.split(".")
+        for i in range(1, len(teile) + 1):
+            name = ".".join(teile[:i])
+            dauer[name] = dauer.get(name, 0) + e.dauer
+    return dauer
+
+
+def dauer_lesen():
+    """Gemerkte Laufzeiten des letzten Laufs (leer, wenn es keine gibt)."""
+    try:
+        with open(DAUER_DATEI, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def dauer_merken(dauer):
+    """Ergänzt die gemerkten Laufzeiten um die neuen Werte."""
+    os.makedirs(os.path.dirname(DAUER_DATEI), exist_ok=True)
+    with open(DAUER_DATEI, "w", encoding="utf-8") as f:
+        json.dump({**dauer_lesen(), **dauer}, f, indent=1, sort_keys=True)
+
+
+def liest_datei(texte, pfad):
+    """True, wenn ein Text der Testdatei den Dateinamen (mit Endung) oder den Pfad nennt."""
+    name = os.path.basename(pfad)
+    return any(t == name or t.endswith("/" + name) for t in texte)
+
+
+def ist_modul(pfad):
+    """True für einbindbare Python-Dateien (app/*.py und Skripte im Stammordner)."""
+    return pfad.endswith(".py") and os.path.dirname(pfad) in MODUL_ORDNER
+
+
+def treffer_fuer(pfad, bezug):
+    """Testdateien, die zu einer geänderten Datei gehören (leer: unbekannt)."""
+    stamm = os.path.basename(pfad)[:-3]
+    treffer = {t for t, (module, texte) in bezug.items() if (ist_modul(pfad) and stamm in module) or liest_datei(texte, pfad)}
+    if pfad.startswith(WEB_ORDNER):
+        treffer |= WEB_TESTS | {t for t, (module, _) in bezug.items() if WEB_HELFER in module}
+    if pfad.startswith(ZUSTAENDE_ORDNER):
+        treffer |= ZUSTAENDE_TESTS | {t for t, (module, texte) in bezug.items() if DESIGN_MODUL in module or liest_datei(texte, DESIGN_SKRIPT)}
+    if ist_modul(pfad) and os.path.dirname(pfad).split("/")[0] == "app":
+        treffer |= APP_MODUL_TESTS | (ALTSTAND_TESTS if stamm in ALTSTAND_MODULE else set())
+    if os.path.dirname(pfad) == KERN_ORDNER and stamm in RECHENKERN:   # die vier rufen einander: was eines einbindet, hängt an allen
+        treffer |= RECHENKERN_TESTS | {t for t, (module, _) in bezug.items() if module & RECHENKERN}
+    if pfad.startswith(WIE_SERVER):
+        treffer |= treffer_fuer(SERVER, bezug)
+    if pfad.startswith(VORLAGEN_ORDNER):
+        treffer |= VORLAGEN_TESTS & set(bezug)
+    if pfad.startswith(REFERENZ_ORDNER) and pfad.endswith(".txt"):
+        treffer |= REFERENZ_TESTS & set(bezug)
+    return treffer
+
+
+def betroffene_tests(geaendert, alle=None):
+    """Testmodule zu den geänderten Pfaden (Schreibweise wie git, mit /).
+    Eine geänderte Testdatei läuft selbst mit, eine gelöschte nicht, eine mit Syntaxfehler immer. Ist eine Datei keiner Testdatei zuzuordnen, laufen alle.
+    shortcut: nur direkte Bezüge (Import, Dateiname); was über ein anderes Modul durchschlägt, fängt der volle Lauf vor dem Bau."""
+    alle = testdateien() if alle is None else alle
+    bezug, kaputt = {}, set()
+    for t in alle:
+        try:
+            bezug[t] = bezuege(t)
+        except SyntaxError:                                          # gerade in Arbeit: läuft mit und meldet sich rot
+            kaputt.add(t)
+    wahl = set()
+    for pfad in (p.replace("\\", "/") for p in geaendert):
+        name = os.path.basename(pfad)
+        if os.path.dirname(pfad) == TESTORDNER and name.startswith(TEST_PRAEFIX) and name.endswith(".py"):
+            wahl |= {name[:-3]} & set(alle)
+            continue
+        treffer = treffer_fuer(pfad, bezug)
+        if not treffer:
+            if pfad.endswith(OHNE_TESTBEZUG) or pfad.startswith(REFERENZ_ORDNER):
+                continue
+            return list(alle)
+        wahl |= treffer | IMMER_BEI_AENDERUNG | kaputt
+    return sorted(wahl & set(alle))
+
+
+def git_liste(*argumente):
+    """Pfadliste aus einem git-Befehl im Projektordner."""
+    p = subprocess.run(["git", *argumente], cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=True)
+    return [z for z in p.stdout.splitlines() if z]
+
+
+def geaenderte_dateien(seit=""):
+    """Geänderte (Arbeitsbaum gegen den Abzweig von seit, ohne Angabe gegen HEAD, auch gelöschte) und neue, nicht ignorierte Dateien.
+    Der Abzweig (merge-base), damit, was seit ihm nur in seit dazukam (main läuft weiter), nicht als eigene Änderung zählt.
+    Fehler: subprocess.CalledProcessError, wenn git den Stand nicht kennt."""
+    basis = git_liste("merge-base", seit, "HEAD")[0] if seit else "HEAD"
+    return git_liste("diff", "--name-only", basis, "--") + git_liste("ls-files", "--others", "--exclude-standard")
+
+
+def seit_wert(argumente):
+    """Der Stand hinter --seit ("" ohne --seit). Fehler: ValueError ohne Wert oder mit einem Wert, der mit „-“ beginnt (wäre ein Schalter für git)."""
+    if SEIT not in argumente:
+        return ""
+    i = argumente.index(SEIT) + 1
+    if i >= len(argumente) or argumente[i].startswith("-"):
+        raise ValueError(f"{SEIT} braucht einen Stand (Zweig, Tag oder Commit)")
+    return argumente[i]
+
+
+def dateinamen(argumente):
+    """Argumente ohne Schalter, außer dem Stand hinter --seit: Der Testläufer nimmt keine Dateinamen. -> Liste (leer: keine)."""
+    seit = argumente.index(SEIT) + 1 if SEIT in argumente else -1
+    return [a for i, a in enumerate(argumente) if not a.startswith("-") and i != seit]
+
+
+def auswahl(argumente):
+    """Die Testdateien zum Aufruf: alle, mit --schnell oder --seit nur die betroffenen. -> (Testdateien, geänderte Pfade; leer ohne Schalter).
+    Fehler: ValueError mit Meldung für die Person."""
+    if not (SEIT in argumente or any(s in argumente for s in SCHNELL)):
+        return testdateien(), []
+    seit = seit_wert(argumente)
+    try:
+        geaendert = geaenderte_dateien(seit)
+    except subprocess.CalledProcessError:
+        raise ValueError(f"git kennt den Stand nicht: {seit or 'HEAD'}") from None
+    return betroffene_tests(geaendert), geaendert
+
+
+def geaenderte_testdateien(geaendert):
+    """Testdateien unter den geänderten Pfaden, die es noch gibt (ohne .py), sortiert."""
+    namen = {os.path.basename(p)[:-3] for p in (p.replace("\\", "/") for p in geaendert)
+             if os.path.dirname(p) == TESTORDNER and os.path.basename(p).startswith(TEST_PRAEFIX) and p.endswith(".py")}
+    return sorted(n for n in namen if os.path.isfile(os.path.join(REPO, TESTORDNER, n + ".py")))
+
+
+def in_kopie(namen):
+    """Plan 17: Die Testdateien namen in einer frisch gebauten Weitergabe-Kopie (release.kopie_zusammenstellen, wie die Probe des Releases) im
+    Wegwerf-Ordner, parallel; nur die, die es in der Kopie gibt (weitergabe_bauen.OHNE_TESTS fehlen dort). Wie in der Suite läuft eine rote Datei
+    einzeln nach und gilt grün dann als grün (nachlaufen). Der Ordner ist danach weg.
+    -> Ergebnisse, None ohne die Bauwerkzeuge (etwa in der Weitergabe-Kopie selbst). Fehler: SystemExit oder OSError beim Zusammenstellen."""
+    try:
+        from werkzeuge.bauen import release
+    except ImportError:
+        return None
+    with tempfile.TemporaryDirectory(prefix=KOPIE_PRAEFIX, ignore_cleanup_errors=True) as ordner:
+        release.kopie_zusammenstellen(ordner)
+        da = [n for n in namen if os.path.isfile(os.path.join(ordner, TESTORDNER, n + ".py"))]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=GLEICHZEITIG) as pool:
+            ergebnisse = list(pool.map(lambda n: lauf(n, ordner), da))
+        rot, flackernd = nachlaufen(ergebnisse, lambda n: lauf(n, ordner))
+    return [e for e in ergebnisse if e.ok] + [e._replace(ok=True) for e in flackernd] + rot
+
+
+def kopie_berichten(namen):
+    """in_kopie(namen) mit Bericht in eigenen Worten (nie „rot: N,“ oder „übersprungen: N,“ wie die Zusammenfassung, die release.py liest).
+    -> True, wenn grün oder nicht prüfbar."""
+    try:
+        ergebnisse = in_kopie(namen)
+    except (SystemExit, OSError) as fehler:
+        print(f"Kopie: nicht zusammengestellt ({fehler})")
+        return False
+    if ergebnisse is None:
+        print("Kopie: nicht geprüft (die Bauwerkzeuge fehlen hier, etwa in der Weitergabe-Kopie)")
+        return True
+    falsch = [e for e in ergebnisse if not e.ok]
+    for e in falsch:
+        print(f"KOPIE ROT {e.modul}\n{e.ausgabe}\n")
+    print(f"Kopie (Weitergabe): {len(ergebnisse)} geänderte Testdateien, " + (f"{len(falsch)} davon rot" if falsch else "alle grün"))
+    return not falsch
+
+
+def ist_gruen(rueckgabe):
+    """True, wenn unittest ohne Fehler endete; eine Basisklasse ohne Tests zählt als grün."""
+    return rueckgabe in (0, KEINE_TESTS)
+
+
+def lauf(modul, ordner=None):
+    """Startet ein Testmodul, eine Testklasse oder eine Testmethode (Datei.Klasse.Methode) in eigenem Prozess im Projekt ordner (Vorgabe: REPO)
+    und liefert das Ergebnis mit Dauer. Nach ZEITLIMIT_S wird der Prozess samt allem, was er gestartet hat, beendet; das Ergebnis ist rot mit
+    „Zeitüberschreitung“."""
+    start = time.perf_counter()
+    with tempfile.TemporaryFile() as fehler:                         # Datei statt Pipe: ein weiterlaufender Enkelprozess (Dienst) hielte die Pipe offen
+        p = subprocess.Popen([sys.executable, "-m", "unittest", f"{TESTORDNER}.{modul}"], cwd=ordner or REPO, env=UMGEBUNG,
+                             stdout=subprocess.DEVNULL, stderr=fehler, start_new_session=os.name != "nt")
+        try:
+            rueckgabe = p.wait(timeout=ZEITLIMIT_S)
+        except subprocess.TimeoutExpired:
+            _baum_beenden(p)
+            return Ergebnis(modul, False, 0, f"Zeitüberschreitung: nach {ZEITLIMIT_S} s beendet", time.perf_counter() - start)
+        fehler.seek(0)
+        ausgabe = fehler.read().decode("utf-8", errors="replace")
+    if beim_laden_uebersprungen(rueckgabe, ausgabe):
+        return Ergebnis(modul, True, 0, ausgabe[-AUSGABE_ENDE:], time.perf_counter() - start, 1)
+    anzahl, uebersprungen = zahlen(ausgabe)
+    return Ergebnis(modul, ist_gruen(rueckgabe), anzahl, ausgabe[-AUSGABE_ENDE:], time.perf_counter() - start, uebersprungen)
+
+
+def beim_laden_uebersprungen(rueckgabe, ausgabe):
+    """True, wenn die Datei beim Laden SkipTest warf (etwa fehlende Bauwerkzeuge in der Weitergabe-Kopie): `python -m unittest <Datei>`
+    fängt das anders als discover nicht ab und endet rot mit dem SkipTest als letzter Zeile."""
+    zeilen = ausgabe.rstrip().splitlines()
+    return rueckgabe != 0 and bool(zeilen) and zeilen[-1].startswith(UEBERSPRUNGEN_BEIM_LADEN)
+
+
+def zahlen(ausgabe):
+    """Liest aus der Ausgabe von unittest (anzahl, uebersprungen); ein in setUpClass übersprungener Teil zählt 0 gelaufen, 1 übersprungen."""
+    anzahl, uebersprungen = ANZAHL_MUSTER.search(ausgabe), UEBERSPRUNGEN_MUSTER.search(ausgabe)
+    return int(anzahl[1]) if anzahl else 0, int(uebersprungen[1]) if uebersprungen else 0
+
+
+def auffaellige_dateien(ergebnisse):
+    """Dateien, in denen kein Test wirklich lief: (ganz übersprungen, ohne Tests), je sortierte Namen. Beides bleibt grün, wird aber genannt.
+    shortcut: eine Datei mit einer in setUpClass übersprungenen Klasse und gleich vielen gelaufenen Tests gilt als ganz übersprungen (unittest zählt beides gleich)."""
+    je_datei = collections.defaultdict(lambda: [0, 0])
+    for e in (e for e in ergebnisse if e.ok):                       # rote Teile meldet berichten schon als ROT
+        je_datei[e.modul.split(".")[0]][0] += e.anzahl
+        je_datei[e.modul.split(".")[0]][1] += e.uebersprungen
+    return (sorted(d for d, (n, s) in je_datei.items() if s and n <= s),
+            sorted(d for d, (n, s) in je_datei.items() if not n and not s))
+
+
+def _baum_beenden(p):
+    """Beendet einen Testprozess samt allem, was er gestartet hat (Dienst, Chrome), und wartet auf sein Ende."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    else:
+        with contextlib.suppress(ProcessLookupError):                # schon von selbst beendet
+            os.killpg(p.pid, signal.SIGKILL)
+    p.wait()
+
+
+def nachlaufen(ergebnisse, einzeln=lauf):
+    """Lässt jede rote Datei einzeln nachlaufen. Rückgabe (rot, flackernd): rot mit dem Einzel-Ergebnis, flackernd mit dem Ergebnis unter Last."""
+    rot, flackernd = [], []
+    for e in ergebnisse:
+        if not e.ok:
+            nochmal = einzeln(e.modul)
+            (flackernd if nochmal.ok else rot).append(e if nochmal.ok else nochmal)
+    return rot, flackernd
+
+
+def berichten(ergebnisse, rot, flackernd, dauer):
+    """Gibt rote und flackernde Dateien mit Ausgabe aus, dann ganz übersprungene und leere Dateien, danach die Zusammenfassung.
+    Die Zusammenfassung behält „rot: N,“ (Gate in release.py) und nennt „übersprungen: N“."""
+    ganz_uebersprungen, ohne_tests = auffaellige_dateien(ergebnisse)
+    for d in ganz_uebersprungen:
+        print(f"ÜBERSPRUNGEN {d} (alle Tests übersprungen)")
+    for d in ohne_tests:
+        print(f"LEER {d} (ohne Tests: kein Test gelaufen)")
+    for e in rot:
+        print(f"ROT {e.modul} (unter Last rot, einzeln rot)\n{e.ausgabe}\n")
+    for e in flackernd:
+        print(f"FLACKERT {e.modul} (unter Last rot, einzeln grün)\n{e.ausgabe}\n")
+    for e in sorted(ergebnisse, key=lambda e: -e.dauer)[:LANGSAMSTE]:
+        print(f"  {e.dauer:6.1f} s  {e.modul}")
+    print(f"{sum(e.anzahl for e in ergebnisse)} Tests in {len({e.modul.split(".")[0] for e in ergebnisse})} Dateien ({len(ergebnisse)} Teile), rot: {len(rot)}, flackert: {len(flackernd)}, übersprungen: {sum(e.uebersprungen for e in ergebnisse)}, Dauer {dauer:.1f} s")
+
+
+def main(argumente):
+    """Wählt die Testdateien, lässt sie parallel laufen und meldet das Ergebnis; mit --seit danach die geänderten Testdateien in einer frischen
+    Weitergabe-Kopie (kopie_berichten). Rückgabe: 0 grün, 1 rot (auch in der Kopie), 2 falscher Aufruf.
+    Der Lauf hält einen Platz der Lauf-Sperre (werkzeuge/lauf_sperre.py) und wartet, solange zwei andere schwere Läufe laufen.
+    Ordner der Plätze: Umgebung LAUF_SPERRE_ORDNER (Vorgabe <Temp>/zeiterfassung-laeufe); abschalten mit LAUF_SPERRE=aus."""
+    start = time.perf_counter()
+    if any(a in HILFE for a in argumente):
+        print(__doc__)
+        return 0
+    unbekannt = [a for a in argumente if a.startswith("-") and a not in (SEIT, *SCHNELL)]
+    if unbekannt:                                                    # sonst liefe bei einem Tippfehler still die volle Suite
+        print(f"Unbekannter Schalter: {', '.join(unbekannt)} (Hilfe: --help)")
+        return 2
+    namen = dateinamen(argumente)
+    if namen:                                                        # früher liefen dann still alle Tests
+        print(f"Dateinamen filtern nicht: {', '.join(namen)}. Eine Datei: py -3.15 -m unittest tests.<name> (Hilfe: --help)")
+        return 2
+    try:
+        module, geaendert = auswahl(argumente)
+    except ValueError as e:
+        print(e)
+        return 2
+    if not module:
+        print("Keine betroffenen Testdateien.")
+        return 0
+    print(f"Alle {len(module)} Testdateien" if module == testdateien() else "Testdateien: " + ", ".join(module))
+    with lauf_sperre.platz("tests_laufen"):                         # höchstens zwei schwere Läufe auf dem Rechner
+        with concurrent.futures.ThreadPoolExecutor(max_workers=GLEICHZEITIG) as pool:
+            ergebnisse = list(pool.map(lauf, einheiten(module, dauer_lesen())))
+        dauer_merken(dauer_je_datei(ergebnisse))
+        rot, flackernd = nachlaufen(ergebnisse)
+        berichten(ergebnisse, rot, flackernd, time.perf_counter() - start)
+        kopie = geaenderte_testdateien(geaendert) if SEIT in argumente else []
+        kopie_gruen = kopie_berichten(kopie) if kopie else True     # startet selbst Testprozesse, daher noch im Platz
+    return 1 if rot or not kopie_gruen else 0
+
+
+def _stand():
+    """Prüfsumme über alles, was die Tests prüfen oder lesen: STAND_ORDNER ohne NICHT_IM_STAND, STAND_DATEIEN und die Werkzeuge im Stammordner
+    (WERKZEUG_ENDUNGEN). shortcut: Doku (*.md) und Bilder zählen nicht, obwohl einzelne Tests sie lesen; wer nur sie ändert, testet vor dem Bau
+    von Hand (py -3.15 tests_laufen.py)."""
+    dateien = [os.path.join(REPO, d) for d in STAND_DATEIEN if os.path.isfile(os.path.join(REPO, d))]
+    dateien += [e.path for e in os.scandir(REPO) if e.is_file() and e.name.endswith(WERKZEUG_ENDUNGEN)]
+    for ordner in STAND_ORDNER:
+        for o, unter, ds in os.walk(os.path.join(REPO, ordner)):
+            unter[:] = [u for u in unter if u not in NICHT_IM_STAND]
+            dateien += [os.path.join(o, d) for d in ds]
+    summe = hashlib.sha256()
+    for datei in sorted(dateien):
+        with open(datei, "rb") as f:
+            summe.update(os.path.relpath(datei, REPO).replace(os.sep, "/").encode() + b"\0" + f.read() + b"\0")
+    return summe.hexdigest()
+
+
+def _gemerkt():
+    """Summe des letzten vollen grünen Laufs, leer, wenn es keinen gibt."""
+    try:
+        with open(MERKER, encoding="utf-8") as f:
+            return json.load(f).get("stand", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def vor_dem_bau():
+    """Für die Bauskripte: alle Tests; rot bricht den Bau ab (SystemExit). Ein Stand, der schon vollständig grün getestet ist, läuft nicht noch einmal.
+    Gemerkt wird nur, wenn sich während des Laufs nichts geändert hat. TESTS=aus schaltet die Tests bewusst ab."""
+    if os.environ.get("TESTS", "").lower() == "aus":
+        print("Tests: abgeschaltet (TESTS=aus).")
+        return
+    stand = _stand()
+    if _gemerkt() == stand:
+        print("Tests: dieser Stand ist schon grün getestet.")
+        return
+    if main([]):
+        sys.exit("Abbruch: Tests rot (py -3.15 tests_laufen.py). Erst beheben, dann bauen.")
+    if _stand() == stand:
+        os.makedirs(os.path.dirname(MERKER), exist_ok=True)
+        with open(MERKER, "w", encoding="utf-8") as f:
+            json.dump({"stand": stand}, f)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

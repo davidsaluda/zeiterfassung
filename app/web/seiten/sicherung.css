@@ -1,0 +1,21 @@
+/* Dateiauswahl als normaler Knopf, Dateiname daneben; bleiben dort keine 10 em, steht er darunter (bei 360 px stand er sonst Silbe für Silbe untereinander) */
+.knoepfe.dateiwahl{align-items:center;flex-wrap:wrap}
+.knoepfe.dateiwahl button{flex:none}
+.knoepfe.dateiwahl span{flex:1 1 10em;min-width:0;font-size:14px;color:var(--mut,inherit);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* Dateiname „…2026-11-18…“ nie mitten im Datum umbrechen */
+/* Daten prüfen: Liste der Funde, Schwere als Zeichen vor dem Text (nie nur Farbe); jede Zeile mindestens 44 px hoch zum Antippen */
+#pruefen-karte{margin-bottom:14px}
+body[data-design=web] .knoepfe+#app-pruefen-ergebnis>.fehler{margin-top:16px}   /* wie in Sync: Ergebnis nicht am Knopf */
+.pruef-liste{list-style:none;margin:12px 0 0;padding:0}
+.pruef-liste li{display:flex;align-items:center;gap:0 10px;min-height:44px;border-top:1px solid var(--line)}
+.pruef-liste a,.pruef-liste li>span:not(.pf-zeichen){color:inherit;flex:1;padding:10px 0}
+/* Befund ignorieren: leiser Knopf rechts; wird der Text zu schmal (Handy), rutscht er unter den Text statt ihn Wort für Wort umzubrechen */
+#pruefen-ergebnis .pruef-liste li{flex-wrap:wrap}
+#pruefen-ergebnis .pruef-liste :is(a,li>span:not(.pf-zeichen)){flex:1 1 14em;min-width:0}
+.pf-knopf{flex:none;min-height:44px;margin:4px 0 4px auto;padding-left:10px;padding-right:10px}   /* Abstand nach oben und unten: Knöpfe benachbarter Zeilen stoßen sonst aneinander */
+.pf-ignoriert{margin-top:12px}
+.pf-zeichen{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#fff;background:color-mix(in srgb,var(--rot) 75%,#000)}   /* abgedunkelt: weißes Zeichen mit 4,5:1 auf jedem Rot (Hell, Dunkel, Handy) */
+.pf-hinweis .pf-zeichen{background:var(--ho);color:#111318}
+/* Handy: Karten ohne Innenabstand, das Ergebnis der Prüfungen und der Papierkorb bekommen unten Luft wie ein Hinweis */
+body[data-design=handy] :is(#pruefen-ergebnis,#app-pruefen-ergebnis,#papierkorb-liste):not(:empty){margin-bottom:14px}
+/* Handy: Die Liste hat schon den Rand der Karte (16 px); die Zeilen darin stehen bündig mit Überschrift und Text statt doppelt eingerückt */
+body[data-design=handy] #papierkorb-liste .zeile{padding-left:0;padding-right:0}

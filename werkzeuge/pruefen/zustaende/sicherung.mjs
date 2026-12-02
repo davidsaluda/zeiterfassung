@@ -1,0 +1,105 @@
+// Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+// Zustände der Seite sicherung (Daten → Sicherung) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
+// Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
+// dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
+
+// GET /api/… beantworten, ohne den Dienst zu fragen; „nie“ lässt die Antwort ausbleiben (Ladezustand)
+const ANTWORT = (pfad, antwort) => `const echt = api; api = (m, p, b) => p === "${pfad}" ? ${antwort === "nie" ? "new Promise(() => {})" : `Promise.resolve(${JSON.stringify(antwort)})`} : echt(m, p, b);`;
+// Antwort von GET /pruefen mit je einem Fund jeder Art (nur angezeigt, nichts gespeichert); Schlüssel wie im Rechenkern 16 Hex-Zeichen
+const FUND_LISTE = [
+  {id: "gehen-vor-kommen", datum: "2026-11-18", text: "18.11.2026: Gehen (07:00) liegt vor Kommen (16:00).", ziel: "#/tag/2026-11-18", schwere: "fehler", schluessel: "1".repeat(16)},
+  {id: "doppelt", datum: "2026-11-03", text: "03.11.2026: Urlaub und 4:00 Stunden Arbeitszeit am selben Tag.", ziel: "#/tag/2026-11-03", schwere: "fehler", schluessel: "2".repeat(16)},
+  {id: "doppelt", datum: "2026-11-04", text: "04.11.2026: zwei Fassungen nach dem Synchronisieren.", ziel: "#/sync", schwere: "fehler", schluessel: "3".repeat(16)},
+  {id: "zeit-an-feiertag", datum: "2026-05-01", text: "01.05.2026 (Tag der Arbeit): 4:00 Stunden Arbeitszeit.", ziel: "#/tag/2026-05-01", schwere: "hinweis", schluessel: "4".repeat(16)},
+  {id: "urlaub-ueber-anspruch", datum: "2026-12-31", text: "2026: 2 Urlaubstage mehr eingetragen als Anspruch und Übertrag.", ziel: "#/urlaub", schwere: "fehler", schluessel: "5".repeat(16)}];
+const FUNDE = {funde: FUND_LISTE, ignoriert: [], tage: 1234, mehr: 37};
+// Befund ignorieren (Auftrag 01.12.2026): Antwort nach „Nicht mehr anzeigen“ beim Urlaubs-Befund, und alle Befunde ignoriert
+const NACH_IGNORIEREN = {funde: FUND_LISTE.slice(0, 4), ignoriert: FUND_LISTE.slice(4), tage: 1234, mehr: 0};
+const ALLE_IGNORIERT = {funde: [], ignoriert: FUND_LISTE, tage: 412, mehr: 0};   // ohne Tausenderpunkt: die Prüfung hält „1.234“ für einen Dezimalpunkt
+// Liste mit Knöpfen zeigen, dann beim Urlaubs-Befund „Nicht mehr anzeigen“ drücken (Antwort ohne Dienst)
+const IGNORIEREN = `${ANTWORT("/pruefen", {...FUNDE, mehr: 0})} { ${ANTWORT("/pruefen/ignorieren", NACH_IGNORIEREN)} } __k("Daten prüfen"); await __ruhig();
+    document.querySelector('#pruefen-ergebnis button[data-befund="${"5".repeat(16)}"]').click(); await __ruhig();
+    const z = document.querySelector("#pruefen-ergebnis .pf-ignoriert summary");
+    if (!z || z.textContent !== "1 ignoriert – anzeigen" || document.querySelectorAll("#pruefen-ergebnis > .pruef-liste li").length !== 4) throw new Error("Befund nicht ausgeblendet");
+    if (document.activeElement !== z) throw new Error("Fokus nicht auf „ignoriert“");`;
+// Antwort von POST /selbsttest mit einer Abweichung (Werte kommen als Text)
+const SELBSTTEST = {anzahl: 120, abweichungen: [{name: "A Jahr 2026 Quote <b>", erwartet: "54,86 %", gerechnet: "54,85 %"}]};
+// Handy-Sicherung (Android) eingerichtet, noch ohne Passwort: nur angezeigt
+const HANDY = {plattform: "android", ziel: {eingerichtet: true, art: "drive", erreichbar: true}, letzte: null, passwort: false, auto: false, rhythmus: "taeglich",
+  behalten: 7, sicherungen: [], geprueft: null};
+// Eingerichtete Sicherung mit einer Datei im Ziel (Android-App, eigenständige Web-App): nur angezeigt
+const EINE_SICHERUNG = {letzte: {zeit: "2026-11-18T07:00:00", ok: true}, sicherungen: [{name: "sicherung-2026-11-18.zsich", zeit: "2026-11-18T07:00:00", bytes: 52000, eigene: true}]};
+const HANDY_FERTIG = plattform => `${ANTWORT("/sicherung/info", {plattform, davor: null})} { ${ANTWORT("/handysicherung", plattform === "browser"
+  ? {...HANDY, plattform, ziel: {eingerichtet: true, art: "browser", erreichbar: true}, passwort: true, ...EINE_SICHERUNG}
+  : {...HANDY, passwort: true, auto: true, ...EINE_SICHERUNG})} } await zeigen(); await __ruhig();`;
+// Wählt eine Sicherungsdatei im Feld „Wiederherstellen“ und drückt den Knopf (öffnet die Rückfrage)
+const WH_DATEI = `const dt = new DataTransfer(); dt.items.add(new File(["x"], "sicherung-2026-11-18.db")); const f = document.querySelector("#wh-datei"); f.files = dt.files;
+    f.dispatchEvent(new Event("change", {bubbles: true})); __k("Wiederherstellen …"); await __ruhig();`;
+// Papierkorb (A7) mit einem geleerten Tag (Notiz mit < >, muss maskiert erscheinen) und einem gelöschten Eintrag: nur angezeigt
+const KORB = {eintraege: [
+  {id: 7, datum: "2026-11-24", zeit: "2026-11-25T08:15:00+00:00", weg: "2026-12-25T08:15:00+00:00", ho: 300, dst: 150, art: "", notiz: "Akte <b>", eintraege: 2},
+  {id: 6, datum: "2026-11-20", zeit: "2026-11-21T16:40:00+00:00", weg: "2026-12-21T16:40:00+00:00", ho: 0, dst: 0, art: "urlaub", notiz: "", eintraege: 0}]};
+const KORB_ZEIGEN = `${ANTWORT("/papierkorb", KORB)} await zeigen(); await __ruhig(); document.querySelector("#papierkorb-karte").scrollIntoView({block: "start"});
+    if (document.querySelectorAll("#papierkorb-liste button[data-korb]").length !== 2 || !document.querySelector("#papierkorb-liste").innerText.includes("<b>")) throw new Error("Papierkorb fehlt oder nicht maskiert");`;
+export const DEMO = [
+  // Prüfung 3 (30.11.2026): gescheiterte Nachtsicherung als Fehlerzustand unter „Sicherung“ (Datum, Hinweis auf den Ordner)
+  ["sicherung/nachtsicherung-fehler", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "server", davor: null, lokal: null, nacht_fehler: "2026-11-18T03:10"})} await zeigen(); await __ruhig();
+    const f = document.querySelector("#sich-info [role=alert]"); if (!f || !f.textContent.includes("18.11.2026") || !f.textContent.includes("sicherung")) throw new Error("Fehler der Nachtsicherung fehlt");`],
+  // Papierkorb (A7): zwei Einträge; Wiederherstellen eines inzwischen neu belegten Tages meldet den Grund über der Liste
+  ["sicherung/papierkorb", "sicherung", KORB_ZEIGEN],
+  ["sicherung/papierkorb-belegt", "sicherung", `${KORB_ZEIGEN}
+    { const echt = api; api = (m, p, b) => p === "/papierkorb/wiederherstellen" ? Promise.reject(new Error("Der Tag ist inzwischen neu belegt. Erst den Tag leeren oder so ändern, wie er nach dem Löschen war, dann wiederherstellen.")) : echt(m, p, b); }
+    document.querySelector("#papierkorb-liste button[data-korb]").click(); await __ruhig();
+    if (!document.querySelector("#papierkorb-liste .fehler")) throw new Error("Meldung „neu belegt“ fehlt");`],
+  ["sicherung/papierkorb-leer", "sicherung", `${ANTWORT("/papierkorb", {eintraege: []})} await zeigen(); await __ruhig(); document.querySelector("#papierkorb-karte").scrollIntoView({block: "start"});
+    if (!document.querySelector("#papierkorb-liste").innerText.includes("leer")) throw new Error("Leerzustand des Papierkorbs fehlt");`],
+  // Debugging 29.11. langzeit: jeder Eintrag nennt den Tag, an dem die App ihn endgültig entfernt
+  ["sicherung/papierkorb-entfernt-am", "sicherung", `${KORB_ZEIGEN}
+    if (!document.querySelector("#papierkorb-liste").innerText.includes("wird am 25.12.2026 entfernt")) throw new Error("Tag des Entfernens fehlt");`],
+  // Bilder fürs Wiki (23.11.2026): Rückfrage vor dem Wiederherstellen (nicht bestätigt), App prüfen ohne Abweichung, Handy-Sicherung eingerichtet
+  // (Android und Web-App), Web-App noch ohne Passwort der Sicherung
+  ["sicherung/wiederherstellen-rueckfrage", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")} ${WH_DATEI}
+    if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage vor dem Wiederherstellen fehlt");`, {fokus: true}],
+  ["sicherung/app-pruefen-ok", "sicherung", `${ANTWORT("/selbsttest", {anzahl: 120, abweichungen: []})} __k("App prüfen"); await __ruhig();
+    if (!document.querySelector("#app-pruefen-ergebnis").innerText.includes("Alle")) throw new Error("Ergebnis „alle Werte stimmen“ fehlt");`],
+  ["sicherung/handy-android", "sicherung", `${HANDY_FERTIG("android")}
+    if (!document.querySelector("#handy-sich [data-wechsel=handyAuto]")?.checked || !document.querySelector("#handy-sich [data-klick=handyWieder]")) throw new Error("Android-Sicherung nicht eingerichtet");`],
+  ["sicherung/handy-browser", "sicherung", `${HANDY_FERTIG("browser")}
+    if (!document.querySelector("#hs-dl") || !document.querySelector("#handy-sich").textContent.includes("Aus einer Sicherungsdatei wiederherstellen")) throw new Error("Sicherung der Web-App unvollständig");`],
+  ["sicherung/browser-passwort", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "browser", davor: null})} { ${ANTWORT("/handysicherung", {...HANDY, plattform: "browser", ziel: {eingerichtet: true, art: "browser", erreichbar: true}})} }
+    await zeigen(); await __ruhig(); const k = document.querySelector("#hs-pw1"); if (!k || !document.querySelector("#hs-pw2")) throw new Error("Passwort der Sicherung fehlt");
+    k.closest(".card").scrollIntoView({block: "start"});`],
+  // Daten prüfen (funktionen.md 10): Demo ohne Auffälligkeiten, Liste mit je einem Fund jeder Art, Ladezustand mit gesperrtem Knopf
+  ["sicherung/pruefen-leer", "sicherung", `__k("Daten prüfen"); await __ruhig();
+    if (!document.querySelector("#pruefen-ergebnis").innerText.includes("Keine Auffälligkeiten")) throw new Error("Leerzustand von Daten prüfen fehlt");`],
+  ["sicherung/pruefen-funde", "sicherung", `${ANTWORT("/pruefen", FUNDE)} __k("Daten prüfen"); await __ruhig();
+    if (document.querySelectorAll(".pruef-liste a").length !== 5) throw new Error("Funde fehlen oder ohne Sprung");
+    if ([...document.querySelectorAll("#pruefen-ergebnis .pf-knopf")].filter(k => k.textContent === "Nicht mehr anzeigen" && k.offsetHeight >= 44).length !== 5) throw new Error("Knopf „Nicht mehr anzeigen“ fehlt oder zu klein");`],
+  // Befund ignorieren (Auftrag 01.12.2026): nach dem Ignorieren zugeklappt unter der Liste, eingeblendet mit „Wieder anzeigen“, alle ignoriert
+  ["sicherung/pruefen-ignoriert", "sicherung", IGNORIEREN, {fokus: true}],
+  ["sicherung/pruefen-ignorierte-offen", "sicherung", `${IGNORIEREN} document.querySelector("#pruefen-ergebnis .pf-ignoriert summary").click(); await __ruhig();
+    const w = document.querySelector("#pruefen-ergebnis .pf-ignoriert[open] .pf-knopf[data-an='0']");
+    if (!w || w.textContent !== "Wieder anzeigen" || w.offsetHeight < 44) throw new Error("„Wieder anzeigen“ fehlt oder zu klein");
+    document.querySelector("#pruefen-karte").scrollIntoView({block: "start"});`],
+  ["sicherung/pruefen-alle-ignoriert", "sicherung", `${ANTWORT("/pruefen", ALLE_IGNORIERT)} __k("Daten prüfen"); await __ruhig();
+    const e = document.querySelector("#pruefen-ergebnis");
+    if (!["Keine offenen Auffälligkeiten in 412", "Befunde sind ausgeblendet."].every(t => e.innerText.includes(t)) || !e.querySelector(".pf-ignoriert:not([open])")) throw new Error("Hinweis „alle ignoriert“ fehlt");`],
+  ["sicherung/pruefen-laedt", "sicherung", `${ANTWORT("/pruefen", "nie")} __k("Daten prüfen"); await __ruhig();
+    if (!document.querySelector("#pruefen-knopf").disabled || !document.querySelector("#pruefen-ergebnis").innerText.includes("Prüfe")) throw new Error("Ladezustand fehlt");`],
+  // Ladezeile (W1): Wiederherstellen wartet auf eine laufende Synchronisierung; die Antwort bleibt aus, nichts wird ersetzt
+  ["sicherung/wiederherstellen-laedt", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")}
+    const dt = new DataTransfer(); dt.items.add(new File(["x"], "sicherung-2026-11-18.db")); const f = document.querySelector("#wh-datei"); f.files = dt.files;
+    f.dispatchEvent(new Event("change", {bubbles: true})); __k("Wiederherstellen …"); await __ruhig(); document.querySelector("#frage-ja").click(); await __ruhig();
+    if (!document.querySelector("#wh-fehler [role=status]")) throw new Error("Ladezeile beim Wiederherstellen fehlt");`],
+  ["sicherung/handy-passwort-laedt", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "android", davor: null})} { ${ANTWORT("/handysicherung", HANDY)} } { ${ANTWORT("/handysicherung/passwort", "nie")} }
+    await zeigen(); await __ruhig(); __f("#hs-pw1", "pruef-passwort-1"); __f("#hs-pw2", "pruef-passwort-1"); __k("Passwort festlegen"); await __ruhig();
+    if (!document.querySelector("#hs-pw-meldung [role=status]")) throw new Error("Ladezeile beim Passwort der Handy-Sicherung fehlt");`],
+  // Reiter des Bereichs Daten: „Sicherung“ und „Synchronisieren“ ungekürzt nebeneinander, auch am Handy
+  ["sicherung/reiter-breite", "sicherung", `const l = document.querySelector("#reiter"), t = [...l.querySelectorAll("[role=tab]")];
+    if (l.hidden || t.map(x => x.textContent).join() !== "Sicherung,Synchronisieren") throw new Error("Reiter Sicherung und Synchronisieren fehlen");
+    if (l.scrollWidth > l.clientWidth + 1 || t.some(x => x.scrollWidth > x.clientWidth + 1)) throw new Error("Reiter abgeschnitten");`],
+  // App prüfen (Runde 2.7): eine Abweichung mit Zeichen < > (muss maskiert erscheinen), Zählzeile und Liste
+  ["sicherung/app-pruefen", "sicherung", `${ANTWORT("/selbsttest", SELBSTTEST)} __k("App prüfen"); await __ruhig();
+    const e = document.querySelector("#app-pruefen-ergebnis");
+    if (!e.innerText.includes("119\u00a0von\u00a0120 Werten stimmen") || e.querySelectorAll(".pruef-liste li").length !== 1 || !e.innerText.includes("<b>")) throw new Error("Ergebnis von App prüfen fehlt oder nicht maskiert");`],
+];

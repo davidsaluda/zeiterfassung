@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget: oben Stand der Uhr („HO seit 07:30“ und die Dauer), unten Kommen (Homeoffice, Büro) oder Gehen. Knöpfe mindestens 48 dp hoch. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:padding="12dp"
+    android:background="@drawable/widget_hintergrund">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:id="@+id/widget_stand"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@string/widget_keine_uhr"
+            android:textColor="@color/widget_text"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/widget_dauer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:textColor="@color/widget_text"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/widget_kommen_ho"
+            style="@style/WidgetKnopf"
+            android:layout_marginEnd="8dp"
+            android:text="@string/kurzbefehl_kommen_ho_kurz" />
+
+        <Button
+            android:id="@+id/widget_kommen_dst"
+            style="@style/WidgetKnopf"
+            android:text="@string/kurzbefehl_kommen_dst_kurz" />
+
+        <Button
+            android:id="@+id/widget_gehen"
+            style="@style/WidgetKnopf"
+            android:text="@string/kurzbefehl_gehen"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

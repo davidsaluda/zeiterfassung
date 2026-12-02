@@ -1,0 +1,12 @@
+/* Zeiterfassung. © 2026 David Saluda. Starttafel der eigenständigen Web-App (solange der Rechenkern lädt, dunkel wie die App ohne gespeicherte Wahl) und Leiste „neue Version“. */
+#start { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  padding: 24px; text-align: center; background: #000; color: #f2f2f7; font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+#start img { border-radius: 19px; }
+#start b { font-size: 22px; }
+#start p { margin: 0; max-width: 30em; color: #aeaeb2; }
+#start.fehler p { color: #ff6961; overflow-wrap: anywhere; }
+#start button, #neu-leiste button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: #007aff; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+#neu-leiste { position: fixed; left: 12px; right: 12px; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 900; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 10px 12px 10px 16px; border-radius: 14px; background: #2c2c2e; color: #fff; font: 15px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+/* Auf Papier ohne Nutzen und als feste Leiste auf jeder Seite über dem Inhalt (Druckbild 30.11.2026) */
+@media print { #neu-leiste { display: none } }

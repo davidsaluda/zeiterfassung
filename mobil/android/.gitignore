@@ -1,0 +1,10 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+# Schlüssel für die Veröffentlichung gehören nie ins Git
+*.jks
+*.keystore
+keystore.properties

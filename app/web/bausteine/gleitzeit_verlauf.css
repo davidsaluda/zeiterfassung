@@ -1,0 +1,20 @@
+/* Gleitzeit-Verlauf (funktionen.md 11, design.md 3.17): Linie 2 px in der Bedienfarbe, Nulllinie, Stunden- und KW-Achse mit dezenten Hilfslinien, Grenzen gestrichelt 1,5 px rot mit Text; das Grundbild höchstens 480 px breit (sonst würde die Schrift zu groß, etwa aus dem Zwischenspeicher ohne Verbindung); eingepasst (gzVerlaufEinpassen) volle Kartenbreite,
+   die viewBox wächst dann mit (gzBildBreite), damit die Schrift im Bild nicht größer wird */
+.gz-verlauf{display:block;width:100%;max-width:480px;height:auto;margin:8px 0;overflow:visible}
+.gz-verlauf.eingepasst{max-width:none}
+.gz-verlauf .linie{fill:none;stroke:var(--acc-ui);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.gz-verlauf .null{stroke:var(--tx-3);stroke-width:1.5;vector-effect:non-scaling-stroke}   /* Nulllinie deutlich (Wunsch 23.11.2026), durchgezogen und grau: von den roten, gestrichelten Grenzen unterscheidbar */
+.gz-verlauf .raster,.gz-verlauf .kw line{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}   /* Hilfslinien der Stunden- und KW-Achse, dezent */
+.gz-verlauf .stunde,.gz-verlauf .kw text{font-size:11px;fill:var(--tx-3)}
+body[data-design=handy] .gz-verlauf .kw:not(.grob){display:none}   /* am Handy nur alle 10 KW, sonst stoßen die Texte aneinander */
+body[data-design=handy] .gz-verlauf .stunde,body[data-design=handy] .gz-verlauf .kw text{font-size:12px}
+/* „KW 1“ steht am linken Rand nach innen ausgerichtet und stieß bei großer Schrift (130 %) an „KW 11“: ab 14 px rückt es um eine Zeile (GZ_KW_ZEILE) nach unten,
+   dort stehen am Handy keine feinen Marken. Bei 12 px ergibt die Klammer 0, das Bild bleibt gleich. */
+body[data-design=handy] .gz-verlauf .kw.erste text{transform:translateY(clamp(0px,(1em - 14px) * 100,13px))}
+.gz-verlauf .grenze{stroke:var(--rot);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.gz-verlauf .heute{fill:var(--acc-ui)}
+.gz-verlauf .grenze-text{font-size:12px;fill:var(--tx-2)}
+body[data-design=handy] .gz-verlauf{width:calc(100% - 32px)}   /* am Handy hat jede Karte innen 16 px Rand (grundlage.css), sonst ragt das Bild hinaus */
+.gz-tabelle td:first-child{white-space:normal}.gz-tabelle .gz-zeit{display:inline-block}   /* am Handy bricht die Zeile nach „KW nn ·“ um, der Zeitraum bleibt ganz (am Stück als Block; erst bei Schrift 200 %, wo er nicht mehr in die Spalte passt, nach dem Strich: „Stand“ ragte 19 px aus der Karte) */
+/* Seite Tag (Auftrag 29.11.2026): Die Knöpfe „Bearbeiten“ und „Stempeluhr“ sind keine Karte, der Verlauf klebte sonst daran; Abstand wie zwischen zwei Karten (Token --karte-luecke je Design, grundlage.css) */
+#tag-knoepfe{margin-bottom:var(--karte-luecke)}

@@ -1,0 +1,60 @@
+/* Tabellen, Zeilen */
+.tbl{overflow-x:auto}
+tr.klick{cursor:pointer}
+/* Jahres-Balken */
+.balken{display:flex;align-items:flex-end;gap:6px;height:150px;position:relative;padding:0 2px;margin-top:6px}
+.balken .linie{position:absolute;left:0;right:0;border-top:2px dashed var(--rot);opacity:.55}
+.balken .linie small{position:absolute;right:0;top:-18px;font-size:11px;color:var(--rot-t,var(--rot))}
+.balken a{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;text-decoration:none;color:var(--mut);min-width:0}
+.balken i{display:block;width:100%;max-width:34px;border-radius:10px 10px 3px 3px;background:var(--ok);min-height:3px}
+.balken i.rot{background:var(--rot)}.balken i.nix{background:var(--line)}
+.balken span{height:20px;line-height:20px}
+/* Kürzel unter 2 px Abstand (Web 360 px, Schrift 130 %, Prüfbefund 25.11.2026): passen zwölf Kürzel (je bis 2 em) samt 2 px Abstand nicht,
+   wird jedes zweite 0 px breit; em, damit die Schwelle mit der Schrift wächst. Rechnung mit cqw statt @container: die Abfrage blieb nach einer später
+   größeren Schrift stehen (Messung 25.11.2026). Den Monat nennt weiter das aria-label. */
+.balken{container-type:inline-size;font-size:11px}
+.balken a:nth-of-type(even) span{overflow:hidden;max-width:clamp(0px,(100cqw - 24em - 24px) * 1000,3em)}
+body[data-design=handy] .card>.balken{margin:8px 16px 14px}
+body[data-design=handy] .tbl{padding:0}
+/* Monatsbalken: Der Abstand gehört zur Tippfläche (vorher 20 px breit mit 6 px Lücke, jetzt 26 px ohne Lücke; das Bild bleibt gleich) */
+.balken{gap:0}
+.balken a{padding:0 3px}
+body[data-design=handy] tr.klick td{height:44px}
+/* Jahrestabelle: acht Spalten passen immer in die Breite der Karte (feste Spaltenanteile, Schrift wächst mit dem Bildschirm), kein seitliches Rollen;
+   Url und Soll je 1 % mehr (von T HO und T Büro, HO braucht Platz für „1360:00“): bei 375 px standen „URL“ und „SOLL“ nur 4 px auseinander;
+   Büro 1 % von T Büro (drei Ziffern): seit die Schrift auf ganze Pixel aufrundet (360 px: 12 statt 11,16 px), lag „1359:59“ über „1360:00“ */
+table.jahr-tab{table-layout:fixed;width:100%;font-size:round(up,clamp(11px,3.1vw,14px),1px)}
+table.jahr-tab{min-width:19em}   /* Schrift 200 %: die festen Spalten ohne Polster stießen mit 0 px aneinander (18em: „Summe“ 0,7 px an „100,00 %“ bei langen Werten); in em wächst die Tabelle nur mit der Schrift und rollt dann in ihrer Hülle (bis 130 % bleibt sie schmaler als das Handy) */
+table.jahr-tab th,table.jahr-tab td{padding-left:0;padding-right:0;overflow:hidden;text-overflow:clip}
+table.jahr-tab td{white-space:normal}
+table.jahr-tab th{font-size:round(up,clamp(11px,2.9vw,12px),1px);letter-spacing:0;white-space:nowrap;--zh:1.15;line-height:round(up,calc(var(--zh) * 1em),1px);vertical-align:bottom}
+table.jahr-tab th:nth-child(1),table.jahr-tab td:nth-child(1){width:var(--jt1,14%);text-align:left}
+table.jahr-tab th:nth-child(2){width:var(--jt2,17%)}
+table.jahr-tab th:nth-child(3){width:var(--jt3,15%)}
+table.jahr-tab th:nth-child(4){width:var(--jt4,15%)}
+table.jahr-tab th:nth-child(5){width:9%}
+table.jahr-tab th:nth-child(6){width:11%}
+table.jahr-tab th:nth-child(7){width:9%}
+table.jahr-tab th:nth-child(8){width:var(--jt8,10%)}
+/* Jahresübersicht: Ist die Karte breit genug, füllt der Ring mit Text die freie Fläche (größerer Ring, größere Schrift) */
+body[data-design=web] .jahr-karte{container-type:inline-size}
+/* Unter 360 px: Köpfe der Jahrestabelle in normaler Schreibung, in Großbuchstaben war „Monat“ angeschnitten */
+@media (max-width:359px){table.jahr-tab th{text-transform:none}}
+@container jahrtab (min-width:36em){table.jahr-tab th br{display:none}}   /* „T HO“/„T Büro“ zweizeilig nur, wo die Tabelle schmal ist; mit Platz einzeilig wie die anderen Köpfe */
+/* Jahr: Säulen in der Karte mit dem Ring (Prognose-Block entfällt, Runde 2.5); Monate vor Beginn der Erfassung grau */
+.jahr-karte .balken{margin-top:14px}
+table.jahr-tab tr.vor-beginn td{color:var(--mut)}
+/* Satz „vor Beginn der Erfassung“ statt der Werte (über sieben bzw. drei Spalten) */
+table.jahr-tab tr.vor-beginn td[colspan]{text-align:center}
+/* Ohne Homeoffice-Modul fehlt der Ring: „2026 gesamt“ steht dann links wie am Handy, nicht allein in der Mitte (Runde 2.8 D4c) */
+body[data-design=web] .jahr-karte .hero:not(:has(.ring)){justify-content:flex-start}
+/* Jahresrückblick: Summen in einer Reihe (zwei bis vier Kacheln je nach Homeoffice-Modus und Modul Krank), statt einer vierten Kachel allein in der zweiten Reihe */
+.jahr-karte .raster{display:flex;flex-wrap:wrap}.jahr-karte .raster>div{flex:1 1 0;min-width:max-content}   /* eine Reihe gleich breit; bei großer Schrift (200 %: „Krank“ ragte 36 px aus der Karte) in mehreren */
+/* Große Schrift (Befund 25.11.2026, Handy 375 px bei Schrift 130 %; 430 px bei 130 % Auftrag 29.11.2026): Köpfe und Werte stießen aneinander, „Summe“ lag über der Quote. Ist die Tabelle
+   gemessen an ihrer Schrift (em) zu schmal, fallen T HO, T Büro und Url weg (die Jahressummen stehen in der Karte darüber; Url nur neben den Spalten T,
+   die Tabelle „Ist“ ohne Ort hat Platz). Die übrigen fünf Spalten teilen die Breite über --jt1 … --jt8, sonst bliebe rechts Platz für die Spalten der
+   Zeile „vor Beginn“ (colspan 7); automatisches Tabellen-Layout, weil das feste die Breiten nicht in jedem Lauf übernahm. Keine Breiten selbst: Die Design-Prüfung schreibt Werte aus @container-Regeln vor dem Bild als px fest */
+.jahr-tbl{container:jahrtab/inline-size}
+.card>.tbl.jahr-tbl{padding-bottom:0}.jahr-tbl>.hinweis{margin-top:14px}   /* Erklärung im Container der Tabelle (Spalten und Satz fallen zusammen weg); Abstände wie vorher als Kind der Karte (4 px Polster + 10 px) */
+body[data-design=handy] .jahr-tbl>.hinweis{margin:14px 4px}   /* seitlich 16 px wie die Kinder der Karte (Tabelle hat 12 px Rand) */
+@container jahrtab (max-width:18.5em){body .jahr-tbl .hinweis .t,body .jahr-tbl .jahr-tab .t,body .jahr-tbl .jahr-tab:has(.t) .u{display:none}body .jahr-tbl table.jahr-tab{table-layout:auto;--jt1:19%;--jt2:22%;--jt3:21%;--jt4:21%;--jt8:17%}}

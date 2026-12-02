@@ -1,0 +1,2 @@
+docs/** -text
+gradlew text eol=lf
