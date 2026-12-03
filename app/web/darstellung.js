@@ -197,7 +197,7 @@ const FARBE_VORGABE = "dunkel", GRUND_DUNKEL = "#050608", GRUND_HELL = "#f2f3f7"
 // (hell 0,72 seit 29.11.2026: sonst Datenfarben unter 3:1 auf dem kräftigeren Grund), --tx-2. Muss zu grundlage.css passen (--bg-oben bzw. --bg-unten, --card, --tx-2).
 const AKZENT_BEZUG = {dunkel: ["#0b0d14", 0.06, "#bcc1ca"], hell: ["#e8eaf0", 0.72, "#3c414d"]};
 // Hintergründe der Seite (26.11.2026), nur auf dem Gerät (ho_hintergrund); die Werte stehen in grundlage.css (--bg-<name>). Verlauf ist der Hintergrund ab Werk.
-const HINTERGRUENDE = {verlauf: "Verlauf", aurora: "Aurora", uni: "Uni"}, HINTERGRUND_VORGABE = "verlauf";
+const HINTERGRUENDE = {verlauf: "Verlauf", aurora: "Aurora", uni: "Uni"}, HINTERGRUND_VORGABE = "aurora";   // ab Werk seit 03.12.2026
 const NACHBAR_DREHUNG = 40;   // Grad Farbton: Nachbarton des Akzents (--acc-2), Ende des Verlaufs und zweiter Fleck von „Aurora“
 const GEGEN_DREHUNG = 180;    // Grad Farbton: Gegenfarbe des Akzents (--acc-3), dritter Fleck von „Aurora“ (29.11.2026)
 // Bezugs-Anteil Weiß (dunkel) bzw. Schwarz (hell) für die Flecken von „Aurora“ (Wunsch „kräftiger“, 26.11.2026) und Höchstanteil je Fleck. Grenze ist die feste
@@ -264,7 +264,7 @@ function nachbarAnteil(c, dunkel, ton = akzentNachbar(c), anteil = auroraAnteil(
   const grund = AKZENT_BEZUG[dunkel ? "dunkel" : "hell"][0];
   return schimmerAnteil(ton, dunkel, leuchtdichte(farbMix(grund, c, anteil / 100)), hoechstens);
 }
-// Name des gespeicherten Hintergrunds; ein unbekannter Wert (auch aus dem Objekt-Prototyp) wird still Verlauf.
+// Name des gespeicherten Hintergrunds; ein unbekannter Wert (auch aus dem Objekt-Prototyp) wird still die Vorgabe (Aurora).
 const hintergrundName = h => Object.hasOwn(HINTERGRUENDE, h) ? h : HINTERGRUND_VORGABE;
 // Ungünstigste Fläche unter Akzent c auf Hintergrund h: Glas über dem Grund mit dem stärksten Akzent-Anteil (Aurora: --aurora, sonst --schimmer), darauf
 // --tx-2 mit 14 %, mit und ohne 14 % Akzent; dunkel die hellere, hell die dunklere. Je Farbe gerechnet, damit jede Akzentfarbe ihr Ziel erreicht (Z1).
@@ -308,7 +308,7 @@ function darstellung() {
   document.body.dataset.design = weitMq.matches ? "web" : "handy";
   zeitSpalteAnpassen();
   if (glasName(speicher.l("ho_glas", GLAS_VORGABE)) === "aus") document.documentElement.dataset.glas = "aus"; else document.documentElement.removeAttribute("data-glas");
-  const h = hintergrundName(speicher.l("ho_hintergrund", HINTERGRUND_VORGABE));   // Verlauf ohne Attribut: genau wie vor der Auswahl
+  const h = hintergrundName(speicher.l("ho_hintergrund", HINTERGRUND_VORGABE));   // Vorgabe ohne Attribut: gilt schon vor dem ersten Zeichnen
   if (h === HINTERGRUND_VORGABE) document.documentElement.removeAttribute("data-hintergrund"); else document.documentElement.dataset.hintergrund = h;
   if (f === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = f === "dunkel" ? "dark" : "light";
   const c = akzentFarbe(a);

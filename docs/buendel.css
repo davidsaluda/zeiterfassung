@@ -5,7 +5,7 @@
    die Dunkel-Sätze stehen nur in @media screen (3.16). darstellung() setzt die Akzentwerte inline; die Werte hier gelten bis dahin (Blau). ===== */
 :root{color-scheme:light;--probe-hebung:saturate(8) brightness(.9);
   --bg:#f2f3f7;--bg-oben:#f7f8fb;--bg-unten:#e8eaf0;
-  --bg-img:var(--bg-verlauf);   /* Hintergrund ab Werk; die anderen (Einstellungen › Aussehen) setzt data-hintergrund unten */
+  --bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora);   /* Hintergrund ab Werk (Aurora seit 03.12.2026); die anderen (Einstellungen › Aussehen) setzt data-hintergrund unten */
   --acc-2:var(--acc);--acc-3:var(--acc);--schimmer-2:0%;--aurora:16%;--aurora-2:0%;--aurora-3:0%;   /* Nachbarton, Gegenfarbe und Anteile, bis darstellung() sie setzt (sonst wären Verlauf und Aurora vor dem ersten Zeichnen ungültig) */
   --schimmer:26%;   /* Anteil des Akzents am Verlauf; darstellung() setzt ihn je Farbe (schimmerAnteil), hier der Wert für Blau (dunkel 25 %, hell 26 %) */
   --aurora-kern:50%;   /* Aurora-Flecken hell bis hierhin voll (am PC sonst nur ein blasser Rand), dunkel ohne Kern (dort schon klar) */
@@ -78,8 +78,8 @@
   --bg-aurora:radial-gradient(70% 50vh at 0% min(12vh,15%),color-mix(in srgb,var(--acc) var(--aurora),transparent) 0 var(--aurora-kern),transparent 70%),radial-gradient(70% 50vh at 100% min(50vh,50%),color-mix(in srgb,var(--acc-2) var(--aurora-2),transparent) 0 var(--aurora-kern),transparent 70%),radial-gradient(70% 50vh at 0% min(92vh,85%),color-mix(in srgb,var(--acc-3) var(--aurora-3),transparent) 0 var(--aurora-kern),transparent 70%),linear-gradient(180deg,var(--bg-oben),var(--bg-unten) 70%,var(--bg));
   --bg-uni:linear-gradient(var(--bg),var(--bg));
 }
-:root[data-hintergrund=aurora]{--bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora)}
-:root[data-hintergrund=uni]{--bg-img:var(--bg-uni)}
+:root[data-hintergrund=verlauf]{--bg-img:var(--bg-verlauf);--schlimm-anteil:var(--schimmer)}
+:root[data-hintergrund=uni]{--bg-img:var(--bg-uni);--schlimm-anteil:var(--schimmer)}
 :root[data-glas=aus]{--card:var(--card-fest)!important;--glas:none!important;--glas-karte:none!important;--glas-blatt:none!important;--kopf-deckung:100%!important}   /* jede Unschärfe aus: Karten, Leisten, Kopfleiste, Blatt */
 @media (prefers-reduced-transparency:reduce){:root{--card:var(--card-fest)!important;--glas:none!important;--glas-karte:none!important;--glas-blatt:none!important;--kopf-deckung:100%!important}}
 /* Maße je Design; die Farben gelten für beide Designs gleich (F-G2) */

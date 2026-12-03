@@ -353,7 +353,7 @@ export const DEMO_GEHEN = [
     if (handy) { for (const t of ["zeit", "homeoffice", "abwesenheit", "start"]) { const l = document.querySelector(\`#nav a[data-t=\${t}]\`); if (!l?.offsetParent) continue;
       l.click(); await __ruhig(); if (!l.matches(".on")) throw new Error("Eintrag nicht aktiv nach Klick: " + t); pruefe(t);
       if (lage() !== vorher) throw new Error(\`Tableiste springt beim Wechsel auf \${t}: \${vorher} -> \${lage()}\`); } }
-    const alt = {a: speicher.l("ho_akzent", "blau"), h: speicher.l("ho_hintergrund", "verlauf"), g: speicher.l("ho_glas", "an")};
+    const alt = {a: speicher.l("ho_akzent", "blau"), h: speicher.l("ho_hintergrund", HINTERGRUND_VORGABE), g: speicher.l("ho_glas", "an")};
     try { for (const g of ["an", "aus"]) for (const h of ["verlauf", "aurora", "uni"]) for (const f of ${JSON.stringify(AKZENT_FARBEN)}) {
       speicher.s("ho_glas", g); speicher.s("ho_hintergrund", h); speicher.s("ho_akzent", f); darstellung(); await __ruhig(); pruefe(\`\${f}, \${h}, Glas \${g}\`); } }
     finally { speicher.s("ho_akzent", alt.a); speicher.s("ho_hintergrund", alt.h); speicher.s("ho_glas", alt.g); darstellung(); await __ruhig(); }
@@ -599,7 +599,7 @@ export const DEMO_QUOTE_AMPEL = [["start/quote-ampel-gelb", "start", QUOTE_ALS("
   ["start/quote-spalten-eigene-folge", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: ["quote_jahr", "quote_monat", "jahr", "monat"], aus: []})); ${QUOTE_ZWEI}
     ${QUOTE_SPALTEN_PRUEFEN([['.quote-ampel[data-ampel="monat"]', ".quote.q-monat"], ['.quote-ampel[data-ampel="jahr"]', ".quote.q-jahr"]])}`]];
 export const SONDER = [SONDER_ZUSTAND("start"), ...HINTERGRUND_SONDER("start")];
-// Auftrag 29.11. hintergrund: Verlauf ausdrücklich gewählt (ab Werk ohne data-hintergrund), damit alle drei Hintergründe als Bild nebeneinander liegen
-const HINTERGRUND_VERLAUF = ["start/hintergrund-verlauf", "start", `speicher.s("ho_hintergrund", "verlauf"); darstellung(); await __ruhig();
-  if (document.documentElement.dataset.hintergrund) throw new Error("Verlauf nicht gesetzt");`];
-export const DEMO_HINTERGRUND = [HINTERGRUND_VERLAUF, ...HINTERGRUND_ZUSTAENDE("start")];   // Hintergründe zur Wahl (26.11.2026)
+// Auftrag 29.11. hintergrund: Vorgabe Aurora ausdrücklich gewählt (ab Werk ohne data-hintergrund), damit alle drei Hintergründe als Bild nebeneinander liegen
+const HINTERGRUND_AURORA = ["start/hintergrund-aurora", "start", `speicher.s("ho_hintergrund", "aurora"); darstellung(); await __ruhig();
+  if (document.documentElement.dataset.hintergrund) throw new Error("Aurora nicht gesetzt");`];
+export const DEMO_HINTERGRUND = [HINTERGRUND_AURORA, ...HINTERGRUND_ZUSTAENDE("start")];   // Hintergründe zur Wahl (26.11.2026)

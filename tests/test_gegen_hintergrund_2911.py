@@ -167,9 +167,10 @@ class Aufbau(unittest.TestCase):
                     self.assertNotIn(f"--bg-{name}:", block)
 
     def test_uni_auswahl_bringt_keinen_akzent(self):
-        """Die Regel für data-hintergrund=uni setzt nur --bg-img auf --bg-uni, ohne Akzent."""
+        """Die Regel für data-hintergrund=uni setzt nur --bg-img auf --bg-uni, ohne Akzent; die Messung nimmt den Verlaufs-Anteil statt des Aurora-Flecks
+        der Vorgabe (03.12.2026)."""
         regel = satz(":root[data-hintergrund=uni]{")
-        self.assertEqual(regel.rstrip(";"), ":root[data-hintergrund=uni]{--bg-img:var(--bg-uni)")
+        self.assertEqual(regel.rstrip(";"), ":root[data-hintergrund=uni]{--bg-img:var(--bg-uni);--schlimm-anteil:var(--schimmer)")
 
     def test_vorschau_je_hintergrund(self):
         """Jede Vorschau-Kachel (.hg-probe) zeigt genau ihren Hintergrund; ab Werk Verlauf."""
@@ -330,12 +331,12 @@ class UnterscheidbarHell(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "node fehlt")
 class Speicherwert(unittest.TestCase):
-    """Gespeicherter Hintergrund: Fremdwerte fallen still auf Verlauf zurück."""
+    """Gespeicherter Hintergrund: Fremdwerte fallen still auf die Vorgabe Aurora zurück (seit 03.12.2026)."""
 
-    def test_fremde_werte_werden_verlauf(self):
-        """__proto__, constructor, toString, leer, null, Großschreibung und unbekannte Namen ergeben Verlauf; die drei Namen bleiben."""
+    def test_fremde_werte_werden_vorgabe(self):
+        """__proto__, constructor, toString, leer, null, Großschreibung und unbekannte Namen ergeben Aurora; die drei Namen bleiben."""
         fremd = ["__proto__", "constructor", "toString", "hasOwnProperty", "", None, "Aurora", "UNI", "regenbogen"]
-        self.assertEqual(js(f"{json.dumps(fremd)}.map(hintergrundName)"), ["verlauf"] * len(fremd))
+        self.assertEqual(js(f"{json.dumps(fremd)}.map(hintergrundName)"), ["aurora"] * len(fremd))
         self.assertEqual(js(f"{json.dumps(list(NAMEN))}.map(hintergrundName)"), list(NAMEN))
 
 

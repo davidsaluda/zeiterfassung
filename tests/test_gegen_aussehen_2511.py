@@ -1,6 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: MIT (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Gegentests Aussehen (Zweig aussehen-2611, Auftrag nacharbeit-2611/aussehen.md): Schalter „Glaseffekt“ (An/Aus, ho_glas; altes Automatisch gilt als An) und Auswahl
-„Hintergrund“ (Verlauf ab Werk, Aurora, Uni; ho_hintergrund), beides nur auf dem Gerät.
+„Hintergrund“ (Aurora ab Werk seit 03.12.2026, Verlauf, Uni; ho_hintergrund), beides nur auf dem Gerät.
 
 Unabhängig von test_akzentfarben, test_design und test_themen: Die Helfer aus app/web/darstellung.js laufen hier echt in Node (vm) mit einem kleinen
 Ersatz für Seite und Speicher; geprüft wird, was die Person sieht und was gespeichert wird. Der Verlauf muss pixelgleich bleiben: Seine Werte stehen
@@ -114,13 +114,13 @@ class GlaseffektSchalter(unittest.TestCase):
                 self.assertEqual(js([["glasName", w]], nav=SCHWACH), ["an"])
 
     def test_vorgabe_ist_an(self):
-        """Ab Werk steht der Schalter auf An und der Hintergrund auf Verlauf."""
-        self.assertEqual(js([["vorgaben"]]), [["an", "verlauf"]])
+        """Ab Werk steht der Schalter auf An und der Hintergrund auf Aurora (seit 03.12.2026)."""
+        self.assertEqual(js([["vorgaben"]]), [["an", "aurora"]])
 
 
 @unittest.skipUnless(NODE, "node fehlt")
 class HintergrundName(unittest.TestCase):
-    """hintergrundName: genau Verlauf, Aurora, Uni; alles andere fällt still auf Verlauf zurück."""
+    """hintergrundName: genau Verlauf, Aurora, Uni; alles andere fällt still auf die Vorgabe Aurora zurück."""
 
     def test_genau_drei_hintergruende(self):
         """Laut Auftrag (Änderung 14:2x) nur Verlauf, Aurora und Uni, Verlauf zuerst; kein Raster und keine Wellen."""
@@ -131,10 +131,10 @@ class HintergrundName(unittest.TestCase):
         """Die drei Namen bleiben, wie sie sind."""
         self.assertEqual(js([["hintergrundName", n] for n in HINTERGRUENDE]), list(HINTERGRUENDE))
 
-    def test_unbekannte_und_alte_werte_werden_verlauf(self):
-        """Entfernte Muster, Großschreibung, leere Werte und Namen aus dem Objekt-Prototyp werden still Verlauf."""
+    def test_unbekannte_und_alte_werte_werden_vorgabe(self):
+        """Entfernte Muster, Großschreibung, leere Werte und Namen aus dem Objekt-Prototyp werden still die Vorgabe Aurora."""
         werte = ["raster", "wellen", "nacht", "Aurora", "UNI", "", " aurora", None, "toString", "__proto__", "constructor", "hasOwnProperty", FEINDLICH]
-        self.assertEqual(js([["hintergrundName", w] for w in werte]), ["verlauf"] * len(werte))
+        self.assertEqual(js([["hintergrundName", w] for w in werte]), ["aurora"] * len(werte))
 
 
 @unittest.skipUnless(NODE, "node fehlt")
@@ -142,21 +142,21 @@ class DarstellungSetztAttribute(unittest.TestCase):
     """darstellung(): Attribute an <html> und CSS-Variablen nach dem Speicher, ohne die Seite neu zu zeichnen."""
 
     def test_ab_werk_ohne_attribute(self):
-        """Nichts gespeichert, starkes Gerät: weder data-hintergrund noch data-glas, der Verlauf gilt wie vor der Änderung."""
+        """Nichts gespeichert, starkes Gerät: weder data-hintergrund noch data-glas, Aurora gilt (Vorgabe seit 03.12.2026)."""
         attr = js([["darstellung", {}]], nav=STARK)[0]["attr"]
         self.assertNotIn("hintergrund", attr)
         self.assertNotIn("glas", attr)
 
-    def test_aurora_und_uni_setzen_das_attribut(self):
-        """Aurora und Uni stehen als data-hintergrund an <html>."""
-        for h in ("aurora", "uni"):
+    def test_verlauf_und_uni_setzen_das_attribut(self):
+        """Verlauf und Uni stehen als data-hintergrund an <html>."""
+        for h in ("verlauf", "uni"):
             with self.subTest(hintergrund=h):
                 self.assertEqual(js([["darstellung", {"ho_hintergrund": h}]], nav=STARK)[0]["attr"].get("hintergrund"), h)
 
-    def test_zurueck_auf_verlauf_entfernt_das_attribut(self):
-        """Wechsel Aurora → Verlauf nimmt das Attribut wieder weg (kein Rest des alten Hintergrunds)."""
-        a, b = js([["darstellung", {"ho_hintergrund": "aurora"}], ["darstellung", {"ho_hintergrund": "verlauf"}]], nav=STARK)
-        self.assertEqual(a["attr"].get("hintergrund"), "aurora")
+    def test_zurueck_auf_aurora_entfernt_das_attribut(self):
+        """Wechsel Verlauf → Aurora nimmt das Attribut wieder weg (kein Rest des alten Hintergrunds)."""
+        a, b = js([["darstellung", {"ho_hintergrund": "verlauf"}], ["darstellung", {"ho_hintergrund": "aurora"}]], nav=STARK)
+        self.assertEqual(a["attr"].get("hintergrund"), "verlauf")
         self.assertNotIn("hintergrund", b["attr"])
 
     def test_unbekannter_wert_nimmt_altes_attribut_weg(self):
@@ -217,17 +217,17 @@ class NachbartonUndSchimmer(unittest.TestCase):
 
 
 class HintergruendeImCss(unittest.TestCase):
-    """grundlage.css: Verlauf wie festgelegt, nur Aurora und Uni dazu, nur Systemmittel, Druck schlicht hell, Glas-Schalter wirkt."""
+    """grundlage.css: Verlauf wie festgelegt, Aurora ab Werk (03.12.2026), Verlauf und Uni zur Wahl, nur Systemmittel, Druck schlicht hell, Glas-Schalter wirkt."""
 
     def test_verlauf_zeichen_fuer_zeichen(self):
-        """--bg-verlauf steht einmal mit dem Wert seit 29.11.2026; ab Werk zeigt --bg-img ihn."""
+        """--bg-verlauf steht einmal mit dem Wert seit 29.11.2026; ab Werk zeigt --bg-img Aurora (03.12.2026)."""
         werte = re.findall(r"--bg-verlauf:(.*?);", css())
         self.assertEqual(werte, [VERLAUF])
-        self.assertRegex(css(), r":root\{color-scheme:light;[^}]*--bg-img:var\(--bg-verlauf\);")
+        self.assertRegex(css(), r":root\{color-scheme:light;[^}]*--bg-img:var\(--bg-aurora\);")
 
-    def test_nur_aurora_und_uni_als_wahl(self):
-        """Selektoren nur für aurora und uni (Verlauf ohne Attribut); kein Raster und keine Wellen mehr im CSS."""
-        self.assertEqual(sorted(re.findall(r"\[data-hintergrund=(\w+)\]", css())), ["aurora", "uni"])
+    def test_nur_verlauf_und_uni_als_wahl(self):
+        """Selektoren nur für verlauf und uni (Aurora ab Werk ohne Attribut); kein Raster und keine Wellen mehr im CSS."""
+        self.assertEqual(sorted(re.findall(r"\[data-hintergrund=(\w+)\]", css())), ["uni", "verlauf"])
         self.assertEqual(sorted(re.findall(r"--bg-(aurora|uni|raster|wellen|nacht):", css())), ["aurora", "uni"])
 
     def test_kein_raster_mehr_in_der_oberflaeche(self):
@@ -243,7 +243,7 @@ class HintergruendeImCss(unittest.TestCase):
                 self.assertNotRegex(wert, r"url\(|https?:|image-set|animation|filter|@import")
                 self.assertRegex(wert, r"^(radial|linear)-gradient\(")
         regeln = re.findall(r":root\[data-hintergrund=\w+\]\{([^}]*)\}", css())
-        erlaubt = re.compile(r"--bg-img:var\(--bg-\w+\)(;--schlimm-anteil:var\(--aurora\))?;?")   # Aurora nennt der Messung ihren Anteil (--bg-schlimm)
+        erlaubt = re.compile(r"--bg-img:var\(--bg-\w+\)(;--schlimm-anteil:var\(--(aurora|schimmer)\))?;?")   # jeder nennt der Messung seinen Anteil (--bg-schlimm)
         self.assertTrue(regeln and all(erlaubt.fullmatch(r) for r in regeln), regeln)
 
     def test_druck_bleibt_schlicht_hell(self):
@@ -282,12 +282,12 @@ class SeiteAussehen(unittest.TestCase):
         return [v for klasse, _, v, _ in k if "on" in klasse.split()]
 
     def test_ab_werk(self):
-        """Nichts gespeichert: Glaseffekt An, Hintergrund Verlauf gewählt; Reihenfolge und Beschriftung stimmen."""
+        """Nichts gespeichert: Glaseffekt An, Hintergrund Aurora gewählt (seit 03.12.2026); Reihenfolge und Beschriftung stimmen."""
         html = self.seite({})
         self.assertEqual([(v, t) for _, _, v, t in knoepfe(html, "glas")], [("an", "An"), ("aus", "Aus")])
         self.assertEqual([v for _, _, v, _ in knoepfe(html, "hintergrund")], list(HINTERGRUENDE))
         self.assertEqual(self.gewaehlt(html, "glas"), ["an"])
-        self.assertEqual(self.gewaehlt(html, "hintergrund"), ["verlauf"])
+        self.assertEqual(self.gewaehlt(html, "hintergrund"), ["aurora"])
 
     def test_gespeicherte_wahl_ist_markiert(self):
         """Gespeichert Aus und Uni: genau diese Knöpfe sind gewählt."""
@@ -295,9 +295,9 @@ class SeiteAussehen(unittest.TestCase):
         self.assertEqual(self.gewaehlt(html, "glas"), ["aus"])
         self.assertEqual(self.gewaehlt(html, "hintergrund"), ["uni"])
 
-    def test_unbekannter_hintergrund_zeigt_verlauf(self):
-        """Ein alter Wert „raster“ zeigt Verlauf als gewählt (so wird er auch gezeichnet)."""
-        self.assertEqual(self.gewaehlt(self.seite({"ho_hintergrund": "raster"}), "hintergrund"), ["verlauf"])
+    def test_unbekannter_hintergrund_zeigt_vorgabe(self):
+        """Ein alter Wert „raster“ zeigt die Vorgabe Aurora als gewählt (so wird er auch gezeichnet)."""
+        self.assertEqual(self.gewaehlt(self.seite({"ho_hintergrund": "raster"}), "hintergrund"), ["aurora"])
 
     def test_unbekannter_glaswert_zeigt_an(self):
         """Ein kaputter Wert oder „auto“ in ho_glas wirkt wie An (glasName); die Seite muss dann auch An als gewählt zeigen, nicht keinen Knopf."""
@@ -371,7 +371,7 @@ class HilfeUndPruefung(unittest.TestCase):
             with self.subTest(zustand=name):
                 self.assertIn(f'["{name}", "einstellungen/aussehen"', text)
         with open(os.path.join(HIER, "..", "werkzeuge", "pruefen", "zustaende", "gemeinsam.mjs"), encoding="utf-8") as f:
-            self.assertIn('["aurora", "uni"].map(h => [`${seite}/hintergrund-${h}`', f.read())
+            self.assertIn('["verlauf", "uni"].map(h => [`${seite}/hintergrund-${h}`', f.read())
 
 
 if __name__ == "__main__":

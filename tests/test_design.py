@@ -211,15 +211,16 @@ class DesignGlas(unittest.TestCase):
                 self.assertNotIn("hintergrund", lesen(datei).lower())
 
     def test_hintergruende_im_css(self):
-        """Jeder Hintergrund hat eine Variable --bg-<name> (auch für die Vorschau); außer Verlauf setzt jeder --bg-img über data-hintergrund.
+        """Jeder Hintergrund hat eine Variable --bg-<name> (auch für die Vorschau); außer Aurora (Vorgabe seit 03.12.2026) setzt jeder --bg-img über data-hintergrund.
         Der Druck bleibt schlicht hell (--bg-img:none!important). Kein Bild von außen (url), kein Dauer-Animieren, keine Filter."""
         css = alle_stile()
         for name in ("verlauf", "aurora", "uni"):
             with self.subTest(name=name):
                 self.assertRegex(css, rf"--bg-{name}:[^;}}]*gradient")
-        for name in ("aurora", "uni"):
+        for name in ("verlauf", "uni"):
             with self.subTest(name=name):
                 self.assertIn(f"[data-hintergrund={name}]{{--bg-img:var(--bg-{name})", css)
+        self.assertIn("--bg-img:var(--bg-aurora);", css)
         self.assertNotIn("raster]", css)   # nur zwei neue Hintergründe (Entscheidung des Entwicklers 26.11.2026), kein „Raster“
         werte = "".join(re.findall(r"--bg-(?:verlauf|aurora|uni):([^;}]*)", css))
         for verboten in ("url(", "animation", "filter"):
@@ -263,9 +264,9 @@ class DesignGlas(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_hintergrund_nur_mit_bekanntem_namen(self):
-        """Hintergrund (26.11.2026): ab Werk „Verlauf“ ohne Attribut (pixelgleich wie vorher), die anderen setzen data-hintergrund an :root;
-        ein unbekannter Wert (auch „toString“) fällt still auf Verlauf zurück."""
-        faelle = [[{}, None], [{"ho_hintergrund": "verlauf"}, None], [{"ho_hintergrund": "aurora"}, "aurora"], [{"ho_hintergrund": "uni"}, "uni"],
+        """Hintergrund (26.11.2026): ab Werk „Aurora“ (seit 03.12.2026) ohne Attribut, die anderen setzen data-hintergrund an :root;
+        ein unbekannter Wert (auch „toString“) fällt still auf Aurora zurück."""
+        faelle = [[{}, None], [{"ho_hintergrund": "aurora"}, None], [{"ho_hintergrund": "verlauf"}, "verlauf"], [{"ho_hintergrund": "uni"}, "uni"],
                   [{"ho_hintergrund": "raster"}, None], [{"ho_hintergrund": "unsinn"}, None], [{"ho_hintergrund": "toString"}, None]]
         self.assertEqual([r[2] for r in self.darstellung_lauf([[f[0], 16, False] for f in faelle])], [f[1] for f in faelle])
 
@@ -665,7 +666,7 @@ NEUE_ZUSTAENDE = ("leiste/abstand start/kachel-fokus start/kachel-hilfe start/ka
 HAUPTSEITEN = "start woche monat horest jahr urlaub krank export einstellungen hilfe".split()
 ALTER_TAG_SONDER = ["monat/alter-tag-kein-werktag/kombi", "urlaub/planen-alter-tag/kombi",
                     "urlaub/planen-alter-tag-gewaehlt/kombi"]   # Debugging 29.11. ezhinweis: Rand und „!“ alter Tage, 6 Akzente; Restliste 30.11.: gewählt
-HINTERGRUND_SONDER = ["start/hintergrund-aurora/kombi", "start/hintergrund-uni/kombi"]   # Hintergründe außer Verlauf: 6 Akzente, Glas aus, Druck gemessen
+HINTERGRUND_SONDER = ["start/hintergrund-verlauf/kombi", "start/hintergrund-uni/kombi"]   # Hintergründe außer Aurora (Vorgabe seit 03.12.2026): 6 Akzente, Glas aus, Druck gemessen
 # Zwillinge „<Zustand>/akzente“ der Dialoge vom 29.11.2026, nur in den Akzente-Kombinationen (Debugging 29.11. designabdeckung); start/kuerzel-uebersicht nur am Rechner
 AKZENT_ZWILLINGE = {"web": 11, "handy": 10}
 

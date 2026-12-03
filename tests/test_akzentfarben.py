@@ -206,7 +206,7 @@ class AkzentHelferInDerApp(unittest.TestCase):
           for (const modus of ["dunkel", "hell"]) { const ctx = vm.createContext({});
             vm.runInContext(`const window = {matchMedia: () => ({matches: false, addEventListener() {}})}; const speicher = {l: () => "${modus}"}; const document = {};` + quelle
               + `\\nthis.r = {s: akzentSchrift, b: typeof akzentBedien === "function" ? akzentBedien : null};`, ctx);
-            for (const c of JSON.parse(process.argv[2])) aus[modus + c] = [ctx.r.s(c), ctx.r.b ? ctx.r.b(c) : null]; }
+            for (const c of JSON.parse(process.argv[2])) aus[modus + c] = [ctx.r.s(c, modus === "dunkel", "verlauf"), ctx.r.b ? ctx.r.b(c, modus === "dunkel", "verlauf") : null]; }   // Nachbildung rechnet den Verlauf
           console.log(JSON.stringify(aus));"""
         pfad = os.path.join(HIER, "..", "app", "web", "darstellung.js")
         lauf = subprocess.run([NODE, "-e", programm, pfad, json.dumps(list(AKZENTE.values()))], capture_output=True, text=True, encoding="utf-8", check=True)
@@ -433,7 +433,8 @@ class HintergruendeKontrast(unittest.TestCase):
         self.assertEqual(len(schlimm), 3)
         for w in schlimm:
             self.assertIn("var(--schlimm-anteil,var(--schimmer))", w)
-        self.assertIn(":root[data-hintergrund=aurora]{--bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora)}", css)
+        self.assertIn("--bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora);", css)   # Aurora ab Werk (03.12.2026)
+        self.assertIn(":root[data-hintergrund=verlauf]{--bg-img:var(--bg-verlauf);--schlimm-anteil:var(--schimmer)}", css)
 
     def test_vorschau_auch_im_hell_verstaerkt(self):
         """Die Vorschau-Kacheln sind im Hell so blass wie der Grund; ohne Verstärkung (--probe-hebung) sähen alle drei gleich aus."""

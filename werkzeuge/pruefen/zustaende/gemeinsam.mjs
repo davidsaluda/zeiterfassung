@@ -86,8 +86,8 @@ export const SONDER_ZUSTAND = seite => [`${seite}/kombi`, seite, SONDER_LAUF, {s
 // Klick-Skript: wählt den Hintergrund h auf dem Gerät (ho_hintergrund) und bricht ab, wenn data-hintergrund danach nicht stimmt.
 const HINTERGRUND_SETZEN = h => `speicher.s("ho_hintergrund", "${h}"); darstellung(); await __ruhig();
   if (document.documentElement.dataset.hintergrund !== "${h}") throw new Error("Hintergrund ${h} nicht gesetzt");`;
-// Hintergründe außer Verlauf (26.11.2026, Einstellungen › Aussehen) auf einer Seite: je Hintergrund ein Zustand mit Bild und Kontrast-Messung.
-export const HINTERGRUND_ZUSTAENDE = seite => ["aurora", "uni"].map(h => [`${seite}/hintergrund-${h}`, seite, HINTERGRUND_SETZEN(h)]);
+// Hintergründe außer der Vorgabe Aurora (26.11.2026, Einstellungen › Aussehen) auf einer Seite: je Hintergrund ein Zustand mit Bild und Kontrast-Messung.
+export const HINTERGRUND_ZUSTAENDE = seite => ["verlauf", "uni"].map(h => [`${seite}/hintergrund-${h}`, seite, HINTERGRUND_SETZEN(h)]);
 // Dieselben Hintergründe in den Sonder-Kombinationen (nur Messung, Grund der Kontrast-Messung bleibt --bg-schlimm): 6 Akzente, Glas aus, Bewegung, Druck.
 export const HINTERGRUND_SONDER = seite => HINTERGRUND_ZUSTAENDE(seite).map(([name, s, skript]) => [`${name}/kombi`, s, `${skript}
 ${SONDER_LAUF}`, {sonder: true}]);

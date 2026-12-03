@@ -686,7 +686,7 @@ urlaub/planen-blatt urlaub/planen-bleiben urlaub/planen-aufteilung urlaub/brueck
 urlaub/brueckentage-sortiert urlaub/planung-feiertag urlaub/blatt-esc urlaub/resturlaub-frist einstellungen/aussehen einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange
 einstellungen/aussehen-zurueck einstellungen/aussehen-glas-aus einstellungen/aussehen-glas einstellungen/aussehen-hintergrund einstellungen/aussehen-abmeldefrage einstellungen/aussehen-kuerzel einstellungen/aussehen-anordnen einstellungen/aussehen-ohne-sprung
 einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat einstellungen/regeln-ab-datum einstellungen/regeln-ho-modus einstellungen/feiertag-eigener einstellungen/arbeitszeit
-einstellungen/person einstellungen/module einstellungen/geraete einstellungen/demo-beenden einstellungen/kombi start/hintergrund-verlauf start/hintergrund-aurora start/hintergrund-uni monat/hintergrund-aurora monat/hintergrund-uni urlaub/angespart-konten
+einstellungen/person einstellungen/module einstellungen/geraete einstellungen/demo-beenden einstellungen/kombi start/hintergrund-aurora start/hintergrund-verlauf start/hintergrund-uni monat/hintergrund-verlauf monat/hintergrund-uni urlaub/angespart-konten
 urlaub/familientage-an urlaub/erweitert-aufgeklappt urlaub/minus-einfach urlaub/minus-erweitert horest/quote-ring horest/erklaerung horest/prognose-automatisch horest/prognose-hand horest/ohne-daten
 krank/phase-frei krank/vor-beginn jahr/mit-startwerten jahr/gleitzeit-gekappt jahr/lange-werte jahr/ohne-spielraum jahr/ohne-homeoffice jahr/rueckblick jahr/quote-ampel jahr/ist-zeit-auffuellung jahr/vergangen-ohne-ampel
 sondertage/zaehler sondertage/limit-erreicht sondertage/freizeit sondertage/freizeit-leer monat/prognose-monat monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht
@@ -701,7 +701,7 @@ sicherung/pruefen-leer sicherung/pruefen-funde sicherung/pruefen-ignoriert siche
 sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel start/jahreswechsel-teilweise start/jahreswechsel-ansparen-fehler start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu hilfe/suche
 hilfe/suche-leer hilfe/aus-seite hilfe/kind-krank hilfe/rundgang hilfe/erste-schritte-knopf hilfe/lizenzen hilfe/lizenztext hilfe/was-ist-neu hilfe/widget-android hilfe/wiederherstellen
 suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/fehler
-start/kombi start/hintergrund-aurora/kombi start/hintergrund-uni/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi
+start/kombi start/hintergrund-verlauf/kombi start/hintergrund-uni/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi
 urlaub/planen-aufteilung/akzente start/kuerzel-uebersicht/akzente woche/sichern-band/akzente woche/sichern-band-sync/akzente
 """.split(),
     "rot": """

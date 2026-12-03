@@ -193,14 +193,15 @@ export const DEMO_AUSSEHEN = [
     const g = document.querySelector("#aussehen [data-n=glas]");
     if (!g || [...g.querySelectorAll("button")].map(b => b.dataset.v).join() !== "an,aus") throw new Error("Glaseffekt nicht nur An und Aus");
     if (!g.querySelector("[data-v=an]").classList.contains("on") || document.documentElement.dataset.glas) throw new Error("gespeichertes „auto“ gilt nicht als An");`],
-  // Auswahl „Hintergrund“ (26.11.2026): ein Knopf mit Vorschau je Hintergrund; Aurora wirkt sofort ohne Neuzeichnen (Fokus und Scroll-Stand bleiben, wie beim Akzent)
+  // Auswahl „Hintergrund“ (26.11.2026): ein Knopf mit Vorschau je Hintergrund; ab Werk Aurora (03.12.2026); Verlauf wirkt sofort ohne Neuzeichnen (Fokus und Scroll-Stand bleiben, wie beim Akzent)
   ["einstellungen/aussehen-hintergrund", "einstellungen/aussehen", `await __ruhig(); const g = document.querySelector("#aussehen [data-n=hintergrund]");
     if (!g || g.querySelectorAll("button .hg-probe").length !== Object.keys(HINTERGRUENDE).length) throw new Error("Auswahl Hintergrund ohne Vorschau je Hintergrund");
-    if (!g.querySelector("[data-v=verlauf]").classList.contains("on") || document.documentElement.dataset.hintergrund) throw new Error("ab Werk nicht Verlauf");
-    const k = g.querySelector("[data-v=aurora]"); k.scrollIntoView({block: "center"}); k.focus(); const y = scrollY; k.click(); await __ruhig();
-    if (document.documentElement.dataset.hintergrund !== "aurora" || localStorage.getItem("ho_hintergrund") !== "aurora") throw new Error("Aurora nicht gesetzt");
+    if (!g.querySelector("[data-v=aurora]").classList.contains("on") || document.documentElement.dataset.hintergrund) throw new Error("ab Werk nicht Aurora");
+    const k = g.querySelector("[data-v=verlauf]"); k.scrollIntoView({block: "center"}); k.focus(); const y = scrollY; k.click(); await __ruhig();
+    if (document.documentElement.dataset.hintergrund !== "verlauf" || localStorage.getItem("ho_hintergrund") !== "verlauf") throw new Error("Verlauf nicht gesetzt");
     if (document.activeElement !== k || scrollY !== y) throw new Error("Sprung nach der Wahl des Hintergrunds");
-    if (!k.classList.contains("on")) throw new Error("Aurora nicht als gewählt markiert");`],
+    if (!k.classList.contains("on")) throw new Error("Verlauf nicht als gewählt markiert");
+    g.querySelector("[data-v=aurora]").click(); await __ruhig();   // zurück zur Vorgabe: Bild (auch im Wiki) zeigt den Werkszustand`],
   // Karte „Rückfrage“ (Wunsch 22.11.2026): nur hinter dem Anmeldedienst; der Schalter dreht „Nicht mehr fragen“ zurück
   ["einstellungen/aussehen-abmeldefrage", "einstellungen/aussehen", `speicher.s(ABMELDE_FRAGE, ABMELDE_FRAGE_AUS); abmeldenKnopf("Anna%20Beispiel"); await zeigen(); await __ruhig();
     const s = document.querySelector("[data-wechsel=abmeldeFrageSchalten]"); if (!s || s.checked) throw new Error("Schalter „Vor dem Abmelden fragen“ fehlt oder steht falsch");`],

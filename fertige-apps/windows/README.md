@@ -1,6 +1,6 @@
 # Zeiterfassung für Windows
 
-Zeiterfassung · Version 20261202.2016
+Zeiterfassung · Version 20261203.0703
 
 - Installieren und starten: https://github.com/davidsaluda/zeiterfassung-app/wiki/Windows#installieren
 - Erste Schritte in der App: https://github.com/davidsaluda/zeiterfassung-app/wiki/Bedienung-Erste-Schritte
@@ -10,4 +10,4 @@ Zeiterfassung · Version 20261202.2016
 Öffnet sich statt des App-Fensters der Browser, hat Windows die Zip als „aus dem Internet“ markiert. Die App entfernt das selbst; klappt es nicht: Rechtsklick auf die Zip > Eigenschaften > Zulassen, dann neu entpacken.
 
 ---
-Zeiterfassung Version 20261202.2016
+Zeiterfassung Version 20261203.0703
