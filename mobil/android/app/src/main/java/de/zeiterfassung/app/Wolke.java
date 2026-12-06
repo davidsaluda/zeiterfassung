@@ -1,0 +1,138 @@
+// Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+package de.zeiterfassung.app;
+
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.DocumentsContract.Document;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * Überträgt die verschlüsselten Dateien (.zsich) zwischen dem Übergabe-Ordner im App-Speicher und dem Ordner, den die Person über die
+ * Ordnerauswahl des Geräts gewählt hat (zum Beispiel in Google Drive). Die App greift nur auf diesen einen Ordner zu, über die Schnittstelle
+ * des Geräts; sie öffnet selbst keine Verbindung und braucht kein Konto.
+ *
+ * Regeln: Eigene Dateien (Sicherungen dieses Geräts, eigene Sync-Datei) gehen hinauf, und was lokal aufgeräumt wurde, verschwindet auch im
+ * Ordner. Dateien anderer Geräte kommen herunter. Andere Dateien im Ordner fasst die App nicht an.
+ */
+final class Wolke {
+    private static final String TAG = "Zeiterfassung";
+    private static final String MERKER = "wolke";
+    private static final Pattern SICHERUNG = Pattern.compile("zeiterfassung-\\d{4}-\\d{2}-\\d{2}_\\d{6}-([0-9a-f]{6})(-\\d{1,3})?\\.zsich");
+    private static final Pattern SYNC_DATEI = Pattern.compile("abgleich-([0-9a-f]{16})\\.zsich");
+
+    /** Nur statische Hilfen, keine Objekte. */
+    private Wolke() {
+    }
+
+    /** Der Übergabe-Ordner im App-Speicher. */
+    static File uebergabe(Context c) {
+        return new File(c.getFilesDir(), "wolke");
+    }
+
+    /** Für die Anzeige: Ordner in Google Drive oder ein anderer Ordner. */
+    static String art(String ordner) {
+        return ordner.contains("com.google.android.apps.docs") ? "drive" : "lokal";
+    }
+
+    /** Nach einem Ordnerwechsel: gemerkte Zeitstempel verwerfen, alles wird neu verglichen. */
+    static void vergessen(Context c) {
+        c.getSharedPreferences(MERKER, Context.MODE_PRIVATE).edit().clear().apply();
+    }
+
+    /** Gehört die Datei zu diesem Gerät (eigene Sicherung oder eigene Sync-Datei)? */
+    private static boolean eigene(String name, String geraet) {
+        java.util.regex.Matcher s = SICHERUNG.matcher(name), a = SYNC_DATEI.matcher(name);
+        return (s.matches() && geraet.startsWith(s.group(1))) || (a.matches() && a.group(1).equals(geraet));
+    }
+
+    /** Ein Durchgang in beide Richtungen. Liefert false, wenn etwas nicht übertragen werden konnte (kein Netz, Ordner entfernt); die App meldet
+     *  die Sicherung dann als fehlgeschlagen. Die Daten der App bleiben in jedem Fall, wie sie sind. */
+    static synchronized boolean uebertragen(Context c, String geraet) {
+        String ordner = c.getSharedPreferences(MainActivity.EINSTELLUNGEN, Context.MODE_PRIVATE).getString(MainActivity.ORDNER, "");
+        if (ordner.isEmpty() || geraet.isEmpty()) {
+            return true;
+        }
+        try {
+            Uri baum = Uri.parse(ordner);
+            ContentResolver r = c.getContentResolver();
+            Uri wurzel = DocumentsContract.buildDocumentUriUsingTree(baum, DocumentsContract.getTreeDocumentId(baum));
+            File lokal = uebergabe(c);
+            if (!lokal.isDirectory() && !lokal.mkdirs()) {
+                throw new IOException("Übergabe-Ordner fehlt");
+            }
+            SharedPreferences merker = c.getSharedPreferences(MERKER, Context.MODE_PRIVATE);
+            SharedPreferences.Editor neu = merker.edit();
+            Map<String, String[]> fern = new HashMap<>();            // Name -> {Dokument-Kennung, Änderungszeit}
+            try (Cursor z = r.query(DocumentsContract.buildChildDocumentsUriUsingTree(baum, DocumentsContract.getTreeDocumentId(baum)),
+                    new String[]{Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED}, null, null, null)) {
+                while (z != null && z.moveToNext()) {
+                    String name = z.getString(1);
+                    if (name != null && (SICHERUNG.matcher(name).matches() || SYNC_DATEI.matcher(name).matches())) {
+                        fern.put(name, new String[]{z.getString(0), String.valueOf(z.getLong(2))});
+                    }
+                }
+            }
+            File[] dateien = lokal.listFiles();
+            Map<String, File> hier = new HashMap<>();
+            for (File f : dateien == null ? new File[0] : dateien) {
+                if (SICHERUNG.matcher(f.getName()).matches() || SYNC_DATEI.matcher(f.getName()).matches()) {
+                    hier.put(f.getName(), f);
+                }
+            }
+            for (Map.Entry<String, File> e : hier.entrySet()) {        // eigene Dateien hinauf, wenn sie fehlen oder sich geändert haben
+                String name = e.getKey();
+                String stand = String.valueOf(e.getValue().lastModified());
+                if (!eigene(name, geraet) || (fern.containsKey(name) && stand.equals(merker.getString("auf:" + name, "")))) {
+                    continue;
+                }
+                Uri ziel = fern.containsKey(name) ? DocumentsContract.buildDocumentUriUsingTree(baum, fern.get(name)[0])
+                        : DocumentsContract.createDocument(r, wurzel, "application/octet-stream", name);
+                if (ziel == null) {
+                    throw new IOException("Datei nicht anlegbar");
+                }
+                try (InputStream ein = new FileInputStream(e.getValue()); OutputStream aus = r.openOutputStream(ziel, "wt")) {
+                    MainActivity.kopieren(ein, aus);
+                }
+                neu.putString("auf:" + name, stand);
+            }
+            for (Map.Entry<String, String[]> e : fern.entrySet()) {
+                String name = e.getKey();
+                Uri quelle = DocumentsContract.buildDocumentUriUsingTree(baum, e.getValue()[0]);
+                if (eigene(name, geraet)) {
+                    if (!hier.containsKey(name) && SICHERUNG.matcher(name).matches()) {
+                        DocumentsContract.deleteDocument(r, quelle);    // lokal aufgeräumt: auch im Ordner entfernen
+                        neu.remove("auf:" + name);
+                    }
+                } else if (!hier.containsKey(name) || !e.getValue()[1].equals(merker.getString("ab:" + name, ""))) {
+                    File teil = new File(lokal, name + ".teil");        // Dateien anderer Geräte herunter: erst fertig schreiben, dann umbenennen
+                    try (InputStream ein = r.openInputStream(quelle); OutputStream aus = new FileOutputStream(teil)) {
+                        MainActivity.kopieren(ein, aus);
+                    }
+                    if (!teil.renameTo(new File(lokal, name))) {
+                        throw new IOException("Datei nicht ablegbar");
+                    }
+                    neu.putString("ab:" + name, e.getValue()[1]);
+                }
+            }
+            neu.apply();
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Übertragen in den Ordner fehlgeschlagen: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+}

@@ -1,0 +1,10 @@
+/* Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic). */
+/* Quote-Ampel (A6, bausteine/quote_ampel.js): Zeichen und Wort in der Farbe der Stufe (Textfarben -t für Kontrast), der Satz in Textfarbe. */
+.quote-ampel .qa-wert{display:inline-flex;align-items:center;gap:6px}
+.quote-ampel .qa-wert .ic{flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.quote-ampel.ampel-gruen .qa-wert{color:var(--ok-t,var(--ok))}
+.quote-ampel.ampel-gelb .qa-wert{color:var(--gelb-t,var(--gelb))}
+.quote-ampel.ampel-rot .qa-wert{color:var(--rot-t,var(--rot))}
+div.quote-ampel{display:flex;flex-direction:column;gap:2px;margin:0 0 12px}   /* Zeile über dem Ring (Seiten Monat und Jahr) */
+/* In der Kachel kleiner als andere Kachel-Werte: Zeichen und Wort sind eine Stufe, keine Zahl; umbrechbar bei großer Schrift */
+.kachel.quote-ampel .qa-wert{font-size:20px;--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);flex-wrap:wrap;overflow-wrap:anywhere}

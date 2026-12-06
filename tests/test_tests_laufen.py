@@ -1,0 +1,697 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""Prüft den Testläufer `tests_laufen.py`: Auswahl der betroffenen Testdateien und das Nachlaufen roter Dateien.
+Startet nie echte Tests, damit die volle Suite sich nicht selbst noch einmal aufruft."""
+import contextlib
+import importlib.util
+import io
+import os
+import re
+import shutil
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+import tests_laufen
+
+ALLE = sorted(n[:-3] for n in os.listdir(os.path.dirname(os.path.abspath(__file__))) if n.startswith("test_") and n.endswith(".py"))
+
+
+BEISPIEL = """import unittest
+class Einzeln(unittest.TestCase):
+    def test_a(self): pass
+    def test_b(self): pass
+class MitAufbau(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls): pass
+    def test_c(self): pass
+class GeerbterAufbau(MitAufbau):
+    def test_d(self): pass
+class Basis(unittest.TestCase):
+    def test_e(self): pass
+class Erbe(Basis):
+    def test_f(self): pass
+"""
+
+
+def ids(suite):
+    """Kennungen aller Tests einer Suite, flach."""
+    return [i for t in suite for i in (ids(t) if isinstance(t, unittest.TestSuite) else [t.id()])]
+
+
+class Auswahl(unittest.TestCase):
+    """Welche Testdateien zu geänderten Dateien gehören."""
+
+    def waehle(self, *geaendert):
+        """Auswahl für die genannten Pfade (Schreibweise wie git, mit /)."""
+        return tests_laufen.betroffene_tests(list(geaendert))
+
+    def test_modul_im_app_ordner(self):
+        """Eine Änderung in app/kern/urlaub.py trifft die Tests, die urlaub einbinden, dazu Bericht (liest jedes Modul) und Rechenwerte."""
+        wahl = self.waehle("app/kern/urlaub.py")
+        self.assertTrue({"test_urlaub", "test_bericht", "test_rechenwerte"} <= set(wahl))
+        self.assertNotIn("test_qr", wahl)
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_dateien_des_dienstes_wie_server(self):
+        """Seit dem Schnitt von server.py (Runde 1.4) binden die Tests server ein, nicht die Routen- und Dienst-Dateien: Eine Änderung dort wählt
+        mindestens dieselben Tests wie eine an server.py."""
+        server = set(self.waehle("app/server.py"))
+        for pfad in ("app/routen/routen_zeiten.py", "app/routen/eingabe.py", "app/routen/anschluesse.py", "app/routen/kopplung.py", "app/routen/ziele.py"):
+            self.assertLessEqual(server, set(self.waehle(pfad)), pfad)
+
+    def test_modul_im_stammordner(self):
+        """Skripte im Stammordner zählen wie Module: test_fertige_apps bindet fertige_apps ein."""
+        self.assertIn("test_fertige_apps", self.waehle("werkzeuge/bauen/fertige_apps.py"))
+
+    def test_weboberflaeche(self):
+        """Änderungen an app/web/* treffen immer test_webapp und test_sicherheit."""
+        wahl = self.waehle("app/web/app.js")
+        self.assertTrue({"test_webapp", "test_sicherheit"} <= set(wahl))
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_gelesene_datei(self):
+        """Eine Testdatei, die eine Datei mit ihrem Namen liest, gehört dazu (test_api liest app.js)."""
+        self.assertIn("test_api", self.waehle("app/web/app.js"))
+
+    def test_web_datei_im_unterordner_trifft_die_leser_des_helfers(self):
+        """Eine Datei in einem Unterordner von app/web (nach dem Schnitt z. B. seiten/monat.js) nennt keine Testdatei beim Namen.
+        Sie trifft die Web-Tests und jede Testdatei, die die Oberfläche über tests/webtext.py liest; eine andere Änderung trifft diese nicht."""
+        echt = tests_laufen.bezuege
+        def mit_helfer(modul):
+            """Wie bezuege, aber test_qr bindet webtext ein."""
+            module, texte = echt(modul)
+            return (module | {"webtext"}, texte) if modul == "test_qr" else (module, texte)
+        with mock.patch.object(tests_laufen, "bezuege", mit_helfer):
+            wahl = self.waehle("app/web/seiten/probe.js")
+            self.assertNotIn("test_qr", self.waehle("app/kern/urlaub.py"))
+        self.assertTrue({"test_webapp", "test_sicherheit", "test_qr"} <= set(wahl))
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_web_helfer_geaendert(self):
+        """Eine Änderung an tests/webtext.py startet test_webapp mit (heute laufen dabei alle Tests, weil die Datei keiner Testdatei zugeordnet ist)."""
+        self.assertIn("test_webapp", self.waehle("tests/webtext.py"))
+
+    def test_waechter_bei_web_und_app(self):
+        """Der Wächter prüft den Aufbau von app/web und app/*.py, ohne die geänderte Datei beim Namen zu nennen: Er läuft bei beiden mit."""
+        for pfad in ("app/web/seiten/probe.js", "app/kern/urlaub.py"):
+            self.assertIn("test_waechter", self.waehle(pfad), pfad)
+
+    def test_altstand_bei_daten_und_oberflaeche(self):
+        """Die Altdaten (Synchronisierung, Bericht, Woche, Export) und die Oberfläche spricht test_altstand nur über HTTP und Dateien an: ohne Import, ohne Namen."""
+        for pfad in ("app/daten/sync.py", "app/kern/bericht.py", "app/kern/woche.py", "app/ausgabe/export.py", "app/web/seiten/probe.js"):
+            self.assertIn("test_altstand", self.waehle(pfad), pfad)
+        self.assertNotIn("test_altstand", self.waehle("app/ausgabe/qr.py"))
+
+    def test_zustaende_der_design_pruefung(self):
+        """zustaende/*.mjs liest test_webapp über einen Helfer (glob), ohne den Namen zu nennen: Eine Änderung dort wählt fest test_webapp und
+        test_pruef_design, nicht alle Tests. Nennt ein anderer Test zufällig einen gleichnamigen Pfad, fallen die beiden trotzdem nicht heraus."""
+        echt = tests_laufen.bezuege
+        def nennt_start(modul):
+            """Wie bezuege, aber test_qr nennt einen Pfad, der auf /start.mjs endet."""
+            module, texte = echt(modul)
+            return (module, texte | {"beispiel/start.mjs"}) if modul == "test_qr" else (module, texte)
+        with mock.patch.object(tests_laufen, "bezuege", nennt_start):
+            wahl = self.waehle("werkzeuge/pruefen/zustaende/start.mjs")
+        self.assertTrue({"test_webapp", "test_pruef_design"} <= set(wahl))
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_zustaende_ueber_liste_der_design_pruefung(self):
+        """Tests, die die Zustände über pruef_design.mjs (--liste) oder das Modul pruef_design lesen, nennen keine Zustandsdatei: Eine
+        Änderung an woche.mjs wählt sie trotzdem (sonst kämen etwa geänderte Wiki-Angaben ungetestet ins Release)."""
+        wahl = self.waehle("werkzeuge/pruefen/zustaende/woche.mjs")
+        erwartet = [t for t in ("test_wiki_bilder", "test_design", "test_designabdeckung_debug", "test_hintergrund_2911", "test_anmeldedienst_seiten")
+                    if t in ALLE]   # die Quelltext-Kopie hat nicht alle Testdateien (weitergabe_bauen.OHNE_TESTS)
+        self.assertGreaterEqual(len(erwartet), 3)
+        for test in erwartet:
+            self.assertIn(test, wahl)
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_geaenderte_testdatei_selbst(self):
+        """Eine geänderte Testdatei läuft immer selbst mit."""
+        self.assertIn("test_qr", self.waehle("tests/test_qr.py"))
+
+    def test_geloeschte_testdatei(self):
+        """Eine gelöschte Testdatei (git meldet sie als geändert) wird nicht gestartet, die übrigen nicht alle."""
+        self.assertEqual(self.waehle("tests/test_gibt_es_nicht.py"), [])
+
+    def test_unbekannte_datei(self):
+        """Eine Datei, die keiner Testdatei zugeordnet ist, startet alle Tests."""
+        self.assertEqual(self.waehle("irgendwo/unbekannt.xyz"), ALLE)
+
+    def test_kaputte_testdatei_laeuft_mit(self):
+        """Eine Testdatei, die sich gerade nicht lesen lässt (Syntaxfehler mitten im Bearbeiten), läuft immer mit und wird dann rot gemeldet."""
+        echt = tests_laufen.bezuege
+        def kaputt(modul):
+            """Wie bezuege, aber test_qr ist kaputt."""
+            if modul == "test_qr":
+                raise SyntaxError("mitten im Bearbeiten")
+            return echt(modul)
+        tests_laufen.bezuege = kaputt
+        try:
+            self.assertIn("test_qr", self.waehle("app/kern/urlaub.py"))
+        finally:
+            tests_laufen.bezuege = echt
+
+    def test_nichts_geaendert(self):
+        """Ohne Änderung läuft nichts."""
+        self.assertEqual(self.waehle(), [])
+
+    def test_doku_und_bilder_ohne_testbezug(self):
+        """Doku und Bilder, die kein Test liest (erfundene Notiz, Referenzbilder der Design-Prüfung), starten keine Tests; gelesene Doku schon
+        (OPTIMIERUNG.md liest test_ablauf_waechter)."""
+        self.assertEqual(self.waehle("doku/von-keinem-test-gelesen.md", "doku/design/referenz/web-1280-dunkel--von-keinem-test-genannt.jpg",
+                                     "doku/bild.png"), [])
+        if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_ablauf_waechter.py")):   # fehlt in der Quelltext-Kopie (weitergabe_bauen.OHNE_TESTS)
+            self.assertIn("test_ablauf_waechter", self.waehle("OPTIMIERUNG.md"))
+        self.assertIn("test_github", self.waehle("README.md"))                # test_github liest README.md
+
+    def test_referenz_text_waehlt_pruef_design(self):
+        """Die Textdatei neben einem Referenzbild nennt kein Test beim Namen, aber test_pruef_design liest alle über den Ordner
+        (Heimnetz-Angaben): Eine Änderung wählt ihn, nicht alle Testdateien."""
+        if "test_pruef_design" not in ALLE:
+            self.skipTest("Quelltext-Kopie ohne test_pruef_design")
+        wahl = self.waehle("doku/design/referenz/web-1280-dunkel--von-keinem-test-genannt.txt")
+        self.assertIn("test_pruef_design", wahl)
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_vorlage_waehlt_ihre_tests(self):
+        """Eine Workflow-Vorlage (.claude/workflows/vorlagen/*.js) lesen test_workflow_neu und test_ablauf_waechter über den Ordner:
+        Eine Änderung wählt sie, nicht alle Testdateien."""
+        wahl = self.waehle(".claude/workflows/vorlagen/von-keinem-test-genannt.js")   # erfunden: etwa nacharbeit.js nennt kein Test
+        lesen = {"test_workflow_neu", "test_ablauf_waechter"} & set(ALLE)
+        if not lesen:
+            self.skipTest("Quelltext-Kopie ohne die Tests der Vorlagen (weitergabe_bauen.OHNE_TESTS)")
+        for test in lesen:
+            self.assertIn(test, wahl)
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_genanntes_bild_waehlt_seinen_test(self):
+        """Ein Referenzbild, das eine Testdatei beim Namen nennt (auch als Teil eines f-Strings), wählt diese Testdatei aus, keine anderen ohne Bezug.
+        Ein erfundener Name, damit kein echtes Referenzbild das Beispiel bricht."""
+        bild = "web-375-hell--nur-ein-beispiel.jpg"
+        echt = tests_laufen.bezuege
+        def nennt_bild(modul):
+            """Wie bezuege, aber test_qr nennt das Bild wie ein f-String „{ordner}/<bild>“."""
+            module, texte = echt(modul)
+            return (module, texte | {"/" + bild}) if modul == "test_qr" else (module, texte)
+        with mock.patch.object(tests_laufen, "bezuege", nennt_bild):
+            wahl = self.waehle("doku/design/referenz/" + bild)
+        self.assertIn("test_qr", wahl)
+        self.assertNotIn("test_webapp", wahl)
+
+
+class Schnelllauf(unittest.TestCase):
+    """--schnell (früher --geaendert) und --seit <Stand>: Rechenkern zieht seine Tests, feste Listen nennen nur Testdateien, die es gibt,
+    die Auswahl kommt aus git gegen den genannten Stand. Startet nie echte Tests (lauf ist ersetzt)."""
+
+    KERN = ("app/kern/regeln.py", "app/kern/urlaub.py", "app/kern/woche.py", "app/kern/bericht.py")
+
+    def test_rechenkern_zieht_kerntests(self):
+        """Jede Datei des Rechenkerns zieht die festen Kerntests und jede Testdatei, die irgendein Modul des Rechenkerns einbindet."""
+        einbinder = {t for t in ALLE if tests_laufen.bezuege(t)[0] & tests_laufen.RECHENKERN}
+        for pfad in self.KERN:
+            wahl = set(tests_laufen.betroffene_tests([pfad]))
+            self.assertLessEqual(tests_laufen.RECHENKERN_TESTS | einbinder, wahl, pfad)
+            self.assertLess(len(wahl), len(ALLE), pfad)
+        self.assertNotIn("test_zaehlregeln", tests_laufen.betroffene_tests(["app/ausgabe/qr.py"]))
+
+    def test_feste_listen_gibt_es(self):
+        """Jeder Name in den festen Listen ist eine Testdatei: Ein umbenannter Test fiele sonst still aus der Auswahl."""
+        for liste in ("WEB_TESTS", "APP_MODUL_TESTS", "ALTSTAND_TESTS", "ZUSTAENDE_TESTS", "IMMER_BEI_AENDERUNG", "NUR_IMPORTE", "RECHENKERN_TESTS"):
+            self.assertLessEqual(getattr(tests_laufen, liste), set(ALLE), liste)
+
+    def starten(self, *argumente, dateien=("app/kern/urlaub.py",)):
+        """main mit ersetztem git und ersetztem lauf. Rückgabe: (Ergebnis, Aufrufe von geaenderte_dateien, gestartete Teile, Ausgabe)."""
+        gestartet = []
+        def lauf(modul):
+            """Ersatz für einen Testlauf: merkt das Modul und meldet es grün."""
+            gestartet.append(modul)
+            return tests_laufen.Ergebnis(modul, True, 1, "")
+        with mock.patch.object(tests_laufen, "geaenderte_dateien", return_value=list(dateien)) as git, mock.patch.object(tests_laufen, "lauf", lauf), \
+                mock.patch.object(tests_laufen, "dauer_merken"), contextlib.redirect_stdout(io.StringIO()) as aus:
+            code = tests_laufen.main(list(argumente))
+        return code, git.call_args_list, gestartet, aus.getvalue()
+
+    def test_schnell_waehlt_betroffene(self):
+        """--schnell und der alte Name --geaendert starten nur die betroffenen Testdateien, gegen HEAD."""
+        for schalter in ("--schnell", "--geaendert"):
+            code, git, gestartet, _ = self.starten(schalter)
+            self.assertEqual(code, 0)
+            self.assertEqual(git, [mock.call("")], schalter)
+            self.assertEqual({t.split(".")[0] for t in gestartet}, set(tests_laufen.betroffene_tests(["app/kern/urlaub.py"])), schalter)
+
+    def test_seit_stand(self):
+        """--seit <Stand> nimmt die Änderungen gegen diesen Stand, auch ohne --schnell."""
+        for argumente in (("--schnell", "--seit", "main"), ("--seit", "main")):
+            code, git, _, _ = self.starten(*argumente)
+            self.assertEqual((code, git), (0, [mock.call("main")]), argumente)
+
+    def test_seit_ohne_oder_mit_falschem_wert(self):
+        """--seit ohne Wert oder mit einem Wert, der wie ein Schalter aussieht: Meldung, Rückgabe 2, kein Test startet."""
+        for argumente in (("--seit",), ("--seit", "--schnell")):
+            code, git, gestartet, aus = self.starten(*argumente)
+            self.assertEqual((code, git, gestartet), (2, [], []), argumente)
+            self.assertIn("--seit", aus)
+
+    def test_unbekannter_stand(self):
+        """Kennt git den Stand nicht: Meldung ohne Traceback, Rückgabe 2."""
+        fehler = tests_laufen.subprocess.CalledProcessError(128, ["git"])
+        nie = mock.Mock(side_effect=AssertionError("kein Test darf starten"))
+        with mock.patch.object(tests_laufen, "git_liste", side_effect=fehler), mock.patch.object(tests_laufen, "lauf", nie),                 contextlib.redirect_stdout(io.StringIO()) as aus:
+            self.assertEqual(tests_laufen.main(["--seit", "gibtsnicht"]), 2)
+        self.assertIn("gibtsnicht", aus.getvalue())
+
+    def mit_kopie(self, *argumente, dateien=("tests/test_regeln.py", "app/kern/urlaub.py"), rot=None):
+        """starten mit ersetztem in_kopie (rot: Ergebnisse, die es liefert; None wie ohne Bauwerkzeuge). -> (Ergebnis, Aufrufe von in_kopie,
+        Aufrufe von git, Ausgabe)."""
+        with mock.patch.object(tests_laufen, "in_kopie", return_value=rot) as kopie:
+            code, git, _, aus = self.starten(*argumente, dateien=dateien)
+        return code, kopie.call_args_list, git, aus
+
+    def test_seit_prueft_geaenderte_tests_in_der_kopie(self):
+        """Plan 17: --seit prüft geänderte Testdateien auch in einer frisch gebauten Weitergabe-Kopie (die nur Testdateien davon); git nur einmal."""
+        code, kopie, git, aus = self.mit_kopie("--seit", "main", rot=[])
+        self.assertEqual(0, code, aus)
+        self.assertEqual([mock.call(["test_regeln"])], kopie)
+        self.assertEqual([mock.call("main")], git)
+        self.assertIn("Kopie", aus)
+
+    def test_kopie_laeuft_mit_platz_der_lauf_sperre(self):
+        """Der Lauf in der Kopie startet selbst Testprozesse: Er läuft noch im Platz der Lauf-Sperre, sonst liefen drei schwere Läufe."""
+        belegt = []
+        @contextlib.contextmanager
+        def platz(_name):
+            """Ersatz für die Platz-Sperre: zählt belegte Plätze, solange der Block läuft."""
+            belegt.append(True)
+            yield
+            belegt.pop()
+        im_platz = []
+        with mock.patch.object(tests_laufen.lauf_sperre, "platz", platz), \
+                mock.patch.object(tests_laufen, "in_kopie", side_effect=lambda _n: im_platz.append(bool(belegt)) or []):
+            self.starten("--seit", "main", dateien=("tests/test_regeln.py",))
+        self.assertEqual([True], im_platz)
+
+    def test_kopie_nur_bei_seit_und_geaenderten_tests(self):
+        """--schnell, --seit ohne geänderte Testdatei und gelöschte Testdateien bauen keine Kopie."""
+        for argumente, dateien in ((("--schnell",), ("tests/test_regeln.py",)), (("--seit", "main"), ("app/kern/urlaub.py",)),
+                                   (("--seit", "main"), ("tests/test_gibtsnicht.py", "app/kern/urlaub.py"))):
+            self.assertEqual([], self.mit_kopie(*argumente, dateien=dateien, rot=[])[1], argumente)
+
+    def test_rote_kopie_macht_den_lauf_rot(self):
+        """Rot in der Kopie: Rückgabe 1 mit Datei und Ausgabe; die Zeile ahmt die Zusammenfassung nicht nach (release.py liest „rot: N,“ und
+        „übersprungen: N,“ nur dort)."""
+        rot = [tests_laufen.Ergebnis("test_regeln", False, 1, "FAIL: test_x")]
+        code, _, _, aus = self.mit_kopie("--seit", "main", rot=rot)
+        self.assertEqual(1, code)
+        self.assertIn("test_regeln", aus)
+        self.assertIn("FAIL: test_x", aus)
+        self.assertEqual(1, len(re.findall(r"rot: \d+,", aus)))
+        self.assertEqual(1, len(re.findall(r"übersprungen: \d+,", aus)))
+
+    def test_ohne_bauwerkzeuge_nicht_geprueft(self):
+        """In der Weitergabe-Kopie fehlen die Bauwerkzeuge (in_kopie -> None): Hinweis, der Lauf bleibt grün."""
+        code, _, _, aus = self.mit_kopie("--seit", "main", rot=None)
+        self.assertEqual(0, code, aus)
+        self.assertIn("nicht geprüft", aus)
+
+    def test_in_kopie_baut_und_raeumt_auf(self):
+        """in_kopie stellt die Kopie in einem Wegwerf-Ordner zusammen (wie die Probe des Releases), startet dort nur Testdateien, die es in der
+        Kopie gibt (OHNE_TESTS fehlen), und löscht den Ordner danach. In der Weitergabe-Kopie fehlt release.py: dann None."""
+        if importlib.util.find_spec("werkzeuge.bauen.release") is None:
+            self.assertIsNone(tests_laufen.in_kopie(["test_a"]))
+            return
+        from werkzeuge.bauen import release
+        orte = []
+
+        def zusammenstellen(ordner):
+            """Statt der echten Kopie: nur tests/ mit leeren Testdateien."""
+            os.makedirs(os.path.join(ordner, "tests"))
+            open(os.path.join(ordner, "tests", "test_a.py"), "w").close()
+
+        def lauf(modul, ordner=None):
+            """Merkt Datei und Ordner, immer grün."""
+            orte.append((modul, ordner))
+            return tests_laufen.Ergebnis(modul, True, 1, "")
+        with mock.patch.object(release, "kopie_zusammenstellen", zusammenstellen), mock.patch.object(tests_laufen, "lauf", lauf):
+            ergebnisse = tests_laufen.in_kopie(["test_a", "test_release"])
+        self.assertEqual([("test_a", True)], [(e.modul, e.ok) for e in ergebnisse])
+        self.assertEqual(["test_a"], [m for m, _ in orte])
+        self.assertNotEqual(tests_laufen.REPO, orte[0][1])
+        self.assertFalse(os.path.exists(orte[0][1]))
+
+    def test_in_kopie_laeuft_rote_einzeln_nach(self):
+        """Wie die Suite: eine unter Last rote Datei läuft in der Kopie einzeln nach; grün dann gilt sie als grün (flackert), rot bleibt rot."""
+        if importlib.util.find_spec("werkzeuge.bauen.release") is None:
+            self.skipTest("nur mit release.py (Quellprojekt)")
+        from werkzeuge.bauen import release
+
+        def zusammenstellen(ordner):
+            """Statt der echten Kopie: nur tests/ mit leeren Testdateien."""
+            os.makedirs(os.path.join(ordner, "tests"))
+            for name in ("test_a", "test_b"):
+                open(os.path.join(ordner, "tests", name + ".py"), "w").close()
+        for zweites_mal, erwartet in ((True, [("test_a", True), ("test_b", True)]), (False, [("test_a", True), ("test_b", False)])):
+            gesehen = []
+
+            def lauf(modul, ordner=None):
+                """test_a grün; test_b rot, beim zweiten Lauf grün, wenn zweites_mal."""
+                gesehen.append(modul)
+                return tests_laufen.Ergebnis(modul, modul == "test_a" or (zweites_mal and gesehen.count(modul) > 1), 1, "")
+            with mock.patch.object(release, "kopie_zusammenstellen", zusammenstellen), mock.patch.object(tests_laufen, "lauf", lauf):
+                ergebnisse = tests_laufen.in_kopie(["test_a", "test_b"])
+            self.assertEqual(erwartet, sorted((e.modul, e.ok) for e in ergebnisse), zweites_mal)
+            self.assertEqual(2, gesehen.count("test_b"))
+
+    def test_git_gegen_stand(self):
+        """geaenderte_dateien(<Stand>) fragt git gegen den Abzweig vom Stand (merge-base: was main seitdem bekam, zählt nicht), mit dem Arbeitsbaum,
+        und hängt die neuen Dateien an; ohne Stand gegen HEAD."""
+        with mock.patch.object(tests_laufen, "git_liste", side_effect=[["abc123"], ["a.py"], ["neu.py"]]) as git:
+            self.assertEqual(tests_laufen.geaenderte_dateien("v1"), ["a.py", "neu.py"])
+        self.assertEqual(git.call_args_list[:2], [mock.call("merge-base", "v1", "HEAD"), mock.call("diff", "--name-only", "abc123", "--")])
+        with mock.patch.object(tests_laufen, "git_liste", side_effect=[["a.py"], []]) as git:
+            self.assertEqual(tests_laufen.geaenderte_dateien(), ["a.py"])
+        self.assertEqual(git.call_args_list[0], mock.call("diff", "--name-only", "HEAD", "--"))
+
+
+class Beispieldatei(unittest.TestCase):
+    """Lange Testdateien laufen als einzelne Klassen parallel, die längsten zuerst. Geteilt wird eine eigene Beispieldatei (BEISPIEL),
+    damit Umbenennen oder neue Klassen in anderen Testdateien diese Tests nicht rot machen."""
+
+    LANG = tests_laufen.GRENZE_TEILEN + 1
+
+    def setUp(self):
+        """Legt ein Repo im Temp-Ordner mit einer Beispiel-Testdatei an und lässt tests_laufen dort arbeiten."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, tests_laufen.TESTORDNER))
+        with open(os.path.join(repo, tests_laufen.TESTORDNER, "test_beispiel.py"), "w", encoding="utf-8") as f:
+            f.write(BEISPIEL)
+        patch = mock.patch.object(tests_laufen, "REPO", repo)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def beispiel(self, **dauer):
+        """Einheiten der Beispieldatei (lang) mit den Dauern je Klasse."""
+        return tests_laufen.einheiten(["test_beispiel"], {"test_beispiel": self.LANG} | {f"test_beispiel.{k}": d for k, d in dauer.items()})
+
+    def test_lange_datei_in_klassen(self):
+        """Über der Grenze wird eine Datei in ihre Testklassen geteilt, kurze bleiben ganz; Längstes startet zuerst."""
+        kurz = dict.fromkeys(tests_laufen.testklassen("test_beispiel"), 1)
+        einheiten = tests_laufen.einheiten(["test_qr", "test_beispiel"], {"test_beispiel": self.LANG, "test_qr": 0.5} | {f"test_beispiel.{k}": 1 for k in kurz})
+        self.assertEqual(set(einheiten), {"test_qr"} | {f"test_beispiel.{k}" for k in kurz})
+        self.assertEqual(einheiten[-1], "test_qr")
+
+    def test_ungemessene_klasse_einer_langen_datei_in_methoden(self):
+        """Kennt der Läufer eine Klasse einer langen Datei noch nicht, startet er gleich ihre Methoden einzeln (kein dritter Lauf zum Teilen nötig)."""
+        self.assertIn("test_beispiel.Einzeln.test_a", self.beispiel())
+
+    def test_lange_klasse_in_methoden(self):
+        """Ist auch eine Klasse über der Grenze, laufen ihre Testmethoden einzeln."""
+        einheiten = self.beispiel(Einzeln=self.LANG, Basis=1)
+        self.assertIn("test_beispiel.Einzeln.test_a", einheiten)
+        self.assertNotIn("test_beispiel.Einzeln", einheiten)
+        self.assertIn("test_beispiel.Basis", einheiten)
+
+    def test_klasse_mit_gemeinsamem_aufbau_bleibt_ganz(self):
+        """Eine Klasse mit setUpClass teilt Zustand zwischen ihren Methoden (Reihenfolge zählt) und wird nie in Methoden geteilt."""
+        self.assertIn("test_beispiel.MitAufbau", self.beispiel(MitAufbau=self.LANG))
+
+    def test_geerbter_gemeinsamer_aufbau(self):
+        """Auch ein von einer Klasse derselben Datei geerbtes setUpClass hält die Methoden zusammen."""
+        self.assertIn("test_beispiel.GeerbterAufbau", self.beispiel(GeerbterAufbau=self.LANG))
+
+    def test_erbende_klasse_bleibt_ganz(self):
+        """Eine Klasse, die Tests von einer anderen Testklasse erbt, läuft ganz, sonst fehlten die geerbten."""
+        self.assertIn("test_beispiel.Erbe", self.beispiel(Erbe=self.LANG))
+
+
+class Aufteilen(unittest.TestCase):
+    """Aufteilen der echten Testdateien, Dauern und Ergebnisse."""
+
+    def test_teile_decken_genau_alle_tests(self):
+        """Auch bei größter Aufteilung startet jeder Test genau einmal, wie beim Lauf je ganzer Datei."""
+        lang = tests_laufen.GRENZE_TEILEN + 1
+        dateien = tests_laufen.testdateien()
+        dauer = {f"{m}.{k}": lang for m in dateien for k in tests_laufen.testklassen(m)} | {m: lang for m in dateien}
+        lader = unittest.TestLoader()
+        teile = [t for e in tests_laufen.einheiten(dateien, dauer) for t in ids(lader.loadTestsFromName("tests." + e))]
+        self.assertEqual(sorted(teile), sorted(t for m in dateien for t in ids(lader.loadTestsFromName("tests." + m))))
+
+    def test_klasse_ohne_tests_ist_gruen(self):
+        """Eine Basisklasse ohne eigene Tests meldet „NO TESTS RAN“ (Rückgabe 5); das ist kein Fehler."""
+        self.assertTrue(tests_laufen.ist_gruen(0))
+        self.assertTrue(tests_laufen.ist_gruen(tests_laufen.KEINE_TESTS))
+        self.assertFalse(tests_laufen.ist_gruen(1))
+
+    def test_kaputte_lange_datei_laeuft_ganz(self):
+        """Lässt sich eine lange Testdatei gerade nicht lesen (Syntaxfehler), läuft sie ganz und meldet sich rot, statt den Läufer abzubrechen."""
+        echt = tests_laufen.testklassen
+        def kaputt(modul):
+            """Wie testklassen, aber mit Syntaxfehler."""
+            raise SyntaxError("mitten im Bearbeiten")
+        tests_laufen.testklassen = kaputt
+        try:
+            self.assertEqual(tests_laufen.einheiten(["test_qr"], {"test_qr": tests_laufen.GRENZE_TEILEN + 1}), ["test_qr"])
+        finally:
+            tests_laufen.testklassen = echt
+
+    def test_ohne_messung_ganz(self):
+        """Ohne gemessene Dauer bleibt jede Datei ganz."""
+        self.assertEqual(sorted(tests_laufen.einheiten(["test_qr", "test_tests_laufen"], {})), ["test_qr", "test_tests_laufen"])
+
+    def test_dauer_je_datei(self):
+        """Die Dauer einer geteilten Datei ist die Summe ihrer Klassen, damit sie beim nächsten Lauf wieder geteilt wird; jede Klasse behält ihre eigene für die Reihenfolge."""
+        ergebnisse = [tests_laufen.Ergebnis("test_a.K1", True, 1, "", 30.0), tests_laufen.Ergebnis("test_a.K2", True, 1, "", 20.0),
+                      tests_laufen.Ergebnis("test_b", True, 1, "", 5.0)]
+        self.assertEqual(tests_laufen.dauer_je_datei(ergebnisse), {"test_a": 50.0, "test_a.K1": 30.0, "test_a.K2": 20.0, "test_b": 5.0})
+
+    def test_dauer_je_klasse(self):
+        """Einzeln gelaufene Methoden ergeben die Dauer ihrer Klasse und Datei."""
+        ergebnisse = [tests_laufen.Ergebnis("test_a.K.t1", True, 1, "", 30.0), tests_laufen.Ergebnis("test_a.K.t2", True, 1, "", 20.0)]
+        self.assertEqual(tests_laufen.dauer_je_datei(ergebnisse), {"test_a": 50.0, "test_a.K": 50.0, "test_a.K.t1": 30.0, "test_a.K.t2": 20.0})
+
+
+class Nachlauf(unittest.TestCase):
+    """Rote Dateien unter Last laufen einzeln nach; Flackern wird gemeldet, nicht versteckt."""
+
+    def ergebnis(self, modul, ok):
+        """Ein Lauf-Ergebnis wie vom echten Läufer."""
+        return tests_laufen.Ergebnis(modul, ok, 3, "")
+
+    def test_flackernd(self):
+        """Unter Last rot, einzeln grün: Lauf gilt als grün, die Datei steht als flackernd im Bericht."""
+        rot, flackernd = tests_laufen.nachlaufen([self.ergebnis("test_a", False)], lambda m: self.ergebnis(m, True))
+        self.assertEqual(rot, [])
+        self.assertEqual([e.modul for e in flackernd], ["test_a"])
+
+    def test_wirklich_rot(self):
+        """Auch einzeln rot: bleibt rot."""
+        rot, flackernd = tests_laufen.nachlaufen([self.ergebnis("test_a", False)], lambda m: self.ergebnis(m, False))
+        self.assertEqual([e.modul for e in rot], ["test_a"])
+        self.assertEqual(flackernd, [])
+
+    def test_gruen_ohne_nachlauf(self):
+        """Grüne Dateien laufen nicht nach."""
+        gestartet = []
+        tests_laufen.nachlaufen([self.ergebnis("test_a", True)], lambda m: gestartet.append(m))
+        self.assertEqual(gestartet, [])
+
+
+LEBT = "lebt.txt"                                                     # der Enkel in HAENGT schreibt dort alle 0,2 s ein Zeichen
+HAENGT = """import subprocess, sys, time, unittest
+class Haengt(unittest.TestCase):
+    def test_haengt(self):
+        subprocess.Popen([sys.executable, "-c", "import time; [(open('lebt.txt', 'a').write('x'), time.sleep(0.2)) for _ in range(300)]"])   # wie ein Dienst, der weiterläuft
+        time.sleep(60)
+"""
+
+
+class Zeitlimit(unittest.TestCase):
+    """Ein hängender Test hält den Lauf nicht auf: Nach ZEITLIMIT_S ist der Teil rot mit „Zeitüberschreitung“, auch wenn er selbst noch
+    einen Prozess gestartet hat (unter Windows wartete subprocess.run sonst auf dessen Ende)."""
+
+    def test_zeitueberschreitung_ist_rot(self):
+        """Ein hängender Teil ist nach ZEITLIMIT_S rot mit „Zeitüberschreitung“, und auch der Prozess, den er gestartet hat, ist beendet."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, tests_laufen.TESTORDNER))
+        with open(os.path.join(repo, tests_laufen.TESTORDNER, "test_haengt.py"), "w", encoding="utf-8") as f:
+            f.write(HAENGT)
+        with mock.patch.multiple(tests_laufen, REPO=repo, ZEITLIMIT_S=4):   # Zeit genug, dass der Enkel auch unter Last schon schreibt
+            e = tests_laufen.lauf("test_haengt")
+        self.assertLess(e.dauer, 30)
+        self.assertFalse(e.ok)
+        self.assertIn("Zeitüberschreitung", e.ausgabe)
+        lebt = os.path.join(repo, LEBT)
+        time.sleep(1)
+        groesse = os.path.getsize(lebt)
+        self.assertGreater(groesse, 0)                                    # der Enkel lief wirklich
+        time.sleep(1)
+        self.assertEqual(os.path.getsize(lebt), groesse)                  # und ist mit dem Teil beendet
+
+    def test_ausgabe_und_anzahl(self):
+        """Ein grüner Teil liefert Zahl der Tests und Ausgabe wie bisher."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, tests_laufen.TESTORDNER))
+        with open(os.path.join(repo, tests_laufen.TESTORDNER, "test_gruen.py"), "w", encoding="utf-8") as f:
+            f.write("import unittest\nclass G(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): pass\n")
+        with mock.patch.object(tests_laufen, "REPO", repo):
+            e = tests_laufen.lauf("test_gruen")
+        self.assertTrue(e.ok)
+        self.assertEqual(e.anzahl, 2)
+        self.assertIn("OK", e.ausgabe)
+
+    def test_ueberspringen_beim_laden_ist_gruen(self):
+        """Eine Datei, die beim Laden SkipTest wirft (fehlende Bauwerkzeuge in der Weitergabe-Kopie), ist übersprungen statt rot:
+        `python -m unittest <Datei>` fängt das anders als discover nicht ab."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, tests_laufen.TESTORDNER))
+        with open(os.path.join(repo, tests_laufen.TESTORDNER, "test_fehlt.py"), "w", encoding="utf-8") as f:
+            f.write("import unittest\nraise unittest.SkipTest('fehlt hier')\n")
+        with mock.patch.object(tests_laufen, "REPO", repo):
+            e = tests_laufen.lauf("test_fehlt")
+        self.assertTrue(e.ok)
+        self.assertEqual(e.uebersprungen, 1)
+
+    def test_skiptest_in_fremdem_fehler_bleibt_rot(self):
+        """Nur ein SkipTest als letzte Zeile zählt als übersprungen; ein anderer Fehler beim Laden bleibt rot."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, tests_laufen.TESTORDNER))
+        with open(os.path.join(repo, tests_laufen.TESTORDNER, "test_kaputt.py"), "w", encoding="utf-8") as f:
+            f.write("import unittest\ntry:\n    raise unittest.SkipTest('x')\nexcept unittest.SkipTest:\n    raise ValueError('kaputt')\n")
+        with mock.patch.object(tests_laufen, "REPO", repo):
+            e = tests_laufen.lauf("test_kaputt")
+        self.assertFalse(e.ok)
+
+
+class VorDemBau(unittest.TestCase):
+    """tests_laufen.vor_dem_bau(): volle Suite vor dem Bau, ein schon grün getesteter Stand läuft nicht noch einmal, rot bricht ab,
+    TESTS=aus schaltet ab. Startet nie echte Tests (main ist ersetzt)."""
+
+    def setUp(self):
+        """Legt den Merker für grüne Tests in einen Temp-Ordner und leert TESTS in der Umgebung."""
+        ordner = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, ordner, True)
+        for patch in (mock.patch.object(tests_laufen, "MERKER", os.path.join(ordner, "build", "tests-gruen.json")),
+                      mock.patch.dict(os.environ, {"TESTS": ""})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def bauen(self, ergebnis=0, stand="s1"):
+        """vor_dem_bau() mit ersetztem main (Rückgabe ergebnis) und festem Stand. Rückgabe: main-Ersatz, Ausgabe."""
+        with mock.patch.object(tests_laufen, "main", return_value=ergebnis) as main, mock.patch.object(tests_laufen, "_stand", return_value=stand), \
+                contextlib.redirect_stdout(io.StringIO()) as aus:
+            tests_laufen.vor_dem_bau()
+        return main, aus.getvalue()
+
+    def test_gruener_stand_wird_nicht_noch_einmal_getestet(self):
+        """Ein grün getesteter Stand läuft nicht noch einmal, ein geänderter schon."""
+        main, _ = self.bauen()
+        main.assert_called_once_with([])
+        main, aus = self.bauen()
+        main.assert_not_called()
+        self.assertIn("schon grün getestet", aus)
+        main, _ = self.bauen(stand="s2")                                  # geändert: wieder alles
+        main.assert_called_once()
+
+    def test_rot_bricht_ab_und_merkt_nichts(self):
+        """Rot bricht den Bau ab (SystemExit) und merkt keinen Stand."""
+        with self.assertRaises(SystemExit):
+            self.bauen(ergebnis=1)
+        main, _ = self.bauen()
+        main.assert_called_once()
+
+    def test_stand_aendert_sich_waehrend_des_laufs(self):
+        """Ändert jemand gleichzeitig eine Datei, zählt der Lauf nicht für den neuen Stand."""
+        with mock.patch.object(tests_laufen, "main", return_value=0), mock.patch.object(tests_laufen, "_stand", side_effect=["s1", "s2"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            tests_laufen.vor_dem_bau()
+        self.assertFalse(os.path.exists(tests_laufen.MERKER))
+
+    def test_abschaltbar(self):
+        """TESTS=aus startet keine Tests und sagt das."""
+        with mock.patch.dict(os.environ, {"TESTS": "aus"}):
+            main, aus = self.bauen()
+        main.assert_not_called()
+        self.assertIn("TESTS=aus", aus)
+
+    def test_stand_ohne_zwischenstaende(self):
+        """Der Stand umfasst app/, tests/, anmeldedienst/, mobil/, die Werkzeuge im Stammordner und doku/design_pruefung.js (Tests lesen sie),
+        aber nicht __pycache__ (dort merkt der Läufer seine Dauern) und keine Bauergebnisse (build, .gradle)."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        aenderungen = (("tests/__pycache__/tests_laufen_dauer.json", True), ("mobil/android/build/x.txt", True), ("mobil/android/.gradle/x.txt", True),
+                       ("OPTIMIERUNG.md", True), ("app/server.py", False), ("tests/test_a.py", False), ("werkzeuge/bauen/web_bauen.py", False),
+                       ("anmeldedienst/anmeldedienst.py", False), ("mobil/web/kern.js", False), ("compose.yaml", False),
+                       ("doku/design_pruefung.js", False))
+        for name, _ in aenderungen:
+            os.makedirs(os.path.dirname(os.path.join(repo, name)), exist_ok=True)
+            with open(os.path.join(repo, name), "w", encoding="utf-8") as f:
+                f.write("a")
+        with mock.patch.object(tests_laufen, "REPO", repo):
+            vorher = tests_laufen._stand()
+            for name, gleich in aenderungen:
+                with open(os.path.join(repo, name), "a", encoding="utf-8") as f:
+                    f.write("b")
+                (self.assertEqual if gleich else self.assertNotEqual)(vorher, tests_laufen._stand(), name)
+                vorher = tests_laufen._stand()
+
+    def test_bauskripte_testen_vor_der_design_pruefung(self):
+        """web_bauen.py, weitergabe_bauen.py und alles_bauen.py rufen die volle Suite vor dem Bau auf, vor der Design-Prüfung (die dauert länger)."""
+        for name in ("werkzeuge/bauen/web_bauen.py", "werkzeuge/bauen/weitergabe_bauen.py", "alles_bauen.py"):
+            pfad = os.path.join(tests_laufen.REPO, name)
+            if not os.path.isfile(pfad):                                  # weitergabe_bauen.py und alles_bauen.py fehlen in der Weitergabe-Kopie
+                continue
+            with open(pfad, encoding="utf-8") as f:
+                quelle = f.read()
+            self.assertIn("tests_laufen.vor_dem_bau()", quelle, name)
+            if "pruef_design.vor_dem_bau()" in quelle:
+                self.assertLess(quelle.index("tests_laufen.vor_dem_bau()"), quelle.index("pruef_design.vor_dem_bau()"), name)
+
+
+
+class Aufruf(unittest.TestCase):
+    """--help zeigt die Hilfe, ein unbekannter Schalter ist ein falscher Aufruf: Beides startet nie den vollen Lauf (früher lief bei --help alles)."""
+
+    def ohne_lauf(self, argumente):
+        """Rückgabe und Ausgabe von main(argumente); ein gestarteter Lauf wäre ein Fehler."""
+        aus = io.StringIO()
+        with mock.patch.object(tests_laufen, "lauf", side_effect=AssertionError("Lauf gestartet")), contextlib.redirect_stdout(aus):
+            return tests_laufen.main(argumente), aus.getvalue()
+
+    def test_hilfe(self):
+        for schalter in ("--help", "-h"):
+            rc, text = self.ohne_lauf([schalter])
+            self.assertEqual(rc, 0)
+            self.assertIn("--seit", text)
+
+    def test_unbekannter_schalter(self):
+        rc, text = self.ohne_lauf(["--sei", "rest"])
+        self.assertEqual(rc, 2)
+        self.assertIn("--sei", text)
+
+    def test_dateinamen_kein_filter(self):
+        """Dateinamen filtern nicht: Statt still alle Tests zu starten, kommt eine klare Meldung (Rückgabe 2) mit dem Weg für eine Datei."""
+        for argumente in (["test_hilfe"], ["tests/test_hilfe.py", "test_namen"], ["--seit", "main", "test_hilfe"]):
+            rc, text = self.ohne_lauf(argumente)
+            self.assertEqual(rc, 2, argumente)
+            self.assertIn("unittest", text)
+            self.assertIn(argumente[-1], text)
+
+    def test_wert_von_seit_ist_kein_dateiname(self):
+        """Der Stand hinter --seit gilt nicht als Dateiname."""
+        with mock.patch.object(tests_laufen, "auswahl", return_value=([], [])):
+            rc, text = self.ohne_lauf(["--seit", "rest-merge"])
+        self.assertEqual(rc, 0, text)
+
+    def test_hilfe_nennt_einzelne_datei(self):
+        rc, text = self.ohne_lauf(["--help"])
+        self.assertIn("py -3.15 -m unittest", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

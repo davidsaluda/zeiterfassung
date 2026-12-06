@@ -1,0 +1,24 @@
+/* Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic). */
+/* Pausen sichtbar (bausteine/pausenleiste.js): Leiste der Regelarbeitszeit mit HO und Büro in ihren Farben, Lücken schraffiert, abgezogene
+   Pflichtpause gestreift in der Farbe ihres Eintrags, Kappzeit grau; darunter Stundenmarken, Legende und die Aufschlüsselung als Text. */
+.pl{margin:12px 0 4px;padding:0}
+.pl-leiste{position:relative;height:16px;border-radius:3px;background:var(--line);overflow:hidden}
+.pl-t{position:absolute;top:0;bottom:0;display:block}
+.pl-t.ho{background:var(--ho)}
+.pl-t.ds{background:var(--dst)}
+.pl-t.kapp{background:var(--tx-3)}
+.pl-t.luecke{background:repeating-linear-gradient(135deg,var(--tx-3) 0 1px,transparent 1px 5px)}
+.pl-t.pflicht.ho{background:repeating-linear-gradient(45deg,var(--ho) 0 3px,transparent 3px 6px)}
+.pl-t.pflicht.ds{background:repeating-linear-gradient(45deg,var(--dst) 0 3px,transparent 3px 6px)}
+.pl-marken{position:relative;height:18px;font-size:12px;color:var(--tx-2);font-variant-numeric:tabular-nums}
+.pl-marken span{position:absolute;top:2px;transform:translateX(-50%)}
+.pl-marken span:first-child{transform:none}
+.pl-marken span:last-child{transform:translateX(-100%)}
+.pl-marken span:only-child{transform:none}
+.pl-legende{display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;margin:4px 0 0;padding:0;font-size:12px;color:var(--tx-2)}
+.pl-legende li{display:inline-flex;align-items:center;gap:4px}
+.pl-legende .pl-t{position:static;width:12px;height:12px;border-radius:3px}
+.pl-legende .pl-t.luecke,.pl-legende .pl-t.pflicht{background-color:var(--line)}   /* Muster auf dem Grund der Leiste wie dort */
+.pl-legende .pl-t.pflicht{background-image:repeating-linear-gradient(45deg,var(--tx-2) 0 2px,transparent 2px 4px)}
+.pl-text{margin:6px 0 0;font-size:13px;color:var(--tx-2)}
+.pp-hinweis{display:block;color:var(--tx-2)}

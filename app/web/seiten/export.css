@@ -1,0 +1,8 @@
+.feld-heute{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.feld-heute>input{flex:1;min-width:0}
+/* Auswahl nie schmaler als ihr längster Eintrag (Chrome kürzt ihn sonst ohne Punkte), „Heute“ rückt dann in die nächste Zeile */
+.feld-heute>select{flex:1 1 auto;width:auto;max-width:100%}
+/* Unterzeile „Vorschau“ über der Tabelle einer Export-Karte; am Handy rückt sie wie die übrigen Kinder der Karte ein */
+.vorschau-titel{margin:14px 0 0;font-size:13px;font-weight:600;color:var(--mut)}
+body[data-design=handy] .card>.vorschau-titel{margin-left:16px;margin-right:16px}
+/* Karte „Zeitraum“: die letzte Wahl ist ihr letztes Kind; am Handy (Karte ohne Innenabstand) bekommt sie den Rand der übrigen Kinder auch unten */
+body[data-design=handy] .export-wahl>.feld-heute:last-child{margin-bottom:var(--a-4)}

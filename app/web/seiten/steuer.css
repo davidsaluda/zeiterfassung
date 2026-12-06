@@ -1,0 +1,6 @@
+/* Seite Steuer: nutzt die Bausteine der Grundlage (Zeilen, Karten, Knöpfe). */
+/* Zeitraum mit langem Attest-Text („teilweise mit Attest (1 von 3 Tagen)“): passt er nicht neben das Datum, rutscht er darunter, statt Datum und Text zu zerbrechen */
+body[data-seite=steuer] .zeile.zeitraum{flex-wrap:wrap;row-gap:2px}
+body[data-seite=steuer] .zeile.zeitraum>span:not(.knoepfe):first-child{flex:1 1 16em}   /* schlägt die 8em für Zeilen mit Beschriftung und Wert (grundlage.css): sonst teilte der Attest-Text die Zeile und der Zeitraum brach bei 130 % im Datum */
+.zeile.zeitraum>span:not(.knoepfe){overflow-wrap:break-word}   /* festText hält „30.10.2026 bis 30.10.2026“ am Stück; break-word statt anywhere: bricht erst, wenn die Angabe allein breiter ist als die Karte (Schrift 200 %) */
+body[data-seite=steuer] .zeile.zeitraum>b{white-space:normal}

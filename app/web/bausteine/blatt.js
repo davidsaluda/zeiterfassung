@@ -1,0 +1,149 @@
+"use strict";
+// Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+// Das Blatt ist ein Dialog: Die Seite dahinter ist gesperrt (inert), der Fokus geht ins Blatt und beim Schließen zurück zum Knopf, der es geöffnet hat.
+let blattVon = null;
+// Nie gesperrt: das Blatt selbst und die Meldungen (toast, Rückgängig), sonst fehlten sie im Barrierefreiheits-Baum und der Screenreader sagte sie nicht an.
+const BLATT_FREI = ["blatt", "toast", "rueck"];
+// Sperrt die Seite hinter dem Blatt (inert), solange das Blatt offen ist.
+function blattSperre(offen) { for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
+// Verlauf (Zurück im Browser, Wischgeste, Android-Taste, Alt+←): Das offene Blatt hat einen eigenen Eintrag mit derselben Adresse, Zurück schließt nur das Blatt.
+// Ohne ihn sprang Zurück zur Seite davor, meist zur Übersicht (Fehlermeldung 22.11.2026). verlauf: Adresse, Art und Tiefe des Eintrags, auf dem die Seite steht.
+// Tiefe = Seiten der App vor diesem Eintrag (im Zustand des Eintrags, übersteht Neuladen); 0 heißt: Der Zurück-Knopf führt zur Übersicht statt aus der App.
+let verlauf = {adresse: location.href, blatt: false, tiefe: 0};
+// Merkt den Eintrag, auf dem die Seite jetzt steht (nach Seitenwechsel oder Schritt im Verlauf).
+function verlaufMerken() { verlauf = {adresse: location.href, blatt: !!history.state?.blatt, tiefe: history.state?.tiefe || 0}; }
+// Seitenwechsel (hashchange): Ein neuer Eintrag hat noch keinen Zustand und bekommt die Tiefe der Seite davor plus eins; ein Schritt im Verlauf trifft einen gezählten.
+function seiteImVerlauf() {
+  if (!history.state) history.replaceState({tiefe: verlauf.tiefe + 1}, "");
+  verlaufMerken();
+}
+// Legt den Eintrag des Blatts an (gleiche Adresse und Tiefe, kein hashchange).
+function blattEintrag() { history.pushState({blatt: true, tiefe: verlauf.tiefe}, ""); verlaufMerken(); }
+// Ist das Blatt offen?
+const blattOffen = () => $("#blatt").classList.contains("auf");
+// Schritt im Verlauf (popstate). Gleiche Adresse heißt: Schritt vom Eintrag eines Blatts. Ist es offen, schließt es (eine Rückfrage darüber zuerst,
+// das Blatt bekommt dann wieder einen Eintrag); war es schon per Knopf zu, gleich einen Schritt weiter, sonst bliebe dieser Druck ohne Wirkung.
+// Andere Adresse: Seitenwechsel, den zeichnet hashchange.
+function blattVerlauf() {
+  const vorher = verlauf;
+  verlaufMerken();
+  if (location.href !== vorher.adresse) return;
+  if (blattOffen()) { blattZu(); if (blattOffen()) blattEintrag(); }
+  else if (vorher.blatt) history.back();
+}
+// Öffnet das Blatt (Dialog) mit dem gegebenen HTML; der Fokus geht ins Blatt. Eine offene Rückfrage endet dabei mit nein.
+function blatt(html) {
+  rueckfrageBeenden();
+  const inh = $("#blatt-inh"), warOffen = $("#blatt").classList.contains("auf");
+  if (!warOffen) blattVon = document.activeElement;
+  inh.innerHTML = html; beschriften(inh);
+  blattWache = null; inh.oninput = null;                    // neuer Inhalt: wer Eingaben schützt, meldet sich danach mit blattWachen an
+  inh.setAttribute("aria-label", inh.querySelector("h3")?.textContent || "Eingabe");
+  $("#blatt").classList.add("auf"); blattSperre(true);
+  if (!warOffen && !verlauf.blatt) blattEintrag();          // ein per Knopf geschlossenes Blatt hinterlässt seinen Eintrag: wieder benutzen
+  // das Blatt selbst, kein Feld: am Handy soll die Tastatur nicht aufspringen. Auch bei offenem Blatt, wenn der fokussierte Knopf mit dem alten Inhalt verschwand
+  if (!inh.contains(document.activeElement)) inh.focus({preventScroll: true});
+}
+// Schließen verwirft nie ungefragt (Auftrag 05.12.2026): Ein Blatt mit Eingaben meldet sich mit blattWachen(fragen) an. Ab der ersten Eingabe
+// fragen der Knopf zum Schließen, Esc, Tipp daneben und Zurück erst mit fragen() (eine Rückfrage per frage); bei nein bleibt das Blatt samt Eingaben.
+let blattWache = null;
+// Meldet das offene Blatt an: Die erste Eingabe darin (nicht in einer Rückfrage darüber) stellt die Rückfrage fragen scharf.
+function blattWachen(fragen) { $("#blatt-inh").oninput = () => { if (!blattZuRueck) blattWache = fragen; }; }
+// Schließt das Blatt ohne Rückfrage, etwa nach dem Speichern: die Eingaben sind dann gesichert.
+function blattZuOhneFrage() { blattWache = null; blattZu(); }
+// Eigene Rückfrage statt des Browser-Dialogs: passt zu Hell/Dunkel und Akzentfarbe, zeigt in den Apps keine Herkunftszeile, die gefährliche Wahl ist rot.
+// Esc, Tipp daneben, Zurück und der sichere Knopf heißen nein; der Fokus steht auf dem sicheren Knopf, ein versehentliches Enter löscht also nichts.
+// Beide Knöpfe nennen den Gegenstand („Änderungen verwerfen“ / „Weiter bearbeiten“): ein nacktes „Verwerfen“ lasen Nutzer als „dieses Fenster weg“.
+let blattZuRueck = null;
+const FRAGE_NEIN = "Abbrechen";
+const FRAGE_ZURUECK = "Zurück";   // sicherer Knopf einer Rückfrage aus einem Blatt mit Eingaben: „Abbrechen“ läse sich wie „Bearbeiten abbrechen“
+// Doppeltipp und Durchtippen: Der zweite Tipp auf den Knopf, der die Rückfrage geöffnet hat, darf nicht bestätigen. Nur echte Tipps (detail > 0),
+// Tastatur und Screenreader lösen mit detail 0 aus und gehen sofort.
+const FRAGE_SPERRE_MS = 350;
+// Rückfrage als Blatt; liefert ein Versprechen: true bei Bestätigen, false bei nein (sicherer Knopf, Esc, Tipp daneben, Zurück).
+// ja: Text des Knopfs, der handelt; gefahr: zerstörend (rot, mit Tippsperre); nein: Text des sicheren Knopfs.
+// haken (optional, {text, merken}) zeigt ein Ankreuzfeld; merken() läuft nur, wenn es angekreuzt ist und die Person bestätigt.
+function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN) {
+  rueckfrageBeenden();                                      // vor dem Merken: sonst käme bei nein die alte Rückfrage statt des Blatts darunter zurück
+  return new Promise(ok => {
+    // Steht schon ein Blatt offen (Stempeluhr, Abschnitt), bleibt es bei nein samt Eingaben stehen: Knoten merken statt neu zeichnen
+    const inh = $("#blatt-inh"), vorher = $("#blatt").classList.contains("auf") ? {knoten: [...inh.childNodes], name: inh.getAttribute("aria-label"), fokus: document.activeElement, wache: blattWache, eingabe: inh.oninput} : null;
+    const [titel, ...rest] = text.split("\n\n");
+    blatt(`<h3>${esc(titel)}</h3>${rest.map((x, i) => `<p class="hinweis" id="frage-text-${i}">${esc(x).replace(/\n/g, "<br>")}</p>`).join("")}${haken ? `<label class="frage-haken"><input type="checkbox" id="frage-haken">${esc(haken.text)}</label>` : ""}
+      <div class="knoepfe frage-knoepfe"><button type="button" class="${gefahr ? "gef" : "prim"}" id="frage-ja">${esc(ja)}</button><button type="button" id="frage-nein">${esc(nein)}</button></div>`);
+    inh.setAttribute("role", "alertdialog");
+    if (rest.length) inh.setAttribute("aria-describedby", rest.map((x, i) => "frage-text-" + i).join(" "));   // mit dem Titel liest der Screenreader auch die Folgen vor
+    // Beendet die Rückfrage mit der Antwort; bei „nein“ kommt ein zuvor offenes Blatt samt Eingaben zurück (liefert true, wenn es offen bleibt).
+    const ende = antwort => {
+      blattZuRueck = null; inh.setAttribute("role", "dialog"); inh.removeAttribute("aria-describedby");
+      if (vorher && !antwort) {
+        inh.replaceChildren(...vorher.knoten); inh.setAttribute("aria-label", vorher.name || "Eingabe"); blattWache = vorher.wache; inh.oninput = vorher.eingabe;
+        if (vorher.fokus?.isConnected) vorher.fokus.focus({preventScroll: true});
+      }
+      ok(antwort);
+      return !!vorher && !antwort;                                        // true: das Blatt bleibt offen
+    };
+    blattZuRueck = () => ende(false);
+    const frei = Date.now() + (gefahr ? FRAGE_SPERRE_MS : 0);
+    $("#frage-ja").onclick = e => { if (e?.detail && Date.now() < frei) return; if (haken && $("#frage-haken").checked) haken.merken(); ende(true); blattZu(); };
+    $("#frage-nein").onclick = () => blattZu();
+    $("#frage-nein").focus({preventScroll: true});
+  });
+}
+// Beendet eine offene Rückfrage mit nein; ohne das hinge ihr Versprechen, und Rolle und aria-describedby blieben am neuen Inhalt (Barriere-Rundgang 06.12.2026).
+// Liefert true, wenn danach ein Blatt darunter samt Eingaben offen bleibt.
+function rueckfrageBeenden() { const r = blattZuRueck; blattZuRueck = null; return !!r && r(); }
+// Schließt das Blatt und gibt den Fokus zurück an den Knopf, der es geöffnet hat; eine verdeckte Rückgängig-Leiste läuft danach weiter.
+// Hat es ungesicherte Eingaben (blattWache), fragt es erst.
+function blattZu() {
+  if (!$("#blatt").classList.contains("auf")) return;
+  if (rueckfrageBeenden()) return;
+  if (blattWache) { blattWache(); return; }                // die Rückfrage schließt bei ja selbst (blattZu ohne Wache), bei nein kommt die Wache zurück
+  $("#blatt").classList.remove("auf"); blattSperre(false);
+  if (blattVon?.isConnected) blattVon.focus({preventScroll: true});
+  blattVon = null;
+  rueckNachBlatt();
+}
+// ---- Rückweg aus der Hilfe (Hilferunde 23.11.2026): Das „?“ merkt im Eintrag der Seite die Scrollposition (y) und legt den Eintrag der Hilfe selbst an,
+// mit dem Namen der Seite (hilfeVon). Beides steht im Verlauf und übersteht Neuladen. „Zurück zu <Seite>“ und die Zurück-Taste gehen denselben Schritt.
+// Öffnet die Hilfe-Adresse ziel als neuen Eintrag (wie ein Link, hashchange zeichnet) und merkt Scrollposition und Namen der Seite, von der das „?“ kam.
+function hilfeOeffnen(ziel, name) {
+  history.replaceState({...history.state, y: Math.round(scrollY)}, "");
+  history.pushState({tiefe: verlauf.tiefe + 1, hilfeVon: name}, "", ziel);
+  dispatchEvent(new HashChangeEvent("hashchange"));         // pushState meldet keinen Seitenwechsel, anlauf.js zeichnet auf hashchange
+}
+// Name der Seite für „Zurück zu …“, wenn dieser Eintrag über „?“ entstand; sonst leer.
+const hilfeRueckName = () => history.state?.hilfeVon || "";
+// Aktion „Zurück zu <Seite>“: ein Schritt zurück im Verlauf, wie die Zurück-Taste.
+const hilfeZurueck = () => history.back();
+// Gemerkte Scrollposition des Eintrags (einmal: sie wird dabei entfernt, Tiefe und Blatt bleiben) oder null.
+function scrollGemerkt() {
+  const {y, ...rest} = history.state || {};
+  if (typeof y !== "number") return null;
+  history.replaceState(rest, "");
+  verlaufMerken();
+  return y;
+}
+
+// ---- „?“ neben dem Seitentitel (Hilferunde 23.11.2026): öffnet die Hilfe beim Abschnitt der Seite und merkt den Rückweg (bausteine/blatt.js).
+// Abschnitt je Seite, Unterseiten als „seite/unter“ (fehlt eine, gilt die Seite); Ersatz, wenn der Abschnitt in dieser Fassung ausgeblendet ist.
+const HILFE_ZU_SEITE = {start: "uebersicht_karten", tag: "tag_blatt", woche: "buchen", monat: "monat_raster", suche: "suche_tage", horest: "spielraum", jahr: "jahresrueckblick", urlaub: "urlaub", krank: "krank", sondertage: "sondertage", monatsnachweis: "monatsnachweis", export: "exporte", steuer: "uebersicht", sicherung: "sicherung", sync: "sync", einstellungen: "gueltigkeit", "einstellungen/arbeitszeit": "abschnitte", "einstellungen/person": "startwerte", "einstellungen/aussehen": "aussehen", "einstellungen/module": "module", "einstellungen/geraete": "update"};
+const HILFE_ERSATZ = {steuer: ["quote"], horest: ["quote"], jahr: ["quote"], woche: ["tag_blatt"], "einstellungen/geraete": ["sync", "personen"]};
+const HILFE_GRUND = "aufbau";                                        // letzter Ersatz: wie die App aufgebaut ist (immer sichtbar)
+// Abschnitt der Hilfe für eine Seite und Unterseite: der eigene, sonst der erste sichtbare Ersatz, sonst HILFE_GRUND (hilfeSichtbar aus seiten/hilfe.js).
+function hilfeZiel(seite, unter = "") {
+  const schluessel = unterseiteName(seite, unter) ? seite + "/" + unter : seite;
+  return [HILFE_ZU_SEITE[schluessel] || HILFE_ZU_SEITE[seite], ...(HILFE_ERSATZ[schluessel] || [])].find(s => s && hilfeSichtbar(s)) || HILFE_GRUND;
+}
+// Setzt das „?“ für die gezeigte Seite: Name für den Screenreader; ohne Modul Hilfe weg, auf der Hilfe selbst unsichtbar mit freiem Platz (feste Plätze).
+function hilfeKnopfSetzen(seite) {
+  const k = $("#titel-hilfe");
+  k.hidden = seiteWeg("hilfe");
+  k.classList.toggle("leer-platz", seite === "hilfe");
+  k.setAttribute("aria-label", "Hilfe zu " + fensterTitel(seite));
+}
+// Aktion des „?“: Hilfe beim Abschnitt der gezeigten Seite öffnen, Rückweg mit Namen der Seite merken.
+function hilfeZuSeite() {
+  const seite = seitenName();
+  hilfeOeffnen("#/hilfe/" + hilfeZiel(seite, hashTeile()[1] || ""), fensterTitel(seite));
+}

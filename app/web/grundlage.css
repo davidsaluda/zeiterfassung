@@ -1,0 +1,984 @@
+/* Zeiterfassung – zwei Designs: Web (Seitenleiste, breit) und Handy (Tableiste unten). Umschaltbar unter „Darstellung“. */
+/* ===== Grundlage „Glas“ (design.md 2): ein Farbsatz an :root für beide Designs; hell gilt am Bildschirm und immer beim Drucken,
+   die Dunkel-Sätze stehen nur in @media screen (3.16). darstellung() setzt die Akzentwerte inline; die Werte hier gelten bis dahin (Blau). ===== */
+:root{color-scheme:light;--probe-hebung:saturate(8) brightness(.9);
+  --bg:#f2f3f7;--bg-oben:#f7f8fb;--bg-unten:#e8eaf0;
+  --bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora);   /* Hintergrund ab Werk (Aurora seit 03.12.2026); die anderen (Einstellungen › Aussehen) setzt data-hintergrund unten */
+  --acc-2:var(--acc);--acc-3:var(--acc);--schimmer-2:0%;--aurora:16%;--aurora-2:0%;--aurora-3:0%;   /* Nachbarton, Gegenfarbe und Anteile, bis darstellung() sie setzt (sonst wären Verlauf und Aurora vor dem ersten Zeichnen ungültig) */
+  --schimmer:26%;   /* Anteil des Akzents am Verlauf; darstellung() setzt ihn je Farbe (schimmerAnteil), hier der Wert für Blau (dunkel 25 %, hell 26 %) */
+  --aurora-kern:50%;   /* Aurora-Flecken hell bis hierhin voll (am PC sonst nur ein blasser Rand), dunkel ohne Kern (dort schon klar) */
+  --bg-schlimm:color-mix(in srgb,var(--bg-unten) calc(100% - var(--schlimm-anteil,var(--schimmer))),var(--acc));   /* ungünstigster Punkt des Hintergrunds (Aurora setzt --schlimm-anteil), nur für die Messung */
+  --card:rgba(255,255,255,.72);--card-fest:#fff;--pop:#fbfbfd;--frei:rgba(120,120,128,.12);
+  --glas:blur(24px) saturate(180%);--glas-karte:var(--glas);--glas-blatt:blur(8px);--kopf-deckung:72%;
+  --rand:rgba(255,255,255,.85);--rand-aussen:rgba(17,19,24,.08);--line:rgba(17,19,24,.10);--knopf-rand:rgba(60,60,67,.3);--feld-rand:rgba(60,60,67,.6);
+  --glanz:inset 0 1px 0 #fff;
+  --sh:0 1px 2px rgba(17,19,24,.06),0 8px 24px rgba(17,19,24,.08),0 0 0 1px var(--rand-aussen);
+  --sh-hoch:0 2px 6px rgba(17,19,24,.08),0 18px 40px rgba(17,19,24,.14),0 0 0 1px var(--rand-aussen);
+  --tx:#0d0f14;--tx-2:#3c414d;--tx-3:#4f5462;--mut:var(--tx-2);
+  /* Pille der Reiter und Schalter: hell zusätzlich Strich unten in --acc-ui (weiße Pille auf hellem Glas hat nur 1,06:1) */
+  --pille:#fff;--pille-tx:#0d0f14;--reiter-zeichen:inset 0 -3px 0 var(--acc-ui);
+  --ho:#e8590c;--ho-t:#a34100;--dst:#0c8599;--dst-t:#0a6170;--ok:#2b9a47;--ok-t:#17722f;--rot:#e03131;--rot-t:#a61e1e;--gelb:#b07800;--gelb-t:#865700;
+  --ho-bg:color-mix(in srgb,var(--ho) 14%,transparent);--dst-bg:color-mix(in srgb,var(--dst) 14%,transparent);--okbg:color-mix(in srgb,var(--ok) 14%,transparent);
+  --rotbg:color-mix(in srgb,var(--rot) 14%,transparent);--gelbbg:color-mix(in srgb,#e8a400 14%,transparent);
+  /* Ampel-Tönung auf deckender Fläche für große Status-Flächen (Prognose, „Noch möglich im Homeoffice“): durchscheinend nahm sie die Farbe des
+     Hintergrunds an (Grün wurde auf dem Verlauf blaugrau); hier einmal für Hell und Dunkel, weil var() die Werte des Modus an :root nimmt */
+  --okbg-fest:linear-gradient(var(--okbg),var(--okbg)) var(--card-fest);--gelbbg-fest:linear-gradient(var(--gelbbg),var(--gelbbg)) var(--card-fest);--rotbg-fest:linear-gradient(var(--rotbg),var(--rotbg)) var(--card-fest);
+  --c-urlaub:#2f9e44;--c-gleit:#6f46e0;--c-krank:#e03131;--c-kd:#828894;--c-ez:#d6336c;--c-frei:#26968a;--c-fam:#b07d00;--c-feiertag:#b92727;
+  --zahl-grund:#c92a2a;   /* Zahl am Symbol, beide Modi: weiße Schrift 5,46:1 */
+  --acc:#007aff;--acc-t:#fff;--acc-k:#006fe8;--acc-rand:#007aff;--acc-fg:#004ea3;--acc-ui:#0068d9;--acc-bg:color-mix(in srgb,var(--acc) 14%,var(--card));--nav-toenung:34%;--nav-hebung:transparent;
+  /* Maße: Abstände im 4er-Raster, Radien, Bedienhöhe */
+  --a-1:4px;--a-2:8px;--a-3:12px;--a-4:16px;--a-5:20px;--a-6:24px;--a-8:32px;--a-10:40px;
+  --r-klein:10px;--r-feld:12px;--r-mittel:16px;--r:20px;--r-gross:26px;--r-blatt:30px;--r-pille:999px;
+  --h:40px;--rr:12px;
+  /* Fokus und Bewegung */
+  --fokus-ring:2px solid var(--acc-ui);--fokus-abstand:2px;
+  --dauer-1:120ms;--dauer-2:200ms;--dauer-3:320ms;--kurve:cubic-bezier(.2,.8,.2,1);--kurve-raus:cubic-bezier(.4,0,1,1)}
+@media screen{:root[data-theme=dark]{color-scheme:dark;--probe-hebung:brightness(2.6) saturate(1.3);
+  --bg:#050608;--bg-oben:#0b0d14;--bg-unten:#050608;
+  --schimmer:25%;--aurora-kern:0%;
+  --bg-schlimm:color-mix(in srgb,var(--bg-oben) calc(100% - var(--schlimm-anteil,var(--schimmer))),var(--acc));
+  --card:rgba(255,255,255,.06);--card-fest:#15171d;--pop:#1b1e25;--frei:rgba(255,255,255,.06);
+  --rand:rgba(255,255,255,.16);--rand-aussen:rgba(0,0,0,.4);--line:rgba(255,255,255,.10);--knopf-rand:rgba(255,255,255,.18);--feld-rand:rgba(255,255,255,.4);
+  --glanz:inset 0 1px 0 rgba(255,255,255,.22);
+  --sh:0 10px 30px rgba(0,0,0,.45),0 0 0 1px var(--rand-aussen);
+  --sh-hoch:0 24px 60px rgba(0,0,0,.6),0 0 0 1px var(--rand-aussen);
+  --tx:#f5f5f7;--tx-2:#bcc1ca;--tx-3:#a0a5af;
+  --pille:#f5f5f7;--pille-tx:#0b0c10;--reiter-zeichen:0 0 0 transparent;
+  --ho:#ff9f0a;--ho-t:#ffa820;--dst:#40c8e0;--dst-t:#4bcbe2;--ok:#30d158;--ok-t:#3cd462;--rot:#ff453a;--rot-t:#ff918a;--gelb:#ffd60a;--gelb-t:#ffd60a;
+  --gelbbg:color-mix(in srgb,#ffd60a 16%,transparent);
+  --c-urlaub:#51cf66;--c-gleit:#9b7bff;--c-krank:#ff6b6b;--c-kd:#9aa1ac;--c-ez:#f06595;--c-frei:#38c7b4;--c-fam:#fcc419;--c-feiertag:#ff8787;
+  --acc-fg:#91c6ff;--acc-ui:#4da2ff;--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08)}}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]):not([data-theme=dark]){color-scheme:dark;--probe-hebung:brightness(2.6) saturate(1.3);
+  --bg:#050608;--bg-oben:#0b0d14;--bg-unten:#050608;
+  --schimmer:25%;--aurora-kern:0%;
+  --bg-schlimm:color-mix(in srgb,var(--bg-oben) calc(100% - var(--schlimm-anteil,var(--schimmer))),var(--acc));
+  --card:rgba(255,255,255,.06);--card-fest:#15171d;--pop:#1b1e25;--frei:rgba(255,255,255,.06);
+  --rand:rgba(255,255,255,.16);--rand-aussen:rgba(0,0,0,.4);--line:rgba(255,255,255,.10);--knopf-rand:rgba(255,255,255,.18);--feld-rand:rgba(255,255,255,.4);
+  --glanz:inset 0 1px 0 rgba(255,255,255,.22);
+  --sh:0 10px 30px rgba(0,0,0,.45),0 0 0 1px var(--rand-aussen);
+  --sh-hoch:0 24px 60px rgba(0,0,0,.6),0 0 0 1px var(--rand-aussen);
+  --tx:#f5f5f7;--tx-2:#bcc1ca;--tx-3:#a0a5af;
+  --pille:#f5f5f7;--pille-tx:#0b0c10;--reiter-zeichen:0 0 0 transparent;
+  --ho:#ff9f0a;--ho-t:#ffa820;--dst:#40c8e0;--dst-t:#4bcbe2;--ok:#30d158;--ok-t:#3cd462;--rot:#ff453a;--rot-t:#ff918a;--gelb:#ffd60a;--gelb-t:#ffd60a;
+  --gelbbg:color-mix(in srgb,#ffd60a 16%,transparent);
+  --c-urlaub:#51cf66;--c-gleit:#9b7bff;--c-krank:#ff6b6b;--c-kd:#9aa1ac;--c-ez:#f06595;--c-frei:#38c7b4;--c-fam:#fcc419;--c-feiertag:#ff8787;
+  --acc-fg:#91c6ff;--acc-ui:#4da2ff;--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08)}}
+/* Milchglas mit Rückfall „ohne Durchscheinen“. !important, weil die Dunkel-Sätze höhere Spezifität haben (F-F0) */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--card:var(--card-fest)!important;--kopf-deckung:100%!important}}
+/* Hintergründe zur Wahl (26.11.2026), drei Charaktere seit 29.11.2026 (vorher sahen alle fast gleich aus), je einer für Hell und Dunkel aus den
+   Variablen des Modus. Verlauf: schräg im ersten Bildschirm vom Akzent (oben links) über den Nachbarton (Mitte) zum Grund (unten rechts,
+   dahinter nur Grund). Über die ganze Seite zeigte ein langer Bildschirm nur den Anfang, alles Akzent (Befund 05.12.2026). Die Lage auf der
+   Verlaufslinie hängt bei 160° nicht an der Seitenhöhe: sin 20° · Breite + cos 20° · Höhe ab der Ecke oben links, also liegt calc(34.2vw + 94vh)
+   genau in der Ecke unten rechts des ersten Bildschirms (am PC mit Bildlaufleiste wenige px dahinter, unsichtbar); min(…, 100%) hält den Verlauf in der Vorschau-Kachel. Aurora: drei Flecken im ersten Bildschirm, Akzent links oben,
+   Nachbarton rechts in der Mitte, Gegenfarbe links unten. Je zwei liegen nebeneinander (keiner reicht eine halbe Breite weit) oder untereinander
+   (je 35vh hoch), so überlappen sie nie und die ungünstigste Stelle ist der Akzent-Fleck allein (--schlimm-anteil, akzentFlaeche); Nachbarton und
+   Gegenfarbe verschieben den Grund höchstens so weit wie der Akzent (nachbarAnteil). Uni: nur --bg. min() hält die Flecken in der Vorschau-Kachel
+   (Radien kennen kein min()). */
+:root{
+  --bg-verlauf:linear-gradient(160deg,color-mix(in srgb,var(--acc) var(--schimmer),transparent),color-mix(in srgb,var(--acc-2) var(--schimmer-2),transparent) min(calc(17.1vw + 47vh),50%),transparent min(calc(34.2vw + 94vh),100%)),linear-gradient(180deg,var(--bg-oben),var(--bg-unten) 70%,var(--bg));
+  --bg-aurora:radial-gradient(70% 50vh at 0% min(12vh,15%),color-mix(in srgb,var(--acc) var(--aurora),transparent) 0 var(--aurora-kern),transparent 70%),radial-gradient(70% 50vh at 100% min(50vh,50%),color-mix(in srgb,var(--acc-2) var(--aurora-2),transparent) 0 var(--aurora-kern),transparent 70%),radial-gradient(70% 50vh at 0% min(92vh,85%),color-mix(in srgb,var(--acc-3) var(--aurora-3),transparent) 0 var(--aurora-kern),transparent 70%),linear-gradient(180deg,var(--bg-oben),var(--bg-unten) 70%,var(--bg));
+  --bg-uni:linear-gradient(var(--bg),var(--bg));
+}
+:root[data-hintergrund=verlauf]{--bg-img:var(--bg-verlauf);--schlimm-anteil:var(--schimmer)}
+:root[data-hintergrund=uni]{--bg-img:var(--bg-uni);--schlimm-anteil:var(--schimmer)}
+:root[data-glas=aus]{--card:var(--card-fest)!important;--glas:none!important;--glas-karte:none!important;--glas-blatt:none!important;--kopf-deckung:100%!important}   /* jede Unschärfe aus: Karten, Leisten, Kopfleiste, Blatt */
+@media (prefers-reduced-transparency:reduce){:root{--card:var(--card-fest)!important;--glas:none!important;--glas-karte:none!important;--glas-blatt:none!important;--kopf-deckung:100%!important}}
+/* Maße je Design; die Farben gelten für beide Designs gleich (F-G2) */
+body[data-design=web]{--r:26px;--karte-innen:var(--a-6);--kachel-innen:var(--a-6);--karte-luecke:var(--a-5)}
+body[data-design=handy]{--h:46px;--r:20px;--karte-innen:0;--kachel-innen:var(--a-4);--karte-luecke:var(--a-4)}
+/* Grund: fester Ton, die Farbe der Hintergründe liegt im ersten Bildschirm (kein fixed: ruckelt in der Android-WebView, F-K1). Die Schichten
+   liegen über die Fläche des Dokuments und laufen weich in den Grund aus: keine Kante nach dem ersten Bildschirm, auch nicht im Ganzseitenbild. */
+body[data-design]{background-color:var(--bg);background-image:var(--bg-img);background-repeat:no-repeat;min-height:100vh}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px -apple-system,"SF Pro Text","Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;--zh:1.4;line-height:round(up,calc(var(--zh) * 1em),1px);-webkit-font-smoothing:antialiased}
+/* Ganze Pixel (Regel des Entwicklers 02.12.2026): Ein Faktor allein gäbe Bruchteile (1.4 bei 13 px = 18,2 px), darauf lagen Kanten auf halben Pixeln
+   und Chrome zeichnete Glas-Kanten je Bild anders. Jede Regel setzt darum nur den Faktor --zh; die Zeilenhöhe rundet hier für jedes Element auf. */
+:where(*,::before,::after){line-height:round(up,calc(var(--zh) * 1em),1px)}
+a{color:var(--acc-fg,var(--acc))}   /* Links im Fließtext in der Akzentschrift (4,5:1 bei jedem Akzent), nicht im Browser-Blau */
+button,.btn{font:inherit;border:1px solid var(--knopf-rand,var(--line));background:color-mix(in srgb,var(--tx) 7%,transparent);color:var(--tx);border-radius:var(--rr);padding:9px 14px;cursor:pointer;text-decoration:none;display:inline-block;
+  transition:background-color var(--dauer-1) var(--kurve),transform var(--dauer-1) var(--kurve),filter var(--dauer-1) var(--kurve)}
+button:active,.btn:active{transform:scale(.97)}
+button.prim,.btn.prim{background:var(--acc-k);border-color:var(--acc-rand,var(--acc-k));color:var(--acc-t);font-weight:600}
+button.gef{color:var(--rot-t)}
+button.leise{border:0;background:transparent;color:var(--tx-2)}
+button.rund{width:40px;height:40px;border-radius:50%;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:20px;--zh:1;line-height:round(up,calc(var(--zh) * 1em),1px)}
+input,select{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--feld-rand);border-radius:12px;background:var(--card);color:var(--tx)}
+input::placeholder{color:var(--tx-2)}   /* liegt auf dem getönten Feldgrund: --tx-3 hätte dunkel nur 3,47:1 */
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+
+/* Aufbau */
+#huelle{min-height:100vh}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);
+  border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
+header h1{font-size:20px;margin:0;flex:1;letter-spacing:-.01em;height:auto;height:calc-size(auto,round(up,size,2px))}
+header h1{overflow-wrap:break-word}   /* Schrift 200 %: „Einstellungen“ ragte 54 px aus dem Bild; ein Wort bricht nur, wenn es allein nicht in die Zeile passt */
+/* Ganze Pixel (Regel des Entwicklers 02.12.2026): Die Glas-Fläche .jahr wird so breit wie ihr Text; gerundet auf 2 px, damit sie mittig in der
+   Handy-Kopfleiste (rechter Rand mod(100%,2px), Innenbreite gerade) nicht auf einem halben Pixel steht. Ohne calc-size (vor Chrome 129, Safari) gilt die Textbreite. */
+.jahr{display:flex;align-items:center;gap:2px;width:fit-content;width:calc-size(fit-content,round(up,size,2px));background:var(--card);border:1px solid var(--line);border-radius:12px;padding:2px}
+.jahr button{border:0;background:transparent;min-width:34px;padding:6px}
+.jahr b{min-width:46px;text-align:center;font-variant-numeric:tabular-nums}
+main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:0 0 14px;box-shadow:var(--sh)}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--tx-2);font-weight:600;text-transform:none;letter-spacing:0}
+.kopf{display:flex;flex-wrap:wrap;row-gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px}   /* wrap: bei Schrift 200 % lag „Mi 18.11.2026“ auf dem Kalender-Knopf; die Knöpfe rechts rücken dann in eine eigene Zeile */
+.kopf h2{margin:0;font-size:22px;color:var(--tx);text-transform:none;letter-spacing:-.01em}
+.kopf button{flex:none;width:40px;height:40px;border-radius:50%;padding:0;font-size:20px}   /* flex:none: neben einer umbrechenden Überschrift (768 px) sonst gestaucht und oval */
+
+/* Navigation: Seitenleiste (Web) und Tableiste (Handy) */
+#seite{display:none}
+#nav{position:fixed;left:12px;right:calc(12px + mod(100%,2px));bottom:calc(10px + env(safe-area-inset-bottom));background:var(--card);
+  border:1px solid var(--rand);border-radius:26px;box-shadow:0 8px 30px rgba(20,24,34,.18);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:4px 6px;z-index:6;max-width:536px;margin:0 auto}
+.nav-haelfte{display:flex;align-items:center;height:auto;height:calc-size(auto,round(up,size,2px))}   /* gerade Höhe: der 48 px hohe Stempelknopf steht mittig auf ganzen Pixeln; right mit mod(100%,2px) hält die Leiste gerade breit */   /* gleich breite Hälften: der Stempelknopf sitzt mittig, auch wenn „Abwesenheit“ breiter ist als „Zeit“ */
+#nav a{flex:1;text-align:center;padding:7px 5px 6px;font-size:11px;color:var(--mut);text-decoration:none;border-radius:20px}
+#nav .fab{flex:none;width:48px;height:48px;border-radius:50%;padding:0;margin:0 6px;background:var(--acc);border:0;color:var(--acc-t);box-shadow:0 3px 10px color-mix(in srgb,var(--acc) 40%,transparent);display:flex;align-items:center;justify-content:center}
+#nav .fab svg{width:26px;height:26px;stroke-width:2.4}
+#nav a svg{display:block;margin:0 auto 2px;width:24px;height:24px;padding:0 5px;box-sizing:content-box}   /* Inhalt mindestens 34 px: mit Innenabstand 44 px Tippfläche (min-width:max-content) */
+/* Kurznamen der Tableiste bis 375 px (design.md F-NV1, seit 21.11.2026; vorher unter 360 px: bei 375 px brauchten „Homeoffice“ und „Abwesenheit“ 140 px, die Hälfte hatte 139,6,
+   breitere Gerätschrift schob den Mittelknopf aus der Mitte), nur wo es einen gibt: „Übersicht“ und „Zeit“ behalten ihren Namen (sonst leere Pille) */
+.nav-kurz{display:none}@media (max-width:375px){#nav .nav-lang:has(+ .nav-kurz:not(:empty)){display:none}#nav .nav-kurz{display:inline}}
+/* Zahl am Symbol (3.17): feste rote Fläche in beiden Modi; nur in den Leisten, damit eine spätere .zahl anderswo nicht verrutscht */
+:is(#nav,#seitennav) a{position:relative}
+:is(#nav,#seitennav) .zahl{position:absolute;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-pille);background:var(--zahl-grund);color:#fff;
+  font-size:11px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--pop)}
+#nav .zahl{top:2px;left:calc(50% + 4px)}
+#seitennav .zahl{top:calc(50% - var(--symbol) / 2 - 14px);left:calc(var(--nav-polster) + var(--symbol) + 8px);transform:translateX(-100%)}   /* über der rechten oberen Ecke des Symbols (das Dach bleibt frei), wächst nach links: nie am Text */
+svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#zurueck{display:none}
+#menue{display:inline-flex}
+body[data-design=handy] #zurueck.da{display:inline-flex}
+body[data-design=web] #zurueck.unter{display:inline-flex;width:44px;height:44px}   /* Unterseite: Weg zur Liste wie am Handy (Fehlermeldung 22.11.2026) */
+
+body[data-design=web]{padding-left:248px}
+body[data-design=web] #seite{display:flex;flex-direction:column;position:fixed;left:0;top:0;bottom:0;width:248px;padding:18px 14px;z-index:7}   /* Grund und Rand: #huelle (unten) */
+body[data-design=web] #nav{display:none}
+body.tastatur-offen #nav{display:none}   /* Bildschirmtastatur offen (tastaturBeobachten): die Leiste säße über ihr und verdeckte Felder */
+body[data-design=web] main{padding-bottom:40px}
+body[data-design=web] header{position:static;background:transparent;border:0;padding:22px 24px 4px;max-width:1180px;margin:0 auto}
+body[data-design=web] header h1{font-size:28px}
+body[data-design=web] main{padding:10px 24px 40px}
+.marke{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--tx);font-weight:700;font-size:18px;margin:2px 6px 22px}
+.marke small{display:block;font-weight:400;font-size:12px;color:var(--mut)}
+#seitennav{display:flex;flex-direction:column;gap:2px}
+#seitennav :is(a,button){--symbol:20px;--nav-polster:12px;display:flex;align-items:center;gap:12px;padding:10px var(--nav-polster);border-radius:12px;color:var(--tx);text-decoration:none;font-weight:500}
+#seitennav :is(a,button) svg{width:var(--symbol);height:var(--symbol);color:var(--mut)}
+body[data-design=handy] #huelle{max-width:560px;margin:0 auto}
+body[data-design=web] #menue{display:none}
+body[data-design=handy] header{border-left:1px solid var(--line);border-right:1px solid var(--line)}
+
+/* Quote-Ring */
+.hero{display:flex;align-items:center;gap:18px}
+.ring{position:relative;width:128px;height:128px;flex:none}
+.ring svg{width:128px;height:128px;transform:rotate(-90deg);overflow:visible}
+.ring .bahn{fill:none;stroke:color-mix(in srgb,var(--tx) 12%,transparent);stroke-width:11}
+.ring .fort{fill:none;stroke:var(--ok);stroke-width:11;stroke-linecap:round;transition:stroke-dasharray .5s}
+.ring.rot .fort{stroke:var(--rot)}
+.ring .grenze{stroke:var(--tx);stroke-width:3}
+.ring .mitte{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.ring .mitte b{font-size:20px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+.ring .mitte small{font-size:11px;font-weight:500;color:var(--mut);letter-spacing:0}
+.hero .txt b{display:block;font-size:17px}
+.hero .txt span{color:var(--mut);font-size:14px}
+.hero .chip{display:inline-block;margin-top:8px;padding:4px 10px;border-radius:99px;font-size:13px;font-weight:600;background:var(--okbg);color:var(--ok-t,var(--ok))}
+/* Sichtung 26.11.2026: Der Chip ragte bei 1920 px und Schrift 130 % aus der Karte. „80-%-Grenze“ (am-stueck) steht in seiner Schrift, nicht wie die Werte
+   daneben, und reicht die Spalte nicht, bricht er vor dem letzten Wort um */
+.hero .txt .chip{white-space:normal}.hero .txt .chip span{font-size:inherit;line-height:inherit;color:inherit}
+.hero .chip.rot{background:var(--rotbg);color:var(--rot-t,var(--rot))}
+.quote{font-size:34px;font-weight:700;--zh:1.1;line-height:round(up,calc(var(--zh) * 1em),1px)}
+.quote.rot{color:var(--rot-t,var(--rot))}.quote.ok{color:var(--ok-t,var(--ok))}
+.quote small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
+.raster{display:grid;grid-template-columns:repeat(auto-fill,minmax(max(5.5em,calc((100% - 16px) / 3)),1fr));gap:8px;margin-top:14px}   /* drei Spalten; bei großer Schrift (200 %: „Arbeitstage (Soll)“ ragte 61 px aus der Karte) weniger, je mindestens 5,5 em */
+.raster div{background:var(--bg);border-radius:12px;padding:10px 6px;text-align:center}
+.raster b{display:block;font-size:18px;font-variant-numeric:tabular-nums}.raster span{font-size:12px;color:var(--mut)}
+.raster .ho b{color:var(--ho-t,var(--ho))}.raster .ds b{color:var(--dst-t,var(--dst))}
+.schnell{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+
+body[data-design=web] .monat-grid{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+body[data-design=web] .monat-grid .links{position:sticky;top:12px}
+.kw{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;padding:12px 4px 6px}
+.kw:first-child{padding-top:0}
+.kw{flex-wrap:wrap;column-gap:8px}.kw>span{white-space:nowrap}   /* Schrift 200 %: „KW | 45“ brach zwischen Wort und Zahl; jetzt rückt die Summe der Woche darunter */
+.tag{display:grid;grid-template-columns:46px 1fr auto;gap:12px;align-items:center;padding:9px 6px;border-radius:12px;cursor:pointer;border-bottom:1px solid var(--line)}
+.tag:hover{background:var(--bg)}
+.tag .dat{width:46px;min-height:46px;border-radius:12px;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;--zh:1.05;line-height:round(up,calc(var(--zh) * 1em),1px)}
+.tag .dat b{font-size:17px;font-variant-numeric:tabular-nums}.tag .dat small{font-size:11px;color:var(--mut);font-weight:600;text-transform:uppercase}
+.tag.frei .dat{background:var(--frei)}
+.tag.frei{color:var(--mut)}
+.tag.heute .dat{background:var(--acc);color:var(--acc-t)}.tag.heute .dat small{color:var(--acc-t);opacity:.85}
+.tag .mitte{min-width:0}
+.tag .zeiten{display:flex;gap:6px;flex-wrap:wrap}
+.tag .zeiten .chip{max-width:100%;white-space:normal}   /* bricht erst um, wenn er nicht in die Spalte passt (Schrift 200 %: „HO seit 08:00“ lag auf der Ist-Zeit) */
+.am-stueck{white-space:nowrap}   /* Wort mit Bindestrich bleibt ganz („80-%-Grenze“) */
+.chip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:3px 9px;border-radius:99px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.chip.ho{background:var(--ho-bg);color:var(--ho-t,var(--ho))}
+.chip.ds{background:var(--dst-bg);color:var(--dst-t,var(--dst))}
+.chip.art{color:#fff}
+.chip.a-urlaub,.chip.a-angespart{background:var(--c-urlaub)}.chip.a-gleittag{background:var(--c-gleit)}
+.chip.a-krank,.chip.a-krank_attest{background:var(--c-krank)}.chip.a-krank_dienst{background:var(--c-kd)}.chip.a-elternzeit{background:var(--c-ez)}
+.tag .info{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.tag .info.kein-werktag{color:var(--rot-t,var(--rot));white-space:normal;font-weight:600}   /* alter Tag, der nicht zählt: ganzer Satz sichtbar */
+.tag .info.kd-aufgefuellt{white-space:normal}   /* Auffüllung bei „Krank im Dienst“: ganz lesbar, am Handy umbrochen statt „aufgef…“ */
+.kein-werktag-karte p{margin:0 0 10px}
+.tag .ist{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.tag .ist small{display:block;font-weight:400;font-size:11px;color:var(--mut)}
+.tag .leer-tag{color:var(--mut);font-size:13px}
+/* Laufende Stempeluhr auf der Seite Tag (23.11.2026): Knopf zur Stempeluhr in der Form einer Tageszeile, Punkt pulsiert wie im Band;
+   Abstand unten: als letzte Zeile stieße der Knopf am Handy sonst an den Kartenrand (Design-Prüfung) */
+button.tag{width:100%;min-height:44px;margin-bottom:6px;font:inherit;color:inherit;background:none;border:0;border-bottom:1px solid var(--line);text-align:left}
+body[data-design] .tag:is(.laufend,.einzel) .dat{background:transparent}   /* Einträge des Tages (23.11.2026) stehen ohne Datum unter der Tageszeile */
+.tag.laufend .dat i{width:10px;height:10px;border-radius:50%;background:var(--acc);animation:puls 1.4s infinite}
+
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}   /* collapse legte Zellkanten auf die Rahmenmitte (halbe Pixel); Zellen haben nur den unteren Rahmen, getrennt sieht es gleich aus */
+th,td{white-space:nowrap;padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;color:var(--mut);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+td.rot{color:var(--rot-t,var(--rot));font-weight:700}
+.zeile{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.zeile:last-child{border-bottom:0}
+.zeile b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.gross{font-size:30px;font-weight:700;color:var(--ok-t,var(--ok));overflow-wrap:break-word}   /* Schrift 200 %: „ausprobieren?“ ragte 71 px aus der Kachel; ein Wort bricht nur, wenn es allein nicht in die Zeile passt (ohne hyphens: das trennte auch bei normaler Schrift) */
+.gross.rot{color:var(--rot-t,var(--rot))}
+.hinweis{font-size:13px;color:var(--mut);margin:10px 0 0}
+.fehler{background:var(--rotbg);color:var(--rot-t,var(--rot));padding:10px 12px;border-radius:12px;margin-bottom:12px;overflow-wrap:break-word}   /* festText hält Angaben zusammen; breiter als der Kasten (200 %: 98 px) bricht es doch */
+.leer:not(.card){color:var(--mut);padding:8px 0}
+.hinweis+.leer:not(.card){font-size:13px}   /* Leer-Text direkt unter einem Hinweis (z. B. „Meine Geräte“) so groß wie der Satz darüber */
+.liste a{display:flex;justify-content:space-between;align-items:center;padding:15px 4px;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none;font-weight:500}
+.liste a:last-child{border-bottom:0}
+.liste a span{color:var(--mut)}
+.gitter{display:block}
+body[data-design=web] .gitter{display:grid;grid-template-columns:repeat(2,1fr);gap:0 18px;align-items:start}
+body[data-design=web] .gitter.drei-sp{grid-template-columns:repeat(3,1fr)}
+
+
+/* Formularblatt */
+#blatt{position:fixed;inset:0;background:rgba(0,0,0,.45);-webkit-backdrop-filter:var(--glas-blatt);backdrop-filter:var(--glas-blatt);display:none;align-items:flex-end;justify-content:center;z-index:20}
+#blatt.auf{display:flex}
+#blatt-inh:focus{outline:none}
+/* Sprung zum Inhalt: nur sichtbar, wenn die Tastatur ihn erreicht */
+.sprung{position:fixed;left:8px;top:-80px;z-index:30;background:var(--pop);color:var(--tx);border:2px solid var(--acc-ui);border-radius:12px;padding:10px 14px;font-size:15px}
+.sprung:focus{top:8px}
+#inhalt:focus{outline:none}
+#blatt .inh{background:var(--card);width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+body[data-design=web] #blatt{align-items:center}
+body[data-design=web] #blatt .inh{border-radius:var(--r-blatt);max-width:520px}
+#blatt h3{margin:0 0 4px;font-size:20px}
+.reihe{display:flex;gap:10px}.reihe>*{flex:1}
+.reihe>div[hidden]{display:none!important}   /* versteckte Felder (z. B. Startwerte nach Homeoffice-Modus) schlagen die display-Regeln der Reihe */
+.knoepfe{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.knoepfe .prim{flex:1}
+/* Ankreuzfeld in der Rückfrage („Nicht mehr fragen“): ganze Zeile tippbar, 44 px auch im Web-Design */
+.frage-haken{display:flex;align-items:center;gap:10px;min-height:44px;margin:10px 0 0;font-size:15px;color:var(--tx);cursor:pointer}
+.seg{display:flex;flex-wrap:wrap;background:color-mix(in srgb,var(--tx) 8%,transparent);border-radius:12px;padding:3px;gap:4px}   /* wrap: nur wenn ein Wort nicht mehr passt (Schrift 200 %: „Dunkel“ ragte 18 px aus der Karte) */
+.seg button{flex:1;border:0;background:transparent;padding:8px 6px;border-radius:10px;font-size:14px}
+
+.menue :is(a,button){display:flex;align-items:center;gap:14px;padding:14px 6px;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none;font-weight:500;font-size:17px}
+.menue :is(a,button):last-child{border-bottom:0}
+.menue :is(a,button) svg{width:24px;height:24px;color:var(--acc-fg,var(--acc))}
+.menue :is(a,button) span{flex:1}.menue :is(a,button) i{color:var(--mut);font-style:normal;font-size:20px}
+.segmitte{max-width:300px;margin:0 auto 14px}
+.zeile.gr{padding:15px 0;font-size:18px}
+.zeile.gr b{font-size:20px;color:var(--tx);font-weight:600}
+.zeile.gr b.rot{color:var(--rot-t,var(--rot))}
+#tag-kappzeit>span{white-space:nowrap;flex-shrink:0}#tag-kappzeit b{white-space:normal;text-align:right}#tag-kappzeit small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
+.kopf-rechts{display:flex;align-items:center;gap:8px}
+.heute-knopf{width:auto!important;width:calc-size(auto,round(up,size,1px))!important;height:40px;border-radius:20px!important;padding:0 14px!important;font-size:14px!important;font-weight:600;color:var(--acc-fg,var(--acc));background:var(--acc-bg)!important;border-color:transparent!important}
+.jahr b{cursor:pointer}
+
+/* ===== Handy-Design: iOS-Look (große Titel, gruppierte Listen, Systemfarben) ===== */
+body[data-design=handy]{font-family:-apple-system,"SF Pro Text","SF Pro Display",system-ui,sans-serif;letter-spacing:-.01em}
+body[data-design=handy] #huelle{max-width:560px}
+body[data-design=handy] header{position:static;flex-wrap:wrap;background:transparent;border:0;padding:calc(8px + env(safe-area-inset-top)) 16px 0;gap:8px}
+body[data-design=handy] #zurueck{order:1;width:auto;height:36px;border-radius:0;border:0;background:transparent;color:var(--acc-fg,var(--acc));font-size:30px;padding:0 6px 0 0}
+body[data-design=handy] .jahr{order:2;margin-left:auto;border:0;background:color-mix(in srgb,var(--mut) 14%,transparent);border-radius:20px}
+body[data-design=handy] #menue{order:3;border:0;background:color-mix(in srgb,var(--mut) 14%,transparent);width:36px;height:36px;font-size:17px}
+body[data-design=handy] header h1{order:4;flex:0 0 100%;font-size:34px;font-weight:700;letter-spacing:-.02em;margin:2px 0 0}
+body[data-design=handy] main{padding:8px 16px 0}
+body[data-design=handy] .card{overflow:hidden}
+body[data-design] .card{background:var(--card);border:1px solid var(--rand);border-radius:var(--r);box-shadow:var(--glanz),var(--sh);
+  -webkit-backdrop-filter:var(--glas-karte);backdrop-filter:var(--glas-karte);padding:var(--karte-innen);margin:0 0 var(--karte-luecke)}
+body[data-design=handy] .card>h2{padding:14px 16px 4px;margin:0;font-size:15px;letter-spacing:0;text-transform:none;color:var(--tx-2);font-weight:600}
+body[data-design=handy] .card:not(.dash .kachel)>*:not(h2):not(.zeile):not(table):not(.tbl):not(.tag):not(.kw):not(.balken):not(.kal){margin-left:16px;margin-right:16px}   /* das Monats-Raster nimmt seinen eigenen Rand (Z2); Kacheln der Übersicht haben Innenabstand, dort käme der Rand doppelt */
+body[data-design=handy] .card>.hero{margin-top:16px}
+body[data-design=handy] .card>.schnell,body[data-design=handy] .card>.raster{margin-bottom:16px}
+body[data-design=handy] .card>.hinweis{margin-bottom:14px}
+body[data-design=handy] .zeile{padding:12px 16px;border-bottom:.5px solid var(--line);margin:0}
+body[data-design=handy] .zeile:last-child{border-bottom:0}
+body[data-design=handy] .zeile.gr{padding:14px 16px}
+body[data-design=handy] .kopf{margin:0 0 14px}
+body[data-design=handy] .kopf h2{font-size:20px;font-weight:600}
+body[data-design=handy] .kopf button{background:color-mix(in srgb,var(--mut) 14%,transparent);border:0;color:var(--acc-fg,var(--acc));width:36px;height:36px;font-size:22px}
+body[data-design=handy] .heute-knopf{height:36px!important;background:color-mix(in srgb,var(--acc) 14%,transparent)!important}
+body[data-design=handy] .raster div{background:color-mix(in srgb,var(--mut) 10%,transparent);border-radius:10px}
+body[data-design=handy] .ring .fort,body[data-design=handy] .ring .bahn{stroke-width:9}
+body[data-design=handy] .tag{grid-template-columns:44px 1fr auto;padding:10px 16px;border-radius:0;border-bottom:.5px solid var(--line);gap:10px}
+body[data-design=handy] .tag:hover{background:transparent}
+body[data-design=handy] .tag .dat{background:transparent;width:44px;min-height:44px;border-radius:var(--r-pille)}   /* min-height: bei Schrift 200 % ragte der Wochentag unten hinaus; Pille statt 50 %: rund bei 44 px, sonst Pille statt Ei */
+body[data-design=handy] .tag .dat b{font-size:20px;font-weight:600}
+body[data-design=handy] .tag.heute .dat{background:var(--acc)}
+body[data-design=handy] .tag.frei .dat b{color:var(--mut)}
+body[data-design=handy] .kw{padding:10px 16px 6px;background:color-mix(in srgb,var(--mut) 9%,transparent);font-weight:600;letter-spacing:.04em}
+body[data-design=handy] .kw:first-child{padding-top:10px}
+body[data-design=handy] button.prim,body[data-design=handy] .btn.prim{border-radius:12px;padding:12px 18px;font-weight:600}
+body[data-design=handy] .seg button{border-radius:10px;padding:7px 6px}
+body[data-design=handy] .menue :is(a,button){padding:14px 16px;margin:0;border-bottom:.5px solid var(--line)}
+body[data-design=handy] #nav{border-radius:30px}
+body[data-design=handy] #blatt .inh{border-radius:var(--r-blatt) var(--r-blatt) 0 0;padding-top:26px;position:relative}
+body[data-design=handy] #blatt .inh::before{content:"";position:absolute;top:8px;left:50%;width:38px;height:5px;margin-left:-19px;border-radius:3px;background:color-mix(in srgb,var(--mut) 55%,transparent)}
+body[data-design=handy] #blatt h3{text-align:center;font-size:17px;font-weight:600;margin-bottom:6px}
+body[data-design=handy] .frage-knoepfe{flex-direction:column}   /* Rückfrage: zerstörend oben, der sichere Knopf unten am Daumen */
+body[data-design=handy] .frage-knoepfe>button{width:100%}
+#blatt .knopf-weg,#tag-daneben .knopf-weg{min-height:44px;display:block;margin:12px auto 0;padding:0 16px;color:var(--rot-t)}   /* zerstörende Textknöpfe („Laufende Zeit verwerfen“, „Tag leeren“, „Abschnitt löschen“) abgesetzt von der Reihe der Hauptknöpfe */
+#blatt .knopf-weg.ueber{margin:0 auto 12px}   /* „Tag leeren“ im Blatt über der Reihe: der Knopf zum Schließen bleibt ganz unten */
+
+/* ===== Web-Design: ruhiger, größer, mehr Luft ===== */
+/* Breite der Seitenleiste (Auftrag 26.11.2026): alle sechs Schnell-Symbole (Hilfe, Wolke, Farbe, Heute, Lupe, Abmelden) zu 44 px Tippfläche mit gleichem
+   Abstand und dem Innenabstand der Leiste in einer Zeile, 311 px. „App beenden“ der Desktop-Fassung steht in der Navigation, nicht bei den Symbolen. */
+body[data-design=web]{--schnell-zahl:6;--schnell-knopf:44px;--schnell-abstand:3px;--leiste-innen:16px;
+  --seite-b:calc(var(--schnell-zahl) * var(--schnell-knopf) + (var(--schnell-zahl) - 1) * var(--schnell-abstand) + 2 * var(--leiste-innen));padding-left:var(--seite-b)}
+/* Grund und Rand der Seitenleiste malt die Hülle als Schatten links neben sich: Sie ist so hoch wie die Seite, die feste Leiste nur so hoch wie das Fenster
+   (ganzseitige Bilder endeten sonst bei 900 px). Die Leiste bleibt durchsichtig, zwei halbdurchsichtige Flächen übereinander wären dunkler.
+   padding-left: Fenster minus 311 px Leiste ist bei geraden Breiten ungerade, Kopf und Inhalt stünden mittig auf einem halben Pixel; dort zeichnete
+   Chrome die Glas-Kante von .jahr je Bild anders (Fleck am Knopf „Heute“, 02.12.2026). Ein Pixel links hält die Hülle gerade breit. */
+body[data-design=web] #huelle{display:flow-root;padding-left:mod(100%,2px);box-shadow:-1px 0 0 var(--rand),calc(-1 * var(--seite-b)) 0 0 var(--card)}   /* flow-root: der Rand der Fußzeile bleibt in der Hülle */
+body[data-design=web] #seite{width:var(--seite-b);padding:22px var(--leiste-innen);background:none;-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz)}
+/* Seitenleiste und Tableiste aus Glas. Aktive Seite in beiden (Entscheidung des Entwicklers 30.11.2026, vorher weiße Pille bzw. Kreis): flache Pille in
+   Akzent-Tönung um Symbol und Text, beide in --acc-fg. 34 % Akzent (--nav-toenung), dunkel mit leicht aufgehelltem Rest (--nav-hebung): Der blaue
+   Verlauf schluckte eine reine Akzent-Tönung, erst die Aufhellung hebt die Pille sichtbar ab. Mehr ging nicht: bei 40 % fiel die Schrift in Orange
+   unter 4,5:1. start/leiste-aktiv-pille misst Schrift, Symbol und Abhebung von der Leiste in 6 Akzenten × 3 Hintergründen × Glas an/aus.
+   Ohne Fett, sonst würde der Text breiter und die Einträge sprängen beim Wechsel. Der Fokus-Ring ist der allgemeine am Eintrag. */
+:root{--nav-aktiv:color-mix(in srgb,var(--acc) var(--nav-toenung),var(--nav-hebung))}
+body[data-design=web] #seitennav :is(a,button){border-radius:var(--r-pille);color:var(--tx);transition:background-color var(--dauer-1) var(--kurve),color var(--dauer-1) var(--kurve)}
+@media (hover:hover){body[data-design=web] #seitennav :is(a,button):hover{background:color-mix(in srgb,var(--tx) 8%,transparent)}}
+body[data-design=web] #seitennav :is(a,button).on{background:var(--nav-aktiv);color:var(--acc-fg)}
+body[data-design=web] #seitennav :is(a,button).on svg{color:var(--acc-fg)}
+body[data-design] #nav{background:var(--card);border:1px solid var(--rand);-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz),var(--sh)}
+body[data-design] #nav a.on{background:var(--nav-aktiv);color:var(--acc-fg)}
+body[data-design] #nav a.on svg{color:var(--acc-fg)}
+body[data-design=web] main{padding:8px 32px 56px;max-width:1240px}
+body[data-design=web] header{padding:30px 32px 6px;max-width:1240px}
+body[data-design=web] header h1{font-size:34px;font-weight:700;letter-spacing:-.02em}
+body[data-design=web] .monat-grid{grid-template-columns:380px 1fr;gap:24px}
+body[data-design=web] .tag{padding:11px 10px;transition:background .12s}
+body[data-design=web] .ring,body[data-design=web] .ring svg{width:148px;height:148px}
+body[data-design=web] .ring .mitte b{font-size:24px}
+body[data-design=web] .hero{gap:22px}
+body[data-design=web] .raster div{padding:12px 6px}
+body[data-design=web] #seitennav :is(a,button){--nav-polster:14px;padding:11px var(--nav-polster)}
+body[data-design=web] .kopf h2{font-size:28px}
+body[data-design=web] button:hover{background:color-mix(in srgb,var(--tx) 12%,transparent)}
+body[data-design=web] button.prim:hover{background:var(--acc-k);filter:brightness(1.08)}
+
+/* ===== Stempeluhr, Prognose, Kalender, Woche ===== */
+#stempel-banner{display:flex;align-items:center;gap:10px;margin:8px 16px 0;padding:10px 14px;border-radius:16px;background:var(--acc);color:#fff;cursor:pointer;font-weight:600;position:sticky;top:8px;z-index:4}
+#stempel-banner i{width:10px;height:10px;border-radius:50%;background:#fff;animation:puls 1.4s infinite}
+#stempel-banner span{flex:1}#stempel-banner u{text-decoration:none;opacity:.85;font-weight:500}
+#stempel-banner b{font-variant-numeric:tabular-nums;font-weight:700}   /* fest: „bolder“ auf 600 ergab 900, die Nullen liefen am Handy zu */
+body[data-design=web] #stempel-banner{margin:6px auto 0;width:calc(100% - 64px);max-width:1176px}
+@keyframes puls{50%{opacity:.25}}
+#nav .fab.laeuft{animation:puls 1.6s infinite}
+.uhr{font-size:54px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin:6px 0 2px}
+#toast{position:fixed;left:50%;bottom:110px;transform:translate(-50%,20px);background:var(--pop);color:var(--tx);border:1px solid var(--rand);box-shadow:var(--sh-hoch);
+  padding:10px 18px;border-radius:var(--r-mittel);font-weight:600;opacity:0;pointer-events:none;transition:opacity var(--dauer-2) var(--kurve),transform var(--dauer-2) var(--kurve);z-index:40}
+#toast.an{opacity:1;transform:translate(-50%,0)}
+#toast.oben{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 12px);left:16px;right:16px;max-width:560px;margin:0 auto;transform:translateY(-20px);text-align:center}
+#toast.oben.an{transform:none}
+.prognose{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--okbg-fest);font-size:14px;display:flex;gap:10px;align-items:flex-start}
+.prognose>span{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ok-t,var(--ok));padding-top:2px}
+.prognose.knapp{background:var(--gelbbg-fest)}.prognose.knapp>span{color:var(--gelb-t)}
+.prognose.ueber{background:var(--rotbg-fest)}.prognose.ueber>span{color:var(--rot-t,var(--rot))}
+.prognose b.rot{color:var(--rot-t,var(--rot))}
+body[data-design=handy] .card>.prognose{margin:0 16px 16px}
+.zeile.pro{font-size:14px;color:var(--mut)}.zeile.pro b{color:var(--tx)}
+i.p{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--mut);box-shadow:0 0 0 1px var(--rand-aussen)}
+i.p.ho{background:var(--ho)}i.p.ds{background:var(--dst)}i.p.a-urlaub,i.p.a-angespart{background:var(--c-urlaub)}i.p.a-gleittag{background:var(--c-gleit)}i.p.a-familientag{background:var(--c-fam)}i.p.a-freizeit{background:var(--c-frei)}
+i.p.a-krank,i.p.a-krank_attest{background:var(--c-krank)}i.p.a-krank_dienst{background:var(--c-kd)}i.p.a-elternzeit{background:var(--c-ez)}
+i.p.a-sonderurlaub_tag{background:transparent;box-shadow:inset 0 0 0 2px var(--c-urlaub)}i.p.a-kind_krank{background:transparent;box-shadow:inset 0 0 0 2px var(--c-krank)}
+.saldo.plus{color:var(--ok-t,var(--ok))}.saldo.minus{color:var(--rot-t,var(--rot))}
+.tag .ist small.saldo{font-weight:600}
+
+body[data-design] :is(.jahr,.prognose){-webkit-backdrop-filter:var(--glas-karte);backdrop-filter:var(--glas-karte)}
+body[data-design] #blatt .inh{background:var(--pop);border:1px solid var(--rand);box-shadow:var(--glanz),var(--sh-hoch)}
+body[data-design] header{background:transparent}
+body[data-design] input,body[data-design] select{background:color-mix(in srgb,var(--tx) 6%,transparent);border-color:var(--feld-rand)}
+/* Feld mit Fehler (formFehler setzt aria-invalid): roter Rahmen, der Schatten verdoppelt ihn ohne die Größe zu ändern (UX-Prüfung 05.12.2026) */
+body[data-design] :is(input,select)[aria-invalid=true]{border-color:var(--rot);box-shadow:0 0 0 1px var(--rot)}
+body[data-design] .tag:hover,body[data-design] tr.klick:hover td{background:color-mix(in srgb,var(--tx) 8%,transparent)}
+body[data-design] .raster div,body[data-design] .tag .dat{background:color-mix(in srgb,var(--tx) 6%,transparent)}
+body[data-design] .seg button.on{background:var(--pille);color:var(--pille-tx);box-shadow:var(--sh),var(--reiter-zeichen);font-weight:700}   /* hell zusätzlich Strich unten (wie F-P2) */
+body[data-design=handy] .kw{background:color-mix(in srgb,var(--tx) 6%,transparent)}
+
+.prognose .var{display:inline-block;margin:3px 0;--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px)}.prognose .var span{white-space:nowrap}
+
+/* ===== Übersicht ===== */
+
+select option{background:var(--pop,var(--card));color:var(--tx)}
+
+/* Zahlenfeld mit − und + */
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.stepper{display:inline-flex;align-items:center;gap:0;border:1px solid var(--feld-rand);border-radius:12px;overflow:hidden;background:color-mix(in srgb,var(--tx) 6%,transparent);vertical-align:middle}
+.stepper input{width:64px!important;text-align:center;border:0!important;border-radius:0!important;background:transparent!important;padding:9px 2px;font-weight:600}
+.stepper button{border:0;border-radius:0;background:transparent;color:var(--acc-fg,var(--acc));width:38px;height:40px;padding:0;font-size:20px;--zh:1;line-height:round(up,calc(var(--zh) * 1em),1px);font-weight:500}
+.stepper button:is(:hover,:active){background:color-mix(in srgb,var(--acc) 14%,transparent)}
+
+/* Was-wäre-wenn der Jahres-Prognose als Kacheln */
+.prognose .var-titel{display:block;margin:8px 0 4px;color:var(--mut)}
+.varianten{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 8px}
+@media (min-width:900px){.varianten{grid-template-columns:repeat(6,1fr)}}
+.varianten div{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 4px;border-radius:10px;background:color-mix(in srgb,var(--tx) 7%,transparent);border:1px solid transparent}
+.varianten b{font-size:14px;font-variant-numeric:tabular-nums;color:var(--tx)}
+.varianten small{font-size:11px;color:var(--mut)}
+.varianten div.rot b{color:var(--rot-t,var(--rot))}
+.varianten div.gew{border-color:var(--acc-ui);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+
+/* Kalender-Auswahl für die Woche */
+.kal-wahl{position:relative;display:inline-flex}
+.kal-wahl button{width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:var(--acc-fg,var(--acc))}
+.kal-wahl .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.kal-wahl input{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;border:0;padding:0}
+
+.kopf h2 small{display:block;font-size:12px;font-weight:400;color:var(--mut);letter-spacing:0;margin-top:1px}
+
+/* Was-wäre-wenn: passt sich der Kartenbreite an (kein Umbruch in der Quote) */
+.varianten,body[data-design] .varianten{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}
+@media (min-width:900px){.varianten{grid-template-columns:repeat(auto-fit,minmax(78px,1fr))}}
+.varianten b{white-space:nowrap;font-size:13px}
+
+.ring .grenze{stroke:var(--tx);stroke-width:3.5;stroke-linecap:round;filter:drop-shadow(0 0 2px rgba(0,0,0,.6))}
+
+/* Annahme per Kachel wählen */
+.varianten button{font:inherit;color:var(--tx);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 4px;border-radius:10px;background:color-mix(in srgb,var(--tx) 7%,transparent);border:1px solid transparent}
+.varianten button:hover{background:color-mix(in srgb,var(--tx) 14%,transparent)}
+.varianten button.rot b{color:var(--rot-t,var(--rot))}
+.varianten button.gew{border-color:var(--acc-ui);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.auto-knopf{display:block;width:100%;margin-top:2px;font-size:13px;padding:7px 10px;border-radius:10px;background:transparent;border:1px solid var(--line);color:var(--mut);cursor:pointer}
+.auto-knopf.gew{border-color:var(--acc-ui);color:var(--tx);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+
+/* Ring: Bereich über 80 % als roter Abschnitt der Bahn */
+.ring .zone{fill:none;stroke:var(--rot);stroke-opacity:.38;stroke-width:11}
+body[data-design=handy] .ring .zone{stroke-width:9}
+.ring .grenze{display:none}
+
+/* 80-%-Pfeil außen am Ring */
+.ring .zone{display:none}
+.ring .m80{position:absolute;left:0;top:0;width:100%!important;height:100%!important;transform:none!important;overflow:visible;pointer-events:none}
+.ring .m80 polygon{fill:var(--tx)}
+.ring .m80 text{fill:var(--mut);font-size:8.5px;font-weight:600;font-family:inherit}
+
+:is(details.jp-auf,details.auf){margin-top:12px}
+:is(details.jp-auf,details.auf) summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;flex-wrap:wrap;padding:0 40px 0 12px;border-radius:12px;background:color-mix(in srgb,var(--mut) 9%,transparent);font-weight:600;position:relative}
+:is(details.jp-auf,details.auf) summary::-webkit-details-marker{display:none}
+:is(details.jp-auf,details.auf) summary b{margin-left:auto;font-variant-numeric:tabular-nums}
+:is(details.jp-auf,details.auf) summary b.rot{color:var(--rot-t,var(--rot))}
+/* Pfeil aller Aufklapper, auch der Listen in der Hilfe (dort nur näher am Rand, hilfe.css) */
+:is(details.jp-auf,details.auf,details.faq) summary::after,details.hilfe-gruppe>summary::after{content:"›";position:absolute;right:14px;top:50%;transform:translateY(-50%) rotate(90deg);color:var(--mut);font-size:20px;transition:transform .15s}
+:is(details.jp-auf,details.auf,details.faq)[open] summary::after,details.hilfe-gruppe[open]>summary::after{transform:translateY(-50%) rotate(-90deg)}
+:is(details.jp-auf,details.auf)>.prognose{margin-top:8px}
+body[data-design=handy] .card>:is(details.jp-auf,details.auf){margin:12px 16px 16px}
+
+
+/* Feinschliff Handy/Tablet (15.11.2026): Auswahlfelder direkt in Karten, schmale Tabellen */
+body[data-design=handy] .card>select,body[data-design=handy] .card>input{width:calc(100% - 32px)}
+@media (max-width:430px){
+  table{font-size:13px}
+  th,td{padding:8px 3px}
+  th{font-size:11px;letter-spacing:.02em}
+  body[data-design=handy] .tbl{padding:0 4px}
+}
+input[type=checkbox],input[type=radio]{width:auto;flex:none}
+.zeile input[type=checkbox]{margin:0}
+.reihe{grid-template-columns:repeat(2,minmax(0,1fr))}
+.reihe>div{min-width:0}
+/* Handy-Design: Menü-Knopf bleibt rechts, auch wenn die Jahreswahl fehlt; auf Tablets etwas breiter */
+body[data-design=handy] .jahr[style*="none"]+#menue{margin-left:auto}
+@media (min-width:700px){body[data-design=handy] #huelle{max-width:720px}}
+
+/* ===== Einheitliche Bedienelemente (15.11.2026): gleiche Höhe, Rundung und Ausrichtung für Felder, Knöpfe, Stepper, Schalter ===== */
+input:not([type=checkbox]):not([type=radio]):not([type=range]),select{height:var(--h);box-sizing:border-box;padding:0 12px;border-radius:var(--rr);line-height:normal}
+input[type=date],input[type=time]{min-height:var(--h);display:block}
+.knoepfe>button,.knoepfe>.btn,.schnell>button,.schnell>.btn,.zeile>button,.zeile>.btn,.card>.btn{min-height:var(--h);padding:0 16px;border-radius:var(--rr);display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+body[data-design=handy] .knoepfe>button.prim,body[data-design=handy] .knoepfe>.btn.prim{padding:0 18px}
+.knoepfe{align-items:stretch}
+.zeile>button.gef{min-height:36px;min-width:36px;padding:0}
+.stepper{height:var(--h);border-radius:var(--rr);box-sizing:border-box}
+.stepper button{height:100%;min-height:0;width:42px}
+.stepper input{height:100%!important;padding:0 2px!important}
+.reihe{align-items:flex-end}
+.reihe>div{display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.reihe>div>label{margin-bottom:6px}
+.reihe .stepper{display:flex;width:100%}
+.reihe .stepper input{flex:1;width:auto!important;min-width:5ch}
+.seg{padding:3px}
+.seg button{min-height:calc(var(--h) - 6px);padding:0 8px;display:flex;align-items:center;justify-content:center}
+/* Schalter (iOS-Stil) statt Kontrollkästchen in Zeilen */
+.zeile>input[type=checkbox]{appearance:none;-webkit-appearance:none;width:52px!important;height:32px!important;min-height:0;padding:0;margin:0;flex:none;border-radius:16px;border:0;
+  background:color-mix(in srgb,var(--mut) 38%,transparent);position:relative;cursor:pointer;transition:background .18s}
+.zeile>input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .18s}
+.zeile>input[type=checkbox]:checked{background:var(--acc-ui)}
+/* Trefferfläche 44 px (UX-Prüfung 05.12.2026): sichtbar bleibt der Schalter 52 × 32, die unsichtbare Fläche reicht je 6 px darüber und darunter, 2 px zur Seite;
+   die übrige Zeile schaltet über schalterZeileTippen (anlauf.js) */
+.zeile>input[type=checkbox]::before{content:"";position:absolute;inset:-6px -2px}
+.zeile:not(.nur-schalter):has(>input[type=checkbox]:not(:disabled)){cursor:pointer}
+.zeile>input[type=checkbox]:checked::after{transform:translateX(20px)}
+.zeile{min-height:calc(var(--h) + 8px)}
+.tage-wahl label:has(input:checked){background:var(--acc-k);border-color:var(--acc-k);color:var(--acc-t)}
+input[type=radio],input[type=checkbox]{accent-color:var(--acc-ui)}
+body[data-design] .schnell>button,body[data-design] .schnell>.btn,body[data-design] .knoepfe>button,body[data-design] .knoepfe>.btn{padding:0 16px;min-height:var(--h);height:var(--h)}
+body[data-design] .knoepfe>button.prim,body[data-design] .knoepfe>.btn.prim{padding:0 18px}
+
+.farbe-eigen{position:relative;display:inline-block;width:40px;height:40px;margin:0;border-radius:50%;border:3px solid var(--card);box-shadow:0 0 0 1px var(--line);cursor:pointer;overflow:hidden;
+  background:conic-gradient(#ff3b30,#ff9500,#ffcc00,#34c759,#00c7be,#007aff,#af52de,#ff2d55,#ff3b30)}
+.farbe-eigen.on{box-shadow:0 0 0 3px var(--tx)}
+.farbe-eigen:not(.on)::after{content:"+";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.55);pointer-events:none}
+.farbe-eigen input{position:absolute;inset:-10px;width:70px!important;height:70px!important;min-height:0;padding:0;opacity:0;cursor:pointer;border:0}
+/* Zweispaltige Reihen: Beschriftungen in einer gemeinsamen Zeile, Felder darunter auf gleicher Höhe */
+.reihe{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-rows:auto auto;column-gap:10px;row-gap:0;align-items:start}
+.reihe>div{display:contents}
+.reihe>div>label{align-self:end;margin:12px 0 6px}
+.reihe>div>:not(label){align-self:start;min-width:0}
+.reihe .stepper{width:100%}
+/* Reihen auf eine Spalte, sobald ihre Felder nebeneinander nicht mehr ganz zu lesen sind (Design-Abschluss 30.11.2026, „Eingabefeld zu schmal“ bei
+   360 px und großer Schrift). Maße je Feld in em der Schrift: Datum mit Kalender 9,25 em (dazu Lücke und am Handy 2 × 16 px Rand der Reihe), Uhrzeit mit Platzhalter 4 em, Zähler 92 px Knöpfe + 2,6 em Zahl */
+:has(> .reihe){container-type:inline-size}
+@container (width < calc(18.5em + 42px)){.reihe:has(input[type=date]){grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}}
+@container (width < calc(12em + 20px)){.reihe:has(> div:nth-child(3)){grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}}
+@container (width < calc(194px + 5.2em)){.reihe:has(.stepper){grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}}
+body[data-design=handy] .card>.reihe{margin-left:16px;margin-right:16px}
+
+/* ===== Kopfleiste: Wrapper ===== */
+.kopfleiste{display:contents}
+header #zurueck{order:0}header h1{order:1}header .jahr{order:2}header #zu-heute{order:3}header #menue{order:3}
+/* „?“ zur Seite als rundes Symbol bei den Schnell-Symbolen (Auftrag 23.11.2026): button.rund setzt display, darum schlägt hidden nur mit !important */
+#titel-hilfe{font-weight:700}#titel-hilfe[hidden]{display:none!important}
+#titel-hilfe.leer-platz{visibility:hidden}   /* auf der Hilfe selbst: der Platz bleibt, die übrigen Symbole rücken nicht nach (hilfeKnopfSetzen) */
+.titel-allein{display:contents}   /* eigene Hülle nur für den Titel: er bleibt Teil des Kopfs wie vorher, hat aber keine Nachbarn in seiner Zeile */
+/* ===== Handy: Kopfleiste bleibt sichtbar und wandert mit (sticky); Überschrift scrollt normal weg ===== */
+body[data-design=handy] header{display:contents}
+body[data-design=handy] .kopfleiste{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:8;padding:calc(8px + env(safe-area-inset-top)) calc(16px + mod(100%,2px)) 8px 16px;transition:background .2s,border-color .2s;border-bottom:.5px solid transparent}
+body.gescrollt[data-design=handy] .kopfleiste{background:color-mix(in srgb,var(--bg) var(--kopf-deckung),transparent);-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);border-bottom-color:var(--line)}
+body[data-design=handy] .kopfleiste #zurueck{order:0}
+body[data-design=handy] .kopfleiste .jahr{order:1;margin-left:auto}
+body[data-design=handy] .kopfleiste #menue{order:2}
+body[data-design=handy] .kopfleiste{justify-content:flex-end}body[data-design=handy] .kopfleiste #zurueck{margin-right:auto}   /* „Heute“ und Menü rechts, auch ohne Jahreswahl */
+body[data-design=handy] .kopfleiste #titel-hilfe,body[data-design=handy] .kopfleiste #suche-knopf,body[data-design=handy] .kopfleiste #zu-heute,body[data-design=handy] .kopfleiste #farb-knopf,body[data-design=handy] .kopfleiste #sync-symbol{order:2}
+header #sync-symbol,header #farb-knopf,header #suche-knopf{order:3}
+/* Feste Plätze der Kopf-Symbole (UX-Prüfung 05.12.2026): Von rechts stehen Menü, Heute, Hell/Dunkel, Sync, Lupe und „?“ auf jeder Seite an derselben
+   Stelle; je Seite fällt keines weg. Damit Zurück-Pfeil und sechs Symbole (je 44 px, 2 × 16 px Rand, 1 px Ausgleich) auch bei 360 px in eine Zeile
+   passen, wird die Lücke schmaler als 8 px (je Fensterbreite gleich, nie je Seite, ganze Pixel; die Tippflächen bleiben 44 px). Nur die Fassung mit
+   Abmelden hat ein Symbol mehr: dort fehlt die Lupe auf allen Seiten (Suche unter Zeit › Suche).
+   Gerechnet wird mit der Breite der Kopfleiste (100 % = Inhalt ohne Rand, 309 px = 7 × 44 + 1), nicht mit 100vw: eine echte Bildlaufleiste (Windows,
+   schmales Fenster) zählt in 100vw mit, dann brach die Zeile mit Zurück um. Die Rinne der Leiste ist am Handy immer reserviert, sonst rückten die
+   Symbole je nach Seitenlänge um ihre Breite; überlagernde Leisten (Handy) brauchen keine Rinne, dort ändert sich nichts. Die Rinne nur bis 560 px:
+   darüber steht die Hülle (#huelle, höchstens 560 px) mittig, und die Rinne legte ihre Kanten auf halbe Pixel. */
+body[data-design=handy] .kopfleiste{gap:clamp(2px,round(down,(100% - 309px) / 6,1px),8px)}
+@media (max-width:560px){html:has(>body[data-design=handy]){scrollbar-gutter:stable}}
+body[data-design=handy] .kopfleiste:has(#abmelden-knopf) #suche-knopf{display:none}
+.schnell-leiste{display:none}body[data-design=web] .schnell-leiste{display:flex;flex-wrap:wrap;gap:var(--schnell-abstand);margin:0 0 var(--a-4)}   /* Web-Design: Schnell-Symbole unter dem Logo, mindestens 12 px darüber und darunter (F-SL1) */
+/* Eine Zeile (Sichtung 26.11.2026: die fünfte brach um, die Navigation rutschte 52 px): --seite-b ist aus den sechs Symbolen errechnet. wrap bleibt,
+   damit ein Zuviel als „Kopfleiste bricht um“ auffällt statt seitlich hinauszuragen. */
+/* Sync-Status: Punkt unten rechts an der Wolke; „läuft“ pulsiert (ohne Bewegung bei reduzierter Bewegung) */
+#sync-symbol{position:relative}#sync-symbol[hidden]{display:none!important}
+#sync-symbol::after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:var(--mut);box-shadow:0 0 0 2px var(--bg)}
+#sync-symbol.sync-ok::after{background:var(--ok)}#sync-symbol.sync-rot::after{background:var(--rot)}
+#sync-symbol.sync-laeuft svg{animation:sync-puls 1s ease-in-out infinite}
+@keyframes sync-puls{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){#sync-symbol.sync-laeuft svg{animation:none;opacity:.5}}
+/* Symbole in der oberen Leiste wie der Menü-Knopf: rund, dezent hinterlegt */
+button.leiste{border:0;background:color-mix(in srgb,var(--tx) 10%,transparent);color:var(--tx)}button.leiste svg{width:20px;height:20px}
+body[data-design=handy] .kopfleiste #menue{order:3}
+body[data-design=handy] header h1{order:0;flex:none;padding:0 16px;margin:0 0 4px;font-size:34px;font-weight:700;letter-spacing:-.02em}
+body[data-design=handy] .jahr[style*="none"]+#menue{margin-left:auto}
+/* Urlaub: Anspruch und Übertrag einheitlich */
+.zeile .bez{display:flex;flex-direction:column;gap:2px;min-width:0}
+.zeile .bez small{font-size:12px;color:var(--mut)}
+/* Tabellen: Abstand zum Kartenrand */
+body[data-design=handy] .card>.tbl,body[data-design=handy] .card>table{margin-left:12px;margin-right:12px;width:calc(100% - 24px)}
+.card>.tbl,.card>table{padding-bottom:4px}
+/* iOS Safari: Datumsfelder wie normale Felder (Text links, mittig, nicht über den Rand) */
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;text-align:left;line-height:normal}
+:is(#inhalt,#blatt,#tag-daneben) input[type=date]{padding-inline:10px}   /* Id-Vorsatz schlägt die Feldregel oben (padding 0 12px); 4 px weniger: zwei Daten nebeneinander passen am Handy (375 px) ganz, „TT.MM.JJJJ“ samt Kalender brauchte 152 px bei 150 */
+input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:0;line-height:calc(var(--h) - 2px)}   /* iOS setzt den Wert sonst oben ins Feld: Zeilenhöhe = Feldhöhe ohne Rahmen (Meldung iPhone 22.11.2026) */
+input[type=date]::-webkit-calendar-picker-indicator{margin:0;padding:0}
+
+
+
+
+/* ===== Urlaubsplanung ===== */
+.plan-vorschau{margin:10px 0 4px}body[data-design=handy] .plan-vorschau>.zeile,body[data-design=handy] #sich-info>.zeile{padding-left:0;padding-right:0}
+.hinweis.rot{color:#ff6b61}
+button:disabled{opacity:.45;cursor:not-allowed}button[aria-busy="true"]{opacity:.6;cursor:progress}
+
+
+/* ===== Freizeitausgleich und Demo-Modus ===== */
+.demo-band{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border-radius:var(--rr,12px);
+  background:color-mix(in srgb,#ff9500 20%,var(--card-fest));border:1px solid color-mix(in srgb,#ff9500 55%,transparent);color:var(--tx);font-size:14px}   /* deckend: auf dem Verlauf wurde das Orange sonst graubraun */
+.demo-band.rot{background:var(--rotbg-fest);border-color:color-mix(in srgb,var(--rot) 55%,transparent)}   /* Sicherung über der Rot-Grenze */
+.demo-band button,.demo-band .btn{min-height:36px;padding:0 14px;border-radius:10px;display:inline-flex;align-items:center}
+
+/* Fußzeile mit Urheberhinweis */
+.fuss{margin:28px 0 96px;padding:0 16px;text-align:center;font-size:12px;color:var(--tx-3)}
+.fuss a{color:var(--tx-3);text-decoration:underline}
+body[data-design=web] .fuss{margin-bottom:28px}
+
+/* Fußzeile am Handy: direkt unter der letzten Kachel. Darunter nur der Platz der schwebenden Tableiste
+   (10 px Abstand zum Rand + 65 px Leiste + 22 px überstehende Plus-Taste + 7 px Luft) plus Sicherheitsbereich.
+   Als Innenabstand: ein Außenabstand am Seitenende verlängert kurze Seiten nicht, die Fußzeile läge dann hinter der Leiste. */
+body[data-design=handy]{--nav-platz:calc(104px + env(safe-area-inset-bottom,0px))}
+body[data-design=handy] .fuss{margin:16px 0 0;padding-bottom:var(--nav-platz);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px)}
+
+.varianten,body[data-design] .varianten{grid-template-columns:repeat(auto-fill,minmax(max(4.5em,calc((100% - 12px) / 3)),1fr))}   /* drei Spalten; bei Schrift 200 % (19 px aus der Karte) zwei, je mindestens 4,5 em */
+
+/* Ring mit 80-%-Marke: der Beschriftungstext steht außerhalb des Rings und darf nicht über den Kartenrand ragen */
+.hero .ring{margin-left:30px;margin-right:12px}
+body[data-design=handy] .hero .ring{margin-left:28px}
+.hero{flex-wrap:wrap;row-gap:10px}.hero .txt{flex:1 1 130px;min-width:130px}
+body[data-design=handy] .card:not(.kachel) .hero .txt{flex-basis:8.125em;min-width:8.125em}   /* Monat, Jahr, HO-Spielraum (nicht die Kacheln der Übersicht, dort 34 px Schrift): 130 px bei 16 px; bei Schrift 200 % rückt der Monat unter den Ring, statt 11 px aus der Karte zu ragen */
+.hero .ring{margin-right:0}
+
+/* Monatskopf: Die Marke „Unter der 80-%-Grenze“ steht in einer eigenen Zeile (bei 768 px klebte sie an der Ist-Zeit) */
+.hero .txt>span:first-of-type{display:block}
+/* Handy: Die Marke („Über der 80-%-Grenze“) ist kleiner und passt meist in eine Zeile; über der Prognose stehen wie am PC 12 px (die Handy-Regel für Karten setzte den Abstand auf 0, die umbrochene Marke stieß an den Kasten) */
+body[data-design=handy] .card>.hero+.prognose{margin-top:12px}
+@media (max-width:430px){.hero .txt .chip{font-size:12px}}@media (max-width:399px){.hero .txt .chip{font-size:11px}}
+@media (max-width:399px){.hero{gap:10px 12px}}
+body[data-design=handy] .card>.knoepfe{margin-bottom:16px}
+body[data-design=handy] .card>[id$=meldung]:not(:empty){margin-bottom:14px}
+
+/* ---- Prüfung 15.11.2026: Lesbarkeit und Bedienbarkeit ---- */
+/* Chips der Tagesarten: weiße Schrift auf festen, ausreichend dunklen Flächen (hell und dunkel gleich) */
+.chip.art{color:#fff}
+.chip.a-urlaub,.chip.a-angespart{background:#1f7a36}.chip.a-gleittag{background:#6741d9}.chip.a-familientag{background:#946200}
+.chip.a-krank,.chip.a-krank_attest{background:#c92a2a}.chip.a-krank_dienst{background:#5c6370}.chip.a-elternzeit{background:#c2255c}.chip.a-kind_krank{background:#c92a2a}.chip.a-freizeit{background:#1f7a70}.chip.a-sonderurlaub_tag{background:#1f7a36}
+/* Handy: Tippflächen mindestens 44 px (Regel des Projekts). Ausnahme: die zwölf Monatsbalken der Jahresübersicht (passen nicht nebeneinander,
+   dieselben Ziele stehen als Zeilen in der Tabelle darunter). */
+body[data-design=handy] #zurueck{min-width:44px;height:44px;justify-content:flex-start}
+body[data-design=handy] #menue{width:44px;height:44px}
+body[data-design=handy] .jahr button{min-width:44px;min-height:44px}
+body[data-design=handy] .kopf button{width:44px;height:44px}
+body[data-design=handy] .heute-knopf{width:auto!important;width:calc-size(auto,round(up,size,1px))!important;height:44px!important}
+body[data-design=handy] .kal-wahl button{width:44px;height:44px}
+body[data-design=handy] .seg button{min-height:44px}
+body[data-design=handy] .stepper button{width:44px;min-width:44px}
+body[data-design=handy] .zeile button.gef{min-width:44px;min-height:44px}
+body[data-design=handy] .fuss a{display:inline-block;padding:13px 2px}
+body[data-design=handy] .plan-wahl,body[data-design=handy] label:has(>input[type=radio]),body[data-design=handy] label:has(>input[type=checkbox]){min-height:44px}
+/* Tastatur: sichtbarer Fokus auf Knöpfen und Links */
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-visible{outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}
+.tag:focus-visible,.kz:focus-visible,tr.klick:focus-visible{outline:var(--fokus-ring);outline-offset:-2px}
+.kz:focus-visible{outline-offset:1px}   /* Tage im Monats-Raster: Ring außen in der Lücke, innen läge er auf der Tönung der Tagesart (dort unter 3:1) */
+:is(.seg button,#reiter [role=tab]):focus-visible{outline-offset:1px}   /* dichter am Knopf, sonst berührt der Ring die gewählte Pille daneben */
+/* Klickbare Kachel (F-KZ3): der Ring sitzt an der Kachel, nicht am Link-Text; ohne :has bleibt er am Link */
+@supports selector(:has(a)){.kachel.klickbar:has(.kachel-link:focus-visible){outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}}
+/* Platzhalter beim Seitenwechsel (verhindert, dass die alte Seite stehen bleibt und die Fußzeile springt) */
+.lade{min-height:70vh}
+/* Erster Start (Android-App: Python und erste Antworten brauchen Sekunden): bis die erste Seite steht, zeigt der Platzhalter einen Kreis.
+   Danach (body.gestartet) bleibt er unsichtbar, damit ein schneller Seitenwechsel nicht flackert. Sofort sichtbar, ohne verzögertes Einblenden:
+   Solange der Haupt-Faden die Skripte lädt, startet keine Animation (Emulator 30.11.2026: der Kreis blieb mit opacity:0 unsichtbar). */
+body:not(.gestartet) .lade:not(.klein){display:grid;place-items:center}
+body:not(.gestartet) .lade:not(.klein)::after{content:"";width:36px;height:36px;border-radius:50%;border:3px solid color-mix(in srgb,var(--mut) 35%,transparent);
+  border-top-color:var(--acc-ui);animation:lade-dreht 1s linear infinite}
+@keyframes lade-dreht{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){body:not(.gestartet) .lade:not(.klein)::after{animation:none}}
+/* „Bewegung reduzieren“ des Geräts beachten */
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+/* Heute an einem freien Tag: Zahl bleibt in der Schriftfarbe auf Akzent (vorher grau auf Blau) */
+body[data-design] .tag.heute .dat b,body[data-design] .tag.heute .dat small{color:var(--acc-t)}
+/* ---- Entscheidungen 15.11.2026: Knopf-Blau, Akzentschrift und kleine Schrift ---- */
+/* Flächen mit Schrift nutzen --acc-k: die Akzentfarbe, so weit abgedunkelt, dass die Schrift 4,5:1 erreicht (Blau #007aff wird #006be0) */
+button.prim,.btn.prim,.tag.heute .dat,body[data-design=handy] .tag.heute .dat,body[data-design] .tag.heute .dat,#stempel-banner,.tage-wahl label:has(input:checked),#nav .fab{background:var(--acc-k,var(--acc))}
+#stempel-banner{color:var(--acc-t,#fff)}
+/* Kleine Schrift: nichts mehr unter 11 px */
+#nav a{font-size:12px;min-width:max-content}   /* keine Beschriftung ragt aus ihrer Pille, die anderen geben Platz ab (bleiben über 44 px) */
+@media (max-width:429px){body[data-design] #nav a{font-size:11px}body[data-design] #nav .fab{margin-left:2px;margin-right:2px}}   /* fünf Einträge: bei 390 px füllte „Abwesenheit“ die Pille bis auf 2 px */
+@media (max-width:374px){body[data-design] #nav{left:6px;right:calc(6px + mod(100%,2px));padding:4px}body[data-design] #nav .fab{margin-left:0;margin-right:0}}   /* mehr Platz für die Hälften (360 px: „Homeoffice“ und „Abwesenheit“ brauchten 140 px, ihre Hälfte hatte 132 px; heute stehen bis 375 px die Kurznamen) */
+/* Große Schrift (130 %) am Handy: die langen Namen passen nicht mehr und drückten „Zeit“ auf 30 px; ist die Leiste schmaler als 20 em (bei 430 px 19,5 em, die rechte Hälfte fehlte 28 px), gelten die Kurznamen (nur wo es einen gibt) */
+#nav{container-type:inline-size}@container (max-width:20em){#nav a:has(.nav-kurz:not(:empty)) .nav-lang{display:none}#nav .nav-kurz{display:inline}}
+/* Sehr große Schrift (200 %) am Handy: auch die Kurznamen ragten bis 54 px aus dem Bild (Debugging 29.11. designabdeckung). Die Namen der Tableiste
+   wachsen darum höchstens bis 15 px (130 % sind 14,3 px, bleiben gleich), wie die Tableisten der Geräte bei größter Schrift; der Rest der Seite wächst voll.
+   (Eine Container-Abfrage in em griff bei vergrößerter Schrift nicht, Messung 30.11.2026.) */
+#nav :is(.nav-lang,.nav-kurz){font-size:min(1em,15px)!important}   /* !important: die Prüfung vergrößert jede Schrift als Stil am Element */
+.tag .dat small,body[data-design=handy] .tag .dat small{font-size:12px}
+.ring .m80 text{font-size:11px}
+@media (max-width:899px){th{font-size:11px;letter-spacing:0}}
+/* Dateiauswahl (Wiederherstellen) im Stil der übrigen Knöpfe */
+input[type=file]{padding:8px;height:auto;font-size:14px}
+input[type=file]::file-selector-button{font:inherit;font-size:14px;margin-right:10px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 8%,transparent);color:var(--tx);cursor:pointer}
+/* Hervorgehobene Zahl in einer Zeile (z. B. Resturlaub): betont, aber nicht mehr 30 px neben normalen Zeilen */
+.zeile b.gross{font-size:22px}
+/* Sicherung und Wiederherstellen: zwei gleich hohe Kacheln nebeneinander (Web), am Handy untereinander */
+body[data-design=web] .gitter.paar{align-items:stretch}
+body[data-design=handy] .kw-kopf .kw-zeit{display:block;font-size:13px}
+/* Gewählte Variante: kleine Schrift in der Textfarbe (auf dem getönten Grund reicht Grau nicht für 4,5:1) */
+.varianten button.gew small{color:var(--tx)}
+
+/* Tippflächen am Handy: auch der Knopf im Demo-Band und „Automatisch“ in der Jahres-Prognose mindestens 44 px */
+body[data-design=handy] .demo-band button,body[data-design=handy] .demo-band .btn,body[data-design=handy] .auto-knopf{min-height:44px}
+
+/* Drucken aus dem Web-Design: Die Seite (A4 hoch) ist schmaler als 900 px, das Design bleibt aber „web“. Am Bildschirm wählt die App Web erst ab 900 px
+   (seit 25.11.2026), diese Regeln greifen nur noch im Druck: eine Spalte statt zwei oder drei, schmale Innenränder. */
+@media print and (max-width:899px){
+  body[data-design=web] .monat-grid,body[data-design=web] .gitter,body[data-design=web] .gitter.drei-sp{grid-template-columns:minmax(0,1fr)}
+  body[data-design=web] .monat-grid .links{position:static}
+}
+@media print and (max-width:699px){
+  body[data-design=web]{--karte-innen:var(--a-3);--kachel-innen:var(--a-3)}
+  body[data-design=web] main{padding:8px 12px 40px}
+  body[data-design=web] #stempel-banner{width:calc(100% - 24px)}
+}
+/* Desktop-Fassung: „App beenden“ in der Fußzeile und die Seite danach */
+.fuss button.link{border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;min-height:0;height:auto}
+body[data-design=handy] .fuss button.link{display:inline-block;padding:13px 0;margin:-13px 0}   /* 44 px Tippfläche, die Zeile bleibt so hoch wie vorher */
+.beendet{max-width:520px;margin:20vh auto;padding:0 24px;text-align:center}
+.zeile>input[type=checkbox]:disabled{opacity:.5;cursor:not-allowed}
+button:disabled{cursor:not-allowed}
+body[data-design=web] .gitter.paar>.card:only-child{grid-column:1/-1}
+.spiel-kern{display:flex;flex-direction:column;gap:2px;padding:12px 14px;margin:4px 0 8px;border-radius:12px;background:var(--okbg-fest)}
+.spiel-kern>b{font-size:34px;font-weight:700;letter-spacing:-.02em;color:var(--ok-t);font-variant-numeric:tabular-nums;--zh:1.1;line-height:round(up,calc(var(--zh) * 1em),1px);min-width:0;overflow-wrap:anywhere}
+body[data-design=handy] .spiel-kern>b{font-size:28px}
+.spiel-kern small{color:var(--tx)}   /* auf der Status-Tönung nur --tx (F-T2): --tx-2 hätte auf --gelbbg 4,36:1 */
+.spiel-kern.knapp{background:var(--gelbbg-fest)}.spiel-kern.knapp>b{color:var(--gelb-t)}.spiel-kern.ueber{background:var(--rotbg-fest)}.spiel-kern.ueber>b{color:var(--rot-t)}
+.hilfe-knopf{min-width:28px;min-height:28px;width:28px;height:28px;padding:0;border-radius:50%;font-size:14px;font-weight:700;--zh:1;line-height:round(up,calc(var(--zh) * 1em),1px);flex:none}
+body[data-design=handy] .hilfe-knopf{min-width:44px;min-height:44px;width:44px;height:44px;padding:8px;border:0;background-clip:content-box;margin:-8px -8px -8px -2px}   /* 44 px Tippfläche, sichtbar der 28-px-Chip wie am Web; die Ränder halten ihn 6 px hinter dem Label und die Zeile niedrig */
+.hilfe-pop{position:fixed;inset:0;margin:auto;height:fit-content;width:fit-content;max-width:min(420px,calc(100vw - 32px));padding:16px;border:1px solid var(--rand);border-radius:var(--r-gross);background:var(--pop);color:var(--tx);box-shadow:var(--sh-hoch);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px)}
+.hilfe-pop::backdrop{background:rgba(0,0,0,.35)}
+.hilfe-pop p{margin:0 0 12px}
+body[data-design=handy] .hilfe-pop button{min-height:44px}
+/* Jahres-Prognose: Inhalt nutzt die ganze Kartenbreite; ist genug Platz, stehen alle sechs Varianten in einer Zeile, „Automatisch“ darunter über die volle Breite */
+.prognose>div{flex:1;min-width:0;container-type:inline-size}
+@container (min-width:540px){.varianten,body[data-design] .varianten{grid-template-columns:repeat(6,1fr)}}
+@container (min-width:400px){
+  .hero{flex:1;justify-content:center;gap:28px;flex-wrap:nowrap}
+  body[data-design=web] .hero .ring,body[data-design=web] .hero .ring svg{width:180px;height:180px}
+  body[data-design=web] .hero .ring .mitte b{font-size:30px}
+  .hero .ring .mitte small{font-size:13px}
+  .hero .txt{flex:0 1 auto;min-width:0}
+  .hero .txt b{font-size:22px;margin-bottom:6px}
+  .hero .txt span{font-size:15px;--zh:1.6;line-height:round(up,calc(var(--zh) * 1em),1px)}
+}
+@container (min-width:560px){
+  .hero{gap:40px}
+  body[data-design=web] .hero .ring,body[data-design=web] .hero .ring svg{width:220px;height:220px}
+  body[data-design=web] .hero .ring .mitte b{font-size:34px}
+  .hero .txt b{font-size:28px}
+  .hero .txt span{font-size:17px}
+}
+.zeile.gr b.saldo.plus{color:var(--ok-t,var(--ok))}.zeile.gr b.saldo.minus{color:var(--rot-t,var(--rot))}
+.jahr .heute-knopf{height:32px;margin-left:4px}
+body .jahr .heute-knopf.anderes-jahr{background:color-mix(in srgb,var(--tx) 7%,transparent)!important;color:var(--tx)!important;border:1px solid var(--knopf-rand)!important}   /* anderes Jahr: schlicht, nicht wie „heute gewählt“ */
+.gross.saldo.minus{color:var(--rot-t,var(--rot))}.gross.saldo.plus{color:var(--ok-t,var(--ok))}.gross.saldo:not(.plus):not(.minus){color:var(--tx)}
+.kachel b .saldo.plus{color:var(--ok-t,var(--ok))}.kachel b .saldo.minus{color:var(--rot-t,var(--rot))}
+
+/* ===== Neu 2026-11: Ordnung (feste Schrift- und Rundungsstufen stehen oben in den Regeln selbst) ===== */
+/* Zeilenhöhe für Fließtext; Zahlen, Knöpfe und Überschriften behalten ihre eigene */
+body{--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px)}
+h1,h2,h3,button,.btn,.gross,.uhr,.ring .mitte{--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px)}
+/* Web-Design: Text- und Formularseiten in Lesebreite (vorher bis 150 Zeichen je Zeile und über 700 px breite Felder) */
+body[data-design=web]{--lesebreite:880px}
+body[data-design=web]:is([data-seite=hilfe],[data-seite=einstellungen],[data-seite=darstellung],[data-seite=export],[data-seite=steuer]) :is(header,main){max-width:calc(var(--lesebreite) + 64px)}
+body[data-design=web]:is([data-seite=hilfe],[data-seite=einstellungen],[data-seite=darstellung],[data-seite=export],[data-seite=steuer]) #stempel-banner{max-width:var(--lesebreite)}
+/* Web-Design: Hinweise und leere Tage eine Stufe größer (am großen Bildschirm waren 12 und 13 px zu klein) */
+body[data-design=web] .hinweis,body[data-design=web] .hinweis+.leer:not(.card),body[data-design=web] .tag .leer-tag{font-size:14px}
+/* Handy: Monatsname im Kopf bleibt in einer Zeile; Beschriftung der Zahlenkacheln bricht nicht um */
+body[data-design=handy] .kopf h2{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body[data-design=handy] .raster span{font-size:11px;white-space:nowrap}
+/* 17.11.2026: bei 375 px endete „November 2026“ mit Punkten und der Zeitraum der Woche war abgeschnitten (129 px Platz) */
+@media (max-width:399px){body[data-design=handy] .kopf h2{font-size:17px}body[data-design=handy] .kw-kopf .kw-zeit{font-size:12px}}
+/* „Heute“ am Handy: Schrift zur Textfarbe hin gemischt (auf dem durchscheinenden Grund vorher 4,40:1, hell) */
+body[data-design=handy] .kopf .heute-knopf,body[data-design=handy] .heute-knopf{color:color-mix(in srgb,var(--acc-fg,var(--acc)) 80%,var(--tx))}
+/* Kalender-Knopf am Tippgerät: Das unsichtbare Datumsfeld liegt über dem Knopf und öffnet den Kalender des Geräts beim Antippen.
+   (iPhone: showPicker() und click() aus dem Skript öffnen dort nichts; der Knopf hatte keine Funktion.) */
+@media (pointer:coarse){.kal-wahl input{pointer-events:auto;z-index:1;font-size:16px}}
+/* Schmale Handys (unter 375 px): Der Monatsname bricht um, statt mit Punkten zu enden */
+@media (max-width:374px){body[data-design=handy] .kopf h2{white-space:normal;overflow:visible;text-align:center;font-size:16px;--zh:1.1;line-height:round(up,calc(var(--zh) * 1em),1px)}}
+/* Varianten-Prüfung 16.11.2026: bei 320 px schrumpfte der Menü-Knopf auf 15 px und die Zahlenfelder auf 32 px Breite */
+button.rund{flex:none}
+.stepper input{min-width:44px}
+/* Zähler wachsen mit der Zahl (Jahr, Schrift 200 %), Design-Abschluss 30.11.2026. Ohne field-sizing (ältere Safari, Firefox) gelten die festen Breiten oben. */
+@supports (field-sizing:content){
+  .stepper input{width:auto!important;field-sizing:content;flex:1 0 auto;min-width:64px}
+  .reihe .stepper input{flex:1 0 auto;min-width:44px}
+}
+/* Fußzeile, zweite Zeile: „Über die App · Datenschutz“ (26 Zeichen) bleibt in einer Zeile, solange sie passt. Sonst bricht der Text um und der Link steht
+   ohne Strich in eigener Zeile. Die Grenze misst die Fußzeile in Zeichen ihrer Schrift (ch), nicht das Fenster: So stimmt sie auch bei großer Schrift. */
+.fuss{container:fuss/inline-size}
+.fuss-zwei{white-space:nowrap}
+@container fuss (max-width:28ch){.fuss-zwei{white-space:normal}.fuss-strich{display:none}body .fuss .fuss-zwei a{display:block}}
+/* 320 px: Auf Unterseiten (Zurück-Pfeil) schob die Jahreswahl den Menü-Knopf 14 px aus dem Bild */
+@media (max-width:339px){body[data-design=handy] .jahr .heute-knopf{padding:0 7px!important}}
+/* Abmelden und App beenden sind Knöpfe (Enter und Leertaste), sehen aber aus wie die Links daneben */
+:where(#seitennav,.menue) button{border:0;border-radius:0;background:none;width:100%;line-height:inherit;text-align:inherit}
+@media (hover:hover){body[data-design=web] .menue button:hover{background:none}}
+.knoepfe.gross{display:flex;flex-direction:row;flex-wrap:nowrap;gap:12px}
+.knoepfe.gross button{flex:1 1 0;min-width:0;min-height:64px;font-size:17px}          /* Kommen: Ort mit einem Tipp wählen, nebeneinander */                 /* Papierkorb: Knöpfe nicht direkt am Eingabefeld */
+/* Seitenleiste passt ins Fenster (Auftrag 18.11.2026): Die Einträge teilen sich die freie Höhe und schrumpfen bis 22 px, Abstände und Schrift folgen der Fensterhöhe.
+   Erst unter etwa 560 px Höhe reicht das nicht mehr, dann lässt sie sich rollen. Unter 700 px Breite bleibt die Leiste mit Symbolen (eigener Block oben). */
+body[data-design=web] #seite{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+@media (min-width:700px){
+  body[data-design=web] #seite{padding-top:round(up,clamp(8px,1.6vh,22px),1px);padding-bottom:round(up,clamp(4px,1vh,22px),1px)}
+  body[data-design=web] .marke{margin-bottom:round(up,clamp(12px,1.6vh,18px),1px)}   /* mindestens 12 px über den Schnell-Symbolen (F-SL1) */
+  body[data-design=web] #schnell{flex:0 0 auto}
+  body[data-design=web] #seitennav{flex:1 1 auto;min-height:0;gap:0}
+  body[data-design=web] #seitennav :is(a,button){flex:0 1 46px;min-height:22px;padding-top:0;padding-bottom:0;font-size:round(up,clamp(13px,1.5vh,15px),1px);--symbol:round(up,clamp(16px,2vh,20px),1px)}
+  body[data-design=web] #seitennav :is(a,button) svg{flex:none}
+}
+/* Große Schrift und schmale Bildschirme (Design-Prüfung 17.11.2026): nichts ragt aus der Karte, lange Wörter und Knopftexte brechen um */
+.zeile>span:not(.knoepfe),.zeile .bez{min-width:0;overflow-wrap:anywhere}
+.card p{overflow-wrap:break-word}   /* ein Wort breiter als die Karte (Hilfe bei Schrift 200 %: 40 px hinaus) bricht um, sonst nichts */
+/* Schrift 200 %: Beschriftung und Wert passen nicht nebeneinander („Zuletzt synchronisiert“ auf 33 px gequetscht, 12 Zeilen); dann steht der Wert
+   darunter. Nur Zeilen aus Beschriftung und einem Wert: bis 8 em Beschriftung bleibt alles in einer Reihe wie bisher */
+.zeile:has(>span:first-child:nth-last-child(2)){flex-wrap:wrap}.zeile>span:not(.knoepfe):first-child:nth-last-child(2){flex:1 1 8em}
+.zeile>b{flex-shrink:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}   /* Wert schrumpft nie neben der Beschriftung; nur ein Wert breiter als die ganze Zeile bricht um (200 %: „Speicher dieser App …“ ragte 148 px aus der Karte) */
+.zeile>span b{display:inline-block;max-width:100%;white-space:normal;overflow-wrap:anywhere}   /* Name in der Beschriftung (Profil, Repo) bleibt am Stück, solange er passt; sonst bricht er (200 %: 42 und 74 px hinaus) */
+.knoepfe>button,.knoepfe>.btn,.schnell>button,.schnell>.btn,.card>.btn{white-space:normal;max-width:100%;text-align:center;--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px)}
+body[data-design] .schnell>button,body[data-design] .schnell>.btn,body[data-design] .knoepfe>button,body[data-design] .knoepfe>.btn{height:auto}
+.knoepfe>button,.knoepfe>.btn{flex-shrink:0}.knoepfe .prim{flex:1 0 auto}
+#stempel-banner{flex-wrap:wrap;row-gap:2px}#stempel-banner span{min-width:0;overflow-wrap:anywhere}
+
+/* Module (Wunsch vom 17.11.2026): Abgeschaltetes ist nirgends zu sehen. body[data-ohne] nennt die abgeschalteten Module. */
+body[data-ohne~="monat"] [data-modul="monat"],body[data-ohne~="zutun"] [data-modul="zutun"],body[data-ohne~="horest"] [data-modul="horest"],body[data-ohne~="jahr"] [data-modul="jahr"],body[data-ohne~="urlaub"] [data-modul="urlaub"],body[data-ohne~="darstellung"] [data-modul="darstellung"],body[data-ohne~="hilfe"] [data-modul="hilfe"],body[data-ohne~="export"] [data-modul="export"],body[data-ohne~="sicherung"] [data-modul="sicherung"],body[data-ohne~="gleittage"] [data-modul="gleittage"],body[data-ohne~="familientage"] [data-modul="familientage"],body[data-ohne~="angespart"] [data-modul="angespart"],body[data-ohne~="freizeit"] [data-modul="freizeit"],body[data-ohne~="krank"] [data-modul="krank"],body[data-ohne~="planung"] [data-modul="planung"],body[data-ohne~="stempel"] [data-modul="stempel"],body[data-ohne~="gleitzeit"] [data-modul="gleitzeit"],body[data-ohne~="woche"] [data-modul="woche"],body[data-ohne~="nachweis"] [data-modul="nachweis"],body[data-ohne~="ex_pdf"] [data-modul="ex_pdf"],body[data-ohne~="ex_office"] [data-modul="ex_office"],body[data-ohne~="ex_daten"] [data-modul="ex_daten"],body[data-ohne~="ex_kalender"] [data-modul="ex_kalender"],body[data-ohne~="abgleich"] [data-modul="abgleich"],body[data-ohne~="github"] [data-modul="github"],body[data-ohne~="koppeln"] [data-modul="koppeln"],body[data-ohne~="sonderurlaub"] [data-modul="sonderurlaub"],body[data-ohne~="kind_krank"] [data-modul="kind_krank"],body[data-ohne~="monatsnachweis"] [data-modul="monatsnachweis"]{display:none!important}
+body[data-ohne~="ex_pdf"] a.btn[href$=".pdf"],body[data-ohne~="ex_office"] a.btn[href$=".docx"],body[data-ohne~="ex_office"] a.btn[href$=".xlsx"],body[data-ohne~="ex_daten"] a.btn[href$=".csv"],body[data-ohne~="ex_kalender"] a.btn[href$=".ics"]{display:none!important}
+/* Handy, Symbolleiste (Befund der Design-Prüfung vom 17.11.2026): Symbole mit 44 px Tippfläche; die Jahreswahl steht auf Jahresseiten in einer eigenen Zeile, sonst passt die Leiste nicht in 360 bis 390 px */
+button.leiste{width:44px;height:44px}   /* seit 23.11.2026 auch am Rechner: dort steht das „?“ unter dem Logo, 44 px wie am Handy */
+body[data-design=handy] .kopfleiste{flex-wrap:wrap}
+body[data-design=handy] .kopfleiste:has(.jahr:not([style*="none"]))::after{content:"";order:8;flex:0 0 100%;height:0}
+body[data-design=handy] .kopfleiste .jahr{order:9;margin:0 auto}
+/* Nur für Screenreader: unsichtbar, aber vorgelesen */
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+/* Fokus nicht unter der Kopf- oder Tableiste verstecken (WCAG 2.4.11): Kopfleiste rund 60 px, Tableiste rund 86 px über dem Rand */
+html:has(body[data-design=handy]){scroll-padding-top:calc(68px + env(safe-area-inset-top));scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+:is(input,select,textarea){scroll-margin-block:12px}   /* beim Rollen zum Feld (Fokus) bleibt Luft zum Rand und zu den Leisten */
+#titel:focus{outline:none}                               /* nur Ziel für Skript und Screenreader, nicht per Tab erreichbar */
+/* Seite Tag am Rechner (aufbau.md A19): links die Ansicht, rechts der Tag (#tag-daneben, 340 bis 400 px); Kopf und Fuß über beide Spalten. Woche und Monat ohne Spalte (K2, 25.11.2026) */
+body[data-design=web][data-seite=tag] #huelle{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,400px);column-gap:24px;align-items:start}
+body[data-design=web][data-seite=tag] #huelle:has(#tag-daneben[hidden]){grid-template-columns:minmax(0,1fr)}   /* ohne offenen Tag (Laden, Fehler) keine leere Spalte rechts */
+body[data-design=web][data-seite=tag] #huelle > :is(header,.fuss){grid-column:1/-1}
+body[data-design=web][data-seite=tag] #huelle > main{grid-column:1}   /* die Leiste der laufenden Stempeluhr steht davor in Spalte 1; sonst rückt die Ansicht nach rechts und der Tag darunter */
+body[data-design=web][data-seite=tag] #tag-daneben{grid-column:2;grid-row:2/span 2}   /* beginnt am Kopfende, neben der Leiste der Stempeluhr (sonst erst neben main: bei Schrift 130 % endete die Knopfleiste 23 px unter dem Fenster, max-height rechnet ab --kopf-unten) */
+body[data-design=web][data-seite=tag] #huelle > :is(header,main){margin-inline:0;max-width:none}   /* Rastereintrag mit Rand auto würde schrumpfen */
+/* Die Spalte beginnt am Kopfende (--kopf-unten, anlauf.js): ein- oder zweizeilig je nach Breite; mit fest 120 px (Kopf 104 px) lag ihr Ende bei zweizeiligem Kopf unter dem Fensterrand */
+body[data-design=web] #tag-daneben:not([hidden]){position:sticky;top:16px;padding:8px 32px 24px 0;max-height:calc(100vh - var(--kopf-unten,104px) - 16px);display:flex;flex-direction:column}
+/* Die Karte rollt, nicht die Spalte: sonst schnitt der Spaltenrand die Karte ohne Rundung ab und Speichern lag bei 900 px Höhe unsichtbar darunter (Runde 2.8 D4c) */
+body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(2 * var(--h) + 48px)}   /* Meldung frei über der Knopfleiste, auch wenn sie zweizeilig ist (große Schrift) */
+body[data-design=web] #tag-daneben>.card>.knoepfe{position:sticky;bottom:0;background:var(--card-fest);border-top:1px solid var(--line);margin-top:14px;padding:14px 0 16px}   /* Speichern und Änderungen verwerfen immer sichtbar, die Linie zeigt: darüber geht es weiter; deckend, die Glas-Farbe --card ließ den Inhalt darunter durchscheinen */
+/* Die deckende Zeile reicht bis an den Kartenrand (eingerückt endete sie wie abgeschnitten an der Rundung). Solange unter ihr noch etwas kommt (Anmerkung),
+   verläuft der Inhalt darüber in ihre Farbe; der Verlauf läuft mit dem Rollen der Karte aus, ohne Rollbereich gibt es keine Zeitleiste
+   und keinen Verlauf. Ein Verlauf statt eines Schattens: Schwarz war auf der dunklen Karte nicht zu sehen */
+body[data-design=web] #tag-daneben>.card>.knoepfe{margin-inline:calc(-1 * var(--karte-innen));padding-inline:var(--karte-innen)}
+body[data-design=web] #tag-daneben>.card>.knoepfe>button{padding:0 10px}   /* Speichern und Änderungen verwerfen in einer Zeile, auch mit größerer Schrift */
+body[data-design=web] #tag-daneben>.card>.knopf-weg{margin-bottom:16px}   /* „Tag leeren“ unter der festen Knopfleiste: die Karte hat unten keinen Innenabstand */
+body[data-design=web] #tag-daneben>.card>.knoepfe::before{content:"";position:absolute;left:0;right:0;bottom:calc(100% + 1px);height:32px;background:linear-gradient(transparent,var(--card-fest));pointer-events:none;
+  animation:mehr-darunter linear both;animation-timeline:scroll(nearest)}
+@keyframes mehr-darunter{to{opacity:0}}
+/* Bleiben links weniger als 420 px (311 px Seitenleiste + 420 + 24 Abstand + 400 Spalte), rückt die Spalte unter die Ansicht, weiter ohne Blatt */
+@media (max-width:1154px){
+  body[data-design=web][data-seite=tag] #huelle{grid-template-columns:minmax(0,1fr)}
+  body[data-design=web] #tag-daneben:not([hidden]){position:static;max-height:none;padding:0 32px 24px}
+  body[data-design=web][data-seite=tag] #tag-daneben{grid-column:auto;grid-row:auto}   /* eine Spalte: der Tag steht unter der Ansicht */
+}
+/* Gewählter Tag links (aria-current="date"); Schrift bleibt --tx (design.md F-T2) */
+:is(.tag,.kz).gew{background:var(--acc-bg);box-shadow:inset 0 0 0 2px var(--acc-ui)}
+/* Wischen: der Browser übernimmt nur senkrechtes Scrollen und Zoom, sonst meldet er pointercancel statt pointerup (aufbau.md 4) */
+body:is([data-seite=tag],[data-seite=woche],[data-seite=monat]) #inhalt{touch-action:pan-y pinch-zoom}
+body:is([data-seite=tag],[data-seite=woche],[data-seite=monat]) #inhalt .tbl{touch-action:auto}
+/* Rückgängig-Leiste (funktionen.md 1, design.md 3.17): deckend wie das Blatt, am Handy direkt über der Tableiste (über dem Stempelknopf, seit 22.11.2026), am Rechner mittig über dem Inhalt.
+   :not([hidden]), weil display:flex sonst das hidden-Attribut schlüge */
+#rueck:not([hidden]){position:fixed;left:50%;bottom:var(--nav-platz,16px);transform:translateX(-50%);z-index:41;display:flex;align-items:center;gap:8px;
+  width:max-content;max-width:calc(100vw - 32px);padding:4px 4px 4px 16px;background:var(--pop);color:var(--tx);border:1px solid var(--rand);border-radius:var(--r-mittel);
+  box-shadow:var(--sh-hoch);font-size:15px;animation:rueck-ein .2s ease-out}
+#rueck button{min-height:44px;padding:0 14px;font-weight:700;color:var(--acc-fg)}
+body[data-design=web] #rueck:not([hidden]){left:calc(var(--seite-b) + (100% - var(--seite-b))/2);max-width:min(520px,calc(100vw - var(--seite-b) - 32px))}
+/* Solange die Leiste steht, bekommt die Seite unten ihre Höhe dazu (--rueck-h setzt rueckgaengig.js): ganz unten gerollt verdeckt sie nichts (bfc-20) */
+body:has(#rueck:not([hidden])) .fuss{padding-bottom:calc(var(--nav-platz,0px) + var(--rueck-h,56px) + 16px)}
+@keyframes rueck-ein{from{opacity:0;transform:translate(-50%,8px)}}
+@media (prefers-reduced-motion:reduce){#rueck:not([hidden]){animation:none}}
+/* Ein offenes Blatt verdeckt die Leiste (sie lag sonst über dem Titel der Rückfrage); ihre Uhr wartet, danach steht sie noch 15 s (rueckgaengig.js) */
+body:has(#blatt.auf) #rueck{display:none}
+/* Tag-Blatt (Entscheidung 26.11.2026): zwei Karten „Art des Tages“ und „Zeiten“ mit Abstand. Die Knöpfe füllen jede Reihe (vier: 2+2, drei: 2+1 ohne Lücke),
+   der gewählte trägt den Rahmen des gewählten Tags, „Mehr“ zeigt mit dem Winkel, ob das Auswahlfeld offen ist */
+.tb-karte{margin-top:14px;padding:12px 14px 14px;border:1px solid var(--line);border-radius:var(--r-mittel)}
+.tb-karte>h4{margin:0;font-size:15px;font-weight:700}
+.schnellwahl{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0}
+.schnellwahl button{flex:1 1 120px;min-height:44px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:600}
+.schnellwahl i.p{flex:none}                       /* Farbpunkt schrumpft im schmalen Knopf neben dem Tag sonst auf 0 px */
+.schnellwahl button.leise{color:var(--acc-fg,var(--acc))}
+.schnellwahl button[aria-pressed=true]{background:var(--acc-bg);box-shadow:inset 0 0 0 2px var(--acc-ui)}
+.schnellwahl [aria-expanded]::after{content:"";width:7px;height:7px;margin:-4px 0 0 2px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.schnellwahl [aria-expanded=true]::after{margin-top:4px;transform:rotate(-135deg)}
+/* Blockliste im Bearbeiten-Formular: Blöcke mit Abstand und Trennlinie, Ort breit neben „Löschen“, Knöpfe mit 44 px Tippfläche */
+.e-block{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+/* in engen Spalten (Web 360 px) rutscht „Löschen“ unter den Ort, damit „Homeoffice“ ganz lesbar bleibt */
+.e-kopf{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}.e-kopf>div{flex:1 1 11em;min-width:0}.e-kopf>div>label{display:block;margin-bottom:6px}
+.e-kopf>button{flex:none;margin-left:auto}
+.e-block button.leise,#e-plus,.eintrag-neu{min-height:44px}#e-plus{margin-top:12px}button.eintrag-neu{color:var(--acc-fg,var(--acc));margin-bottom:6px}
+.seg.hintergrund button{flex-direction:column;gap:4px;padding-block:6px}   /* Vorschau über dem Namen: drei Knöpfe passen auch bei 375 px */
+/* Vorschau verstärkt (--probe-hebung, hell kräftiger, dunkel aufgehellt): sonst sehen die drei Kacheln gleich aus; nur Deko (aria-hidden), daher ohne Kontrastdeckel */
+.hg-probe{display:block;width:48px;height:28px;border-radius:var(--r-klein);background-color:var(--bg);background-image:var(--bg-verlauf);box-shadow:inset 0 0 0 1px var(--feld-rand);filter:var(--probe-hebung)}
+.hg-probe[data-hg=aurora]{background-image:var(--bg-aurora)}
+.hg-probe[data-hg=uni]{background-image:var(--bg-uni)}
+/* Leerzustand der Zeit-Reiter (funktionen.md 6.3): Karte mit Symbol, Satz und Knopf, mittig */
+body[data-design] .card.leer{display:flex;flex-direction:column;align-items:center;gap:var(--a-3);padding:var(--a-8);text-align:center}   /* schlägt den Innenabstand der Karte (0 am Handy) */
+.card.leer .ic{width:32px;height:32px;color:var(--tx-3)}
+.card.leer p{margin:0;font-size:16px;color:var(--tx-2)}
+.card.leer>:is(button,.btn){min-height:44px}
+/* ===== Bewegung (3.14): nur klickbare Kacheln heben sich, nur transform und Schatten bewegen sich; Maus nur mit echtem Zeiger, Antippen solange der Finger liegt ===== */
+:is(.kachel.klickbar,.phase,.profil-wahl button,.varianten button){transition:transform var(--dauer-2) var(--kurve),box-shadow var(--dauer-2) var(--kurve),background-color var(--dauer-1) var(--kurve)}
+@media (hover:hover){:is(.kachel.klickbar,.phase,.profil-wahl button,.varianten button):hover{transform:translateY(-2px) scale(1.015);box-shadow:var(--glanz),var(--sh-hoch)}}
+:is(.kachel.klickbar,.phase,.profil-wahl button,.varianten button):focus-visible{transform:translateY(-2px) scale(1.015);box-shadow:var(--glanz),var(--sh-hoch)}
+:is(.kachel.klickbar,.phase,.profil-wahl button,.varianten button):active{transform:translateY(-2px) scale(1.015);box-shadow:var(--glanz),var(--sh-hoch);transition-duration:var(--dauer-1)}
+/* Eigene @supports-Regel: ein Browser ohne :has verwürfe sonst die ganze Liste */
+@supports selector(:has(a)){.kachel.klickbar:has(.kachel-link:focus-visible){transform:translateY(-2px) scale(1.015);box-shadow:var(--glanz),var(--sh-hoch)}}
+@media (prefers-reduced-motion:reduce){:is(.kachel.klickbar,.phase,.profil-wahl button,.varianten button):is(:hover,:focus-visible,:active){transform:none}
+  @supports selector(:has(a)){.kachel.klickbar:has(.kachel-link:focus-visible){transform:none}}}
+/* Blatt einblenden (3.9): @starting-style; ältere Browser zeigen es ohne Bewegung. Reduzierte Bewegung: nur Einblenden */
+#blatt.auf{transition:opacity var(--dauer-3) var(--kurve)}
+#blatt .inh{transition:transform var(--dauer-3) var(--kurve),opacity var(--dauer-3) var(--kurve)}
+@starting-style{#blatt.auf{opacity:0}#blatt.auf .inh{opacity:0;transform:translateY(16px)}body[data-design=handy] #blatt.auf .inh{transform:translateY(100%)}}
+@media (prefers-reduced-motion:reduce){@starting-style{#blatt.auf .inh,body[data-design=handy] #blatt.auf .inh{transform:none}}}
+
+/* ===== Druck (3.16): hell über die Dunkel-Sätze in @media screen; hier nur, was auch hell nicht aufs Papier passt.
+   !important schlägt die Inline-Werte von darstellung() (F-F0); der helle Glasrand verschwände auf Weiß. ===== */
+@media print{
+  :root{--bg:#ffffff!important;--bg-img:none!important;--card:#fff!important;--card-fest:#fff!important;--pop:#fff!important;
+    --sh:none!important;--sh-hoch:none!important;--glanz:0 0 0 transparent!important;--glas:none!important;--glas-karte:none!important;
+    --acc-fg:var(--tx)!important;--acc-ui:#000!important;--rand:rgba(17,19,24,.18)!important}
+  body,body[data-design]{background:#fff!important;padding:0!important}
+  /* Karten brechen nur zwischen ihren Zeilen: break-inside:avoid auf der ganzen Karte schob hohe Karten auf die nächste Seite und erzeugte in Chrome
+     leere Schlussseiten (Druckbild 30.11.2026). Zeilen mit Tabelle dürfen brechen, ihr Kopf wiederholt sich. */
+  .card{break-inside:auto;box-shadow:none!important}
+  #huelle{box-shadow:none!important}   /* sein Schatten ist der Rand zur Seitenleiste; ohne Leiste blieb er als graue Linie links auf jedem Blatt (Firefox) */
+  .card>:not(table,:has(table)){break-inside:avoid}
+  .card>h2{break-after:avoid}
+  header>:not(.titel-allein),nav,#seite,#reiter,#tag-daneben,.knoepfe,.keindruck,.schnell,.schnell-leiste,#toast,#rueck,.kopf>button,.kopf-rechts,.demo-band button,.demo-band .btn,.fuss-zwei,#sprung{display:none!important}
+  /* Platz für die Leiste unten (Innenrand von main, Fuß) schob sonst eine leere Seite nach (Druckbild Monat 30.11.2026) */
+  main{padding-bottom:0!important}
+  .fuss{margin:16px 0 0!important;padding-bottom:0!important}
+  /* Farbflächen mit Aussage (Legende, Monatssäulen im Jahr, Wochenbalken) sind Hintergrund: ohne „Hintergrundgrafiken“ im Druckdialog fehlten sie (Druckbild 30.11.2026) */
+  i.p,.balken i,.wz,.wz i,.wz-marke,.pl-t{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* Abnahme 30.11.2026: Firefox druckte die innere Schattenleiste der Monatskacheln als Linienstücke an den Nachbarkacheln; ein Rand bleibt an seiner Kachel */
+  .kz[class*=" t-"]{box-shadow:none!important;border-bottom:3px solid var(--t)}
+  .kz[class*=" t-"].kein-werktag{outline:2px solid var(--rot-t,var(--rot));outline-offset:-2px}
+  /* Aufklapper ohne Pfeil: Papier klappt nicht auf; die Zeile (z. B. Jahres-Prognose mit Wert) bleibt als Angabe stehen */
+  :is(details.jp-auf,details.auf,details.faq) summary::after,details.hilfe-gruppe>summary::after{display:none}
+  /* Gleitzeit-Verlauf: Karte mit Bild nicht teilen (die Überschrift stand allein auf Seite 1); Bild in der Größe seiner viewBox (Attribut width),
+     höchstens so breit wie die Seite: aus einem schmalen Fenster gedruckt wurde es sonst gestreckt und die Achsentexte doppelt so groß */
+  .card:has(>.gz-verlauf){break-inside:avoid}
+  .gz-verlauf{width:auto!important;max-width:100%!important}}
+/* Windows-Kontrastmodus (forced-colors, Bericht Barrierefreiheit H1): Der Browser ersetzt Farben durch Systemfarben und nimmt Hintergründe und Schatten weg.
+   Ohne diesen Block wären Schalter, gewählte Pillen und Knöpfe ohne Rand unsichtbar; der Fokus braucht Vorrang vor dem Umriss der Pillen (!important). */
+@media (forced-colors:active){
+  button:not(.link,:where(#seitennav,.menue) *){outline:1px solid ButtonText;outline-offset:-1px}
+  :is(.seg>button,.farben>button,.varianten>button,.auto-knopf):is(.on,.gew,[aria-pressed=true]),.schnellwahl>[aria-pressed=true],[role=tab][aria-selected=true],:is(#nav,#seitennav) [aria-current=page],
+    .tage-wahl label:has(input:checked){outline:2px solid Highlight;outline-offset:-2px}
+  .zeile>input[type=checkbox]{forced-color-adjust:none;border:2px solid ButtonText;background:ButtonFace}
+  .zeile>input[type=checkbox]::after{top:3px;left:3px;width:22px;height:22px;background:ButtonText;box-shadow:none}
+  .zeile>input[type=checkbox]:checked{background:Highlight;border-color:Highlight}
+  .zeile>input[type=checkbox]:checked::after{background:HighlightText}
+  :focus-visible{outline-style:solid!important;outline-width:3px!important;outline-color:Highlight!important}
+}
+/* Einheitlichkeit Schritt 0 (26.11.2026): gemeinsame Klassen für die Pakete P1–P4; ohne Nutzer noch keine sichtbare Änderung */
+.card>h2+.hinweis{margin-top:0}
+h3.unter{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:18px 0 0;font-weight:700}
+body[data-design=handy] .card>h3.unter{margin-left:16px;margin-right:16px}
+.hinweis.mitte{text-align:center}
+.lade.klein{min-height:96px}
+.zeile.klein{font-size:13px;color:var(--mut);padding-block:4px;border-bottom:0}   /* Unterzeile unter einem Wert, ohne eigene Trennlinie */

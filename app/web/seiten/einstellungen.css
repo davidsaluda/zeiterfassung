@@ -1,0 +1,86 @@
+.tage-wahl label{display:inline-flex;align-items:center;gap:4px;margin:6px 10px 0 0;color:var(--tx);font-size:15px}
+.tage-wahl input{width:auto}
+.farben{display:flex;gap:12px;margin-top:4px}
+.farben button{width:36px;height:36px;border-radius:50%;padding:0;border:3px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+/* Gewählte Farbe: Umriss außen auf der Karte, damit er auch an hellen und dunklen Farben 3:1 hat (rand3) */
+.farben button.on{outline:3px solid var(--tx);outline-offset:2px}
+.farben button.on:focus-visible{outline:var(--fokus-ring)}
+/* Regeln: Gültigkeit wählen */
+.modus{display:flex;flex-direction:column;gap:2px;margin:6px 0 4px}
+.modus label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--tx);font-size:15px;margin:4px 0}
+.modus input[type=radio]{width:auto;margin:0}
+.modus input[type=date]{width:auto;min-width:0}
+.modus label{flex-wrap:nowrap;align-items:center}
+.modus:has(input[type=date]){container-type:inline-size}
+.modus input[type=date]{flex:1 0 auto;field-sizing:content}
+/* Das Datum rückt erst unter den Text, wenn es daneben nicht ganz passt (große Schrift): Knopf, „Datum:“ und Datum brauchen etwa 13 em + 60 px.
+   Bei normaler Schrift bleibt es daneben, der Text bricht um (Wiki-Ausschnitt regeln-ab-datum unter 900 px). */
+@container (width < calc(13em + 60px)){.modus label:has(input[type=date]){flex-wrap:wrap}}
+.farben button{width:40px;height:40px}
+/* Wochentage als Auswahl-Kapseln */
+.tage-wahl{display:flex;flex-wrap:wrap;gap:6px}
+.tage-wahl label{margin:0;position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:46px;height:var(--h);padding:0 12px;border-radius:calc(var(--h)/2);
+  border:1px solid var(--line);background:color-mix(in srgb,var(--tx) 6%,transparent);color:var(--tx);font-size:14px;font-weight:600;cursor:pointer;-webkit-user-select:none;user-select:none}
+.tage-wahl label input{position:absolute;opacity:0;inset:0;width:100%!important;height:100%!important;margin:0;cursor:pointer}
+.tage-wahl label:has(input:focus-visible){outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}
+/* Gültigkeit der Regeln: Auswahlkacheln */
+.modus{gap:8px;margin:6px 0 4px}
+.modus label{margin:0;min-height:var(--h);padding:6px 12px;border:1px solid var(--line);border-radius:var(--rr);background:color-mix(in srgb,var(--tx) 5%,transparent);cursor:pointer;color:var(--tx)}
+.modus label:has(input[type=radio]:checked){border-color:var(--acc-ui);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.modus input[type=radio]{accent-color:var(--acc-ui);width:20px!important;height:20px;margin:0;flex:none}
+.modus input[type=date]{height:calc(var(--h) - 10px);min-height:0;padding:0 8px}
+.tage-wahl label{flex:1 1 0;min-width:0}
+.tage-wahl{margin-bottom:2px}
+body[data-design=handy] .card>.tage-wahl{margin-left:16px;margin-right:16px}
+/* Akzentfarben */
+.farben{flex-wrap:wrap;align-items:center}
+.modus input[type=date],.modus input[type=date]::-webkit-date-and-time-value{line-height:calc(var(--h) - 12px)}   /* iOS: Datum mittig statt oben; das Feld ist hier 10 px niedriger als --h */
+.modus input[type=date]{width:auto}
+.akzent-demo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 2px}
+body[data-design=handy] .card>.akzent-demo{margin-left:16px;margin-right:16px}
+.akzent-demo small{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+.demo-knopf{display:inline-flex;align-items:center;justify-content:center;height:var(--h);padding:0 18px;border-radius:var(--rr);background:var(--acc-k);color:var(--acc-t);font-weight:600}
+.demo-chip{display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:16px;background:color-mix(in srgb,var(--acc-k) 14%,transparent);color:var(--acc-fg);font-weight:600;font-size:14px}
+.demo-text{color:var(--acc-fg);font-weight:700}
+.demo-umriss{display:inline-flex;align-items:center;height:var(--h);padding:0 18px;border-radius:var(--rr);border:2px solid var(--acc-ui);color:var(--tx);font-weight:600}
+.demo-knopf,.demo-chip{box-shadow:inset 0 0 0 1px var(--acc-rand,transparent)}
+body[data-design=handy] .farben button{width:44px;height:44px}
+body[data-design=handy] .farben{gap:8px}   /* 6 Farben in einer Zeile ab 375 px (mit 12 px brach Graphit allein in die zweite) */
+.tage-wahl label:has(input:checked){border-color:var(--acc-ui)}
+.pausen-stufen{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;align-items:end}
+.pausen-stufen small{color:var(--mut)}
+body[data-design=handy] .card>.pausen-stufen{margin-left:16px;margin-right:16px}
+/* Profil in „Einstellungen“: Zeile und Knöpfe gehören zusammen, die Linie trennt erst das nächste Profil */
+.profil{border-bottom:1px solid var(--line);padding-bottom:12px}
+.profil>.zeile{border-bottom:0}
+.profil>.knoepfe{margin-top:2px}
+.profil>input+.knoepfe{margin-top:12px}
+.profil-farbe{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;border:1px solid var(--line)}
+/* Einmal-Code in der Verwaltung: Schrift, in der l, I, 1 und O, 0 unterscheidbar sind; ganz markierbar zum Kopieren */
+#blatt .ad-code{font:700 24px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all;margin:4px 0 12px;padding:12px;border:1px solid var(--line);border-radius:var(--rr)}
+/* Liste der Unterseiten: ganze Zeile ist der Link (Symbol, Name mit Kurztext, Pfeil) */
+.einst-liste a{min-height:44px;justify-content:flex-start;gap:12px}
+.einst-liste a .ic{flex:none;width:22px;height:22px;color:var(--acc-fg,var(--acc))}
+.einst-liste a b{flex:1;font-weight:600;min-width:0}
+.einst-liste a small{display:block;color:var(--mut);font-weight:400;font-size:13px}
+/* Zeitleiste der Abschnitte: Zeile als Knopf (Tastatur), sieht aus wie eine Zeile */
+.abschnitt-zeile{width:100%;min-height:44px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;color:var(--tx);font:inherit;text-align:left;cursor:pointer;padding:10px 4px}
+.abschnitt-zeile small{color:var(--mut)}
+/* Stunden je Tag im Abschnitt: fünf schmale Felder nebeneinander */
+.je-tag{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+@media (max-width:479px){.je-tag{grid-template-columns:repeat(3,minmax(0,1fr))}}   /* am Handy drei je Reihe: fünf nebeneinander schnitten „04:00“ ab */
+.je-tag label{margin-top:4px}
+/* Kind krank untereinander, sobald die Karte für das Dienstverhältnis neben „Eigener Wert“ zu schmal ist: am Handy las man nur „Gesetzlich vers“,
+   bei 768 px am Rechner „Beamte in Bayern (§“. Gemessen an der Karte in ihrer Schrift (em), so stimmt es auch bei großer Schrift.
+   Ebenso Wochenstunden und Homeoffice, sobald „kein Homeoffice“ neben dem Zähler nicht mehr ganz zu lesen ist (Handy bis 390 px) */
+.card:is(:has(#kk-dienst),:has(#r-hm)){container:regelkarte/inline-size}
+@container regelkarte (max-width:46em){.reihe.kind-krank,.reihe.zusatzurlaub{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}}
+@container regelkarte (max-width:23em){.reihe:has(#r-hm){grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}}
+/* Kacheln anpassen: Name, Pfeilknöpfe (je 44 px, auch gegen die Knopfhöhe des Designs) und Schalter in einer Zeile */
+.anordnen{list-style:none;margin:4px 0 0;padding:0}
+.zeile.geraet>span{flex:1;min-width:0;overflow-wrap:anywhere}   /* langer Gerätename bei großer Schrift: Name bricht um, „Entfernen“ bleibt in der Karte (Prüfbefund 26.11.2026) */
+.anordnen>.zeile>span:first-child{flex:1;min-width:0;overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}   /* schmale Zeile oder große Schrift: „Jahreswechsel“ nach Silben trennen, nicht „Jahreswechs|el“ (Prüfbefund 24.11.2026) */
+.anordnen .pfeile{display:flex;gap:6px;flex:none}
+body[data-design] .anordnen button{min-width:44px;min-height:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.anordnen button:disabled{opacity:.4}
+.anordnen .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

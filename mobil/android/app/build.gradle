@@ -1,0 +1,96 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+// Die Version steht an einer Stelle: app/urheber.py, Zeile VERSION (JJJJMMTT.HHMM; vor dem Release die Prüfversion, Plan 8a).
+def appVersion = (file("../../../app/urheber.py").text =~ /(?m)^VERSION = "([^"]+)"/)[0][1]
+// Die Prüfversion hat keine Nummer: versionCode 1 (ein Release mit gestempelter Version ersetzt sie, nie umgekehrt).
+def appVersionCode = appVersion ==~ /\d{8}\.\d{4}/ ? (int) ((Long.parseLong(appVersion.replace(".", "")) - 202600000000L) % 2000000000L) : 1
+
+// Signieren: Der Schlüssel liegt außerhalb des Projekts. Die Umgebungsvariable ZEITERFASSUNG_SCHLUESSEL nennt die Datei keystore.properties
+// (storeFile, storePassword, keyAlias, keyPassword). Ohne sie entsteht die Release-APK unsigniert; die Debug-APK braucht sie nicht.
+def schluesselDatei = System.getenv("ZEITERFASSUNG_SCHLUESSEL")
+def schluessel = new Properties()
+if (schluesselDatei && file(schluesselDatei).exists()) {
+    file(schluesselDatei).withInputStream { schluessel.load(it) }
+}
+
+android {
+    namespace = "de.zeiterfassung.app"
+    compileSdk 37   // Zielstufe 37: Android 17 sperrt das eigene Netz ohne ACCESS_LOCAL_NETWORK, die Hülle fragt danach (MainActivity.lokalesNetzFragen)
+
+    defaultConfig {
+        applicationId "de.zeiterfassung.app"
+        minSdk 24
+        targetSdk 37
+        versionCode appVersionCode
+        versionName appVersion
+        ndk {
+            // Handys: arm64. Der Teil für den Emulator (x86_64) macht das Paket rund 9 MB größer und kommt nur mit „-Pemulator“ dazu.
+            abiFilters(*(project.hasProperty("emulator") ? ["arm64-v8a", "x86_64"] : ["arm64-v8a"]))
+        }
+    }
+    signingConfigs {
+        release {
+            if (schluessel.getProperty("storeFile")) {
+                storeFile file(schluessel.getProperty("storeFile"))
+                storePassword schluessel.getProperty("storePassword")
+                keyAlias schluessel.getProperty("keyAlias")
+                keyPassword schluessel.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Schlüssel und Passwörter stehen nie im Projekt, siehe ../README.md („Signierte APK“)
+            signingConfig = schluessel.getProperty("storeFile") ? signingConfigs.release : null
+        }
+    }
+    // BuildConfig.DEBUG: Messzeilen (Startzeit) nur in Debug-Bauten ins Log
+    buildFeatures {
+        buildConfig = true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    // Die .so-Bibliotheken liegen gepackt im APK: rund 9,6 MB weniger zum Herunterladen; Android packt sie bei der Installation aus (auf dem Gerät gerechnet rund 3,5 MB mehr).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+    // Die Dateien der Oberfläche (app/web) wandern als Assets in die App und werden nach jeder Installation einmal ausgepackt (MainActivity.oberflaecheBereitstellen).
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir("oberflaeche")
+}
+
+// Python in der App: die neueste Reihe, die Chaquopy mitbringt. Zum Vorübersetzen des Codes braucht der Baurechner ein Python derselben Reihe;
+// die Umgebungsvariable ZEITERFASSUNG_BAU_PYTHON nennt es (Pfad zu python.exe), sonst sucht Chaquopy selbst danach.
+def bauPython = System.getenv("ZEITERFASSUNG_BAU_PYTHON")
+chaquopy {
+    defaultConfig {
+        version = "3.15"
+        if (bauPython) {
+            buildPython(bauPython)
+        }
+    }
+    sourceSets {
+        main {
+            srcDir "../../../app"                     // die App selbst, unverändert
+            exclude "web/**"                          // die Oberfläche kommt schon als Assets mit (oberflaecheKopieren), nicht doppelt
+        }
+    }
+}
+
+tasks.register("oberflaecheKopieren", Sync) {   // Sync statt Copy: gelöschte Dateien der Oberfläche fallen auch aus dem Paket
+    from "../../../app/web"
+    exclude "start-*.png"                       // Startbilder nur für das iPhone (apple-touch-startup-image); der WebView lädt sie nie
+    into layout.buildDirectory.dir("oberflaeche/web")
+}
+preBuild.dependsOn "oberflaecheKopieren"
+
+dependencies {
+    implementation "com.google.zxing:core:3.5.4"            // QR-Code beim Koppeln lesen: reines Java, kein Netz, keine Google-Dienste (Apache-Lizenz 2.0)
+}

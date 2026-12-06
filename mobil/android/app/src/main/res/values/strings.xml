@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zeiterfassung</string>
+    <string name="startet">Zeiterfassung startet …</string>
+    <string name="start_fehler">Die App konnte nicht starten. Bitte schließen und erneut öffnen.</string>
+    <string name="gespeichert">Datei gespeichert</string>
+    <string name="nicht_gespeichert">Die Datei konnte nicht gespeichert werden</string>
+    <string name="ordner_verbunden">Ordner verbunden</string>
+    <string name="kein_kalender">Keine Kalender-App gefunden. Bitte „Kalender (.ics)“ wählen und die Datei speichern.</string>
+    <!-- Kurzbefehle am App-Symbol (res/xml/shortcuts.xml); der kurze Text hat höchstens 10 Zeichen. -->
+    <string name="kurzbefehl_kommen_ho">Kommen Homeoffice</string>
+    <string name="kurzbefehl_kommen_ho_kurz">Homeoffice</string>
+    <string name="kurzbefehl_kommen_dst">Kommen Büro</string>
+    <string name="kurzbefehl_kommen_dst_kurz">Büro</string>
+    <string name="kurzbefehl_gehen">Gehen</string>
+    <string name="kurzbefehl_gehen_kurz">Gehen</string>
+    <!-- Startbildschirm-Widget (Widget.java): Knöpfe nutzen die kurzen Texte der Kurzbefehle; %1$s ist der Ort, %2$s die Uhrzeit des Beginns. -->
+    <string name="widget_name">Stempeluhr</string>
+    <string name="widget_beschreibung">Kommen, Gehen und die laufende Zeit</string>
+    <string name="widget_keine_uhr">Keine Zeit läuft</string>
+    <string name="widget_ort_ho">HO</string>
+    <string name="widget_ort_dst">Büro</string>
+    <string name="widget_seit">%1$s seit %2$s</string>
+    <string name="widget_dauer_name">Läuft seit %1$s Stunden</string>
+    <!-- Erinnerung „Gehen vergessen?“ (Erinnerung.java), Wortlaut wie die Rückfrage der App: %1$s Beginn, %2$s Ort, %3$s Ende der Regelarbeitszeit. -->
+    <string name="erinnerung_kanal">Erinnerung an Gehen</string>
+    <string name="erinnerung_titel">Gehen vergessen?</string>
+    <string name="erinnerung_text">Die Stempeluhr läuft seit %1$s Uhr (%2$s). Nach %3$s Uhr (Ende der Regelarbeitszeit) zählt jede weitere Minute als Kappzeit.</string>
+    <string name="webview_alt">Die Zeiterfassung braucht eine neuere „Android System WebView“. Bitte „Android System WebView“ im Play Store aktualisieren und die App danach neu öffnen.</string>
+    <string name="webview_aktualisieren">Im Play Store öffnen</string>
+</resources>

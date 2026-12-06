@@ -1,0 +1,83 @@
+# VORSCHLAG (18.11.2026): ein Container mit Anmeldedienst für eine oder mehrere Personen.
+# Platzhalter: <anna>.example, <ben>.example, <server-ip>, <dns-ip>, <ablage>. Echte Namen und Adressen stehen nur in der eigenen compose.yaml.
+# Der Anmeldedienst meldet an und reicht jede Anfrage an den unveränderten Dienst der Person weiter (app/server.py, je Person ein Unterprozess
+# auf 127.0.0.1:8101, 8102 …). Neue Personen legen sich auf der Anmeldeseite selbst an; ihre Daten liegen dann in /ablage/personen/<id>.
+services:
+  zeiterfassung:
+    image: python:3.15-slim
+    container_name: zeiterfassung
+    labels:
+      - wud.tag.include=^3\.15-slim$$
+      - wud.watch.digest=true
+    restart: unless-stopped
+    # ohne Root (seit 29.11.2026 ab Werk): Benutzer aus .env neben dieser Datei (PUID, PGID; Vorlage .env.beispiel). Eigene Nummern am Server mit
+    # "id <benutzer>" (uid, gid). Ohne Werte startet nichts, Compose nennt die fehlende Variable (keine Vorgabe: eine erfundene Nummer gehört niemandem).
+    # Liest der Container Manager keine .env, die beiden Nummern hier direkt eintragen.
+    # Vor dem ersten Start die Ordner anlegen und dem Benutzer geben, im Ordner dieser Datei: mkdir -p data ablage && sudo chown -R <uid>:<gid> data ablage
+    # (Docker legt fehlende Ordner als root an; dann meldet die App „Ordner dem Benutzer geben“). Kein Einmal-Dienst dafür: DSM zeigte das Projekt
+    # mit einem beendeten Dienst dauerhaft als Warnung (30.11.2026).
+    # Rückweg: Zeile user auskommentieren und sudo chown -R 0:0 data ablage (root ohne Linux-Fähigkeiten darf fremde Dateien nicht schreiben), neu erstellen.
+    user: "${PUID:?Bitte PUID in .env setzen (id <benutzer>)}:${PGID:?Bitte PGID in .env setzen}"
+    dns:
+      - <dns-ip>
+    ports:
+      # Anmeldedienst (mit Anmeldung): Ziel des Proxys für alle Namen und die Notfall-Wege
+      - "127.0.0.1:8100:8000"
+      # interner Anschluss einer Person ohne Anmeldung (z. B. Home Assistant), nur auf dem Gerät selbst erreichbar; gibt nur /health, /api/heute und /api/version heraus
+      # Den Anschluss bekommt nur, wen ein Admin mit "person-anlegen <name> ... --intern 8099" einträgt (über "Neu anlegen" gibt es keinen). Nicht gebraucht: Zeile löschen.
+      - "127.0.0.1:8099:8099"
+    environment:
+      - TZ=Europe/Berlin
+      - PYTHONUNBUFFERED=1
+      - PYTHONDONTWRITEBYTECODE=1
+      - PFOERTNER_DATEN=/data
+      - PFOERTNER_APP=/app/server.py
+      # Datenordner neuer Personen (je Person ein Unterordner <id>) und Daten gelöschter Personen: beide im selben Mount /ablage,
+      # dann ist das Verschieben in den Papierkorb ein Umbenennen (atomar). Zwei getrennte Mounts gelten als zwei Geräte: dann wird kopiert.
+      - PFOERTNER_PERSONEN=/ablage/personen
+      - PFOERTNER_PAPIERKORB=/ablage/papierkorb
+      # Adresse, von der der Proxy den Anmeldedienst erreicht: nur von dort gilt X-Forwarded-For für Sperren und Ratenbegrenzung.
+      # Ohne sie zählen alle Anfragen über den Proxy als eine Adresse.
+      # - PFOERTNER_PROXY=<proxy-ip>
+      # freiwillig: Profile (*.json), die jede neue Person zusätzlich bekommt; ohne diese Zeile nur das Voreinstellungs-Profil der App
+      # - PFOERTNER_PROFILE=/profile-vorlage
+      # alle Wege zum Anmeldedienst: alle Namen über den Proxy, die Notfall-Wege, die Gesundheitsprüfung und der lokale Anschluss.
+      # Der Anmeldedienst prüft die Liste selbst und gibt sie an die Dienste weiter (dort kommt der interne Anschluss dazu).
+      # Leer: nur IP-Adressen und localhost; jeder andere Name bekommt 421 „Unbekannte Adresse“.
+      - HO_HOSTS=<anna>.example,<ben>.example,<server-ip>:<notfall-port-1>,<server-ip>:<notfall-port-2>,127.0.0.1:8000,127.0.0.1:8100
+      # Cookies immer mit Secure, weil der Proxy nur HTTPS anbietet (sonst entscheidet X-Forwarded-Proto, und nur vom PFOERTNER_PROXY)
+      - PFOERTNER_SICHER=1
+      # Docker leitet Anschlüsse an die Netzadresse des Containers, nicht an sein 127.0.0.1: Der interne Anschluss lauscht deshalb im Container
+      # auf allen Adressen, nach außen bleibt er durch 127.0.0.1:8099 auf das Gerät begrenzt. Vertretbar, weil in diesem Compose-Projekt nur dieser
+      # eine Container läuft und er sein Netz mit niemandem teilt (Entscheidung 18.11.2026).
+      - PFOERTNER_INTERN_HOST=0.0.0.0
+    volumes:
+      - <ablage>/anmeldedienst-daten:/data
+      # ein Mount mit den Unterordnern personen und papierkorb
+      - <ablage>/personen-ablage:/ablage
+      # - <ablage>/profile-vorlage:/profile-vorlage:ro
+      - <ablage>/app:/app:ro
+      - <ablage>/anmeldedienst:/anmeldedienst:ro
+    read_only: true
+    # Grenzen gegen Überlast (je Person ein Python-Prozess, bis 20 Personen)
+    mem_limit: 2g
+    pids_limit: 512
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: python -u /anmeldedienst/anmeldedienst.py
+    stop_grace_period: 20s
+    # Docker-Log begrenzen: json-file mit drei Dateien zu je 10 MB, sonst wächst es ohne Grenze
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=10)"]
+      interval: 60s
+      timeout: 15s
+      retries: 3

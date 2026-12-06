@@ -1,0 +1,28 @@
+/* Krankheit */
+/* Kennzahl „Krank im Dienst“: kurzer Zusatz unter dem Text statt eines langen Texts (Zahl bleibt auf einer Höhe mit den Nachbarn) */
+body[data-seite=krank] .raster small{display:block;font-size:12px;color:var(--mut)}
+/* Vier oder fünf Kennzahlen (Startwerte nur, wenn es welche gibt): zwei Spalten statt des 3er-Rasters, ein letztes Feld allein füllt seine Reihe (keine halbe Reihe mit Leerplatz) */
+body[data-seite=krank] .raster{grid-template-columns:repeat(2,1fr)}
+body[data-seite=krank] .raster>:last-child:nth-child(odd){grid-column:1/-1}
+.phasen{display:grid;gap:10px;margin:10px 0}
+body[data-design=handy] .phasen{margin:10px 16px}
+.phase{display:block;text-decoration:none;color:var(--tx);padding:12px 14px;border-radius:var(--r-mittel);border:1px solid var(--rand);background:var(--card);box-shadow:var(--glanz),var(--sh)}
+.phase-kopf{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.phase-kopf b{font-size:16px}
+.chip-s{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:color-mix(in srgb,var(--mut) 18%,transparent);color:var(--tx)}
+.chip-s.ok{background:var(--okbg);color:var(--ok-t,var(--ok))}
+.chip-s.rot{background:var(--rotbg);color:var(--rot-t,var(--rot))}
+.phase-info{margin:4px 0 8px;color:var(--mut);font-size:13px}
+.phase-tage{display:flex;flex-wrap:wrap;gap:5px}
+.phase-tage span{font-size:12px;padding:2px 8px;border-radius:10px;background:color-mix(in srgb,var(--c-krank) 16%,transparent);color:var(--tx)}
+.phase-tage span.aus{background:color-mix(in srgb,var(--mut) 14%,transparent);color:var(--mut)}
+body[data-design=web] .phasen{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px}
+.phasen>.leer{grid-column:1/-1}
+body[data-design=web] .phase{display:flex;flex-direction:column;justify-content:space-between}
+body[data-design=web] .phase-kopf{flex-direction:column;align-items:flex-start;gap:6px}
+body[data-design=web] .phase-kopf b{font-size:17px}
+/* Einträge vor „Erfassung gültig ab“: grau, zählen nicht */
+.card.vor-beginn h2{color:var(--mut)}
+body[data-design=handy] .card.vor-beginn .phase-tage{margin:0 16px 10px}
+.phase-tage span.aus{text-decoration:line-through}
+.phase-tage span.aus .sr{text-decoration:none}

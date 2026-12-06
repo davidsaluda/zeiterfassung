@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kurzbefehle am App-Symbol (ab Android 7.1): fest, ohne Bibliothek. Die Hülle nimmt nur diese drei Werte an und reicht eine Konstante an die Oberfläche. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="kommen_ho"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/kurzbefehl_kommen_ho_kurz"
+        android:shortcutLongLabel="@string/kurzbefehl_kommen_ho">
+        <intent
+            android:action="de.zeiterfassung.app.KURZBEFEHL"
+            android:targetPackage="de.zeiterfassung.app"
+            android:targetClass="de.zeiterfassung.app.MainActivity">
+            <extra android:name="kurzbefehl" android:value="kommen_ho" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="kommen_dst"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/kurzbefehl_kommen_dst_kurz"
+        android:shortcutLongLabel="@string/kurzbefehl_kommen_dst">
+        <intent
+            android:action="de.zeiterfassung.app.KURZBEFEHL"
+            android:targetPackage="de.zeiterfassung.app"
+            android:targetClass="de.zeiterfassung.app.MainActivity">
+            <extra android:name="kurzbefehl" android:value="kommen_dst" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="gehen"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/kurzbefehl_gehen_kurz"
+        android:shortcutLongLabel="@string/kurzbefehl_gehen">
+        <intent
+            android:action="de.zeiterfassung.app.KURZBEFEHL"
+            android:targetPackage="de.zeiterfassung.app"
+            android:targetClass="de.zeiterfassung.app.MainActivity">
+            <extra android:name="kurzbefehl" android:value="gehen" />
+        </intent>
+    </shortcut>
+</shortcuts>

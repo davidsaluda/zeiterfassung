@@ -1,0 +1,99 @@
+// Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+// Zustände der Seite jahr für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
+// Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
+// dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
+import {SONDER_ZUSTAND} from "./gemeinsam.mjs";
+import {QUOTE_ZWEI} from "./monat.mjs";
+
+// Homeoffice-Modus nur im Browser umstellen (die Demo sperrt Regel-Änderungen) und neu zeichnen
+const MODUS = m => `KONFIG = {...KONFIG, ho_modus: "${m}"}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();`;
+
+export const DEMO = [
+  // Debugging 29.11. anzeige: Startwerte = Startwerte der Demo plus Summe Januar und Februar, so passt die Summe des Jahres (Startwerte + März bis Dezember) wie in der App
+  // Startwerte ab 01.03. (R6): Zeile „Stand bis 28.02.2026 (Startwerte)“, Januar und Februar mit dem Satz „vor Beginn der Erfassung“, Zeile „Startwerte bis …“ vor der Summe; Antwort nur im Browser ergänzt
+  ["jahr/mit-startwerten", "jahr", `const echt = api; let j; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m === "GET" && String(p).startsWith("/jahr/")) { const vorher = r.monate.filter(x => x.monat < 3), summe = k => vorher.reduce((s, x) => s + (x.summe[k] || 0), r.gesamt.start?.[k] || 0);
+        r.gesamt = {...r.gesamt, start: {ab: r.jahr + "-03-01", ...Object.fromEntries(["ho_min", "dst_min", "urlaub", "gleittage", "krank", "kind_krank"].map(k => [k, summe(k)]))}};
+        r.monate.forEach(x => { x.vor_beginn = x.monat < 3; }); j = r; }
+      return r; };
+    await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt").innerText.includes("Stand bis 28.02.")) throw new Error("Zeile Stand bis fehlt");
+    if (document.querySelectorAll("#inhalt tr.vor-beginn td[colspan]").length !== 1 || !document.querySelector("#inhalt tr.vor-beginn").innerText.includes("Jan–Feb")) throw new Error("Monate vor Beginn nicht als eine Zeile „Jan–Feb“");
+    if (!document.querySelector("#inhalt tr.start-zeile")?.innerText.includes("Startwerte bis 28.02.")) throw new Error("Zeile Startwerte bis fehlt");
+    const ab = j.monate.filter(x => x.monat >= 3), plus = k => j.gesamt.start[k] + ab.reduce((s, x) => s + (x.summe[k] || 0), 0);
+    if (plus("ho_min") !== j.gesamt.ho_min || plus("dst_min") !== j.gesamt.dst_min) throw new Error("Summe des Jahres ist nicht Startwerte plus März bis Dezember");`],
+  // UX-Prüfung 05.12.2026, Punkt 11: Beginn der Erfassung am 01.09.: eine Zeile „Jan–Aug“, Säulen nur September bis Dezember (breiter); Antwort nur im Browser geändert
+  ["jahr/vor-beginn-zusammen", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m === "GET" && String(p).startsWith("/jahr/")) r.monate.forEach(x => { x.vor_beginn = x.monat < 9; });
+      return r; };
+    await zeigen(); await __ruhig();
+    const vor = [...document.querySelectorAll("#inhalt tr.vor-beginn")];
+    if (vor.length !== 1 || !vor[0].innerText.includes("Jan–Aug")) throw new Error("Monate vor Beginn nicht als eine Zeile „Jan–Aug“");
+    const saeulen = [...document.querySelectorAll("#inhalt .balken a")];
+    if (saeulen.length !== 4 || saeulen.some(a => a.getBoundingClientRect().width < 44)) throw new Error("Säulen vor Beginn nicht weg oder schmaler als 44 px");`],
+  // Nacharbeit UX-Prüfung 05.12.2026, Punkt 11: volles Jahr mit 12 Säulen; jede Säule ist als Ganzes antippbar, die Tippfläche mindestens 24 px breit
+  // (WCAG 2.5.8) und 44 px hoch, ohne Lücke zur Nachbarsäule. Die Demo mit festem Samen beginnt erst im Jahr: Antwort nur im Browser ohne Monate vor Beginn
+  ["jahr/volles-jahr-saeulen", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m === "GET" && String(p).startsWith("/jahr/")) r.monate.forEach(x => { x.vor_beginn = false; });
+      return r; };
+    await zeigen(); await __ruhig();
+    const saeulen = [...document.querySelectorAll("#inhalt .balken a")], r = a => a.getBoundingClientRect();
+    if (saeulen.length !== 12 || saeulen.some(a => r(a).width < 24 || r(a).height < 44)) throw new Error("Nicht 12 Säulen oder eine Tippfläche unter 24 × 44 px");
+    if (saeulen.slice(1).some((a, i) => r(a).left - r(saeulen[i]).right > 0.5)) throw new Error("Lücke zwischen den Säulen nicht tippbar");
+    saeulen[0].closest(".card").scrollIntoView({block: "center"});`],
+  // Kappung der Gleitzeit (23.11.2026): „gekappt am …“ unter dem Gleitzeit-Verlauf des Jahres (Antwort nur im Browser ergänzt)
+  ["jahr/gleitzeit-gekappt", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      return m === "GET" && String(p).startsWith("/gleitzeit/verlauf/") ? {...r, kappungen: [{datum: r.jahr + "-09-30", verfallen_min: 450, text: "gekappt am 30.09.: 07:30 Std. verfallen"}]} : r; };
+    await zeigen(); await __ruhig();
+    const k = document.querySelector("#inhalt .gz-verlauf")?.closest(".card")?.querySelector(".kappung"); if (!k) throw new Error("Kappung unter dem Verlauf fehlt");
+    k.scrollIntoView({block: "center"});`],
+  // Auftrag 29.11. restapp (R5): lange Werte in der Tabelle der Monate (Quote 100,00 %, Stunden vierstellig, Tage dreistellig; Antwort nur im Browser
+  // geändert). Kein Text darf in den Text der Nachbarzelle reichen (Befund: „Summe“ lag über „51,08 %“); gemessen wird die Breite des Textes, nicht der Zelle
+  ["jahr/lange-werte", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m !== "GET" || !String(p).startsWith("/jahr/")) return r;
+      const lang = {quote: "100,00 %", ho: "1360:00", dst: "1359:59", ist: "2719:59"};
+      r.monate.forEach(x => { x.text = {...x.text, ...lang, ho: "199:59", dst: "199:59"}; x.summe = {...x.summe, ho_tage: 23, dst_tage: 23, urlaub: 30, soll_tage: 23}; });
+      r.text = {...r.text, ...lang}; r.gesamt = {...r.gesamt, ho_tage: 230, dst_tage: 229, urlaub: 30, soll_tage: 251}; return r; };
+    await zeigen(); await __ruhig();
+    const breite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+    for (const tr of document.querySelectorAll("#inhalt table.jahr-tab tr")) {
+      const zellen = [...tr.children].filter(z => z.offsetParent && z.textContent.trim());
+      for (let i = 1; i < zellen.length; i++) if (breite(zellen[i - 1]).right + 2 > breite(zellen[i]).left)
+        throw new Error("Text überlappt: „" + zellen[i - 1].textContent + "“ und „" + zellen[i].textContent + "“");
+    }
+    document.querySelector("#inhalt table.jahr-tab").scrollIntoView({block: "center"}); await __ruhig();`],
+  // Ohne Grenze: kein Spielraum, also keine Reiterleiste (aufbau.md 8)
+  ["jahr/ohne-spielraum", "jahr", `${MODUS("ohne")}
+    if (document.querySelector("#reiter [role=tab]")) throw new Error("Reiterleiste ohne Spielraum");`],
+  // Ohne Homeoffice: der Bereich heißt „Jahr“ (Festlegung A4), Titel und Leisteneintrag
+  ["jahr/ohne-homeoffice", "jahr", `${MODUS("kein")}
+    if (document.querySelector("#titel").textContent !== "Jahr") throw new Error("Titel ohne Homeoffice: " + document.querySelector("#titel").textContent);`],
+  // Jahresrückblick (22.11.2026): Kachel Krank in der Reihe der Summen, Knopf „Jahres-PDF“ unter der Tabelle, darunter die Karte Gleitzeit-Verlauf
+  ["jahr/rueckblick", "jahr", `await zeigen(); await __ruhig();
+    if (!document.querySelector('#inhalt .jahr-karte .raster [data-modul="krank"]')) throw new Error("Kachel Krank fehlt");
+    if (!document.querySelector('#inhalt .knoepfe a.btn.prim[href$=".pdf"][href*="api/jahr/"]')) throw new Error("Knopf Jahres-PDF fehlt");
+    if (modulAn("gleitzeit") && !document.querySelector("#inhalt svg.gz-verlauf")) throw new Error("Gleitzeit-Verlauf fehlt");
+    document.querySelector('#inhalt .knoepfe a.btn.prim[href*="api/jahr/"]').scrollIntoView({block: "center"}); await __ruhig();`],
+  // Auftrag 29.11. ampel: Karte „Jahr … – Ist“ mit der Ampel des Jahres direkt über dem Ring (Antwort nur fürs Bild); ein vergangenes Jahr ohne Ampel
+  ["jahr/quote-ampel", "jahr", `${QUOTE_ZWEI}
+    const a = document.querySelector('#inhalt .jahr-karte div.quote-ampel[data-ampel="jahr"]');
+    if (!a?.matches(".ampel-gruen") || !a.nextElementSibling?.matches(".hero")) throw new Error("Ampel Jahr fehlt oder steht nicht direkt über dem Ring");
+    const h = document.querySelector("#inhalt .jahr-karte h2"), t = h?.textContent.trim();
+    if (t !== "Jahr " + jahr + " – Ist" || !h.offsetParent || !h.offsetHeight) throw new Error("Titel der Jahreskarte fehlt oder unsichtbar: " + t);`],
+  // Debugging 29.11. istzeit: unter „Ist-Zeit“ die bei „Krank im Dienst“ aufgefüllte Zeit wie auf Monat (Antwort nur im Browser ergänzt);
+  // mit Platz stehen „T HO“ und „T Büro“ einzeilig wie die anderen Spaltenköpfe
+  ["jahr/ist-zeit-auffuellung", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m === "GET" && String(p).startsWith("/jahr/")) { r.gesamt = {...r.gesamt, aufgefuellt_min: 204}; r.text = {...r.text, aufgefuellt: "03:24"}; }
+      return r; };
+    await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .jahr-karte .hero")?.innerText.includes("davon Krank im Dienst aufgefüllt 03:24")) throw new Error("Auffüllung unter Ist-Zeit fehlt");
+    const koepfe = [...document.querySelectorAll("#inhalt table.jahr-tab thead th")].filter(t => t.offsetParent);
+    if (innerWidth >= 1000 && new Set(koepfe.map(t => t.offsetHeight)).size > 1) throw new Error("Spaltenköpfe ungleich hoch");`],
+  ["jahr/vergangen-ohne-ampel", "jahr", `jahr = heute.getFullYear() - 1; await zeigen(); await __ruhig();
+    if (document.querySelector("#inhalt .quote-ampel")) throw new Error("Ampel im vergangenen Jahr");
+    if (document.querySelector("#inhalt .jahr-karte h2")?.textContent.trim() !== "Jahr " + jahr + " – Ist") throw new Error("Titel im vergangenen Jahr");
+    // Debugging 29.11. istzeit: leerer Ring ohne Bogen (sonst zeigt die runde Kappe einen Punkt auf 12 Uhr)
+    if (document.querySelector("#inhalt .jahr-karte .ring")?.innerText.includes("–") && document.querySelector("#inhalt .jahr-karte .ring .fort")) throw new Error("Bogen auf leerem Ring");`],
+];
+// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+export const SONDER = [SONDER_ZUSTAND("jahr")];

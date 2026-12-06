@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fenster der App bei dunklem Gerät (hell: values). Grundfarbe wie die Variable bg der Grundlage im dunklen Modus, helle Symbole in der Statusleiste. -->
+<resources>
+    <style name="Fenster" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fenster_grund</item>
+        <item name="android:statusBarColor">@color/fenster_grund</item>
+        <item name="android:navigationBarColor">@color/fenster_grund</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <color name="fenster_grund">#050608</color>
+</resources>

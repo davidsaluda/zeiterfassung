@@ -1,0 +1,2376 @@
+{
+ "pruefdaten": {
+  "Monat 2023-01": [
+   "14:15",
+   "12:00",
+   "26:15",
+   "54,29 %",
+   false,
+   2,
+   2,
+   21,
+   "160:00",
+   "06:45",
+   "00:00"
+  ],
+  "Monat 2023-02": [
+   "04:00",
+   "03:00",
+   "07:00",
+   "57,14 %",
+   false,
+   1,
+   1,
+   20,
+   "140:00",
+   "01:36",
+   "00:00"
+  ],
+  "Monat 2023-03": [
+   "00:00",
+   "00:00",
+   "00:00",
+   "–",
+   false,
+   0,
+   0,
+   23,
+   "160:00",
+   "00:00",
+   "00:00"
+  ],
+  "Monat 2023-05": [
+   19,
+   "152:00"
+  ],
+  "Monat 2023-06": [
+   0,
+   "00:00",
+   21
+  ],
+  "Monat 2023-07": [
+   "08:00",
+   "07:30",
+   "15:30",
+   "51,61 %",
+   false,
+   2,
+   1,
+   13,
+   "91:00",
+   "04:24",
+   "00:00"
+  ],
+  "Monat 2023-12": [
+   "07:00",
+   "02:00",
+   "09:00",
+   "77,78 %",
+   false,
+   1,
+   1,
+   10,
+   "70:00",
+   "00:12",
+   "00:00"
+  ],
+  "Monat 2024-01": [
+   "01:00",
+   "08:00",
+   "09:00",
+   "11,11 %",
+   false,
+   1,
+   1,
+   22,
+   "176:00",
+   "06:12",
+   "00:00"
+  ],
+  "Monat 2024-02": [
+   "08:30",
+   "00:00",
+   "08:30",
+   "100,00 %",
+   true,
+   1,
+   0,
+   21,
+   "164:00",
+   "00:00",
+   "01:42"
+  ],
+  "Monat 2024-03": [
+   20,
+   "152:00"
+  ],
+  "Monat 2024-08": [
+   5
+  ],
+  "Monat 2024-10": [
+   "10:00",
+   "100,00 %",
+   1,
+   0,
+   2,
+   1,
+   22,
+   "152:00"
+  ],
+  "Monat 2025-01": [
+   "14:00",
+   "02:00",
+   "87,50 %",
+   true,
+   1,
+   1,
+   "01:12"
+  ],
+  "Monat 2025-03": [
+   "00:00",
+   "03:00",
+   "0,00 %",
+   1
+  ],
+  "Jahr 2023": [
+   "33:15",
+   "24:30",
+   "57:45",
+   "57,58 %",
+   false,
+   6,
+   5,
+   1,
+   2,
+   1,
+   2,
+   1,
+   1,
+   21
+  ],
+  "Jahr 2024": [
+   "19:30",
+   "08:00",
+   "27:30",
+   "70,91 %",
+   false,
+   3,
+   1,
+   5,
+   2,
+   1,
+   0,
+   0,
+   0,
+   0
+  ],
+  "Jahr 2025": [
+   "14:00",
+   "05:00",
+   "19:00",
+   "73,68 %",
+   false,
+   1,
+   2,
+   1,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   "01:12"
+  ],
+  "Urlaub 2023": [
+   30.0,
+   0.0,
+   0.0,
+   false,
+   1,
+   29.0,
+   1,
+   19,
+   2,
+   [
+    [
+     2021,
+     4.0,
+     3,
+     1.0,
+     true
+    ],
+    [
+     2023,
+     2.0,
+     1,
+     1.0,
+     true
+    ]
+   ],
+   2021
+  ],
+  "Urlaub 2024": [
+   30.0,
+   29.0,
+   29.0,
+   false,
+   5,
+   54.0,
+   1,
+   19,
+   2,
+   [
+    [
+     2021,
+     4.0,
+     3,
+     1.0,
+     true
+    ],
+    [
+     2023,
+     2.0,
+     1,
+     1.0,
+     true
+    ]
+   ],
+   2021
+  ],
+  "Urlaub 2025": [
+   30.0,
+   10.0,
+   54.0,
+   true,
+   1,
+   39.0,
+   0,
+   20,
+   0,
+   [
+    [
+     2021,
+     4.0,
+     3,
+     1.0,
+     false
+    ],
+    [
+     2023,
+     2.0,
+     1,
+     1.0,
+     true
+    ]
+   ],
+   2023
+  ],
+  "Krank 2023": [
+   2,
+   1,
+   1,
+   1,
+   0,
+   [
+    [
+     "2023-02-13",
+     "2023-02-15",
+     2,
+     1,
+     "14.02.2023",
+     "attest"
+    ]
+   ]
+  ],
+  "Nachweis 2023": [
+   1,
+   2,
+   1,
+   2,
+   1,
+   1,
+   6,
+   5,
+   21,
+   "33:15",
+   "24:30",
+   "57,58 %"
+  ],
+  "Woche 2023-01": [
+   "24:15",
+   "24:00",
+   15,
+   120
+  ],
+  "Woche 2023-07": [
+   "03:00",
+   "24:00",
+   -1260,
+   0
+  ],
+  "Woche 2023-08": [
+   "04:00",
+   "36:00",
+   -1920,
+   0
+  ],
+  "Woche 2023-11": [
+   "00:00",
+   "40:00",
+   -2400,
+   0
+  ],
+  "Woche 2023-12": [
+   "00:00",
+   "24:00",
+   -1440,
+   0
+  ],
+  "Woche 2023-27": [
+   "15:30",
+   "21:00",
+   -330,
+   0
+  ],
+  "Woche 2023-52": [
+   "07:00",
+   "07:00",
+   0,
+   120
+  ],
+  "Woche 2024-01": [
+   "08:00",
+   "32:00",
+   -1440,
+   60
+  ],
+  "Woche 2024-09": [
+   "08:30",
+   "32:00",
+   -1410,
+   -480
+  ],
+  "Woche 2024-41": [
+   "10:00",
+   "24:00",
+   -840,
+   0
+  ],
+  "Konten 2023-01-08": [
+   615,
+   "+10:15",
+   120
+  ],
+  "Konten 2023-01-15": [
+   -1785,
+   "−29:45",
+   120
+  ],
+  "Freizeitkonto 2023-12-31": 240,
+  "Freizeitkonto 2024-12-31": -180,
+  "Mitternacht 2025-03-10": [
+   [
+    "2025-03-10",
+    0,
+    180
+   ]
+  ]
+ },
+ "monat/2023/1": {
+  "summe": {
+   "ho_min": 855,
+   "dst_min": 720,
+   "ho_tage": 2,
+   "dst_tage": 2,
+   "urlaub": 1,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 1575,
+   "quote": 0.5428571428571428,
+   "quote_rot": false,
+   "plan_min": 1575,
+   "grenze_min": 1260,
+   "ho_rest": 405,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "14:15",
+   "dst": "12:00",
+   "ist": "26:15",
+   "quote": "54,29 %",
+   "soll": "160:00",
+   "grenze80": "21:00",
+   "rest": "06:45",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/2": {
+  "summe": {
+   "ho_min": 240,
+   "dst_min": 180,
+   "ho_tage": 1,
+   "dst_tage": 1,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 2,
+   "krank_attest": 1,
+   "krank_dienst": 1,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 8400,
+   "geplant_min": 0,
+   "ist_min": 420,
+   "quote": 0.5714285714285714,
+   "quote_rot": false,
+   "plan_min": 420,
+   "grenze_min": 336,
+   "ho_rest": 96,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "04:00",
+   "dst": "03:00",
+   "ist": "07:00",
+   "quote": "57,14 %",
+   "soll": "140:00",
+   "grenze80": "05:36",
+   "rest": "01:36",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/3": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 2,
+   "gleittage": 1,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 23,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "160:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/4": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 18,
+   "soll_min": 8640,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "144:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/5": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 19,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "152:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/6": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 21,
+   "soll_tage": 0,
+   "soll_min": 0,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "00:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/7": {
+  "summe": {
+   "ho_min": 480,
+   "dst_min": 450,
+   "ho_tage": 2,
+   "dst_tage": 1,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 13,
+   "soll_min": 5460,
+   "geplant_min": 0,
+   "ist_min": 930,
+   "quote": 0.5161290322580645,
+   "quote_rot": false,
+   "plan_min": 930,
+   "grenze_min": 744,
+   "ho_rest": 264,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "08:00",
+   "dst": "07:30",
+   "ist": "15:30",
+   "quote": "51,61 %",
+   "soll": "91:00",
+   "grenze80": "12:24",
+   "rest": "04:24",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/8": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 14,
+   "soll_min": 5880,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "98:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/9": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 12,
+   "soll_min": 5040,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "84:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/10": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 13,
+   "soll_min": 5460,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "91:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/11": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 12,
+   "soll_min": 5040,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "84:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2023/12": {
+  "summe": {
+   "ho_min": 420,
+   "dst_min": 120,
+   "ho_tage": 1,
+   "dst_tage": 1,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 10,
+   "soll_min": 4200,
+   "geplant_min": 0,
+   "ist_min": 540,
+   "quote": 0.7777777777777778,
+   "quote_rot": false,
+   "plan_min": 540,
+   "grenze_min": 432,
+   "ho_rest": 12,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "07:00",
+   "dst": "02:00",
+   "ist": "09:00",
+   "quote": "77,78 %",
+   "soll": "70:00",
+   "grenze80": "07:12",
+   "rest": "00:12",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "jahr/2023": {
+  "gesamt": {
+   "ho_min": 1995,
+   "dst_min": 1470,
+   "ho_tage": 6,
+   "dst_tage": 5,
+   "urlaub": 1,
+   "angespart": 2,
+   "gleittage": 1,
+   "krank": 2,
+   "krank_attest": 1,
+   "krank_dienst": 1,
+   "familientage": 0,
+   "elternzeit_tage": 21,
+   "soll_tage": 175,
+   "soll_min": 76440,
+   "geplant_min": 0,
+   "ist_min": 3465,
+   "quote": 0.5757575757575758,
+   "quote_rot": false,
+   "plan_min": 3465,
+   "grenze_min": 2772,
+   "ho_rest": 777,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "33:15",
+   "dst": "24:30",
+   "ist": "57:45",
+   "quote": "57,58 %",
+   "soll": "1274:00",
+   "grenze80": "46:12",
+   "rest": "12:57",
+   "ueberschritten": "00:00"
+  },
+  "rot": false,
+  "urlaub": {
+   "jahr": 2023,
+   "anspruch": 30.0,
+   "genommen": 1,
+   "uebertrag": 0.0,
+   "uebertrag_auto": 0.0,
+   "uebertrag_hand": false,
+   "rest": 29.0,
+   "gleittage": 1,
+   "gleittage_max": 20,
+   "gleittage_rest": 19,
+   "familientage_aktiv": false,
+   "familientage": 0,
+   "familientage_max": 10,
+   "familientage_rest": 10,
+   "angespart_genommen_jahr": 2,
+   "konten": [
+    {
+     "herkunft": 2021,
+     "tage": 4.0,
+     "genommen": 3,
+     "rest": 1.0,
+     "nutzbar": true
+    },
+    {
+     "herkunft": 2023,
+     "tage": 2.0,
+     "genommen": 1,
+     "rest": 1.0,
+     "nutzbar": true
+    }
+   ],
+   "naechstes_konto": 2021,
+   "verlauf": [
+    {
+     "monat": "Januar",
+     "genommen": 1,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "Februar",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "März",
+     "genommen": 0,
+     "angespart": 2,
+     "gleittage": 1,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "April",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "Mai",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "Juni",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "Juli",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "August",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "September",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "Oktober",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "November",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    },
+    {
+     "monat": "Dezember",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 29.0
+    }
+   ],
+   "eigene_frei": [
+    "2023-05-19"
+   ]
+  },
+  "krank": {
+   "jahr": 2023,
+   "kranktage": 2,
+   "attest": 1,
+   "im_dienst": 1,
+   "attest_fehlt": 0,
+   "liste": [
+    {
+     "datum": "13.02.2023",
+     "iso": "2023-02-13",
+     "wt": "Mo",
+     "art": "Krank",
+     "zaehlt": true,
+     "notiz": "",
+     "attest": ""
+    },
+    {
+     "datum": "14.02.2023",
+     "iso": "2023-02-14",
+     "wt": "Di",
+     "art": "Krank mit Attest",
+     "zaehlt": true,
+     "notiz": "",
+     "attest": "14.02.2023"
+    },
+    {
+     "datum": "15.02.2023",
+     "iso": "2023-02-15",
+     "wt": "Mi",
+     "art": "Krank im Dienst",
+     "zaehlt": false,
+     "notiz": "",
+     "attest": ""
+    }
+   ],
+   "phasen": [
+    {
+     "von": "2023-02-13",
+     "bis": "2023-02-15",
+     "von_text": "13.02.2023",
+     "bis_text": "15.02.2023",
+     "tage": 2,
+     "im_dienst": 1,
+     "attest": "14.02.2023",
+     "status": "attest",
+     "notiz": "",
+     "tage_liste": [
+      {
+       "wt": "Mo",
+       "datum": "13.02.",
+       "zaehlt": true,
+       "dienst": false
+      },
+      {
+       "wt": "Di",
+       "datum": "14.02.",
+       "zaehlt": true,
+       "dienst": false
+      },
+      {
+       "wt": "Mi",
+       "datum": "15.02.",
+       "zaehlt": false,
+       "dienst": true
+      }
+     ]
+    }
+   ],
+   "ohne_attest": 1
+  },
+  "steuer": {
+   "jahr": 2023,
+   "urlaub": 1,
+   "angespart": 2,
+   "gleittage": 1,
+   "krank": 2,
+   "krank_attest": 1,
+   "krank_dienst": 1,
+   "familientage": 0,
+   "ho_tage": 6,
+   "dst_tage": 5,
+   "elternzeit_tage": 21,
+   "elternzeit_liste": [
+    "Do 01.06.2023",
+    "Fr 02.06.2023",
+    "Mo 05.06.2023",
+    "Di 06.06.2023",
+    "Mi 07.06.2023",
+    "Fr 09.06.2023",
+    "Mo 12.06.2023",
+    "Di 13.06.2023",
+    "Mi 14.06.2023",
+    "Do 15.06.2023",
+    "Fr 16.06.2023",
+    "Mo 19.06.2023",
+    "Di 20.06.2023",
+    "Mi 21.06.2023",
+    "Do 22.06.2023",
+    "Fr 23.06.2023",
+    "Mo 26.06.2023",
+    "Di 27.06.2023",
+    "Mi 28.06.2023",
+    "Do 29.06.2023",
+    "Fr 30.06.2023"
+   ],
+   "ho_stunden": "33:15",
+   "dst_stunden": "24:30",
+   "quote": "57,58 %",
+   "krank_liste": [
+    {
+     "datum": "Mo 13.02.2023",
+     "art": "Krank",
+     "attest": ""
+    },
+    {
+     "datum": "Di 14.02.2023",
+     "art": "Krank mit Attest",
+     "attest": "14.02.2023"
+    }
+   ]
+  }
+ },
+ "monat/2024/1": {
+  "summe": {
+   "ho_min": 60,
+   "dst_min": 480,
+   "ho_tage": 1,
+   "dst_tage": 1,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 22,
+   "soll_min": 10560,
+   "geplant_min": 0,
+   "ist_min": 540,
+   "quote": 0.1111111111111111,
+   "quote_rot": false,
+   "plan_min": 540,
+   "grenze_min": 432,
+   "ho_rest": 372,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "01:00",
+   "dst": "08:00",
+   "ist": "09:00",
+   "quote": "11,11 %",
+   "soll": "176:00",
+   "grenze80": "07:12",
+   "rest": "06:12",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/2": {
+  "summe": {
+   "ho_min": 510,
+   "dst_min": 0,
+   "ho_tage": 1,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 9840,
+   "geplant_min": 0,
+   "ist_min": 510,
+   "quote": 1.0,
+   "quote_rot": true,
+   "plan_min": 510,
+   "grenze_min": 408,
+   "ho_rest": 0,
+   "ueberschritten": 102
+  },
+  "text": {
+   "ho": "08:30",
+   "dst": "00:00",
+   "ist": "08:30",
+   "quote": "100,00 %",
+   "soll": "164:00",
+   "grenze80": "06:48",
+   "rest": "00:00",
+   "ueberschritten": "01:42"
+  },
+  "rot": true
+ },
+ "monat/2024/3": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "152:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/4": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 10080,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "168:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/5": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 19,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "152:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/6": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "160:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/7": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 23,
+   "soll_min": 11040,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "184:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/8": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 5,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 22,
+   "soll_min": 8160,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "136:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/9": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 10080,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "168:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/10": {
+  "summe": {
+   "ho_min": 600,
+   "dst_min": 0,
+   "ho_tage": 1,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 2,
+   "gleittage": 1,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 22,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 600,
+   "quote": 1.0,
+   "quote_rot": true,
+   "plan_min": 600,
+   "grenze_min": 480,
+   "ho_rest": 0,
+   "ueberschritten": 120
+  },
+  "text": {
+   "ho": "10:00",
+   "dst": "00:00",
+   "ist": "10:00",
+   "quote": "100,00 %",
+   "soll": "152:00",
+   "grenze80": "08:00",
+   "rest": "00:00",
+   "ueberschritten": "02:00"
+  },
+  "rot": true
+ },
+ "monat/2024/11": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "160:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2024/12": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 18,
+   "soll_min": 8640,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "144:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "jahr/2024": {
+  "gesamt": {
+   "ho_min": 1170,
+   "dst_min": 480,
+   "ho_tage": 3,
+   "dst_tage": 1,
+   "urlaub": 5,
+   "angespart": 2,
+   "gleittage": 1,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 249,
+   "soll_min": 114960,
+   "geplant_min": 0,
+   "ist_min": 1650,
+   "quote": 0.7090909090909091,
+   "quote_rot": false,
+   "plan_min": 1650,
+   "grenze_min": 1320,
+   "ho_rest": 150,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "19:30",
+   "dst": "08:00",
+   "ist": "27:30",
+   "quote": "70,91 %",
+   "soll": "1916:00",
+   "grenze80": "22:00",
+   "rest": "02:30",
+   "ueberschritten": "00:00"
+  },
+  "rot": false,
+  "urlaub": {
+   "jahr": 2024,
+   "anspruch": 30.0,
+   "genommen": 5,
+   "uebertrag": 29.0,
+   "uebertrag_auto": 29.0,
+   "uebertrag_hand": false,
+   "rest": 54.0,
+   "gleittage": 1,
+   "gleittage_max": 20,
+   "gleittage_rest": 19,
+   "familientage_aktiv": false,
+   "familientage": 0,
+   "familientage_max": 10,
+   "familientage_rest": 10,
+   "angespart_genommen_jahr": 2,
+   "konten": [
+    {
+     "herkunft": 2021,
+     "tage": 4.0,
+     "genommen": 3,
+     "rest": 1.0,
+     "nutzbar": true
+    },
+    {
+     "herkunft": 2023,
+     "tage": 2.0,
+     "genommen": 1,
+     "rest": 1.0,
+     "nutzbar": true
+    }
+   ],
+   "naechstes_konto": 2021,
+   "verlauf": [
+    {
+     "monat": "Januar",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "Februar",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "März",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "April",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "Mai",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "Juni",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "Juli",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 59.0
+    },
+    {
+     "monat": "August",
+     "genommen": 5,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 54.0
+    },
+    {
+     "monat": "September",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 54.0
+    },
+    {
+     "monat": "Oktober",
+     "genommen": 0,
+     "angespart": 2,
+     "gleittage": 1,
+     "rest_nach": 54.0
+    },
+    {
+     "monat": "November",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 54.0
+    },
+    {
+     "monat": "Dezember",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 54.0
+    }
+   ],
+   "eigene_frei": []
+  },
+  "krank": {
+   "jahr": 2024,
+   "kranktage": 0,
+   "attest": 0,
+   "im_dienst": 0,
+   "attest_fehlt": 0,
+   "liste": [],
+   "phasen": [],
+   "ohne_attest": 0
+  },
+  "steuer": {
+   "jahr": 2024,
+   "urlaub": 5,
+   "angespart": 2,
+   "gleittage": 1,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "ho_tage": 3,
+   "dst_tage": 1,
+   "elternzeit_tage": 0,
+   "elternzeit_liste": [],
+   "ho_stunden": "19:30",
+   "dst_stunden": "08:00",
+   "quote": "70,91 %",
+   "krank_liste": []
+  }
+ },
+ "monat/2025/1": {
+  "summe": {
+   "ho_min": 840,
+   "dst_min": 120,
+   "ho_tage": 1,
+   "dst_tage": 1,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 10080,
+   "geplant_min": 0,
+   "ist_min": 960,
+   "quote": 0.875,
+   "quote_rot": true,
+   "plan_min": 960,
+   "grenze_min": 768,
+   "ho_rest": 0,
+   "ueberschritten": 72
+  },
+  "text": {
+   "ho": "14:00",
+   "dst": "02:00",
+   "ist": "16:00",
+   "quote": "87,50 %",
+   "soll": "168:00",
+   "grenze80": "12:48",
+   "rest": "00:00",
+   "ueberschritten": "01:12"
+  },
+  "rot": true
+ },
+ "monat/2025/2": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "160:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/3": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 180,
+   "ho_tage": 0,
+   "dst_tage": 1,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 9840,
+   "geplant_min": 0,
+   "ist_min": 180,
+   "quote": 0.0,
+   "quote_rot": false,
+   "plan_min": 180,
+   "grenze_min": 144,
+   "ho_rest": 144,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "03:00",
+   "ist": "03:00",
+   "quote": "0,00 %",
+   "soll": "164:00",
+   "grenze80": "02:24",
+   "rest": "02:24",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/4": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "160:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/5": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 1,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "152:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/6": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 19,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "152:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/7": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 23,
+   "soll_min": 11040,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "184:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/8": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 21,
+   "soll_min": 10080,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "168:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/9": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 22,
+   "soll_min": 10560,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "176:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/10": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 22,
+   "soll_min": 10560,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "176:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/11": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 20,
+   "soll_min": 9600,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "160:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "monat/2025/12": {
+  "summe": {
+   "ho_min": 0,
+   "dst_min": 0,
+   "ho_tage": 0,
+   "dst_tage": 0,
+   "urlaub": 0,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 19,
+   "soll_min": 9120,
+   "geplant_min": 0,
+   "ist_min": 0,
+   "quote": null,
+   "quote_rot": false,
+   "plan_min": 0,
+   "grenze_min": 0,
+   "ho_rest": 0,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "00:00",
+   "dst": "00:00",
+   "ist": "00:00",
+   "quote": "–",
+   "soll": "152:00",
+   "grenze80": "00:00",
+   "rest": "00:00",
+   "ueberschritten": "00:00"
+  },
+  "rot": false
+ },
+ "jahr/2025": {
+  "gesamt": {
+   "ho_min": 840,
+   "dst_min": 300,
+   "ho_tage": 1,
+   "dst_tage": 2,
+   "urlaub": 1,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "elternzeit_tage": 0,
+   "soll_tage": 248,
+   "soll_min": 118320,
+   "geplant_min": 0,
+   "ist_min": 1140,
+   "quote": 0.7368421052631579,
+   "quote_rot": false,
+   "plan_min": 1140,
+   "grenze_min": 912,
+   "ho_rest": 72,
+   "ueberschritten": 0
+  },
+  "text": {
+   "ho": "14:00",
+   "dst": "05:00",
+   "ist": "19:00",
+   "quote": "73,68 %",
+   "soll": "1972:00",
+   "grenze80": "15:12",
+   "rest": "01:12",
+   "ueberschritten": "00:00"
+  },
+  "rot": false,
+  "urlaub": {
+   "jahr": 2025,
+   "anspruch": 30.0,
+   "genommen": 1,
+   "uebertrag": 10.0,
+   "uebertrag_auto": 54.0,
+   "uebertrag_hand": true,
+   "rest": 39.0,
+   "gleittage": 0,
+   "gleittage_max": 20,
+   "gleittage_rest": 20,
+   "familientage_aktiv": false,
+   "familientage": 0,
+   "familientage_max": 10,
+   "familientage_rest": 10,
+   "angespart_genommen_jahr": 0,
+   "konten": [
+    {
+     "herkunft": 2021,
+     "tage": 4.0,
+     "genommen": 3,
+     "rest": 1.0,
+     "nutzbar": false
+    },
+    {
+     "herkunft": 2023,
+     "tage": 2.0,
+     "genommen": 1,
+     "rest": 1.0,
+     "nutzbar": true
+    }
+   ],
+   "naechstes_konto": 2023,
+   "verlauf": [
+    {
+     "monat": "Januar",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 40.0
+    },
+    {
+     "monat": "Februar",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 40.0
+    },
+    {
+     "monat": "März",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 40.0
+    },
+    {
+     "monat": "April",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 40.0
+    },
+    {
+     "monat": "Mai",
+     "genommen": 1,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "Juni",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "Juli",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "August",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "September",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "Oktober",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "November",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    },
+    {
+     "monat": "Dezember",
+     "genommen": 0,
+     "angespart": 0,
+     "gleittage": 0,
+     "rest_nach": 39.0
+    }
+   ],
+   "eigene_frei": []
+  },
+  "krank": {
+   "jahr": 2025,
+   "kranktage": 0,
+   "attest": 0,
+   "im_dienst": 0,
+   "attest_fehlt": 0,
+   "liste": [],
+   "phasen": [],
+   "ohne_attest": 0
+  },
+  "steuer": {
+   "jahr": 2025,
+   "urlaub": 1,
+   "angespart": 0,
+   "gleittage": 0,
+   "krank": 0,
+   "krank_attest": 0,
+   "krank_dienst": 0,
+   "familientage": 0,
+   "ho_tage": 1,
+   "dst_tage": 2,
+   "elternzeit_tage": 0,
+   "elternzeit_liste": [],
+   "ho_stunden": "14:00",
+   "dst_stunden": "05:00",
+   "quote": "73,68 %",
+   "krank_liste": []
+  }
+ },
+ "konto/2023-12-31": [
+  -73095,
+  240
+ ],
+ "konto/2024-12-31": [
+  -186945,
+  -180
+ ],
+ "konto/2025-12-31": [
+  -304125,
+  -180
+ ]
+}

@@ -1,0 +1,3 @@
+/* Suche (Auftrag A6, 25.11.2026): Formular, darunter das Ergebnis als Karte mit Tageszeilen (wie Woche und Monat). Art und Ort je eine volle Zeile: nebeneinander ist „Erholungsurlaub“ bei 375 px abgeschnitten */
+.card.suche>select{width:100%}
+body[data-design=handy] .card.suche>:is(label,input,select,.seg){margin-left:16px;margin-right:16px}

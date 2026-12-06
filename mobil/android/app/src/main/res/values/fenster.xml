@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fenster der App bei hellem Gerät (dunkel: values-night). Die Oberfläche folgt ab Werk dem System (Automatisch): Startbild, Grund unter
+     den Leisten und die Symbole der Statusleiste passen dazu, ohne dunkles Aufblitzen. Grundfarbe wie die Variable bg der Grundlage. statusBarColor: Android 7
+     bis 14 (ohne Edge-to-Edge) nähme sonst das Grau aus colorPrimaryDark. Die Navigationsleiste bleibt hier ab Werk: helle Symbole dort gibt es
+     erst ab Android 8.1, darunter stünden weiße Symbole auf hellem Grund. Die Leisten folgen dem System, nicht einer in der App gespeicherten Wahl. -->
+<resources>
+    <style name="Fenster" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fenster_grund</item>
+        <item name="android:statusBarColor">@color/fenster_grund</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="fenster_grund">#F2F3F7</color>
+</resources>

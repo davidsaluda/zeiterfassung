@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6 bis 11: automatische Sicherung ins Google-Konto (android:fullBackupContent="@xml/backup_rules").
+     Gesichert wird nur die Datenbank der Zeiterfassung. Nicht gesichert: Demo-Datenbank, lokale Nachtsicherungen, nachinstallierte Pakete.
+     requireFlags (ab Android 9) wie data_extraction_rules.xml: Google-Sicherung nur Ende-zu-Ende verschluesselt (Bildschirmsperre gesetzt),
+     Umzug auf ein neues Geraet per Kabel oder WLAN immer. Android 7 und 8 kennen requireFlags nicht und sichern ohne diese Bedingung. -->
+<full-backup-content>
+    <include domain="file" path="daten/zeiterfassung.db" requireFlags="clientSideEncryption" />
+    <include domain="file" path="daten/zeiterfassung.db" requireFlags="deviceToDeviceTransfer" />
+</full-backup-content>

@@ -1,0 +1,34 @@
+/* Anmelde- und Abmeldeseite des Anmeldedienstes: hell oder dunkel wie das System, wie die App ohne gespeicherte Wahl (seit 05.12.2026), ab 320 px nutzbar. */
+/* Farben aus app/web/grundlage.css (Design „Glas“, Akzent Blau); die Seite lädt die Grundlage nicht, darum eine Kopie.
+   --rand ist der Feldrand (3:1), --akzent die Bedienfarbe (Umriss, Fokus, Auswahl, 3:1), --akzent-text Verweise (4,5:1), --knopf die Knopffläche. */
+:root { color-scheme: light dark; --grund: #f2f3f7; --karte: #fff; --text: #0d0f14; --text-2: #3c414d; --rand: rgba(60,60,67,.6);
+        --akzent: #0068d9; --akzent-text: #004ea3; --knopf: #006fe8; --auf-akzent: #fff; --fehler: #a61e1e; }
+@media (prefers-color-scheme: dark) {
+  :root { --grund: #050608; --karte: #15171d; --text: #f5f5f7; --text-2: #bcc1ca; --rand: rgba(255,255,255,.4);
+          --akzent: #4da2ff; --akzent-text: #91c6ff; --fehler: #ff918a; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px;
+       background: var(--grund); color: var(--text); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { width: 100%; max-width: 380px; background: var(--karte); border-radius: 26px; padding: 24px;
+       box-shadow: 0 1px 2px rgba(20, 24, 34, .05), 0 6px 18px rgba(20, 24, 34, .08); }
+h1 { margin: 0 0 16px; font-size: 1.4rem; }
+form { display: flex; flex-direction: column; gap: 8px; }
+label { font-weight: 600; margin-top: 8px; }
+input, button { min-height: 44px; font: inherit; border-radius: 12px; }
+input { padding: 8px 12px; border: 1px solid var(--rand); background: var(--karte); color: var(--text); }
+button { margin-top: 16px; border: 0; background: var(--knopf); color: var(--auf-akzent); font-weight: 600; cursor: pointer; }
+a { color: var(--akzent-text); display: inline-block; min-height: 44px; padding: 10px 0; }
+input[aria-invalid="true"] { border: 2px solid var(--fehler); }
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--akzent); outline-offset: 2px; }
+.meldung { color: var(--fehler); font-weight: 600; margin: 0 0 8px; }
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+.person { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--rand); border-radius: 12px; font-weight: 400; margin-top: 0; cursor: pointer; }
+.person input { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--akzent); }
+.person:has(input:checked) { border-color: var(--akzent); box-shadow: inset 0 0 0 1px var(--akzent); }
+.person:has(input:focus-visible) { outline: 3px solid var(--akzent); outline-offset: 2px; }
+.hinweis { margin: 0; font-size: 0.9rem; color: var(--text-2); }
+.hinweis-gross { margin: 0 0 8px; font-weight: 600; }
+a.knopf { display: block; text-align: center; padding: 10px 16px; border-radius: 12px; background: var(--knopf); color: var(--auf-akzent);
+          font-weight: 600; text-decoration: none; }

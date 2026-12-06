@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic). -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Zeiterfassung</title>
+<script src="browserpruefung.js" data-vorab></script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zeiterfassung">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="author" content="David Saluda">
+<meta name="copyright" content="© 2026 David Saluda">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f3f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050608">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="icon-180.png">
+<!-- Startbilder (symbole_bauen.py) -->
+<link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-320x568-2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-320x568-2-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-375x667-2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-375x667-2-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-414x736-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-414x736-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-375x812-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-375x812-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-414x896-2.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-414x896-2-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-414x896-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-414x896-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-390x844-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-390x844-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-428x926-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-428x926-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-393x852-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-393x852-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-430x932-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-430x932-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-402x874-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-402x874-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-440x956-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-440x956-3-dunkel.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)" href="start-420x912-3.png">
+<link rel="apple-touch-startup-image" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="start-420x912-3-dunkel.png">
+<!-- Ende Startbilder -->
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="grundlage.css">
+<link rel="stylesheet" href="bausteine/gleitzeit_verlauf.css">
+<link rel="stylesheet" href="bausteine/planblatt.css">
+<link rel="stylesheet" href="bausteine/reiter.css">
+<link rel="stylesheet" href="bausteine/quote_ampel.css">
+<link rel="stylesheet" href="bausteine/pausenleiste.css">
+<link rel="stylesheet" href="seiten/start.css">
+<link rel="stylesheet" href="seiten/monat.css">
+<link rel="stylesheet" href="seiten/woche.css">
+<link rel="stylesheet" href="seiten/horest.css">
+<link rel="stylesheet" href="seiten/jahr.css">
+<link rel="stylesheet" href="seiten/urlaub.css">
+<link rel="stylesheet" href="seiten/krank.css">
+<link rel="stylesheet" href="seiten/steuer.css">
+<link rel="stylesheet" href="seiten/export.css">
+<link rel="stylesheet" href="seiten/monatsnachweis.css">
+<link rel="stylesheet" href="seiten/sicherung.css">
+<link rel="stylesheet" href="seiten/sync.css">
+<link rel="stylesheet" href="seiten/einstellungen.css">
+<link rel="stylesheet" href="seiten/hilfe.css">
+<link rel="stylesheet" href="seiten/suche.css">
+</head>
+<body>
+<button id="sprung" class="sprung" type="button">Zum Inhalt springen</button>
+<aside id="seite" aria-label="Seitenleiste">
+  <a class="marke" href="#/start"><img src="icon.svg" alt="" width="34" height="34"><span>Zeiterfassung</span></a>
+  <div id="schnell" class="schnell-leiste" role="toolbar" aria-label="Schnellzugriff"></div>
+  <nav id="seitennav" aria-label="Seiten"></nav>
+</aside>
+<div id="huelle">
+  <header>
+    <div class="kopfleiste">
+      <button id="zurueck" class="rund" aria-label="Zurück">‹</button>
+      <div class="jahr"><button id="j-zurueck" aria-label="Jahr zurück">‹</button><b id="j-anzeige"></b><button id="j-vor" aria-label="Jahr vor">›</button><button id="j-heute" class="heute-knopf" type="button">Heute</button></div>
+      <button id="titel-hilfe" class="rund leiste" type="button" data-klick="hilfeZuSeite" aria-label="Hilfe" title="Hilfe" hidden>?</button>
+      <button id="suche-knopf" class="rund leiste" type="button" aria-label="Tage suchen" title="Tage suchen"></button>
+      <button id="sync-symbol" class="rund leiste" type="button" aria-label="Synchronisieren" title="Synchronisieren" hidden></button>
+      <button id="farb-knopf" class="rund leiste" type="button" aria-label="Hell oder dunkel" title="Hell oder dunkel"></button>
+      <button id="zu-heute" class="rund leiste" type="button" aria-label="Zum heutigen Tag" title="Heute"></button>
+      <button id="menue" class="rund" aria-label="Menü" aria-haspopup="dialog">☰</button>
+    </div>
+    <div class="titel-allein"><h1 id="titel" tabindex="-1">Zeiterfassung</h1></div>
+    <div id="reiter" class="seg" role="tablist" aria-label="" hidden></div>
+  </header>
+  <main id="inhalt" tabindex="-1"><div class="lade" role="status" aria-busy="true" aria-label="Lädt …"></div></main>
+  <aside id="tag-daneben" aria-label="Tag bearbeiten" hidden></aside>
+  <footer class="fuss"><span id="fuss-version" hidden>Version <span id="app-version"></span><br></span><span class="fuss-zwei"><a href="#/hilfe">Über die App</a><span class="fuss-strich"> · </span><a id="datenschutz-link" href="#/hilfe/datenschutz">Datenschutz</a></span></footer>
+</div>
+<nav id="nav" aria-label="Hauptbereiche"></nav>
+<div id="blatt"><div class="inh" id="blatt-inh" role="dialog" aria-modal="true" tabindex="-1"></div></div>
+<div id="rueck" role="status" aria-live="polite" hidden></div>
+<script src="grundlage.js"></script>
+<script src="darstellung.js"></script>
+<script src="demo.js"></script>
+<script src="stempeluhr.js"></script>
+<script src="bausteine/bereiche.js"></script>
+<script src="bausteine/blatt.js"></script>
+<script src="bausteine/dauer.js"></script>
+<script src="bausteine/formate.js"></script>
+<script src="bausteine/gleitzeit_verlauf.js"></script>
+<script src="bausteine/kennzahl.js"></script>
+<script src="bausteine/pausenleiste.js"></script>
+<script src="bausteine/planblatt.js"></script>
+<script src="bausteine/quote_ampel.js"></script>
+<script src="bausteine/reiter.js"></script>
+<script src="bausteine/rueckgaengig.js"></script>
+<script src="bausteine/tagblatt.js"></script>
+<script src="bausteine/zeitnavi.js"></script>
+<script src="seiten/start.js"></script>
+<script src="seiten/monat.js"></script>
+<script src="seiten/woche.js"></script>
+<script src="seiten/horest.js"></script>
+<script src="seiten/jahr.js"></script>
+<script src="seiten/urlaub.js"></script>
+<script src="seiten/krank.js"></script>
+<script src="seiten/steuer.js"></script>
+<script src="seiten/export.js"></script>
+<script src="seiten/sicherung.js"></script>
+<script src="seiten/sync.js"></script>
+<script src="seiten/einstellungen.js"></script>
+<script src="seiten/einstellungen_arbeitszeit.js"></script>
+<script src="seiten/einstellungen_person.js"></script>
+<script src="seiten/einstellungen_aussehen.js"></script>
+<script src="seiten/einstellungen_module.js"></script>
+<script src="seiten/einstellungen_geraete.js"></script>
+<script src="seiten/einstellungen_ueber.js"></script>
+<script src="seiten/tag.js"></script>
+<script src="seiten/sondertage.js"></script>
+<script src="seiten/monatsnachweis.js"></script>
+<script src="seiten/suche.js"></script>
+<script src="seiten/hilfe.js"></script>
+<script src="anlauf.js"></script>
+</body>
+</html>

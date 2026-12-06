@@ -1,0 +1,28 @@
+/* Sync: Konflikt mit zwei Wahlknöpfen (dieses Gerät, anderes Gerät) */
+.konflikt{padding:12px 0;border-top:1px solid var(--line)}
+body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;height:auto;min-height:44px;padding:10px 12px;white-space:normal;--zh:1.35;line-height:round(up,calc(var(--zh) * 1em),1px);overflow-wrap:anywhere}
+.konflikt small{opacity:.8}
+/* Kopplungs-Code: groß und gut abzulesen */
+.koppel-code{font:700 26px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;margin:12px 0 4px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
+.koppel-qr svg{display:block;width:220px;max-width:70%;height:auto;margin:10px auto 0;border-radius:10px}
+.koppel-video{display:block;width:100%;max-height:50vh;margin-top:10px;border-radius:12px;background:#000}.koppel-video[hidden]{display:none}
+/* Luft nach der Liste der Wege, vor der Zeile „Web-App fürs Handy“ und nach dem Aufklapper: der Absatz nach der Liste hat margin-top:0, die Zeile keinen Außenrand */
+#sync-karte ul.hinweis{margin-bottom:12px}
+#sync-karte p.hinweis+.zeile{margin-top:8px}
+#sync-karte details.auf{margin-bottom:12px}
+/* Web wie Handy: Luft zwischen Schrittzeile und Überschrift (deren Fokusrahmen) und zwischen Knopf und Fehlerkasten */
+body[data-design=web] .sync-schritt>.hinweis:first-child{margin-bottom:14px}
+.sync-schritt>.hinweis:first-child{margin-top:0}
+body[data-design=handy] .sync-schritt>.hinweis:first-child{margin-top:14px}   /* Karte am Handy ohne Innenabstand: sonst klebt die Zeile am oberen Rand */
+/* Überschrift des Schritts: Ziel für Skript und Screenreader (tabindex=-1) wie #ei-titel. Rahmen nur nach Tastatur, rund und eng um den Text statt eckig über die
+   volle Breite; am Handy Rand statt Innenabstand, sonst schnitt der Kartenrand (overflow:hidden) den Rahmen ab */
+#sync-schritt-titel{width:fit-content}
+#sync-schritt-titel:focus{outline:none}
+#sync-schritt-titel:focus-visible{outline:var(--fokus-ring);outline-offset:4px;border-radius:var(--r-klein)}
+body[data-design=handy] #sync-schritt-titel{padding:0;margin:14px 16px 4px}
+body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
+/* Eintrag dieses Geräts (Auftrag 29.11.2026): nach dem Sprung aus Einstellungen › Geräte und Anmeldung hinterlegt, dazu ein Rand links (nicht nur Farbe) */
+.sync-eigenes{overflow-wrap:anywhere}
+#sync-dieses-geraet.markiert{background:var(--acc-bg);box-shadow:inset 3px 0 0 var(--acc-ui);border-radius:var(--r-klein);padding:var(--a-2) var(--a-3)}
+#sync-dieses-geraet:focus{outline:none}
+#sync-dieses-geraet:focus-visible{outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}

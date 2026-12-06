@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Farben und Knopf-Stil des Startbildschirm-Widgets (Hell; Dunkel in values-night). -->
+<resources>
+    <color name="widget_flaeche">#F2F7F7F9</color>
+    <color name="widget_text">#1C1C1E</color>
+    <color name="widget_knopf">#0062CC</color>
+    <style name="WidgetKnopf">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/widget_knopf</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:maxLines">1</item>
+    </style>
+</resources>

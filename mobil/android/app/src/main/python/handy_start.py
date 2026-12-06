@@ -1,0 +1,179 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""Start der Zeiterfassung in der Handy-App (Android). Die Hülle ruft starten() auf und zeigt danach
+http://127.0.0.1:<Port>/ in ihrem WebView.
+
+Der Cloud-Ordner: Die Person wählt ihn über die Ordnerauswahl des Geräts. Die Hülle (Wolke.java) überträgt zwischen diesem Ordner und dem
+Übergabe-Ordner im App-Speicher; HuellenZiel stößt das vor jedem Lesen und nach jedem Schreiben an. Die Python-App selbst öffnet keine Verbindung."""
+import errno
+import os
+import threading
+
+_zustand = {}
+VOR_ERINNERUNG_FRIST = 8.0                                 # Sekunden für den Sync vor der Erinnerung; mit dem Start von Python unter 10 s (Frist des Alarms)
+_start_sperre = threading.Lock()                           # zwei Fenster kurz hintereinander (Neustart der Activity) dürfen nicht zwei Dienste starten
+# Fester Port, damit der WebView bei jedem Start denselben Ursprung sieht: Sein Speicher (letzte Sicherung von Hand, Darstellung) gilt je Ursprung
+# und war mit einem freien Port nach jedem Neustart leer (Abnahme 30.11.2026). Nur 127.0.0.1, ohne Zugangs-Cookie antwortet der Dienst nicht.
+HANDY_ANSCHLUSS = 8795
+
+
+def starten(daten: str, web: str, wolke: str, art: str, uebertragen=None, plattform: str = "android", zugang: str = "") -> int:
+    """-> Port des Dienstes. wolke: Übergabe-Ordner oder "" (noch kein Cloud-Ordner gewählt). uebertragen: Aufruf der Hülle, der den Ordner überträgt.
+    zugang: Geheimnis, das die Hülle ihrem WebView als Cookie mitgibt; andere Apps auf dem Gerät kommen ohne es nicht an den Dienst."""
+    with _start_sperre:
+        return _starten(daten, web, wolke, art, uebertragen, plattform, zugang)
+
+
+def _huellen_ziel_klasse(uebertragen):
+    """-> Klasse des Cloud-Ziels der Hülle; uebertragen: Aufruf der Hülle, der den Ordner überträgt (oder None)."""
+    from daten import sicherung
+
+    class HuellenZiel(sicherung.OrdnerZiel):
+        """Cloud-Ziel mit Übertragung: Vor dem Lesen und nach dem Schreiben stößt es die Hülle an, den Ordner zu synchronisieren."""
+        def _uebertragen(self, muss: bool):
+            """muss: Nach dem Schreiben zählt die Sicherung nur, wenn sie im Ordner der Person angekommen ist. Beim Lesen genügt notfalls der letzte Stand."""
+            if uebertragen is not None and not uebertragen.call() and muss:
+                raise OSError(errno.EIO, "Ordner nicht erreichbar")
+
+        def namen(self):
+            """Namen der Sicherungen, vorher den Ordner holen."""
+            self._uebertragen(False)
+            return super().namen()
+
+        def sync_namen(self):
+            """Namen der Sync-Dateien, vorher den Ordner holen. Muss klappen: sonst gälte ein Sync mit dem alten Stand als gelungen. Der Fehler vergeht
+            von selbst, die Automatik fragt nach 1, 5, 15 Minuten wieder."""
+            self._uebertragen(True)
+            return super().sync_namen()
+
+        def ablegen(self, name, inhalt):
+            """Datei ablegen und in den Ordner der Person übertragen (muss klappen)."""
+            super().ablegen(name, inhalt)
+            self._uebertragen(True)
+
+        def loeschen(self, name):
+            """Datei löschen und die Löschung in den Ordner übertragen."""
+            super().loeschen(name)
+            self._uebertragen(False)
+    return HuellenZiel
+
+
+def geraet_modell() -> str:
+    """Gerät grob für die Liste der Geräte beim Synchronisieren: Hersteller und Modell aus android.os.Build (keine Seriennummer), zum Beispiel
+    „Google Pixel 8“; nennt das Modell den Hersteller schon, nur das Modell. Ohne Chaquopy (Tests) oder bei einem Fehler leer, der Start geht weiter."""
+    try:
+        from java import jclass
+        build = jclass("android.os.Build")
+        hersteller, modell = str(build.MANUFACTURER or "").strip(), str(build.MODEL or "").strip()
+    except Exception:                                       # nur eine Anzeige: Sie darf den Start der App nie aufhalten
+        return ""
+    if modell.lower().startswith(hersteller.lower()):
+        return modell
+    return f"{hersteller[:1].upper()}{hersteller[1:]} {modell}".strip()
+
+
+def _starten(daten, web, wolke, art, uebertragen, plattform, zugang) -> int:
+    """Startet den Dienst genau einmal: nur auf 127.0.0.1, mit Zugangsgeheimnis, auf HANDY_ANSCHLUSS (belegt: freier Port). Dazu Tagessicherung und der Automatik-Faden (alle 60 s).
+    Läuft der Dienst schon, kommt nur sein Port zurück."""
+    if "port" in _zustand:
+        return _zustand["port"]
+    os.environ.update(HO_DATEN=daten, HO_PLATTFORM=plattform, HO_WEB=web, HO_GERAET=geraet_modell())
+    import server
+    HuellenZiel = _huellen_ziel_klasse(uebertragen)
+
+    def ziel():
+        """Das Cloud-Ziel, oder None, solange kein Ordner gewählt ist."""
+        return HuellenZiel(_zustand["wolke"], _zustand["art"]) if _zustand.get("wolke") else None
+
+    _zustand.update(wolke=wolke, art=art)
+    httpd, db = _dienst_erstellen(server, daten, zugang)
+    httpd.RequestHandlerClass._ziel = lambda self: ziel()
+    server.tagessicherung(db, daten)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=server._lokale_automatik, args=(db, daten, threading.Event(), 60.0, ziel), daemon=True).start()
+    _zustand.update(port=httpd.server_address[1], geraet=db.geraet, zugang=zugang, db=db)
+    return _zustand["port"]
+
+
+def _dienst_erstellen(server, daten: str, zugang: str):
+    """Erstellt den Dienst auf 127.0.0.1, zuerst auf HANDY_ANSCHLUSS; ist der belegt (OSError, etwa durch eine andere App), auf einem freien Port.
+    -> (httpd, db) wie server.erstellen."""
+    for port in (HANDY_ANSCHLUSS, 0):
+        try:
+            return server.erstellen(daten, port, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang)
+        except OSError:
+            if port == 0:
+                raise
+
+
+def ziel_setzen(wolke: str, art: str) -> None:
+    """Nach der Ordnerwahl: ab jetzt ist das Ziel eingerichtet (mit "" wieder entfernt)."""
+    _zustand.update(wolke=wolke, art=art)
+
+
+def zugang() -> str:
+    """Das Geheimnis des laufenden Dienstes (die Hülle fragt es ab, wenn sie neu entsteht, der Dienst aber schon läuft)."""
+    return _zustand.get("zugang", "")
+
+
+def geraet() -> str:
+    """Die Kennung dieses Geräts ("" vor dem Start)."""
+    return _zustand.get("geraet", "")
+
+
+def uhr_laeuft():
+    """Läuft die Stempeluhr laut Datenbank des Dienstes (nach einem Sync auch mit „Gehen“ von einem anderen Gerät)? None vor dem Start des Dienstes.
+    Die Hülle fragt das, bevor sie die Erinnerung „Gehen vergessen?“ zeigt."""
+    db = _zustand.get("db")
+    return None if db is None else db.stempel_lesen() is not None
+
+
+def _einmal_synchronisieren(db, daten: str, ziel) -> None:
+    """Ein Durchgang des Synchronisierens wie die Automatik (server._lokale_automatik), aber sofort: Cloud-Ordner, eigener Server, GitHub.
+    Jedes Ziel nur, wenn es ohne Eingabe geht (sync.automatik_schritt: Automatik an, Passwort gemerkt). Fehler stehen danach im Stand."""
+    from datetime import datetime
+    from daten import rueckgaengig, sicherung, sync
+    from routen.ziele import github_ziel, netz_ziel
+    if rueckgaengig.offen(db):                               # wie die Automatik: kein Stand hinaus, den die Person gleich zurücknimmt
+        return
+    jetzt, nie = datetime.now(), (-1, None)
+    ziele = [ziel, netz_ziel(daten)] + ([github_ziel(daten, pruefen=True)] if sicherung.geraet_lesen(daten)["abgleich_auto"] else [])
+    for z in ziele:
+        if z is not None:
+            sync.automatik_schritt(db, daten, z, jetzt, nie)
+
+
+def vor_erinnerung(daten: str, web: str, wolke: str, art: str, uebertragen=None, frist: float = VOR_ERINNERUNG_FRIST):
+    """Kalter Prozess (nur der Alarm der Erinnerung hat die App geweckt): einmal synchronisieren, dann den Stand der Uhr lesen.
+    web, wolke, art, uebertragen: wie bei starten. -> True/False (Uhr läuft laut Datenbank), None (Frist überschritten oder Datenbank nicht lesbar: die Hülle erinnert wie bisher).
+    Läuft der Dienst schon, zählt nur sein Stand (seine Automatik synchronisiert). Der Faden hält die Startsperre bis zum Ende: Öffnet die Person
+    die App währenddessen, wartet der Start und liest danach dieselbe Datenbank frisch (nie zwei Dienste an einer Datei)."""
+    if "db" in _zustand:
+        return uhr_laeuft()
+    ergebnis = {}
+
+    def lauf():
+        """Synchronisiert unter der Startsperre und merkt den Stand der Uhr."""
+        with _start_sperre:
+            if "db" in _zustand:
+                ergebnis["laeuft"] = uhr_laeuft()
+                return
+            os.environ.update(HO_DATEN=daten, HO_PLATTFORM="android", HO_WEB=web, HO_GERAET=geraet_modell())   # server liest sie beim Import, auch für den späteren Dienst
+            import server
+            _, db = server.handler_erstellen(daten)
+            _zustand.setdefault("geraet", db.geraet)          # die Übertragung der Hülle fragt danach (starten setzt es wieder)
+            try:
+                _einmal_synchronisieren(db, daten, _huellen_ziel_klasse(uebertragen)(wolke, art) if wolke else None)
+            except Exception as e:                           # ein kaputtes Ziel darf die Erinnerung nicht verhindern
+                print("Erinnerung, Sync:", type(e).__name__, flush=True)
+            ergebnis["laeuft"] = db.stempel_lesen() is not None
+    faden = threading.Thread(target=lauf, daemon=True)
+    faden.start()
+    faden.join(frist)
+    return ergebnis.get("laeuft")
+
+
+def selbsttest() -> str:
+    """Rechnet den festen Prüfdatensatz auf diesem Gerät nach (Wegwerf-Datenbank, die echten Daten bleiben unberührt) und prüft die Verschlüsselung."""
+    from daten import aes
+    import pruefdaten
+    return f"{pruefdaten.anzahl()} Rechenwerte, {len(pruefdaten.selbsttest())} Abweichungen, AES-256-GCM {'in Ordnung' if aes.selbsttest() else 'FEHLT'}"
