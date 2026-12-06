@@ -8,7 +8,7 @@ from kern import bericht
 from daten import konfig
 from kern import planung
 from kern import urlaub as ur
-from routen import routen_urlaub
+from routen import routen_urlaub, routen_zeiten
 from daten.db import Db
 from kern.regeln import Abschnitt
 from kern.urlaub import ERHOLUNG_VORGABE, Konto, erholung_rest, angespart_verfuegbar, buchbar, naechstes_konto, pruefe_konto
@@ -433,6 +433,10 @@ class Brueckentage(unittest.TestCase):
         """Vorschläge als (erster Urlaubstag, letzter Urlaubstag, Urlaubstage, von, bis, frei)."""
         return [(v["urlaub"][0], v["urlaub"][-1], v["tage"], v["von"], v["bis"], v["frei"]) for v in bericht.brueckentage(self.db, j, heute)]
 
+    def planen(self, von, bis):
+        """Erholungsurlaub von bis wie über die Urlaubsplanung (POST /api/planung) eintragen, heute 01.12.2026."""
+        routen_zeiten.planen(self.db, "urlaub", planung.vorschau(self.db, "urlaub", von, bis, heute=date(2026, 12, 1)))
+
     def test_bayern_2026_ganzes_jahr(self):
         """Am 01.01.2026 alle 22 sinnvollen Vorschläge (von Hand gezählt). Ostern, Pfingsten mit Fronleichnam und die Woche vor Weihnachten
         (je 8 für 16) fallen seit 06.12.2026 weg (höchstens 6 Urlaubstage);
@@ -563,14 +567,37 @@ class Brueckentage(unittest.TestCase):
         # Sa 03.10.2026 ist ohnehin frei (Soll nur Mo–Fr), spart also keinen Arbeitstag: Di 29.09.–Fr 02.10. ist nur eine Woche Urlaub
         self.assertFalse([v["text"] for v in r if "Tag der Dt. Einheit" in v["anlass"]], r)
 
-    def test_schon_eingetragen_bleibt_mit_status(self):
-        """Urlaub am 15.05.2026 schon eingetragen (Auftrag 05.12.2026: Status je Vorschlag statt Weglassen): der Vorschlag Fr 15.05. bleibt mit
-        Status „eingetragen“, Mo 11.–Fr 15.05. ist „teilweise“, der 05.06. bleibt „offen“."""
+    def test_schon_eingetragen_verschwindet(self):
+        """Urlaub am 15.05.2026 schon eingetragen (Entscheidung des Entwicklers 06.12.2026: belegte Vorschläge verschwinden): weder Fr 15.05.
+        noch Mo 11.–Fr 15.05. erscheint, der 05.06. bleibt „offen“."""
         self.db.tag_setzen(date(2026, 5, 15), 0, 0, "urlaub", "")
-        status = {(v["urlaub"][0], v["urlaub"][-1]): v["status"] for v in bericht.brueckentage(self.db, 2026, date(2026, 5, 1))}
-        self.assertEqual(status["2026-05-15", "2026-05-15"], "eingetragen")
-        self.assertEqual(status["2026-05-11", "2026-05-15"], "teilweise")
-        self.assertEqual(status["2026-06-05", "2026-06-05"], "offen")
+        r = bericht.brueckentage(self.db, 2026, date(2026, 5, 1))
+        self.assertFalse([v for v in r if "2026-05-15" in v["urlaub"]], r)
+        self.assertIn(("2026-06-05", "2026-06-05", "offen"), [(v["urlaub"][0], v["urlaub"][-1], v["status"]) for v in r])
+
+    def test_jede_freie_art_belegt(self):
+        """Jede ganztägige Abwesenheit (Urlaub, Angespart, Gleittag, Familientag, Sonderurlaub), auch mit 0 Minuten, belegt den Tag."""
+        for art in ("urlaub", "angespart", "gleittag", "familientag", "sonderurlaub_tag"):
+            with self.subTest(art=art):
+                self.setUp()
+                self.db.tag_setzen(date(2026, 5, 15), 0, 0, art, "")
+                self.assertFalse([v for v in bericht.brueckentage(self.db, 2026, date(2026, 5, 1)) if "2026-05-15" in v["urlaub"]])
+
+    def test_plan_ueber_jahreswechsel(self):
+        """Geplant Mi 23.12.2026–Fr 08.01.2027 (Beispiel am Gerät): 2026 fehlen Heiligabend Mo 21.–Mi 23.12. und Mo 28.–Mi 30.12. samt allen
+        Vorschlägen mit einem dieser Tage, 2027 alle mit einem Urlaubstag bis 08.01.; Vorschläge ohne geplanten Tag bleiben."""
+        vorher = self.kurz(2026, date(2026, 12, 1))
+        self.planen(date(2026, 12, 23), date(2027, 1, 8))
+        r26, r27 = bericht.brueckentage(self.db, 2026, date(2026, 12, 1)), bericht.brueckentage(self.db, 2027, date(2026, 12, 1))
+        self.assertTrue([v for v in vorher if v[0] <= "2026-12-23" <= v[1] or "2026-12-28" <= v[1]], vorher)
+        self.assertFalse([v for v in r26 if any(d >= "2026-12-23" for d in v["urlaub"])], r26)
+        self.assertFalse([v for v in r27 if any(d <= "2027-01-08" for d in v["urlaub"])], r27)
+        self.assertTrue(r27)
+
+    def test_plan_nur_im_folgejahr_laesst_dezember(self):
+        """Geplant nur Mo 04.–Di 05.01.2027: der Dezember-Vorschlag Mo 28.–Mi 30.12.2026 bleibt (seine Urlaubstage sind frei)."""
+        self.planen(date(2027, 1, 4), date(2027, 1, 5))
+        self.assertIn(("2026-12-28", "2026-12-30"), [(v["urlaub"][0], v["urlaub"][-1]) for v in bericht.brueckentage(self.db, 2026, date(2026, 12, 1))])
 
     def test_arbeitszeit_und_krank_sperren_weiter(self):
         """Arbeitszeit oder Krank an einem Tag: kein Vorschlag enthält oder überspannt ihn (wie bisher), der 05.06. bleibt."""
@@ -600,8 +627,8 @@ class Brueckentage(unittest.TestCase):
 
 class BrueckentageAnzeige(unittest.TestCase):
     """Felder je Vorschlag für die Karte (Auftrag 05.12.2026): name (erster benannter Tag im Zeitraum), zeitraum (Urlaubstage mit Wochentag),
-    sterne nach freien Tagen je Urlaubstag (ur.BRUECKE_STERNE), rang (Güte wie der Kern, 0 = bester) und status (offen, teilweise, eingetragen,
-    ueber_rest: mehr offene Urlaubstage als der Rest des Erholungsurlaubs). Kalender von Hand wie in Brueckentage."""
+    sterne nach freien Tagen je Urlaubstag (ur.BRUECKE_STERNE), rang (Güte wie der Kern, 0 = bester) und status (offen oder
+    ueber_rest: mehr Urlaubstage als der Rest des Erholungsurlaubs; schon belegte Vorschläge kommen nicht vor). Kalender von Hand wie in Brueckentage."""
 
     def setUp(self):
         """Regeln ab Werk (auch nach dem Test) und eine leere Wegwerf-Datenbank."""
@@ -672,25 +699,19 @@ class BrueckentageAnzeige(unittest.TestCase):
         self.assertEqual({v["status"] for v in self.je_tage(2026, date(2026, 12, 1)).values()}, {"offen"})
         self.assertEqual({v["status"] for v in self.je_tage(2026, date(2026, 12, 1), rest=0).values()}, {"ueber_rest"})
 
-    def test_status_vorrang(self):
-        """Eingetragen geht vor allem; teilweise zählt nur die offenen Tage gegen den Rest: Mo 11.–Fr 15.05. (Urlaubstage 11., 12., 13., 15.) mit 15.05. eingetragen hat 3 offen."""
+    def test_belegt_ueber_rest_verschwindet_trotzdem(self):
+        """Plan nur am Fr 15.05.2026, Rest 0: Mo 11.–Fr 15.05. wäre über dem Rest, verschwindet aber, weil ein Tag belegt ist; die freien bleiben
+        als „ueber_rest“, rang lückenlos."""
         self.db.tag_setzen(date(2026, 5, 15), 0, 0, "gleittag", "")
-        r = self.je_tage(2026, date(2026, 5, 1), rest=3)
-        self.assertEqual((r["2026-05-15", "2026-05-15"]["status"], r["2026-05-11", "2026-05-15"]["status"]), ("eingetragen", "teilweise"))
-        r = self.je_tage(2026, date(2026, 5, 1), rest=2)
-        self.assertEqual((r["2026-05-15", "2026-05-15"]["status"], r["2026-05-11", "2026-05-15"]["status"]), ("eingetragen", "ueber_rest"))
+        r = self.je_tage(2026, date(2026, 5, 1), rest=0)
+        self.assertNotIn(("2026-05-11", "2026-05-15"), r)
+        self.assertEqual({v["status"] for v in r.values()}, {"ueber_rest"})
+        self.assertEqual(sorted(v["rang"] for v in r.values()), list(range(len(r))))
 
     def test_vorbei_ausgeblendet_auch_eingetragen(self):
-        """Ein eingetragener Brückentag vor heute erscheint nicht (vorbei), auch nicht als „eingetragen“."""
+        """Ein eingetragener Brückentag vor heute erscheint nicht (vorbei)."""
         self.db.tag_setzen(date(2026, 5, 15), 0, 0, "urlaub", "")
         self.assertFalse([v for v in bericht.brueckentage(self.db, 2026, date(2026, 5, 16)) if v["urlaub"][0] <= "2026-05-15"])
-
-    def test_teilweise_planen_bucht_den_rest(self):
-        """Teilweise eingetragen: das Blatt „Urlaub planen“ bucht genau die Urlaubstage des Vorschlags, die noch offen sind."""
-        self.db.tag_setzen(date(2026, 5, 15), 0, 0, "urlaub", "")
-        v = self.je_tage(2026, date(2026, 5, 1))["2026-05-11", "2026-05-15"]
-        p = planung.vorschau(self.db, "urlaub", date(2026, 5, 11), date(2026, 5, 15), heute=date(2026, 5, 1))
-        self.assertEqual((p["neu"], p["schon"]), (v["urlaub"][:-1], 1))
 
 
 class BrueckentageKern(unittest.TestCase):
@@ -745,6 +766,59 @@ class BrueckentageKern(unittest.TestCase):
     def test_nicht_zaehlender_tag_trennt(self):
         """Ein Tag, der nicht zählt (None, Elternzeit), trennt."""
         self.assertEqual(self.kern("XWEWFF"), [])
+
+
+class BrueckeTippenPlanen(MitFrischerDatenbank):
+    """Ein Brückentage-Vorschlag wird gebucht wie im Blatt „Urlaub planen“ (POST /api/planung von erstem bis letztem Urlaubstag; Entscheidung des
+    Entwicklers 06.12.2026): danach fehlt er in GET /api/urlaub/<J>, Erholungsurlaub zählt genau seine Urlaubstage (Wochenende und Feiertage nicht).
+    Plant man denselben Zeitraum noch einmal (schon eingetragen oder schon geplant, beides sind normale Tageseinträge), kommt kein Tag doppelt
+    dazu. Jahr 2040 liegt sicher nach heute (die Route rechnet ab date.today())."""
+
+    J = 2040
+
+    def stand(self):
+        """Antwort von GET /api/urlaub/<J> über die Route."""
+        return routen_urlaub.UrlaubRouten()._routen_urlaub("GET", f"/api/urlaub/{self.J}", self.db, False)
+
+    def planen(self, art, von, bis):
+        """Wie POST /api/planung: Vorschau rechnen und ihre neuen Tage eintragen. Rückgabe: die Vorschau."""
+        v = planung.vorschau(self.db, art, von, bis, heute=date(self.J, 1, 1))
+        routen_zeiten.planen(self.db, art, v)
+        return v
+
+    def vorschlag_ueber_wochenende(self, liste):
+        """Erster Vorschlag mit mehreren Urlaubstagen, zwischen deren erstem und letztem ein Wochenende oder Feiertag liegt."""
+        return next(v for v in liste if (date.fromisoformat(v["urlaub"][-1]) - date.fromisoformat(v["urlaub"][0])).days + 1 > v["tage"])
+
+    def test_vorschlag_planen_verschwindet_und_zaehlt_seine_tage(self):
+        """Vorschlag über ein Wochenende oder einen Feiertag geplant: genau seine Urlaubstage neu, er fehlt danach, Rest sinkt um seine Tage."""
+        vorher = self.stand()
+        v = self.vorschlag_ueber_wochenende(vorher["brueckentage"])
+        p = self.planen("urlaub", date.fromisoformat(v["urlaub"][0]), date.fromisoformat(v["urlaub"][-1]))
+        self.assertEqual(p["neu"], v["urlaub"])
+        nachher = self.stand()
+        self.assertFalse([x for x in nachher["brueckentage"] if set(x["urlaub"]) & set(v["urlaub"])])
+        self.assertEqual(nachher["rest"], vorher["rest"] - v["tage"])
+
+    def test_nochmal_planen_zaehlt_nichts_doppelt(self):
+        """Derselbe Zeitraum ein zweites Mal (Blatt aus einem alten Stand): neu leer, alle Tage „schon“, der Rest sinkt nicht weiter."""
+        v = self.vorschlag_ueber_wochenende(self.stand()["brueckentage"])
+        von, bis = date.fromisoformat(v["urlaub"][0]), date.fromisoformat(v["urlaub"][-1])
+        self.planen("urlaub", von, bis)
+        rest = self.stand()["rest"]
+        p = self.planen("urlaub", von, bis)
+        self.assertEqual((p["neu"], p["schon"], p["uebersprungen"]), ([], v["tage"], []))
+        self.assertEqual(self.stand()["rest"], rest)
+
+    def test_teils_andere_art_wird_uebersprungen_mit_grund(self):
+        """Ein Tag im Zeitraum ist schon als Gleittag geplant: Urlaub plant nur die übrigen, der Gleittag steht mit Grund in „übersprungen“."""
+        v = self.vorschlag_ueber_wochenende(self.stand()["brueckentage"])
+        erster = date.fromisoformat(v["urlaub"][0])
+        self.planen("gleittag", erster, erster)
+        p = self.planen("urlaub", erster, date.fromisoformat(v["urlaub"][-1]))
+        self.assertEqual(p["neu"], v["urlaub"][1:])
+        self.assertEqual(p["uebersprungen"], [{"datum": v["urlaub"][0], "grund": "schon eingetragen: Gleittag"}])
+        self.assertEqual(self.stand()["gleittage"], 1)
 
 
 class KindKrankVorgaben(MitFrischerDatenbank):

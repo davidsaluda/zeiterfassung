@@ -157,7 +157,7 @@ class BerichtRouten:
     def _zutun_stand(self) -> dict:
         """Stand für zutun.eintraege: Sync-Stand plus Datum der letzten Sicherung. Das neuere zählt: die Web-App ohne Server schickt ihres mit
         (liegt nur im Browser, ?letzte_sicherung=ISO, nur ein gültiges Datum zählt), sonst die geprüfte Sync-Sicherung und die Nachtsicherung.
-        Dazu aus geraet.json die neuere Version laut Update-Prüfung (nur wenn eingeschaltet) und die höchste eines anderen Geräts im Sync;
+        Dazu aus geraet.json die neuere Version laut Update-Prüfung (nur wenn eingeschaltet und für diese Anfrage erlaubt, _update_erlaubt) und die höchste eines anderen Geräts im Sync;
         beide prüft zutun selbst, weil die Werte von außen kommen."""
         stand = self._sync_stand()
         daten = [self._datum_aus_anfrage()]
@@ -165,7 +165,7 @@ class BerichtRouten:
             g = sicherung.geraet_lesen(self.daten_ordner)
             letzte = g["letzte"]
             daten.append(g["geprueft"] if letzte and letzte.get("ok") else "")
-            stand["update_neueste"], stand["sync_app_neueste"] = update.hinweis(g), g["sync_app_neueste"]
+            stand["update_neueste"], stand["sync_app_neueste"] = update.hinweis(g) if self._update_erlaubt() else None, g["sync_app_neueste"]
             nacht = sicherung_stand(os.path.join(self.daten_ordner, "sicherung"))
             daten.append(nacht["zeit"] if nacht else "")
             stand["nachtsicherung_fehler"] = nacht_fehler(os.path.join(self.daten_ordner, "sicherung"))

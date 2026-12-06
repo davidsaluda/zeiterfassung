@@ -6,6 +6,8 @@ import {AKZENT_FARBEN, EINGERICHTET, HINTERGRUND_SONDER, HINTERGRUND_ZUSTAENDE, 
 import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
+const WINDOWS_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Windows.zip";                  // wie update.DOWNLOAD["desktop"]: Ziel von „Jetzt aktualisieren“
+const SERVER_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip";              // wie update.DOWNLOAD["server"] (nur Admins)
 // Pille des aktiven Eintrags gegen den Leistengrund (Leuchtdichte, WCAG-Formel, über --bg-schlimm gerechnet). Dunkel ist die Rechnung zu günstig: Das Glas
 // sättigt den Verlauf zusätzlich, mit 1,39 war die Pille im Bild kaum zu sehen; gemessen jetzt mindestens 1,78, Grenze 1,6. Hell mindestens 1,28 (Orange:
 // heller Ton nah am weißen Glas, dort trägt vor allem der Farbton); mehr Tönung drückte die blaue Schrift unter 4,5:1, Grenze 1,25.
@@ -297,9 +299,15 @@ export const DEMO_STEMPEL = [
     location.hash = "#/start"; await __ruhig();
     if (falsch.length) throw new Error("Weiterleitung falsch: " + falsch.join(", "));`],
   // Bilder fürs Wiki (23.11.2026): Zu tun mit neuer Version (Text wie kern/zutun.py _update) und mit „Später“ im Fokus (nichts geklickt)
-  ["start/zutun-neue-version", "start", `${ZUTUN_ALS([{id: "update-da", stufe: "info", text: "Version 20261201.1200 ist erschienen. Du hast 20261118.1200.", knopf: "Zum Download", ziel: RELEASE_SEITE, version: "20261201.1200"}])}
-    if (![...document.querySelectorAll("#zutun a, #zutun button")].some(e => e.textContent === "Zum Download")) throw new Error("Zu tun ohne „Zum Download“");
+  // Windows-App seit 06.12.2026: „Jetzt aktualisieren“ öffnet die Zip des neuesten Release, Text mit Hinweis wie update.HINWEIS (Tippfläche misst die Prüfung selbst)
+  ["start/zutun-neue-version", "start", `${ZUTUN_ALS([{id: "update-da", stufe: "info", text: "Version 20261201.1200 ist erschienen. Du hast 20261118.1200. App beenden, die Zip in einen neuen Ordner entpacken und dort Zeiterfassung.exe starten. Deine Daten bleiben.", knopf: "Jetzt aktualisieren", ziel: WINDOWS_DATEI, version: "20261201.1200"}])}
+    const jetzt = [...document.querySelectorAll("#zutun a")].find(e => e.textContent === "Jetzt aktualisieren");
+    if (!jetzt || jetzt.getAttribute("href") !== "${WINDOWS_DATEI}") throw new Error("Zu tun ohne „Jetzt aktualisieren“ zur Zip");
     if (!document.querySelector('#zutun a[href$="/wiki/Neu-in-20261201.1200"]')) throw new Error("Zu tun ohne „Was ist neu?“ zur neuen Version");`],
+  // Server (Docker) seit 06.12.2026: denselben Hinweis bekommen nur Admins, mit der Zip des Servers und dem Verweis auf die Anleitung (update.HINWEIS["server"])
+  ["start/zutun-neue-version-server", "start", `${ZUTUN_ALS([{id: "update-da", stufe: "info", text: "Version 20261201.1200 ist erschienen. Du hast 20261118.1200. Vorher data/ und ablage/ sichern, dann app/ und anmeldedienst/ ersetzen. Anleitung im Wiki: „Server (Docker)“, Abschnitt „Neue Version installieren“.", knopf: "Jetzt aktualisieren", ziel: SERVER_DATEI, version: "20261201.1200"}])}
+    const jetzt = [...document.querySelectorAll("#zutun a")].find(e => e.textContent === "Jetzt aktualisieren");
+    if (!jetzt || jetzt.getAttribute("href") !== "${SERVER_DATEI}") throw new Error("Zu tun ohne „Jetzt aktualisieren“ zur Zip des Servers");`],
   ["start/zutun-anderes-geraet", "start", `${ZUTUN_ALS([{id: "update-anderes-geraet", stufe: "info", text: "Ein anderes Gerät nutzt schon Version 20261201.1200. Bitte auch hier aktualisieren.", knopf: "Aktualisieren", ziel: "#/hilfe", version: "20261201.1200"}])}
     if (!document.querySelector("#zutun")?.innerText.includes("Ein anderes Gerät nutzt schon")) throw new Error("Zu tun ohne Eintrag zur Version des anderen Geräts");`],
   ["start/zutun-spaeter-fokus", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} document.querySelector("#zutun .zt-gelb .zt-mehr>summary").click(); await __ruhig(); const k = document.querySelector("#zutun .zt-gelb [data-klick=zutunSpaeter]");

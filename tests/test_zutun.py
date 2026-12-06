@@ -792,10 +792,13 @@ class ZuTunUeberHttp(unittest.TestCase):
             version = mock.patch.object(modul, "VERSION", "20261201.1742")
             version.start()
             self.addCleanup(version.stop)
+        windows = mock.patch.dict(os.environ, HO_PLATTFORM="desktop")          # seit 06.12.2026: der Server ohne Anmeldedienst fragt nicht und zeigt nichts
+        windows.start()
+        self.addCleanup(windows.stop)
         try:
             sicherung.geraet_aendern(self.ordner, update_neueste=neu, sync_app_neueste=neu)
             e = {x["id"]: x for x in self.holen()["eintraege"]}
-            self.assertEqual(e["update-da"]["ziel"], update.RELEASE_SEITE)
+            self.assertEqual(e["update-da"]["ziel"], update.DOWNLOAD["desktop"])
             self.assertIn("update-anderes-geraet", e)
             sicherung.geraet_aendern(self.ordner, update_pruefen=False)
             self.assertNotIn("update-da", ids(self.holen()["eintraege"]))

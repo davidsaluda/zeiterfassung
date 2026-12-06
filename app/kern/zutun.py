@@ -16,6 +16,7 @@ from kern.zeit import fmt_dauer, fmt_tage as _tage, fmt_zahl as _zahl
 
 STUFEN = ("rot", "gelb", "info")                 # Reihenfolge in der Karte
 UPDATE_PLATTFORMEN = ("desktop", "android")       # nur dort führt der Knopf zur Release-Seite; sonst lädt die Web-App neu bzw. aktualisiert die Verwaltung
+JETZT_AKTUALISIEREN = "Jetzt aktualisieren"         # Knopf zur Datei des neuesten Release (update.DOWNLOAD)
 SYNC_ALT_TAGE = 7
 TEXT_NACHT_FEHLER = "Nachtsicherung am {datum} fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz)."
 LUECKE_TAGE = 31                                  # so weit zurück sucht „Arbeitstage ohne Eintrag“
@@ -493,18 +494,30 @@ def _neuere_version(wert):
 
 def _update(stand: dict) -> list:
     """update-da (GitHub meldet eine neuere Version, stand["update_neueste"]) und update-anderes-geraet (ein Gerät im Sync nutzt eine neuere,
-    stand["sync_app_neueste"]). Knopf zur Release-Seite nur in der Windows- und der Android-App, sonst zur Hilfe. "version": die neue Nummer
-    (geprüft), daraus verlinkt die Oberfläche „Was ist neu?“ im Wiki."""
+    stand["sync_app_neueste"]). In der Windows- und der Android-App „Jetzt aktualisieren“ mit der Datei der Fassung und kurzem Hinweis zur
+    Installation (_update_knopf), ebenso update-da auf dem Server (Docker), den nur Admins bekommen; sonst die Release-Seite bzw. die Hilfe. "version": die neue Nummer (geprüft), daraus verlinkt die Oberfläche
+    „Was ist neu?“ im Wiki."""
     r = []
     neu = _neuere_version(stand.get("update_neueste"))
     if neu:
-        r.append({**_eintrag("update-da", "info", f"Version {neu} ist erschienen. Du hast {urheber.VERSION}.", "Zum Download", update.RELEASE_SEITE), "version": neu})
+        knopf, ziel, hinweis = _update_knopf(stand, ("Zum Download", update.RELEASE_SEITE))
+        r.append({**_eintrag("update-da", "info", f"Version {neu} ist erschienen. Du hast {urheber.VERSION}.{hinweis}", knopf, ziel), "version": neu})
     neu = _neuere_version(stand.get("sync_app_neueste"))
     if neu:
-        ziel = update.RELEASE_SEITE if stand.get("plattform") in UPDATE_PLATTFORMEN else "#/hilfe"
-        r.append({**_eintrag("update-anderes-geraet", "info", f"Ein anderes Gerät nutzt schon Version {neu}. Bitte auch hier aktualisieren.", "Aktualisieren", ziel),
+        sonst = ("Aktualisieren", update.RELEASE_SEITE if stand.get("plattform") in UPDATE_PLATTFORMEN else "#/hilfe")
+        knopf, ziel, hinweis = _update_knopf(stand, sonst) if stand.get("plattform") in UPDATE_PLATTFORMEN else (*sonst, "")
+        r.append({**_eintrag("update-anderes-geraet", "info", f"Ein anderes Gerät nutzt schon Version {neu}. Bitte auch hier aktualisieren.{hinweis}", knopf, ziel),
                   "version": neu})
     return r
+
+
+def _update_knopf(stand: dict, sonst: tuple) -> tuple:
+    """(Knopf, Ziel, Hinweis) eines Update-Eintrags: in der Windows- und der Android-App und auf dem Server „Jetzt aktualisieren“ mit update.DOWNLOAD der Fassung und
+    update.HINWEIS (mit führendem Leerzeichen). Am Handy über den Fern-Anschluss passt die Datei des Rechners nicht: dort wie sonst (Knopf, Ziel) ohne Hinweis."""
+    plattform = stand.get("plattform")
+    if plattform in update.DOWNLOAD and not stand.get("fern"):
+        return JETZT_AKTUALISIEREN, update.DOWNLOAD[plattform], " " + update.HINWEIS[plattform]
+    return (*sonst, "")
 
 
 def _uebertrag_pruefen(db, heute: date) -> list:

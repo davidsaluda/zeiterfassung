@@ -72,7 +72,7 @@ from daten import sicherung
 from daten import update
 from routen.anschluesse import Dienst, freigabe_an, freigabe_schalten, oberflaeche_schalten
 from daten.db import Db, nacht_versuch_merken, sicherung_stand
-from routen.eingabe import Fehler, MIT_ADRESSE, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, _jahr, plattform
+from routen.eingabe import Fehler, MIT_ADRESSE, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, OHNE_UPDATE, SERVER_ADMIN, _jahr, plattform
 from routen.routen_ablage import AblageRouten
 from routen.routen_bericht import BerichtRouten
 from routen.routen_einstellungen import EinstellungenRouten
@@ -82,6 +82,7 @@ from routen.routen_sicherung import SicherungRouten
 from routen.routen_sync import SyncRouten
 from routen.routen_urlaub import UrlaubRouten
 from routen.routen_zeiten import ZeitenRouten
+import urheber
 from urheber import PRUEFVERSION, VERSION
 import buendel
 from routen.ziele import ablage_des_servers, eigene_ablage, github_ziel, netz_ziel
@@ -826,8 +827,12 @@ def _ist_localhost(host: str) -> bool:
 
 def _update_pruefen(daten: str, heute: date) -> None:
     """Fragt in der Windows- und der Android-App nach einer neuen Version, wenn es fällig ist (update.pruefen: alle 30 Tage, abschaltbar).
-    Auf dem Server und in der Web-App nie. Ein Fehler hält die Automatik nicht an; ins Protokoll kommt nur seine Art."""
-    if plattform() not in MIT_UPDATE_PRUEFUNG:
+    Auf dem Server (Docker) nur im Dienst eines Admins hinter dem Anmeldedienst (SERVER_ADMIN, gesetzt von _update_erlaubt), in der Web-App nie.
+    Nie in Prüfläufen (Umgebung OHNE_UPDATE) und nie mit Prüfversion: Deren Nummer liegt über jedem Release, ein Hinweis käme nie.
+    Ein Fehler hält die Automatik nicht an; ins Protokoll kommt nur seine Art."""
+    if os.environ.get(OHNE_UPDATE) == "1" or urheber.VERSION == urheber.PRUEFVERSION:
+        return
+    if plattform() not in MIT_UPDATE_PRUEFUNG and not (plattform() == "server" and SERVER_ADMIN.is_set()):
         return
     try:
         update.pruefen(daten, heute)

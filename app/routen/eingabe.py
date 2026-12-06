@@ -1,14 +1,20 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Gemeinsame Bausteine der Routen (aus server.py geschnitten, Runde 1.4): Fehler mit Status, Plattform der Fassung, Prüfung von
 Datum, Jahr, Zahl und Text, dazu der Merker NICHT_ZUSTAENDIG. Enthält keine Routen; server.py und alle routen_*.py binden es ein."""
+import threading
 from datetime import date
 
 from daten.konfig import plattform  # noqa: F401  seit 01.12.2026 in konfig (auch sync.py braucht sie), hier für die Routen
 from kern.regeln import JAHR_MAX, JAHR_MIN
 
 MIT_ADRESSE = ("desktop", "android")                       # Fassungen, die den eigenen Server direkt ansprechen (auch über IP und Port ohne https, z. B. im VPN)
-MIT_UPDATE_PRUEFUNG = ("desktop", "android")               # nur die Windows- und die Android-App fragen nach einer neuen Version (CLAUDE.md, Ausnahme „Update-Prüfung“)
+MIT_UPDATE_PRUEFUNG = ("desktop", "android")               # die Windows- und die Android-App fragen nach einer neuen Version (CLAUDE.md, Ausnahme „Update-Prüfung“), der Server nur für Admins
+ADMIN_KOPF = "X-Zeiterfassung-Admin"                        # "1": die Person ist Admin; setzt nur der Anmeldedienst (wie anmeldedienst.ADMIN_KOPF), aus dem Browser verwirft er ihn
+ANMELDEDIENST = "HO_ANMELDEDIENST"                          # Umgebung "1": dieser Dienst gehört einer Person hinter dem Anmeldedienst (anmeldedienst.umgebung)
+SERVER_ADMIN = threading.Event()                            # Server: der Anmeldedienst hat diesen Dienst als Admin gemeldet; nur dann fragt die Automatik
+OHNE_UPDATE = "HO_OHNE_UPDATE"                              # Umgebung "1": Prüflauf (Tests, Design-Prüfung, Testserver, Ablauf-Prüfung), nie bei GitHub fragen
 NUR_AM_RECHNER = "Das stellst du am Rechner ein, in der App dort."     # Meldung an der freigegebenen Oberfläche (8794)
+NICHT_ADMIN = "Das darf nur ein Admin."                                  # Server: Update-Prüfung schalten
 
 
 class Fehler(Exception):

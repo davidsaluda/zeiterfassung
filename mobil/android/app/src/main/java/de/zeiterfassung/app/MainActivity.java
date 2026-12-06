@@ -60,6 +60,8 @@ public class MainActivity extends Activity {
     static final String ISSUES = "https://github.com/davidsaluda/zeiterfassung-app/issues";
     /** Öffentlicher Quelltext (Link „Quelltext auf GitHub“ unter „Über diese App“); nur genau diese Adresse, sie ist Präfix der anderen. */
     static final String QUELLTEXT = "https://github.com/davidsaluda/zeiterfassung";
+    /** „Jetzt aktualisieren“ (Zu tun, Entscheidung des Entwicklers 06.12.2026): genau die APK des neuesten Release (update.DOWNLOAD); Download und Installation macht der Browser bzw. Android. */
+    static final String APK = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest/download/Zeiterfassung-Android.apk";
     /** Eine Sperre für den ganzen Prozess (nicht je Activity): Selbsttest und Start des Dienstes laufen nie gleichzeitig. */
     static final Object START_SPERRE = new Object();
     /** Älteste Hauptversion der WebView (Chromium), die Sprache und Stile der Oberfläche kann (round() ab 125, color-mix ab 111; gleiche Zahl wie CHROME_MIN in browserpruefung.js). */
@@ -251,7 +253,7 @@ public class MainActivity extends Activity {
         s.setGeolocationEnabled(false);
         s.setSupportMultipleWindows(false);
         web.setWebViewClient(new WebViewClient() {
-            /** Lässt nur die eigene Adresse laden; zeiterfassung://ordner öffnet die Ordnerauswahl, das Wiki (WIKI), die Issues (ISSUES) und genau das Quelltext-Repo (QUELLTEXT) der Browser.
+            /** Lässt nur die eigene Adresse laden; zeiterfassung://ordner öffnet die Ordnerauswahl, das Wiki (WIKI), die Issues (ISSUES), genau das Quelltext-Repo (QUELLTEXT) und genau die APK (APK) der Browser.
              *  Alles andere bleibt blockiert.
              *  Vor der eigenen Seite (Ladeseite, eigeneAdresse leer) geht nichts: startsWith("") wäre immer wahr. */
             @Override
@@ -265,7 +267,7 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 String a = u.toString();
-                if (a.equals(WIKI) || a.startsWith(WIKI + "/") || a.equals(ISSUES) || a.startsWith(ISSUES + "/") || a.equals(QUELLTEXT)) {
+                if (a.equals(WIKI) || a.startsWith(WIKI + "/") || a.equals(ISSUES) || a.startsWith(ISSUES + "/") || a.equals(QUELLTEXT) || a.equals(APK)) {
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
                     return true;
                 }

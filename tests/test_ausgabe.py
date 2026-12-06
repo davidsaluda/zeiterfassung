@@ -371,10 +371,34 @@ class UpdateHinweis(unittest.TestCase):
             self.assertIsNone(self._eintrag({"update_neueste": wert}, "update-da"), wert)
             self.assertIsNone(self._eintrag({"sync_app_neueste": wert}, "update-anderes-geraet"), wert)
 
-    def test_anderes_geraet(self):
-        for plattform, ziel in (("desktop", update.RELEASE_SEITE), ("android", update.RELEASE_SEITE), ("browser", "#/hilfe"), ("server", "#/hilfe")):
+    def test_jetzt_aktualisieren_oeffnet_die_datei_der_fassung(self):
+        """Entscheidung des Entwicklers 06.12.2026 („Option A“): In der Windows- und der Android-App führt der Knopf „Jetzt aktualisieren“ direkt
+        zur Datei des neuesten Release (nur ein Link, die App lädt nichts), mit kurzem Hinweis zur Installation. Am Handy, das die Windows-App
+        über den Fern-Anschluss bedient, passt die Zip nicht: dort bleibt die Release-Seite."""
+        hinweise = {"desktop": update.HINWEIS["desktop"], "android": update.HINWEIS["android"]}
+        for plattform, datei in (("desktop", "Zeiterfassung-Windows.zip"), ("android", "Zeiterfassung-Android.apk")):
+            ziel = update.RELEASE_SEITE + "/download/" + datei
+            self.assertEqual(update.DOWNLOAD[plattform], ziel)
+            e = self._eintrag({"update_neueste": self.NEU, "plattform": plattform}, "update-da")
+            self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", ziel), plattform)
+            self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.VERSION}. {hinweise[plattform]}")
             e = self._eintrag({"sync_app_neueste": self.NEU, "plattform": plattform}, "update-anderes-geraet")
-            self.assertEqual((e["stufe"], e["ziel"]), ("info", ziel), plattform)
+            self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", ziel), plattform)
+            self.assertEqual(e["text"], f"Ein anderes Gerät nutzt schon Version {self.NEU}. Bitte auch hier aktualisieren. {hinweise[plattform]}")
+        self.assertIn("Daten bleiben", update.HINWEIS["desktop"])
+        self.assertIn("nicht vorher deinstallieren", update.HINWEIS["android"])
+        e = self._eintrag({"update_neueste": self.NEU, "plattform": "server"}, "update-da")          # Server (Docker): nur Admins bekommen update_neueste
+        self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", update.RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip"))
+        self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.VERSION}. {update.HINWEIS['server']}")
+        self.assertIn("Abschnitt „Neue Version installieren“", update.HINWEIS["server"])
+        fern = {"plattform": "desktop", "fern": True}
+        self.assertEqual(self._eintrag({**fern, "update_neueste": self.NEU}, "update-da")["ziel"], update.RELEASE_SEITE)
+        self.assertEqual(self._eintrag({**fern, "sync_app_neueste": self.NEU}, "update-anderes-geraet")["ziel"], update.RELEASE_SEITE)
+
+    def test_anderes_geraet(self):
+        for plattform, ziel in (("browser", "#/hilfe"), ("server", "#/hilfe")):
+            e = self._eintrag({"sync_app_neueste": self.NEU, "plattform": plattform}, "update-anderes-geraet")
+            self.assertEqual((e["stufe"], e["knopf"], e["ziel"]), ("info", "Aktualisieren", ziel), plattform)
             self.assertEqual(e["text"], f"Ein anderes Gerät nutzt schon Version {self.NEU}. Bitte auch hier aktualisieren.")
 
 

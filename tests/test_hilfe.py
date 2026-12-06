@@ -978,9 +978,11 @@ class Endpruefung(unittest.TestCase):
         """Bis zu 25 Vorschläge mit bis zu 6 Urlaubstagen (Entscheidung des Entwicklers 06.12.2026), mindestens doppelt so viele freie Tage (Regel vom 26.11.2026); eingetragen wird erst im Blatt mit „Eintragen“."""
         t = self.a("brueckentage")
         for muss in ("bis zu 25 je Jahr", "bis zu 6 Urlaubstage", "doppelt so viele freie Tage", "die 3 besten", "möglichst ohne Überschneidung", "nach Monat",
-                     "„Alle Vorschläge“", "3 Sterne ab 4 freien Tagen je Urlaubstag, 2 ab 3, sonst 1", "schon eingetragen", "mehr als dein Resturlaub",
-                     "teilweise eingetragen", "planen kannst du trotzdem", "ohne Stunden"):   # Auftrag 05.12.2026, alle Status der Karte
+                     "„Alle Vorschläge“", "3 Sterne ab 4 freien Tagen je Urlaubstag, 2 ab 3, sonst 1", "mehr als dein Resturlaub",
+                     "planen kannst du trotzdem", "ohne Stunden", "Urlaub eingetragen oder geplant", "verschwindet der Vorschlag"):   # Status der Karte; belegte fehlen (06.12.2026)
             self.assertIn(muss, t)
+        self.assertNotIn("teilweise eingetragen", t)
+        self.assertNotIn("Haken", t)
         self.assertNotIn("ein oder zwei", t)
         self.assertNotIn("Folgejahr", t)                                                   # nur noch das gezeigte Jahr
         self.assertIn("„Eintragen“", t)

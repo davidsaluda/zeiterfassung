@@ -604,8 +604,7 @@ def urlaub_stand(db, j: int) -> dict:
 BRUECKE_RAND = timedelta(days=14)                          # so weit über das Jahr hinaus zählen freie Tage einer Brücke (Jahreswechsel)
 BRUECKE_TEXT = "Mit {n} Urlaubstag{e} {tage} hast du {frei} Tage frei ({von} bis {bis}{anlass})"
 BRUECKE_EINZELN = 2                                        # bis zu so vielen Urlaubstagen nennt der Satz jeden Tag („am Fr 07.05. und …“)
-BRUECKE_FREI_ARTEN = (*regeln.WERKTAG_ARTEN, regeln.SONDERURLAUB)   # ganze freie Tage: ein so eingetragener Urlaubstag gilt als schon eingetragen
-BRUECKE_EINGETRAGEN, BRUECKE_UEBER_REST, BRUECKE_TEILWEISE, BRUECKE_OFFEN = "eingetragen", "ueber_rest", "teilweise", "offen"   # Status, wie BRUECKE_STATUS in urlaub.js
+BRUECKE_UEBER_REST, BRUECKE_OFFEN = "ueber_rest", "offen"   # Status, wie BRUECKE_STATUS in urlaub.js
 
 
 def _wt_tag(d: date) -> str:
@@ -615,11 +614,12 @@ def _wt_tag(d: date) -> str:
 
 def brueckentage(db, j: int, heute: date = None, rest=None) -> list:
     """Brückentage-Vorschlag der Seite Urlaub (ur.brueckentage) für das Jahr j: Urlaubstage nur im Jahr j, ab heute (Vorgabe date.today()),
-    nur an Tagen ohne Eintrag oder mit einem freien ganzen Tag (BRUECKE_FREI_ARTEN, dann Status „eingetragen“ bzw. „teilweise“); Arbeitszeit,
-    Krank und andere Einträge sperren den Tag. Frei ist, wer am Tag kein Soll hat (regeln.ist_soll_tag: Feiertage, 24./31.12., eigene freie Tage,
-    Teilzeit und Elternzeit). Ausgewählt werden die besten (ur.brueckentage, höchstens ur.BRUECKE_ANZAHL), angezeigt nach Datum (von, bis, erster
-    Urlaubstag), damit die Liste sich wie ein Kalender liest; rang behält die Güte (0 = bester). rest: Rest des Erholungsurlaubs wie auf der
-    Urlaubskarte, None = selbst aus urlaub_stand rechnen (die Route reicht ihn durch). Leer, wenn das Modul Urlaub aus ist.
+    nur an Tagen ohne Eintrag: jeder Eintrag sperrt den Tag, auch schon eingetragener oder geplanter Urlaub (geplante Tage sind normale Einträge),
+    ein Vorschlag mit einem solchen Tag erscheint gar nicht (Entscheidung des Entwicklers 06.12.2026). Frei ist, wer am Tag kein Soll hat
+    (regeln.ist_soll_tag: Feiertage, 24./31.12., eigene freie Tage, Teilzeit und Elternzeit). Ausgewählt werden die besten (ur.brueckentage,
+    höchstens ur.BRUECKE_ANZAHL), angezeigt nach Datum (von, bis, erster Urlaubstag), damit die Liste sich wie ein Kalender liest; rang behält
+    die Güte (0 = bester). rest: Rest des Erholungsurlaubs wie auf der Urlaubskarte, None = selbst aus urlaub_stand rechnen
+    (die Route reicht ihn durch). Leer, wenn das Modul Urlaub aus ist.
     Rückgabe: [{"urlaub": [JJJJ-MM-TT], "von", "bis", "tage", "frei", "anlass", "text", "name", "zeitraum", "sterne", "rang", "status"}]. Keine Fehler."""
     if "urlaub" in (konfig.CFG.get("module_aus") or []):
         return []
@@ -631,26 +631,18 @@ def brueckentage(db, j: int, heute: date = None, rest=None) -> list:
     # oder am freien Teilzeit-Tag bringt er nichts
     namen = {d: n for d, n in tag_namen(db, jahre).items() if d.weekday() < 5 and regeln.ist_planmaessiger_arbeitstag(d, abschnitte)}
     arten = {t.datum: t.art for y in jahre for t in db.tage(y)}
-    frei_eingetragen = {d for d, a in arten.items() if a in BRUECKE_FREI_ARTEN}
     start, ende = date(j, 1, 1) - BRUECKE_RAND, date(j, 12, 31) + BRUECKE_RAND
     tage = [start + timedelta(days=i) for i in range((ende - start).days + 1)]
     vorschlaege = ur.brueckentage(tage, partial(_bruecke_arbeitet, eigene=eigene, abschnitte=abschnitte), namen,
-                                  lambda d: d.year == j and d >= heute and (d not in arten or d in frei_eingetragen), lambda d: regeln.ist_werktag(d, eigene))
-    r = [{**_bruecke(url, von, bis, namen), "rang": rang, "status": _bruecke_status(url, frei_eingetragen, rest)}
+                                  lambda d: d.year == j and d >= heute and d not in arten, lambda d: regeln.ist_werktag(d, eigene))
+    r = [{**_bruecke(url, von, bis, namen), "rang": rang, "status": _bruecke_status(url, rest)}
          for rang, (url, von, bis) in enumerate(vorschlaege)]
     return sorted(r, key=lambda v: (v["von"], v["bis"], v["urlaub"][0]))
 
 
-def _bruecke_status(url: list, eingetragen: set, rest) -> str:
-    """Status eines Vorschlags: „eingetragen“ (alle Urlaubstage schon frei eingetragen), „ueber_rest“ (mehr offene Urlaubstage als rest, nur
-    Erholungsurlaub; angesparter Urlaub zählt nie dazu), „teilweise“ (ein Teil schon eingetragen) oder „offen“. ueber_rest geht vor teilweise:
-    die Warnung zum Resturlaub ist wichtiger als der Hinweis auf schon eingetragene Tage."""
-    offen = sum(1 for d in url if d not in eingetragen)
-    if not offen:
-        return BRUECKE_EINGETRAGEN
-    if offen > rest:
-        return BRUECKE_UEBER_REST
-    return BRUECKE_TEILWEISE if offen < len(url) else BRUECKE_OFFEN
+def _bruecke_status(url: list, rest) -> str:
+    """Status eines Vorschlags: „ueber_rest“ (mehr Urlaubstage als rest, nur Erholungsurlaub; angesparter Urlaub zählt nie dazu) oder „offen“."""
+    return BRUECKE_UEBER_REST if len(url) > rest else BRUECKE_OFFEN
 
 
 def _bruecke_arbeitet(d: date, eigene, abschnitte):

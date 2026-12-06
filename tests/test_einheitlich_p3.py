@@ -173,7 +173,7 @@ class WertZeilen(unittest.TestCase):
     def test_urlaub_ohne_hand_zeilen(self):
         """In urlaub.js bleibt Hand-HTML mit „zeile“ nur, wo die Zeile einen Knopf, Stepper oder Schalter trägt.
 
-        Einzige Ausnahme ohne Bedienelement: der Brückentag-Vorschlag ohne Urlaubsplanung oder schon eingetragen, die Textfassung des Knopfs daneben."""
+        Einzige Ausnahme ohne Bedienelement: der Brückentag-Vorschlag ohne Urlaubsplanung, die Textfassung des Knopfs daneben."""
         js = webtext.lesen("seiten/urlaub.js")
         ausnahme = '<div class="zeile bruecke">${inhalt}</div>'
         for stueck in re.findall(r'class="zeile[^"]*".*?</div>', js.replace(ausnahme, ""), re.S):

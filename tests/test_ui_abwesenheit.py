@@ -313,12 +313,12 @@ class Urlaub(unittest.TestCase):
         self.assertIn("Keine Brückentage mehr in 2026.", self.seite())
 
     def test_top_drei_nach_rang_rest_eingeklappt_nach_datum(self):
-        """Oben die drei besten (rang), ohne schon eingetragene; darunter eingeklappt „Alle N Vorschläge“ in der Reihenfolge des Servers (Datum)."""
-        liste = [self.vorschlag("2026-05-04", 4), self.vorschlag("2026-05-11", 2), self.vorschlag("2026-05-15", 0, status="eingetragen"),
+        """Oben die drei besten (rang); darunter eingeklappt „Alle N Vorschläge“ in der Reihenfolge des Servers (Datum)."""
+        liste = [self.vorschlag("2026-05-04", 4), self.vorschlag("2026-05-11", 2), self.vorschlag("2026-05-15", 0),
                  self.vorschlag("2026-06-05", 1), self.vorschlag("2026-10-02", 3)]
         html = self.karte(liste)
         oben, alle = html.split('<details class="auf br-alle"')
-        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-06-05", "2026-05-11", "2026-10-02"])
+        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-05-15", "2026-06-05", "2026-05-11"])
         self.assertIn("<summary>Alle 5 Vorschläge</summary>", alle)
         self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", alle), [v["urlaub"][0] for v in liste])
         self.assertNotIn(" open", alle.split(">")[0])                                   # ab Werk zu
@@ -346,12 +346,13 @@ class Urlaub(unittest.TestCase):
         oben = self.karte(liste).split('<details class="auf br-alle"')[0]
         self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-05-04", "2026-06-05", "2026-05-05"])
 
-    def test_weniger_als_drei_offen(self):
-        """Weniger als drei nicht eingetragene Vorschläge: oben nur diese, eingetragene füllen nicht auf."""
-        liste = [self.vorschlag("2026-05-04", 0, status="eingetragen"), self.vorschlag("2026-05-11", 1), self.vorschlag("2026-06-05", 2, status="eingetragen"),
-                 self.vorschlag("2026-07-03", 3), self.vorschlag("2026-08-07", 4, status="eingetragen")]
-        oben = self.karte(liste).split('<details class="auf br-alle"')[0]
-        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-05-11", "2026-07-03"])
+    def test_ohne_status_eingetragen(self):
+        """Seit 06.12.2026 liefert der Server schon belegte Vorschläge nicht mehr: die Karte kennt nur noch „ueber_rest“ als Status,
+        keinen Haken, kein „teilweise“, keinen Leertext „Alle Vorschläge sind schon eingetragen“."""
+        js = webtext.lesen("seiten/urlaub.js")
+        for alt in ("schon eingetragen", "teilweise eingetragen", '"eingetragen"', "Alle Vorschläge sind"):
+            self.assertNotIn(alt, js)
+        self.assertNotIn(".br-status.eingetragen", webtext.lesen("seiten/urlaub.css"))
 
     def test_alle_nach_monat_gruppiert(self):
         """Entscheidung des Entwicklers 06.12.2026: „Alle Vorschläge“ nach Monat des ersten Urlaubstags gruppiert, je Monat eine Überschrift h3
@@ -387,12 +388,6 @@ class Urlaub(unittest.TestCase):
         self.assertIn('<details class="auf br-alle" data-merken="ho_bruecken_alle" open>', html)
         self.assertIn("speicher.s(k, ev.target.open", webtext.lesen("anlauf.js"))             # Auf- und Zuklappen schreibt den Schlüssel aus data-merken
 
-    def test_ein_eingetragener_vorschlag_einzahl(self):
-        """Nur ein Vorschlag, schon eingetragen: Überschrift „1 Vorschlag“ statt „Alle 1 Vorschläge“."""
-        html = self.karte([self.vorschlag("2026-05-15", 0, status="eingetragen")])
-        self.assertIn("<summary>1 Vorschlag</summary>", html)
-        self.assertNotIn("Alle 1", html)
-
     def test_zeile_bruecke_eine_regel(self):
         """.zeile.bruecke steht in urlaub.css nur einmal (zwei Regeln gaben doppelte Logik, justify-content wirkte nach der Spalte senkrecht)."""
         css = webtext.lesen("seiten/urlaub.css")
@@ -409,16 +404,14 @@ class Urlaub(unittest.TestCase):
         self.assertIn('aria-hidden="true">★★★★</span>', self.karte([self.vorschlag("2026-05-04", 0, sterne=4)]))
 
     def test_wenige_ohne_alle_block(self):
-        """Höchstens drei Vorschläge, keiner eingetragen: kein Block „Alle“."""
+        """Höchstens drei Vorschläge: kein Block „Alle“."""
         self.assertNotIn("br-alle", self.karte([self.vorschlag("2026-05-04", 1), self.vorschlag("2026-06-05", 0)]))
 
-    def test_status_eingetragen_und_resturlaub(self):
-        """Eingetragen: Haken und Text, kein Knopf. Mehr als der Resturlaub: „!“ und Text, bleibt antippbar (das Blatt warnt selbst)."""
-        html = self.karte([self.vorschlag("2026-05-15", 0, status="eingetragen"), self.vorschlag("2026-06-05", 1, status="ueber_rest")])
-        drin = html.split("Fest 2026-05-15")[1].split("Fest 2026-06-05")[0]
-        self.assertIn("schon eingetragen", drin)
-        self.assertIn('aria-hidden="true">✓', drin)
-        self.assertEqual(html.count('data-klick="brueckeEintragen"'), 2)                 # 06.05. oben und unter „Alle“, der eingetragene nie
+    def test_status_resturlaub(self):
+        """Mehr als der Resturlaub: „!“ und Text, bleibt antippbar (das Blatt warnt selbst); offen ohne Status-Text."""
+        html = self.karte([self.vorschlag("2026-05-15", 0), self.vorschlag("2026-06-05", 1, status="ueber_rest")])
+        self.assertNotIn("br-status", html.split("Fest 2026-05-15")[1].split("Fest 2026-06-05")[0])
+        self.assertEqual(html.count('data-klick="brueckeEintragen"'), 2)
         self.assertIn("mehr als dein Resturlaub", html)
         self.assertIn('aria-hidden="true">!', html)
 

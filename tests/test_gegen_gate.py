@@ -361,7 +361,8 @@ class LaufAttrappe:
 
     GRUEN = {"tests_laufen.py": "rot: 0, flackert: 0, übersprungen: 0,", "pruefdaten.py": " 0 Abweichungen", "pruef_design.py": "0 Befunde", "alles_bauen.py": "Gesamt: grün",
              "weitergabe_bauen.py": "keine Heimnetz-Angaben gefunden", "wiki_bilder.py": "Wiki-Bilder: 1 kopiert", "unittest": "OK",
-             "pruef_gecko.mjs": "Gecko: grün", "pruef_webkit.mjs": "WebKit: grün"}   # laufen auch mit --ohne-gate
+             "pruef_gecko.mjs": "Gecko: grün", "pruef_webkit.mjs": "WebKit: grün",   # laufen auch mit --ohne-gate
+             "versionen_pruefen.py": "Fundstellen: alle gleich"}   # Bausteine: ohne Ergebnis bricht release.py ab (06.12.2026)
 
     def __init__(self, antworten=None):
         """antworten: Funktion (Befehl als Text, Nummer des Aufrufs mit diesem Kennwort) für Sonderfälle."""

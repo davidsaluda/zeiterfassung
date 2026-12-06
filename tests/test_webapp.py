@@ -2513,11 +2513,14 @@ class ZuTunKarte(unittest.TestCase):
         def karte(ziel):
             """Liefert das HTML der Zu-tun-Karte mit einem Update-Hinweis auf das Ziel."""
             eintrag = {"id": "update-da", "stufe": "info", "text": "Neu", "knopf": "Zum Download", "ziel": ziel}
-            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunVersteckt", "zutunSichtbar", "zutunKarte"],
+            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunVersteckt", "zutunSichtbar", "zutunKarte"],
                                  'const speicher = {l: () => ""};', f"zutunKarte({{eintraege: [{json.dumps(eintrag)}]}})")
         self.assertIn(f'href="{update.RELEASE_SEITE}" target="_blank" rel="noopener noreferrer"', karte(update.RELEASE_SEITE))
         self.assertIn('href="#/hilfe">', karte("#/hilfe"))
-        for ziel in ("javascript:alert(1)", "https://boese.example/releases/latest", update.RELEASE_SEITE + "?x", "//github.com/davidsaluda"):
+        for ziel in update.DOWNLOAD.values():                                  # „Jetzt aktualisieren“ (06.12.2026): genau die Datei der Fassung
+            self.assertIn(f'href="{ziel}" target="_blank" rel="noopener noreferrer"', karte(ziel))
+        for ziel in ("javascript:alert(1)", "https://boese.example/releases/latest", update.RELEASE_SEITE + "?x", "//github.com/davidsaluda",
+                     update.RELEASE_SEITE + "/download/anderes.exe", update.DOWNLOAD["android"] + "?x", update.DOWNLOAD["desktop"] + "/.."):
             self.assertNotIn("<a ", karte(ziel), ziel)
 
     def test_spaeter_und_nicht_mehr_nur_auf_diesem_geraet(self):

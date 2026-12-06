@@ -38,6 +38,16 @@ SQLITE = "3.54.1"
 SQLITE_ARCHIV = "https://sqlite.org/2026/sqlite-dll-win-x64-3540100.zip"
 SQLITE_SHA3 = "c2d09c8babb9399277055c057c97a53f1ffd7c5f11d0c1f2118ffdfa39f2daa4"
 SQLITE_DLL = "sqlite3.dll"
+# OpenSSL: Python 3.15.2 für Windows bringt 3.5.9 mit, 3.5.10 schließt Sicherheitslücken. Seit 06.12.2026 (Entscheidung des Entwicklers) kommen
+# libssl-3.dll und libcrypto-3.dll aus cpython-bin-deps, dem Bau des CPython-Projekts, aus dem auch Python für Windows seine DLLs nimmt:
+# gleiche Namen und Bau-Einstellungen, von der PSF signiert, also passend zu _ssl.pyd und _hashlib.pyd. Der Bau lädt sie nie selbst,
+# sie liegen in einer Ablage außerhalb des Git (openssl_ablagen) und werden bei jedem Bau geprüft.
+OPENSSL = "3.5.10"
+OPENSSL_QUELLE = "https://github.com/python/cpython-bin-deps/tree/ef8a8d56d8eb5285bef39a1c6c9887f48b9b9d58/amd64"   # Tag openssl-bin-3.5.10
+OPENSSL_DLLS = {"libcrypto-3.dll": "2e9c9fc7863e9eeb8bc5a75b6e149425fe89e55bd6215928daeedba495baa01a",            # SHA-256
+                "libssl-3.dll": "bb341d208efc9bd568ee39200c7fe590057a4ffc08f1553978e11cd740e0caa9"}
+OPENSSL_ORT = "OPENSSL_ORT"
+OPENSSL_VORSILBEN = ("libcrypto", "libssl")     # so beginnen die OpenSSL-DLLs in _internal; je genau eine darf es geben (aes.py sucht libcrypto*.dll)
 
 
 def symbol(png: str, ico: str) -> None:
@@ -49,7 +59,7 @@ def symbol(png: str, ico: str) -> None:
         f.write(struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHII", breite % 256, hoehe % 256, 0, 0, 1, 32, len(daten), 22) + daten)
 
 
-MINDEST_PYTHON = (3, 15)        # Das Paket enthält Python und OpenSSL des Rechners, auf dem gebaut wird. Für Python 3.12 gibt es unter Windows seit
+MINDEST_PYTHON = (3, 15)        # Das Paket enthält Python des Rechners, auf dem gebaut wird (OpenSSL seit 06.12.2026 fest, OPENSSL). Für Python 3.12 gibt es unter Windows seit
                                 # April 2025 keine Installer mit Sicherheitskorrekturen mehr (letzter: 3.12.10 mit OpenSSL 3.0.16).
 # ssl gehört seit 17.11.2026 ins Paket: Der Sync mit GitHub läuft über https (ohne ssl scheiterte er in der gebauten Datei), und das App-Fenster lädt es.
 OHNE_MODULE = (# seit 16.11.2026 (Wunsch: schlanker): Teile der Standardbibliothek, die die App nicht benutzt
@@ -98,8 +108,10 @@ def noetig(eintrag):
 
 a = Analysis([{skript!r}], pathex=[{app!r}], datas=[({web!r}, "web")], excludes={ohne!r}, optimize={optimieren!r})
 a.binaries = [b for b in a.binaries if noetig(b)]
-# sqlite3.dll von sqlite.org statt der von Python (desktop_bauen.SQLITE); die Fassung im Paket zeigt desktop_bauen nach dem Bau an
-a.binaries = [(b[0], {sqlite!r}, b[2]) if b[0].lower() == "sqlite3.dll" else b for b in a.binaries]
+# Feste DLLs statt der von Python: sqlite3.dll von sqlite.org (desktop_bauen.SQLITE), OpenSSL aus cpython-bin-deps (desktop_bauen.OPENSSL);
+# desktop_bauen prüft nach dem Bau, was im Paket liegt
+ERSATZ = {ersatz!r}
+a.binaries = [(b[0], ERSATZ.get(b[0].lower(), b[1]), b[2]) for b in a.binaries]
 a.datas = [d for d in a.datas if noetig(d)]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [("O", None, "OPTION")] * {optimieren!r}, exclude_binaries=True, name={name!r}, console=False, upx=False, icon=[{ico!r}])
@@ -218,6 +230,74 @@ def sqlite_dll(ablage: str) -> str:
     return dll
 
 
+def git_gemeinsam() -> str:
+    """Der gemeinsame Git-Ordner aller Arbeitskopien dieses Repos (git rev-parse --git-common-dir), leer ohne Git (etwa in der Weitergabe-Kopie)."""
+    try:
+        r = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=QUELLE, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def openssl_ablagen() -> list:
+    """Wo die DLLs von OpenSSL liegen dürfen, in dieser Reihenfolge: die Umgebungsvariable OPENSSL_ORT (übersteuert alles), sonst
+    build/openssl-<OPENSSL> dieser Arbeitskopie und der Hauptarbeitskopie (neben dem gemeinsamen Git-Ordner). So finden Release und
+    Team-Arbeitskopien dieselbe Ablage wie das Pyodide-Lager, ohne dass jemand etwas setzt."""
+    if os.environ.get(OPENSSL_ORT):
+        return [os.environ[OPENSSL_ORT]]
+    unterordner = os.path.join("build", "openssl-" + OPENSSL)
+    orte = [os.path.join(QUELLE, unterordner)]
+    if gemeinsam := git_gemeinsam():
+        haupt = os.path.join(os.path.dirname(os.path.normpath(gemeinsam)), unterordner)
+        if os.path.normcase(os.path.abspath(haupt)) != os.path.normcase(os.path.abspath(orte[0])):
+            orte.append(haupt)
+    return orte
+
+
+def openssl_dlls() -> dict:
+    """Die DLLs von OpenSSL (OPENSSL_DLLS) aus der ersten Ablage (openssl_ablagen), in der beide liegen, je gegen ihre SHA-256 geprüft.
+    -> {Name: Pfad}. Fehler: SystemExit, wenn sie in keiner Ablage liegen oder eine Summe nicht stimmt (der Bau lädt nichts nach)."""
+    import hashlib
+    ablagen = openssl_ablagen()
+    ablage = next((a for a in ablagen if all(os.path.isfile(os.path.join(a, n)) for n in OPENSSL_DLLS)), None)
+    if ablage is None:
+        summen = ", ".join(f"{n} SHA-256 {s}" for n, s in OPENSSL_DLLS.items())
+        sys.exit(f"OpenSSL {OPENSSL} fehlt in {' und '.join(ablagen)}. Die DLLs von {OPENSSL_QUELLE} in einen dieser Ordner legen "
+                 f"oder {OPENSSL_ORT} auf die Ablage setzen ({summen}); Bau abgebrochen.")
+    pfade = {}
+    for name, summe in OPENSSL_DLLS.items():
+        pfad = os.path.join(ablage, name)
+        with open(pfad, "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != summe:
+                sys.exit(f"Prüfsumme von {pfad} stimmt nicht (erwartet SHA-256 {summe}); Bau abgebrochen.")
+        pfade[name] = pfad
+    return pfade
+
+
+def openssl_nicht_aelter(im_python: tuple) -> None:
+    """Bricht ab, wenn das Python des Bau-Rechners (ssl.OPENSSL_VERSION_INFO) schon ein neueres OpenSSL als OPENSSL mitbringt:
+    Sonst verdrängte die feste Fassung still eine neuere. Fehler: SystemExit."""
+    if tuple(im_python[:3]) > tuple(int(z) for z in OPENSSL.split(".")):
+        sys.exit(f"Python bringt OpenSSL {'.'.join(map(str, im_python[:3]))} mit, neuer als die feste Fassung {OPENSSL}: "
+                 f"OPENSSL anheben oder den Ersatz streichen; Bau abgebrochen.")
+
+
+def openssl_befunde(exe: str) -> list:
+    """Prüft die OpenSSL-DLLs in _internal der gebauten App: je Vorsilbe (OPENSSL_VORSILBEN) genau eine Datei, Namen und SHA-256 wie OPENSSL_DLLS.
+    -> Befunde als Text, leer, wenn genau die festen DLLs im Paket liegen."""
+    import hashlib
+    intern = os.path.join(os.path.dirname(exe), INTERN)
+    da = sorted(d for d in os.listdir(intern) if d.lower().startswith(OPENSSL_VORSILBEN) and d.lower().endswith(".dll"))
+    if da != sorted(OPENSSL_DLLS):
+        return [f"OpenSSL-DLLs im Paket: {da}, erwartet {sorted(OPENSSL_DLLS)}"]
+    befunde = []
+    for name, summe in OPENSSL_DLLS.items():
+        with open(os.path.join(intern, name), "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != summe:
+                befunde.append(f"{name} im Paket ist nicht die feste Fassung {OPENSSL}")
+    return befunde
+
+
 def sqlite_im_paket(exe: str) -> str:
     """Die Fassung der sqlite3.dll im Ordner _internal der gebauten App (sqlite3_libversion), z. B. „3.54.1“."""
     import ctypes
@@ -240,6 +320,9 @@ def bauen() -> str:
     from importlib.metadata import version
     if version("pywebview") != WEBVIEW:
         sys.exit(f"Bitte mit pywebview {WEBVIEW} bauen (pip install pywebview=={WEBVIEW}). Installiert ist {version('pywebview')}.")
+    import ssl
+    openssl_nicht_aelter(ssl.OPENSSL_VERSION_INFO)
+    ersatz = {name.lower(): pfad for name, pfad in openssl_dlls().items()}            # vor dem Bau: fehlt die Ablage, bricht er sofort ab
     ausgabe = os.path.join(ZIEL, NAME, NAME + ".exe")                   # aus ZIEL zur Laufzeit (Tests lenken ZIEL in einen Leerordner)
     stand = bau_stand.eingaben_von("windows") if bau_stand else ""          # Weitergabe-Kopie ohne bau_stand: immer bauen
     if bau_stand and "--neu" not in sys.argv and bau_stand.aktuell("windows", ausgabe, stand):
@@ -256,7 +339,7 @@ def bauen() -> str:
     with open(spec, "w", encoding="utf-8") as f:
         f.write(SPEC.format(weglassen=WEGLASSEN, skript=os.path.join(APP, "desktop.py"), app=APP, web=os.path.join(APP, "web"),
                             ohne=list(OHNE_MODULE), optimieren=OPTIMIEREN, name=NAME, ico=ico,
-                            sqlite=sqlite_dll(os.path.join(arbeit, "sqlite-" + SQLITE))))
+                            ersatz={**ersatz, SQLITE_DLL: sqlite_dll(os.path.join(arbeit, "sqlite-" + SQLITE))}))
     subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", ZIEL, "--workpath", arbeit, spec], check=True)
     os.makedirs(os.path.join(os.path.dirname(ausgabe), INTERN), exist_ok=True)
     web_liste_schreiben(ausgabe)
@@ -268,8 +351,9 @@ def bauen() -> str:
 if __name__ == "__main__":
     datei = bauen()
     groesse = os.path.getsize(datei) + sum(os.path.getsize(p) for p in ordner_dateien(datei).values())
-    import ssl                                     # nur für die Anzeige: Diese OpenSSL-Fassung (libcrypto) steckt im Paket
     sqlite = sqlite_im_paket(datei)
-    print(f"Gebaut: {os.path.dirname(datei)} ({groesse / 1e6:.1f} MB) mit Python {sys.version.split()[0]}, {ssl.OPENSSL_VERSION} und SQLite {sqlite}")
+    print(f"Gebaut: {os.path.dirname(datei)} ({groesse / 1e6:.1f} MB) mit Python {sys.version.split()[0]}, OpenSSL {OPENSSL} und SQLite {sqlite}")
     if sqlite != SQLITE:
         sys.exit(f"Im Paket steckt SQLite {sqlite}, erwartet {SQLITE}.")
+    if befunde := openssl_befunde(datei):
+        sys.exit("; ".join(befunde))

@@ -118,6 +118,7 @@ class DesktopBauOhneBauStand(unittest.TestCase):
         with (mock.patch.dict("sys.modules", {"PyInstaller": pyinstaller}),
               mock.patch("importlib.metadata.version", return_value=modul.WEBVIEW),
               mock.patch.object(modul, "sqlite_dll", return_value=os.path.join(self.ordner, "sqlite3.dll")),    # kein Netz im Test
+              mock.patch.object(modul, "openssl_dlls", return_value={n: os.path.join(self.ordner, n) for n in modul.OPENSSL_DLLS}),   # ohne Ablage
               mock.patch.object(modul.subprocess, "run") as lauf):
             ausgabe = modul.bauen()
         lauf.assert_called_once()

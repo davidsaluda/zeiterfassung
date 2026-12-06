@@ -216,7 +216,11 @@ class T(unittest.TestCase):
         self.assertEqual(re.findall(r'href="\$\{WIKI\}[^"]*"[^>]*', skripte), ['href="${WIKI}${seite}" target="_blank" rel="noopener"${mehr}'])   # Kopf-Link und Tiefenlinks (seit 22.11.2026) aus einer Stelle
         self.assertNotIn("(WIKI", skripte)
         self.assertEqual(skripte.count("zeiterfassung-app/releases/latest"), 1)          # die Release-Seite ebenso nur als Link der Karte Zu tun
-        self.assertEqual(re.findall(r'href="\$\{ZUTUN_RELEASE\}"[^>]*', skripte), ['href="${ZUTUN_RELEASE}" target="_blank" rel="noopener noreferrer"'] * 2)   # Karte Zu tun und Hilfe „Über diese App“ (22.11.2026)
+        self.assertEqual(re.findall(r'href="\$\{ZUTUN_RELEASE\}"[^>]*', skripte), ['href="${ZUTUN_RELEASE}" target="_blank" rel="noopener noreferrer"'])   # Hilfe „Über diese App“ (22.11.2026)
+        # Karte Zu tun: Release-Seite oder (seit 06.12.2026, „Jetzt aktualisieren“) die Datei der Fassung, nur aus den Konstanten, nie aus der Antwort
+        self.assertIn('const ZUTUN_RELEASE_DATEIEN = [ZUTUN_RELEASE + "/download/Zeiterfassung-Windows.zip", ZUTUN_RELEASE + "/download/Zeiterfassung-Android.apk", ZUTUN_RELEASE + "/download/Zeiterfassung-Server-Docker.zip"];', skripte)
+        self.assertEqual(re.findall(r'href="\$\{fremd\}"[^>]*', skripte), ['href="${fremd}" target="_blank" rel="noopener noreferrer"'])
+        self.assertIn("const fremd = [ZUTUN_RELEASE, ...ZUTUN_RELEASE_DATEIEN].find(z => z === e.ziel);", skripte)
         self.assertIn("Neueste Version auf der Release-Seite", skripte)
         self.assertNotIn("(ZUTUN_RELEASE", skripte)
         # Ausnahme seit 02.12.2026 (Wunsch des Entwicklers): die Issues-Seite als Konstante ISSUES, nur als angeklickter Link der Hilfe in Android

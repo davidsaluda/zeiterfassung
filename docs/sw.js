@@ -4,22 +4,22 @@
 // 1. Alle Programmdateien im Gerät behalten, damit die App ohne Internet startet. Geladen wird nur von der eigenen Adresse.
 // 2. Anfragen der Oberfläche („api/…“) nicht ins Netz schicken, sondern an die Seite geben; dort rechnet Python im Gerät (start.js, kern.js).
 // VERSION und DATEIEN setzt web_bauen.py ein (Datei -> Kurzform ihrer SHA-256-Summe).
-const VERSION = "20261206.1600";
+const VERSION = "20261206.2055";
 const DATEIEN = {
- "app.zip": "09ab87a7223c43af",
+ "app.zip": "23338a8ebb432b68",
  "browserpruefung.js": "d43cde7d43e14b2e",
- "buendel.css": "26e3f6cce1c8c5b5",
- "buendel.js": "2437fc54d18c1b46",
+ "buendel.css": "36d22aed199b6094",
+ "buendel.js": "0702404e13c5a9d8",
  "icon-180.png": "fde9a08b04e87a26",
  "icon-192.png": "96cb413dec9a6aa3",
  "icon-512.png": "bcdaded6225901de",
  "icon-maskable-512.png": "2f537b32a49ba198",
  "icon.svg": "87e078fd4cfa21bb",
- "index.html": "8e076da4bc8ac879",
+ "index.html": "8bb6452d7cc80d24",
  "kern.js": "d9213d4db32a9aee",
  "lizenzen/Apache-2.0.txt": "7d5450cb2d142651",
  "lizenzen/Chaquopy-LICENSE.txt": "345a9fdfeed355d3",
- "lizenzen/DRITTLIZENZEN.md": "0ee933bee72bccbb",
+ "lizenzen/DRITTLIZENZEN.md": "b171535d9591b3b2",
  "lizenzen/Emscripten-LICENSE.txt": "620a78084fc7ca97",
  "lizenzen/MPL-2.0.txt": "1f256ecad1928805",
  "lizenzen/PyInstaller-COPYING.txt": "0598064c7d2718e3",

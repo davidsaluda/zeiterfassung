@@ -7,6 +7,7 @@ Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (A
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
 import json
+import os
 import re
 from datetime import date, timedelta
 
@@ -18,7 +19,7 @@ from kern import regeln
 from daten import sicherung
 from daten import update
 from daten.db import Db, UEBERNAHME_FEHLER
-from routen.eingabe import Fehler, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _datum, _ganze_zahl, _text, _zahl, plattform
+from routen.eingabe import ADMIN_KOPF, ANMELDEDIENST, SERVER_ADMIN, Fehler, MIT_UPDATE_PRUEFUNG, NICHT_ADMIN, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _datum, _ganze_zahl, _text, _zahl, plattform
 from kern.feiertage import eigene_pruefen
 from kern.regeln import ABSCHNITT_ARTEN, Abschnitt, WT
 from kern.zeit import dauer_lesen, fmt_dauer
@@ -292,15 +293,29 @@ class EinstellungenRouten:
     def _update(self, m: str) -> dict:
         """GET und PUT /api/update (funktionen.md 8.1): Stand der Update-Prüfung lesen, mit {"an": true|false} schalten (je Gerät, geraet.json).
         Rückgabe: update.stand, nie geraet.json selbst (dort stehen Schlüssel und Token). Fehler: 400, wenn „an“ kein Wahrheitswert ist;
-        403 über die freigegebene Oberfläche (8794), dort wird nichts eingestellt."""
+        403 über die freigegebene Oberfläche (8794), dort wird nichts eingestellt, und auf dem Server für alle außer Admins."""
         if m == "PUT":
             if self.fern:
                 raise Fehler(NUR_AM_RECHNER, 403)
+            if plattform() == "server" and not self._update_erlaubt():
+                raise Fehler(NICHT_ADMIN, 403)
             try:
                 update.schalten(self.daten_ordner, self._body().get("an"))
             except konfig.Meldung as e:
                 raise Fehler(str(e))
-        return update.stand(self.daten_ordner, plattform() in MIT_UPDATE_PRUEFUNG and not self.fern)
+        return update.stand(self.daten_ordner, self._update_erlaubt())
+
+    def _update_erlaubt(self) -> bool:
+        """Darf diese Anfrage die Update-Prüfung sehen und schalten? Windows- und Android-App (nicht über den Fern-Anschluss) immer; Server (Docker)
+        nur hinter dem Anmeldedienst (Umgebung ANMELDEDIENST) und nur für Admins (ADMIN_KOPF "1"; setzt nur der Anmeldedienst, "0" für andere
+        Personen). Merkt sich auf dem Server die Rolle für die Automatik (SERVER_ADMIN): "1" schaltet sie ein, "0" aus; eine Anfrage ohne den Kopf
+        (interner Anschluss, Gerät) ändert nichts, damit die Automatik nicht pausiert."""
+        if plattform() != "server":
+            return plattform() in MIT_UPDATE_PRUEFUNG and not self.fern
+        kopf = self.headers.get(ADMIN_KOPF) if os.environ.get(ANMELDEDIENST) == "1" else None
+        if kopf in ("0", "1"):
+            (SERVER_ADMIN.set if kopf == "1" else SERVER_ADMIN.clear)()
+        return kopf == "1"
 
     def _sync_modul_wahl(self, werte: dict):
         """Wahl des Moduls „Sync“ in werte["module_aus"] für dieses Gerät -> True (aus), False (an) oder None (keine Wahl: keine Liste,

@@ -830,6 +830,8 @@ const BUNDESLAENDER = {BW: "Baden-Württemberg", BY: "Bayern", BE: "Berlin", BB:
   NI: "Niedersachsen", NW: "Nordrhein-Westfalen", RP: "Rheinland-Pfalz", SL: "Saarland", SN: "Sachsen", ST: "Sachsen-Anhalt", SH: "Schleswig-Holstein", TH: "Thüringen"};
 // Sprungziele aus Antworten des Dienstes (Zu tun, Daten prüfen): nur Seiten der App, nie Skript-Links oder fremde Adressen
 const ZUTUN_RELEASE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // einzige fremde Adresse (update.RELEASE_SEITE), nur als Link
+// „Jetzt aktualisieren“ (06.12.2026): die Datei der Windows- bzw. Android-App oder des Servers (Docker, nur Admins) im neuesten Release (update.DOWNLOAD), nur als Link
+const ZUTUN_RELEASE_DATEIEN = [ZUTUN_RELEASE + "/download/Zeiterfassung-Windows.zip", ZUTUN_RELEASE + "/download/Zeiterfassung-Android.apk", ZUTUN_RELEASE + "/download/Zeiterfassung-Server-Docker.zip"];
 const ZUTUN_ZIEL = /^#\/[\w\/-]*$/;
 const WIKI = "https://github.com/davidsaluda/zeiterfassung-app/wiki";   // Anleitung mit Bildern; nur ein Link (neues Fenster), die App lädt von dort nichts (Hilfe und Zu tun)
 const ISSUES = "https://github.com/davidsaluda/zeiterfassung-app/issues";   // Fehler melden (Hilfe, nur Android); nur ein Link (neues Fenster), die App lädt von dort nichts

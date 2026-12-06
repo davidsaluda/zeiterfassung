@@ -554,10 +554,41 @@ class Teile(unittest.TestCase):
         """Gewicht aus der gemessenen Dauer, anteilig nach gewählten Zuständen; fehlt eine Messung, für alle geschätzt."""
         kombis = [{"name": "a", "gewaehlt": 10, "alle": 20, "bilder": True, "rundgang": False},
                   {"name": "b", "gewaehlt": 20, "alle": 20, "bilder": False, "rundgang": False}]
-        self.assertEqual(pruef_design.gewichte(kombis, {"a": 100, "b": 30}), {"a": 50, "b": 30})
-        geschaetzt = pruef_design.gewichte(kombis, {"a": 100})       # eine Dauer fehlt: alle geschätzt (gleiche Einheit)
+        voll = [dict(k, gewaehlt=k["alle"]) for k in kombis]
+        self.assertEqual(pruef_design.gewichte(voll, {"a": 100, "b": 30}), {"a": 100, "b": 30})   # ungefiltert: gemessen
+        self.assertEqual(pruef_design.gewichte(kombis, {"a": 100, "b": 30}), {"a": 20, "b": 20})  # gefiltert: geschätzt
+        geschaetzt = pruef_design.gewichte(voll, {"a": 100})          # eine Dauer fehlt: alle geschätzt (gleiche Einheit)
         self.assertEqual(set(geschaetzt), {"a", "b"})
         self.assertGreater(geschaetzt["b"], 0)
+
+    # Beispiel vom 06.12.2026: --nur "start/zutun|hilfe|einstellungen/geraete-update|sync" --gate-bilder (Name, gewählt, alle, Bilder, gemessene
+    # Volldauer in s). Die Gate-Breiten 390/430/768/1920 waren im vollen Lauf viermal so teuer wie 375/1280; im Teillauf brauchten alle Kombinationen
+    # mit Bildern gleich lang (rund 250 s je 93 Zustände, Bildzeiten der Runde). Skaliert verteilt lagen 11, 9, 5, 5, 2 und 2 Kombinationen in den Teilen.
+    BEISPIEL_NUR = [
+        ("handy-360-dunkel", 93, 508, False, 456), ("handy-360-hell", 93, 508, False, 456), ("handy-375-dunkel", 93, 522, True, 927),
+        ("handy-375-hell", 93, 522, True, 747), ("handy-390-dunkel", 93, 508, True, 3026), ("handy-390-hell", 93, 508, True, 3060),
+        ("handy-430-dunkel", 93, 508, True, 3067), ("handy-430-hell", 93, 508, True, 3018), ("handy-768-dunkel", 93, 508, True, 3030),
+        ("handy-768-hell", 93, 508, True, 3070), ("web-1280-dunkel", 93, 518, True, 853), ("web-1280-hell", 93, 518, True, 709),
+        ("web-1920-dunkel", 93, 504, True, 3200), ("web-1920-hell", 93, 504, True, 3279), ("handy-812-quer-dunkel", 93, 507, False, 447),
+        ("handy-812-quer-hell", 93, 507, False, 417), ("handy-375-tastatur-dunkel", 18, 62, False, 59),
+        ("handy-375-schrift130-dunkel", 93, 507, False, 432), ("handy-375-schrift200-dunkel", 93, 507, False, 437),
+        ("handy-768-schrift130-dunkel", 93, 507, False, 423), ("web-1280-schrift130-dunkel", 93, 503, False, 516),
+        ("web-985-zoom130-dunkel", 93, 503, False, 539), ("handy-640-zoom200-dunkel", 93, 507, False, 536),
+        ("web-1280-akzente-hell", 2, 34, False, 85), ("web-1280-akzente-dunkel", 2, 34, False, 84), ("handy-375-akzente-hell", 2, 33, False, 82),
+        ("handy-375-akzente-dunkel", 2, 33, False, 83), ("web-1280-glas-aus-dunkel", 1, 17, False, 26), ("handy-375-glas-aus-hell", 1, 17, False, 27),
+        ("handy-375-glas-aus-auto-dunkel", 1, 17, False, 27), ("web-1280-bewegung-reduziert-dunkel", 1, 15, False, 16),
+        ("web-1280-bewegung-normal-dunkel", 1, 15, False, 19), ("web-1280-druck-dunkel", 1, 15, False, 13), ("web-1280-druck-auto-dunkel", 1, 15, False, 13)]
+
+    def test_teillauf_teile_gleich_lang(self):
+        """Teillauf (--nur): Gewicht aus gewählten Zuständen und Bildern, nicht aus der Volldauer; gleich teure Kombinationen wiegen gleich,
+        und die sechs Teile liegen höchstens Faktor 1,5 auseinander (gemessen an der Zahl der Aufnahmen: Zustände, Bilder doppelt)."""
+        kombis = [{"name": n, "gewaehlt": g, "alle": a, "bilder": b, "rundgang": False} for n, g, a, b, _ in self.BEISPIEL_NUR]
+        dauern = {n: d for n, *_, d in self.BEISPIEL_NUR}
+        gewichte = pruef_design.gewichte(kombis, dauern)
+        self.assertEqual(gewichte["handy-390-dunkel"], gewichte["handy-375-hell"])
+        kosten = {k["name"]: k["gewaehlt"] * (2 if k["bilder"] else 1) for k in kombis}
+        last = [sum(kosten[n] for n in teil) for teil in pruef_design.verteilen(gewichte, 6)]
+        self.assertLessEqual(max(last) / min(last), 1.5, last)
 
     def test_dauern_zusammenfuehren(self):
         """Dauern der Teile ergänzen die gemerkten; fehlende Dateien zählen nicht."""
@@ -643,9 +674,11 @@ class Teile(unittest.TestCase):
 # 06.12.2026 (Design-Abdeckung, Runde 2): start/hintergruende und einstellungen/ueber-leeren-rueckfrage/hintergruende auch in den Glas-aus-Kombinationen; Kanten (ganze Pixel) einmal je Hintergrund-Zwilling
 # 05.12.2026 (Auftrag Brückentage: Top 3, Rest nach Datum, Status): urlaub/brueckentage-zwei-karten entfällt (nur das gezeigte Jahr), -lang heißt
 # urlaub/brueckentage-alle (aufgeklappt); neu urlaub/brueckentage-top3, urlaub/brueckentage-eingetragen, urlaub/brueckentage-resturlaub
+# 06.12.2026 (Entscheidung des Entwicklers, belegte Brückentage verschwinden): urlaub/brueckentage-alle-geplant (Leertext der Karte), urlaub/bruecke-tippen-planen (Tippen bucht)
 # 05.12.2026 (UX-Prüfung, Punkte 7–14): leer/start-erststart-ruhig, start/zutun-kompakt, start/zutun-ausblenden-offen, jahr/vor-beginn-zusammen, sync/gesperrt-grund, woche/tage-vor-verlauf, export/klar
 # 06.12.2026 (Nacharbeit UX-Prüfung, Punkt 11): jahr/volles-jahr-saeulen (12 Säulen, je mindestens 24 px)
 # 06.12.2026 (Restpunkt 10): leer/sync-speicherorte-zuerst (ohne Speicherort stehen dessen Karten vor der Hauptkarte)
+# 06.12.2026 (Update-Hinweis Server, nur Admins): start/zutun-neue-version-server (Knopf „Jetzt aktualisieren“ zur Zip des Servers)
 # 05.12.2026 (Screenreader-Durchgang): start/stempel-gehen-fokus, start/aus-navigation, tag/eintrag-blatt-tastatur (nur mit --vorlesen, Schalter nurVorlesen)
 PHASEN_VOR_DER_TEILUNG = {
     "leer": """
@@ -681,7 +714,7 @@ start tag woche monat horest jahr urlaub krank sondertage monatsnachweis export 
 woche/aufgeklappt monat/aufgeklappt horest/aufgeklappt jahr/aufgeklappt urlaub/aufgeklappt krank/aufgeklappt sondertage/aufgeklappt monatsnachweis/aufgeklappt
 export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/zutun-nachtsicherung start/zutun
 start/gleitzeit-kappung start/zutun-tage start/zutun-tage-alle start/zutun-kompakt start/zutun-ausblenden-offen start/zutun-leer start/reihenfolge start/angeordnet start/zutun-ausgeblendet start/anordnen-knopf start/gleitzeit-sprung start/warnung-unter-quote start/kacheln-paarweise start/kacheln-grosse-schrift start/stempel-ohne-band
-start/zahl-am-symbol start/kachel-fokus start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version
+start/zahl-am-symbol start/kachel-fokus start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version start/zutun-neue-version-server
 start/zutun-anderes-geraet start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
 start/abmelden start/abmelden-menue start/menue-schliessen start/stempel-blatt start/stempel-fehler
 start/stempel-beginn-fokus start/stempel-laeuft tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft horest/stempel-laeuft jahr/stempel-laeuft
@@ -693,7 +726,7 @@ monat/tag-krank-attest monat/tag-angespart monat/tag-ueber-10 monat/tag-notiz-fo
 monat/kalender monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung tag/fehler-am-feld tag/blatt tag/blatt-schliessen-daumen tag/daneben tag/daneben-fehler tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt tag/daneben-breitenwechsel tag/blaettern
 tag/stempel-laeuft-live tag/mehrere-eintraege tag/eintrag-blatt tag/eintrag-blatt-tastatur tag/eintrag-ohne-uhrzeit tag/eintrag-laufende-uhr tag/tagesgrenze-9h
 tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-verlauf-zukunft woche/kommen-zeichnet-neu woche/laeuft-heute tag/alter-tag-kein-werktag woche/alter-tag-kein-werktag monat/alter-tag-kein-werktag urlaub/planen-alter-tag urlaub/planen-alter-tag-gewaehlt woche/tag-sprung urlaub/erweitert urlaub/zusatzurlaub urlaub/mit-planung urlaub/planung-link urlaub/ohne-planung urlaub/ohne-gleittage
-urlaub/planen-blatt urlaub/planen-bleiben urlaub/planen-aufteilung urlaub/brueckentage urlaub/brueckentage-top3 urlaub/brueckentage-alle urlaub/brueckentage-eingetragen urlaub/brueckentage-resturlaub urlaub/krank-und-sondertage-aus urlaub/planung-eingetragen-rueckgaengig urlaub/resturlaub-behalten
+urlaub/planen-blatt urlaub/planen-bleiben urlaub/planen-aufteilung urlaub/brueckentage urlaub/brueckentage-top3 urlaub/brueckentage-alle urlaub/brueckentage-eingetragen urlaub/brueckentage-alle-geplant urlaub/bruecke-tippen-planen urlaub/brueckentage-resturlaub urlaub/krank-und-sondertage-aus urlaub/planung-eingetragen-rueckgaengig urlaub/resturlaub-behalten
 urlaub/brueckentage-sortiert urlaub/planung-feiertag urlaub/blatt-esc urlaub/bruecke-rueckfrage urlaub/resturlaub-frist einstellungen/aussehen einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange
 einstellungen/aussehen-zurueck einstellungen/aussehen-schalter-zeile einstellungen/aussehen-glas-aus einstellungen/aussehen-glas einstellungen/aussehen-hintergrund einstellungen/aussehen-abmeldefrage einstellungen/aussehen-kuerzel einstellungen/aussehen-anordnen einstellungen/aussehen-ohne-sprung
 einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat einstellungen/regeln-ab-datum einstellungen/regeln-ho-modus einstellungen/feiertag-eigener einstellungen/arbeitszeit
@@ -3096,7 +3129,7 @@ class BrueckentageImFolgejahr(unittest.TestCase):
         self.assertGreater(len({v["urlaub"][0][:7] for v in liste}), 1)                    # „Alle“ zeigt mehrere Monats-Überschriften
         belegt, top = set(), 0
         for v in sorted(liste, key=lambda v: v["rang"]):          # wie brueckeTop in urlaub.js
-            if v["status"] != "eingetragen" and not belegt & set(v["urlaub"]):
+            if not belegt & set(v["urlaub"]):
                 belegt |= set(v["urlaub"]); top += 1
         self.assertGreaterEqual(top, 3)
 

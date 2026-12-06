@@ -78,10 +78,12 @@ export const DEMO_PLANUNG = [
   ["urlaub/mit-planung", "urlaub", `${URLAUB_START()} if (!document.querySelector("#planung")) throw new Error("Abschnitt Urlaubsplanung fehlt");
     const k = document.querySelectorAll("#inhalt .pl-neu"); if (k.length !== 1 || !k[0].closest(".card")?.querySelector("h2")?.textContent.startsWith("Erholungsurlaub")) throw new Error("Urlaub planen nicht genau einmal in der Karte Erholungsurlaub");
     if (document.body.dataset.design === "handy" && k[0].offsetHeight < 44) throw new Error("Urlaub planen unter 44 px");
-    const auf = document.querySelector("#inhalt details.br-alle"); if (!auf) throw new Error("Alle Vorschläge nicht einklappbar");
-    // URLAUB_START klappt fürs Bild alle Abschnitte zu; „ab Werk“ zeigt darum die frisch gebaute Karte nach dem Zurücksetzen des Speichers
-    if (speicher.l("ho_bruecken_alle", "") !== "" || / br-alle"[^>]* open/.test(brueckenKarte(jahr, window.urlaubDaten.brueckentage))) throw new Error("Alle Vorschläge ab Werk nicht zu");
-    if (!/^Alle [0-9]+ Vorschläge$/.test(auf.querySelector("summary").textContent)) throw new Error("Zahl der Vorschläge fehlt: " + auf.querySelector("summary").textContent);`],
+    // Seit 06.12.2026 fehlen Vorschläge mit geplantem Urlaub; der Demo-Urlaub liegt mit der Prüf-Uhr (November) oft über Weihnachten, dann bleibt im
+    // laufenden Jahr kein „Alle“. Geprüft wird darum die frisch gebaute Karte des Folgejahres (ganz in der Zukunft); URLAUB_START klappt fürs Bild alles zu
+    const __karte = brueckenKarte(jahr + 1, (await api("GET", "/urlaub/" + (jahr + 1))).brueckentage);
+    if (!__karte.includes('<details class="auf br-alle"')) throw new Error("Alle Vorschläge nicht einklappbar");
+    if (speicher.l("ho_bruecken_alle", "") !== "" || / br-alle"[^>]* open/.test(__karte)) throw new Error("Alle Vorschläge ab Werk nicht zu");
+    if (!/<summary>Alle [0-9]+ Vorschläge</.test(__karte)) throw new Error("Zahl der Vorschläge fehlt");`],
   // Nacharbeit UX-Prüfung 05.12.2026: Links aus „Zu tun“ (#/urlaub/planung) landen beim Knopf „Urlaub planen“ (fokussiert, sichtbar), nicht bei „Geplant“
   ["urlaub/planung-link", "urlaub", `${URLAUB_START()} location.hash = "#/urlaub/planung"; await __ruhig();
     const k = document.activeElement; if (!k?.matches("#inhalt .pl-neu")) throw new Error("Urlaub planen nicht fokussiert: " + (k?.className || k?.tagName));
@@ -133,14 +135,59 @@ export const DEMO_PLANUNG = [
     const monate = [...__karte.querySelectorAll(".br-alle > h3.br-monat")].map(h => MONATE.indexOf(h.textContent.split(" ")[0]));
     if (monate.length < 2 || monate.some((m, i) => m < 0 || (i && m <= monate[i - 1]))) throw new Error("Brückentage: Monate fehlen oder nicht aufsteigend: " + monate);
     __karte.querySelector(".br-alle summary").scrollIntoView({block: "start"});`],
-  // Auftrag 05.12.2026: der beste Vorschlag als Urlaub eingetragen (Wegwerf-Daten der Demo): oben fehlt er, unter „Alle“ mit ✓ und ohne Knopf
-  ["urlaub/brueckentage-eingetragen", "urlaub", `${URLAUB_START()} const __b = (await api("GET", "/urlaub/" + jahr)).brueckentage.filter(v => v.status === "offen").sort((x, y) => x.rang - y.rang)[0];
-    if (!__b) throw new Error("Brückentage: kein offener Vorschlag");
-    for (const datum of __b.urlaub) if (await __api("PUT", "/tag", {datum, art: "urlaub"}) !== 200) throw new Error("Urlaub lässt sich nicht eintragen: " + datum);
-    zeigen(); await __ruhig(); ${BRUECKEN_KARTE} await __alleAuf();
-    const z = [...__karte.querySelectorAll(".br-alle .bruecke")].find(x => x.textContent.includes("schon eingetragen"));
-    if (!z || z.tagName === "BUTTON") throw new Error("Eingetragener Vorschlag fehlt oder ist antippbar");
-    z.scrollIntoView({block: "center"});`],
+  // Entscheidung des Entwicklers 06.12.2026 (vorher: ✓ „schon eingetragen“): nur der erste Urlaubstag des besten Vorschlags im Folgejahr geplant
+  // (Wegwerf-Daten der Demo): jeder Vorschlag mit diesem Tag verschwindet, oben wie unter „Alle“, der Zähler „Alle N Vorschläge“ sinkt mit
+  ["urlaub/brueckentage-eingetragen", "urlaub", `${URLAUB_START()} ${BRUECKEN_FOLGEJAHR}
+    const __vorher = (await api("GET", "/urlaub/" + jahr)).brueckentage, __tag = [...__vorher].sort((x, y) => x.rang - y.rang)[0]?.urlaub[0];
+    if (!__tag) throw new Error("Brückentage: kein Vorschlag");
+    if (await __api("POST", "/planung", {art: "urlaub", von: __tag, bis: __tag}) !== 200) throw new Error("Urlaub lässt sich nicht planen: " + __tag);
+    const __nachher = (await api("GET", "/urlaub/" + jahr)).brueckentage;
+    if (__nachher.some(v => v.urlaub.includes(__tag))) throw new Error("Vorschlag mit geplantem Tag bleibt: " + __tag);
+    await zeigen(); await __ruhig(); ${BRUECKEN_KARTE}
+    if (__karte.querySelector(".br-alle summary")?.textContent !== "Alle " + __nachher.length + " Vorschläge") throw new Error("Zähler Alle Vorschläge falsch");
+    if (/eingetragen/.test(__karte.innerText)) throw new Error("Status eingetragen steht noch da");
+    __karte.scrollIntoView({block: "start"});`],
+  // Entscheidung des Entwicklers 06.12.2026 (Beispiel am Gerät: Urlaub über Weihnachten geplant): sind im laufenden Jahr alle Vorschläge belegt,
+  // zeigt die Karte den Leertext; geplant wird vom ersten bis zum letzten Urlaubstag aller Vorschläge (Wegwerf-Daten der Demo)
+  ["urlaub/brueckentage-alle-geplant", "urlaub", `${URLAUB_START()} const __l = (await api("GET", "/urlaub/" + jahr)).brueckentage.flatMap(v => v.urlaub).sort();
+    if (!__l.length) throw new Error("Brückentage: kein Vorschlag zum Planen");
+    if (await __api("POST", "/planung", {art: "urlaub", von: __l[0], bis: __l.at(-1)}) !== 200) throw new Error("Urlaub lässt sich nicht planen: " + __l[0]);
+    if ((await api("GET", "/urlaub/" + jahr)).brueckentage.length) throw new Error("Brückentage: Vorschläge trotz Plan");
+    await zeigen(); await __ruhig(); ${BRUECKEN_KARTE}
+    if (__karte.querySelector(".bruecke") || !__karte.innerText.includes("Keine Brückentage mehr in " + jahr)) throw new Error("Leertext der Brückentage fehlt");
+    __karte.scrollIntoView({block: "start"});`],
+  // Entscheidung des Entwicklers 06.12.2026: Tippen auf den besten Vorschlag (echter Klick) öffnet „Urlaub planen“ mit Erholungsurlaub und genau
+  // seinen Urlaubstagen, „Eintragen“ bucht sie: Blatt zu, „Geplant“ zeigt den Zeitraum, der Vorschlag fehlt oben und unter „Alle“ (Zähler stimmt).
+  // Rückgängig stellt ihn wieder her; danach noch einmal gebucht, damit das Bild den gebuchten Stand mit der Rückgängig-Leiste zeigt (Wegwerf-Daten der Demo)
+  ["urlaub/bruecke-tippen-planen", "urlaub", `${URLAUB_START()} ${BRUECKEN_FOLGEJAHR} let __karte;
+    const __finden = () => { __karte = [...document.querySelectorAll("#inhalt .card h2")].find(h => h.textContent === "Brückentage " + jahr)?.closest(".card"); if (!__karte) throw new Error("Karte Brückentage fehlt"); };
+    const __liste = async () => (await api("GET", "/urlaub/" + jahr)).brueckentage;
+    const __buchen = async () => {
+      __finden(); const k = __karte.querySelector(":scope > button.bruecke"); if (!k) throw new Error("Vorschlag oben nicht antippbar");
+      const [von, bis] = JSON.parse(k.dataset.arg), v = (await __liste()).find(x => x.urlaub[0] === von && x.urlaub.at(-1) === bis); if (!v) throw new Error("Vorschlag fehlt in der Antwort: " + von);
+      k.click(); await __ruhig();
+      for (let i = 0; i < 40 && document.querySelector("#pl-vorschau")?.dataset.fertig !== "1"; i++) await __ruhig();
+      if (document.querySelector("#pl-art .on")?.textContent !== "Erholungsurlaub") throw new Error("Blatt nicht mit Erholungsurlaub: " + document.querySelector("#pl-art .on")?.textContent);
+      const n = +(/Im Zeitraum[^0-9]*([0-9]+) Arbeitstag/.exec(document.querySelector("#pl-vorschau").innerText.split(String.fromCharCode(160)).join(" ")) || [])[1];
+      if (n !== v.tage) throw new Error("Blatt zählt " + n + " Tage, Vorschlag " + v.tage);
+      const ok = document.querySelector("#pl-ok"); if (ok.disabled) throw new Error("Eintragen gesperrt");
+      ok.click(); await __ruhig();
+      if (document.querySelector("#blatt.auf")) throw new Error("Blatt nach Eintragen offen");
+      const z = (await api("GET", "/planung")).zeitraeume.find(x => x.art === "urlaub" && x.von === von && x.bis === bis);
+      if (z?.tage !== v.tage) throw new Error("Geplant: Zeitraum oder Tage falsch: " + JSON.stringify(z));
+      const geplant = () => [...document.querySelectorAll("#inhalt .plan-zeile")].some(r => r.innerText.split(String.fromCharCode(160)).join(" ").includes("Erholungsurlaub · " + v.tage + " Tag"));
+      for (let i = 0; i < 40 && !geplant(); i++) await __ruhig();     // „Geplant“ lädt nach dem Neuzeichnen eigens (seitePlanung)
+      if (!geplant()) throw new Error("Karte Geplant ohne den Zeitraum: " + [...document.querySelectorAll("#inhalt .plan-zeile")].map(r => r.innerText).join(" | "));
+      const rest = await __liste(); if (rest.some(x => x.urlaub.includes(von))) throw new Error("Vorschlag nach dem Buchen noch da");
+      __finden(); if ([...__karte.querySelectorAll("button.bruecke")].some(b => JSON.parse(b.dataset.arg)[0] === von)) throw new Error("Vorschlag in der Karte noch da");
+      const s = __karte.querySelector(".br-alle summary"); if (s && s.textContent !== "Alle " + rest.length + " Vorschläge") throw new Error("Zähler falsch: " + s.textContent);
+      return von;
+    };
+    const __von = await __buchen();
+    const r = document.querySelector("#rueck:not([hidden]) [data-klick=rueckgaengig]"); if (!r) throw new Error("Rückgängig fehlt");
+    r.click(); await __ruhig();
+    if (!(await __liste()).some(x => x.urlaub[0] === __von)) throw new Error("Rückgängig stellt den Vorschlag nicht wieder her");
+    await __buchen(); document.querySelector("#planung").scrollIntoView({block: "start"});`],
   // Auftrag 05.12.2026: Rest des Erholungsurlaubs 0 (Anspruch und Übertrag 0, Wegwerf-Daten der Demo): jeder Vorschlag mit „mehr als dein Resturlaub“, bleibt antippbar
   ["urlaub/brueckentage-resturlaub", "urlaub", `${URLAUB_START()}
     if (await __api("PUT", "/urlaub", {jahr, anspruch: 0, uebertrag: 0, eigene_frei: window.urlaubDaten.eigene_frei}) !== 200) throw new Error("Anspruch lässt sich nicht setzen");

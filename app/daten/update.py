@@ -1,5 +1,5 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Update-Prüfung (funktionen.md 8.1, Ausnahme in CLAUDE.md „Update-Prüfung“ seit 18.11.2026): Windows- und Android-App fragen alle 30 Tage (seit 20.11.2026, vorher 7)
+"""Update-Prüfung (funktionen.md 8.1, Ausnahme in CLAUDE.md „Update-Prüfung“ seit 18.11.2026): Windows- und Android-App (seit 06.12.2026 auch der Server (Docker) für Admins) fragen alle 30 Tage (seit 20.11.2026, vorher 7)
 die Nummer der neuesten Release-Version ab. Nur GET an genau RELEASE_API, ohne Token, ohne Weiterleitung, nur tag_name gelesen, kein Download,
 keine Installation. Ab Werk an, abschaltbar (geraet.json, je Gerät). Die Route entscheidet über die Plattform; in Pyodide nie aufgerufen."""
 import json
@@ -12,6 +12,13 @@ from urheber import VERSION
 
 RELEASE_API = "https://api.github.com/repos/davidsaluda/zeiterfassung-app/releases/latest"
 RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest"     # nur als Link für die Person, die App ruft sie nie auf
+DATEIEN = {"desktop": "Zeiterfassung-Windows.zip", "android": "Zeiterfassung-Android.apk",
+           "server": "Zeiterfassung-Server-Docker.zip"}       # Namen der Release-Anhänge je Fassung (fertige_apps und weitergabe_bauen übernehmen sie)
+# „Jetzt aktualisieren“ (Entscheidung des Entwicklers 06.12.2026): nur ein Link auf die Datei des neuesten Release, die App lädt und installiert nichts
+DOWNLOAD = {plattform: f"{RELEASE_SEITE}/download/{datei}" for plattform, datei in DATEIEN.items()}
+HINWEIS = {"desktop": "App beenden, die Zip in einen neuen Ordner entpacken und dort Zeiterfassung.exe starten. Deine Daten bleiben.",
+           "android": "Datei öffnen und Installieren tippen, nicht vorher deinstallieren. Deine Daten bleiben.",
+           "server": "Vorher data/ und ablage/ sichern, dann app/ und anmeldedienst/ ersetzen. Anleitung im Wiki: „Server (Docker)“, Abschnitt „Neue Version installieren“."}   # wie die Anleitung im Wiki
 ABSTAND = timedelta(days=30)                                 # Auftrag 19.11.2026: alle 30 statt 7 Tage
 VERSION_FORM = re.compile(r"\d{8}\.\d{4}", re.ASCII)          # wie urheber.VERSION (JJJJMMTT.HHMM): gleich lang, also als Text vergleichbar; ASCII: andere Ziffern lägen als Text über jeder Version
 TAG = re.compile(r"v?(" + VERSION_FORM.pattern + ")", re.ASCII)   # Form der Release-Tags (git: v20261118.1825)
@@ -102,7 +109,7 @@ def schalten(daten: str, an) -> dict:
 
 
 def stand(daten: str, verfuegbar: bool) -> dict:
-    """Antwort für GET /api/update. verfuegbar: Die Plattform darf fragen (Windows- oder Android-App, nicht über den Fern-Anschluss)."""
+    """Antwort für GET /api/update. verfuegbar: Diese Anfrage darf die Prüfung sehen (Windows- oder Android-App, nicht über den Fern-Anschluss; Server nur Admins)."""
     g = sicherung.geraet_lesen(daten)
     return {"verfuegbar": verfuegbar, "an": g["update_pruefen"], "zuletzt": g["update_zuletzt"], "neueste": g["update_neueste"], "eigene": VERSION,
             "neuer": hinweis(g) is not None}

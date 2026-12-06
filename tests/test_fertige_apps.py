@@ -110,3 +110,20 @@ class VersionLesen(unittest.TestCase):
             text = f.read()
         self.assertFalse("split('VERSION = \"')" in text, "eigener Ausschnitt der Version")
         self.assertTrue("fertige_apps.version()" in text, "fertige_apps.version() fehlt")
+
+
+@unittest.skipIf(fertige_apps is None, "nur im Quellprojekt")
+class DateinamenWieJetztAktualisieren(unittest.TestCase):
+    """„Jetzt aktualisieren“ (Entscheidung des Entwicklers 06.12.2026) verlinkt …/releases/latest/download/<Datei>: Die Namen der Release-Anhänge
+    stehen nur in update.DATEIEN, fertige_apps übernimmt sie; die Hilfe nennt den Knopf in der Datenschutz-Aussage."""
+
+    def test_namen_aus_update(self):
+        from daten import update
+        self.assertEqual((fertige_apps.WINDOWS_ZIP, fertige_apps.ANDROID_APK, fertige_apps.NAS_ZIP), (update.DATEIEN["desktop"], update.DATEIEN["android"], update.DATEIEN["server"]))
+        from werkzeuge.bauen import weitergabe_bauen
+        self.assertEqual(weitergabe_bauen.FERTIGE_APPS, tuple(f"fertige-apps/{o}/{update.DATEIEN[p]}" for o, p in (("windows", "desktop"), ("android", "android"), ("nas", "server"))))
+
+    def test_hilfe_nennt_den_knopf(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "app", "web", "seiten", "hilfe.js"), encoding="utf-8") as f:
+            hilfe = f.read()
+        self.assertIn("<b>Jetzt aktualisieren</b> öffnet die Datei der neuesten Version im Browser", hilfe)

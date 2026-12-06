@@ -129,6 +129,7 @@ class Massnahmen(unittest.TestCase):
               mock.patch.dict("sys.modules", {"PyInstaller": mock.Mock(__version__=bau.PYINSTALLER)}),
               mock.patch("importlib.metadata.version", return_value=bau.WEBVIEW),
               mock.patch.object(bau, "sqlite_dll", return_value=os.path.join(ordner, "sqlite3.dll")),    # kein Netz im Test
+              mock.patch.object(bau, "openssl_dlls", return_value={n: os.path.join(ordner, n) for n in bau.OPENSSL_DLLS}),   # ohne Ablage
               mock.patch.object(bau.subprocess, "run") as lauf):
             bau.bauen()
         lauf.assert_called_once()
@@ -338,8 +339,7 @@ class SqliteVonSqliteOrg(unittest.TestCase):
         self.assertEqual(self.bau.SQLITE, "3.54.1")
         self.assertEqual(self.bau.SQLITE_ARCHIV, "https://sqlite.org/2026/sqlite-dll-win-x64-3540100.zip")
         self.assertEqual(self.bau.SQLITE_SHA3, "c2d09c8babb9399277055c057c97a53f1ffd7c5f11d0c1f2118ffdfa39f2daa4")
-        self.assertIn("sqlite3.dll", self.bau.SPEC)
-        self.assertIn("{sqlite!r}", self.bau.SPEC)
+        self.assertIn("{ersatz!r}", self.bau.SPEC)
 
     def test_falsche_pruefsumme_bricht_ab_und_legt_nichts_ab(self):
         """Weicht die Summe ab, bricht der Bau ab; in der Ablage entsteht keine DLL."""
@@ -358,6 +358,133 @@ class SqliteVonSqliteOrg(unittest.TestCase):
         self.assertEqual(laden.call_count, 1)
         with open(pfad, "rb") as f:
             self.assertEqual(f.read(), b"MZ echt")
+
+
+class OpensslAusCpythonBinDeps(unittest.TestCase):
+    """06.12.2026 (Entscheidung des Entwicklers): Die Windows-Fassung bringt OpenSSL 3.5.10 statt der 3.5.9 aus Python 3.15.2 mit.
+    libssl-3.dll und libcrypto-3.dll kommen aus cpython-bin-deps (Bau des CPython-Projekts, gleiche Namen und Einstellungen wie in Python).
+    Der Bau lädt nichts: Die DLLs liegen in einer Ablage außerhalb des Repos und werden bei jedem Bau gegen ihre SHA-256 geprüft."""
+
+    def setUp(self):
+        """Bauskript laden und eine leere Ablage anlegen, auf die OPENSSL_ORT zeigt."""
+        self.bau = bauskript_laden()
+        self.ablage = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.ablage, True)
+        umgebung = mock.patch.dict(os.environ, {self.bau.OPENSSL_ORT: self.ablage})
+        umgebung.start()
+        self.addCleanup(umgebung.stop)
+
+    def ablegen(self, inhalte: dict) -> None:
+        """Legt Dateien {Name: Bytes} in die Ablage."""
+        for name, daten in inhalte.items():
+            with open(os.path.join(self.ablage, name), "wb") as f:
+                f.write(daten)
+
+    def test_feste_fassung_und_summen(self):
+        """Fassung, Herkunft (fester Commit) und je DLL die SHA-256 stehen fest im Bauskript."""
+        self.assertEqual(self.bau.OPENSSL, "3.5.10")
+        self.assertIn("python/cpython-bin-deps", self.bau.OPENSSL_QUELLE)
+        self.assertIn("ef8a8d56d8eb5285bef39a1c6c9887f48b9b9d58", self.bau.OPENSSL_QUELLE)
+        self.assertEqual(self.bau.OPENSSL_DLLS, {
+            "libcrypto-3.dll": "2e9c9fc7863e9eeb8bc5a75b6e149425fe89e55bd6215928daeedba495baa01a",
+            "libssl-3.dll": "bb341d208efc9bd568ee39200c7fe590057a4ffc08f1553978e11cd740e0caa9"})
+
+    def test_fehlende_ablage_bricht_ab(self):
+        """Fehlt eine DLL, bricht der Bau mit Hinweis auf Quelle und Ablage ab, statt still die DLL von Python zu nehmen."""
+        with self.assertRaises(SystemExit) as fehler:
+            self.bau.openssl_dlls()
+        self.assertIn(self.bau.OPENSSL_ORT, str(fehler.exception))
+        self.assertIn("cpython-bin-deps", str(fehler.exception))
+
+    def test_falsche_pruefsumme_bricht_ab(self):
+        """Weicht eine Summe ab, bricht der Bau ab."""
+        self.ablegen({n: b"MZ fremd" for n in self.bau.OPENSSL_DLLS})
+        with self.assertRaises(SystemExit) as fehler:
+            self.bau.openssl_dlls()
+        self.assertIn("Prüfsumme", str(fehler.exception))
+
+    def test_passende_summen_liefern_die_pfade(self):
+        """Stimmen die Summen, liefert openssl_dlls die Pfade in der Ablage, je Name wie in Python."""
+        import hashlib
+        inhalte = {"libcrypto-3.dll": b"MZ crypto", "libssl-3.dll": b"MZ ssl"}
+        self.ablegen(inhalte)
+        with mock.patch.object(self.bau, "OPENSSL_DLLS", {n: hashlib.sha256(d).hexdigest() for n, d in inhalte.items()}):
+            self.assertEqual(self.bau.openssl_dlls(), {n: os.path.join(self.ablage, n) for n in inhalte})
+
+    def test_spec_tauscht_beide_dlls_und_sqlite(self):
+        """Die Spec nimmt libssl-3.dll, libcrypto-3.dll und sqlite3.dll aus der Ablage statt von Python; anderes bleibt."""
+        werte = Massnahmen.spec_ausfuehren(self._massnahmen(), binaries=[("libssl-3.dll", "py", "BINARY"), ("LIBCRYPTO-3.dll", "py", "BINARY"),
+                                                                    ("sqlite3.dll", "py", "BINARY"), ("_ssl.pyd", "py", "EXTENSION")])
+        quellen = {b[0].lower(): b[1] for b in werte["collect"][0][1]}
+        self.assertTrue(quellen["libssl-3.dll"].endswith("libssl-3.dll") and quellen["libssl-3.dll"] != "py")
+        self.assertTrue(quellen["libcrypto-3.dll"].endswith("libcrypto-3.dll") and quellen["libcrypto-3.dll"] != "py")
+        self.assertTrue(quellen["sqlite3.dll"].endswith("sqlite3.dll") and quellen["sqlite3.dll"] != "py")
+        self.assertEqual(quellen["_ssl.pyd"], "py")
+
+    def _massnahmen(self):
+        """Ein Massnahmen-Test mit demselben Bauskript (für spec_ausfuehren)."""
+        fall = Massnahmen("test_onedir_statt_onefile")
+        fall.bau = self.bau
+        self.addCleanup(fall.doCleanups)
+        return fall
+
+    def test_ablage_ohne_umgebungsvariable_in_der_hauptarbeitskopie(self):
+        """Ohne OPENSSL_ORT gilt build/openssl-<Fassung> dieser Arbeitskopie, sonst der Hauptarbeitskopie (git-common-dir):
+        Release und Team-Arbeitskopien finden so dieselbe Ablage, ohne dass jemand eine Umgebungsvariable setzt."""
+        haupt = os.path.join(self.ablage, "haupt")
+        os.makedirs(os.path.join(haupt, ".git"))
+        self.bau.QUELLE = os.path.join(self.ablage, "arbeitskopie")
+        with mock.patch.dict(os.environ, {self.bau.OPENSSL_ORT: ""}),              mock.patch.object(self.bau, "git_gemeinsam", return_value=os.path.join(haupt, ".git")):
+            self.assertEqual(self.bau.openssl_ablagen(), [os.path.join(self.bau.QUELLE, "build", "openssl-3.5.10"),
+                                                          os.path.join(haupt, "build", "openssl-3.5.10")])
+            with mock.patch.object(self.bau, "git_gemeinsam", return_value=""):       # kein Git (etwa die Weitergabe-Kopie)
+                self.assertEqual(self.bau.openssl_ablagen(), [os.path.join(self.bau.QUELLE, "build", "openssl-3.5.10")])
+        self.assertEqual(self.bau.openssl_ablagen(), [self.ablage])                    # die Umgebungsvariable übersteuert
+
+    def test_erste_vollstaendige_ablage_gilt(self):
+        """openssl_dlls nimmt die erste Ablage, in der beide DLLs liegen; fehlen sie überall, nennt der Abbruch alle Orte."""
+        import hashlib
+        leer, voll = os.path.join(self.ablage, "leer"), os.path.join(self.ablage, "voll")
+        os.makedirs(leer)
+        os.makedirs(voll)
+        inhalte = {"libcrypto-3.dll": b"MZ crypto", "libssl-3.dll": b"MZ ssl"}
+        for name, daten in inhalte.items():
+            with open(os.path.join(voll, name), "wb") as f:
+                f.write(daten)
+        with mock.patch.object(self.bau, "OPENSSL_DLLS", {n: hashlib.sha256(d).hexdigest() for n, d in inhalte.items()}):
+            with mock.patch.object(self.bau, "openssl_ablagen", return_value=[leer, voll]):
+                self.assertEqual(self.bau.openssl_dlls(), {n: os.path.join(voll, n) for n in inhalte})
+            with mock.patch.object(self.bau, "openssl_ablagen", return_value=[leer, os.path.join(self.ablage, "fehlt")]):
+                with self.assertRaises(SystemExit) as fehler:
+                    self.bau.openssl_dlls()
+                self.assertIn(leer, str(fehler.exception))
+                self.assertIn("fehlt", str(fehler.exception))
+
+    def test_neueres_openssl_in_python_bricht_ab(self):
+        """Bringt das Python des Bau-Rechners schon ein neueres OpenSSL mit, bricht der Bau ab, statt es still zu verdrängen."""
+        with mock.patch.object(self.bau, "OPENSSL", "3.5.10"):
+            self.bau.openssl_nicht_aelter((3, 5, 9, 0, 0))
+            self.bau.openssl_nicht_aelter((3, 5, 10, 0, 0))
+            with self.assertRaises(SystemExit):
+                self.bau.openssl_nicht_aelter((3, 5, 11, 0, 0))
+
+    def test_paket_hat_genau_die_festen_dlls(self):
+        """Nach dem Bau liegen in _internal genau eine libssl- und eine libcrypto-DLL mit den festen Summen; sonst ein Befund."""
+        import hashlib
+        exe = os.path.join(self.ablage, "Zeiterfassung.exe")
+        intern = os.path.join(self.ablage, self.bau.INTERN)
+        os.makedirs(intern)
+        inhalte = {"libcrypto-3.dll": b"MZ crypto", "libssl-3.dll": b"MZ ssl"}
+        for name, daten in inhalte.items():
+            with open(os.path.join(intern, name), "wb") as f:
+                f.write(daten)
+        with mock.patch.object(self.bau, "OPENSSL_DLLS", {n: hashlib.sha256(d).hexdigest() for n, d in inhalte.items()}):
+            self.assertEqual(self.bau.openssl_befunde(exe), [])
+            with open(os.path.join(intern, "libcrypto-3-x64.dll"), "wb") as f:
+                f.write(b"MZ zweite")
+            self.assertEqual(len(self.bau.openssl_befunde(exe)), 1)
+            os.remove(os.path.join(intern, "libcrypto-3-x64.dll"))
+        self.assertEqual(len(self.bau.openssl_befunde(exe)), 2)       # die echten Summen passen nicht zu den Probe-Inhalten
 
 
 if __name__ == "__main__":

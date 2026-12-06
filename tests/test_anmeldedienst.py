@@ -388,6 +388,9 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertEqual(dict(kopf), {"Host": "x.example", "Cookie": "ho_demo=1", "Origin": "http://x.example"})
         self.assertNotIn("Cookie", dict(anmeldedienst.kopf_weitergeben([("Cookie", f"{anmeldedienst.SITZUNG_COOKIE}=geheim")])))
         self.assertEqual(dict(anmeldedienst.kopf_weitergeben([("Cookie", f"{anmeldedienst.PERSON_COOKIE}=p00000000; ho_demo=1")])), {"Cookie": "ho_demo=1"})
+        # Update-Hinweis nur für Admins (06.12.2026): den Admin-Kopf setzt nur der Anmeldedienst, aus dem Browser fällt er weg
+        self.assertEqual(anmeldedienst.kopf_weitergeben([("X-Zeiterfassung-Admin", "1"), ("x-zeiterfassung-admin", "1"), ("Host", "x.example")]), [("Host", "x.example")])
+        self.assertEqual(anmeldedienst.umgebung({"ordner": "d", "port": 1}, "", 2)["HO_ANMELDEDIENST"], "1")
         _, b, *_ = self.anmelden("ben@example.org")
         echt = json.loads(self.anfrage("GET", "/api/export.json", sitzung=b)[2])
         demo = json.loads(self.anfrage("GET", "/api/export.json", {}, {"Cookie": "ho_demo=1"}, b)[2])
@@ -601,7 +604,8 @@ class H(BaseHTTPRequestHandler):
     def antwort(self):
         laenge = len(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
         d = json.dumps({"ok": True, "daten": os.environ["HO_DATEN"], "methode": self.command, "laenge": laenge,
-                        "authorization": self.headers.get("Authorization"), "cookie": self.headers.get("Cookie")}).encode()
+                        "authorization": self.headers.get("Authorization"), "cookie": self.headers.get("Cookie"),
+                        "admin": self.headers.get("X-Zeiterfassung-Admin"), "anmeldedienst": os.environ.get("HO_ANMELDEDIENST")}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(d)))
@@ -1196,6 +1200,10 @@ class AdminTest(KleinBasis):
             self.assertNotIn(geheim, text)
         self.assertEqual(dict(self.anfrage("GET", "/api/x", sitzung=a)[1]).get(anmeldedienst.ADMIN_KOPF), "1")
         self.assertNotIn(anmeldedienst.ADMIN_KOPF, dict(self.anfrage("GET", "/api/x", sitzung=b)[1]))
+        # Update-Hinweis des Servers (06.12.2026): der Dienst erfährt die Rolle nur vom Anmeldedienst, ein Kopf aus dem Browser macht niemanden zum Admin
+        beim_dienst = lambda s, kopf=None: json.loads(self.anfrage("GET", "/api/update", kopf=kopf, sitzung=s)[2])
+        self.assertEqual((beim_dienst(a)["admin"], beim_dienst(b)["admin"], beim_dienst(b, {anmeldedienst.ADMIN_KOPF: "1"})["admin"]), ("1", "0", "0"))
+        self.assertEqual(beim_dienst(a)["anmeldedienst"], "1")
 
     def test_letzter_admin_geschuetzt(self):
         """Der letzte Admin kann weder die Rolle abgeben noch gesperrt oder gelöscht werden (409); mit einem zweiten Admin geht es."""

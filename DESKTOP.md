@@ -1,6 +1,6 @@
 # Zeiterfassung als Windows-App (portabel) mit Synchronisieren zum Handy
 
-Version 20261206.1600 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
+Version 20261206.2055 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
 (`app/daten/sync.py`, `tests/test_sync.py`). Die portable Fassung für Windows ist gebaut und geprüft, siehe „Bauen und Stand“ unten.
 
 ## Ziel
@@ -130,6 +130,8 @@ pip install pyinstaller==6.22.3 pywebview==6.2.1   # Bauwerkzeug und App-Fenster
 py -3.15 werkzeuge/bauen/desktop_bauen.py    # Ergebnis: dist/Zeiterfassung/ mit Zeiterfassung.exe (onedir); fertige_apps.py packt den Ordner als Zip
 ```
 SQLite (seit 23.11.2026): Statt der `sqlite3.dll` von Python kommt die DLL von sqlite.org in fester Fassung ins Paket (`SQLITE`, `SQLITE_ARCHIV`, `SQLITE_SHA3` in `desktop_bauen.py`).
+
+OpenSSL (seit 06.12.2026): Statt `libssl-3.dll` und `libcrypto-3.dll` von Python (3.5.9 in Python 3.15.2) kommen sie in fester Fassung 3.5.10 aus github.com/python/cpython-bin-deps ins Paket (`OPENSSL`, `OPENSSL_QUELLE`, `OPENSSL_DLLS` in `desktop_bauen.py`). Der Bau lädt sie nicht, sondern nimmt sie aus der Ablage `build/openssl-<Fassung>` (diese Arbeitskopie, sonst die Hauptarbeitskopie; `OPENSSL_ORT` übersteuert) und prüft ihre SHA-256 vor und nach dem Bau. Wie man anhebt: ENTWICKLER „Abhängigkeiten aktualisieren“.
 Der erste Bau lädt das Archiv nach `build/sqlite-<Fassung>/`, danach baut er ohne Netz. Jeder Bau prüft die SHA3-256-Summe von sqlite.org und bricht bei Abweichung ab; nach dem Bau zeigt er die Fassung der DLL im Paket und bricht ab, wenn sie nicht stimmt.
 Geprüft am 16.11.2026 unter Windows 11 mit der gebauten Fassung aus einem kopierten Ordner:
 

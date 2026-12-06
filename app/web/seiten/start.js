@@ -27,12 +27,14 @@ function zutunAlleTage() {
   gruppe.querySelector(".zt-alle")?.remove();
   gruppe.querySelector("a")?.focus();
 }
-// Knopf zum Ziel eines Eintrags: Seite der App oder genau die Release-Seite (neues Fenster, ohne Opener und Referrer); sonst keiner.
+// Knopf zum Ziel eines Eintrags: Seite der App oder genau die Release-Seite bzw. eine Datei daraus aus ZUTUN_RELEASE_DATEIEN (neues Fenster, ohne Opener
+// und Referrer, die Adresse kommt aus der Konstante, nie aus der Antwort); sonst keiner.
 // Einträge zu einer neuen Version (mit e.version) bekommen dazu „Was ist neu?“: Seite der Version im Wiki, bei unlesbarer Nummer die Übersicht.
 function zutunKnopf(e) {
   if (!e.knopf) return "";
   const neu = "version" in e ? wikiLink("Was ist neu?", "/" + (typeof e.version === "string" && ZUTUN_VERSION.test(e.version) ? "Neu-in-" + e.version : "Neuigkeiten"), ' class="btn"') : "";
-  if (e.ziel === ZUTUN_RELEASE) return `<a class="btn prim" href="${ZUTUN_RELEASE}" target="_blank" rel="noopener noreferrer">${esc(e.knopf)}</a>` + neu;
+  const fremd = [ZUTUN_RELEASE, ...ZUTUN_RELEASE_DATEIEN].find(z => z === e.ziel);
+  if (fremd) return `<a class="btn prim" href="${fremd}" target="_blank" rel="noopener noreferrer">${esc(e.knopf)}</a>` + neu;
   return (ZUTUN_ZIEL.test(e.ziel || "") ? `<a class="btn prim" href="${esc(e.ziel)}">${esc(e.knopf)}</a>` : "") + neu;
 }
 // Menü „Ausblenden“ eines Eintrags (UX-Prüfung 05.12.2026: sonst drei Knöpfe je Eintrag): natives details mit „Später“ und „Nicht mehr zeigen“

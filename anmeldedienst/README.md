@@ -74,7 +74,12 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
     als Schlüssel, ohne Datei. Öffnet nur die Sperre je Person über alle Adressen. Wer sie kopiert, rät von vielen Adressen ohne diese Grenze;
     einen Widerruf gibt es nur über ein neues Passwort (auch Zurücksetzen). Abmelden mit dem Häkchen „Gemeinsamer Rechner“ löscht sie im Browser.
 - Mit Sitzung geht jede Anfrage an den Dienst der Person. Host, Origin und Sec-Fetch-Site gehen unverändert weiter, damit die Schutzprüfungen der App greifen.
-  Die Cookies des Anmeldedienstes gehen nicht weiter. Jede Antwort trägt diese Köpfe (gleichnamige Köpfe aus der Antwort der App fallen weg):
+  Die Cookies des Anmeldedienstes gehen nicht weiter.
+- Rolle an den Dienst (seit 06.12.2026, Update-Hinweis nur für Admins): Jede Anfrage mit Sitzung bekommt `X-Zeiterfassung-Admin: 1` (Admin) bzw. `0`
+  (andere Person). Ein gleichnamiger Kopf aus dem Browser wird immer verworfen (`kopf_weitergeben`). Der Dienst glaubt dem Kopf nur mit der Umgebung
+  `HO_ANMELDEDIENST=1`; die setzt allein der Anmeldedienst beim Start des Dienstes (`umgebung`), nie von Hand. Ohne sie fragt ein Server nie nach
+  einer neuen Version und lässt die Update-Prüfung nicht schalten (403). Fehlt der Kopf (interner Anschluss, Geräte), bleibt die gemerkte Rolle.
+- Jede Antwort trägt diese Köpfe (gleichnamige Köpfe aus der Antwort der App fallen weg):
   - `X-Zeiterfassung-Person`: Anzeigename, URL-codiert; daran zeigt die App „Abmelden“ im Menü,
   - `X-Zeiterfassung-Benutzer`: Benutzername, URL-codiert,
   - `X-Zeiterfassung-Admin: 1`, nur wenn die Person Admin ist.

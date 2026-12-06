@@ -206,8 +206,8 @@ class BerichtGrenzfaelle(unittest.TestCase):
         self.assertEqual(self.kurz(2027, date(2027, 12, 31)), [])
 
     def test_eintrag_mit_null_minuten_belegt_den_tag(self):
-        """Ein Eintrag mit 0 Minuten am Fr 07.05.2027 belegt den Tag: kein Vorschlag enthält ihn, Fr 28.05. bleibt. Seit 05.12.2026 mit „Krank“:
-        ein schon eingetragener Urlaubstag bleibt als Vorschlag mit Status „eingetragen“ (test_urlaub.Brueckentage)."""
+        """Ein Eintrag mit 0 Minuten am Fr 07.05.2027 belegt den Tag: kein Vorschlag enthält ihn, Fr 28.05. bleibt. Mit „Krank“; schon
+        eingetragener oder geplanter Urlaub belegt den Tag genauso (seit 06.12.2026, test_urlaub.Brueckentage)."""
         self.db.tag_setzen(date(2027, 5, 7), 0, 0, "krank", "")
         r = self.kurz(2027, date(2026, 11, 26))
         self.assertFalse([v for v in r if v[0] <= "2027-05-07" <= v[1]], r)

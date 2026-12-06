@@ -74,7 +74,8 @@ class MitDienst(unittest.TestCase):
         """Lässt server._lokale_automatik kurz laufen -> (Aufrufe von sync.automatik_schritt, Aufrufe von update.pruefen).
         fehler: Ausnahme, mit der update.pruefen scheitert."""
         halt = threading.Event()
-        with mock.patch.dict(os.environ, HO_PLATTFORM=plattform), mock.patch.object(update, "pruefen", side_effect=fehler) as pruefen, \
+        with mock.patch.dict(os.environ, HO_PLATTFORM=plattform, HO_OHNE_UPDATE=""), mock.patch("urheber.VERSION", "20261201.1742"), \
+                mock.patch.object(update, "pruefen", side_effect=fehler) as pruefen, \
                 mock.patch.object(sync, "automatik_schritt", return_value=((0, None), None)) as schritt, \
                 mock.patch.object(sicherung, "automatik_schritt", return_value=(0, None)):
             faden = threading.Thread(target=server._lokale_automatik, args=(self.db, self.ordner, halt, 0.01), daemon=True)
@@ -407,8 +408,10 @@ class UpdatePruefung(MitDienst):
     def test_lesen_und_schalten(self):
         r = self.gut("GET", "/api/update")
         self.assertEqual(set(r), self.FELDER)
-        self.assertEqual((r["verfuegbar"], r["an"], r["neuer"]), (False, True, False))          # Plattform server: fragt nie
-        r = self.gut("PUT", "/api/update", {"an": False})
+        self.assertEqual((r["verfuegbar"], r["an"], r["neuer"]), (False, True, False))          # Plattform server ohne Anmeldedienst: fragt nie
+        self.assertEqual(self.js("PUT", "/api/update", {"an": False})[0], 403)                 # und schaltet nichts (Sicherheitsprüfung N2)
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+            r = self.gut("PUT", "/api/update", {"an": False})
         self.assertEqual((set(r), r["an"]), (self.FELDER, False))
         self.assertIs(sicherung.geraet_lesen(self.ordner)["update_pruefen"], False)
         self.assertIs(self.gut("GET", "/api/update")["an"], False)                             # nicht aus dem Antwort-Merker
@@ -418,10 +421,69 @@ class UpdatePruefung(MitDienst):
             with self.subTest(plattform=plattform), mock.patch.dict(os.environ, HO_PLATTFORM=plattform):
                 self.assertIs(self.gut("GET", "/api/update")["verfuegbar"], erwartet)
 
+    def admin(self, methode, pfad, daten=None, admin=True):
+        """Anfrage wie hinter dem Anmeldedienst (Plattform server, HO_ANMELDEDIENST=1) mit dessen Admin-Kopf: True "1", False "0" (Person ohne
+        Admin-Recht), None ohne Kopf (z. B. der interne Anschluss) -> (Status, Antwort)."""
+        from routen import eingabe
+        self.addCleanup(eingabe.SERVER_ADMIN.clear)                                     # der Merker gilt für den ganzen Prozess
+        kopf = {"Content-Type": "application/json", **({} if admin is None else {"X-Zeiterfassung-Admin": "1" if admin else "0"})}
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            with mock.patch.dict(os.environ, HO_PLATTFORM="server", HO_ANMELDEDIENST="1"):
+                c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers=kopf)
+                r = c.getresponse()
+                return r.status, json.loads(r.read())
+        finally:
+            c.close()
+
+    def test_server_nur_fuer_admins_hinter_dem_anmeldedienst(self):
+        """Entscheidung des Entwicklers 06.12.2026: Server (Docker) fragt wie Windows und Android, aber nur für Admins. Die Rolle meldet nur der
+        Anmeldedienst (Kopf X-Zeiterfassung-Admin, den er aus dem Browser verwirft); ohne ihn (HO_ANMELDEDIENST) gilt der Kopf nicht."""
+        self.assertIs(self.admin("GET", "/api/update")[1]["verfuegbar"], True)
+        self.assertEqual(self.admin("GET", "/api/update", admin=False)[1]["verfuegbar"], False)
+        self.assertEqual(self.admin("PUT", "/api/update", {"an": False}, admin=False)[0], 403)
+        self.assertIs(sicherung.geraet_lesen(self.ordner)["update_pruefen"], True)
+        self.assertEqual(self.admin("PUT", "/api/update", {"an": False}), (200, {**self.admin("GET", "/api/update")[1], "an": False}))
+        self.assertIs(sicherung.geraet_lesen(self.ordner)["update_pruefen"], False)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)              # ohne Anmeldedienst zählt der Kopf nicht
+        c.request("GET", "/api/update", headers={"X-Zeiterfassung-Admin": "1"})
+        self.assertIs(json.loads(c.getresponse().read())["verfuegbar"], False)
+        c.close()
+
+    def test_server_hinweis_in_zu_tun_nur_fuer_admins(self):
+        """update-da mit „Jetzt aktualisieren“ zur Zip des Servers nur für Admins; andere Personen sehen ihn nicht."""
+        sicherung.geraet_aendern(self.ordner, update_neueste="29991231.2359")
+        ids = lambda admin: {e["id"]: e for e in self.admin("GET", "/api/zutun", admin=admin)[1]["eintraege"]}
+        with mock.patch("urheber.VERSION", "20261201.1742"), mock.patch.object(update, "VERSION", "20261201.1742"):
+            e = ids(True)["update-da"]
+            self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", update.DOWNLOAD["server"]))
+            self.assertNotIn("update-da", ids(False))
+            self.assertNotIn("update-da", {e["id"] for e in self.gut("GET", "/api/zutun")["eintraege"]})   # Server ohne Anmeldedienst
+
+    def test_server_automatik_fragt_nur_nach_einem_admin_und_abschalten_wirkt(self):
+        """Die Abfrage läuft im Hintergrund des Dienstes der Person. Auf dem Server erst, wenn eine Anfrage des Admins kam; aus = keine Anfrage an GitHub."""
+        self.admin("GET", "/api/update", admin=False)
+        self.assertEqual(self.automatik("server")[1], 0)
+        self.admin("GET", "/api/update")
+        self.assertGreater(self.automatik("server")[1], 0)
+        self.assertIs(self.admin("GET", "/api/update", admin=None)[1]["verfuegbar"], False)   # ohne Kopf: kein Admin, aber die Automatik pausiert nicht
+        self.assertGreater(self.automatik("server")[1], 0)
+        gefragt = []
+        with mock.patch.object(update.pruefen, "__defaults__", (lambda a: gefragt.append(a) or (200, b'{"tag_name": "v20261201.1742"}'),)), \
+                mock.patch.dict(os.environ, HO_PLATTFORM="server", HO_ANMELDEDIENST="1", HO_OHNE_UPDATE=""), mock.patch("urheber.VERSION", "20261201.1742"):
+            sicherung.geraet_aendern(self.ordner, update_pruefen=False)
+            server._update_pruefen(self.ordner, date(2026, 12, 6))
+            self.assertEqual(gefragt, [])
+            sicherung.geraet_aendern(self.ordner, update_pruefen=True)
+            server._update_pruefen(self.ordner, date(2026, 12, 6))
+            self.assertEqual(gefragt, [update.RELEASE_API])
+        self.admin("GET", "/api/update", admin=False)                                    # Rolle entzogen („0“ vom Anmeldedienst): wieder still
+        self.assertEqual(self.automatik("server")[1], 0)
+
     def test_schalten_nur_an_oder_aus(self):
         for wert in ("ja", 1, 0, None, [True], {"an": True}):
             with self.subTest(wert=wert):
-                self.assertEqual(self.js("PUT", "/api/update", {"an": wert})[0], 400)
+                self.assertEqual(self.admin("PUT", "/api/update", {"an": wert})[0], 400)
         self.assertIs(sicherung.geraet_lesen(self.ordner)["update_pruefen"], True)
 
     def test_nicht_ueber_den_fern_anschluss(self):
@@ -436,6 +498,30 @@ class UpdatePruefung(MitDienst):
         for plattform, erwartet in (("desktop", True), ("android", True), ("server", False), ("browser", False)):
             with self.subTest(plattform=plattform):
                 self.assertEqual(self.automatik(plattform)[1] > 0, erwartet)
+
+    def test_pruefstaende_fragen_nie(self):
+        """Tests, Design-Prüfung, Testserver und Ablauf-Prüfung fragen nie echt bei GitHub (Auftrag 06.12.2026): Die Prüf-Starter setzen
+        HO_OHNE_UPDATE=1, und ein Stand mit Prüfversion fragt ohnehin nicht (seine Nummer liegt über jedem Release, der Hinweis käme nie)."""
+        self.admin("GET", "/api/update")                                                  # der Dienst des Admins hinter dem Anmeldedienst
+        gefragt = []
+        with mock.patch.object(update.pruefen, "__defaults__", (lambda a: gefragt.append(a) or (200, b"{}"),)):
+            for umgebung, version in (({"HO_OHNE_UPDATE": "1"}, "20261201.1742"), ({"HO_OHNE_UPDATE": ""}, server.urheber.PRUEFVERSION)):
+                with self.subTest(umgebung=umgebung, version=version), mock.patch("urheber.VERSION", version), \
+                        mock.patch.dict(os.environ, HO_PLATTFORM="server", HO_ANMELDEDIENST="1", **umgebung):
+                    self.assertTrue(server.SERVER_ADMIN.is_set())
+                    server._update_pruefen(self.ordner, date(2026, 12, 6))
+            self.assertEqual(gefragt, [])
+
+    def test_pruef_starter_setzen_den_schalter(self):
+        """Jeder Starter von Prüfläufen setzt HO_OHNE_UPDATE=1 für alles, was er startet (auch den Anmeldedienst und seine Dienste)."""
+        wurzel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        for datei in ("tests_laufen.py", "pruef_design.py", "werkzeuge/pruefen/testserver.py", "werkzeuge/pruefen/ablauf_pruefen.py",
+                      "werkzeuge/pruefen/pruef_windows_app.py"):
+            with self.subTest(datei=datei):
+                if not os.path.isfile(os.path.join(wurzel, datei)):
+                    self.skipTest("fehlt in der Weitergabe-Kopie")
+                with open(os.path.join(wurzel, datei), encoding="utf-8") as f:
+                    self.assertIn('"HO_OHNE_UPDATE": "1"', f.read())
 
     def test_fehler_der_pruefung_haelt_die_automatik_nicht_an(self):
         schritte, gefragt = self.automatik("desktop", RuntimeError("kaputt"))

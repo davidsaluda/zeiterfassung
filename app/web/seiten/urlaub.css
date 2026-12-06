@@ -27,5 +27,4 @@
 .br-zeit,.br-ertrag{font-size:14px}
 .br-status{font-size:13px;font-weight:600}
 .br-status.ueber_rest{color:var(--rot-t,var(--rot))}
-.br-status.eingetragen{color:var(--ok-t,var(--ok))}
 details.br-alle>.br-monat{margin:12px 0 6px}   /* Monats-Überschrift über den Vorschlägen des Monats (Entscheidung des Entwicklers 06.12.2026) */

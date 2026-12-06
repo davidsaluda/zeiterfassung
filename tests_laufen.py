@@ -54,7 +54,7 @@ SCHNELL = ("--schnell", "--geaendert")                               # --geaende
 SEIT = "--seit"
 HILFE = ("--help", "-h")
 NUR_IMPORTE = {"test_tests_laufen"}                                  # ihre Texte sind Beispielpfade, keine gelesenen Dateien
-UMGEBUNG = {**os.environ, "PYTHONPATH": "app"}
+UMGEBUNG = {**os.environ, "PYTHONPATH": "app", "HO_OHNE_UPDATE": "1"}   # HO_OHNE_UPDATE: Tests fragen nie echt bei GitHub nach einer neuen Version
 AUSGABE_ENDE = 3000                                                  # so viele Zeichen der Ausgabe einer roten Datei
 ANZAHL_MUSTER = re.compile(r"Ran (\d+) test")
 UEBERSPRUNGEN_MUSTER = re.compile(r"skipped=(\d+)")

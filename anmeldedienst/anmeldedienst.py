@@ -971,11 +971,11 @@ def dienst_koepfe(wert: str) -> dict:
 
 def kopf_weitergeben(kopf: list, ohne_cookie: bool = False) -> list:
     """Kopfzeilen der Anfrage für den Unterprozess: Host, Origin und Co. unverändert (die Schutzprüfungen der App greifen so weiter),
-    ohne hop-by-hop, ohne Content-Length (setzt der Anmeldedienst selbst), nie Authorization (Geräte-Schlüssel) und ohne die Cookies des Anmeldedienstes.
-    ohne_cookie: gar keine Cookies (Anfragen eines Geräts)."""
+    ohne hop-by-hop, ohne Content-Length (setzt der Anmeldedienst selbst), nie Authorization (Geräte-Schlüssel), nie ADMIN_KOPF (die Rolle meldet
+    nur der Anmeldedienst selbst, _weiterleiten) und ohne die Cookies des Anmeldedienstes. ohne_cookie: gar keine Cookies (Anfragen eines Geräts)."""
     aus = []
     for n, w in _ohne_hop(kopf):
-        if n.lower() in ("content-length", "authorization") or (ohne_cookie and n.lower() == "cookie"):
+        if n.lower() in ("content-length", "authorization", ADMIN_KOPF.lower()) or (ohne_cookie and n.lower() == "cookie"):
             continue
         if n.lower() == "cookie":
             w = "; ".join(c.strip() for c in w.split(";") if c.strip() and c.split("=", 1)[0].strip() not in (SITZUNG_COOKIE, PERSON_COOKIE, BEKANNT_COOKIE))
@@ -1008,7 +1008,8 @@ def ip_oder_localhost(host: str) -> bool:
 def umgebung(person: dict, hosts: str, aussen_port: int) -> dict:
     """Umgebung für den Dienst einer Person. Eine leere Host-Liste bleibt leer (der Anmeldedienst lässt dann selbst nur IP-Adressen und localhost
     durch, auch am internen Anschluss); sonst kommen der Anschluss des Dienstes
-    (Gesundheitsprüfung des Anmeldedienstes) und, wenn eingetragen, der interne Anschluss ohne Anmeldung dazu. HO_PLATTFORM fällt weg: Der Dienst läuft als „server“ (auch /mobil/)."""
+    (Gesundheitsprüfung des Anmeldedienstes) und, wenn eingetragen, der interne Anschluss ohne Anmeldung dazu. HO_PLATTFORM fällt weg: Der Dienst läuft als „server“ (auch /mobil/).
+    HO_ANMELDEDIENST=1: Der Dienst glaubt den Admin-Kopf nur dann (Update-Hinweis nur für Admins, routen.eingabe.ANMELDEDIENST)."""
     env = dict(os.environ)
     env.pop("HO_PLATTFORM", None)
     liste = _hosts(hosts, aussen_port)
@@ -1016,7 +1017,7 @@ def umgebung(person: dict, hosts: str, aussen_port: int) -> dict:
         liste.append(f"127.0.0.1:{person['port']}")
         if "intern" in person:
             liste.append(f"127.0.0.1:{person['intern']}")
-    env.update(HO_DATEN=person["ordner"], HOST="127.0.0.1", PORT=str(person["port"]), HO_HOSTS=",".join(liste))
+    env.update(HO_DATEN=person["ordner"], HOST="127.0.0.1", PORT=str(person["port"]), HO_HOSTS=",".join(liste), HO_ANMELDEDIENST="1")
     return env
 
 
@@ -2472,7 +2473,7 @@ class Handler(BaseHTTPRequestHandler):
     def _weiterleiten(self, person: dict, mit_person: bool = False, geraet: bool = False) -> None:
         """Gibt die Anfrage an den Dienst der Person weiter und die Antwort Stück für Stück zurück (Status, Kopf ohne hop-by-hop, Körper).
         mit_person: Anzeigename, Benutzername und Admin-Merker als Kopf zurück (die App zeigt dann „Abmelden“ und die Verwaltung),
-        dazu das Cookie einer verlängerten Sitzung. geraet: Anfrage eines Geräts, keine Cookies an den Dienst."""
+        dazu das Cookie einer verlängerten Sitzung; den Admin-Merker bekommt auch der Dienst (Update-Hinweis nur für Admins). geraet: Anfrage eines Geräts, keine Cookies an den Dienst."""
         if not self.pf.dienst_laeuft(person):
             raise Eingabefehler(TEXT_NICHT_ERREICHBAR, 502)
         koerper = self._koerper
@@ -2482,6 +2483,8 @@ class Handler(BaseHTTPRequestHandler):
                 v.putrequest(self.command, self.path, skip_host=True, skip_accept_encoding=True)
                 for n, w in kopf_weitergeben(self.headers.items(), ohne_cookie=geraet):
                     v.putheader(n, w)
+                if mit_person:                                  # ausdrücklich auch "0": nur so nimmt der Dienst eine entzogene Rolle zurück
+                    v.putheader(ADMIN_KOPF, "1" if _aktiver_admin(person) else "0")
                 if koerper or self.command in ("POST", "PUT", "PATCH", "DELETE"):
                     v.putheader("Content-Length", str(len(koerper)))
                 v.endheaders(koerper or None)

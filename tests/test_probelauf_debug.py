@@ -187,12 +187,12 @@ class Probelauf(unittest.TestCase):
             self.assertIn("Abbruch:", aus)
 
     def test_trockenlauf_mit_probe_nummern_bleiben(self):
-        """Ohne --veroeffentlichen läuft die Probe nach dem Gate mit; die Nummern des Plans bleiben (version_setzen ist Schritt 9)."""
+        """Ohne --veroeffentlichen läuft die Probe nach dem Gate mit; die Nummern des Plans bleiben (version_setzen ist Schritt 10, nach der Bausteine-Prüfung)."""
         a = MitOrt()
         code, aus = self.starten(a)
         self.assertEqual(0, code, aus)
         self.assertEqual(1, len(a.mit(URHEBER)))
-        self.assertIn(" 9. ", next(z for z in aus.splitlines() if "version_setzen.py" in z))
+        self.assertIn("10. ", next(z for z in aus.splitlines() if "version_setzen.py" in z))
         self.assertEqual([], a.mit("version_setzen"))
 
     def test_probe_vor_der_version(self):

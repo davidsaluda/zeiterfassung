@@ -1,8 +1,8 @@
 # © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Gegentests Brückentage neu (Auftrag 05.12.2026, unabhängig vom bauenden Team): jeder Vorschlag aus bericht.brueckentage und GET /api/urlaub/<J>
-trägt zusätzlich name, sterne (1–3) und status. Urlaubstage und freie Tage stehen in den alten Feldern tage und frei
+trägt zusätzlich name, sterne (1–3) und status; schon belegte Vorschläge fehlen (seit 06.12.2026, Klasse Belegt). Urlaubstage und freie Tage stehen in den alten Feldern tage und frei
 (Abweichung vom Auftrag: keine doppelten Felder urlaub_tage/frei_tage). Die alten Felder bleiben (rückwärts verträglich).
-Annahmen, wo der Auftrag nur ein Beispiel nennt: Status-Texte enthalten „eingetragen“, „vorbei“ bzw. „rest“ (Resturlaub), sonst gilt der Vorschlag
+Annahmen, wo der Auftrag nur ein Beispiel nennt: Status-Texte enthalten „vorbei“ bzw. „rest“ (Resturlaub), sonst gilt der Vorschlag
 als offen; Sterne nach freien Tagen je Urlaubstag mit den Beispielgrenzen des Auftrags (>= 4 drei, >= 3 zwei, sonst einer).
 Kalender Bayern ab Werk (Schaltjahr 2028): Hl. Drei Könige Do 06.01., Ostern 16.04., Christi Himmelfahrt Do 25.05., Weihnachten Mo 25./Di 26.12.,
 Neujahr Mo 01.01.2029."""
@@ -32,11 +32,6 @@ ALTE_FELDER = ("urlaub", "von", "bis", "tage", "frei", "anlass", "text")
 def status(v) -> str:
     """Status eines Vorschlags klein geschrieben (leer, wenn das Feld fehlt)."""
     return str(v.get("status", "")).lower()
-
-
-def eingetragen(v) -> bool:
-    """Steht der Vorschlag als „schon eingetragen“?"""
-    return "eingetragen" in status(v)
 
 
 def vorbei(v) -> bool:
@@ -182,94 +177,64 @@ class Sterne(Basis):
         self.assertEqual([v["sterne"] for v in r], sorted(v["sterne"] for v in r))
 
 
-class StatusEingetragen(Basis):
-    """„schon eingetragen“: alle Urlaubstage des Vorschlags sind schon als Urlaub o. ä. eingetragen."""
+class Belegt(Basis):
+    """Schon eingetragener oder geplanter Urlaub (Entscheidung des Entwicklers 06.12.2026): ein Vorschlag mit auch nur einem belegten
+    Urlaubstag wird nicht ausgeliefert, freie Vorschläge bleiben."""
 
-    def test_ohne_eintraege_nichts_eingetragen(self):
-        """Leere Datenbank: kein Vorschlag ist eingetragen, vorbei oder über dem Resturlaub (30 Tage frei)."""
+    def ohne(self, *tage):
+        """Prüft: kein Vorschlag enthält einen der Tage (ISO) als Urlaubstag."""
         for v in self.vorschlaege():
-            self.assertFalse(eingetragen(v) or vorbei(v) or ueber_rest(v), v)
+            self.assertFalse(set(tage) & set(v["urlaub"]), v)
 
-    def test_urlaub_eingetragen(self):
-        """Fr 07.01.2028 als Erholungsurlaub: der Vorschlag bleibt und steht als eingetragen."""
+    def test_ohne_eintraege_alles_offen(self):
+        """Leere Datenbank: jeder Vorschlag ist offen (30 Tage Rest), Fr 07.01. und Fr 26.05.2028 sind dabei."""
+        r = self.vorschlaege()
+        self.assertEqual({v["status"] for v in r}, {"offen"})
+        self.assertTrue(self.finde("2028-01-07") and self.finde("2028-05-26"))
+
+    def test_urlaub_verschwindet(self):
+        """Fr 07.01.2028 als Erholungsurlaub: der Vorschlag verschwindet."""
         self.urlaub(["2028-01-07"])
-        v = self.finde("2028-01-07")
-        self.assertIsNotNone(v)
-        self.assertTrue(eingetragen(v), v)
+        self.ohne("2028-01-07")
 
-    def test_null_minuten_urlaub_zaehlt_als_eingetragen(self):
-        """Urlaubseintrag mit 0 Minuten am Fr 26.05.2028 (ganzer Tag): eingetragen."""
-        self.urlaub(["2028-05-26"])
-        self.assertTrue(eingetragen(self.finde("2028-05-26")))
-
-    def test_gleittag_zaehlt_als_eingetragen(self):
-        """Gleittag am Fr 16.06.2028 (nach Fronleichnam): eingetragen."""
-        self.urlaub(["2028-06-16"], "gleittag")
-        self.assertTrue(eingetragen(self.finde("2028-06-16")))
-
-    def test_weitere_freie_arten_zaehlen_als_eingetragen(self):
-        """Angesparter Urlaub, Familientag und Sonderurlaub (ganzer Tag) am Fr 26.05.2028 (nach Christi Himmelfahrt): je eingetragen."""
-        for art in ("angespart", "familientag", "sonderurlaub_tag"):
+    def test_null_minuten_und_alle_freien_arten(self):
+        """Erholungsurlaub (0 Minuten), Angesparter Urlaub, Gleittag, Familientag und Sonderurlaub am Fr 26.05.2028: je verschwunden."""
+        for art in ("urlaub", "angespart", "gleittag", "familientag", "sonderurlaub_tag"):
             with self.subTest(art=art):
+                self.setUp()
                 self.urlaub(["2028-05-26"], art)
-                v = self.finde("2028-05-26")
-                self.assertIsNotNone(v, art)
-                self.assertTrue(eingetragen(v), art)
+                self.ohne("2028-05-26")
 
-    def test_kind_krank_sperrt_den_tag(self):
-        """Gegentest: „Kind krank“ am Fr 26.05.2028 ist kein Urlaub: kein Vorschlag nutzt den Tag."""
-        self.urlaub(["2028-05-26"], "kind_krank")
-        for v in self.vorschlaege():
-            self.assertNotIn("2028-05-26", v["urlaub"], v)
+    def test_kind_krank_arbeit_krank_sperren(self):
+        """Kind krank, Arbeit (1 Minute Homeoffice) und Krank am Fr 26.05.2028: kein Vorschlag nutzt den Tag."""
+        for art, ho in (("kind_krank", 0), ("", 1), ("krank", 0)):
+            with self.subTest(art=art):
+                self.setUp()
+                self.db.tag_setzen(date(2028, 5, 26), ho, 0, art, "")
+                self.ohne("2028-05-26")
 
-    def test_mehrtaegig_ganz_eingetragen(self):
-        """Ostern Mo 10.–Do 13.04.2028 ganz als Urlaub: eingetragen."""
-        self.urlaub(["2028-04-10", "2028-04-11", "2028-04-12", "2028-04-13"])
-        v = self.finde("2028-04-10")
-        self.assertIsNotNone(v)
-        self.assertTrue(eingetragen(v), v)
-
-    def test_teilweise_nicht_eingetragen(self):
-        """Nur Mo 10.04.2028 eingetragen: kein Vorschlag mit diesem Tag steht als eingetragen, solange ein Tag fehlt."""
+    def test_ein_tag_belegt_ganzer_vorschlag_weg(self):
+        """Nur Mo 10.04.2028 eingetragen: kein Vorschlag mit diesem Tag, auch nicht Ostern Mo 10.–Do 13.04.; Fr 26.05. bleibt."""
         self.urlaub(["2028-04-10"])
-        for v in self.vorschlaege():
-            if "2028-04-10" in v["urlaub"] and len(v["urlaub"]) > 1:
-                self.assertFalse(eingetragen(v), v)
+        self.ohne("2028-04-10")
+        self.assertIsNotNone(self.finde("2028-05-26"))
 
-    def test_eingetragen_nur_wenn_alle_tage_belegt(self):
-        """Jeder als eingetragen markierte Vorschlag hat nur Tage mit Abwesenheits-Eintrag."""
-        self.urlaub(["2028-01-07", "2028-04-10", "2028-12-27", "2028-12-28"])
-        belegt = {"2028-01-07", "2028-04-10", "2028-12-27", "2028-12-28"}
-        for v in self.vorschlaege():
-            if eingetragen(v):
-                self.assertTrue(set(v["urlaub"]) <= belegt, v)
-
-    def test_arbeitstag_ist_nicht_eingetragen(self):
-        """Arbeitseintrag (1 Minute Homeoffice) am Fr 26.05.2028: der Tag ist belegt, aber kein Urlaub: nicht vorgeschlagen, nicht eingetragen."""
-        self.db.tag_setzen(date(2028, 5, 26), 1, 0, "", "")
-        for v in self.vorschlaege():
-            self.assertNotIn("2028-05-26", v["urlaub"], v)
-
-    def test_krank_ist_nicht_eingetragen(self):
-        """Krank am Fr 26.05.2028: kein Vorschlag mit dem Tag steht als eingetragen."""
-        self.urlaub(["2028-05-26"], "krank")
-        for v in self.vorschlaege():
-            if "2028-05-26" in v["urlaub"]:
-                self.assertFalse(eingetragen(v), v)
-
-    def test_jahreswechsel_eingetragen(self):
-        """Mi 27.–Fr 29.12.2028 als Urlaub, Brücke bis Neujahr 2029: eingetragen."""
+    def test_jahreswechsel_verschwindet(self):
+        """Mi 27.–Fr 29.12.2028 als Urlaub (Brücke bis Neujahr 2029): verschwunden, auch jeder andere Vorschlag mit einem dieser Tage."""
         self.urlaub(["2028-12-27", "2028-12-28", "2028-12-29"])
-        v = self.finde("2028-12-27")
-        self.assertIsNotNone(v)
-        self.assertTrue(eingetragen(v), v)
+        self.ohne("2028-12-27", "2028-12-28", "2028-12-29")
+
+    def test_folgejahr_belegt_laesst_dezember(self):
+        """Urlaub nur Di 02.–Fr 05.01.2029: Mi 27.–Fr 29.12.2028 bleibt (seine Urlaubstage sind frei)."""
+        self.urlaub(["2029-01-02", "2029-01-03", "2029-01-04", "2029-01-05"])
+        self.assertIsNotNone(self.finde("2028-12-27"))
 
 
 class StatusVorbei(Basis):
     """„vorbei“ wird ausgeblendet wie heute „nur ab heute“."""
 
     def test_vergangene_nicht_offen(self):
-        """Heute Sa 27.05.2028: kein Vorschlag mit einem Urlaubstag vor heute wird als offen oder eingetragen gezeigt."""
+        """Heute Sa 27.05.2028: kein Vorschlag mit einem Urlaubstag vor heute wird als offen gezeigt."""
         heute = date(2028, 5, 27)
         for v in self.vorschlaege(heute=heute):
             if v["urlaub"][0] < heute.isoformat():
@@ -281,17 +246,15 @@ class StatusVorbei(Basis):
         self.assertIsNotNone(v)
         self.assertFalse(vorbei(v), v)
 
-    def test_eingetragen_und_vorbei_nicht_offen(self):
-        """Fr 07.01.2028 eingetragen, heute 01.03.2028: höchstens als vorbei, nie als offen."""
+    def test_eingetragen_und_vorbei_fehlt(self):
+        """Fr 07.01.2028 eingetragen, heute 01.03.2028: der Vorschlag fehlt."""
         self.urlaub(["2028-01-07"])
-        v = self.finde("2028-01-07", heute=date(2028, 3, 1))
-        if v is not None:
-            self.assertTrue(vorbei(v), v)
+        self.assertIsNone(self.finde("2028-01-07", heute=date(2028, 3, 1)))
 
     def test_jahresende(self):
         """Heute 31.12.2028: nichts mehr offen."""
         for v in self.vorschlaege(heute=date(2028, 12, 31)):
-            self.assertTrue(vorbei(v) or eingetragen(v), v)
+            self.assertTrue(vorbei(v), v)
 
 
 class StatusResturlaub(Basis):
@@ -324,7 +287,7 @@ class StatusResturlaub(Basis):
     def test_regel_wie_urlaubskarte(self):
         """Alle offenen Vorschläge: Hinweis genau dann, wenn tage > Rest der Urlaubskarte."""
         for v in self.vorschlaege():
-            if not (eingetragen(v) or vorbei(v)):
+            if not vorbei(v):
                 self.assertEqual(ueber_rest(v), v["tage"] > self.rest, v)
 
 
@@ -346,7 +309,7 @@ class TeilzeitElternzeit(Basis):
         self.assertFalse([v for v in r if v["urlaub"] == ["2027-05-07"]])
         for v in r:
             self.assertTrue(all(f in v for f in NEUE_FELDER), v)
-            self.assertFalse(eingetragen(v) or vorbei(v), v)
+            self.assertFalse(vorbei(v), v)
 
 
 class RouteUrlaubJahrFelder(unittest.TestCase):

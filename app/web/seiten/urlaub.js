@@ -110,32 +110,32 @@ async function urlaubKarten() {
 const BRUECKE_TOP = 3;                                    // so viele beste Vorschläge stehen oben, der Rest eingeklappt (Auftrag 05.12.2026: am Handy ~27 Blöcke)
 const BRUECKE_ALLE = "ho_bruecken_alle";                // Speicher: Liste „Alle Vorschläge“ aufgeklappt ("1") oder zu
 const BRUECKE_STERNE_MAX = 3;                             // höchste Bewertung, gleich der obersten Stufe von urlaub.BRUECKE_STERNE
-// Status des Servers (bericht._bruecke_status) als Zeichen und Text; „offen“ braucht keinen
-const BRUECKE_STATUS = {eingetragen: ["✓", "schon eingetragen"], ueber_rest: ["!", "mehr als dein Resturlaub"], teilweise: ["", "teilweise eingetragen"]};
-// Karte „Brückentage <j>“ (nur das gezeigte Jahr): oben die BRUECKE_TOP besten noch nicht eingetragenen, möglichst ohne gemeinsamen Urlaubstag
+// Status des Servers (bericht._bruecke_status) als Zeichen und Text; „offen“ braucht keinen. Schon belegte Vorschläge liefert der Server nicht.
+const BRUECKE_STATUS = {ueber_rest: ["!", "mehr als dein Resturlaub"]};
+// Karte „Brückentage <j>“ (nur das gezeigte Jahr): oben die BRUECKE_TOP besten, möglichst ohne gemeinsamen Urlaubstag
 // (brueckeTop), darunter eingeklappt alle nach Monat gruppiert (brueckeMonate). Vorschläge kommen aus GET /urlaub/<J> (Feld brueckentage, nur ab heute).
 // Mit Urlaubsplanung öffnet ein Vorschlag deren Blatt mit diesen Tagen.
 function brueckenKarte(j, liste) {
   const plan = modulAn("planung") && artAn("urlaub");
   const top = brueckeTop(liste);
   const zeilen = nums => nums.map(i => brueckeZeile(liste[i], plan)).join("");
-  const oben = top.length ? zeilen(top) : leerHtml(liste.length ? "Alle Vorschläge sind schon eingetragen." : `Keine Brückentage mehr in ${j}.`);
-  const alle = liste.length > top.length ? `<details class="auf br-alle" data-merken="${BRUECKE_ALLE}"${speicher.l(BRUECKE_ALLE, "") === "1" ? " open" : ""}><summary>${liste.length === 1 ? "1 Vorschlag" : `Alle ${liste.length} Vorschläge`}</summary>${brueckeMonate(liste, zeilen)}</details>` : "";
+  const oben = top.length ? zeilen(top) : leerHtml(`Keine Brückentage mehr in ${j}.`);
+  const alle = liste.length > top.length ? `<details class="auf br-alle" data-merken="${BRUECKE_ALLE}"${speicher.l(BRUECKE_ALLE, "") === "1" ? " open" : ""}><summary>Alle ${liste.length} Vorschläge</summary>${brueckeMonate(liste, zeilen)}</details>` : "";
   return karteMitTitel(`ur-br-${j}-t`, `Brückentage ${j}`, `${oben}${plan && top.length ? `<p class="hinweis">Tippe auf einen Vorschlag, um den Urlaub einzutragen.</p>` : ""}${alle}`, {klasse: "keindruck"});   // Vorschläge sind Bedienung, kein Stand: im Druck füllten sie Seiten (Abnahme 30.11.2026)
 }
-// Nummern der BRUECKE_TOP besten Vorschläge (rang des Servers), ohne schon eingetragene. Zuerst die ohne gemeinsamen Urlaubstag mit einem schon
+// Nummern der BRUECKE_TOP besten Vorschläge (rang des Servers). Zuerst die ohne gemeinsamen Urlaubstag mit einem schon
 // gewählten (sonst stünden oben drei Varianten derselben Brücke); reichen die nicht, füllen die nächstbesten auf, auch mit Überschneidung
 // (Entscheidung des Entwicklers 06.12.2026: immer 3, wenn es 3 gibt).
 function brueckeTop(liste) {
-  const offen = liste.map((b, i) => i).filter(i => liste[i].status !== "eingetragen").sort((a, b) => liste[a].rang - liste[b].rang);
+  const nachRang = liste.map((b, i) => i).sort((a, b) => liste[a].rang - liste[b].rang);
   const belegt = new Set(), top = [];
-  for (const i of offen) {
+  for (const i of nachRang) {
     if (top.length === BRUECKE_TOP) break;
     if (liste[i].urlaub.some(d => belegt.has(d))) continue;
     liste[i].urlaub.forEach(d => belegt.add(d));
     top.push(i);
   }
-  return [...top, ...offen.filter(i => !top.includes(i))].slice(0, BRUECKE_TOP);
+  return [...top, ...nachRang.filter(i => !top.includes(i))].slice(0, BRUECKE_TOP);
 }
 // „Alle Vorschläge“ nach Monat des ersten Urlaubstags (er liegt immer im Jahr der Karte, die freien Tage davor auch mal im Vorjahr), je Monat
 // eine Überschrift „Dezember 2026“, Monate aufsteigend, innerhalb in der Reihenfolge des Servers (Datum); zeilen(nummern) zeichnet die Zeilen.
@@ -148,7 +148,7 @@ function brueckeMonate(liste, zeilen) {
   return [...monate].map(([m, nums]) => `<h3 class="unter br-monat">${MONATE[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>${zeilen(nums)}`).join("");
 }
 // Eine Zeile eines Vorschlags: Name (ohne Namen der Zeitraum, dann nicht doppelt), Sterne (mit Text für den Screenreader), Zeitraum der Urlaubstage, Urlaubstage → freie Tage, Status.
-// Antippbar nur mit Urlaubsplanung und wenn nicht schon eingetragen; „mehr als dein Resturlaub“ bleibt antippbar, das Blatt warnt selbst
+// Antippbar nur mit Urlaubsplanung; „mehr als dein Resturlaub“ bleibt antippbar, das Blatt warnt selbst
 // (Angesparter Urlaub oder Gleittage sind dort wählbar). Der Knopf trägt erste und letzte Urlaubstage selbst, denn die gemerkte Seite (ho_seite_…)
 // steht schon da, bevor die frische gezeichnet ist (Befund Debugging 05.12.2026).
 function brueckeZeile(b, plan) {
@@ -157,7 +157,7 @@ function brueckeZeile(b, plan) {
   const status = statusText ? `<span class="br-status ${b.status}">${zeichen ? `<span aria-hidden="true">${zeichen}</span> ` : ""}${statusText}</span>` : "";
   const inhalt = `<span class="br-kopf"><b>${esc(b.name || b.zeitraum)}</b>${sterne}</span>${b.name ? `<span class="br-zeit">${esc(b.zeitraum)}</span>` : ""}
     <span class="br-ertrag">${b.tage} Urlaubstag${b.tage > 1 ? "e" : ""} <span aria-hidden="true">→</span><span class="sr">, dafür</span> ${b.frei} Tage frei</span>${status}`;
-  return plan && b.status !== "eingetragen" ? `<button type="button" class="zeile bruecke" ${kl("brueckeEintragen", b.urlaub[0], b.urlaub.at(-1))}>${inhalt}</button>` : `<div class="zeile bruecke">${inhalt}</div>`;
+  return plan ? `<button type="button" class="zeile bruecke" ${kl("brueckeEintragen", b.urlaub[0], b.urlaub.at(-1))}>${inhalt}</button>` : `<div class="zeile bruecke">${inhalt}</div>`;
 }
 // Öffnet das Blatt „Urlaub planen“ mit Art Urlaub vom ersten (von) bis zum letzten Urlaubstag (bis, JJJJ-MM-TT) eines Brückentage-Vorschlags.
 function brueckeEintragen(von, bis) {

@@ -1727,11 +1727,15 @@ class AndroidHuelleNurEigeneAdresse(unittest.TestCase):
         with open(os.path.join(wurzel, "android", "app", "src", "main", "java", "de", "zeiterfassung", "app", "MainActivity.java"), encoding="utf-8") as f:
             java = f.read()
         # sonst nur die Play-Store-Seite der WebView, als Intent und nur bei zu alter WebView (Entscheidung des Entwicklers 30.11.2026)
-        self.assertEqual(re.findall(r"https://[^\"\s]+", java), [wiki, issues, quelltext, "https://play.google.com/store/apps/details?id="])
+        from daten import update
+        apk = update.DOWNLOAD["android"]                                         # „Jetzt aktualisieren“ (Entscheidung des Entwicklers 06.12.2026), nur genau diese Datei
+        self.assertEqual(re.findall(r"https://[^\"\s]+", java), [wiki, issues, quelltext, apk, "https://play.google.com/store/apps/details?id="])
+        self.assertIn(f'static final String APK = "{apk}";', java)
         self.assertIn(f'static final String WIKI = "{wiki}";', java)
         self.assertIn(f'static final String ISSUES = "{issues}";', java)
         self.assertIn(f'static final String QUELLTEXT = "{quelltext}";', java)
-        self.assertIn('if (a.equals(WIKI) || a.startsWith(WIKI + "/") || a.equals(ISSUES) || a.startsWith(ISSUES + "/") || a.equals(QUELLTEXT)) {', java)
+        self.assertIn('if (a.equals(WIKI) || a.startsWith(WIKI + "/") || a.equals(ISSUES) || a.startsWith(ISSUES + "/") || a.equals(QUELLTEXT) || a.equals(APK)) {', java)
+        self.assertNotIn("startsWith(APK", java)
         self.assertNotIn("startsWith(QUELLTEXT", java)                            # nur genau das Quelltext-Repo, es ist Präfix der anderen Adressen
         self.assertEqual(java.count("Intent.ACTION_VIEW, u)"), 1)                  # ein einziger Weg in den Browser
         self.assertIn("startActivity(new Intent(Intent.ACTION_VIEW, u));", java)
@@ -2909,7 +2913,7 @@ class NeueRoutenSchutz(unittest.TestCase):
                   ("PUT", "/api/kappung/2031", {"uebernahme": "<script>" * 20}), ("PUT", "/api/kappung/2031", {"uebernahme": 5}),
                   ("PUT", "/api/kappung/2031", {"uebernahme": "1000:00"}), ("PUT", "/api/kappung/2031", {"uebernahme": "-1:00"}), ("GET", "/api/kappung/2201", None))
         for methode, pfad, daten in faelle:
-            with self.subTest(pfad=pfad, daten=str(daten)[:60]):
+            with self.subTest(pfad=pfad, daten=str(daten)[:60]), mock.patch.dict(os.environ, HO_PLATTFORM="desktop") if pfad == "/api/update" else contextlib.nullcontext():   # der Server schaltet die Update-Prüfung nur für Admins (403)
                 s, antwort = self.js(methode, pfad, daten)
                 self.assertIn(s, (400, 410))
                 self.assertLess(len(antwort["fehler"]), 200)
@@ -2965,9 +2969,15 @@ class NeueRoutenSchutz(unittest.TestCase):
     def test_update_antwort_nennt_kein_geheimnis(self):
         sicherung.geraet_aendern(self.ordner, github_token="geheimes-test-token", schluessel="ab" * 32)
         for methode, daten in (("GET", None), ("PUT", {"an": True})):
-            s, antwort = self.js(methode, "/api/update", daten)
+            with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+                s, antwort = self.js(methode, "/api/update", daten)
             self.assertEqual((s, set(antwort)), (200, {"verfuegbar", "an", "zuletzt", "neueste", "eigene", "neuer"}))
             self.assertNotIn("geheimes-test-token", json.dumps(antwort))
+        # Server ohne Admin-Recht (auch ohne Anmeldedienst, Sicherheitsprüfung N2): 403 mit eigener Meldung, ein gefälschter Kopf hilft nicht
+        for kopf in ({}, {"X-Zeiterfassung-Admin": "1"}):
+            s, antwort = self.js("PUT", "/api/update", {"an": False}, {"Content-Type": "application/json", **kopf})
+            self.assertEqual((s, antwort), (403, {"fehler": "Das darf nur ein Admin."}))
+        self.assertIs(sicherung.geraet_lesen(self.ordner)["update_pruefen"], True)
 
     def test_demo_aendert_die_einrichtung_nicht(self):
         """Fund K2-Gegenprüfung: Im Demo-Modus schreibt PUT /api/einrichtung nicht in die echte Datenbank (wie die Startwerte)."""
@@ -5168,7 +5178,7 @@ class NurEigeneMeldungenAnDenBrowser(MitDienstK3):
                   ("daten.db.Db.wiederherstellen", "POST", "/api/sicherung/wiederherstellen",
                    {"bestaetigt": True, "daten": base64.b64encode(b"x").decode()}))
         for stelle, methode, pfad, daten in faelle:
-            with self.subTest(stelle=stelle):
+            with self.subTest(stelle=stelle), mock.patch.dict(os.environ, HO_PLATTFORM="desktop") if pfad == "/api/update" else contextlib.nullcontext():
                 self.assertEqual(self.intern(stelle, methode, pfad, daten), (400, server.UNGUELTIGE_EINGABE))
 
     def test_interner_valueerror_beim_lesen(self):
@@ -5186,7 +5196,7 @@ class NurEigeneMeldungenAnDenBrowser(MitDienstK3):
                   ("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(b"kein sqlite").decode()},
                    "Die Datei ist keine Datenbank-Sicherung dieser App (.db)"))
         for methode, pfad, daten, text in faelle:
-            with self.subTest(pfad=pfad, daten=daten):
+            with self.subTest(pfad=pfad, daten=daten), mock.patch.dict(os.environ, HO_PLATTFORM="desktop") if pfad == "/api/update" else contextlib.nullcontext():
                 s, _, b = self.roh(methode, pfad, daten)
                 self.assertEqual((s, json.loads(b)["fehler"]), (400, text))
 
