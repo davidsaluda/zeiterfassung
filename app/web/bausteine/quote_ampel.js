@@ -55,8 +55,9 @@ function quoteKachel(a, art) {
 }
 // Takt bei laufender Uhr (seit heute; gestartet in anlauf.js): je Zeitraum einmal den neuen Stand holen und Stufe, Wort und Satz jeder sichtbaren Ampel
 // durch ihren eigenen Wert (Monat oder Jahr) ersetzen, nur wenn sich etwas ändert.
-// Kein aria-live: Screenreader und Fokus bleiben in Ruhe (wie die anderen Live-Werte der Übersicht).
+// Kein aria-live: Screenreader und Fokus bleiben in Ruhe (wie die anderen Live-Werte der Übersicht). Bei verborgener App nichts (anlauf.js holt beim Zurückkommen).
 async function quoteAmpelLaufend() {
+  if (document.hidden) return;
   const ampeln = [...document.querySelectorAll(".quote-ampel[data-zeitraum]")];
   if (!ampeln.length || !stempelHeute()) return;
   const antworten = {};

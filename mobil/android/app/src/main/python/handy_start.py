@@ -14,11 +14,15 @@ _start_sperre = threading.Lock()                           # zwei Fenster kurz h
 # Fester Port, damit der WebView bei jedem Start denselben Ursprung sieht: Sein Speicher (letzte Sicherung von Hand, Darstellung) gilt je Ursprung
 # und war mit einem freien Port nach jedem Neustart leer (Abnahme 30.11.2026). Nur 127.0.0.1, ohne Zugangs-Cookie antwortet der Dienst nicht.
 HANDY_ANSCHLUSS = 8795
+UPDATE_ABGEBROCHEN = 3                                     # PackageInstaller.STATUS_FAILURE_ABORTED: „Abbrechen“ im Dialog (Android 7–11)
+UPDATE_OK = 0                                              # PackageInstaller.STATUS_SUCCESS
 
 
-def starten(daten: str, web: str, wolke: str, art: str, uebertragen=None, plattform: str = "android", zugang: str = "") -> int:
+def starten(daten: str, web: str, wolke: str, art: str, uebertragen=None, plattform: str = "android", zugang: str = "", api: int = 0) -> int:
     """-> Port des Dienstes. wolke: Übergabe-Ordner oder "" (noch kein Cloud-Ordner gewählt). uebertragen: Aufruf der Hülle, der den Ordner überträgt.
-    zugang: Geheimnis, das die Hülle ihrem WebView als Cookie mitgibt; andere Apps auf dem Gerät kommen ohne es nicht an den Dienst."""
+    zugang: Geheimnis, das die Hülle ihrem WebView als Cookie mitgibt; andere Apps auf dem Gerät kommen ohne es nicht an den Dienst.
+    api: Android-Stufe des Geräts (Umgebung HO_ANDROID_API; daten.update leitet daraus ab, ob das Update still oder mit Dialog läuft)."""
+    os.environ["HO_ANDROID_API"] = str(api)
     with _start_sperre:
         return _starten(daten, web, wolke, art, uebertragen, plattform, zugang)
 
@@ -88,10 +92,21 @@ def _starten(daten, web, wolke, art, uebertragen, plattform, zugang) -> int:
     httpd, db = _dienst_erstellen(server, daten, zugang)
     httpd.RequestHandlerClass._ziel = lambda self: ziel()
     server.tagessicherung(db, daten)
+    _update_melden(daten)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     threading.Thread(target=server._lokale_automatik, args=(db, daten, threading.Event(), 60.0, ziel), daemon=True).start()
-    _zustand.update(port=httpd.server_address[1], geraet=db.geraet, zugang=zugang, db=db)
+    _zustand.update(port=httpd.server_address[1], geraet=db.geraet, zugang=zugang, db=db, daten=daten)
     return _zustand["port"]
+
+
+def _update_melden(daten: str) -> None:
+    """Läuft hier die Version aus update_bereit, war das Selbst-Update erfolgreich: daten.update.installiert_melden räumt den Ordner update/ auf und merkt
+    die Version für den einmaligen Hinweis „Neue Version installiert“ (E4 a; am Desktop macht das der Tausch). Kein Fehler dabei hält den Start an."""
+    from daten import update
+    try:
+        update.installiert_melden(daten)
+    except Exception as e:                                  # die Buchführung des Updates darf den Start der Zeiterfassung nie aufhalten
+        print("Update melden:", type(e).__name__, flush=True)
 
 
 def _dienst_erstellen(server, daten: str, zugang: str):
@@ -170,6 +185,36 @@ def vor_erinnerung(daten: str, web: str, wolke: str, art: str, uebertragen=None,
     faden.start()
     faden.join(frist)
     return ergebnis.get("laeuft")
+
+
+def update_pfad(beim_start: bool = False) -> str:
+    """-> Pfad der geladenen und geprüften APK (daten.update.bereit), sonst "" (auch vor dem Start des Dienstes). Die Hülle nimmt den Pfad nur von hier,
+    nie aus der Seite. beim_start: "" auch dann, wenn die Person genau diese Version im Dialog abgebrochen hat (update_abgelehnt, Android 7–11);
+    „Jetzt installieren“ fragt trotzdem."""
+    daten = _zustand.get("daten")
+    if not daten:
+        return ""
+    from daten import sicherung, update
+    pfad = update.paket_pfad(daten)
+    g = sicherung.geraet_lesen(daten)
+    if not pfad or (beim_start and g.get("update_abgelehnt") == g["update_bereit"].get("version")):
+        return ""
+    return pfad
+
+
+def update_ergebnis(daten: str, status: int) -> None:
+    """Merkt das Ergebnis der Installation (Status des PackageInstallers oder der Hülle) nach festen Regeln: Erfolg nichts; Abbruch im Dialog den Text
+    „abgebrochen“ und die Version (beim Start nicht erneut fragen, das Paket bleibt für „Jetzt installieren“); alles andere wie
+    daten.update.scheitern mit „android“ (Paket weg, morgen neu laden). Nur feste Texte aus daten.update.FEHLER.
+    daten: Datenordner (die Hülle nennt ihn, weil das Ergebnis auch in einem Prozess ohne Dienst ankommen kann)."""
+    if status == UPDATE_OK:
+        return
+    from daten import sicherung, update
+    if status == UPDATE_ABGEBROCHEN:
+        version = (sicherung.geraet_lesen(daten).get("update_bereit") or {}).get("version", "")
+        sicherung.geraet_aendern(daten, update_fehler=update.FEHLER["abgebrochen"], update_abgelehnt=version)
+    else:      # Paket weg: sonst prüfte die Hülle es bei jedem Start neu und lehnte wieder ab
+        update.scheitern(daten, "android")
 
 
 def selbsttest() -> str:

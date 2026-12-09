@@ -6,24 +6,16 @@ was am DOM hängt (ein Handler, Schalter, Hilfe, Prüf-Zustände), prüfen Aussc
 import json
 import os
 import shutil
-import subprocess
 import sys
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import WEB, block, lesen  # noqa: E402
+from tests.testhilfen import node_json as node  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 ZUSTAENDE = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen", "zustaende")
-
-
-def node(programm: str):
-    """Führt programm in Node aus und gibt die letzte Ausgabe als JSON zurück; AssertionError mit stderr bei Fehler."""
-    lauf = subprocess.run(["node", "-e", programm], capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
 
 
 def konstanten(js: str, *namen: str) -> list:

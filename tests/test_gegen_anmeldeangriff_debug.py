@@ -4,23 +4,21 @@ JSON-Fehlerantwort von http.server, Zählung der Geräte-Versuche auf ein offene
 gleiche Antwort wie für Unbekannte) und die Compose-Vorlagen (kein Root, keine Heimnetz-Adressen in der Weitergabe).
 Datumsgrenzen (Jahreswechsel, Schaltjahr, Mitternacht) berührt diese Änderung nicht: Die Sperren zählen nach Monotonic-Uhr, nicht nach Datum."""
 import json
-import os
 import re
-import socket
 import threading
 import unittest
 from unittest import mock
 
 from tests.test_sicherheit import AD_ADRESSE_A, AD_ADRESSE_B, AD_PROXY, AnmeldedienstBasis, ad_passwort, anmeldedienst
+from tests.testhilfen import quelle_lesen as lesen  # noqa: E402
+from tests import testhilfen
 try:
     from werkzeuge.bauen import weitergabe_bauen
 except ImportError:                                                # fehlt in der Weitergabe-Kopie selbst
     weitergabe_bauen = None
 
-WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ZEILE_ZU_LANG = 70 * 1024                                    # über 65536, der Grenze von http.server
 NACHGESCHOBEN = 512 * 1024                                   # ungelesener Rest nach der zu langen Zeile, unter NACHLESEN_HOECHSTENS
-LESEN = 64 * 1024
 IPV6_GLEICHES_NETZ = "2001:db8:0:1::{:x}"                    # Dokumentations-Präfix (RFC 3849), alle im selben /64
 IPV6_ANDERES_NETZ = "2001:db8:0:2::1"
 FALSCH = "falsch-123"
@@ -32,12 +30,7 @@ OHNE_WARTEN = 5                                              # Sekunden: so lang
 
 def roh(port: int, anfrage: bytes) -> bytes:
     """Rohe Anfrage an 127.0.0.1:port senden und alles bis zum Schließen lesen."""
-    with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
-        s.sendall(anfrage)
-        teile = []
-        while chunk := s.recv(LESEN):
-            teile.append(chunk)
-    return b"".join(teile)
+    return testhilfen.roh_senden(port, anfrage)
 
 
 def zerlegen(antwort: bytes):
@@ -187,12 +180,6 @@ class GegenSperreOffenesKontoZeitTest(AnmeldedienstBasis):
         code = "C" * 16
         with mock.patch.object(anmeldedienst, "code_passt", return_value=True):
             self.assertEqual(self.anmelden(self.ids["offen"], code, AD_ADRESSE_A)[0], 409)
-
-
-def lesen(pfad: str) -> str:
-    """Inhalt einer Datei im Repo."""
-    with open(os.path.join(WURZEL, pfad), encoding="utf-8") as f:
-        return f.read()
 
 
 @unittest.skipIf(weitergabe_bauen is None, "nur im Quellprojekt")

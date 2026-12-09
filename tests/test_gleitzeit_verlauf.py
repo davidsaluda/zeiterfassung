@@ -3,7 +3,6 @@
 in einem vergangenen Jahr der 31.12. Erwartete Werte von Hand gerechnet (Voreinstellungen: 40 h Mo–Fr = 480 je Tag, Bayern)."""
 import http.client
 import json
-import os
 import tempfile
 import threading
 import unittest
@@ -13,13 +12,8 @@ from daten import konfig
 import pruefdaten
 from kern import regeln, woche
 from kern.regeln import Abschnitt
-from daten.db import Db
 import server
-
-
-def frisch():
-    """Leere Wegwerf-Datenbank im Temp-Ordner (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "v.db"))
+from tests.vorlage import frisch, standard_db  # noqa: E402
 
 
 def punkte(db, jahr, heute):
@@ -100,9 +94,7 @@ class VerlaufZeitraum(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine frische Datenbank an."""
-        self.addCleanup(konfig.zuruecksetzen)
-        konfig.zuruecksetzen()
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def test_jeder_tag_ein_punkt(self):
         """Eintrag Mo 02.06.2025 HO 8:00, Zeitraum Mo 02.06. bis So 08.06.: 0, dann je Arbeitstag −480, Wochenende ohne Änderung."""

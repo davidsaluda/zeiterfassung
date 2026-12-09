@@ -82,10 +82,6 @@ OHNE_MODULE = (# seit 16.11.2026 (Wunsch: schlanker): Teile der Standardbiblioth
                "_pyrepl", "rlcompleter", "sqlite3.__main__", "_pydatetime", "getopt")
 NICHT_IM_PAKET = OHNE_MODULE + ("setuptools", "packaging", "_distutils_hack", "pyi_rth_setuptools",      # fallen mit W1 von allein weg
                                 "code", "gettext")   # fallen mit W11 von allein weg; codeop lädt traceback (3.15), sqlite3._completer holt der Hook
-NUR_MOBIL = ()                  # seit Runde 2.7 braucht auch der Desktop pruefdaten (POST /api/selbsttest); hier steht nur, was allein Handy und Web brauchen
-# Bewusst nicht im Paket, solange kein App-Code sie importiert. Kommt eine Route, nimmt PyInstaller das Modul von selbst auf;
-# dann den Eintrag streichen (Test test_noch_ohne_route_hat_keinen_aufrufer_in_der_app). kern.eintraege_pruefen hat seit Runde 2.5 /api/pruefen.
-NOCH_OHNE_ROUTE = ()
 PYZ = "PYZ.pyz"                 # Archiv der Python-Module in der gebauten Datei
 BASE_LIBRARY = "base_library.zip"   # Kernmodule (encodings, re, os …), die Python vor dem PYZ braucht; PyInstaller legt sie dort ab
 # Muster (fnmatch, „/“, klein) für Binär- und Datendateien, die nicht ins Paket kommen
@@ -174,8 +170,8 @@ def paket_namen(exe: str) -> set:
 
 def inhalt_befunde(namen: set, module: set) -> list:
     """Vergleicht die Namen im Paket mit den Modulen der App. -> Befunde als Text, leer, wenn jedes App-Modul drin ist
-    (außer NUR_MOBIL und NOCH_OHNE_ROUTE) und kein Modul aus NICHT_IM_PAKET, auch kein Teil davon („xmlrpc.client“ zu „xmlrpc“)."""
-    fehlt = sorted(module - namen - set(NUR_MOBIL) - set(NOCH_OHNE_ROUTE))
+    und kein Modul aus NICHT_IM_PAKET, auch kein Teil davon („xmlrpc.client“ zu „xmlrpc“)."""
+    fehlt = sorted(module - namen)
     drin = sorted(n for n in namen if any(n == m or n.startswith(m + ".") for m in NICHT_IM_PAKET))
     return [f"App-Modul fehlt im Paket: {n}" for n in fehlt] + [f"ausgeschlossen, aber im Paket: {n}" for n in drin]
 
@@ -330,8 +326,6 @@ def bauen() -> str:
         return ausgabe
     arbeit = os.path.join(QUELLE, "build")
     shutil.rmtree(os.path.dirname(ausgabe), ignore_errors=True)                                # kein Rest des letzten Baus bleibt im Ordner
-    if os.path.isfile(os.path.join(ZIEL, NAME + ".exe")):
-        os.remove(os.path.join(ZIEL, NAME + ".exe"))                          # die frühere Fassung als eine Datei (onefile, bis 22.11.2026)
     os.makedirs(arbeit, exist_ok=True)
     ico = os.path.join(arbeit, "zeiterfassung.ico")
     symbol(os.path.join(APP, "web", "icon-180.png"), ico)

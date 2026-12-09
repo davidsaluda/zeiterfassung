@@ -9,34 +9,24 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import threading
 import unittest
 from datetime import date, datetime
-from unittest import mock
 
 from daten import konfig
 from daten import stempel
 from kern import bericht
 from kern import regeln
 from kern.regeln import Abschnitt
-from tests.vorlage import frisch
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
-import server  # noqa: E402
+from tests.vorlage import standard_db as _db  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 TAG = 480
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 QA_DATEI = os.path.join(HIER, "..", "app", "web", "bausteine", "quote_ampel.js")
-
-
-def _db(test):
-    """Leere Datenbank mit Standardregeln, danach wieder Standard."""
-    konfig.zuruecksetzen()
-    test.addCleanup(konfig.zuruecksetzen)
-    return frisch()
 
 
 def _ohne_laeuft(a: dict) -> dict:
@@ -316,11 +306,7 @@ class GegenAmpelRoute(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Plattform auf Server und startet einen Server mit leerer Datenbank auf einem freien Port."""
-        self.umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"})
-        self.umgebung.start()
-        self.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.port = self.httpd.server_address[1]
+        vorlage.server_als_plattform_starten(self)
 
     def tearDown(self):
         """Stoppt den Server und stellt die Umgebung wieder her."""

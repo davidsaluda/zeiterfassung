@@ -13,10 +13,10 @@ from datetime import date
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from daten import sicherung, sync  # noqa: E402
-from daten.db import Db  # noqa: E402
 from routen.routen_sync import SyncRouten  # noqa: E402
 from routen.ziele import eigene_ablage  # noqa: E402
 from webtext import block, lesen  # noqa: E402
+from tests import testhilfen
 
 PW = "Testpasswort-2033"
 TAG = date(2033, 5, 2)
@@ -39,11 +39,7 @@ class Geraete(unittest.TestCase):
 
     def geraet(self, name: str):
         """Ein Gerät mit eigenem Datenordner und Passwort: (Datenbank, Ordner)."""
-        o = os.path.join(self.t, name)
-        os.makedirs(o)
-        db = Db(os.path.join(o, "z.db"), sicherung.geraet_lesen(o)["geraet"])
-        sicherung.passwort_setzen(o, PW)
-        return db, o
+        return testhilfen.geraet_anlegen(self.t, name, PW, "z.db")
 
     def wolke_ziel(self):
         """Der gemeinsame Cloud-Ordner."""
@@ -99,7 +95,7 @@ class MerkwertJeZiel(Geraete):
         sync.synchronisieren(self.a, self.oa, self.wolke_ziel(), PW)           # nur die Wolke hat den neuen Stand
         g = sicherung.geraet_lesen(self.oa)
         eigene = sicherung.sync_name(g["geraet"])
-        abdruck = g["abgleich_gelesen"].get(eigene) or g["abgleich_inhalt"]
+        abdruck = g["abgleich_gelesen"].get(eigene) or g.get("abgleich_inhalt", "")
         alt = {k: v for k, v in g["abgleich_gelesen"].items() if not k.endswith(eigene)}
         sicherung.geraet_aendern(self.oa, **{"abgleich_inhalt": abdruck, "abgleich_gelesen": alt})   # wie eine Gerätedatei vor dem 29.11.2026
         erg = self.a_jetzt()
@@ -127,7 +123,7 @@ class MerkwertJeZiel(Geraete):
 
 
 class Zurueckkehren(Geraete):
-    """Fund 2: „Zurückkehren in die App“ und „Jetzt“ melden nach „Modul aus“ nur ab, wenn alle Läufe dieses Aufrufs ok waren."""
+    """Fund 2: „Zurückkehren in die App“ und „Jetzt“ melden nach „Modul aus“ nur ab, wenn die Abmeldung an jedem eingerichteten Ziel ankam."""
 
     def setUp(self):
         """Legt ein Gerät an, synchronisiert einmal mit der Wolke und schaltet das Modul Sync ein."""
@@ -148,6 +144,10 @@ class Zurueckkehren(Geraete):
             def _sync_ziele(self, pruefen=False, warten=None, melden=False):
                 """Liefert die fest vorgegebenen Ziele."""
                 return ziele
+
+            def _ziel(self):
+                """Der Ordner unter den Zielen (ohne eigene Merkliste), sonst None."""
+                return next((z for z in ziele if not getattr(z, "merk", "")), None)
         Feste.db = db
         return Feste()
 
@@ -161,6 +161,8 @@ class Zurueckkehren(Geraete):
         os.makedirs(kaputt.ordner)
         with open(os.path.join(kaputt.ordner, "abgleich-0123456789abcdef.zsich"), "wb") as f:
             f.write(b"keine Sync-Datei")                 # ungültige fremde Datei: ok=False ohne Ausnahme
+        kaputt.merk = "netz:"                              # als eigener Server: eigenes Ziel neben dem Ordner (Sync-Fund 8: Abmelden je Ziel)
+        sicherung.geraet_aendern(self.o, **{"ablage_adresse": "https://server.example"})
         self.routen([kaputt, self.wolke_ziel()])._sync_jetzt(self.o, {"automatik": True})
         self.assertTrue(sync.letzter_offen(self.o))
 

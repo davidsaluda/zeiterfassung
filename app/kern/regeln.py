@@ -13,9 +13,10 @@ STANDARD_TAGE = "Mo,Di,Mi,Do,Fr"
 WEG_WOCHENSTUNDEN, WEG_TAGE, WEG_JE_TAG = 1, 2, 3                # Teilzeit (R4): nur Wochenstunden, gewählte Tage, Stunden je Tag
 KRANK_ATTEST = "krank_attest"
 SONDERURLAUB, KIND_KRANK = "sonderurlaub_tag", "kind_krank"   # ganze Tage ohne Soll und ohne Abzug vom Urlaub, je mit eigenem Zähler (R5)
+DIENSTBEFREIUNG = "dienstbefreiung_tag"                  # ganzer Tag wie Sonderurlaub, eigener Zähler, kein Jahreslimit (Entscheidung des Entwicklers 09.12.2026)
 ELTERNZEIT = "elternzeit"                                  # Tages-Art: kein Soll, wie ein Tag im Elternzeit-Abschnitt mit 0 h
 # Arten ohne Soll und ohne geplante Arbeitszeit; der Gleittag behält sein Soll nur fürs Gleitzeit-Konto (woche.ENTFALLEN)
-ABWESEND = ("urlaub", "angespart", "gleittag", "krank", KRANK_ATTEST, "familientag", "freizeit", SONDERURLAUB, KIND_KRANK, ELTERNZEIT)
+ABWESEND = ("urlaub", "angespart", "gleittag", "krank", KRANK_ATTEST, "familientag", "freizeit", SONDERURLAUB, KIND_KRANK, DIENSTBEFREIUNG, ELTERNZEIT)
 KRANK = ("krank", KRANK_ATTEST)
 KRANK_IM_DIENST = "krank_dienst"                           # kein Kranktag (ein Arbeitstag), füllt bis zum Tagessoll auf, steht in der Krank-Liste und in der Phase
 BUERO_TAGE_MAX = 5                                         # Annahme „Büro-Tage pro Woche“ der Prognose: 0 bis 5
@@ -51,7 +52,7 @@ def notiz_bereinigen(text: str) -> str:
 
 ARTEN = {"": "", "urlaub": "Erholungsurlaub", "angespart": "Angesparter Urlaub", "gleittag": "Gleittag", "krank": "Krank",
          "krank_attest": "Krank mit Attest", "krank_dienst": "Krank im Dienst", ELTERNZEIT: "Elternzeit", "familientag": "Familientag", "freizeit": "Freizeitausgleich",
-         SONDERURLAUB: "Sonderurlaub", KIND_KRANK: "Kind krank"}
+         SONDERURLAUB: "Sonderurlaub", KIND_KRANK: "Kind krank", DIENSTBEFREIUNG: "Dienstbefreiung"}
 
 
 def kind_krank_max(jahr: int) -> int:
@@ -77,6 +78,12 @@ def ho_grenze(d=None) -> int:
     return k["ho_grenze"] if k["ho_modus"] == "grenze" else 100
 
 
+def ho_grenze_zeitraum(von: date, bis: date, heute=None) -> int:
+    """HO-Grenze für den Zeitraum von bis aus Sicht von heute (Standard: heute), gleich wie konfig.fuer_jahr:
+    vergangener Zeitraum die Regel vom letzten Tag, laufender die heutige, künftiger die vom ersten Tag."""
+    return ho_grenze(min(bis, max(von, heute or date.today())))
+
+
 MAX_TAG_MIN = 600           # höchstens 10 Stunden Arbeitszeit pro Tag (sonst nur mit Freigabe)
 TAG_MIN = 1440              # ein Tag hat 24 Stunden: mehr nimmt kein Eingang an, auch nicht mit Freigabe
 TAG_VOLL = "Ein Tag hat höchstens 24 Stunden"
@@ -98,7 +105,7 @@ def zahl_gueltig(w, von, bis) -> bool:
 
 def tageszeit_gueltig(ho, dst, art: str = "") -> bool:
     """Minuten eines Tages, die nicht aus der Oberfläche kommen (Synchronisieren, Sicherung): ganze Zahlen ab 0, zusammen höchstens 24 Stunden;
-    Sonderurlaub und Kind krank (GANZE_TAGE, R5) ohne Minuten. Arbeitstag und Jahreslimit prüft nur die Eingabe (ganzen_tag_pruefen),
+    Sonderurlaub, Kind krank und Dienstbefreiung (GANZE_TAGE; R5, Entscheidung des Entwicklers 09.12.2026) ohne Minuten. Arbeitstag und Jahreslimit prüft nur die Eingabe (ganzen_tag_pruefen),
     weil sie von Abschnitten und anderen Tagen abhängen, die beim Synchronisieren erst später oder gar nicht mitkommen."""
     if not all(isinstance(m, int) and not isinstance(m, bool) and 0 <= m <= TAG_MIN for m in (ho, dst)) or ho + dst > TAG_MIN:
         return False
@@ -193,17 +200,34 @@ def _ausserhalb_kappen(mit: list, regelzeit) -> dict:
     die Minuten innerhalb minus Pause von Hand (nie unter 0). Rückgabe: {"vor", "nach"} in Minuten."""
     beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
     kapp = {"vor": 0, "nach": 0}
-    for e in mit:
-        vor, nach = _ausserhalb(e, beginn, ende)
+    for e, spanne in zip(mit, _spannen(mit)):
+        vor, nach = _ausserhalb(spanne, beginn, ende)
         kapp["vor"] += vor
         kapp["nach"] += nach
-        e[4] = max(0, min(e[2], ende) - max(e[1], beginn) - pause_von_hand(e))
+        e[4] = max(0, _innen(spanne, beginn, ende) - pause_von_hand(e))
     return kapp
 
 
-def _ausserhalb(e: list, beginn: int, ende: int) -> tuple:
-    """(Minuten vor dem Beginn, Minuten nach dem Ende) der Regelarbeitszeit im Eintrag e."""
-    return max(0, min(e[2], beginn) - e[1]), max(0, e[2] - max(e[1], ende))
+def _spannen(mit: list) -> list:
+    """(von, bis) je Eintrag mit Uhrzeit (nach Kommen sortiert) ohne die Zeit, die ein Eintrag davor schon abdeckt: überlappende Einträge
+    (die Eingabe lehnt sie ab, das Synchronisieren und alte Daten nicht) zählen ihre gemeinsame Zeit nur einmal (K4), wie die Lücken (_luecken)."""
+    spannen, bis = [], mit[0][1] if mit else 0
+    for e in mit:
+        von = max(e[1], bis)
+        spannen.append((von, max(von, e[2])))
+        bis = max(bis, e[2])
+    return spannen
+
+
+def _innen(spanne: tuple, beginn: int, ende: int) -> int:
+    """Minuten der Spanne (von, bis) innerhalb der Regelarbeitszeit [beginn, ende]."""
+    return max(0, min(spanne[1], ende) - max(spanne[0], beginn))
+
+
+def _ausserhalb(spanne: tuple, beginn: int, ende: int) -> tuple:
+    """(Minuten vor dem Beginn, Minuten nach dem Ende) der Regelarbeitszeit in der Spanne (von, bis)."""
+    von, bis = spanne
+    return max(0, min(bis, beginn) - von), max(0, bis - max(von, ende))
 
 
 def _luecken(drin: list, beginn: int, ende: int) -> list:
@@ -224,7 +248,7 @@ def _pflichtpause(mit: list, regelzeit, d: date) -> None:
     Rückgabe für die Anzeige (pausen_aufschluesseln): {"keine": "" oder Grund ohne Pflichtpause ("aus", "ausserhalb"), "spanne", "luecke",
     "luecken" ([von, bis]), "hand" (angerechnete Pause von Hand), "soll" (Pflichtpause nach Regel)} in Minuten."""
     beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
-    innen = [max(0, min(e[2], ende) - max(e[1], beginn)) for e in mit]
+    innen = [_innen(s, beginn, ende) for s in _spannen(mit)]
     # Ein Eintrag ganz außerhalb macht die Zeit bis zur Regelzeit nicht zur Lücke; die laufende Uhr in der Minute des Kommens (0 Minuten) schon
     drin = [e for e, i in zip(mit, innen) if i or beginn <= e[1] < ende]
     if not drin:
@@ -262,16 +286,18 @@ def _rechnen(liste: list, d: date, freigabe, achse=None, aufschluesseln: bool = 
     if achse and regelzeit:
         regelzeit = tuple(map(achse, regelzeit))
     kapp = _ausserhalb_kappen(mit, regelzeit)
-    vorher, nach_kapp = [e[4] for e in liste], [e[4] for e in mit]
+    nach_kapp = [e[4] for e in mit]
     info = _pflichtpause(mit, regelzeit, d)
-    pausen = [pause_von_hand(e) + v - e[4] if e[1] != OHNE_UHRZEIT else 0 for e, v in zip(liste, vorher)]
+    beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
+    # Pause = Zeit innerhalb minus netto, also Pause von Hand höchstens bis zur Zeit innerhalb (K5) plus Abzug der Pflichtpause
+    pause = {id(e): _innen(s, beginn, ende) - e[4] for e, s in zip(mit, _spannen(mit))}
+    pausen = [pause.get(id(e), 0) for e in liste]
     nach_pause = [e[4] for e in mit]
     kapp["ueber"] = 0 if freigabe else _ueber_grenze_kappen(liste, mit, grenze)
     if not aufschluesseln:
         return liste, kapp, pausen, None
-    beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
-    bloecke = [{"art": e[0], "von": e[1], "bis": e[2], "hand": e[3], "kapp": sum(_ausserhalb(e, beginn, ende)), "pflicht": k - p, "ueber": p - e[4]}
-               for e, k, p in zip(mit, nach_kapp, nach_pause)]
+    bloecke = [{"art": e[0], "von": e[1], "bis": e[2], "hand": e[3], "kapp": sum(_ausserhalb(s, beginn, ende)), "pflicht": k - p, "ueber": p - e[4]}
+               for e, s, k, p in zip(mit, _spannen(mit), nach_kapp, nach_pause)]
     info = {**info, "regelzeit": list(regelzeit) if regelzeit else None, "stufen": [list(s) for s in konfig.fuer(d)["pausen"]],
             "kapp": dict(kapp), "bloecke": bloecke, "pflicht": sum(b["pflicht"] for b in bloecke)}
     return liste, kapp, pausen, info
@@ -317,6 +343,7 @@ class Tag:
     kommen: int = -1    # Minuten ab Mitternacht, -1 = ohne Uhrzeit (ho und dst bleiben immer die reine Arbeitszeit)
     gehen: int = -1     # Minuten ab Mitternacht des Tages, nach Mitternacht über 1440
     pause: int = 0      # Minuten Pause zwischen Kommen und Gehen (auch die von der 6-Stunden-Regel gesetzte)
+    befreit: int = 0    # Minuten stundenweise Dienstbefreiung (befreit_min): zählen für Soll/Ist und Gleitzeit, nicht für Quote, Pause und Kappzeit
 
 
 @dataclass
@@ -361,12 +388,6 @@ def weg(a) -> int:
     if _minuten_je_tag(a.tagesminuten):
         return WEG_JE_TAG
     return WEG_WOCHENSTUNDEN if not _gewaehlte_tage(a) and a.wochenstunden > 0 else WEG_TAGE
-
-
-def minuten_je_tag(a) -> dict:
-    """Stunden je Tag des Abschnitts als {Wochentag: Minuten} wie gespeichert (Weg 3), sonst {}. Eingabe: Abschnitt.
-    Rückgabe: eine Kopie, die der Aufrufer ändern darf. Fehler: ValueError nur bei einem ungültigen tagesminuten."""
-    return dict(_minuten_je_tag(a.tagesminuten))
 
 
 def arbeitstage_am(d: date, a) -> list:
@@ -440,8 +461,9 @@ def ist_werktag(d: date, eigene) -> bool:
     return d.weekday() < 5 and not ist_frei(d, eigene)
 
 
-GANZE_TAGE = (SONDERURLAUB, KIND_KRANK)
+GANZE_TAGE = (SONDERURLAUB, KIND_KRANK, DIENSTBEFREIUNG)
 WERKTAG_ARTEN = ("urlaub", "angespart", "gleittag", "familientag")   # summe zählt sie nach der Zählregel Werktag, also nur dort eintragbar
+WERKTAG_ZAEHLER = dict(zip(WERKTAG_ARTEN, ("urlaub", "angespart", "gleittage", "familientage")))   # Art → Zähler in summe
 NUR_ARBEITSTAGE = "{name} nur an Arbeitstagen"
 NUR_WERKTAGE = "{name} nur an Werktagen (nicht am Wochenende, an Feiertagen oder freien Tagen)"
 OHNE_STUNDEN_SPERRE = "{im} wird kein Urlaub gebraucht."
@@ -498,7 +520,8 @@ def zaehlt_werktag_art(d: date, eigene, abschnitte) -> bool:
 
 def ganzen_tag_pruefen(d: date, art: str, minuten: int, eigene, abschnitte, arten: dict, startwerte=None) -> None:
     """Eingabeprüfung ganzer Tage. Urlaub, angesparter Urlaub, Gleittag und Familientag nur an Werktagen (ist_werktag, so zählt sie summe);
-    Sonderurlaub und Kind krank (R5) nur an Arbeitstagen laut Abschnitt und ohne Minuten; andere Arten lässt sie durch. Die Jahreslimits für
+    Sonderurlaub, Kind krank und Dienstbefreiung (GANZE_TAGE; R5, Entscheidung des Entwicklers 09.12.2026) nur an Arbeitstagen laut Abschnitt
+    und ohne Minuten, Jahreslimit nur Kind krank; andere Arten lässt sie durch. Die Jahreslimits für
     Gleittag, Familientag und Kind krank zählen dieselben Tage wie summe (limit_bisher). Ob Familientage im Jahr an sind, prüft der Aufrufer.
     Eingaben: Tag d, Art, Minuten des Tages (HO + Büro), eigene freie Tage, Abschnitte, arten {Datum: Art} der Tage im Jahr von d
     (beim Sammel-Import mit den Tagen davor im selben Zug), startwerte (konfig.Startwerte oder None). Rückgabe: None.
@@ -548,7 +571,7 @@ def bisher_im_jahr(d: date, art: str, arten: dict, startwerte=None, zaehlt=None)
 def ist_elternzeit_tag(d: date, eigene, abschnitte) -> bool:
     """Werktag (Mo–Fr, nicht frei) in einem Elternzeit-Abschnitt ohne Arbeit (0 Std.)."""
     a = abschnitt_fuer(d, abschnitte)
-    return bool(a and a.art == "elternzeit" and a.wochenstunden == 0 and ist_werktag(d, eigene))
+    return ohne_stunden(a) and a.art == ELTERNZEIT and ist_werktag(d, eigene)
 
 
 def zaehlt_als_krank(d: date, art: str, eigene, abschnitte) -> bool:
@@ -565,8 +588,7 @@ def unterbricht_krank(d: date, eigene, abschnitte) -> bool:
     in einem Abschnitt mit 0 h (Elternzeit): Der hat keinen Arbeitstag, soll Kranktage davor und danach aber trotzdem trennen. Keine Fehler."""
     if ist_soll_tag(d, eigene, abschnitte):
         return True
-    a = abschnitt_fuer(d, abschnitte)
-    return a is not None and a.wochenstunden == 0 and ist_werktag(d, eigene)
+    return ohne_stunden(abschnitt_fuer(d, abschnitte)) and ist_werktag(d, eigene)
 
 
 def zaehlt_als_elternzeit(d: date, art: str, eigene, abschnitte) -> bool:
@@ -582,7 +604,48 @@ def aufgefuellt_min(d: date, t, eigene, abschnitte, ab=None) -> int:
     Rückgabe: max(0, Tagessoll − HO − Büro) an einem Soll-Tag ab „ab“ mit Art „Krank im Dienst“, sonst 0. Keine Fehler."""
     if t is None or t.art != KRANK_IM_DIENST or (ab is not None and d < ab) or not ist_soll_tag(d, eigene, abschnitte):
         return 0
-    return max(0, tagessoll_min(d, abschnitte) - t.ho - t.dst)
+    return max(0, tagessoll_min(d, abschnitte) - t.ho - t.dst - befreit_min(d, t, eigene, abschnitte, ab))
+
+
+def befreit_min(d: date, t, eigene, abschnitte, ab=None) -> int:
+    """Zählregel stundenweise Dienstbefreiung (Entscheidung des Entwicklers 09.12.2026): gutgeschriebene Minuten für Ist (Soll/Ist) und Gleitzeit,
+    nicht für die Quote und keine Arbeitszeit für Pause, Kappzeit und Tagesgrenze. Eingaben wie aufgefuellt_min. Rückgabe: t.befreit an einem
+    Soll-Tag ab „ab“ ohne ganztägige Art (ABWESEND: der Tag ist schon erfüllt), höchstens Tagessoll minus HO und Büro, sonst 0 (meldet „Daten
+    prüfen“). Die Grenze gilt hier und nicht nur bei der Eingabe, weil Stempeluhr, Sync, Import und Sicherung den Wert ungeprüft übernehmen. Keine Fehler."""
+    if t is None or not t.befreit or t.art in ABWESEND or (ab is not None and d < ab) or not ist_soll_tag(d, eigene, abschnitte):
+        return 0
+    return min(t.befreit, max(0, tagessoll_min(d, abschnitte) - t.ho - t.dst))
+
+
+BEFREIT_NUR_ARBEITSTAG = "Stunden Dienstbefreiung nur an Arbeitstagen"
+BEFREIT_ZAHL = "Stunden Dienstbefreiung: mindestens 1 Minute"
+BEFREIT_HOECHSTENS = "Stunden Dienstbefreiung höchstens {rest} (Tagessoll minus gearbeitete Zeit)"
+BEFREIT_GANZER_TAG = "Stunden Dienstbefreiung nicht zusammen mit {name}"
+
+
+def befreit_gueltig(w) -> bool:
+    """Minuten Dienstbefreiung, die nicht aus der Oberfläche kommen (Synchronisieren, Sicherung): ganze Zahl von 0 bis TAG_MIN."""
+    return isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= TAG_MIN
+
+
+def befreit_pruefen(d: date, befreit, gearbeitet: int, art: str, eigene, abschnitte, bisher: int = 0) -> None:
+    """Eingabeprüfung stundenweise Dienstbefreiung. Eingaben: Tag, Minuten befreit, gearbeitete Minuten (HO + Büro), Art des Tages, eigene freie
+    Tage, Abschnitte, bisher gespeicherte Minuten. Erlaubt: ganze Zahl ab 1 an einem Soll-Tag, nicht an einem abwesenden Tag (Urlaub, ganzer Tag
+    Dienstbefreiung …), höchstens Tagessoll minus gearbeitet oder „bisher“, je nachdem, was größer ist (kürzen an einem Soll-Tag geht immer).
+    Der gespeicherte Wert selbst (Formular und Eintrag-Blatt schicken ihn unverändert mit, bericht._zeile „befreit_eingetragen“) bleibt erlaubt,
+    auch an einem Tag, der kein Soll-Tag mehr ist, damit ein längerer Block oder ein neuer freier Tag ihn nicht still kürzt; gezählt wird ohnehin
+    gekappt (befreit_min). Rückgabe: None. Fehler: konfig.Meldung mit dem Grund."""
+    if not isinstance(befreit, int) or isinstance(befreit, bool) or befreit < 1:
+        raise konfig.Meldung(BEFREIT_ZAHL)
+    if art in ABWESEND:
+        raise konfig.Meldung(BEFREIT_GANZER_TAG.format(name=ARTEN[art]))
+    if befreit == bisher:
+        return
+    if not ist_soll_tag(d, eigene, abschnitte):
+        raise konfig.Meldung(BEFREIT_NUR_ARBEITSTAG)
+    rest = max(0, tagessoll_min(d, abschnitte) - gearbeitet)
+    if befreit > max(rest, bisher):
+        raise konfig.Meldung(BEFREIT_HOECHSTENS.format(rest=f"{rest // 60:02d}:{rest % 60:02d}"))
 
 
 def ueber_grenze(ho_min: int, ist_min: int, grenze: int) -> bool:
@@ -620,18 +683,21 @@ def zeitraeume_bilden(tage, unterbricht) -> list:
 
 def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None, start=None) -> dict:
     """Auswertung für einen Zeitraum. 'tage' sind die eingetragenen Tage (beliebig viele, werden gefiltert).
-    stichtag: ab diesem Tag zählen Soll-Tage ohne Zeiteintrag und ohne „Krank im Dienst“ als noch geplante Arbeitszeit (Standard: heute).
-    ist_min (HO + Büro) ist die Basis der Quote; ist_soll_min = ist_min + aufgefuellt_min ist das Ist neben dem Soll (R3).
-    sonderurlaub und kind_krank zählen nur an Arbeitstagen laut Abschnitt (R5), Urlaub und Gleittage nach der Zählregel Werktag.
+    stichtag: ab diesem Tag zählen Soll-Tage ohne Zeiteintrag und ohne „Krank im Dienst“ als noch geplante Arbeitszeit (Standard: heute); er wählt auch die HO-Grenze (ho_grenze_zeitraum).
+    ist_min (HO + Büro) ist die Basis der Quote; ist_soll_min = ist_min + aufgefuellt_min + befreit_min ist das Ist neben dem Soll (R3, Dienstbefreiung).
+    dienstbefreiung zählt ganze Tage an Arbeitstagen laut Abschnitt, befreit_min und befreit_tage die stundenweise Dienstbefreiung (befreit_min).
+    sonderurlaub und kind_krank zählen nur an Arbeitstagen laut Abschnitt (R5), krank_dienst nur an Soll-Tagen (K6), Urlaub und Gleittage nach der Zählregel Werktag.
     ab (R6, „Erfassung gültig ab“): Einträge und Kalendertage vor ab zählen nicht (kein Soll, keine Tage). start (Startwerte, nur für Jahressummen
     im Jahr von ab): Start-HO und Start-Büro kommen zu ho_min und dst_min (also in Quote und Ist), Start-Urlaub, -Gleittage, -Kranktage und
     -Kind krank zu den Zählern; HO- und Büro-Tage zählen nur erfasste Tage. Im Ergebnis zusätzlich krank_start und start (Wörterbuch oder None)."""
     stichtag = stichtag or date.today()
+    gr = ho_grenze_zeitraum(von, bis, stichtag)
     if ab is not None:
         von = max(von, ab)
     im = {t.datum: t for t in tage if von <= t.datum <= bis}
     r = dict(ho_min=0, dst_min=0, ho_tage=0, dst_tage=0, urlaub=0, angespart=0, gleittage=0, krank=0, krank_attest=0,
-             krank_dienst=0, familientage=0, sonderurlaub=0, kind_krank=0, elternzeit_tage=0, soll_tage=0, soll_min=0, geplant_min=0, aufgefuellt_min=0, elternzeit_liste=[])
+             krank_dienst=0, familientage=0, sonderurlaub=0, kind_krank=0, dienstbefreiung=0, befreit_tage=0, befreit_min=0, elternzeit_tage=0, soll_tage=0, soll_min=0,
+             geplant_min=0, aufgefuellt_min=0, elternzeit_liste=[])
     for t in im.values():
         r["ho_min"] += t.ho
         r["dst_min"] += t.dst
@@ -639,20 +705,11 @@ def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None
             r["dst_tage"] += 1
         elif t.ho > 0:
             r["ho_tage"] += 1
-        if t.art == KRANK_IM_DIENST:
-            r["krank_dienst"] += 1
     for d in tage_im_zeitraum(von, bis):
         t = im.get(d)
         art = t.art if t else ""
-        if art in WERKTAG_ARTEN and zaehlt_werktag_art(d, eigene, abschnitte):
-            if art == "urlaub":
-                r["urlaub"] += 1
-            elif art == "angespart":
-                r["angespart"] += 1
-            elif art == "gleittag":
-                r["gleittage"] += 1
-            elif art == "familientag":
-                r["familientage"] += 1
+        if art in WERKTAG_ZAEHLER and zaehlt_werktag_art(d, eigene, abschnitte):
+            r[WERKTAG_ZAEHLER[art]] += 1
         if zaehlt_als_krank(d, art, eigene, abschnitte):
             r["krank"] += 1
             r["krank_attest"] += art == KRANK_ATTEST
@@ -660,11 +717,16 @@ def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None
             r["soll_tage"] += 1
             r["sonderurlaub"] += art == SONDERURLAUB                  # nur an Arbeitstagen laut Abschnitt (R5)
             r["kind_krank"] += art == KIND_KRANK
+            r["dienstbefreiung"] += art == DIENSTBEFREIUNG
+            r["krank_dienst"] += art == KRANK_IM_DIENST               # wie die Auffüllung nur an Soll-Tagen (K6)
             if art not in ABWESEND:
                 r["soll_min"] += tagessoll_min(d, abschnitte)
                 if d >= stichtag and not (t and (t.ho or t.dst or art == KRANK_IM_DIENST)):
-                    r["geplant_min"] += tagessoll_min(d, abschnitte)     # noch nicht gearbeitet, aber Soll
+                    r["geplant_min"] += max(0, tagessoll_min(d, abschnitte) - (t.befreit if t else 0))   # noch nicht gearbeitet, aber Soll
         r["aufgefuellt_min"] += aufgefuellt_min(d, t, eigene, abschnitte)
+        befreit = befreit_min(d, t, eigene, abschnitte)
+        r["befreit_min"] += befreit
+        r["befreit_tage"] += befreit > 0
         if zaehlt_als_elternzeit(d, art, eigene, abschnitte):
             r["elternzeit_tage"] += 1
             r["elternzeit_liste"].append(d)
@@ -672,8 +734,7 @@ def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None
     ist = r["ho_min"] + r["dst_min"]
     r["ist_min"] = ist
     r["quote"] = r["ho_min"] / ist if ist > 0 else None
-    gr = ho_grenze(min(bis, date.today()))
-    r["ist_soll_min"] = ist + r["aufgefuellt_min"]
+    r["ist_soll_min"] = ist + r["aufgefuellt_min"] + r["befreit_min"]
     r["quote_rot"] = ueber_grenze(r["ho_min"], ist, gr)
     r["an_grenze"] = an_grenze(r["ho_min"], ist, gr)
     r["plan_min"] = ist + r["geplant_min"]            # bisher gearbeitet plus noch geplantes Soll

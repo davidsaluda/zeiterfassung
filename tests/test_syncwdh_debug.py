@@ -20,6 +20,7 @@ import server  # noqa: E402
 from daten import sicherung, sync  # noqa: E402
 from daten.db import Db  # noqa: E402
 from webtext import block, lesen  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
 
 PW = "Testpasswort-2033"
 T0 = datetime(2033, 5, 2, 9, 0, 0)
@@ -37,7 +38,7 @@ class Staffel(unittest.TestCase):
         self.db = Db(os.path.join(self.t, "zeiterfassung.db"))
         sicherung.passwort_setzen(self.t, PW)
         sicherung.geraet_aendern(self.t, abgleich_auto=True)
-        self.ziel = sicherung.TestZiel()
+        self.ziel = TestZiel()
 
     def tearDown(self):
         """Stellt die Schlüssel-Runden wieder her und entfernt den Temp-Ordner."""
@@ -298,7 +299,7 @@ class WebApp(unittest.TestCase):
 
     def test_online_ohne_drossel(self):
         js = lesen("grundlage.js")
-        self.assertIn('window.addEventListener("online", netzZurueck);', lesen("anlauf.js"))
+        self.assertRegex(lesen("anlauf.js"), r'window\.addEventListener\("online", \(\) => \{[^\n]*netzZurueck\(\); \}\);')
         aus = web("let rueckId = null, KEINE_ABLAGE = false, ZURUECK_ZULETZT = 5; const PLATTFORM = 'browser', modulAn = () => true;"   # Modul an: Befund 163
                   " async function netzSync() { AUFRUFE.push('ablage'); } function beimZurueckkommen() { AUFRUFE.push('zurueck'); }\n"
                   + block(js, "function netzZurueck(") + "netzZurueck(); setImmediate(() => console.log(JSON.stringify(AUFRUFE)));")
@@ -311,9 +312,9 @@ class WebApp(unittest.TestCase):
         self.assertEqual(aus, 0)                                                         # Desktop, Android, Server: Drossel zurück, dann wie beim Zurückkehren
 
 
-def _github_ziel() -> "sicherung.TestZiel":
+def _github_ziel() -> "TestZiel":
     """Ziel im Speicher, das wie GitHub eine eigene Merkliste führt (Vorsilbe github:)."""
-    z = sicherung.TestZiel("github")
+    z = TestZiel("github")
     z.merk = "github:"
     return z
 
@@ -329,7 +330,7 @@ class ZieleGetrennt(unittest.TestCase):
         self.db = Db(os.path.join(self.t, "zeiterfassung.db"))
         sicherung.passwort_setzen(self.t, PW)
         sicherung.geraet_aendern(self.t, abgleich_auto=True, github_repo="konto/repo", github_token="test-token")
-        self.ordner, self.github = sicherung.TestZiel(), _github_ziel()
+        self.ordner, self.github = TestZiel(), _github_ziel()
 
     def tearDown(self):
         """Stellt die Schlüssel-Runden wieder her und entfernt den Temp-Ordner."""

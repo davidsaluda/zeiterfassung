@@ -77,6 +77,7 @@ fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "
   PLATTFORM = d.plattform || "server"; FERN = !!d.fern; if (MIT_SYNC.includes(PLATTFORM)) syncStart(); voreinstellungUebernehmen();
   nachErsterSeite(() => { netzAutomatik(); githubAutomatik(); versionBeobachten(); });   // erst zeichnen, dann ins Netz (Befund „Start hängt“)
   nachErsterSeite(neuAnbieten);                         // „Neu in dieser Version“ erst, wenn die Version bekannt und die Seite gezeichnet ist
+  if (["desktop", "android"].includes(PLATTFORM) && !FERN) nachErsterSeite(updateInstalliertMelden);   // einmal „Neue Version installiert“ nach einem Selbst-Update
   // Dienst-Skript (sw.js): Die Oberfläche bleibt im Gerät, die App startet vom Home-Bildschirm auch ohne Verbindung. Nur auf dem Server.
   if (PLATTFORM === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (PLATTFORM === "browser" && seitenName() === "start" && sichernFaellig()) zeigen();
@@ -94,9 +95,18 @@ async function voreinstellungUebernehmen() {
     darstellung(); if (seitenName() === "einstellungen") zeigen();
   } catch (e) { /* ohne Verbindung: beim nächsten Start */ }
 }
-window.addEventListener("online", () => { OHNE_NETZ = false; zeigen(); });
-window.addEventListener("online", netzZurueck);                          // Netz wieder da: gleich synchronisieren (grundlage.js)
-window.addEventListener("offline", () => { if (PLATTFORM !== "browser") zeigen(); });      // die eigenständige Web-App rechnet im Gerät und braucht kein Netz
+// Netz kommt oder geht: Seite neu zeichnen, aber nie über eine Eingabe hinweg (sonst wären Wert und Fokus weg); kommt es, dann nur der Hinweis „Neuer Stand“.
+window.addEventListener("online", () => { OHNE_NETZ = false; if (!eingabeOffen()) zeigen(); else if ($("#inhalt .ohne-netz")) neuerStandHinweis(); netzZurueck(); });   // Netz wieder da: gleich synchronisieren (grundlage.js); einen neuen Stand meldet dann neuZeichnen
+window.addEventListener("offline", () => { if (PLATTFORM !== "browser" && !eingabeOffen()) zeigen(); });      // die eigenständige Web-App rechnet im Gerät und braucht kein Netz
+// Jede Eingabe gilt als ungespeichert, bis ein Schreibzugriff gelingt (eingabeGespeichert) oder die Seite neu gezeichnet wird: Sync und Netzwechsel
+// zeichnen dann nicht darüber (eingabeOffen), auch bei Auswahl und Haken vor einem eigenen „Speichern“. Ausgenommen: Suchfelder (filtern nur) und
+// Schalter, die gleich nur im Gerät speichern (data-nur-geraet: ohne Schreibzugriff löschte nichts den Merker, und das Band „Neuer Stand“ käme ohne Grund).
+const OHNE_MERKER = "[type=search], [type=file], [data-nur-geraet]";
+// Setzt den Merker „geaendert“ für eine Eingabe in #inhalt (außer auf der Seite Suche und bei OHNE_MERKER).
+function eingabeMerken(ev) {
+  if (seitenName() !== "suche" && !ev.target.matches(OHNE_MERKER)) $("#inhalt").dataset.geaendert = 1;
+}
+$("#inhalt").addEventListener("input", eingabeMerken);
 $("#j-zurueck").onclick = () => setJahr(jahr - 1);
 $("#j-vor").onclick = () => setJahr(jahr + 1);
 $("#j-heute").onclick = () => setJahr(heute.getFullYear());
@@ -117,28 +127,33 @@ $("#zu-heute").onclick = zumHeutigenTag;
 // (sonst bliebe es über der neuen Seite). Zurück bei offenem Blatt schließt nur das Blatt (blattVerlauf).
 window.addEventListener("hashchange", () => { if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); } blattZuOhneFrage(); seiteImVerlauf(); zeigen(); });
 window.addEventListener("popstate", blattVerlauf);
+document.addEventListener("click", blattKlickMerken, true);     // Auslöser eines Blatts auch ohne Fokus (Safari, bausteine/blatt.js)
+document.addEventListener("focusin", blattFokusGewechselt);
 if (!history.state) history.replaceState({tiefe: 0}, "");          // erster Eintrag der App in diesem Tab
 verlaufMerken();
 const OHNE_SPERRE = ["syncScannen"];                                // derselbe Knopf beendet das Lesen des QR-Codes
-setInterval(() => {
-  gleitzeitLaufend();
+// Sekundentakt: Ohne laufende Uhr steht alles still (den Wechsel beim Kommen und Gehen zeichnet stempelAnzeige). Bei verborgener App nur die Prüfung
+// der Regelarbeitszeit; gezeichnet wird wieder mit dem ersten Takt nach dem Zurückkommen.
+function sekundenTakt() {
   if (!stempelDaten || !stempelDaten.laeuft) return;
   regelzeitPruefen();
+  if (document.hidden) return;
+  gleitzeitLaufend();
   const s = uhr(stempelSekunden());
   [$("#b-uhr"), $("#s-uhr")].forEach(e => { if (e) e.textContent = s; });
-}, 1000);
+}
+setInterval(sekundenTakt, 1000);
 setInterval(quoteAmpelLaufend, QUOTE_AMPEL_TAKT);                    // Quote-Ampel mit der laufenden Uhr (bausteine/quote_ampel.js)
 if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     // die Übersicht fragt den Stand selbst ab
 // Zurück in der App (alle Fassungen): Stand der Uhr neu holen und, wenn „Gehen“ vergessen scheint, noch einmal fragen
-document.addEventListener("visibilitychange", () => { if (!document.hidden && modulAn("stempel")) stempelZurueck(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
 document.addEventListener("visibilitychange", lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
+document.addEventListener("visibilitychange", updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
 
-document.addEventListener("toggle", ev => { if (ev.target.classList && ev.target.classList.contains("jp-auf")) { jpOffen = ev.target.open; monatKlebt(); } }, true);
+// Auf- und Zuklappen: Jahr-Wahl (jp-auf) klebt am Monat; ein Abschnitt mit data-merken bleibt auf oder zu wie zuletzt gewählt (Schlüssel im Speicher,
+// etwa „Alle Vorschläge“ der Brückentage); data-auf ruft beim Aufklappen diese Aktion (etwa die Liste der Lizenzen, die erst dann lädt).
+document.addEventListener("toggle", ev => { const d = ev.target, k = d.dataset?.merken, f = d.open && AKTIONEN[d.dataset?.auf]; if (d.classList?.contains("jp-auf")) { jpOffen = d.open; monatKlebt(); } if (k) speicher.s(k, d.open ? "1" : ""); if (f) f(); }, true);
 addEventListener("resize", monatKlebt);
-// Ein Abschnitt mit data-merken bleibt auf oder zu, wie zuletzt gewählt (Schlüssel im Speicher; etwa „Alle Vorschläge“ der Brückentage)
-document.addEventListener("toggle", ev => { const k = ev.target.dataset?.merken; if (k) speicher.s(k, ev.target.open ? "1" : ""); }, true);
-// Aufklappen eines Abschnitts mit data-auf ruft diese Aktion (etwa die Liste der Lizenzen, die erst dann lädt)
-document.addEventListener("toggle", ev => { const f = ev.target.open && AKTIONEN[ev.target.dataset?.auf]; if (f) f(); }, true);
 // Ein Feld im Blatt, das den Fokus bekommt, ganz in den sichtbaren Bereich holen (große Schrift: sonst lag es am unteren Rand halb verdeckt; Befund der Design-Prüfung 17.11.2026)
 $("#blatt-inh").addEventListener("focusin", e => {                     // nur das Blatt scrollen, nie die Seite dahinter
   const inh = e.currentTarget; if (e.target === inh) return;
@@ -175,7 +190,7 @@ document.addEventListener("keydown", e => {
 
 api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; die Übersicht fragt selbst
 
-const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, monatOeffnen, exportHeute, neuLaden, appBeenden, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, personAbmelden, personUmbenennen, benutzerAendern, selbstLoeschen, adminLoeschen, adminPasswort, adminSperren, adminRolle, adminNeuAnlegen, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zuHeute, handyDateiWaehlen, handyWiederDatei, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselAnsparen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncGeraetName, brueckeEintragen, krankEintragen, hilfeZuSeite, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren};
+const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, monatOeffnen, exportHeute, neuLaden, appBeenden, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, personAbmelden, personUmbenennen, benutzerAendern, selbstLoeschen, adminLoeschen, adminPasswort, adminSperren, adminRolle, adminNeuAnlegen, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zuHeute, handyDateiWaehlen, handyWiederDatei, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncGeraetName, brueckeEintragen, krankEintragen, hilfeZuSeite, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen};
 const WECHSEL = {abmeldeFrageSchalten, kuerzelSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyDateiName, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
 document.addEventListener("click", ev => {
   const e = ev.target.closest && ev.target.closest("[data-klick]");

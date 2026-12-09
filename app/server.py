@@ -21,7 +21,7 @@ Schnittstelle (JSON, Fehler als {"fehler": "..."} mit Status 400/403/404/413/415
   GET  /api/export.json|.csv   (alle erfassten Tage; JSON für die Seite Export)
   GET  /api/planung   POST /api/planung/vorschau|/api/planung {art, von, bis, angespart}   DELETE /api/planung/<von>_<bis>_<art>   GET /api/planung/<von>_<bis>,….ics  (Urlaubsplanung)
   GET  /api/kalender[/<jahr>].ics[?arten=urlaub,krank][&ansehen=1]   (Urlaub, Gleittage, Krank usw. als Ganztagstermine; Arten wie in export.ICS_ARTEN)
-  GET  /api/buero   PUT /api/buero {rate (0–5 oder leer = automatisch), zeitraum: monat|jahr}   (Annahme „Büro-Tage pro Woche“ der Prognose je Karte)
+  GET  /api/buero   PUT /api/buero (andere Methoden 405) {rate (0–5 oder leer = automatisch), zeitraum: monat|jahr}   (Annahme „Büro-Tage pro Woche“ der Prognose je Karte)
   GET  /api/sicherung/liste   POST /api/sicherung/wiederherstellen {bestaetigt: true, datei | daten (Base64)}   (ersetzt alle Daten, sichert vorher)
   POST /api/werkseinstellungen {bestaetigt: true}   (alles auf Anfang: leere Datenbank, Regeln Voreinstellung; sichert vorher)
   Nur in der Handy- und der Browser-Fassung (HO_PLATTFORM=android|browser), sonst 404; verschlüsselte Sicherung in den Cloud-Ordner des Geräts (sicherung.py):
@@ -134,9 +134,9 @@ NUR_SYNC_SCHLOSS = ("/api/werkseinstellungen",)
 # Ohne db.lock: „App prüfen“ rechnet nur in Wegwerf-Datenbanken mit eigenem Regelstand und lehnt einen zweiten Lauf selbst ab (429).
 EIGENES_SCHLOSS = ("/api/selbsttest",)
 NICHT_MERKEN = ("/health", "/api/stempel", "/api/zutun", "/api/heute", "/api/quote/ampel", "/api/version", "/api/demo", "/api/sicherung/info", "/api/handysicherung", "/api/abgleich", "/api/ablage", "/api/desktop/browser", "/api/update",
-                "/api/startwerte", "/api/jahreswechsel", "/api/einrichtung", "/api/pruefen", "/api/gleitzeit/verlauf", "/api/feiertage", "/api/suche", "/api/papierkorb")   # hängen von der Uhrzeit, von Dateien oder (verlauf, startwerte, suche) von der Abfrage nach „?“ ab
+                "/api/startwerte", "/api/jahreswechsel", "/api/einrichtung", "/api/pruefen", "/api/gleitzeit/verlauf", "/api/feiertage", "/api/suche", "/api/papierkorb", "/api/konfig", "/api/sicherung/liste")   # hängen von der Uhrzeit, von Dateien oder (verlauf, startwerte, suche) von der Abfrage nach „?“ ab
 NICHT_MERKEN_ANFANG = ("/api/feiertage/", "/api/gleitzeit/verlauf/", "/api/monatsnachweis/", "/api/jahreswechsel/",
-                       "/api/woche/", "/api/quote/ampel/")   # dieselben Gründe, Pfade mit Jahr oder Unterpfad; /api/woche: Tagesziel folgt bei laufender Uhr der Uhrzeit
+                       "/api/woche/", "/api/monat/", "/api/quote/ampel/")   # dieselben Gründe, Pfade mit Jahr oder Unterpfad; /api/woche, /api/monat: rechnen mit der laufenden Uhr
 # Skripte nur aus eigenen Dateien: keine eingebetteten Skripte und keine Inline-Handler (die Oberfläche bedient sich über data-klick, siehe anlauf.js).
 # Auch Stile nur aus der eigenen Datei: Die Oberfläche schreibt keine style-Attribute, Maße und Farben setzt das Skript (data-stil, siehe darstellung.js).
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
@@ -290,18 +290,19 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         daten = json.dumps({"fehler": FREMDE_ANFRAGE}).encode()
         self.close_connection = True
         try:
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(daten)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Connection", "close")
-            for k, v in schutz_kopf().items():
-                self.send_header(k, v)
-            self.end_headers()
+            self._kopf_senden(code, {"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(daten)), "Cache-Control": "no-store", "Connection": "close"})
             if self.command != "HEAD":
                 self.wfile.write(daten)
         except OSError:                                        # Gegenstelle ist schon weg
             pass
+
+    def _kopf_senden(self, status: int, kopf: dict, bild: bool = False):
+        """Sendet Status, die Kopfzeilen „kopf“ und die Schutz-Kopfzeilen (für Antworten, die nicht über _senden gehen: Umleitung, 304, Fehler).
+        bild: Ein App-Symbol darf eine andere Seite im eigenen Netz anzeigen (Cross-Origin-Resource-Policy „cross-origin“). Liest self.headers nicht."""
+        self.send_response(status)
+        for k, v in {**kopf, **schutz_kopf(), **({"Cross-Origin-Resource-Policy": "cross-origin"} if bild else {})}.items():
+            self.send_header(k, v)
+        self.end_headers()
 
     def _senden(self, status, daten, typ="application/json; charset=utf-8", kopf=None, merk=None):
         """merk: Schlüssel, unter dem die gepackte Fassung gemerkt wird (enthält den Stand der Daten bzw. der Datei, veraltet also nie)."""
@@ -319,23 +320,13 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
                     self.gepackt[merk] = gepackt
             daten = gepackt
             kopf["Content-Encoding"] = "gzip"
-        self.send_response(status)
-        self.send_header("Content-Type", typ)
-        self.send_header("Vary", "Accept-Encoding")
-        self.send_header("X-Version", VERSION)               # ein noch offener Tab erkennt daran, dass sein Skript veraltet ist
-        self.send_header("Content-Length", str(len(daten)))
-        self.send_header("Cache-Control", kopf.pop("Cache-Control", "no-store"))
-        for k, v in schutz_kopf().items():
-            # Das App-Symbol darf eine andere Seite im eigenen Netz anzeigen (z. B. eine Startseite); alles andere bleibt same-origin.
-            if k == "Cross-Origin-Resource-Policy" and typ.startswith("image/") and status == 200:
-                v = "cross-origin"
-            self.send_header(k, v)
         ohne_csp = kopf.pop("ohne-csp", False)          # nur ein Merker für diese Stelle, keine Kopfzeile
-        if typ.startswith("text/html") and not ohne_csp:
-            self.send_header("Content-Security-Policy", CSP)
-        for k, v in kopf.items():
-            self.send_header(k, v)
-        self.end_headers()
+        grund = {"Content-Type": typ, "Vary": "Accept-Encoding",
+                 "X-Version": VERSION,                     # ein noch offener Tab erkennt daran, dass sein Skript veraltet ist
+                 "Content-Length": str(len(daten)), "Cache-Control": kopf.pop("Cache-Control", "no-store"),
+                 **({"Content-Security-Policy": CSP} if typ.startswith("text/html") and not ohne_csp else {})}
+        # Das App-Symbol darf eine andere Seite im eigenen Netz anzeigen (z. B. eine Startseite); alles andere bleibt same-origin.
+        self._kopf_senden(status, {**grund, **kopf}, bild=typ.startswith("image/") and status == 200)
         self.wfile.write(daten)
 
     def _demo_db(self):
@@ -431,18 +422,12 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         if not self.zugang:
             return False
         erwartet = self._zugang_wert()
-        kekse = [c.strip().partition("=") for c in (self.headers.get("Cookie") or "").split(";")]
-        if any(name == ZUGANG_COOKIE and hmac.compare_digest(wert.encode(), erwartet.encode()) for name, _, wert in kekse):
+        if any(name == ZUGANG_COOKIE and hmac.compare_digest(wert.encode(), erwartet.encode()) for name, wert in self._kekse):
             return False
         if methode == "GET" and pfad == "/" and hmac.compare_digest(self.path.partition("?")[2].encode(), ("z=" + self.zugang).encode()):
-            self.send_response(303)
-            self.send_header("Location", "/")
-            self.send_header("Set-Cookie", f"{ZUGANG_COOKIE}={erwartet}; Path=/; HttpOnly; " + (f"Max-Age={FERN_COOKIE_DAUER}; SameSite=Lax" if self.fern else "SameSite=Strict"))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", "0")
-            for k, v in schutz_kopf().items():
-                self.send_header(k, v)
-            self.end_headers()
+            self._kopf_senden(303, {"Location": "/",
+                                    "Set-Cookie": f"{ZUGANG_COOKIE}={erwartet}; Path=/; HttpOnly; " + (f"Max-Age={FERN_COOKIE_DAUER}; SameSite=Lax" if self.fern else "SameSite=Strict"),
+                                    "Cache-Control": "no-store", "Content-Length": "0"})
             return True
         raise Fehler("Kein Zugang", 403)
 
@@ -470,6 +455,7 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         self._verbindung_schliessen = self.close_connection     # was die Anfrage selbst verlangt (Connection: close)
         self.close_connection = True                             # bis der Körper gelesen ist: Eine Ablehnung davor lässt ihn ungelesen, er darf nie als nächste Anfrage gelten
         self._koerper = None                                     # None = Körper dieser Anfrage noch nicht gelesen
+        self._kekse = self._kekse_lesen()                        # je Anfrage neu: eine Keep-alive-Verbindung trägt mehrere Anfragen
         # Freigabe aus: Eine offene Keep-alive-Verbindung behält keinen Zugriff, auch nicht, solange shutdown() noch auf die Schleife des Dienstes wartet
         if (self.nur_ablage and self.server is not anschluesse._freigabe["dienst"]) or (self.fern and self.server is not anschluesse._oberflaeche["dienst"]):
             return
@@ -490,10 +476,10 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
             merk = None
             if methode == "GET" and pfad not in NICHT_MERKEN and not pfad.startswith(NICHT_MERKEN_ANFANG):
                 h = self.__class__
-                demo_an = any(c.strip() == "ho_demo=1" for c in (self.headers.get("Cookie") or "").split(";"))
-                merk = (pfad, demo_an, self.db.gen, h.demo_db.gen if h.demo_db else -1, konfig.regelstand_nr(), date.today())
-                if merk in h.antworten:
-                    return self._senden(200, h.antworten[merk], merk=merk)
+                merk = (pfad, self._demo_an(), self.db.gen, h.demo_db.gen if h.demo_db else -1, konfig.regelstand_nr(), date.today())
+                gemerkt = h.antworten.get(merk)                  # ein Zugriff: ein anderer Thread kann den Merker jederzeit leeren
+                if gemerkt is not None:
+                    return self._senden(200, gemerkt, merk=merk)
             r = self._route(methode, pfad) if methode == "GET" else self._schreiben(methode, pfad)
             if r is not None:
                 daten = json.dumps(r, ensure_ascii=False).encode("utf-8")
@@ -548,12 +534,19 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         ab_aus = self._sync_modul_wahl(werte) if isinstance(werte, dict) else None
         return ab_aus is not None and sync.modul_wechselt(self.daten_ordner, ab_aus)
 
+    def _kekse_lesen(self) -> list:
+        """Zerlegt den Cookie-Kopf dieser Anfrage einmal -> Liste von (Name, Wert); gleiche Namen bleiben alle erhalten."""
+        return [(name, wert) for name, gleich, wert in (c.strip().partition("=") for c in (self.headers.get("Cookie") or "").split(";")) if gleich]
+
+    def _demo_an(self) -> bool:
+        """Ist das Demo-Cookie dieser Anfrage gesetzt?"""
+        return ("ho_demo", "1") in self._kekse
+
     def _route(self, m, p):
         """Die Schnittstelle: ordnet Methode „m“ und Pfad „p“ der passenden Aktion zu und gibt die JSON-Antwort zurück (None, wenn schon gesendet).
             Wählt die Demo-Datenbank, wenn das Demo-Cookie gesetzt ist. Unbekannte Pfade ergeben Fehler 404."""
-        cookies = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
-        design.setze("#" + cookies.get("ho_akzent_hex", "").lstrip("#"))                 # Akzentfarbe der Oberfläche für die Exportdateien
-        demo_an = any(c.strip() == "ho_demo=1" for c in (self.headers.get("Cookie") or "").split(";"))
+        design.setze("#" + dict(self._kekse).get("ho_akzent_hex", "").lstrip("#"))      # Akzentfarbe der Oberfläche für die Exportdateien
+        demo_an = self._demo_an()
         db = self._demo_db() if demo_an else self.db
         for gruppe in (self._routen_oberflaeche, self._routen_export, self._routen_bericht, self._routen_zeiten, self._routen_urlaub,
                        self._routen_sicherung, self._routen_sync, self._routen_ablage, self._routen_einstellungen):
@@ -575,12 +568,7 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         if "\x00" in pfad or "\\" in pfad:
             raise Fehler("Nicht gefunden", 404)
         if pfad == "/mobil" and plattform() == "server":       # ohne den Schrägstrich am Ende stimmen die Adressen in der Seite nicht: umleiten
-            self.send_response(301)
-            self.send_header("Location", "/mobil/")
-            self.send_header("Content-Length", "0")
-            for k, v in schutz_kopf().items():
-                self.send_header(k, v)
-            self.end_headers()
+            self._kopf_senden(301, {"Location": "/mobil/", "Content-Length": "0"})
             return
         # /mobil/: die Web-App ohne Server (fürs iPhone), wenn ihr Bau neben der App liegt. Sie bringt ihre eigene Sicherheitsrichtlinie mit (Rechenkern als WebAssembly).
         mobil = pfad.startswith("/mobil/") and plattform() == "server"
@@ -610,15 +598,7 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         fest = not mobil and VERSION != PRUEFVERSION and pfad != "/index.html" and self.path.partition("?")[2] == f"v={VERSION}"
         behalten = "public, max-age=31536000, immutable" if fest else "no-cache"
         if self.headers.get("If-None-Match") == etag:                  # unverändert: nur 304, die Datei bleibt im Gerät
-            self.send_response(304)
-            self.send_header("ETag", etag)
-            self.send_header("Cache-Control", behalten)
-            self.send_header("Content-Length", "0")
-            for k, v in schutz_kopf().items():
-                if k == "Cross-Origin-Resource-Policy" and typ.startswith("image/"):
-                    v = "cross-origin"
-                self.send_header(k, v)
-            self.end_headers()
+            self._kopf_senden(304, {"ETag": etag, "Cache-Control": behalten, "Content-Length": "0"}, bild=typ.startswith("image/"))
             return
         if daten is None:
             daten = _datei_lesen(voll)
@@ -661,7 +641,7 @@ def handler_erstellen(daten: str, zugang: str = ""):
     konfig.profile_aus_ordner(os.path.join(daten, konfig.PROFIL_ORDNER))   # weitere feste Profile (z. B. private); vor laden(): das Voreinstellungs-Profil gibt die Grundregeln
     konfig.laden(db)
     papierkorb.aufraeumen(db)                                # beim Start, weil GET /api/papierkorb nie löscht
-    h = type("H", (Handler,), {"db": db, "demo_db": None, "demo_pfad": os.path.join(daten, "demo.db"), "daten_ordner": daten, "antworten": {}, "handy_ziel": None, "beenden": None, "zugang": zugang})
+    h = type("H", (Handler,), {"db": db, "demo_db": None, "demo_pfad": os.path.join(daten, "demo.db"), "daten_ordner": daten, "antworten": {}, "gepackt": {}, "handy_ziel": None, "beenden": None, "zugang": zugang})
     return h, db
 
 
@@ -826,18 +806,49 @@ def _ist_localhost(host: str) -> bool:
 
 
 def _update_pruefen(daten: str, heute: date) -> None:
-    """Fragt in der Windows- und der Android-App nach einer neuen Version, wenn es fällig ist (update.pruefen: alle 30 Tage, abschaltbar).
+    """Fragt in der Windows- und der Android-App nach einer neuen Version, wenn es fällig ist (update.pruefen: alle 30 Tage, mit Selbst-Update täglich,
+    abschaltbar), und lädt dort ein neueres Paket (update.paket_laden, Schnittstelle U).
     Auf dem Server (Docker) nur im Dienst eines Admins hinter dem Anmeldedienst (SERVER_ADMIN, gesetzt von _update_erlaubt), in der Web-App nie.
-    Nie in Prüfläufen (Umgebung OHNE_UPDATE) und nie mit Prüfversion: Deren Nummer liegt über jedem Release, ein Hinweis käme nie.
-    Ein Fehler hält die Automatik nicht an; ins Protokoll kommt nur seine Art."""
-    if os.environ.get(OHNE_UPDATE) == "1" or urheber.VERSION == urheber.PRUEFVERSION:
-        return
+    Nie in Prüfläufen (Umgebung OHNE_UPDATE) und mit Prüfversion nur gegen den lokalen Prüf-Spiegel (update.spiegel_aktiv): Ihre Nummer liegt sonst
+    über jedem Release, ein Hinweis käme nie. Ein Fehler hält die Automatik nicht an; ins Protokoll kommt nur seine Art.
+    Rückgabe: der Faden des Downloads (_laden_starten) oder None."""
+    if os.environ.get(OHNE_UPDATE) == "1" or (urheber.VERSION == urheber.PRUEFVERSION and not update.spiegel_aktiv()):
+        return None
     if plattform() not in MIT_UPDATE_PRUEFUNG and not (plattform() == "server" and SERVER_ADMIN.is_set()):
-        return
+        return None
     try:
         update.pruefen(daten, heute)
     except Exception as e:
         print("Update-Prüfung:", type(e).__name__, flush=True)
+        return None
+    return _laden_starten(daten, heute) if plattform() in update.SELBST else None
+
+
+_UPDATE_LAEDT = threading.Lock()                           # höchstens ein Download des Selbst-Updates zugleich
+
+
+def _laden_starten(daten: str, heute: date):
+    """Startet update.paket_laden in einem eigenen Daemon-Faden: Ein Download (bis update.ZEITLIMIT_GESAMT) hält Synchronisieren, Sicherung und
+    Freigabe-Angleich der Automatik nicht an. Läuft schon einer, nichts. -> der Faden oder None."""
+    if not _UPDATE_LAEDT.acquire(blocking=False):
+        return None
+    art = plattform()
+
+    def laden():
+        """Lädt; ein Fehler kommt nur mit seiner Art ins Protokoll, der Merker wird immer frei."""
+        try:
+            update.paket_laden(daten, art, heute=heute)
+        except Exception as e:
+            print("Update laden:", type(e).__name__, flush=True)
+        finally:
+            _UPDATE_LAEDT.release()
+    try:
+        faden = threading.Thread(target=laden, daemon=True)
+        faden.start()
+    except RuntimeError:                                     # kein Faden mehr möglich (Prozess endet): Merker frei, nächster Durchgang
+        _UPDATE_LAEDT.release()
+        return None
+    return faden
 
 
 def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float = 60.0, ziel_holen=None):
@@ -847,14 +858,7 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
     den Papierkorb auf, auch ohne Sicherung: Ohne Tage sichert die Nacht nicht, Abgelaufenes bliebe sonst liegen (Befund 116).
     ziel_holen: liefert das Ziel für Sicherung und Synchronisieren (Vorgabe: Ordner aus der Umgebung bzw. aus geraet.json)."""
     gesichert, abgeglichen, netz, frei, github = -1, (-1, None), (-1, None), (-1, None), (-1, None)
-    erg, aufgeraeumt = [], None
-
-    def schritt(*a):                                         # merkt sich die Ergebnisse eines Durchgangs: Nach dem letzten Sync (Modul aus) ist Schluss
-        """Führt einen Schritt der Automatik aus und merkt sich das Ergebnis des Synchronisierens."""
-        r = sync.automatik_schritt(*a)
-        if r[1] is not None:
-            erg.append(r[1])
-        return r
+    aufgeraeumt = None
     ziel_holen = ziel_holen or (lambda: sicherung.ziel_aus_umgebung(daten))
     while not halt.wait(abstand):
         try:
@@ -863,7 +867,6 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
             if aufgeraeumt != jetzt.date():
                 db.papierkorb_aufraeumen()
                 aufgeraeumt = jetzt.date()
-            erg.clear()
             if plattform() == "android":
                 gesichert, _ = sicherung.automatik_schritt(db, daten, ziel, jetzt, gesichert)
             _update_pruefen(daten, jetzt.date())
@@ -871,16 +874,16 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
                 continue
             g = sicherung.geraet_lesen(daten)                   # „Jetzt synchronisieren“ gescheitert: die Staffel beginnt auch dann
             abgeglichen, netz, github, frei = (sync.nach_hand(z, g, k) for z, k in ((abgeglichen, sync.ORDNER_SCHLUESSEL), (netz, "netz"), (github, "github"), (frei, "ablage")))
-            abgeglichen, _ = schritt(db, daten, ziel, jetzt, abgeglichen)
+            abgeglichen, _ = sync.automatik_schritt(db, daten, ziel, jetzt, abgeglichen)
             if sync.faellig(netz, db.gen, jetzt):                # eigener Server (Desktop), wenn eingetragen und erreichbar
                 erreichbar = netz_ziel(daten)
-                netz = schritt(db, daten, erreichbar, jetzt, netz)[0] if erreichbar is not None else sync.unerreicht(netz, db.gen, jetzt)   # nicht da: nach 1, 5, 15 Minuten wieder fragen
+                netz = sync.automatik_schritt(db, daten, erreichbar, jetzt, netz)[0] if erreichbar is not None else sync.unerreicht(netz, db.gen, jetzt)   # nicht da: nach 1, 5, 15 Minuten wieder fragen
             if sync.faellig(github, db.gen, jetzt):              # GitHub, wenn verbunden, eingeschaltet und erreichbar
                 erreichbar = github_ziel(daten, pruefen=True) if sicherung.geraet_lesen(daten)["abgleich_auto"] else None
-                github = schritt(db, daten, erreichbar, jetzt, github)[0] if erreichbar is not None else sync.unerreicht(github, db.gen, jetzt)
+                github = sync.automatik_schritt(db, daten, erreichbar, jetzt, github)[0] if erreichbar is not None else sync.unerreicht(github, db.gen, jetzt)
             if freigabe_an(daten):                               # dieses Gerät ist selbst Speicherort: die Dateien der anderen lesen, die eigene hinlegen
-                frei, _ = schritt(db, daten, eigene_ablage(daten), jetzt, frei)
-            sync.abmelden_nach(daten, erg)                       # die anderen Geräte haben das Abschalten jetzt vorliegen
+                frei, _ = sync.automatik_schritt(db, daten, eigene_ablage(daten), jetzt, frei)
+            sync.abmelden_nach(daten, ziel)                      # an jedem eingerichteten Ziel liegt das Abschalten jetzt vor
         except Exception as e:                               # die Automatik darf die App nie anhalten
             print("Automatik:", type(e).__name__, flush=True)
 

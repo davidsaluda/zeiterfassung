@@ -470,5 +470,135 @@ class WebBauOhneSperrliste(unittest.TestCase):
             spec.loader.exec_module(importlib.util.module_from_spec(spec))
 
 
+@unittest.skipIf(weitergabe_bauen is None, "nur im Quellprojekt")
+class BauFunde0812(unittest.TestCase):
+    """Prüfung der Bauwerkzeuge 08.12.2026 (Funde 11 bis 16): Datenbank-Reste, app.zip, Bauordner-Reste, Vorbedingungen vor dem Gate,
+    App-Repo erst prüfen, dann ablegen."""
+    MAIL = "jemand" + "@" + "firma-xy.de"                       # zusammengesetzt: NUR_KOPIE_VERBOTEN trifft sie, VERBOTEN nicht
+
+    def setUp(self):
+        """Kleine Quelle im Temp-Ordner als QUELLE."""
+        self.temp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.temp, True)
+        self.quelle = kleine_quelle(os.path.join(self.temp, "quelle"))
+        patcher = mock.patch.object(weitergabe_bauen, "QUELLE", self.quelle)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_datenbank_reste_sind_ein_fund(self):
+        """Fund 11: WAL-, SHM- und Journal-Dateien einer Datenbank enthalten echte Zeiten."""
+        kopie = os.path.join(self.temp, "kopie")
+        for name in ("z.db-wal", "z.db-shm", "z.db-journal"):
+            schreiben(os.path.join(kopie, "app", name))
+        self.assertEqual(len(weitergabe_bauen.pruefen(kopie)), 3)
+
+    def test_datenbank_reste_werden_nicht_kopiert(self):
+        """Fund 11: quelltext_kopieren lässt Datenbank-Reste in app/ und anmeldedienst/ weg."""
+        schreiben(os.path.join(self.quelle, "app", "z.db-wal"))
+        schreiben(os.path.join(self.quelle, "anmeldedienst", "z.db-shm"))
+        kopie = os.path.join(self.temp, "kopie")
+        weitergabe_bauen.quelltext_kopieren(kopie)
+        self.assertFalse(os.path.exists(os.path.join(kopie, "app", "z.db-wal")))
+        self.assertFalse(os.path.exists(os.path.join(kopie, "anmeldedienst", "z.db-shm")))
+
+    def test_app_zip_wird_auf_die_ganze_sperrliste_geprueft(self):
+        """Fund 12: web_bauen prüft app.zip nur auf VERBOTEN; eine Mail-Adresse (NUR_KOPIE_VERBOTEN) ging durch."""
+        kopie = os.path.join(self.temp, "kopie")
+        puffer = io.BytesIO()
+        with zipfile.ZipFile(puffer, "w") as z:
+            z.writestr("a.py", f"KONTAKT = '{self.MAIL}'\n")
+        schreiben(os.path.join(kopie, "docs", "app.zip"), puffer.getvalue())
+        funde = weitergabe_bauen.pruefen(kopie)
+        self.assertEqual(len(funde), 1)
+        self.assertTrue(funde[0].startswith("docs/app.zip/a.py:1:"), funde)
+
+    def test_bauordner_rest_in_fertige_apps_bleibt_draussen(self):
+        """Fund 13: Ein Rest des Bauordners von fertige_apps (nach Abbruch oder gleichzeitigem Lauf) kam mit in die Kopie, pruefen brach ab."""
+        schreiben(os.path.join(self.quelle, "fertige-apps", "LIESMICH.md"))
+        schreiben(os.path.join(self.quelle, "fertige-apps", ".bau-rest", "windows", "rest.zip"))
+        ziel = os.path.join(self.temp, "kopie")
+        weitergabe_bauen.bauen(ziel)
+        self.assertEqual(os.listdir(os.path.join(ziel, "fertige-apps")), ["LIESMICH.md"])
+
+    def main_ohne_gate(self, *argv):
+        """weitergabe_bauen.main mit Attrappen für Tests und Design-Prüfung. -> Liste der gelaufenen Prüfungen."""
+        import pruef_design
+        import tests_laufen
+        gelaufen = []
+        with mock.patch.object(tests_laufen, "vor_dem_bau", lambda: gelaufen.append("tests")), \
+             mock.patch.object(pruef_design, "vor_dem_bau", lambda: gelaufen.append("design")), \
+             self.assertRaises(SystemExit):
+            weitergabe_bauen.main(list(argv))
+        return gelaufen
+
+    def test_fremdes_ziel_bricht_vor_dem_gate_ab(self):
+        """Fund 15: Ein fremder Ordner als Ziel brach erst nach voller Suite und Design-Prüfung ab."""
+        ziel = os.path.join(self.temp, "fremd")
+        schreiben(os.path.join(ziel, "fremd.txt"))
+        self.assertEqual(self.main_ohne_gate(ziel), [])
+        self.assertEqual(self.main_ohne_gate("--app", ziel), [])
+        self.assertEqual(os.listdir(ziel), ["fremd.txt"])
+
+    def test_fehlendes_lager_bricht_vor_dem_gate_ab(self):
+        """Fund 15: Kopie mit docs oder App-Repo ohne Pyodide-Lager (die kleine Quelle hat keins) bricht vor dem Gate ab."""
+        kopie = os.path.join(self.temp, "kopie")
+        schreiben(os.path.join(kopie, weitergabe_bauen.MARKE), "")
+        schreiben(os.path.join(kopie, "docs", "merk"))
+        self.assertEqual(self.main_ohne_gate(kopie), [])
+        self.assertEqual(self.main_ohne_gate("--app", os.path.join(self.temp, "app-repo")), [])
+
+    def test_app_repo_mit_fund_bleibt_unveraendert(self):
+        """Fund 16: app_repo_bauen schrieb direkt ins Ziel und prüfte erst danach; bei einem Fund blieb der Arbeitsbaum geändert."""
+        schreiben(os.path.join(self.quelle, "LICENSE"), "Lizenz")
+        schreiben(os.path.join(self.quelle, "mobil", "web", "APP-REPO.md"), "Anleitung")
+        schreiben(os.path.join(self.quelle, "mobil", "web", "datenschutz.html"), "Datenschutz")
+        ziel = os.path.join(self.temp, "app-repo")
+        schreiben(os.path.join(ziel, ".git", "HEAD"))
+        schreiben(os.path.join(ziel, "README.md"), "alt")
+
+        def web_app_mit_fund(ordner, lager=""):
+            """Attrappe für web_app_bauen: legt eine Datei mit privater Angabe nach docs."""
+            schreiben(os.path.join(ordner, "docs", "x.txt"), f"Kontakt {self.MAIL}\n")
+            return True
+        with mock.patch.object(weitergabe_bauen, "web_app_bauen", web_app_mit_fund), self.assertRaises(SystemExit):
+            weitergabe_bauen.app_repo_bauen(ziel)
+        self.assertEqual(sorted(os.listdir(ziel)), [".git", "README.md"])
+        with open(os.path.join(ziel, "README.md"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "alt")
+        self.assertEqual(sorted(os.listdir(self.temp)), ["app-repo", "quelle"])      # kein Bauordner bleibt liegen
+
+
+@unittest.skipIf(weitergabe_bauen is None, "nur im Quellprojekt")
+class DesignPruefungImWebBau(unittest.TestCase):
+    """Fund 14 (08.12.2026): except ImportError fing auch Fehler aus pruef_design selbst; ein fehlender Baustein wurde still zu „Bau ohne Prüfung“."""
+
+    def main(self, vor_dem_bau):
+        """web_bauen.main mit Attrappen für Tests, Bau und Größen; vor_dem_bau ersetzt pruef_design.vor_dem_bau."""
+        from werkzeuge.bauen import web_bauen
+        import pruef_design
+        import tests_laufen
+        with mock.patch.object(tests_laufen, "vor_dem_bau", lambda: None), mock.patch.object(pruef_design, "vor_dem_bau", vor_dem_bau), \
+             mock.patch.object(web_bauen, "bauen", return_value={}), mock.patch.object(web_bauen, "groessen", return_value=(0, 0)), \
+             mock.patch("builtins.print"):
+            web_bauen.main([os.path.join(tempfile.gettempdir(), "web-attrappe")])
+
+    def test_fehler_in_der_design_pruefung_schlaegt_durch(self):
+        """Ein fehlender Baustein innerhalb der Design-Prüfung bricht den Bau ab."""
+        def kaputt():
+            """Attrappe: pruef_design findet einen eigenen Baustein nicht."""
+            raise ModuleNotFoundError("fehlt", name="werkzeuge.lauf_sperre")
+        with self.assertRaises(ModuleNotFoundError):
+            self.main(kaputt)
+
+    def test_ohne_pruef_design_baut_er_weiter(self):
+        """In der Weitergabe-Kopie fehlt pruef_design.py: Bau ohne Design-Prüfung wie bisher."""
+        with mock.patch.dict("sys.modules", {"pruef_design": None}):
+            from werkzeuge.bauen import web_bauen
+            import tests_laufen
+            with mock.patch.object(tests_laufen, "vor_dem_bau", lambda: None), mock.patch.object(web_bauen, "bauen", return_value={}), \
+                 mock.patch.object(web_bauen, "groessen", return_value=(0, 0)), mock.patch("builtins.print") as ausgabe:
+                web_bauen.main([os.path.join(tempfile.gettempdir(), "web-attrappe")])
+        self.assertIn("nicht dabei", " ".join(str(a) for a in ausgabe.call_args_list))
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,12 +13,12 @@ function hilfe(id, text, thema) {
 // Karte „HO-Spielraum“ für einen Monat oder das Jahr: oben der Quote-Ring wie auf Monat (gemeinsamer Kopf), darunter wie viel Homeoffice noch möglich ist, mit Erklärungen und Rechenweg.
 // b: Block aus /api/horest (monat_block, jahr_block); p: Prognose desselben Zeitraums (monat_prognose, jahr_prognose) oder null.
 function restKarte(b, id, p) {
-  const ueber = b.ueberschritten_min > 0, g = KONFIG.ho_grenze;
+  const ueber = b.ueberschritten_min > 0, g = p?.grenze ?? KONFIG.ho_grenze;
   const thema = t => `${t} (${esc(b.titel)})`;                    // Thema eines „?“ mit Zeitraum: Monat und Jahr stehen auf einer Seite
   // Zeile mit Name, Wert und optional einem „?“-Hilfe-Knopf.
   const zeile = (name, wert, h, klasse = "") => `<div class="zeile"><span class="mit-hilfe">${name}${h ? hilfe(id + "-" + h[0], h[1], thema(name)) : ""}</span><b class="${klasse}">${wert}</b></div>`;
   const kopf = quoteKopfHtml(b.quote_zahl, b.quote, b.rot, `<h2 id="rest-${id}-t"><span class="sr">Spielraum </span>${b.titel}</h2>`,
-    `<span>${einOrt() ? "" : `${b.ho}\u00a0HO \u00b7 ${b.dst}\u00a0B\u00fcro<br>`}Gearbeitet ${b.ist}${hilfe(id + "-quote", "Der Ring zeigt die Quote bis heute: HO-Zeit geteilt durch die ganze gearbeitete Zeit (HO + Büro), minutengenau.", thema("HO-Quote"))}</span>`, "", !einOrt());
+    `<span>${einOrt() ? "" : `${b.ho}\u00a0HO \u00b7 ${b.dst}\u00a0B\u00fcro<br>`}Gearbeitet ${b.ist}${hilfe(id + "-quote", "Der Ring zeigt die Quote bis heute: HO-Zeit geteilt durch die ganze gearbeitete Zeit (HO + Büro), minutengenau.", thema("HO-Quote"))}</span>`, "", !einOrt(), g);
   return `<section class="card spiel" aria-labelledby="rest-${id}-t">${kopf}
     <div class="spiel-kern ${ueber ? "ueber" : b.rot ? "knapp" : ""}"><span class="mit-hilfe">${ueber ? "Über der Grenze um" : "Noch möglich im Homeoffice"}${hilfe(id + "-kern", ueber
       ? `So viel HO-Zeit ist schon mehr als ${g} % der Gesamtzeit. Mehr Tage im Büro senken die Quote wieder.`

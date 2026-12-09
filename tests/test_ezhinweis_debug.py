@@ -15,9 +15,8 @@ from datetime import date
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
-from tests.vorlage import frisch                                            # noqa: E402
+from tests.vorlage import standard_db                                            # noqa: E402
 from tests.test_gegen_taglive import oberflaeche, KEINE_UHR                 # noqa: E402
-from daten import konfig                                                    # noqa: E402
 from kern import bericht                                                    # noqa: E402
 from kern.regeln import Abschnitt                                           # noqa: E402
 import test_ui_abwesenheit as abwesenheit                                   # noqa: E402
@@ -42,9 +41,7 @@ class RasterElternzeit(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine frische Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def ez(self, von: date, bis: date):
         """Elternzeit-Abschnitt mit 0 Std."""

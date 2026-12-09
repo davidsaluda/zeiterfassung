@@ -5,7 +5,6 @@ nach den geltenden Regeln eingebbar sein (Arbeitstage, Feiertage, 10-Stunden-Gre
 import os
 import random
 import sys
-import tempfile
 import unittest
 from datetime import date
 
@@ -16,6 +15,7 @@ from daten import konfig
 from kern import regeln
 from kern import woche
 from daten.db import Db
+from tests import vorlage  # noqa: E402
 
 SAMEN = range(3)
 HEUTE = (date(2026, 11, 18),        # wie die Design-Prüfung: Sa 03.10.2026 ist ein Feiertag im Zeitraum
@@ -55,7 +55,7 @@ class DemoProfilEigenschaften(unittest.TestCase):
 
     def setUp(self):
         """Legt eine Temp-Datenbank für die Demos des Tests an."""
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))     # eine Temp-Datenbank je Test, vor jeder Demo geleert (schneller als neu anlegen)
+        self.db = vorlage.frisch()     # eine Temp-Datenbank je Test, vor jeder Demo geleert (schneller als neu anlegen)
 
     def tearDown(self):
         """Setzt die Voreinstellungen zurück."""
@@ -131,7 +131,7 @@ class DemoFundeCodePruefung(unittest.TestCase):
 
     def setUp(self):
         """Legt eine Temp-Datenbank für die Demos des Tests an."""
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.frisch()
 
     def tearDown(self):
         """Setzt die Voreinstellungen zurück."""

@@ -6,17 +6,16 @@ import io
 import json
 import os
 import re
-import tempfile
 import unittest
 import zipfile
 import zlib
-from datetime import date
 
 import pruefdaten
 from ausgabe import dokument, export
 from daten.db import Db
 from kern import bericht
 from kern.feiertage import ist_frei
+from tests import vorlage  # noqa: E402
 
 ALT = re.compile(r"(?i)dienststelle|abgleich|pf(?:oe|ö)rtner")
 JAHR = 2023                                     # Jahr des Prüfdatensatzes mit HO, Büro, Urlaub, Krank und Mitternacht
@@ -24,7 +23,7 @@ JAHR = 2023                                     # Jahr des Prüfdatensatzes mit 
 
 def pruef_db() -> Db:
     """Prüfdatensatz in einer neuen Datenbank im Temp-Ordner (nie die echte)."""
-    db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+    db = vorlage.frisch()
     pruefdaten.befuellen(db)
     return db
 

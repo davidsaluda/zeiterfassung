@@ -137,9 +137,9 @@ FAELLE = {
     # Pause von Hand 60 bei nur 30 Minuten innerhalb (K1): zählt nur 30 an; Gesamt 7:00, Lücke 0 -> nichts fehlt
     "hand_laenger_als_innen": ([roh("ho", "05:00", "06:30", 60), roh("ho", "06:30", "13:00")], DI, False,
                                [0, 390], {"vor": 60, "nach": 0, "ueber": 0}, [], [60, 0], [0, 0]),
-    # Überlappende Einträge sind keine negative Lücke; Gesamt 5:00 -> keine Pflichtpause
+    # Überlappende Einträge sind keine negative Lücke und zählen ihre gemeinsame Stunde einmal (K4); Gesamt 5:00 -> keine Pflichtpause
     "ueberlappend": ([roh("ho", "08:00", "12:00"), roh("ho", "11:00", "13:00")], DI, False,
-                     [240, 120], NULL, [], [0, 0], [0, 0]),
+                     [240, 60], NULL, [], [0, 0], [0, 0]),
     # Ganz außerhalb der Regelarbeitszeit: alles Kappzeit, keine Pflichtpause
     "kein_eintrag_in_regelzeit": ([roh("dst", "20:30", "22:00")], DI, False, [0], {"vor": 0, "nach": 90, "ueber": 0}, [], [0], [0]),
     # 05:00–17:00: 60 vor der Regelzeit, 30 Pflichtpause, 6:30+4:00 = 10:30 -> 30 über der Tagesgrenze
@@ -169,9 +169,12 @@ class WaechterTagesrechnung(Regeln):
                 self.assertEqual(netto(liste, d, frei), (soll, kapp))
 
     def test_pause_je_eintrag_ist_hand_plus_pflicht(self):
+        # Pause von Hand länger als die Zeit innerhalb zählt in der Pause nur bis dahin (K5): 05:00–06:30 mit 60 hat innerhalb nur 30
+        gekappt = {"hand_laenger_als_innen": [30, 0]}
         for name, (liste, d, frei, *_m, hand, pflicht) in FAELLE.items():
             with self.subTest(name):
-                self.assertEqual(regeln.pausen_je_eintrag([list(e) for e in liste], d, frei), [h + p for h, p in zip(hand, pflicht)])
+                erwartet = gekappt.get(name, [h + p for h, p in zip(hand, pflicht)])
+                self.assertEqual(regeln.pausen_je_eintrag([list(e) for e in liste], d, frei), erwartet)
 
     def test_herbstnacht(self):
         """01:00–07:00 Wanduhr am Tag der Herbst-Umstellung sind 7 echte Stunden; 01:00–06:00 (6 echte) sind Kappzeit vor."""

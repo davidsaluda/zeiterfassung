@@ -11,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.SystemClock;
 
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
@@ -22,6 +23,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Benachrichtigung „Gehen vergessen?“ (Debugging 29.11.2026): Läuft die Stempeluhr nach dem Ende der Regelarbeitszeit, erinnert die App daran, auch wenn
@@ -41,6 +43,9 @@ public class Erinnerung extends BroadcastReceiver {
     /** Ein Zeitpunkt weiter weg gilt als kaputt (die Seite meldet höchstens das Ende des heutigen Tages). */
     private static final long SPIELRAUM_MS = 2 * 24 * 60 * MINUTE_MS;
     private static final String TAG_FORMAT = "yyyyMMdd";
+    /** Gesamtfrist ab onReceive für Start von Python, Warten auf die Startsperre und Sync (Fund 10): unter den 10 s, die Android einem Empfänger lässt.
+     *  Danach erinnert die App wie ohne Sync; der Sync-Faden läuft im Hintergrund zu Ende, solange der Prozess lebt. */
+    static final long GESAMT_FRIST_MS = 9_000L;
 
     /** Zuletzt in diesem Prozess geplanter Zeitpunkt (-1: noch keiner). Ein neuer Prozess plant neu (Neustart und „Beenden erzwingen“ löschen Alarme). */
     private static long geplant = -1;
@@ -103,13 +108,22 @@ public class Erinnerung extends BroadcastReceiver {
                 }
                 return;
             }
+            long anfang = SystemClock.elapsedRealtime();
             PendingResult offen = goAsync();                // Python und Sync dauern zu lange für den Haupt-Faden
             Context app = c.getApplicationContext();
             new Thread(() -> {
                 try {
-                    if (!Boolean.FALSE.equals(kaltSynchronisieren(app)) && geplanterZeitpunkt(app) > 0 && gezeigt(app) != geplanterZeitpunkt(app)) {    // beim Sync kann die App gelöscht haben; der andere Alarm kann während des Syncs gezeigt haben
+                    AtomicReference<Boolean> stand = new AtomicReference<>();
+                    Thread sync = new Thread(() -> stand.set(kaltSynchronisieren(app)), "erinnerung-sync");
+                    sync.setDaemon(true);
+                    sync.start();
+                    // die Frist zählt ab onReceive, auch die Zeit, in der der Start der App die Startsperre hält
+                    sync.join(Math.max(1, GESAMT_FRIST_MS - (SystemClock.elapsedRealtime() - anfang)));
+                    if (!Boolean.FALSE.equals(stand.get()) && geplanterZeitpunkt(app) > 0 && gezeigt(app) != geplanterZeitpunkt(app)) {    // beim Sync kann die App gelöscht haben; der andere Alarm kann während des Syncs gezeigt haben
                         zeigen(app);
                     }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 } finally {
                     offen.finish();
                 }

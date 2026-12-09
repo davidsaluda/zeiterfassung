@@ -2,6 +2,12 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Ladezeile, solange Wiederherstellen oder das Passwort der Handy-Sicherung auf ein laufendes Synchronisieren warten (W1, bis zu 45 s)
 const SICHERUNG_ERSETZEN_JA = "Alles ersetzen";
+// Rückfrage vor jedem Wiederherstellen: Das Einspielen bekommt neue Fassungen (Db.wiederherstellen, neuester_stand) und gewinnt beim Synchronisieren.
+const WIEDERHERSTELLEN_FOLGEN = "Der jetzige Stand wird vorher gesichert. Mit Synchronisieren gilt dieser Stand danach auf allen Geräten.";
+// Satz zur laufenden Stempeluhr, die das Wiederherstellen ohne Buchung beendet hat (uhr_beendet: Beginn, ISO, auch mit Zeitzone wie vom Dienst; gelesen werden nur Datum und Uhrzeit); heute nur die Uhrzeit
+const uhrBeendetText = start => start ? ` Die laufende Stempeluhr (seit ${start.slice(0, 10) === zeitHeuteIso() ? start.slice(11, 16) + " Uhr" : zeitpunktText(start)}) ist beendet. Bitte die Zeit seit dem Kommen nachtragen.` : "";
+// Rückmeldung nach dem Wiederherstellen, erscheint nach dem Neuladen (nachDemLaden)
+const wiederhergestelltText = r => `Wiederhergestellt: ${tage(r.tage)}.${uhrBeendetText(r.uhr_beendet)} Der Stand davor ist gesichert. Du kannst ihn unter „Wiederherstellen“ herunterladen.`;
 const SICHERUNG_WARTEN = "Bitte warten. Synchronisiert die App gerade, kann das bis zu 45 Sekunden dauern.";
 // Karte „Daten prüfen“ (funktionen.md 10): Zeichen und Name je Schwere, nie nur die Farbe
 const PRUEFEN_SCHWERE = {fehler: ["✕", "Fehler"], hinweis: ["!", "Hinweis"]};
@@ -13,6 +19,7 @@ const PRUEFEN_IGNORIERT = "{n} ignoriert – anzeigen";
 let pruefenStand = null;                                            // letzte Antwort von /pruefen: Liste bleibt stehen, wenn Ignorieren scheitert
 // Karte „App prüfen“ (Runde 2.7): Ergebnis des Prüfdatensatzes
 const APP_PRUEFEN_OK = "Alle Werte stimmen.";
+const PRUEFEN_LAUFENDE_UHR = "Einträge in der Zeit der laufenden Stempeluhr, ";   // Fund von Daten prüfen, nur mit Modul Stempeluhr
 // Karte „Papierkorb“ (A7): geleerte Tage und gelöschte Einträge, 30 Tage wiederherstellbar; nur auf diesem Gerät
 const PAPIERKORB_TEXT = "Geleerte Tage und gelöschte Einträge bleiben hier 30 Tage, danach löscht die App sie von selbst. Der Papierkorb gilt nur auf diesem Gerät.";
 const PAPIERKORB_LEER = "Der Papierkorb ist leer.";
@@ -21,7 +28,7 @@ const PAPIERKORB_WEG = "wird am {datum} entfernt";                  // je Eintra
 function seiteSicherung() {
   window.nachher = () => { sichInfo(); papierkorbLaden(); };
   return `<div class="card" id="pruefen-karte"><h2>Daten prüfen</h2>
-      <p class="hinweis">Sucht in allen Tagen nach Unstimmigkeiten: Gehen vor Kommen, Urlaub und Arbeitszeit am selben Tag, Arbeitszeit an Feiertagen, mehr Urlaub als Anspruch. Die Prüfung ändert nichts.</p>
+      <p class="hinweis">Sucht in allen Tagen nach Unstimmigkeiten: Gehen vor Kommen, Urlaub und Arbeitszeit am selben Tag, ${modulAn("stempel") ? PRUEFEN_LAUFENDE_UHR : ""}Arbeitszeit an Feiertagen, mehr Urlaub als Anspruch. Die Prüfung ändert nichts.</p>
       <div class="knoepfe"><button id="pruefen-knopf" ${kl("datenPruefen")}>Daten prüfen</button></div>
       <div id="pruefen-ergebnis" role="status"></div></div>
     <div class="gitter paar"><div class="card"><h2>Sicherung</h2>
@@ -142,12 +149,12 @@ async function wiederherstellen() {
   const box = $("#wh-fehler"), datei = $("#wh-datei").files[0]; box.innerHTML = "";
   if (!datei) { box.innerHTML = meldung("Erst eine Sicherungsdatei wählen."); return; }
   if (datei.size > 5 * 1024 * 1024) { box.innerHTML = meldung("Die Datei ist zu groß (höchstens 5 MB)."); return; }
-  if (!(await frage(`Alle Einträge und Einstellungen durch „${datei.name}“ ersetzen?\n\nDer jetzige Stand wird vorher gesichert.`, SICHERUNG_ERSETZEN_JA, true))) return;
+  if (!(await frage(`Alle Einträge und Einstellungen durch „${datei.name}“ ersetzen?\n\n${WIEDERHERSTELLEN_FOLGEN}`, SICHERUNG_ERSETZEN_JA, true))) return;
   wartenZeigen(box);
   try {
     const r = await api("POST", "/sicherung/wiederherstellen", {bestaetigt: true, daten: await dateiBase64(datei)});
     seitenCacheLeeren();
-    nachDemLaden(`Wiederhergestellt: ${tage(r.tage)}. Der Stand davor ist gesichert. Du kannst ihn unter „Wiederherstellen“ herunterladen.`);
+    nachDemLaden(wiederhergestelltText(r));
   } catch (e) { box.innerHTML = meldung(e.message); }
 }
 // Fehlerzeile, wenn die letzte Nachtsicherung gescheitert ist (Zeitpunkt aus GET /sicherung/info, nacht_fehler); sonst leer
@@ -251,12 +258,12 @@ async function handyPasswort() {
 // Stellt aus einer Sicherung im Ziel wieder her, nach Rückfrage. Das Passwort braucht es nur bei fremden Geräten oder altem Passwort.
 async function handyWieder() {
   const box = $("#hs-wh-meldung"), wahl = $("#hs-datei"), text = wahl.options[wahl.selectedIndex].textContent;
-  if (!(await frage(`Alle Einträge und Einstellungen durch die Sicherung vom ${text} ersetzen?\n\nDer jetzige Stand wird vorher gesichert.`, SICHERUNG_ERSETZEN_JA, true))) return;
+  if (!(await frage(`Alle Einträge und Einstellungen durch die Sicherung vom ${text} ersetzen?\n\n${WIEDERHERSTELLEN_FOLGEN}`, SICHERUNG_ERSETZEN_JA, true))) return;
   wartenZeigen(box);
   try {
     const r = await api("POST", "/handysicherung/wiederherstellen", {bestaetigt: true, datei: wahl.value, passwort: $("#hs-pw3").value});
     seitenCacheLeeren();
-    nachDemLaden(`Wiederhergestellt: ${tage(r.tage)}. Der Stand davor ist gesichert. Du kannst ihn unter „Wiederherstellen“ herunterladen.`);
+    nachDemLaden(wiederhergestelltText(r));
   } catch (e) { box.innerHTML = meldung(e.message); }
 }
 
@@ -269,12 +276,12 @@ async function handyWiederDatei() {
   const box = $("#hs-whd-meldung"), datei = $("#hs-datei-hoch").files[0]; box.innerHTML = "";
   if (!datei) { box.innerHTML = meldung("Erst eine Sicherungsdatei (.zsich) wählen."); return; }
   if (datei.size > 5 * 1024 * 1024) { box.innerHTML = meldung("Die Datei ist zu groß (höchstens 5 MB)."); return; }
-  if (!(await frage(`Alle Einträge und Einstellungen durch „${datei.name}“ ersetzen?\n\nDer jetzige Stand wird vorher gesichert.`, SICHERUNG_ERSETZEN_JA, true))) return;
+  if (!(await frage(`Alle Einträge und Einstellungen durch „${datei.name}“ ersetzen?\n\n${WIEDERHERSTELLEN_FOLGEN}`, SICHERUNG_ERSETZEN_JA, true))) return;
   wartenZeigen(box);
   try {
     const r = await api("POST", "/handysicherung/wiederherstellen", {bestaetigt: true, daten: await dateiBase64(datei), passwort: $("#hs-pw4").value});
     seitenCacheLeeren();
-    nachDemLaden(`Wiederhergestellt: ${tage(r.tage)}. Der Stand davor ist gesichert. Du kannst ihn unter „Wiederherstellen“ herunterladen.`);
+    nachDemLaden(wiederhergestelltText(r));
   } catch (e) { box.innerHTML = meldung(e.message); }
 }
 

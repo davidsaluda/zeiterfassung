@@ -148,10 +148,10 @@ class AbschnittNummerGrenzen(Dienst):
         self.assertEqual(self.abschnitte(), vorher)
 
     def test_groesste_nummer_kein_500(self):
-        """2**63-1 liegt an der Grenze: kein 500; da es den Abschnitt nicht gibt, entsteht auch keiner."""
+        """2**63-1 liegt an der Grenze: kein 500; den Abschnitt gibt es nicht: 409, es entsteht keiner."""
         vorher = self.abschnitte()
         s, _ = self.js("POST", "/api/abschnitt", {**ABSCHNITT, "id": 2 ** 63 - 1})
-        self.assertIn(s, (200, 400))
+        self.assertEqual(s, 409)
         self.assertEqual(self.abschnitte(), vorher)
 
     def test_null_und_leer_legen_neu_an_ganze_kommazahl_aendert(self):

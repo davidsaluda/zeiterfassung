@@ -5,30 +5,19 @@ und die Route (nur lesen, Schreibschutz, Fehler ohne Echo). Jeder Erwartungswert
 import http.client
 import itertools
 import json
-import os
-import tempfile
-import threading
 import unittest
 from datetime import date, datetime
-from unittest import mock
 
-import server
 from daten import konfig
 from daten import stempel
 from kern import bericht
 from kern import regeln
 from kern.regeln import Abschnitt
-from tests.vorlage import frisch
+from tests.vorlage import standard_db as _db  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 TAG = 480                                                  # Tagessoll bei 40 Stunden an 5 Tagen
 MAERZ_2037_VOR_16 = list(range(2, 7)) + list(range(9, 14))   # Mo 02.–Fr 13.03.2037: 10 Arbeitstage
-
-
-def _db(test):
-    """Leere Datenbank mit Standardregeln (Bayern, Mo–Fr, 40 h, Grenze 80 %), danach wieder Standard."""
-    konfig.zuruecksetzen()
-    test.addCleanup(konfig.zuruecksetzen)
-    return frisch()
 
 
 def _tage(db, jahr, monat, tage, ho=TAG, dst=0, art=""):
@@ -207,11 +196,7 @@ class AmpelRouteGegen(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Plattform auf Server und startet einen Server mit leerer Datenbank."""
-        self.umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"})
-        self.umgebung.start()
-        self.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.port = self.httpd.server_address[1]
+        vorlage.server_als_plattform_starten(self)
 
     def tearDown(self):
         """Stoppt den Server und stellt die Umgebung wieder her."""

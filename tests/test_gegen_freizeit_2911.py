@@ -6,27 +6,18 @@ heute als Grenze, Jahreswechsel), die Route GET /api/freizeit/verlauf (nur lesen
 und die Demo (nur Tage, die das Profil kennt). Erwartungswerte von Hand: Vollzeit 40 Stunden Mo–Fr = 480 Minuten, Bayern."""
 import http.client
 import json
-import tempfile
-import threading
 import unittest
 from datetime import date, timedelta
 from unittest import mock
 
-import server
 from daten import demo
 from daten import konfig
 from kern import feiertage, regeln, woche
 from kern.regeln import Abschnitt
-from tests.vorlage import SERVER_TAKT, frisch
+from tests.vorlage import standard_db as _db
+from tests import vorlage
 
 HEUTE = date(2025, 12, 31)
-
-
-def _db(test):
-    """Leere Datenbank mit Standardregeln, danach wieder Standard."""
-    konfig.zuruecksetzen()
-    test.addCleanup(konfig.zuruecksetzen)
-    return frisch()
 
 
 def _paare(liste):
@@ -187,9 +178,7 @@ class GegenRoute(unittest.TestCase):
     def setUpClass(cls):
         """Setzt die Voreinstellungen zurück, startet einen Server mit leerer Datenbank und merkt den letzten Samstag vor heute."""
         konfig.zuruecksetzen()
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
         heute = date.today()
         cls.samstag = heute - timedelta(days=(heute.weekday() - 5) % 7 or 7)   # letzter Samstag vor heute
         cls.db.tag_setzen(cls.samstag, 135, 0, "", "")

@@ -3,9 +3,7 @@
 Jede Rückfrage nennt jetzt den Gegenstand auf beiden Knöpfen, der sichere Knopf hat den Fokus und steht am Handy unten am Daumen,
 der zerstörende Knopf nimmt kurz nach dem Öffnen keinen Tipp an (Doppeltipp), Schließen heißt immer nein. Die Logik in
 bausteine/blatt.js rechnet Node mit dem Platzhalter-Verlauf aus test_bereiche."""
-import json
 import os
-import subprocess
 import sys
 import unittest
 from datetime import datetime, timezone

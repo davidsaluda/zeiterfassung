@@ -7,6 +7,7 @@
 // Mit --daten (Release-Gate): stellt die Kopie des Prüfdatensatzes (werkzeuge/pruefen/testdaten.py) wieder her und öffnet jede Seite jedes Jahres
 // ohne Fehlermeldung und ohne Konsolenfehler; mit --druck stattdessen nur die Druckseiten und je Zeile „Druck <Seite> <Breite> px: N Seiten“ (die Grenzen prüft ablauf_pruefen.py).
 import {spawn} from "node:child_process";
+import {chromeSchalter} from "./chrome_schalter.mjs";
 import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -27,7 +28,7 @@ if (!BROWSER) { console.error("Kein Chrome oder Edge gefunden (Umgebungsvariable
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 const PROFIL = mkdtempSync(join(tmpdir(), "pruef-"));
 const warte = ms => new Promise(r => setTimeout(r, ms));
-const chrome = spawn(BROWSER, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${PROFIL}`, "--no-first-run", "about:blank"], {stdio: "ignore"});
+const chrome = spawn(BROWSER, chromeSchalter(PROFIL), {stdio: "ignore"});
 
 let ws, nr = 0, gut = 0;
 const offen = new Map(), fehler = [];
@@ -203,12 +204,13 @@ async function leer() {
     await laden("start");
     const netz = await js(`${HOLEN} (async () => {
       const aus = {}, ablage = () => fetch("../api/ablage").then(r => r.json()).then(d => d.dateien.map(x => x.name));
+      const server = (m, p, k) => fetch("../api/" + p, {method: m, headers: {"Content-Type": "application/json"}, body: JSON.stringify(k)}).then(r => r.status);
+      // ohne Sync-Passwort am Server nimmt die Ablage nichts an (Server-Fund 16, 09.12.2026): erst dort festlegen (eigenes Salz), dann die App
+      aus.serverPw = await server("POST", "abgleich/passwort", {passwort: "pruef-passwort-1"});
       aus.app = !!(await netzSync("pruef-passwort-1"));
       const eigene = /filename="([^"]+)"/.exec((await fetch("api/abgleich/datei")).headers.get("Content-Disposition"))[1];
       aus.oben = (await ablage()).includes(eigene);
-      // der Server als zweites Gerät: eigener Tag, eigenes Passwort-Salz, Synchronisierung; danach holt die App seinen Tag
-      const server = (m, p, k) => fetch("../api/" + p, {method: m, headers: {"Content-Type": "application/json"}, body: JSON.stringify(k)}).then(r => r.status);
-      aus.serverPw = await server("POST", "abgleich/passwort", {passwort: "pruef-passwort-1"});
+      // der Server als zweites Gerät: eigener Tag, Synchronisierung; danach holt die App seinen Tag
       aus.serverTag = await server("PUT", "tag", {datum: "2027-03-01", ho: "6:30", dst: "", art: "", notiz: "vom Server"});
       aus.serverAb = await server("POST", "abgleich/jetzt", {passwort: "pruef-passwort-1"});
       aus.zwei = (await ablage()).length;

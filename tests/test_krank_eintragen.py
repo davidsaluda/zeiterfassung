@@ -3,15 +3,14 @@
 Nur Arbeitstage laut Abschnitt, belegte Tage bleiben (übersprungen mit Grund), Tag der laufenden Uhr nicht, Attest für die ganze Phase,
 Rückgängig für alle. Wegwerf-Datenbanken, Regeln ab Werk (Bayern, Heiligabend und Silvester frei)."""
 import os
-import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 
-from daten import konfig, rueckgaengig
-from daten.db import Db
+from daten import rueckgaengig
 from kern import planung
 from kern.regeln import Abschnitt
 from routen import routen_zeiten as rz
+from tests import vorlage  # noqa: E402
 
 HEUTE = date(2038, 4, 30)          # Freitag
 
@@ -21,9 +20,7 @@ class KrankEintragen(unittest.TestCase):
 
     def setUp(self):
         """Regeln ab Werk (auch nach dem Test) und eine leere Wegwerf-Datenbank."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def vorschau(self, von, bis, heute=HEUTE):
         """Vorschau „Krank“ von bis bis mit festem heutigen Tag."""

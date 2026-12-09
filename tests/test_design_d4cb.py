@@ -47,8 +47,9 @@ class TagSpalteKnoepfeSichtbar(unittest.TestCase):
         self.assertIn("scroll-padding-bottom", "".join(bloecke(self.css, KARTE)))
 
     def test_schmal_wieder_ohne_grenze(self):
-        """Unter 1155 px (311 px Seitenleiste + 420 + 24 + 400) steht die Spalte unter der Ansicht und rollt mit der Seite."""
-        schmal = "".join(bloecke(self.css, "@media(max-width:1154px)"))
+        """Unter 1180 px (Seitenleiste bis 336 px mit Abmelden + 420 + 24 + 400) steht die Spalte unter der Ansicht und rollt mit der Seite
+        (Sichtung 08.12.2026: mit Abmelden war die Ansicht bei 1160 px nur 400 px breit)."""
+        schmal = "".join(bloecke(self.css, "@media(max-width:1179px)"))
         self.assertIn(SPALTE + "{position:static;max-height:none", schmal)
 
 

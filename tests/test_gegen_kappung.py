@@ -10,15 +10,13 @@ Voreinstellung 40 h Mo–Fr, Bayern), dazu ein Eintrag am Tag danach. Geprüft w
 in der Spezifikation offen: „mit Ablauf des Stichtags“). Die neuen Namen kennt dieser Test nicht; sie werden über konfig.STANDARD gesucht (Teilwörter
 oben), die Übernahme über die Kandidaten in UEBERNAHME_METHODEN. Auf main fehlt die Regel: Die Tests sind dort rot (FAIL/ERROR), bis auf die Fälle,
 die schon heute stimmen (Minus, Regel aus, Freizeitkonto, Nicht rückwirkend)."""
-import os
-import tempfile
 import unittest
 from datetime import date
 
 from daten import konfig
-from daten.db import Db
 from kern import woche
 from kern import zutun
+from tests.vorlage import frisch  # noqa: E402
 
 # Erwartete Stelle der Regel: konfig.STANDARD (Seite „Arbeitszeit und Regeln“). Gesucht wird nach Teilwörtern, weil der Name erst im Bau entsteht.
 TEIL_KAPPUNG = "kapp"
@@ -32,11 +30,6 @@ GESETZLICH = "angestellt"
 UEBERNAHME_METHODEN = ("gleitzeit_uebernahme_setzen", "uebernahme_setzen", "kappung_uebernahme_setzen", "kappung_setzen")
 SOLL = 480                                                   # Tagessoll Mo–Fr bei 40 h
 STD = 60
-
-
-def frisch():
-    """Leere Wegwerf-Datenbank im Temp-Ordner (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "k.db"))
 
 
 def hm(stunden: int, minuten: int = 0) -> int:

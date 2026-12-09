@@ -13,6 +13,7 @@ WOERTER = {
     "elternzeit": {"elternzeit"},
     "familientag": {"familientag", "familientage", "familie"},
     "sonderurlaub_tag": {"sonderurlaub"},
+    "dienstbefreiung_tag": {"dienstbefreiung"},
     "kind_krank": {"kind", "krank", "kinderkrank", "kinderkrankentag", "kinderkrankentage"},
     "freizeit": {"freizeit", "freizeitausgleich", "fza"},
 }

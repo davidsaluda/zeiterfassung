@@ -11,8 +11,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
-import threading
 import tokenize
 import unittest
 from datetime import date, datetime, timedelta
@@ -21,13 +19,13 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 WURZEL = os.path.dirname(HIER)
 sys.path.insert(0, os.path.join(WURZEL, "app"))
 sys.path.insert(0, HIER)
-import server  # noqa: E402
 from daten import konfig, rueckgaengig, stempel, sync  # noqa: E402
 from routen import routen_zeiten  # noqa: E402
 from routen.eingabe import Fehler  # noqa: E402
 from tests.test_webapp import js_ausfuehren, js_auszug  # noqa: E402
-from tests.vorlage import SERVER_TAKT, frisch  # noqa: E402
 from webtext import lesen  # noqa: E402
+from tests.vorlage import frisch  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 TAG = date(2030, 3, 5)                                   # ein Dienstag
 NACH_STICHTAG = date(2027, 1, 5)                         # nach regeln.KAPPZEIT_AB
@@ -79,10 +77,7 @@ class GegenKonfigUeberHttp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank in einem Wegwerf-Ordner."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -124,11 +119,12 @@ class GegenKonfigUeberHttp(unittest.TestCase):
                 self.assertNotIn("onerror", text)
                 self.assertNotIn("Traceback", text)
 
-    def test_ab_heute_beachtet_ab_nicht(self):
-        """Modus ab_heute nimmt immer das heutige Datum; ein falsches „ab“ daneben ist kein Fehler."""
+    def test_ab_heute_lehnt_falsches_ab_ab(self):
+        """Modus ab_heute nimmt immer das heutige Datum; ein mitgeschicktes falsches „ab“ ist seit A3 (Auftrag 08.12.2026) trotzdem ein Fehler 400
+        (vorher still angenommen), ohne neue Version. Die Oberfläche schickt „ab“ nur noch in den Modi mit Datum."""
+        vorher = self.versionen()
         s, _ = self.js("PUT", "/api/konfig", {"modus": "ab_heute", "ab": "1960-01-01", "werte": {}})
-        self.assertEqual(s, 200)
-        self.assertIn(date.today().isoformat(), self.versionen())
+        self.assertEqual((s, self.versionen()), (400, vorher))
 
 
 # ---- R2: laufende Stempeluhr auf allen Wegen
@@ -294,7 +290,7 @@ def js_grenze(aufruf: str, minuten: int) -> str:
 class GegenGrenzeName(unittest.TestCase):
     """Prüft den Namen der Tagesgrenze in der Oberfläche nach dem Stichtag, am Stichtag selbst und ohne Datum."""
     def test_dreiviertel_stunde(self):
-        self.assertEqual(js_grenze(f"grenzeName('{NACH_STICHTAG}')", 585), "Grenze 9:45 Stunden")
+        self.assertEqual(js_grenze(f"grenzeName('{NACH_STICHTAG}')", 585), "Tagesgrenze 9:45 h")
 
     def test_am_stichtag_selbst_gilt_die_einstellung(self):
         self.assertEqual(js_grenze("grenzeName(KAPPZEIT_AB)", 540), "9-Stunden-Grenze")

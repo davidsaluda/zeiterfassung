@@ -234,6 +234,15 @@ api = async (m, p) => { SPUR.push([m, p, F["#pruefen-knopf"].disabled, F["#pruef
         self.assertLess(seite.index("Daten prüfen"), seite.index("Sicherung herunterladen"))
         self.assertIn('data-klick="datenPruefen"', seite)
 
+    def test_text_daten_pruefen_nennt_laufende_uhr_nur_mit_stempeluhr(self):
+        """Plan 08.12.2026 A1: Die Karte „Daten prüfen“ nennt Einträge in der Zeit der laufenden Stempeluhr nur mit Modul Stempeluhr."""
+        teil = "Einträge in der Zeit der laufenden Stempeluhr, "
+        an = node("seiten/sicherung.js", "seiteSicherung()", vorher="const FERN = false;")
+        aus = node("seiten/sicherung.js", "seiteSicherung()", konfig={"module_aus": ["stempel"]}, vorher="const FERN = false;")
+        self.assertIn("Urlaub und Arbeitszeit am selben Tag, " + teil + "Arbeitszeit an Feiertagen", an)
+        self.assertNotIn(teil, aus)
+        self.assertIn("Urlaub und Arbeitszeit am selben Tag, Arbeitszeit an Feiertagen", aus)
+
 
 class Ladezeilen(unittest.TestCase):
     """W1: Wiederherstellen und Passwort der Handy-Sicherung warten bis zu 45 s auf eine laufende Synchronisierung; solange steht eine Ladezeile."""
@@ -253,8 +262,7 @@ class Ladezeilen(unittest.TestCase):
             self.assertIn(f'"{name}"', mjs)
 
 
-JAHRESWECHSEL = {"jahr": 2026, "rest_urlaub": 7, "schritte": [
-    {"id": "ansparen", "text": "Resturlaub 2026: 7 Tage. Wie viele davon ansparen? (höchstens 15)", "erledigt": False, "knopf": "Ansparen", "ziel": "#/urlaub"},
+JAHRESWECHSEL = {"jahr": 2026, "schritte": [
     {"id": "gleitzeit", "text": "Gleitzeit-Konto am 31.12.2026: +12:30 Stunden. Es läuft im neuen Jahr weiter.", "erledigt": False, "knopf": "Stimmt", "ziel": "#/einstellungen"},
     {"id": "steuer", "text": "Homeoffice-Übersicht 2026 für die Steuer herunterladen", "erledigt": False, "knopf": "Herunterladen", "ziel": "api/steuer/2026.pdf"},
     {"id": "sicherung", "text": "Sicherung anlegen", "erledigt": True, "knopf": "Jetzt sichern", "ziel": "#/sicherung"}]}
@@ -263,7 +271,7 @@ VORHER_START = r"const ZUTUN_ZIEL = /^#\/[\w\/-]*$/;"
 
 @MIT_NODE
 class Jahreswechsel(unittest.TestCase):
-    """Funktionen 4, Sammlung 1.6: Karte im Januar unter „Zu tun“; Ansparen mit Zahlenfeld, Steuer-Link nur zur eigenen Datei, Ausblenden."""
+    """Funktionen 4, Sammlung 1.6: Karte im Januar unter „Zu tun“; ohne Ansparen von Hand, Steuer-Link nur zur eigenen Datei, Ausblenden."""
 
     def karte(self, jw):
         """Liefert das HTML der Jahreswechsel-Karte."""
@@ -274,10 +282,7 @@ class Jahreswechsel(unittest.TestCase):
 
     def test_schritte(self):
         html = self.karte(JAHRESWECHSEL)
-        self.assertIn('id="jw-tage"', html)
-        self.assertIn('max="7"', html)                                             # höchstens der Rest (unter 15)
-        self.assertIn('data-klick="jahreswechselAnsparen"', html)
-        self.assertIn("Nicht ansparen", html)
+        self.assertNotIn("ansparen", html.lower())                               # Frist statt Ansparen von Hand
         self.assertIn('data-arg="[&quot;gleitzeit&quot;]"', html)                  # „Stimmt“ hakt ab
         self.assertIn('href="#/einstellungen"', html)                              # „Stand ändern“
         self.assertIn('href="api/steuer/2026.pdf"', html)
@@ -285,19 +290,8 @@ class Jahreswechsel(unittest.TestCase):
         self.assertIn('data-arg="[&quot;aus&quot;]"', html)                        # Ausblenden
 
     def test_steuer_nur_eigene_datei(self):
-        fremd = {**JAHRESWECHSEL, "schritte": [{**JAHRESWECHSEL["schritte"][2], "ziel": "https://example.org/x.pdf"}]}
+        fremd = {**JAHRESWECHSEL, "schritte": [{**JAHRESWECHSEL["schritte"][1], "ziel": "https://example.org/x.pdf"}]}
         self.assertNotIn("example.org", self.karte(fremd))
-
-    def test_ansparen_prueft_zahl_und_zeigt_fehler(self):
-        vorher = VORHER_START + """ const F = {"#jw-tage": {value: "", focus() {}}, "#jw-fehler": {innerHTML: ""}}; const $ = s => F[s]; const SPUR = [];
-api = async (m, p, b) => { SPUR.push([m, p, b]); const e = new Error("Für 2026 ist schon ein Konto angelegt."); e.status = 400; throw e; };
-const zeigen = () => SPUR.push("zeigen"); const toast = () => {}; const formFehler = (box, t, {feld} = {}) => { box.innerHTML = meldung(t); FELD = feld; }; let FELD = null;"""
-        leer = node("seiten/start.js", "jahreswechselAnsparen().then(() => [SPUR, F['#jw-fehler'].innerHTML])", vorher=vorher)
-        self.assertEqual(leer[0], [])                                              # leeres Feld: nichts gesendet
-        self.assertIn('role="alert"', leer[1])                                   # Fehler am Feld (formFehler markiert es)
-        spur, fehler = node("seiten/start.js", "(F['#jw-tage'].value = '5', jahreswechselAnsparen()).then(() => [SPUR, F['#jw-fehler'].innerHTML])", vorher=vorher)
-        self.assertEqual(spur, [["POST", "/jahreswechsel/ansparen", {"tage": 5}]])
-        self.assertIn("schon ein Konto angelegt", fehler)
 
     def test_ort_unter_zu_tun(self):
         start = block(lesen("seiten/start.js"), "async function seiteStart(")
@@ -319,7 +313,7 @@ class ZuTunZiele(unittest.TestCase):
 
     def test_zustaende(self):
         mjs = zustaende("start.mjs")
-        for name in ("start/stempel-aus-zutun", "start/jahreswechsel", "start/jahreswechsel-teilweise", "start/jahreswechsel-ansparen-fehler"):
+        for name in ("start/stempel-aus-zutun", "start/jahreswechsel", "start/jahreswechsel-teilweise"):
             self.assertIn(f'"{name}"', mjs)
 
 

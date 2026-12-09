@@ -5,6 +5,7 @@
 // mit leerem Wegwerf-Datenordner und fester Uhrzeit; nach einem Zustand, der Daten geändert hat, beginnt der nächste mit frischem Dienst (leer) oder
 // frisch gefüllter Demo. Nur 127.0.0.1, nie echte Daten.
 import {spawn, spawnSync} from "node:child_process";
+import {chromeSchalter} from "./chrome_schalter.mjs";
 import {closeSync, openSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {hostname, tmpdir} from "node:os";
 import {basename, join, resolve, sep} from "node:path";
@@ -277,7 +278,7 @@ const auswahlAusnahme = ([feld, name, platz, breite]) => [new RegExp(`abgeschnit
 const ERLAUBT_ALLE = [
   [/tipp: 52×32 input[#.\w-]*\[type=checkbox\] /, "Schalter (nur Haken-Felder): sichtbar 52 × 32 px, die Tippfläche reicht über ::before auf 44 px Höhe (die Messung sieht nur den Kasten)"],
   [/^(leer\/|rot\/)?jahr(\/[^|]*)?( \|)? tipp: \d+×\d+ a „\p{L}+: Quote /u, "Monatsbalken der Jahresübersicht (nur Seite Jahr samt Stil-Kombis „jahr/kombi <Stil>“, nur die Monats-Links „<Monat>: Quote …“): zwölf Balken mit 44 px passen nicht nebeneinander, dieselben Monate öffnet die Tabelle darunter"],
-  [/tipp: 34×44 input#u-(anspruch|uebertrag)/, "Zahl im Zähler bei 375 px: Plus und Minus sind 44 px breit, für ein breiteres Feld fehlt neben dem Etikett der Platz"],
+  [/tipp: 3[46]×4[46] input#u-(anspruch|uebertrag)/, "Zahl im Zähler bei 375 px (vorher 34 × 44, mit dem Umriss nach innen 2 px größer): Plus und Minus sind 44 px breit, für ein breiteres Feld fehlt neben dem Etikett der Platz"],
   [/hilfe.* stoesst: summary(#hf-\w+)? .* Kartenrand/, "Fragen der Hilfe sind eine Liste, die erste und letzte Zeile schließt mit der Karte ab"],
   [/rand3: [\d.]+ Fokus Rand div#blatt-inh/, "Blatt-Dialog (tabindex=-1) bekommt den Fokus nur per Skript, damit Screenreader ihn ansagen; kein Tastatur-Ziel, darum ohne Fokus-Ring (grundlage.css #blatt-inh:focus)"],
   [/abgeschnitten: \w+\.sr /, "Text nur für Screenreader (Klasse sr): gewollt 1 × 1 px und unsichtbar, wird vorgelesen"],
@@ -477,6 +478,22 @@ function wikiVersionAus(versionen, vor) {
 // Stellt nach dem Bild wieder her, was wikiVersionAus geändert hat.
 function wikiVersionZeigen(alt) { alt.forEach(([v, text, wert]) => { v.hidden = false; if (text?.nodeType === 3) text.data = wert; }); }
 // ---- Ende Wiki-Ausschnitt
+// Längen in vh (auch dvh, svh, lvh) in wert als px bei der Fensterhöhe hoehe. W0 (08.12.2026): ganzeSeite vergrößert das Fenster auf
+// Seitenhöhe; ohne Umrechnung wüchse alles, was in vh gemessen ist (Verlauf des Hintergrunds, min-height der Hülle, Höhe des Blatts).
+function vhInPx(wert, hoehe) { return wert.replace(/(\d*\.?\d+)[dsl]?vh\b/g, (_, zahl) => `${+zahl * hoehe / 100}px`); }
+// Schreibt in der Seite jeden Wert, den eine Regel mit vh trifft, bei der jetzigen Fensterhöhe (Gerät) als px fest (Inline, !important; der
+// berechnete Wert, also der Sieger der Kaskade, Variablen mit vhInPx). Erst alle lesen, dann setzen. Pseudo-Elemente erreicht der Inline-Stil
+// nicht (wie breitenWerte); eine Regel mit „::“ fällt ganz weg, auch der Teil a einer Liste „a, b::before“ (in app/web gibt es keine, 09.12.2026).
+// -> [[Element, Eigenschaft, alter Inline-Wert, alter Vorrang]] zum Zurücksetzen.
+function hoeheFestschreiben() {
+  const regeln = liste => [...liste].flatMap(r => [...(r.style ? [r] : []), ...(r.cssRules ? regeln(r.cssRules) : [])]);
+  const treffer = r => { try { return [...document.querySelectorAll(r.selectorText)]; } catch { return []; } };   // verschachtelte Regeln mit „&“
+  const mitVh = [...document.styleSheets].flatMap(s => regeln(s.cssRules)).filter(r => r.selectorText && !r.selectorText.includes("::") && /\d[dsl]?vh\b/.test(r.style.cssText));
+  const werte = mitVh.flatMap(r => treffer(r).flatMap(e => [...r.style].filter(p => /\d[dsl]?vh\b/.test(r.style.getPropertyValue(p)))
+    .map(p => [e, p, e.style.getPropertyValue(p), e.style.getPropertyPriority(p), vhInPx(getComputedStyle(e).getPropertyValue(p), innerHeight)])));
+  werte.forEach(([e, p, , , wert]) => e.style.setProperty(p, wert, "important"));
+  return werte.map(w => w.slice(0, 4));
+}
 // ---- Feld-Vergleich (reine Funktionen, eigener Block für die Tests)
 // Vergleicht zwei dekodierte Bilder so, wie JPEG sie speichert: Helligkeit (Y) je 8-px-Feld, Farbe (Cb, Cr) je 16-px-Feld (JPEG halbiert die
 // Farbauflösung). Warum (gemessen 25.11.2026 in Chrome an 339 byte-verschiedenen Bildpaaren zweier Läufe, dunkel, hell, Stile, Qualität 55
@@ -487,10 +504,10 @@ function wikiVersionZeigen(alt) { alt.forEach(([v, text, wert]) => { v.hidden = 
 // Eine Änderung im Feld bei gleichem Mittel (andere Ziffer gleicher Breite) fällt über Spitze und Betragsmittel der Helligkeit auf (Rauschen
 // bis 39 und 15).
 const HELL_MITTEL = 4, FARBE_MITTEL = 4, STRUKTUR_SPITZE = 50, STRUKTUR_MITTEL = 8, FELD = 8, FARBFELD = 16;
-// W4 (Debugging 29.11.2026): strengere Schwelle nur für die Gate-Breiten. Deren Ganzseitenbilder entstehen ohne captureBeyondViewport (ganzeSeite);
-// Messung 30.11.2026 (10 Seiten bei 390 und 1920 px, je 3 Aufnahmen nach Neuladen): ohne captureBeyondViewport byte-gleich (Rest 0), mit ihm bis
-// 2,83 Helligkeit und 2,31 Farbe, immer das erste Bild gegen die folgenden. Bei 375 und 1280 px bleibt 4: Die gewollten Referenzen dort sind mit
-// captureBeyondViewport aufgenommen.
+// W4 (Debugging 29.11.2026): strengere Schwelle nur für die Gate-Breiten. Messung 30.11.2026 (10 Seiten bei 390 und 1920 px, je 3 Aufnahmen nach
+// Neuladen): ohne captureBeyondViewport byte-gleich (Rest 0), mit ihm bis 2,83 Helligkeit und 2,31 Farbe, immer das erste Bild gegen die folgenden.
+// Seit W0 (08.12.2026) entstehen alle Ganzseitenbilder ohne captureBeyondViewport (ganzeSeite), die Referenzen bei 375 und 1280 px werden neu
+// abgelegt; ob GATE_SCHWELLE dann auch dort gilt, entscheidet die Messung nach dem Erneuern. Bis dahin bleibt dort 4.
 const SCHWELLE = {hell: HELL_MITTEL, farbe: FARBE_MITTEL}, GATE_SCHWELLE = {hell: 3, farbe: 3};
 const YCC = [[0.299, 0.587, 0.114], [-0.168736, -0.331264, 0.5], [0.5, -0.418688, -0.081312]];   // RGB -> Y, Cb, Cr (JFIF, wie JPEG)
 // Summen der Unterschiede p - q (RGBA wie getImageData, je w × h Pixel): je 8-px-Feld Helligkeit (mit Vorzeichen und als Betrag), größter
@@ -532,7 +549,9 @@ const bildAnders = v => v.felder > 0 || Math.abs(v.masse[1] - v.masse[3]) > HOEH
 // ---- Ende Feld-Vergleich
 
 // ---- Hilfen in der Seite (vor jedem Laden eingesetzt): feste Uhr, Warten bis Ruhe ist, Klicken, Felder füllen, Bildvergleich
-const BILD_HOEHE_MAX = 16000, SEITE_ZU_GROSS = /too large/i;   // px: lehnt Chrome das Ganzseitenbild ab („Page is too large“), nimmt aufnehmen() nur den oberen Teil
+// px: höchstens so hoch stellt ganzeSeite das Fenster (darüber wiederholt Chrome ab 16384 px den Seitenanfang, gemessen 09.12.2026); höhere
+// Seiten nimmt es in Kacheln auf (kachelLagen).
+const BILD_HOEHE_MAX = 16000;
 const SCHRIFT_RUNDEN = 5;                                    // __schriftRuhig: so oft vergrößern und zwei Frames warten, bis die Lage ruhig ist
 const IN_DER_SEITE = `(() => {
   const fest = new Date(2026, 10, 18, 10, 30).getTime(), D = Date;
@@ -585,20 +604,43 @@ const IN_DER_SEITE = `(() => {
     n.style.visibility = wert; document.body.offsetWidth;
     alle.forEach((e, i) => { e.style.transitionProperty = alt[i]; });
   };
-  // Feste Elemente über die ganze Fensterhöhe (Abdunkelung und Unschärfe des Blatts, Seitenleiste) bis zum Seitenende strecken. Warum (Prüfbefund
-  // 24.11.2026): Das Ganzseitenbild zeichnet sie nur bis zur Fensterhöhe, darunter stand die Seite hell. bottom um den Überstand tiefer und
-  // padding-bottom um ihn größer: Der Inhalt (Blatt unten oder mittig, Abmelden unten in der Seitenleiste) bleibt an seiner Stelle.
-  // Ergebnis: [Element, alter Inline-Wert bottom, alter Inline-Wert padding-bottom] für __nachBild.
-  const festStrecken = () => {
-    const mehr = document.documentElement.scrollHeight - innerHeight;
+  // Hält resize vom Fenster und von visualViewport fern, solange ganzeSeite das Fenster vergrößert (W0, 08.12.2026): sonst rechnet die App mit
+  // der Seitenhöhe (monatKlebt klebt die Kennzahlen-Spalte, die Tastatur-Erkennung vergleicht mit der Bildschirmhöhe). Fangend registriert,
+  // feuert am Ziel vor den Hörern der App.
+  const resizeFern = e => e.stopImmediatePropagation();
+  // Ebenso scroll beim Bildlauf zu einer Kachel (ganzeSeite): sonst blendete die App den Sprungknopf mit Übergang ein, die Kachel wäre unruhig
+  window.__scrollFern = resizeFern;
+  // Feste Elemente über die ganze Fensterhöhe (#blatt, Seitenleiste) wachsen im hohen Fenster von ganzeSeite mit; padding-bottom um den Überhang
+  // größer hält ihren Inhalt (Blatt unten am Handy oder mittig im Web, Abmelden unten in der Seitenleiste) an der Stelle wie am Gerät.
+  // Überhang höchstens bis BILD_HOEHE_MAX: höher wird das Fenster nicht, sonst wäre das Polster größer als das Element (Prüfbefund Runde 2, 09.12.2026).
+  // Mit !important, sonst gewönne eine !important-Regel des Stylesheets. Ausgelassen: Elemente, deren height oder max-height hoeheFestschreiben
+  // (Rückgabe hoeheAlt) auf Gerätehöhe festgeschrieben hat (height: 100vh statt inset); sie wachsen nicht mit, ein Polster ließe ihren Inhalt
+  // zusammenfallen (Prüfbefund Runde 3, 09.12.2026). Erst alle lesen, dann setzen. -> [[Element, Eigenschaft, alter Inline-Wert, alter Vorrang]] für __nachBild.
+  const HOEHE_FEST = ["height", "max-height"];
+  const inlineAlt = (e, p) => [e, p, e.style.getPropertyValue(p), e.style.getPropertyPriority(p)];
+  const vollHoch = e => { const r = e.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; };
+  const vollPolstern = hoeheAlt => {
+    const mehr = Math.min(document.documentElement.scrollHeight, ${BILD_HOEHE_MAX}) - innerHeight;
     if (mehr <= 0) return [];
-    const voll = [...document.body.querySelectorAll("*")].filter(e => { if (!da(e) || getComputedStyle(e).position !== "fixed") return false;
-      const r = e.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; }).map(e => [e, getComputedStyle(e)]);
-    const werte = voll.map(([e, s]) => [e, parseFloat(s.bottom), parseFloat(s.paddingBottom)]);   // erst alle lesen, dann setzen
-    return werte.map(([e, unten, polster]) => { const alt = [e, e.style.bottom, e.style.paddingBottom];
-      e.style.bottom = unten - mehr + "px"; e.style.paddingBottom = polster + mehr + "px"; return alt; });
+    const fest = new Set(hoeheAlt.filter(([, p]) => HOEHE_FEST.includes(p)).map(([e]) => e));
+    const voll = [...document.body.querySelectorAll("*")].filter(e => !fest.has(e) && da(e) && getComputedStyle(e).position === "fixed" && vollHoch(e));
+    const werte = voll.map(e => [inlineAlt(e, "padding-bottom"), parseFloat(getComputedStyle(e).paddingBottom)]);
+    werte.forEach(([[e], polster]) => e.style.setProperty("padding-bottom", polster + mehr + "px", "important"));
+    return werte.map(([alt]) => alt);
   };
-  window.__vorBild = async (fussZeigen = false, strecken = false) => {
+  // Offene Popover und Dialoge ohne volle Höhe (wie .hilfe-pop: inset 0, margin auto; die vollen hält vollPolstern) stünden im hohen Fenster von ganzeSeite in der Mitte der ganzen Seite,
+  // am Gerät stehen sie in der Mitte des Bildschirms: Oberkante wie bei Gerätehöhe festschreiben (Prüfbefund Runde 2, 09.12.2026). Leisten unten
+  // (#nav, #toast) bleiben am Seitenende wie am Gerät am Ende des Bildlaufs. Erst alle lesen, dann setzen. -> Rückgabe wie vollPolstern.
+  const OBEN_FEST = ["top", "bottom", "margin-top", "margin-bottom"];
+  const obenFesthalten = () => {
+    const offen = [...document.querySelectorAll(":popover-open, dialog[open]")].filter(e => da(e) && getComputedStyle(e).position === "fixed" && !vollHoch(e))
+      .map(e => [e, e.getBoundingClientRect().top]);
+    const alt = offen.flatMap(([e]) => OBEN_FEST.map(p => inlineAlt(e, p)));
+    offen.forEach(([e, oben]) => { e.style.setProperty("top", oben + "px", "important"); e.style.setProperty("bottom", "auto", "important");
+      e.style.setProperty("margin-top", "0", "important"); e.style.setProperty("margin-bottom", "0", "important"); });
+    return alt;
+  };
+  window.__vorBild = async (fussZeigen = false, ganz = false) => {
     window.__fussAlt = fussZeigen ? [] : [...document.querySelectorAll(${JSON.stringify(FUSSZEILE)})].map(n => [n, n.style.visibility]);
     __fussAlt.forEach(([n]) => sichtbarkeit(n, "hidden"));
     const gr =[...document.querySelectorAll("*")].map(e => [e, e.style.fontSize, getComputedStyle(e).fontSize]);   // erst alle lesen, dann setzen: sonst rechnet Chrome nach jedem Setzen neu
@@ -610,14 +652,18 @@ const IN_DER_SEITE = `(() => {
     // Zeitpunkt lag das im Bild (gemessen 26.11.2026, hilfe/aufgeklappt bei 1280 px). Seiten ohne die App (Anmeldedienst) haben kein weitMq.
     if (typeof weitMq === "object") weitMq.removeEventListener("change", darstellung);
     scrollTo(0, 0);   // Fokus-Zustände: focus() scrollt, die Vollbild-Aufnahme hielte mitlaufende Leisten (Seitenleiste, Sprungknopf) an dieser Stelle fest
-    window.__gestreckt = strecken ? festStrecken() : [];   // nur Ganzseitenbilder: im Wiki-Ausschnitt lag sonst Abdunkelung unter der Blattkante
+    // Nur fürs Ganzseitenbild (ganzeSeite): Layout bei Gerätehöhe festhalten; das hohe Fenster streckt feste Flächen (Blatt, Seitenleiste) selbst,
+    // vollPolstern hält ihren Inhalt an der Stelle
+    window.__hoeheAlt = ganz ? hoeheFestschreiben() : [];
+    window.__polsterAlt = ganz ? [...vollPolstern(__hoeheAlt), ...obenFesthalten()] : [];   // nach hoeheFestschreiben: erst dann ist die Seitenhöhe die von ganzeSeite
+    if (ganz) for (const ziel of [window, window.visualViewport].filter(Boolean)) ziel.addEventListener("resize", resizeFern, true);
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   };
   // Ausschnitt a ({element, rand, markieren, leiste, breite}: Eintrag aus WIKI_AUSSCHNITT oder Schalter ausschnitt), nach __vorBild (Bildlauf oben,
   // Seitenkoordinaten = Kasten): Rechteck um die Elemente und Markierungen mit Rand, höchstens a.breite px breit (verkleinert). Ohne a.leiste sind
   // alle Leisten (WIKI_LEISTEN) bis __ausschnittEnde unsichtbar; liegt das Element in einer Leiste, fehlt leiste: true (Fehler statt leerem Bild).
   // Markierungen: Rahmen in Akzentfarbe mit Nummer ①②, nur für das Bild. Maße des fertigen Bildes in __wikiMasse.
-  const wikiRechteck = ${wikiRechteck}, wikiVereint = ${wikiVereint}, wikiMarke = ${wikiMarke}, wikiMarkeLinks = ${wikiMarkeLinks}, WIKI_MARKE_AUSSEN = ${WIKI_MARKE_AUSSEN}, wikiMasse = ${wikiMasse}, wikiNachbarn = ${wikiNachbarn}, WIKI_RAND_MIN = ${WIKI_RAND_MIN}, wikiOhneRand = ${wikiOhneRand}, wikiVersionAus = ${wikiVersionAus}, wikiVersionZeigen = ${wikiVersionZeigen};
+  const vhInPx = ${vhInPx}, hoeheFestschreiben = ${hoeheFestschreiben}, wikiRechteck = ${wikiRechteck}, wikiVereint = ${wikiVereint}, wikiMarke = ${wikiMarke}, wikiMarkeLinks = ${wikiMarkeLinks}, WIKI_MARKE_AUSSEN = ${WIKI_MARKE_AUSSEN}, wikiMasse = ${wikiMasse}, wikiNachbarn = ${wikiNachbarn}, WIKI_RAND_MIN = ${WIKI_RAND_MIN}, wikiOhneRand = ${wikiOhneRand}, wikiVersionAus = ${wikiVersionAus}, wikiVersionZeigen = ${wikiVersionZeigen};
   const markieren = (wahl, i) => {
     const e = [...document.querySelectorAll(wahl)].find(da); if (!e) throw new Error("Markierung fehlt: " + wahl);
     const r = e.getBoundingClientRect(), m = document.createElement("div"), n = document.createElement("span");
@@ -630,11 +676,17 @@ const IN_DER_SEITE = `(() => {
   // Kästen des sichtbaren Inhalts von e für wikiOhneRand: Zeilen der Texte und Bedienelemente, Bilder und Symbole. Ohne Text für Bildschirmleser
   // (.sr: 1 px, unsichtbar, liegt oft am Rand der Kachel; Fund der ersten Läufe 25.11.2026)
   const kasten = (r, was) => ({left: r.left, top: r.top, right: r.right, bottom: r.bottom, was});
+  // Teil von r, den Rollbereiche über k nicht abschneiden (Design-Lauf 09.12.2026: „Tag leeren“ lag in der Karte neben der Ansicht weggerollt unter
+  // der Kartenkante und galt als Inhalt an der Bildkante); null, wenn nichts davon sichtbar ist. Seite und body rollen nicht im Ausschnitt.
+  const ungerollt = (k, r) => { let q = kasten(r, wer(k));
+    for (let p = k.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+      const b = p.getBoundingClientRect(); q = {...q, left: Math.max(q.left, b.left), top: Math.max(q.top, b.top), right: Math.min(q.right, b.right), bottom: Math.min(q.bottom, b.bottom)}; }
+    return q.right - q.left > 1 && q.bottom - q.top > 1 ? q : null; };
   const inhaltKaesten = e => { const aus = [], lauf = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
     for (let n = lauf.nextNode(); n; n = lauf.nextNode()) { if (!n.textContent.trim() || n.parentElement.closest(".sr") || !n.parentElement.checkVisibility({visibilityProperty: true})) continue;
-      const b = document.createRange(); b.selectNodeContents(n); aus.push(...[...b.getClientRects()].filter(q => q.width > 1 && q.height > 1).map(q => kasten(q, wer(n.parentElement)))); }
-    for (const k of [e, ...e.querySelectorAll("button, input, select, textarea, img, svg, canvas")]) if (k.matches("button, input, select, textarea, img, svg, canvas") && k.checkVisibility({visibilityProperty: true})) aus.push(kasten(k.getBoundingClientRect(), wer(k)));
-    return aus; };
+      const b = document.createRange(); b.selectNodeContents(n); aus.push(...[...b.getClientRects()].map(q => ungerollt(n.parentElement, q))); }
+    for (const k of [e, ...e.querySelectorAll("button, input, select, textarea, img, svg, canvas")]) if (k.matches("button, input, select, textarea, img, svg, canvas") && k.checkVisibility({visibilityProperty: true})) aus.push(ungerollt(k, k.getBoundingClientRect()));
+    return aus.filter(Boolean); };
   window.__ausschnitt = a => {
     const es = [...document.querySelectorAll(a.element)].filter(da); if (!es.length) throw new Error("Wiki-Ausschnitt fehlt: " + a.element);
     const leisten = [...document.querySelectorAll(${JSON.stringify(WIKI_LEISTEN)})];
@@ -663,14 +715,17 @@ const IN_DER_SEITE = `(() => {
     wikiVersionZeigen(window.__versionAus || []); window.__versionAus = null;
     window.__fokusAlt?.focus?.({preventScroll: true}); window.__fokusAlt = null;
   };
-  // Nach dem Bild: Fußzeile, Schriftgrößen, gestreckte feste Elemente und Werte der Breiten-Regeln wieder wie vorher (der Rundgang klickt auf derselben Seite weiter).
+  // Nach dem Bild: festgeschriebene vh-Werte, Polster fester Elemente, resize-Sperre, Fußzeile, Schriftgrößen und Werte der Breiten-Regeln wieder wie vorher (der Rundgang klickt auf derselben Seite weiter).
   window.__nachBild = () => {
+    (window.__polsterAlt || []).forEach(([e, p, alt, altVorrang]) => e.style.setProperty(p, alt, altVorrang));
+    window.__polsterAlt = null;
+    (window.__hoeheAlt || []).reverse().forEach(([e, p, alt, altVorrang]) => e.style.setProperty(p, alt, altVorrang));   // zuerst: setzt auch font-size
+    window.__hoeheAlt = null;
+    for (const ziel of [window, window.visualViewport].filter(Boolean)) ziel.removeEventListener("resize", resizeFern, true);
     (window.__fussAlt || []).forEach(([n, alt]) => sichtbarkeit(n, alt));
     window.__fussAlt = null;
     (window.__vorBildAlt || []).forEach(([e, alt]) => { e.style.fontSize = alt; });
     window.__vorBildAlt = null;
-    (window.__gestreckt || []).forEach(([e, unten, polster]) => { e.style.bottom = unten; e.style.paddingBottom = polster; });   // vor __festAlt: beide setzen Inline-Werte
-    window.__gestreckt = null;
     (window.__festAlt || []).reverse().forEach(([e, p, alt, altVorrang]) => e.style.setProperty(p, alt, altVorrang));
     window.__festAlt = null;
     if (typeof weitMq === "object") weitMq.addEventListener("change", darstellung);
@@ -828,7 +883,7 @@ const DIENST_AUS = openSync(PROTOKOLL, TEILE === 1 ? "w" : "a");     // mehrere 
 const PROFIL = mkdtempSync(join(tmpdir(), "pruef-design-"));
 // Anschluss 0: Chrome wählt einen freien und nennt ihn in DevToolsActivePort im Profil. Mit einem Zufallsport liefen die Hilfen am 22.11.2026 in einem Chrome
 // doppelt („Identifier 'ZAHL' has already been declared“), vermutlich weil ein zweiter Treiber denselben Anschluss traf; Anschluss 0 schließt das aus.
-const chrome = spawn(BROWSER, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${PROFIL}`, "--no-first-run", "--hide-scrollbars", "about:blank"], {stdio: "ignore"});
+const chrome = spawn(BROWSER, chromeSchalter(PROFIL, ["--hide-scrollbars"]), {stdio: "ignore"});
 let ws, nr = 0, ort = "", dienst = null;
 const offen = new Map(), konsole = [];
 // Schickt einen Befehl über das DevTools-Protokoll an Chrome; wirft nach 60 s ohne Antwort.
@@ -1035,9 +1090,14 @@ async function messen(k, zustand, bild = k.bilder, ausschnitt = null) {
   }
   await warte(SPRUNG_MS);
   if (await js(`return __lage();`) !== lage) melden(k, zustand, "sprung", "Layout springt nach dem Aufbau noch (Lage der Karten ändert sich)");
-  const name = dateiName(k, zustand), ref = new URL(name, REFERENZ);
+  try { for (kachel = 0, kacheln = 1; kachel < kacheln; kachel++) await kachelMessen(k, zustand, ausschnitt); }   // nur ganzeSeite setzt kacheln über 1
+  finally { kachel = 0; }
+}
+// Bild der Kachel kachel (eine bei Seiten bis BILD_HOEHE_MAX und Ausschnitten) zum Zustand: mit Referenz und Bezug vergleichen (Teil von messen()).
+async function kachelMessen(k, zustand, ausschnitt) {
   // Text zum Bild direkt nach jeder Aufnahme: Unter Last ändert sich die Seite noch bis zum Bild (sonst Text aus einem früheren Moment).
-  let neu = await aufnehmen(BILD_QUALITAET, ausschnitt, name), textBild = await textLesen();
+  let neu = await aufnehmen(BILD_QUALITAET, ausschnitt, dateiName(k, zustand)), textBild = await textLesen();
+  const name = kachelName(dateiName(k, zustand), kachel, kacheln), ref = new URL(name, REFERENZ), teil = kacheln > 1 ? ` (Teil ${kachel + 1} von ${kacheln})` : "";   // Name erst nach dem Bild: dann steht kacheln fest
   bilder++;
   if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt))) textBild = await textLesen();   // erst spät ruhig: Text zum dritten Bild
   if (ERNEUERN && ERNEUERN.test(name)) {                    // Bild und Text immer zusammen
@@ -1045,10 +1105,9 @@ async function messen(k, zustand, bild = k.bilder, ausschnitt = null) {
     // hinter einem Popup ab und machte das nächste Gate rot). Bleibt sie unruhig, ist das ein Befund und die alte Referenz bleibt.
     let ruhig;
     [ruhig, neu, textBild] = await ruhigAufnehmen(neu, textBild, ausschnitt, name);
-    if (!ruhig) { abweichungAblegen(name, neu); melden(k, zustand, "referenz", `Seite kommt beim Erneuern nicht zur Ruhe (${ERNEUERN_VERSUCHE} Bilder), Referenz nicht abgelegt`); return; }
+    if (!ruhig) { abweichungAblegen(name, neu); melden(k, zustand, "referenz", `Seite kommt beim Erneuern nicht zur Ruhe (${ERNEUERN_VERSUCHE} Bilder), Referenz nicht abgelegt${teil}`); return; }
     hinweise.push(`Referenz ${existsSync(ref) ? "abgelegt" : "neu"}: ${name}`);
-    writeFileSync(ref, Buffer.from(neu, "base64"));
-    writeFileSync(textRef(name), textBild);
+    referenzSchreiben(name, neu, textBild);
     rundeAblegen(name, neu, textBild);
     return;
   }
@@ -1065,7 +1124,7 @@ async function messen(k, zustand, bild = k.bilder, ausschnitt = null) {
   else if (v && OHNE_BILDBEFUND) ohneBefund.bilder.push(name);
   else if (v) {
     abweichungAblegen(name, neu);
-    melden(k, zustand, "bild", `${REFERENZ_WEICHT}: ${flaeche(v)}`);
+    melden(k, zustand, "bild", `${REFERENZ_WEICHT}: ${flaeche(v)}${teil}`);
   } else if (alte[0] !== neu) unterSchwelle.push(name);
   if (alte[0]) textVergleichen(k, zustand, name, textBild, alte[0] === neu);
   if (BEZUG) rundeVergleichen(k, zustand, name, neu, textBild, alte[1], vRunde);
@@ -1102,6 +1161,14 @@ async function abweichungen(alte, neu, name) {
   for (const alt of alte) v.push(alt && await abweichung(alt, neu, name));
   return v;
 }
+// Legt Bild- und Text-Referenz zum Bild name ab (Base64 bild, text) und löscht die Referenzen, die mit der jetzigen Zahl der Kacheln nicht mehr
+// gelten (kachelReste: altes Einzelbild oder überzählige Kacheln).
+function referenzSchreiben(name, bild, text) {
+  writeFileSync(new URL(name, REFERENZ), Buffer.from(bild, "base64"));
+  writeFileSync(textRef(name), text);
+  const stamm = name.replace(/--teil\d+\.jpg$/, ".jpg");
+  for (const rest of kachelReste(stamm, kacheln, readdirSync(REFERENZ))) rmSync(new URL(rest, REFERENZ), {force: true});
+}
 // Legt das Bild eines Befunds zum Ansehen in doku/design/abweichung ab.
 const abweichungAblegen = (name, bild) => writeFileSync(new URL(name, ABWEICHUNG), Buffer.from(bild, "base64"));
 // Legt Bild und Text dieses Laufs in die Ablage der Runde (RUNDE): Bezug für einen späteren Lauf mit --bezug.
@@ -1118,7 +1185,7 @@ async function referenzFehlt(k, zustand, name, neu, text, ausschnitt = null) {
   if (gateBild(name)) {
     const [ruhig, bild, textBild] = await ruhigAufnehmen(neu, text, ausschnitt, name);
     if (!ruhig) { abweichungAblegen(name, bild); melden(k, zustand, "referenz", `Seite kommt nicht zur Ruhe (${ERNEUERN_VERSUCHE} Bilder), Gate-Referenz nicht angelegt`); return; }
-    writeFileSync(new URL(name, REFERENZ), Buffer.from(bild, "base64")); writeFileSync(textRef(name), textBild); hinweise.push(`Referenz neu (Gate-Breite): ${name}`); return;
+    referenzSchreiben(name, bild, textBild); hinweise.push(`Referenz neu (Gate-Breite): ${name}`); return;
   }
   abweichungAblegen(name, neu);
   melden(k, zustand, "bild", "Referenz fehlt (nach dem Ansehen anlegen mit --erneuern <Muster>)");
@@ -1140,11 +1207,11 @@ const fehltImLauf = (bezug, abgelegt, kombis) => bezug.filter(n => n.endsWith(".
 // Wo das Bild zu einem Befund zum Ansehen liegt (Pfad für die Ausgabe, sonst leer): zuerst doku/design/abweichung; bei *-runde danach die Ablage
 // dieses Laufs und der Bezug (die Referenz ist dort nicht der Maßstab), sonst die Referenz.
 function bildZuBefund(kombi, zustand, art) {
-  const datei = dateiName({name: kombi}, zustand);
+  const datei = dateiName({name: kombi}, zustand), erste = kachelName(datei, 0, 2);   // bei Kacheln das Bild der ersten
   const orte = [[ABWEICHUNG, "doku/design/abweichung/"],
     ...(art.endsWith("-runde") ? [[RUNDE, `build/design-runde/${RUNDE_NAME}/`], [BEZUG, `${wert("--bezug")}/`]] : [[REFERENZ, "doku/design/referenz/"]])];
-  const ort = orte.find(([o]) => o && existsSync(new URL(datei, o)));
-  return ort ? ort[1] + datei : "";
+  for (const [o, pfad] of orte) for (const d of [datei, erste]) if (o && existsSync(new URL(d, o))) return pfad + d;
+  return "";
 }
 // Name der Text-Datei zum Bild name; Text-Referenz daneben (doku/design/referenz/<name>.txt).
 const textName = name => name.replace(/\.jpg$/, ".txt"), textRef = name => new URL(textName(name), REFERENZ);
@@ -1173,7 +1240,7 @@ function textGegen(k, zustand, alt, text, art, wovon) {
 const BILD_QUALITAET = 55, BEFUND_QUALITAET = 70;            // JPEG: Referenz und Vergleich; Bild eines Befunds ohne Referenz (nur zum Ansehen)
 // Ganzseitenbild als JPEG (Base64), aufgenommen im fertigen Zustand (__vorBild, danach __nachBild); mit ausschnitt ({element, rand, markieren, leiste,
 // breite}: Wiki-Ausschnitt oder Schalter ausschnitt) nur das Rechteck darum (__ausschnitt). name: Bildname für die Warnung von bisGleich.
-// sicht: nur der sichtbare Teil (erster Bildschirm, ohne captureBeyondViewport: das vergrößerte Fenster verschöbe alles, was in vh gemessen ist).
+// sicht: nur der sichtbare Teil (erster Bildschirm). Ganzseitenbilder entstehen ohne captureBeyondViewport (ganzeSeite), nur Ausschnitte nutzen es.
 async function aufnehmen(qualitaet = BILD_QUALITAET, ausschnitt = null, name = "", sicht = false) { return gestoppt("aufnahme", async () => {
   const bilder = [];                                   // alle Aufnahmen dieses Bildes, für unruheBelegen
   try {   // schon um __vorBild: es hängt weitMq ab, das Zurücksetzen unten hängt es auch nach einem Fehler wieder an
@@ -1181,14 +1248,10 @@ async function aufnehmen(qualitaet = BILD_QUALITAET, ausschnitt = null, name = "
     if (rasterWarten) await warte(rasterWarten);
     // Zwei Frames nach __ausschnitt (Leisten, Nachbarn, Fokus, Marken geändert), vorsorglich: vermutete Ursache unruhiger Wiki-Ränder unter Last (25.11.2026, wie Befund 19.11.)
     const clip = ausschnitt ? await js(`const c = __ausschnitt(${JSON.stringify(ausschnitt)}); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return c;`) : undefined;
-    const ganz = !clip && gateBreite(name);                  // W4: Gate-Breiten ohne captureBeyondViewport (ganzeSeite)
-    const aufnahme = async bereich => (await cdp("Page.captureScreenshot", {format: "jpeg", quality: qualitaet, captureBeyondViewport: !ganz && !sicht, ...(bereich && {clip: bereich})})).data;
-    const bild = async () => { const b = await aufnahme(clip).catch(e => zuGross(e, clip)); bilder.push(b); return b; };
-    // Sehr hohe Seite (Hilfe aufgeklappt bei Schrift 200 %): Chrome bricht mit „Page is too large“ ab; nur dann der obere Teil bis BILD_HOEHE_MAX
-    const zuGross = async (e, bereich) => { if (bereich || !SEITE_ZU_GROSS.test(e.message)) throw e; return aufnahme(await js(`return {x: 0, y: 0, width: document.documentElement.clientWidth, height: ${BILD_HOEHE_MAX}, scale: 1};`)); };
+    const aufnahme = async bereich => (await cdp("Page.captureScreenshot", {format: "jpeg", quality: qualitaet, captureBeyondViewport: !!clip, ...(bereich && {clip: bereich})})).data;
+    const bild = async () => { const b = await aufnahme(clip); bilder.push(b); return b; };
     if (sicht) return await bild();
-    if (ganz) return await ganzeSeite(bild);
-    return clip ? await bisGleich(bild, RASTER_VERSUCHE, name) : await bild();   // Ganzseitenbild nur einmal: weitere Bilder verschoben hohe Seiten (monat/aufgeklappt, 1280 px)
+    return clip ? await bisGleich(bild, RASTER_VERSUCHE, name) : await ganzeSeite(bild, name);   // Ganzseitenbild nur einmal: weitere Bilder verschoben hohe Seiten (monat/aufgeklappt, 1280 px)
   } finally {
     if (bilder.length >= RASTER_VERSUCHE && !bilder.slice(0, -1).includes(bilder.at(-1))) await unruheBelegen(name, bilder).catch(e => console.warn(`Beleg für ${name} fehlgeschlagen: ${e.message}`));   // nur ein Beleg: nie die Aufnahme oder das Aufräumen kippen
     await js(`try { __ausschnittEnde(); } finally { __nachBild(); }`);
@@ -1205,15 +1268,45 @@ async function unruheBelegen(name, bilder) {
 }
 // Maße des Fensters der laufenden Kombination (Emulation.setDeviceMetricsOverride in kombi()).
 let fenster = null;
-// Ganzseitenbild der Gate-Breiten (W4): Fenster auf Seitenhöhe, ohne captureBeyondViewport, danach wieder fenster. Mit captureBeyondViewport wich das
-// erste Bild einer Seite flächig bis 2,83 von den folgenden ab, so nie (Messung 30.11.2026 bei GATE_SCHWELLE). nehmen: -> JPEG (Base64).
-async function ganzeSeite(nehmen) {
-  const hoehe = await js("return Math.ceil(document.documentElement.scrollHeight);");
+// Kachel des nächsten Ganzseitenbilds (Index, setzt messen) und Zahl der Kacheln der zuletzt aufgenommenen Seite (setzt ganzeSeite).
+let kachel = 0, kacheln = 1;
+// Lagen (Bildlauf in px) der Kacheln einer Seite seite px hoch bei Kacheln max px hoch und dem Fenster fensterHoehe px: [0] bis max, darüber
+// Schritte von max − fensterHoehe, die letzte endet am Seitenende. Die Überlappung von einer Fensterhöhe zeigt in der Nachbarkachel frei, was feste
+// Leisten (Kopf oben, Leiste unten) in einer Kachel verdecken: Nichts bleibt ungeprüft.
+function kachelLagen(seite, max, fensterHoehe) {
+  const lagen = [0];
+  while (lagen.at(-1) + max < seite) lagen.push(Math.min(lagen.at(-1) + max - fensterHoehe, seite - max));
+  return lagen;
+}
+// Name des Bildes der Kachel teil (ab 0) von kacheln zum Bildnamen name (<Kombination>--<Zustand>.jpg): eine Kachel behält name, sonst <…>--teil<N>.jpg.
+function kachelName(name, teil, kacheln) {
+  return kacheln > 1 ? name.replace(/\.jpg$/, `--teil${teil + 1}.jpg`) : name;
+}
+// Referenzen (Namen aus vorhanden, Bild und Text) zum Bildnamen name, die nach dem Ablegen in kacheln Kacheln nicht mehr gelten: bei mehreren das
+// Einzelbild und Kacheln über kacheln, bei einer alle Kacheln. Wiki-Ausschnitte und andere Zustände nie.
+function kachelReste(name, kacheln, vorhanden) {
+  const stamm = name.replace(/\.jpg$/, "");
+  return vorhanden.filter(n => { const t = n.startsWith(stamm) && n.slice(stamm.length).match(/^(?:--teil(\d+))?\.(?:jpg|txt)$/);
+    return t && (kacheln > 1 ? !t[1] || +t[1] > kacheln : !!t[1]); });
+}
+// Ganzseitenbild (W4 für die Gate-Breiten, W0 08.12.2026 für alle): Fenster auf Seitenhöhe, ohne captureBeyondViewport, ein Bild, danach wieder
+// fenster, auch nach einem Fehler. Mit captureBeyondViewport wich das erste Bild einer Seite flächig bis 2,83 von den folgenden ab, so nie (Messung
+// 30.11.2026). Das Layout bleibt bei Gerätehöhe (__vorBild: hoeheFestschreiben, resizeFern). Höher als BILD_HOEHE_MAX (Auftrag 09.12.2026): Fenster
+// BILD_HOEHE_MAX hoch, Bildlauf zur Kachel kachel (kachelLagen, scroll-Ereignisse fern), danach wieder oben; setzt kacheln.
+// nehmen: -> JPEG (Base64); name: Bildname für die Fehlermeldung. Fehler, wenn der Bildlauf die Kachel nicht erreicht (sonst bliebe ein Teil ungeprüft).
+async function ganzeSeite(nehmen, name = "") {
+  const seite = Math.max(await js("return Math.ceil(document.documentElement.scrollHeight);"), fenster.height), hoehe = Math.min(BILD_HOEHE_MAX, seite);
+  const lagen = kachelLagen(seite, BILD_HOEHE_MAX, fenster.height), lage = lagen[Math.min(kachel, lagen.length - 1)];
+  kacheln = lagen.length;
   try {
-    await cdp("Emulation.setDeviceMetricsOverride", {...fenster, height: Math.max(hoehe, fenster.height), screenHeight: Math.max(hoehe, fenster.height)});
+    await cdp("Emulation.setDeviceMetricsOverride", {...fenster, height: hoehe, screenHeight: hoehe});
     await js("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));");
+    if (lage && await js(`addEventListener("scroll", __scrollFern, true); scrollTo(0, ${lage}); return Math.round(scrollY);`) !== lage) throw new Error(`Bild ${name}: Kachel bei ${lage} px nicht erreichbar`);
     return await nehmen();
-  } finally { await cdp("Emulation.setDeviceMetricsOverride", fenster); }
+  } finally {
+    if (lage) await js(`scrollTo(0, 0); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); removeEventListener("scroll", __scrollFern, true);`);
+    await cdp("Emulation.setDeviceMetricsOverride", fenster);
+  }
 }
 const RASTER_VERSUCHE = 8;
 // Nimmt Bilder (nehmen: -> Base64), bis zwei nacheinander byte-gleich sind, höchstens versuche; -> das letzte (dann Warnung mit name). Nur für Ausschnitte (Wiki, Schalter ausschnitt). Warum (Beleg

@@ -10,13 +10,11 @@ import os
 import re
 import shutil
 import socket
-import tempfile
-import threading
 import unittest
 
 import server
 from tests.test_sicherheit import AnmeldedienstBasis, ad_passwort, anmeldedienst   # dort steht anmeldedienst/ im Suchpfad
-from tests.vorlage import SERVER_TAKT
+from tests import vorlage
 
 ORDNER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATENSCHUTZ = os.path.join(ORDNER, "mobil", "web", "datenschutz.html")
@@ -108,10 +106,7 @@ class AppAntworten(PlattformUmgebung):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank in einem Wegwerf-Ordner."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -257,7 +252,7 @@ class AnmeldedienstFehlerUndKekse(AnmeldedienstBasis):
         self.starten("eva", sicher=True)
         status, kopf, _ = self.anfrage("POST", "/anmelden", {"kennung": self.ids["eva"], "passwort": ad_passwort("eva")})
         self.assertEqual(status, 200)
-        keks = next(k for k in kopf["set-cookie"] if k.startswith(anmeldedienst.SITZUNG_COOKIE + "="))
+        keks = next(k for k in kopf["set-cookie"] if k.startswith(anmeldedienst.SITZUNG_COOKIE_SICHER + "="))   # unter HTTPS __Host- (Fund 08.12.2026)
         teile = {t.strip().lower() for t in keks.split(";")}
         self.assertIn("secure", teile)
         self.assertIn("httponly", teile)

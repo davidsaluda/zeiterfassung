@@ -19,6 +19,8 @@ import server
 from daten import sicherung
 from daten import stempel
 from daten import update
+from tests import vorlage
+from tests import testhilfen
 
 LAUFZEIT_S = 0.5                                             # so lange läuft die Automatik im Test (Abstand 0,01 s: viele Durchgänge)
 
@@ -43,22 +45,11 @@ class MitDienst(unittest.TestCase):
 
     def setUp(self):
         """Dienst im Temp-Ordner starten."""
-        self.ordner = tempfile.mkdtemp()
-        self.httpd, self.db = server.erstellen(self.ordner, 0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        vorlage.server_starten(self)
 
     def js(self, methode, pfad, daten=None):
         """Anfrage mit JSON-Kopf von der eigenen Seite; Rückgabe (Status, Antwort als Objekt)."""
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={"Content-Type": "application/json"})
-            r = c.getresponse()
-            return r.status, json.loads(r.read())
-        finally:
-            c.close()
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten, timeout=10)
 
     def gut(self, methode, pfad, daten=None) -> dict:
         """Wie js, erwartet aber 200 und gibt nur die Antwort zurück."""
@@ -403,7 +394,7 @@ class Rueckgaengig(MitDienst):
 
 class UpdatePruefung(MitDienst):
     """funktionen.md 8.1: GET und PUT /api/update und der Aufruf in der Automatik. Die Antwort nennt aus geraet.json nur die Update-Felder."""
-    FELDER = {"verfuegbar", "an", "zuletzt", "neueste", "eigene", "neuer"}
+    FELDER = {"verfuegbar", "an", "zuletzt", "neueste", "eigene", "neuer", "auto", "bereit", "fehler", "installiert", "art"}   # seit 08.12.2026 mit Selbst-Update
 
     def test_lesen_und_schalten(self):
         r = self.gut("GET", "/api/update")

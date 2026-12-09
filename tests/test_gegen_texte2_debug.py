@@ -8,17 +8,15 @@ import json
 import os
 import re
 import sys
-import tempfile
-import threading
 import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webtext  # noqa: E402
 from test_texte_debug import code, texte  # noqa: E402
-import server  # noqa: E402
 import test_altstand  # noqa: E402
 from routen import routen_einstellungen, routen_sync  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 APP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app")
 ALT_SYNC = "Synchronisierungsdatei"
@@ -54,12 +52,7 @@ class MitDienst(unittest.TestCase):
 
     def setUp(self):
         """Startet einen Server mit leerer Datenbank in einem Temp-Ordner und stoppt ihn nach dem Test."""
-        self.ordner = tempfile.mkdtemp()
-        self.httpd, self.db = server.erstellen(self.ordner, 0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        vorlage.server_starten(self)
 
     def senden(self, methode, pfad, daten=None, kopf=None) -> tuple:
         """Anfrage an den Dienst; Rückgabe (Status, Antwort als Text). kopf ersetzt den JSON-Kopf der eigenen Seite."""

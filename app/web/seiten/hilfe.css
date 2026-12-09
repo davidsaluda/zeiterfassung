@@ -4,14 +4,14 @@ details.faq:first-of-type{border-top:0}
 details.faq summary{cursor:pointer;list-style:none;padding:13px 26px 13px 0;font-weight:600;position:relative}
 details.faq summary::-webkit-details-marker{display:none}
 details.faq summary::after{right:4px}   /* Listen-Variante: Pfeil am Rand der Zeile; Zeichen und Drehung wie alle Aufklapper (grundlage.css) */
-details.faq>div{padding:0 0 14px;color:var(--tx);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px);font-size:15px}
+details.faq>div{padding:0 0 14px;color:var(--tx);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px);font-size:var(--schrift-5)}
 details.faq>div p{margin:0}
 details.faq>div p+p,details.faq>div :is(ul,ol)+p{margin-top:8px}   /* Absätze mit Abstand, sonst wirken sie wie Zeilen mit <br> */
 details.faq ol{margin:0;padding-left:20px}
 details.faq li{margin:4px 0}
 button.lizenz-knopf{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--tx);font:inherit;font-weight:600;cursor:pointer}
 /* Fremde Bausteine und Lizenzen: je Fassung eine Liste, je Baustein eine Zeile (am Handy untereinander, breit Angaben links, Knöpfe rechts) */
-details.faq h3.lizenz-gruppe{margin:16px 0 4px;font-size:16px}
+details.faq h3.lizenz-gruppe{margin:16px 0 4px;font-size:var(--schrift-6)}
 .lizenz-liste{list-style:none;margin:0;padding:0}
 details.faq li.lizenz-teil{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin:0;padding:10px 0;border-top:1px solid var(--line)}
 .lizenz-teil{overflow-wrap:anywhere}
@@ -28,7 +28,7 @@ body[data-design=handy] #blatt .inh:has(.lizenz-oben)::before{z-index:2}   /* Gr
 #blatt .inh:has(.lizenz-oben){max-height:round(down, 92vh, 1px)}   /* Blatt auf ganzen Pixeln: sonst rastert Chrome den Rand des klebenden Kopfs je nach Zeitpunkt 1 px verschieden; ohne round() gilt 92vh */
 /* Lizenztext am Rechner breiter: Tabellen darin (Python-Lizenz, 64 Zeichen) passen ohne Umbruch */
 body[data-design=web] #blatt .inh:has(.lizenz-text){max-width:min(760px, calc(100vw - 32px))}   /* bei 768 px Fenster sonst nur 4 px Rand */
-.lizenz-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:15px;--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px);font-family:inherit}
+.lizenz-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:var(--schrift-5);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px);font-family:inherit}
 /* Hilferunde 23.11.2026: Rückweg oben, Suchfeld, Gruppen, Weg und Wiki-Link je Abschnitt */
 .hilfe-rueck{margin:0 0 8px}
 .card>.ueber-app{margin:0 16px 8px}   /* Karte „Über diese App“: Version und Lizenzen eingerückt wie die Zeilen der Hilfe */
@@ -46,11 +46,12 @@ body[data-design=handy] .card>.hilfe-rueck{margin-top:12px}   /* Handy-Karten ha
 /* Gruppen klappen selbst auf (Wunsch des Entwicklers 23.11.2026, ab Werk zu): Zeile mit Titel, Zahl der Fragen und Pfeil; die Fragen darunter eingerückt */
 details.hilfe-gruppe{border-top:1px solid var(--line);padding:2px 0}   /* Zeilen mindestens 4 px auseinander, wie bei den Fragen */
 details.hilfe-gruppe:first-of-type{border-top:0}
+details.hilfe-gruppe:last-of-type{padding-bottom:var(--a-2)}   /* die letzte Zeile stieß sonst mit 3 px an den Kartenrand (Sichtung 08.12.2026) */
 details.hilfe-gruppe>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:10px 26px 10px 0;position:relative}
 details.hilfe-gruppe>summary::-webkit-details-marker{display:none}
 details.hilfe-gruppe>summary::after{right:4px}
 details.hilfe-gruppe[open]>summary{margin-bottom:4px}
-details.hilfe-gruppe>summary h3{margin:0;font-size:17px;font-weight:700;color:var(--tx)}
+details.hilfe-gruppe>summary h3{margin:0;font-size:var(--schrift-7);font-weight:700;color:var(--tx)}
 .hilfe-anzahl{color:var(--tx-2);font-variant-numeric:tabular-nums}
 details.hilfe-gruppe>details.faq{margin-left:12px}
 details.hilfe-gruppe[open]{padding-bottom:6px}

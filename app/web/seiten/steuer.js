@@ -4,7 +4,7 @@
 // Zeile mit Titel und Wert, beide maskiert.
 const steuerZeile = (t, v) => wertZeile(esc(t), esc(v));
 // Auftrag 29.11.2026, wie bericht.zutreffend: eine Zahl zählt nur über 0 und mit eingeschaltetem Modul (gleichnamig, außer STEUER_MODUL).
-const STEUER_MODUL = {krank_attest: "krank", krank_dienst: "krank"};
+const STEUER_MODUL = {krank_attest: "krank", krank_dienst: "krank", befreit_tage: "dienstbefreiung"};
 const steuerZutreffend = (feld, wert) => wert > 0 && modulAn(STEUER_MODUL[feld] || feld);
 // Zeile einer Zahl nur, wenn sie zutrifft (Feldname feld, Wert wert).
 const steuerWenn = (feld, t, wert) => steuerZutreffend(feld, wert) ? steuerZeile(t, wert) : "";
@@ -28,7 +28,8 @@ function steuerAbwesenheit(s, kern) {
   const zeilen = `${steuerWenn("angespart", "Angesparter Urlaub (Tage)", s.angespart)}${steuerWenn("gleittage", "Gleittage", s.gleittage)}
       ${steuerWenn("sonderurlaub", "Sonderurlaub (Tage)", s.sonderurlaub)}
       ${steuerWenn("krank", "Kranktage (ohne „Krank im Dienst“)", s.krank)}${steuerZutreffend("krank", s.start?.krank) ? steuerZeile("davon vor Beginn der Erfassung", s.start.krank) : ""}${steuerWenn("krank_attest", "davon mit Attest", s.krank_attest)}
-      ${steuerWenn("kind_krank", "Kind krank (Tage)", s.kind_krank)}
+      ${steuerWenn("kind_krank", "Kind krank (Tage)", s.kind_krank)}${steuerWenn("dienstbefreiung", "Dienstbefreiung (Tage)", s.dienstbefreiung)}
+      ${steuerWenn("befreit_tage", "Dienstbefreiung stundenweise (Tage)", s.befreit_tage)}${steuerZutreffend("dienstbefreiung", s.befreit_min) ? steuerZeile("Dienstbefreiung stundenweise (Stunden)", esc(s.befreit_stunden)) : ""}
       ${steuerWenn("krank_dienst", "Krank im Dienst (nur aufgeführt)", s.krank_dienst)}${steuerWenn("elternzeit_tage", "Tage in Elternzeit", s.elternzeit_tage)}`;
   const urlaub = steuerZutreffend("urlaub", s.urlaub) ? kern("Erholungsurlaub (Tage)", s.urlaub, gleit) : "";
   return urlaub || zeilen.trim() ? karteMitTitel("st-abw-t", `Abwesenheit ${jahr}`, `

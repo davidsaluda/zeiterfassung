@@ -1,6 +1,5 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 import os
-import tempfile
 import unittest
 from datetime import date, timedelta
 
@@ -9,10 +8,10 @@ from daten import konfig
 from kern import planung
 from kern import urlaub as ur
 from routen import routen_urlaub, routen_zeiten
-from daten.db import Db
 from kern.regeln import Abschnitt
 from kern.urlaub import ERHOLUNG_VORGABE, Konto, erholung_rest, angespart_verfuegbar, buchbar, naechstes_konto, pruefe_konto
 from kern.zeit import fmt_zahl
+from tests import vorlage  # noqa: E402
 
 
 class T(unittest.TestCase):
@@ -51,9 +50,7 @@ class UrlaubstageAusDerRegel(unittest.TestCase):
 
     def setUp(self):
         """Regeln ab Werk (auch nach dem Test) und eine leere Wegwerf-Datenbank."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def regel(self, tage, modus="rueckwirkend", ab=None):
         """Setzt die Regel „Urlaubstage pro Jahr“."""
@@ -137,9 +134,7 @@ class MitFrischerDatenbank(unittest.TestCase):
 
     def setUp(self):
         """Regeln zurücksetzen (auch nach dem Test) und eine neue Datenbank in einem eigenen Ordner anlegen."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def vorschau(self, art, von, bis):
         """Vorschau der Planung mit dem festen heutigen Tag 01.03.2038."""
@@ -406,7 +401,7 @@ class PlanungZeitraeume(MitFrischerDatenbank):
         """Auswahl ohne „_“: PlanFehler mit lesbarer Meldung."""
         with self.assertRaises(planung.PlanFehler) as f:
             planung.auswahl_tage(self.db, "2038-03-01")
-        self.assertEqual(str(f.exception), "Auswahl: von_bis mit Datum JJJJ-MM-TT")
+        self.assertEqual(str(f.exception), planung.AUSWAHL_FEHLER)
 
 
 def nach_datum(liste: list) -> list:
@@ -425,9 +420,7 @@ class Brueckentage(unittest.TestCase):
 
     def setUp(self):
         """Regeln ab Werk (auch nach dem Test) und eine leere Wegwerf-Datenbank."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def kurz(self, j, heute):
         """Vorschläge als (erster Urlaubstag, letzter Urlaubstag, Urlaubstage, von, bis, frei)."""
@@ -632,9 +625,7 @@ class BrueckentageAnzeige(unittest.TestCase):
 
     def setUp(self):
         """Regeln ab Werk (auch nach dem Test) und eine leere Wegwerf-Datenbank."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def je_tage(self, j, heute, rest=None):
         """Vorschläge als {(erster, letzter Urlaubstag): Vorschlag}."""

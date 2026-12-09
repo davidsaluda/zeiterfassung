@@ -18,7 +18,7 @@ from daten import aes, konfig, sicherung, sync
 from kern import woche
 from routen import routen_zeiten
 from routen.eingabe import Fehler
-from tests.vorlage import frisch
+from tests.vorlage import frisch, standard_db
 
 SAMEN = int(os.environ.get("ZUFALL_SAMEN", "20261122"))
 RUNDEN = int(os.environ.get("ZUFALL_RUNDEN", "40"))
@@ -105,9 +105,7 @@ class Grundlage(unittest.TestCase):
 
     def setUp(self):
         """Neue Datenbank, Regeln ab Werk, auch nach dem Test."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
         self.ordner = os.path.dirname(self.db.pfad)
         routen_zeiten.tage_import(self.db, {"tage": TAGE[:5]})
         self.z = random.Random(SAMEN + zlib.crc32(self.id().encode()))

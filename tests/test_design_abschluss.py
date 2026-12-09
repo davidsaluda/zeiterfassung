@@ -78,16 +78,15 @@ class FokusNichtUnterLeisten(unittest.TestCase):
         self.assertRegex(lesen("grundlage.css"), r":is\(input,select,textarea\)\{scroll-margin-block:")
 
 class SehrHoheSeite(unittest.TestCase):
-    """Design-Abschluss 30.11.2026: hilfe/aufgeklappt bei Schrift 200 % brach mit „Page is too large“ ab (Zustand nicht herstellbar).
-    aufnehmen() nimmt bei einer Seite über BILD_HOEHE_MAX nur den oberen Teil."""
+    """Design-Abschluss 30.11.2026: hilfe/aufgeklappt bei Schrift 200 % brach mit „Page is too large“ ab. Seit 09.12.2026 nimmt ganzeSeite Seiten
+    über BILD_HOEHE_MAX in Kacheln auf (tests/test_werkzeug_ganzseite_0812.py); ein stilles Kappen auf den oberen Teil gibt es nicht mehr."""
 
-    def test_aufnehmen_begrenzt_die_hoehe(self):
+    def test_aufnehmen_kappt_nicht(self):
         quelle = lesen_mjs()
-        self.assertRegex(quelle, r"const BILD_HOEHE_MAX = \d+, SEITE_ZU_GROSS = /too large/i;")
+        self.assertRegex(quelle, r"const BILD_HOEHE_MAX = \d+;")
         aufnehmen = quelle.split("async function aufnehmen(", 1)[1].split(chr(10) + "async function ", 1)[0]
-        # nur wenn Chrome ablehnt: normale hohe Seiten (Hilfe aufgeklappt 40136 px) bleiben ganz wie ihre Referenz
-        self.assertIn("aufnahme(clip).catch(e => zuGross(e, clip))", aufnehmen)
-        self.assertIn("if (bereich || !SEITE_ZU_GROSS.test(e.message)) throw e;", aufnehmen)
+        self.assertNotIn("zuGross", aufnehmen)
+        self.assertNotIn("SEITE_ZU_GROSS", quelle)
 
 
 def lesen_mjs() -> str:

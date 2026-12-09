@@ -16,7 +16,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from datetime import date
 from unittest import mock
@@ -32,8 +31,7 @@ try:
     from werkzeuge.bauen import fertige_apps  # noqa: E402
 except ImportError:
     fertige_apps = None
-import server  # noqa: E402
-from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 COMPOSE = os.path.join(WURZEL, "compose.yaml")
 GRUEN_REST = {"pruefdaten.py": " 0 Abweichungen", "pruef_design.py": "0 Befunde", "pruef_gecko.mjs": "Gecko: grün", "pruef_webkit.mjs": "WebKit: grün"}
@@ -73,16 +71,16 @@ class GateZaehltUebersprungene(unittest.TestCase):
         return aufrufe
 
     def test_echte_zusammenfassung_an_der_grenze_ist_gruen(self):
-        aufrufe = self.gate(zusammenfassung(release.uebersprungen_grenze()))
+        aufrufe = self.gate(zusammenfassung(release.UEBERSPRUNGEN_HOECHSTENS))
         self.assertEqual(6, len(aufrufe))                       # Pyodide-Lager, Tests, Prüfdaten, Design, Gecko- und WebKit-Stichprobe
 
     def test_echte_zusammenfassung_eins_ueber_der_grenze_ist_rot(self):
         with self.assertRaises(release.Abbruch):
-            self.gate(zusammenfassung(release.uebersprungen_grenze() + 1))
+            self.gate(zusammenfassung(release.UEBERSPRUNGEN_HOECHSTENS + 1))
 
     def test_rot_bricht_vor_pruefdaten_und_design_ab(self):
         with self.assertRaises(release.Abbruch):
-            self.gate(zusammenfassung(release.uebersprungen_grenze() + 1))
+            self.gate(zusammenfassung(release.UEBERSPRUNGEN_HOECHSTENS + 1))
         self.assertEqual(2, len(self.aufrufe))                  # Pyodide-Lager, dann die roten Tests
         self.assertIn("tests_laufen.py", self.aufrufe[1])
 
@@ -91,11 +89,11 @@ class GateZaehltUebersprungene(unittest.TestCase):
 
     def test_zahl_in_flackernder_ausgabe_zaehlt_nicht(self):
         # eine flackernde Datei druckt ihre Ausgabe vor der Zusammenfassung; dort darf eine große Zahl stehen
-        self.gate(zusammenfassung(release.uebersprungen_grenze(), flackernd_ausgabe="Innen: 1 Tests, rot: 0, flackert: 0, übersprungen: 999, Dauer 1 s"))
+        self.gate(zusammenfassung(release.UEBERSPRUNGEN_HOECHSTENS, flackernd_ausgabe="Innen: 1 Tests, rot: 0, flackert: 0, übersprungen: 999, Dauer 1 s"))
 
     def test_kleine_zahl_davor_verdeckt_keine_zunahme(self):
         with self.assertRaises(release.Abbruch):
-            self.gate(zusammenfassung(release.uebersprungen_grenze() + 1, flackernd_ausgabe="übersprungen: 0,"))
+            self.gate(zusammenfassung(release.UEBERSPRUNGEN_HOECHSTENS + 1, flackernd_ausgabe="übersprungen: 0,"))
 
     def test_zusammenfassung_ohne_zahl_ist_rot(self):
         ohne = zusammenfassung(0).replace(", übersprungen: 0", "")
@@ -252,10 +250,7 @@ class KalenderRouten(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank und Urlaub über den Jahreswechsel und Ende Februar im Schaltjahr."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
         # Urlaub über den Jahreswechsel (1.1. ist Feiertag), Schaltjahr Ende Februar
         for d in (date(2025, 12, 29), date(2025, 12, 30), date(2025, 12, 31), date(2026, 1, 2)):
             cls.db.tag_setzen(d, 0, 0, "urlaub", "")

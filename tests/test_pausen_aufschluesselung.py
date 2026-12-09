@@ -4,7 +4,6 @@ Lücken (von–bis), Pause von Hand, Pflichtpause je Eintrag, Kappzeit je Eintra
 import json
 import os
 import shutil
-import subprocess
 import sys
 import unittest
 from datetime import date
@@ -19,6 +18,7 @@ from kern import bericht, regeln  # noqa: E402
 from routen.routen_zeiten import tag_speichern  # noqa: E402
 from vorlage import frisch  # noqa: E402
 from tests.test_gegen_jahreswechsel_debug import MESZ, Uhr  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 TAG, ALT = date(2026, 12, 2), date(2026, 11, 20)          # nach und vor regeln.KAPPZEIT_AB
 AUS = regeln.PAUSE_AUS
@@ -143,7 +143,6 @@ class Aufschluesselung(unittest.TestCase):
                 je = {(e[1], e[2]): p for e, p in zip(liste, pausen)}
                 self.assertEqual([je[(b["von"], b["bis"])] for b in a["bloecke"]], [max(0, b["hand"]) + b["pflicht"] for b in a["bloecke"]])
                 self.assertEqual(sum(b["pflicht"] for b in a["bloecke"]), a["pflicht"])
-
 
 
 def um(uhr: str, d: date = TAG) -> datetime:
@@ -310,8 +309,7 @@ def node(code: str):
     """Führt pausenleiste.js mit den Stellvertretern und code aus; Rückgabe: JSON-Ausgabe von code."""
     with open(LEISTE_JS, encoding="utf-8") as f:
         quelle = f.read()
-    r = subprocess.run(["node", "-e", f"{STUBS}{quelle}\n{code}"], capture_output=True, text=True, encoding="utf-8", check=True)
-    return json.loads(r.stdout)
+    return node_json(f"{STUBS}{quelle}\n{code}")
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")

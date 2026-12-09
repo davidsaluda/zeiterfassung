@@ -21,6 +21,8 @@ ZEITRAUM_MAX = 400                           # Tage von „von“ bis „bis“ 
 KRANK_VORAUS = 7                             # so viele Tage nach heute lassen sich schon krank eintragen (Krankschreibung für die nächsten Tage)
 KRANK_ZU_WEIT = f"Krank eintragen geht höchstens {KRANK_VORAUS} Tage im Voraus"
 UHR_LAEUFT = "die Stempeluhr läuft an diesem Tag"           # Grund in „uebersprungen“: ein Kranktag unter der laufenden Uhr zählte doppelt
+AUSWAHL_BEREICHE_MAX = 1000                  # Zeiträume je Kalender-Auswahl höchstens (die Seite Urlaub schickt die angehakten künftigen Zeiträume)
+AUSWAHL_FEHLER = f"Auswahl: von_bis mit Datum JJJJ-MM-TT von {regeln.JAHR_MIN} bis {regeln.JAHR_MAX}, von nicht nach bis, höchstens {AUSWAHL_BEREICHE_MAX} Zeiträume"
 
 
 class PlanFehler(Exception):
@@ -124,9 +126,10 @@ def _plan_eintraege(db, art: str, tage: list):
     return eintraege, ohne_konto
 
 
-def _angespart_frei(stand: dict) -> float:
-    """Freie Tage angesparten Urlaubs eines Jahres: Summe der Reste der nutzbaren Konten aus bericht.urlaub_stand."""
-    return sum(k["rest"] for k in stand["konten"] if k["nutzbar"])
+def _angespart_frei(db, tag: date) -> float:
+    """Freie Tage angesparten Urlaubs am Tag: Summe der Reste der Konten, von denen sich dann buchen lässt (ur.buchbar über bericht.konten ohne
+    heute, wie _plan_eintraege), also auch ein automatisches Konto, das erst nach heute entsteht; urlaub_stand kennt es noch nicht."""
+    return sum(ur.buchbar(bericht.konten(db, tag.year), tag, bericht.angespart_genommen(db)).values())
 
 
 def _herkunft(eintraege: list, jahr: int) -> str:
@@ -151,7 +154,8 @@ def _jahr_zeile(db, mit_plan, art: str, j: int, n: int, eintraege: list, ohne_ko
             raise PlanFehler(f"Familientage sind für {j} nicht aktiviert (unter „{konfig.urlaub_seite()} → Erweitert“ einschalten)")
     else:
         fehlen = sum(1 for d in ohne_konto if d.year == j)
-        vor, nach, text, hart = _angespart_frei(st), -fehlen if fehlen else _angespart_frei(danach), PLAN_ARTEN["angespart"], True
+        letzter = max(d for d in [t.datum for t in eintraege if t.art == art] + ohne_konto if d.year == j)   # Stand, wenn der ganze Plan gebucht ist
+        vor, nach, text, hart = _angespart_frei(db, letzter), -fehlen if fehlen else _angespart_frei(mit_plan, letzter), PLAN_ARTEN["angespart"], True
     if nach is None:                                 # Gleit- und Familientage: eigene Grenze je Jahr, der Stand der Seite fällt nie unter 0
         nach = vor - n
     warn = ""
@@ -206,7 +210,7 @@ def _belegung(db, art: str, von: date, bis: date, heute: date, gleich: tuple, ab
         if t and t.art in gleich:
             schon += 1
             continue
-        if t and (t.ho or t.dst or t.art):
+        if t and (t.ho or t.dst or t.art or t.befreit):          # Planen überschriebe auch die stundenweise Dienstbefreiung
             grund = "schon eingetragen: " + (regeln.ARTEN.get(t.art) or "Arbeitszeit")
         elif uhr_von and uhr_von <= d <= max(uhr_von, heute):
             grund = UHR_LAEUFT
@@ -259,12 +263,19 @@ def zeitraeume(db, heute=None) -> list:
 
 
 def auswahl_tage(db, z: str) -> list:
-    """z = 'von_bis,von_bis,…' (ISO-Daten): die Plan-Tage dieser Zeiträume für den Kalender-Export."""
+    """z = 'von_bis,von_bis,…' (ISO-Daten): die Plan-Tage dieser Zeiträume für den Kalender-Export. PlanFehler (AUSWAHL_FEHLER, ohne Echo) bei
+    falscher Form, Datum außerhalb von 1970 bis 2200 (konfig._datum_im_bereich, die gemeinsame Datumsprüfung), von nach bis oder mehr als
+    AUSWAHL_BEREICHE_MAX Zeiträumen."""
+    teile = z.split(",")
+    if len(teile) > AUSWAHL_BEREICHE_MAX:
+        raise PlanFehler(AUSWAHL_FEHLER)
     bereiche = []
-    for teil in z.split(","):
-        try:
-            v, b = teil.split("_")
-            bereiche.append((date.fromisoformat(v), date.fromisoformat(b)))
+    for teil in teile:
+        try:                                                # ValueError auch, wenn es nicht genau zwei Daten sind; KonfigFehler ist ein ValueError
+            v, b = (konfig._datum_im_bereich(x, AUSWAHL_FEHLER) for x in teil.split("_"))
         except ValueError:
-            raise PlanFehler("Auswahl: von_bis mit Datum JJJJ-MM-TT")
+            raise PlanFehler(AUSWAHL_FEHLER)
+        if v > b:
+            raise PlanFehler(AUSWAHL_FEHLER)
+        bereiche.append((v, b))
     return [t for t in db.tage_alle() if t.art in PLAN_ARTEN and any(v <= t.datum <= b for v, b in bereiche)]

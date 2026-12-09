@@ -26,6 +26,7 @@ WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(WURZEL, "anmeldedienst"))
 import anmeldedienst  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.testhilfen import freier_anschluss as frei  # noqa: E402
 
 APP = os.path.join(WURZEL, "app", "server.py")
 DIENST_PY = os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py")
@@ -35,15 +36,6 @@ GLEICH = {"Sec-Fetch-Site": "same-origin"}
 FORMULAR = "application/x-www-form-urlencoded"
 ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"         # UUID4
 PW = ["geheim-123", "geheim-123"]
-
-
-def frei() -> int:
-    """Ein gerade freier Anschluss auf 127.0.0.1, nur ein Vorschlag: Bis zum Binden kann ihn ein anderer Prozess nehmen
-    (den Anschluss eines Dienstes prüft der Anmeldedienst deshalb beim Start selbst)."""
-    import socket
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def neu_oeffnen(liste: str) -> None:
@@ -195,10 +187,12 @@ class AnmeldedienstTest(unittest.TestCase):
 
     @classmethod
     def anmelden(cls, benutzer, pw=None, kopf=None):
-        """Meldet per JSON an (Auswahl = ID der Person; unbekannte Namen gehen als ID durch) -> (Status, Sitzungswert oder None, Sitzungs-Cookie, alle Set-Cookie-Zeilen)."""
+        """Meldet per JSON an (Auswahl = ID der Person; unbekannte Namen gehen als ID durch) -> (Status, Sitzungswert oder None, Sitzungs-Cookie, alle Set-Cookie-Zeilen).
+        Den Sitzungswert nimmt jede Anfrage über http (anfrage_an schickt ihn als ho_sitzung)."""
         daten = {"kennung": cls.ids.get(benutzer, benutzer), "passwort": pw or passwort(benutzer)}
         status, k, _ = cls.anfrage("POST", "/anmelden", daten, {**GLEICH, **(kopf or {})})
-        keks = cls.kekse(k).get(anmeldedienst.SITZUNG_COOKIE, "")
+        kekse = cls.kekse(k)
+        keks = kekse.get(anmeldedienst.SITZUNG_COOKIE_SICHER) or kekse.get(anmeldedienst.SITZUNG_COOKIE, "")   # unter HTTPS __Host-ho_sitzung
         wert = keks.split(";")[0].split("=", 1)[1] if keks else None
         return status, wert or None, keks, [v for n, v in k if n.lower() == "set-cookie"]
 
@@ -499,7 +493,7 @@ class AnmeldedienstTest(unittest.TestCase):
         felder = {"benutzer": "eva@example.org", "anzeige": "", "passwort": "eva-geheim-1", "passwort2": "eva-geheim-1"}
         self.assertEqual(self.anfrage("POST", "/neu", formular(**felder), {"Origin": "http://boese.example", "Content-Type": FORMULAR})[0], 403)
         for falsch, meldung in (({"passwort": "kurz", "passwort2": "kurz"}, "mindestens"), ({"passwort2": "eva-geheim-2"}, "verschieden"),
-                                ({"benutzer": "e!"}, "Benutzername"), ({"benutzer": "ANNA"}, "gibt es schon"), ({"anzeige": "<E>"}, "Zeichen"),
+                                ({"benutzer": "e!"}, "Benutzername"), ({"benutzer": "ANNA"}, anmeldedienst.TEXT_BENUTZER_NICHT_FREI), ({"anzeige": "<E>"}, "Zeichen"),
                                 ({"anzeige": "anna ä"}, "Anzeigenamen gibt es schon"), ({"anzeige": "BEN@example.org"}, "Anzeigenamen gibt es schon")):
             status, _, text = self.formular_senden("/neu", **{**felder, **falsch, "anzeige": falsch.get("anzeige", "Eva E")})
             self.assertEqual(status, 400, falsch)
@@ -2596,6 +2590,121 @@ class ServerKopfTest(KleinBasis):
         self.assertEqual(faelle["App weitergeleitet"][0], 200)
         self.assertEqual(self.server_kopf(faelle["App weitergeleitet"][1]).strip(), "Zeiterfassung")   # einmal, der eigene Name
         self.assertEqual(sum(n.lower() == "server" for n, _ in faelle["App weitergeleitet"][1]), 1)
+
+
+class ServerFundeTest(KleinBasis):
+    """Prüfung Server 08.12.2026 (Nr. 28, 29, 33, 34, 35, 36): Neu anlegen, Sitzungs-Cookie unter HTTPS, Personenliste, /health, Köpfe."""
+    NEU = {"benutzer": "anna", "anzeige": "Andere A", "passwort": "geheim-123", "passwort2": "geheim-123"}
+
+    def zaehlen(self, ziel, name):
+        """Ersetzt anmeldedienst.<name> durch eine zählende Hülle um ziel -> Liste, die je Aufruf wächst."""
+        aufrufe = []
+
+        def huelle(*a, **kw):
+            """Zählt den Aufruf und ruft das Original."""
+            aufrufe.append(1)
+            return ziel(*a, **kw)
+        self.enterContext(mock.patch.object(anmeldedienst, name, huelle))
+        return aufrufe
+
+    def test_eigene_koepfe_nie_vom_browser(self):
+        """Nr. 36: Personen-, Benutzer-, Code- und Dienstköpfe aus dem Browser kommen nie bei der App an (nur der Anmeldedienst setzt sie)."""
+        fremd = [(k, "boese") for k in (anmeldedienst.PERSON_KOPF, anmeldedienst.BENUTZER_KOPF, anmeldedienst.CODE_KOPF,
+                                         anmeldedienst.KOPF_DIENST, anmeldedienst.KOPF_DIENST_ALT, anmeldedienst.PERSON_KOPF.upper())]
+        self.assertEqual(anmeldedienst.kopf_weitergeben([("Host", "x.example"), *fremd]), [("Host", "x.example")])
+
+    def test_health_gemerkt(self):
+        """Nr. 35: /health ohne Anmeldung fragt die Dienste nicht bei jedem Aufruf; ein gutes Ergebnis gilt GESUND_MERKEN Sekunden."""
+        self.starten("anna")
+        self.enterContext(mock.patch.object(anmeldedienst, "GESUND_MERKEN", 60.0))
+        self.assertEqual(self.anfrage("GET", "/health")[0], 200)
+        gefragt = self.zaehlen(anmeldedienst._health_lesen, "_health_lesen")
+        for _ in range(3):
+            self.assertEqual(self.anfrage("GET", "/health")[0], 200)
+        self.assertEqual(gefragt, [])
+
+    def test_health_haengende_dienste(self):
+        """Nr. 35: Hängende Dienste werden gleichzeitig gefragt (nicht nacheinander je GESUND_ZEIT), ein schlechtes Ergebnis gilt kurz."""
+        gefragt = []
+
+        def haengt(port):
+            """Ein Dienst, der erst nach einer Weile ohne Antwort aufgibt."""
+            gefragt.append(port)
+            time.sleep(0.4)
+            return None
+        self.enterContext(mock.patch.object(anmeldedienst, "_health_lesen", haengt))
+        pf = mock.Mock(personen=[{"port": 1}, {"port": 2}, {"port": 3}], dienst_laeuft=lambda p: True, gesund_merker=(0.0, None))
+        beginn = time.monotonic()
+        for _ in range(2):
+            self.assertFalse(anmeldedienst.Anmeldedienst.gesundheit(pf)["ok"])
+        self.assertLess(time.monotonic() - beginn, 1.0)
+        self.assertEqual(sorted(gefragt), [1, 2, 3])
+
+    def test_personenliste_einmal_je_anfrage(self):
+        """Nr. 34: Eine Anfrage mit Sitzung parst die Personenliste höchstens einmal; eine gleich lange Änderung (neues Salz) wirkt sofort."""
+        self.starten("anna")
+        sitzung = self.anmelden("anna")
+        self.assertEqual(self.anfrage("GET", "/api/x", sitzung=sitzung)[0], 200)
+        gelesen = self.zaehlen(anmeldedienst.liste_lesen, "liste_lesen")
+        self.assertEqual(self.anfrage("GET", "/api/x", sitzung=sitzung)[0], 200)
+        self.assertLessEqual(len(gelesen), 1)
+        anmeldedienst._liste_aendern(self.liste, lambda liste: liste["personen"][0].update(salz="0" * len(liste["personen"][0]["salz"])))
+        self.assertEqual(self.anfrage("GET", "/api/x", sitzung=sitzung)[0], 401)
+
+    def test_neu_ohne_hash_bei_doppeltem_namen(self):
+        """Nr. 28: Ein vergebener Benutzername fällt vor dem Passwort-Hash auf (kein PBKDF2 für eine Anfrage, die ohnehin scheitert)."""
+        self.starten("anna")
+        gerechnet = self.zaehlen(anmeldedienst.passwort_hash, "passwort_hash")
+        self.assertEqual(self.anfrage("POST", "/neu", self.NEU, GLEICH)[0], 400)
+        self.assertEqual(gerechnet, [])
+
+    def test_neu_fehler_zaehlen(self):
+        """Nr. 28/29: Fehlgeschlagene Anlagen zählen je Adresse; ab der Grenze 429, auch mit gültigen Angaben (Namen raten bleibt begrenzt)."""
+        self.starten("anna")
+        self.pf.sperre_neu_fehler = anmeldedienst.Sperre(2)
+        for _ in range(2):
+            self.assertEqual(self.anfrage("POST", "/neu", self.NEU, GLEICH)[0], 400)
+        status, _, text = self.anfrage("POST", "/neu", {**self.NEU, "benutzer": "eva", "anzeige": "Eva"}, GLEICH)
+        self.assertEqual(status, 429)
+        self.assertEqual(json.loads(text)["fehler"], anmeldedienst.TEXT_GESPERRT)
+
+    def test_neu_meldung_ohne_vergeben(self):
+        """Nr. 29: Neu anlegen sagt bei einem vergebenen Benutzernamen nicht „gibt es schon“, sondern nur, dass er nicht geht."""
+        self.starten("anna")
+        fehler = json.loads(self.anfrage("POST", "/neu", self.NEU, GLEICH)[2])["fehler"]
+        self.assertEqual(fehler, anmeldedienst.TEXT_BENUTZER_NICHT_FREI)
+        self.assertNotIn("gibt es schon", fehler)
+
+    def test_sitzung_unter_https_mit_host_praefix(self):
+        """Nr. 33: Unter HTTPS heißt das Sitzungs-Cookie __Host-ho_sitzung (Secure, Path=/, ohne Domain); eine dort ausgestellte Sitzung gilt
+        nie unter dem alten Namen (kein Cookie-Tossing). ho_person bleibt (die App liest es). Über http im eigenen Netz bleibt alles wie bisher."""
+        self.starten("anna", proxy="127.0.0.1")
+        https = {**GLEICH, "X-Forwarded-Proto": "https"}
+        _, kopf, _ = self.anfrage("POST", "/anmelden", {"kennung": self.ids["anna"], "passwort": passwort("anna")}, https)
+        kekse = AnmeldedienstTest.kekse(kopf)
+        keks = kekse[anmeldedienst.SITZUNG_COOKIE_SICHER]
+        for teil in ("Secure", "Path=/", "HttpOnly"):
+            self.assertIn(teil, keks)
+        self.assertNotIn("Domain", keks)
+        self.assertIn("Max-Age=0", kekse[anmeldedienst.SITZUNG_COOKIE])                       # ein altes ho_sitzung fällt weg
+        self.assertIn(anmeldedienst.PERSON_COOKIE, kekse)
+        wert = keks.split(";")[0].split("=", 1)[1]
+        self.assertEqual(self.anfrage("GET", "/api/x", kopf={**https, "Cookie": f"{anmeldedienst.SITZUNG_COOKIE_SICHER}={wert}"})[0], 200)
+        self.assertEqual(self.anfrage("GET", "/api/x", kopf=https, sitzung=wert)[0], 401)
+        self.assertTrue(self.anmelden("anna"))                                                  # http: ho_sitzung wie bisher
+        self.assertNotIn("Cookie", dict(anmeldedienst.kopf_weitergeben([("Cookie", f"{anmeldedienst.SITZUNG_COOKIE_SICHER}=geheim")])))
+
+    def test_alte_sitzung_unter_https_gilt_bis_zum_ablauf(self):
+        """Nr. 33, Alt-Vertrag: Eine vor der Umstellung (oder über http) ausgestellte Sitzung gilt unter HTTPS weiter als ho_sitzung;
+        Abmelden unter HTTPS löscht beide Namen."""
+        self.starten("anna", proxy="127.0.0.1")
+        https = {**GLEICH, "X-Forwarded-Proto": "https"}
+        alt = self.anmelden("anna")
+        self.assertEqual(self.anfrage("GET", "/api/x", kopf=https, sitzung=alt)[0], 200)
+        kekse = AnmeldedienstTest.kekse(self.anfrage("POST", "/abmelden", b"", https, alt)[1])
+        for name in (anmeldedienst.SITZUNG_COOKIE, anmeldedienst.SITZUNG_COOKIE_SICHER):
+            self.assertIn("Max-Age=0", kekse[name])
+        self.assertEqual(self.anfrage("GET", "/api/x", kopf=https, sitzung=alt)[0], 401)
 
 
 if __name__ == "__main__":

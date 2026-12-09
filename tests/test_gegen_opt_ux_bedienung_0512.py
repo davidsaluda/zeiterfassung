@@ -146,6 +146,7 @@ import {join} from "node:path";
 const [CHROME, BASIS, AUFTRAG_DATEI] = process.argv.slice(2);
 const A = JSON.parse(readFileSync(AUFTRAG_DATEI, "utf-8"));
 const warte = ms => new Promise(r => setTimeout(r, ms));
+const ANFRAGE_STILL = 200;                                            // ms ohne Anfrage, ab denen die Seite als still gilt (ruhe)
 const PROFIL = mkdtempSync(join(tmpdir(), "pruef-ux-0512-"));
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${PROFIL}`, "--no-first-run", "--no-default-browser-check",
   "--disable-gpu", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"], {stdio: "ignore"});
@@ -190,8 +191,10 @@ async function klick(x, y) {
   await cdp("Input.dispatchMouseEvent", {type: "mouseReleased", x, y, button: "left", clickCount: 1});
   await ruhe();
 }
-// Wartet, bis ein Neuzeichnen nach einer Änderung (etwa Feiertage speichern) fertig ist.
-async function ruhe() { await warte(300); await bis(BEREIT, 10000); await warte(300); }
+// Wartet, bis ein Neuzeichnen nach einer Änderung (etwa Feiertage speichern) fertig ist: keine Anfrage der Seite mehr offen (__ux.offen, sonst
+// zeichnete ein spätes Speichern unter Last die Seite erst nach dem Fokus oder der Leertaste neu) und die Seite steht.
+const OHNE_ANFRAGE = `${BEREIT} && (!window.__ux || window.__ux.still())`;
+async function ruhe() { await warte(300); await bis(OHNE_ANFRAGE, 10000); await warte(300); }
 // Echte Leertaste.
 async function leertaste() {
   await cdp("Input.dispatchKeyEvent", {type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " "});
@@ -220,7 +223,12 @@ const HILFEN = `(() => {
     e.disabled = false; e.addEventListener("click", fang, true);
     try { t.click(); } finally { e.removeEventListener("click", fang, true); e.disabled = gesperrt; }
     return erreicht; };
-  window.__ux = {sichtbar, eck, schalter, kennung, trifft, textPunkt, textErreicht, aend: []};
+  // Offene Anfragen der Seite zählen (ruhe wartet darauf): Speichern und Neuzeichnen laufen über fetch. Still erst ANFRAGE_STILL ms nach der letzten,
+  // sonst träfe die Abfrage die Lücke zwischen dem Speichern und den Anfragen des Neuzeichnens.
+  let offen = 0, zuletzt = 0; const holen = window.fetch, merken = () => { zuletzt = performance.now(); };
+  window.fetch = (...a) => { offen++; merken(); return holen(...a).finally(() => { offen--; merken(); }); };
+  const still = () => offen === 0 && performance.now() - zuletzt > ${ANFRAGE_STILL};
+  window.__ux = {sichtbar, eck, schalter, kennung, trifft, textPunkt, textErreicht, aend: [], still};
   document.addEventListener("change", ev => window.__ux.aend.push(kennung(ev.target)), true);
 })()`;
 

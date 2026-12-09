@@ -19,8 +19,9 @@ from daten import sync  # noqa: E402
 from daten import konfig  # noqa: E402
 import server  # noqa: E402
 from daten import sicherung  # noqa: E402
-from daten.db import Db  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen
 
 PASSWORT = "pruef-passwort-1"
 REPO = "ich/zeiten"
@@ -147,11 +148,8 @@ class GitHub(unittest.TestCase):
 
     def geraet(self, name):
         """Legt ein Gerät mit eigener Datenbank und demselben Passwort an und liefert (Datenbank, Ordner)."""
-        ordner = os.path.join(self.t.name, self.id().rsplit(".", 1)[1], name)
-        os.makedirs(ordner)
-        db = Db(os.path.join(ordner, "zeiterfassung.db"), sicherung.geraet_lesen(ordner)["geraet"])
-        sicherung.passwort_setzen(ordner, PASSWORT)
-        return db, ordner
+        basis = os.path.join(self.t.name, self.id().rsplit(".", 1)[1])
+        return testhilfen.geraet_anlegen(basis, name, PASSWORT, "zeiterfassung.db")
 
     def js(self, methode, pfad, daten=None):
         """Schickt eine Anfrage mit JSON-Kopf an die Desktop-Fassung und liefert (Status, JSON-Körper, roher Körper)."""
@@ -201,7 +199,7 @@ class GitHub(unittest.TestCase):
             ziel.api = f"http://127.0.0.1:{weiter.server_address[1]}"
             with self.assertRaises(OSError):
                 ziel.pruefen()
-            self.assertEqual(gesehen, [None])
+            self.assertEqual(gesehen, [])                    # Fund 08.12.2026: der Weiterleitung folgt die App gar nicht
         finally:
             for dienst in (fremd, weiter):
                 dienst.shutdown()
@@ -237,6 +235,19 @@ class GitHub(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(Falsch.ohne_frische, 0)                                          # kein GET darf aus einem Zwischenspeicher kommen
         self.assertEqual(Falsch.puts, Falsch.geschrieben)                                 # kein abgewiesenes PUT
+
+    def test_ohne_aenderung_kein_neuer_commit(self):
+        """Fund 14: Jedes Ablegen ist bei GitHub ein Commit mit der ganzen Datei. Ein Sync ohne Änderung legt deshalb nichts ab; erst eine Änderung tut es."""
+        b, ordner_b = self.geraet("b")
+        b.tag_setzen(date(2027, 1, 4), 465, 0, "", "von B")
+        self.assertTrue(sync.synchronisieren(b, ordner_b, sicherung.GitHubZiel(REPO, TOKEN))["ok"])
+        vorher = Falsch.puts
+        for _ in range(2):
+            self.assertTrue(sync.synchronisieren(b, ordner_b, sicherung.GitHubZiel(REPO, TOKEN))["ok"])
+        self.assertEqual(Falsch.puts, vorher)
+        b.tag_setzen(date(2027, 1, 5), 480, 0, "", "")
+        self.assertTrue(sync.synchronisieren(b, ordner_b, sicherung.GitHubZiel(REPO, TOKEN))["ok"])
+        self.assertEqual(Falsch.puts, vorher + 1)
 
     def test_put_mit_alter_kennung_wird_einmal_wiederholt(self):
         """Antwortet GitHub beim Ablegen mit 422 (sha fehlt) oder 409 (sha veraltet), holt das Ziel die Kennung frisch und versucht es genau einmal neu."""
@@ -308,7 +319,7 @@ class GitHub(unittest.TestCase):
         """Jedes Ablegen ist bei GitHub ein Commit. Geschrieben wird nur, wenn sich der eigene Stand geändert hat, auch wenn dazwischen ein anderes Ziel synchronisiert."""
         a, ordner = self.geraet("a")
         a.tag_setzen(date(2027, 1, 5), 480, 0, "", "")
-        github, ordner_ziel = sicherung.GitHubZiel(REPO, TOKEN), sicherung.TestZiel()
+        github, ordner_ziel = sicherung.GitHubZiel(REPO, TOKEN), TestZiel()
         sync.synchronisieren(a, ordner, github)
         sync.synchronisieren(a, ordner, ordner_ziel)                                       # der Cloud-Ordner daneben vergisst den Stand bei GitHub nicht
         sync.synchronisieren(a, ordner, sicherung.GitHubZiel(REPO, TOKEN))

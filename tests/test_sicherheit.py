@@ -45,6 +45,8 @@ from test_ui_abwesenheit import node  # noqa: E402
 from test_ui_zeit import MIT_TAGBLATT  # noqa: E402
 from tests import apptext  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import vorlage  # noqa: E402
 # Private Beispiel-Adressen zusammengesetzt: Die Weitergabe-Prüfung (weitergabe_bauen.VERBOTEN) meldet jede private IP im Text.
 PRIVAT_A, PRIVAT_B = "192" + ".168.1.5", "10" + ".0.0.2"
 
@@ -54,10 +56,7 @@ class Schutz(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -512,7 +511,7 @@ class Schutz(unittest.TestCase):
         """Entscheidung 18.11.2026: Der Geräte-Schlüssel geht nie über http hinaus (auch nicht an eine private IP); es wird gar keine Verbindung geöffnet."""
         import unittest.mock
         from daten import sicherung
-        with unittest.mock.patch("urllib.request.urlopen") as offen:
+        with unittest.mock.patch("daten.sicherung._oeffnen") as offen:
             for adresse in (f"http://{PRIVAT_A}:8099", f"http://{PRIVAT_B}", "http://zeit.example"):
                 with self.assertRaises(sicherung.AnmeldeFehler):
                     sicherung.NetzZiel(adresse, schluessel="s" * 43).sync_namen()
@@ -729,6 +728,33 @@ class Schutz(unittest.TestCase):
                 self.assertEqual(self.js("DELETE", f"/api/konfig/{ab}")[0], 200)
         self.assertEqual([v["ab"] for v in self.js("GET", "/api/konfig")[1]["versionen"]], versionen)
 
+    def test_konfig_ab_auch_in_den_anderen_modi_nur_von_1970_bis_2200(self):
+        """A3 (Auftrag 08.12.2026): Ein mitgeschicktes „ab“ gilt in jedem Modus nur von 1970 bis 2200 (vorher nahmen ab_heute, rueckwirkend und
+        ueberall ab=1960 still an). Außerhalb 400 mit fester Meldung ohne Echo, nichts geändert; leer oder fehlend wie bisher."""
+        from daten import konfig
+        vorher = self.js("GET", "/api/konfig")[1]
+        for ab in ("1960-01-01", "2201-01-01", "2026-02-30", "<b>", 1960):
+            for modus in ("ab_heute", "rueckwirkend", "ueberall"):
+                with self.subTest(ab=ab, modus=modus):
+                    s, d = self.js("PUT", "/api/konfig", {"modus": modus, "ab": ab, "werte": {"zeitformat": "dezimal"}})
+                    self.assertEqual((s, d["fehler"]), (400, konfig.AB_FEHLER))
+        self.assertEqual(self.js("GET", "/api/konfig")[1], vorher)
+        for ab in ("", None):
+            with self.subTest(ab=ab):
+                self.assertEqual(self.js("PUT", "/api/konfig", {"modus": "ueberall", "ab": ab, "werte": {"zeitformat": vorher["werte"]["zeitformat"]}})[0], 200)
+
+    def test_konfig_ab_grenzen_in_anderen_modi(self):
+        """A3: Die Grenzen 1970-01-01 und 2200-12-31 gehen auch mit mitgeschicktem „ab“ in einem anderen Modus (ältere Oberflächen schicken es immer mit)."""
+        for ab in ("1970-01-01", "2200-12-31"):
+            with self.subTest(ab=ab):
+                self.assertEqual(self.js("PUT", "/api/konfig", {"modus": "ueberall", "ab": ab, "werte": {}})[0], 200)
+        versionen = [v["ab"] for v in self.js("GET", "/api/konfig")[1]["versionen"]]
+        for ab in ("1970-01-01", "2200-12-31"):
+            with self.subTest(ab=ab):
+                self.assertEqual(self.js("PUT", "/api/konfig", {"modus": "ab_datum", "ab": ab, "werte": {}})[0], 200)
+                self.assertEqual(self.js("DELETE", f"/api/konfig/{ab}")[0], 200)
+        self.assertEqual([v["ab"] for v in self.js("GET", "/api/konfig")[1]["versionen"]], versionen)
+
     def test_import_und_papierkorb_neben_der_laufenden_uhr(self):
         """R2 (Auftrag 29.11.2026): POST /api/tage und POST /api/papierkorb/wiederherstellen schreiben keinen Eintrag, der die laufende
         Stempeluhr schneidet: 400 mit der festen Meldung (nur Uhrzeiten hh:mm), nichts geschrieben, der Papierkorb-Eintrag bleibt."""
@@ -747,6 +773,47 @@ class Schutz(unittest.TestCase):
         self.assertTrue(antwort["fehler"].endswith(meldung))
         self.assertFalse(any(t.datum == vor for t in self.db.tage(vor.year)))
         self.assertTrue(any(e["id"] == nr for e in papierkorb.liste(self.db)))
+
+    def test_import_neben_der_laufenden_uhr_ohne_echo_und_nur_mit_json_von_hier(self):
+        """Plan 08.12.2026 A1: POST /api/tage mit einem Tag in der Zeit der laufenden Stempeluhr. Ohne JSON-Kopf oder von fremder Seite 403/415;
+        sonst 400 ohne Echo der Eingabe (Notiz) und ohne interne Details. In keinem Fall wird der Tag geschrieben."""
+        vor = date.fromordinal(date.today().toordinal() - 2)
+        marke = "marke-import-0812"
+        daten = json.dumps({"tage": [{"datum": vor.isoformat(), "kommen": "09:00", "gehen": "11:00", "ort": "ho", "notiz": marke}]}).encode()
+        self.db.stempel_setzen("ho", datetime.combine(vor, datetime.min.time()).replace(hour=10))
+        self.addCleanup(self.db.stempel_loeschen)
+        for kopf in ({"Content-Type": "text/plain"}, {"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"},
+                     {"Content-Type": "application/json", "Origin": "https://boese.example"}):
+            with self.subTest(kopf=kopf):
+                self.assertIn(self.roh("POST", "/api/tage", daten, kopf)[0], (403, 415))
+        s, _, b = self.roh("POST", "/api/tage", daten)
+        self.assertEqual(s, 400)
+        for intern in (marke.encode(), b"Traceback", b"StempelFehler", b".py"):
+            self.assertNotIn(intern, b)
+        self.assertFalse(any(t.datum == vor for t in self.db.tage(vor.year)))
+
+    def test_laufende_uhr_nach_sync_und_wiederherstellen(self):
+        """Plan 08.12.2026 A1 (E5): Ein Tag, den das Synchronisieren neben die laufende Uhr schreibt (tag_setzen), meldet GET /api/pruefen als Befund
+        mit fester Meldung (nur Datum und Uhrzeiten hh:mm), „Nicht mehr anzeigen“ nimmt seinen Schlüssel an. POST /api/sicherung/wiederherstellen
+        mit diesem Stand: 200, die Uhr ist danach aus, also kein Befund mehr."""
+        import base64
+        from kern import eintraege_pruefen
+        vor = date.fromordinal(date.today().toordinal() - 2)
+        self.db.tag_setzen(vor, 120, 0, "", "", 0, "", 0, 9 * 60, 11 * 60, 0)
+        self.addCleanup(self.js, "PUT", "/api/tag", {"datum": vor.isoformat()})
+        self.db.stempel_setzen("ho", datetime.combine(vor, datetime.min.time()).replace(hour=10))
+        self.addCleanup(self.db.stempel_loeschen)
+        meldung = eintraege_pruefen.TEXT_LAUFENDE_UHR.format(von="09:00", bis="11:00", beginn="10:00")
+        s, r = self.js("GET", "/api/pruefen")
+        funde = [f for f in r["funde"] if f["id"] == eintraege_pruefen.LAUFENDE_UHR_ID]
+        self.assertEqual((s, [f["text"] for f in funde]), (200, [f"{vor:%d.%m.%Y}: {meldung}."]))
+        self.assertEqual(self.js("POST", "/api/pruefen/ignorieren", {"schluessel": funde[0]["schluessel"], "ignorieren": True})[0], 200)
+        self.addCleanup(self.db.befund_ignorieren, funde[0]["schluessel"], False)
+        s, r = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(self.db.sicherung_bytes()).decode()})
+        self.assertEqual(s, 200, r)
+        self.assertIsNone(self.db.stempel_lesen())
+        alle = self.js("GET", "/api/pruefen")[1]
+        self.assertFalse([f for f in alle["funde"] + alle["ignoriert"] if f["id"] == eintraege_pruefen.LAUFENDE_UHR_ID])
 
     def test_papierkorb_ganzer_tag_nur_am_werktag(self):
         """Debugging 29.11.2026: Wiederherstellen aus dem Papierkorb prüft ganze Tage wie das Speichern. Ein Gleittag am Fr 13.03.2037,
@@ -1042,7 +1109,7 @@ class Schutz(unittest.TestCase):
     def test_meldung_ohne_verbindung_ist_verstaendlich(self):
         text = webtext.lesen("app.js")
         self.assertIn('const KEINE_VERBINDUNG = "Keine Verbindung zur App.', text)
-        self.assertIn("catch (x) { const e = new Error(KEINE_VERBINDUNG); e.ohneNetz = true; throw e; }", text)
+        self.assertIn("catch (x) { const e = new Error(schreibt ? KEINE_VERBINDUNG : KEINE_VERBINDUNG_LADEN); e.ohneNetz = true; throw e; }", text)
 
     def test_tippbare_zeilen_mit_tastatur(self):
         """Tage im Monat, Kalenderkacheln und Monatszeilen der Jahresübersicht lassen sich antippen; sie sind auch mit Tab erreichbar,
@@ -1056,13 +1123,15 @@ class Schutz(unittest.TestCase):
 
     def test_web_design_passt_auf_schmale_bildschirme(self):
         """Web gibt es am Bildschirm erst ab 900 px (seit 25.11.2026, Verschlankung): keine Bildschirm-Regeln für Web unter 900 px mehr.
-        Beim Drucken (Seite unter 900 px, Design bleibt web) gilt weiter eine Spalte; Tippflächen im Demo-Band 44 px."""
+        Beim Drucken (Seite unter 900 px, Design bleibt web) gilt weiter eine Spalte; Tippflächen im Demo-Band und „Automatisch“ 44 px,
+        seit der Sichtung 08.12.2026 (Fund 5) in beiden Designs über min-height:var(--h) statt einer eigenen Handy-Regel."""
         stil = webtext.lesen("style.css")
         self.assertNotIn("@media (max-width:899px){\n  body[data-design=web]", stil)
         self.assertNotIn("@media (max-width:699px){\n  body[data-design=web]", stil)
         druck = stil[stil.index("@media print and (max-width:899px){\n  body[data-design=web] .monat-grid"):]
         self.assertIn("grid-template-columns:minmax(0,1fr)", druck)
-        self.assertIn("body[data-design=handy] .demo-band button,body[data-design=handy] .demo-band .btn,body[data-design=handy] .auto-knopf{min-height:44px}", stil)
+        self.assertRegex(stil, r"\.demo-band button,\.demo-band \.btn\{[^}]*min-height:var\(--h\)")
+        self.assertRegex(stil, r"(?m)^\.auto-knopf\{[^}]*min-height:var\(--h\)")
 
     def test_app_ansicht_teilt_statt_zu_oeffnen(self):
         """Vom Home-Bildschirm gestartet (ohne Browserleiste) öffnet die Oberfläche keine Datei im selben Fenster: dort gäbe es kein Zurück."""
@@ -1165,7 +1234,7 @@ class Schutz(unittest.TestCase):
 
     def test_riesige_kennung_ist_eingabefehler(self):
         self.assertEqual(self.js("DELETE", "/api/abschnitt/" + "9" * 40)[0], 404)  # keine 500 durch eine Zahl, die die Datenbank nicht fassen kann
-        self.assertEqual(self.js("DELETE", "/api/abschnitt/999999999")[0], 200)
+        self.assertEqual(self.js("DELETE", "/api/abschnitt/999999999")[0], 409)     # gibt es nicht: verständliche Meldung statt stillem ok
 
     def test_nur_bekannte_hosts(self):
         """Lokale Fassungen (Desktop, Handy) nennen ihre erlaubten Adressen: eine fremde Seite, die per DNS auf diesen Rechner zeigt, bekommt nichts."""
@@ -1359,7 +1428,7 @@ class Export(unittest.TestCase):
 class Zwischenspeicher(unittest.TestCase):
     """Prüft den Zwischenspeicher der Datenbank, des Kontos und der Sicherung und die Nachtsicherung nach einem Neustart."""
     def test_db_lesen_und_schreiben(self):
-        d = dbmod.Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        d = vorlage.frisch()
         self.assertEqual(d.tage(2027), [])
         d.tag_setzen(date(2027, 1, 4), 480, 0, "", "")
         self.assertEqual(len(d.tage(2027)), 1)
@@ -1371,7 +1440,7 @@ class Zwischenspeicher(unittest.TestCase):
         self.assertEqual(d.meta_lesen("fehlt", 7), 7)
 
     def test_konto_folgt_aenderungen(self):
-        d = dbmod.Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        d = vorlage.frisch()
         d.tag_setzen(date(2027, 1, 4), 540, 0, "", "")      # Montag, 9:00 bei 8:00 Soll
         self.assertEqual(woche.konto(d, date(2027, 1, 4)), 60)
         self.assertEqual(woche.konto(d, date(2027, 1, 4)), 60)
@@ -1381,7 +1450,7 @@ class Zwischenspeicher(unittest.TestCase):
     def test_eintraege_gesammelt_gelesen_kaputt_und_frisch(self):
         """Tempo 30.11.2026: Der Export liest die Einträge aller Tage gesammelt. Ein kaputter oder fremder Wert bricht den Export nicht ab und gibt
         nichts davon heraus; eine Änderung gilt sofort (der gesammelte Zwischenspeicher leert sich beim Schreiben)."""
-        d = dbmod.Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        d = vorlage.frisch()
         d.tag_setzen(date(2027, 1, 4), 480, 0, "", "", kommen=8 * 60, gehen=16 * 60 + 30, pause=30)
         d.meta_setzen("eintraege_2027-01-04", "{kaputt <script>")
         zeilen = export.alle_tage(d)
@@ -1486,10 +1555,7 @@ class Wiederherstellen(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -1506,6 +1572,31 @@ class Wiederherstellen(unittest.TestCase):
             return r.status, json.loads(r.read())
         finally:
             c.close()
+
+    def test_stand_davor_hoechstens_fuenf_und_der_neueste_bleibt_abrufbar(self):
+        """Fund Server 25 (08.12.2026): Jedes Wiederherstellen legt einen Stand davor an; es bleiben die letzten fünf, der neueste ist abrufbar."""
+        import base64
+        from daten.db import KOPIEN_BEHALTEN, VOR_WIEDERHERSTELLUNG
+        self.js("PUT", "/api/tag", {"datum": "2027-02-01", "ho": "8:00"})
+        daten = base64.b64encode(self.db.sicherung_bytes()).decode()
+        for _ in range(KOPIEN_BEHALTEN + 2):
+            s, r = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": daten})
+            self.assertEqual(s, 200, r)
+        namen = [x["name"] for x in self.js("GET", "/api/sicherung/liste")[1]["sicherungen"] if x["name"].startswith(VOR_WIEDERHERSTELLUNG)]
+        self.assertEqual(len(namen), KOPIEN_BEHALTEN)
+        self.assertIn(r["davor"], namen)
+        self.assertEqual(self.js("GET", "/api/sicherung/info")[1]["davor"]["name"], r["davor"])
+
+    def test_wiederherstellen_nennt_nur_den_beginn_der_beendeten_uhr(self):
+        """Fund 09.12.2026: Die Antwort nennt die beendete Uhr nur mit ihrem Beginn (keine Art, kein Pfad), danach läuft keine Uhr mehr."""
+        import base64
+        from datetime import datetime
+        daten = base64.b64encode(self.db.sicherung_bytes()).decode()
+        self.db.stempel_setzen("ho", datetime(2027, 2, 1, 7, 45, 30))
+        s, r = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": daten})
+        self.assertEqual(s, 200, r)
+        self.assertEqual((sorted(r), r["uhr_beendet"]), (["davor", "ok", "tage", "uhr_beendet"], "2027-02-01T07:45:00"))
+        self.assertIsNone(self.db.stempel_lesen())
 
     def test_ablauf(self):
         import base64
@@ -1546,6 +1637,20 @@ class Wiederherstellen(unittest.TestCase):
         self.assertEqual((s, r2["tage"]), (200, 2), r2)
         self.js("PUT", "/api/konfig", {"werte": {"ho_grenze": 80}, "modus": "rueckwirkend"})
 
+    def test_wiederhergestellter_stand_gilt_als_neuester(self):
+        """Sync-Fund 5: Nach dem Wiederherstellen trägt ein später angelegter Tag eine Löschmarke mit neuer eigener Fassung, damit das nächste
+        Synchronisieren ihn nicht von einem anderen Gerät zurückholt."""
+        import base64
+        self.js("PUT", "/api/tag", {"datum": "2027-04-01", "ho": "8:00"})
+        vorher = self.db.saetze()
+        daten = base64.b64encode(self.db.sicherung_bytes()).decode()
+        self.js("PUT", "/api/tag", {"datum": "2027-04-02", "ho": "6:00"})
+        self.assertEqual(self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": daten})[0], 200)
+        nachher = self.db.saetze()
+        self.assertTrue(nachher[("tag", "2027-04-02")]["geloescht"])
+        eigen = lambda s, k: s[k]["fassung"].get(self.db.geraet, 0)
+        self.assertGreater(eigen(nachher, ("tag", "2027-04-01")), eigen(vorher, ("tag", "2027-04-01")))
+
     def test_werkseinstellungen(self):
         """Alles auf Anfang: nur mit Bestätigung, nicht im Demo-Modus; der Stand davor wird gesichert und lässt sich wieder einspielen."""
         self.js("PUT", "/api/tag", {"datum": "2027-03-01", "ho": "8:00"})
@@ -1557,6 +1662,7 @@ class Wiederherstellen(unittest.TestCase):
         s, r = self.js("POST", "/api/werkseinstellungen", {"bestaetigt": True})
         self.assertEqual((s, r["tage"]), (200, 0), r)
         self.assertEqual(len(self.db.tage(2027)), 0)
+        self.assertEqual([k for k, s in self.db.saetze().items() if s["geloescht"]], [])                             # keine Löschmarken für andere Geräte (Sync-Fund 5)
         self.assertEqual(self.js("GET", "/api/konfig")[1]["werte"]["ho_grenze"], 80)                                   # Regeln wieder Voreinstellung
         s, m = self.js("GET", "/api/monat/2027/3")
         self.assertEqual([z["ho"] for z in m["tage"] if z["datum"] == "2027-03-01"], [""])                           # nichts aus dem Zwischenspeicher
@@ -1653,7 +1759,7 @@ class PdfEingebaut(unittest.TestCase):
         """Legt eine Datenbank mit Februar 2027 an, Notizen mit Sonderzeichen und langem Text."""
         from kern import bericht
         cls.bericht = bericht
-        cls.db = dbmod.Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        cls.db = vorlage.frisch()
         for tag in range(1, 29):
             cls.db.tag_setzen(date(2027, 2, tag), 480 if tag % 2 else 0, 0 if tag % 2 else 465, "", "Äöü ß „Test“ – € 😀 " + "lang " * 30)
 
@@ -1852,8 +1958,9 @@ class KopplungZaehltUnterSperre(unittest.TestCase):
         self.assertIsInstance(server._KOPPEL_SCHLOSS, type(threading.Lock()))
         quelle = apptext.alle()
         sperre = quelle.index("with _KOPPEL_SCHLOSS:")
-        self.assertLess(sperre, quelle.index('_kopplung["versuche"] += 1'))
-        self.assertLess(quelle.index('_kopplung["versuche"] += 1'), quelle.index('paket, schluessel = _kopplung["paket"], _kopplung["schluessel"]'))
+        zaehlen = quelle.index("versuch_zaehlen(self.client_address[0])")
+        self.assertLess(sperre, zaehlen)
+        self.assertLess(zaehlen, quelle.index('paket, schluessel = _kopplung["paket"], _kopplung["schluessel"]'))
         self.assertNotIn('self._senden(200, _kopplung["paket"]', quelle)        # nach der Sperre nur noch mit den herausgeholten Werten arbeiten
 
 
@@ -2049,13 +2156,7 @@ class ProfilWahlUndDemo(unittest.TestCase):
 
     def js(self, methode, pfad, daten=None, kopf=None):
         """Anfrage mit JSON -> (Status, Antwort)."""
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={"Content-Type": "application/json", **(kopf or {})})
-            r = c.getresponse()
-            return r.status, json.loads(r.read())
-        finally:
-            c.close()
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten, kopf=kopf, timeout=10)
 
     def test_demo_aendert_keine_profile(self):
         from daten import konfig
@@ -2087,10 +2188,7 @@ class ProfileBeimWiederherstellen(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Eigener Dienst mit eigener Temp-Datenbank und einem Tag (die echten Daten bleiben unber\u00fchrt)."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
         cls.db.tag_setzen(date(2027, 4, 1), ho=480, dst=0, art="", notiz="")
 
     @classmethod
@@ -2301,6 +2399,40 @@ class GeraeteRechte(unittest.TestCase):
         self.assertLessEqual(android, browser)                              # nie eine Funktion nur auf Android aus
         self.assertEqual(browser - android, nur_browser)                     # Unterschied genau die Liste für Browser am Rechner
         self.assertFalse(android & nur_browser)                             # die WebView bekommt keine ihr unbekannte Funktion
+
+
+class DienstbefreiungEingaenge(unittest.TestCase):
+    """Feld befreit (Minuten stundenweise Dienstbefreiung, 09.12.2026) aus Sync und Sicherung: nur ganze Zahl 0 bis 24 Stunden."""
+    TAG = {"ho": 0, "dst": 0, "art": "", "notiz": "", "konto": 0, "attest": "", "freigabe": 0, "kommen": -1, "gehen": -1, "pause": 0}
+
+    def test_sync_lehnt_falsche_werte_ab(self):
+        for w in (-1, 1441, True, 1.5, "60", None, [60]):
+            with self.subTest(w=w), self.assertRaises(ValueError):
+                sync._wert_tag("2025-06-04", {**self.TAG, "befreit": w})
+
+    def test_sicherung_lehnt_falsche_werte_ab(self):
+        for w in (-1, 1441, True, 1.5, "60"):
+            with self.subTest(w=w):
+                self.assertFalse(dbmod._tag_gueltig({**self.TAG, "befreit": w}))
+
+    def test_alte_sicherung_ohne_feld_gilt(self):
+        self.assertTrue(dbmod._tag_gueltig(self.TAG))
+        self.assertTrue(dbmod._tag_gueltig({**self.TAG, "befreit": 120}))
+        self.assertTrue(dbmod._tag_gueltig({**self.TAG, "art": "dienstbefreiung_tag"}))
+        self.assertFalse(dbmod._tag_gueltig({**self.TAG, "art": "dienstbefreiung_tag", "dst": 60}))
+
+    def test_route_grenze_nur_beim_erhoehen_gelockert(self):
+        """PUT /api/tag: unverändert mitgeschickte Dienstbefreiung über der Grenze geht durch (Rechenkern kappt), mehr als gespeichert nur bis zur Grenze."""
+        from routen import routen_zeiten as rz
+        from tests.vorlage import standard_db
+        db, tag = standard_db(self), {"datum": "2025-06-04", "art": ""}
+        rz.tag_speichern(db, {**tag, "dst": "06:00", "befreit": "02:00"})
+        rz.tag_speichern(db, {**tag, "dst": "08:00", "befreit": "02:00"})
+        for befreit in ("02:01", "24:00"):
+            with self.subTest(befreit=befreit), self.assertRaises(rz.Fehler):
+                rz.tag_speichern(db, {**tag, "dst": "08:00", "befreit": befreit})
+        self.assertEqual(db.tage_alle()[0].befreit, 120)
+        self.assertEqual(woche.saldo_tag(date(2025, 6, 4), db.tage_alle()[0], [], []), 0)
 
 
 if __name__ == "__main__":
@@ -2552,11 +2684,11 @@ class SynchronisierungImDienst(unittest.TestCase):
 
     def test_wiederherstellen_liest_den_sync_neu(self):
         """Eine .db-Sicherung: Die Merklisten der Synchronisierung sind danach leer, die nächste Synchronisierung liest alle Dateien neu."""
-        sicherung.geraet_aendern(self.ordner, **{"abgleich_inhalt": "abc", "abgleich_gelesen": {"abgleich-x.zsich": "y"}})
+        sicherung.geraet_aendern(self.ordner, **{"abgleich_gelesen": {"abgleich-x.zsich": "y"}})
         status, antwort = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(self.db.sicherung_bytes()).decode()})
         self.assertEqual(status, 200, antwort)
         g = sicherung.geraet_lesen(self.ordner)
-        self.assertEqual((g["abgleich_inhalt"], g["abgleich_gelesen"]), ("", {}))
+        self.assertEqual(g["abgleich_gelesen"], {})
 
     def test_wiederherstellen_lehnt_unsinnige_zaehler_untergrenze_ab(self):
         """Fund „Wiederherstellen übernimmt abgleich_zaehler_ab ungeprüft“: Eine Sicherung mit unlesbarer oder zu hoher Untergrenze wird mit 400
@@ -2722,10 +2854,7 @@ class NeueFelderSchutz(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit einem erfundenen Tag als Bestand."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        vorlage.server_klasse_starten(cls, takt=None)
         cls.js(cls, "PUT", "/api/tag", {"datum": "2031-01-08", "ho": "6:00"})             # erfundener Tag als Bestand, der bleiben muss
 
     @classmethod
@@ -2736,13 +2865,7 @@ class NeueFelderSchutz(unittest.TestCase):
 
     def js(self, methode, pfad, daten=None):
         """Anfrage mit JSON-Kopf von der eigenen Seite; Rückgabe (Status, Antwort als Objekt)."""
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        try:
-            c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={"Content-Type": "application/json"})
-            r = c.getresponse()
-            return r.status, json.loads(r.read())
-        finally:
-            c.close()
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten, timeout=10)
 
     def sicherung_mit(self, sql, *werte):
         """Sicherung im heutigen Format mit einem gültigen Tag, danach „sql“ direkt in die Datei (wie eine von Hand veränderte Sicherung)."""
@@ -2864,10 +2987,7 @@ class NeueRoutenSchutz(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        vorlage.server_klasse_starten(cls, takt=None)
 
     @classmethod
     def tearDownClass(cls):
@@ -2971,7 +3091,7 @@ class NeueRoutenSchutz(unittest.TestCase):
         for methode, daten in (("GET", None), ("PUT", {"an": True})):
             with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
                 s, antwort = self.js(methode, "/api/update", daten)
-            self.assertEqual((s, set(antwort)), (200, {"verfuegbar", "an", "zuletzt", "neueste", "eigene", "neuer"}))
+            self.assertEqual((s, set(antwort)), (200, {"verfuegbar", "an", "zuletzt", "neueste", "eigene", "neuer", "auto", "bereit", "fehler", "installiert", "art"}))
             self.assertNotIn("geheimes-test-token", json.dumps(antwort))
         # Server ohne Admin-Recht (auch ohne Anmeldedienst, Sicherheitsprüfung N2): 403 mit eigener Meldung, ein gefälschter Kopf hilft nicht
         for kopf in ({}, {"X-Zeiterfassung-Admin": "1"}):
@@ -3039,8 +3159,100 @@ NEU_NICHT_MERKEN = ("/api/startwerte", "/api/jahreswechsel", "/api/update", "/ap
 # Routen mit Jahr oder Unterpfad: Der Vergleich über die ganze Liste träfe sie nie, deshalb echte Anfragen.
 # /api/woche: das Tagesziel („Bis 16:12 …“ oder „erreicht“) wechselt bei laufender Uhr mit der Uhrzeit, ohne dass geschrieben wird.
 NEU_NICHT_MERKEN_MIT_JAHR = ("/api/feiertage/2026", "/api/gleitzeit/verlauf/2026", "/api/monatsnachweis/2026/1", "/api/jahreswechsel/2026", "/api/woche/2026/48")
-GEMERKT_ZUR_PROBE = "/api/monat/2026"                       # bestehende Route: zeigt, dass Stumpf und Zwischenspeicher im Test greifen
+GEMERKT_ZUR_PROBE = "/api/jahr/2026"                        # bestehende Route: zeigt, dass Stumpf und Zwischenspeicher im Test greifen
 STUMPF_ANTWORT = {"stumpf": True}
+
+
+class SelbstUpdateRouten(unittest.TestCase):
+    """Selbst-Update (Schnittstelle U „Routen“): POST /api/update/installieren nur mit JSON-Kopf, von der eigenen Seite, nur Desktop und Android,
+    nie über den Fern-Anschluss, Server 404, ohne bereites Paket 409. GET /api/update verrät keine Pfade, Adressen oder Schlüssel; PUT nimmt nur
+    {"an"}, {"auto"} oder {"gemeldet"}."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
+        vorlage.server_klasse_starten(cls, takt=None)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Hält den Server an und schließt ihn."""
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        """Rückruf der Desktop-Fassung und ein bereites Paket (Attrappen)."""
+        self.aufrufe = []
+        patch = mock.patch.object(self.httpd.RequestHandlerClass, "installieren", staticmethod(lambda: self.aufrufe.append(1)), create=True)   # wie desktop.lauf
+        patch.start()
+        self.addCleanup(patch.stop)
+        bereit = mock.patch.object(server.update, "bereit", lambda daten, mit_summe=True: {"version": "20990101.0000"})
+        bereit.start()
+        self.addCleanup(bereit.stop)
+
+    js = NeueRoutenSchutz.js
+
+    def test_nur_json_und_eigene_seite(self):
+        for kopf in ({"Content-Type": "text/plain"}, {"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"},
+                     {"Content-Type": "application/json", "Origin": "https://boese.example"}):
+            with self.subTest(kopf=kopf), mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+                self.assertIn(self.js("POST", "/api/update/installieren", {}, kopf)[0], (403, 415))
+        time.sleep(0.6)
+        self.assertEqual(self.aufrufe, [])
+
+    def test_desktop_beendet_zum_installieren(self):
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+            self.assertEqual(self.js("POST", "/api/update/installieren", {}), (200, {"ok": True}))
+        for _ in range(20):
+            if self.aufrufe:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.aufrufe, [1])
+
+    def test_android_reicht_an_die_huelle(self):
+        with mock.patch.dict(os.environ, HO_PLATTFORM="android"):
+            self.assertEqual(self.js("POST", "/api/update/installieren", {}), (200, {"ok": True, "huelle": True}))
+
+    def test_server_und_web_kennen_die_route_nicht(self):
+        for plattform in ("server", "browser"):
+            with self.subTest(plattform=plattform), mock.patch.dict(os.environ, HO_PLATTFORM=plattform):
+                self.assertEqual(self.js("POST", "/api/update/installieren", {})[0], 404)
+
+    def test_fern_anschluss_nie(self):
+        """Ein Fern-Handler an einem fremden Dienst schließt ohne Antwort; die Route selbst lehnt über den Fern-Anschluss mit 403 ab."""
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"), mock.patch.object(self.httpd.RequestHandlerClass, "fern", True):
+            with self.assertRaises((http.client.RemoteDisconnected, ConnectionError)):
+                self.js("POST", "/api/update/installieren", {})
+            h = object.__new__(self.httpd.RequestHandlerClass)
+            with self.assertRaises(server.Fehler) as f:
+                h._update_installieren()
+        self.assertEqual(f.exception.status, 403)
+        self.assertEqual(self.aufrufe, [])
+
+    def test_ohne_bereites_paket_409(self):
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"), mock.patch.object(server.update, "bereit", lambda daten, mit_summe=True: None):
+            s, antwort = self.js("POST", "/api/update/installieren", {})
+        self.assertEqual(s, 409)
+        self.assertLess(len(antwort["fehler"]), 200)
+
+    def test_put_nur_bekannte_felder(self):
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+            self.assertEqual(self.js("PUT", "/api/update", {"auto": False})[1]["auto"], False)
+            self.assertEqual(self.js("PUT", "/api/update", {"auto": True})[1]["auto"], True)
+            self.assertEqual(self.js("PUT", "/api/update", {"gemeldet": "20990101.0000"})[0], 200)
+            for falsch in ({}, {"auto": "ja"}, {"gemeldet": "<script>"}, {"an": True, "auto": True}, {"anders": 1}):
+                with self.subTest(falsch=falsch):
+                    s, antwort = self.js("PUT", "/api/update", falsch)
+                    self.assertEqual(s, 400)
+                    self.assertNotIn("<script>", antwort["fehler"])
+
+    def test_get_ohne_pfade_und_adressen(self):
+        sicherung.geraet_aendern(self.ordner, update_paket={"url": "https://github.com/geheim-pfad", "datei": "x"}, update_fehler="C:/intern/pfad")
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+            s, antwort = self.js("GET", "/api/update")
+        text = json.dumps(antwort)
+        self.assertEqual(s, 200)
+        for wort in ("geheim-pfad", "C:/intern", self.ordner.replace("\\", "/"), "update_paket", "sha256"):
+            self.assertNotIn(wort, text)
 
 
 class RumpfPhase2(unittest.TestCase):
@@ -3048,11 +3260,7 @@ class RumpfPhase2(unittest.TestCase):
 
     def setUp(self):
         """Startet einen Server als Fassung „server“ im Hintergrund."""
-        self.umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"})
-        self.umgebung.start()
-        self.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.port = self.httpd.server_address[1]
+        vorlage.server_als_plattform_starten(self)
 
     def tearDown(self):
         """Hält den Server an, schließt ihn und stellt die Umgebung wieder her."""
@@ -3107,12 +3315,7 @@ class MitDienstK2(unittest.TestCase):
 
     def setUp(self):
         """Dienst starten; beim Aufräumen wieder beenden."""
-        self.ordner = tempfile.mkdtemp()
-        self.httpd, self.db = server.erstellen(self.ordner, 0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        vorlage.server_starten(self)
 
     def roh(self, methode, pfad, daten=None, kopf=None) -> tuple:
         """Anfrage (Vorgabe: JSON-Kopf von der eigenen Seite); Rückgabe (Status, Körper als Bytes)."""
@@ -3135,6 +3338,27 @@ class MitDienstK2(unittest.TestCase):
         s, r = self.js(methode, pfad, daten)
         self.assertEqual(s, 400, r)
         self.assertFalse(any(x in r["fehler"] for x in INTERN), r["fehler"])
+
+
+class AbschnittNachSync(MitDienstK2):
+    """Sync-Fund 2 (Probe P2): Das Synchronisieren legt geänderte Abschnitte mit neuen Nummern an. Ein Formular mit der alten Nummer bekommt 409
+    mit verständlicher Meldung, nichts wird gespeichert oder gelöscht, und die Fassung steigt nicht (andere Geräte sehen keine Scheinänderung)."""
+
+    def test_alte_nummer_nach_sync(self):
+        daten = {"von": "2031-01-01", "bis": "2031-12-31", "wochenstunden": 30, "art": "teilzeit", "arbeitstage": "Mo,Di,Mi,Do,Fr"}
+        alt = self.js("POST", "/api/abschnitt", daten)[1]["id"]
+        satz = self.db.saetze()[dbmod.ABSCHNITTE]
+        geaendert = [{**a, "wochenstunden": 25.0} for a in satz["wert"]["liste"]]      # ein anderes Gerät hat den Abschnitt geändert
+        self.db.saetze_schreiben({dbmod.ABSCHNITTE: {**satz, "wert": {"liste": geaendert}}})
+        vorher = self.db.saetze()[dbmod.ABSCHNITTE]
+        self.assertNotEqual([a.id for a in self.db.abschnitte()], [alt])
+        for methode, pfad, body in (("POST", "/api/abschnitt", {**daten, "id": alt, "wochenstunden": 20}), ("DELETE", f"/api/abschnitt/{alt}", None)):
+            with self.subTest(methode=methode):
+                s, r = self.js(methode, pfad, body)
+                self.assertEqual(s, 409, r)
+                self.assertIn("neu laden", r["fehler"])
+                self.assertFalse(any(x in r["fehler"] for x in INTERN), r["fehler"])
+                self.assertEqual(self.db.saetze()[dbmod.ABSCHNITTE], vorher)
 
 
 class StundenJeTagSchutz(MitDienstK2):
@@ -3248,7 +3472,7 @@ class UebersprungenSchutz(MitDienstK2):
 
     def test_kaputte_merkliste(self):
         from daten import sicherung
-        ziel = sicherung.TestZiel("lokal")
+        ziel = TestZiel("lokal")
         self.httpd.RequestHandlerClass.handy_ziel = ziel
         sicherung.passwort_setzen(self.ordner, "Sync-Test-2033")
         for kaputt in ("x", [None], {"abgleich-0.zsich": {"abdruck": "a", "zahl": 10 ** 30}}, {"a": None}):
@@ -3284,12 +3508,7 @@ class MitDienstK3(unittest.TestCase):
 
     def setUp(self):
         """Dienst im Temp-Ordner starten."""
-        self.ordner = tempfile.mkdtemp()
-        self.httpd, self.db = server.erstellen(self.ordner, 0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        vorlage.server_starten(self)
 
     def roh(self, methode, pfad, daten=None, kopf=None) -> tuple:
         """Anfrage (Vorgabe: JSON-Kopf von der eigenen Seite); Rückgabe (Status, Kopfzeilen, Körper als Bytes)."""
@@ -3526,14 +3745,12 @@ class FesterJanuar(date):
 
 
 class JahreswechselEingaben(MitDienstK3):
-    """POST /api/jahreswechsel/ansparen und /erledigt: nur JSON von der eigenen Seite, nur ganze Zahlen und bekannte Schritte (funktionen.md 4)."""
+    """POST /api/jahreswechsel/erledigt: nur JSON von der eigenen Seite, nur bekannte Schritte (funktionen.md 4). Das frühere Ansparen von Hand
+    (POST /api/jahreswechsel/ansparen) gibt es nicht mehr: 404, nichts geschrieben."""
 
     def setUp(self):
         """Vorjahr 2027 mit Rest 7, heute fest im Januar 2028."""
         super().setUp()
-        alt = mock.patch("kern.urlaub.FRIST_AB_HERKUNFT", 3000)    # altes Ansparen von Hand (gilt nur für Vorjahre vor der Frist-Regel)
-        alt.start()
-        self.addCleanup(alt.stop)
         self.db.tag_setzen(date(2027, 3, 1), 0, 480, "", "")
         self.db.jahr_setzen(2027, 7, [])
         patcher = mock.patch.object(routen_urlaub, "date", FesterJanuar)
@@ -3547,33 +3764,35 @@ class JahreswechselEingaben(MitDienstK3):
         self.assertEqual(self.db.jahreswechsel_erledigt(2027), set())
 
     def test_jahreswechsel_eingaben(self):
-        for tage in ("5", -1, True, 2.5, 16, None, [5], {"x": 1}):
-            self.assertEqual(self.roh("POST", "/api/jahreswechsel/ansparen", {"tage": tage})[0], 400, repr(tage))
         for kennung in ("unbekannt", 1, None, ["steuer"], "steuer‮", ""):
             self.assertEqual(self.roh("POST", "/api/jahreswechsel/erledigt", {"id": kennung})[0], 400, repr(kennung))
         self.unveraendert()
 
+    def test_ansparen_weg_entfernt(self):
+        """Auch mit Stichjahr der Frist-Regel weit hinten (falsche Uhr, alter Stand) legt kein Aufruf ein Konto an."""
+        with mock.patch("kern.urlaub.FRIST_AB_HERKUNFT", 3000):
+            for tage in (5, 0, 16, "5", None):
+                self.assertEqual(self.roh("POST", "/api/jahreswechsel/ansparen", {"tage": tage})[0], 404, repr(tage))
+        self.unveraendert()
+
     def test_nur_json_und_eigene_seite(self):
         for kopf in ({"Content-Type": "text/plain"}, {"Content-Type": "application/json", "Origin": "http://fremd.example", "Sec-Fetch-Site": "cross-site"}):
-            self.assertGreaterEqual(self.roh("POST", "/api/jahreswechsel/ansparen", {"tage": 5}, kopf)[0], 400, kopf)
             self.assertGreaterEqual(self.roh("POST", "/api/jahreswechsel/erledigt", {"id": "steuer"}, kopf)[0], 400, kopf)
         self.unveraendert()
 
     def test_fehler_ohne_interna(self):
-        s, _, b = self.roh("POST", "/api/jahreswechsel/ansparen", {"tage": "x"})
+        s, _, b = self.roh("POST", "/api/jahreswechsel/erledigt", {"id": "x"})
         self.assertEqual(s, 400)
         for wort in ("Traceback", "File \"", ".py", "sqlite"):
             self.assertNotIn(wort, b.decode("utf-8"))
 
     def test_fremder_valueerror_ohne_text(self):
-        """Ein ValueError aus dem Inneren (nicht die eigene Meldung des Ansparens) geht nur als allgemeiner Text an den Browser."""
-        with mock.patch.object(routen_urlaub.zutun, "jahreswechsel_ansparen", side_effect=ValueError("INTERN")):
-            s, _, b = self.roh("POST", "/api/jahreswechsel/ansparen", {"tage": 5})
+        """Ein ValueError aus dem Inneren (keine eigene Meldung) geht nur als allgemeiner Text an den Browser."""
+        with mock.patch.object(dbmod.Db, "jahreswechsel_abhaken", side_effect=ValueError("INTERN")):
+            s, _, b = self.roh("POST", "/api/jahreswechsel/erledigt", {"id": "steuer"})
         self.assertEqual(s, 400)
         self.assertNotIn("INTERN", b.decode("utf-8"))
         self.assertIn(server.UNGUELTIGE_EINGABE, b.decode("utf-8"))
-        s, _, b = self.roh("POST", "/api/jahreswechsel/ansparen", {"tage": 16})
-        self.assertIn("Ansparen: ganze Tage von 0 bis", b.decode("utf-8"))      # die eigene Meldung bleibt lesbar
 
 
 class DatenPruefenNurLesen(MitDienstK3):
@@ -4611,6 +4830,7 @@ class KoppelnNurNachRueckfrage(unittest.TestCase):
 
 from daten import konfig  # noqa: E402
 from routen.routen_oberflaeche import SELBSTTEST_LAEUFT  # noqa: E402
+from tests import testhilfen
 
 INTERN_SELBSTTEST = ("Traceback", "File \"", "Error", "sqlite", ".py", "geheim-intern")      # Spuren interner Details in einer Meldung
 
@@ -4852,9 +5072,9 @@ class AblageSchreibNachweis(unittest.TestCase):
         ziel = sicherung.NetzZiel(self.adresse)
 
         def antwort(koerper):
-            """Liefert einen Ersatz für urlopen, der mit 403 und dem JSON-Körper antwortet."""
+            """Liefert einen Ersatz für sicherung._oeffnen, der mit 403 und dem JSON-Körper antwortet."""
             fehler = urllib.error.HTTPError(self.adresse, 403, "Forbidden", {}, io.BytesIO(json.dumps(koerper).encode()))
-            return mock.patch("urllib.request.urlopen", side_effect=fehler)
+            return mock.patch("daten.sicherung._oeffnen", side_effect=fehler)
         with antwort({"fehler": "anderer Wortlaut", "kennung": sicherung.NACHWEIS_KENNUNG}), self.assertRaises(sicherung.NachweisFehler):
             ziel.ablegen(sicherung.sync_name("00000000000000a2"), b"x")
         with antwort({"fehler": sicherung.ABLAGE_NACHWEIS}), self.assertRaises(OSError) as fall:
@@ -4885,11 +5105,12 @@ class AblageSchreibNachweis(unittest.TestCase):
         self.assertEqual(self.put(name, neuer)[0], 403)                            # neuer Stand ohne Feld ersetzt nichts
         self.assertEqual(sicherung.OrdnerZiel(os.path.join(self.daten, "abgleich")).lesen(name), echt)
 
-    def test_host_ohne_passwort_prueft_nichts(self):
-        """Ohne Passwort auf dem Host gibt es keinen Schlüssel für den Nachweis: Die Ablage nimmt an wie vor dem 21.11.2026, auch ohne Feld."""
+    def test_host_ohne_passwort_nimmt_nichts_an(self):
+        """Ohne Passwort auf dem Host gibt es keinen Schlüssel für den Nachweis: Die Ablage nimmt nichts an, auch ohne Feld
+        (Server seit 09.12.2026 wie 8793, Server-Fund 16; vorher nahm der Server an wie vor dem 21.11.2026)."""
         sicherung.geraet_aendern(self.daten, salz="", schluessel="")
         geraet = "00000000000000c5"
-        self.assertEqual(self.put(sicherung.sync_name(geraet), self.datei(geraet, passwort="egal-passwort")[0])[0], 200)
+        self.assertEqual(self.put(sicherung.sync_name(geraet), self.datei(geraet, passwort="egal-passwort")[0])[0], 403)
 
     def test_mit_nachweis_angenommen_und_nicht_von_fremden_ersetzbar(self):
         g = sicherung.geraet_lesen(self.daten)
@@ -5063,7 +5284,7 @@ class AltesGeraetEntfernen(MitDienstK2):
         """Richtet ein Test-Ziel mit einem Paket eines fremden Geräts ein und synchronisiert einmal."""
         super().setUp()
         from daten import sicherung, sync
-        self.ziel = sicherung.TestZiel("lokal")
+        self.ziel = TestZiel("lokal")
         self.httpd.RequestHandlerClass.handy_ziel = self.ziel
         self.addCleanup(setattr, self.httpd.RequestHandlerClass, "handy_ziel", None)
         sicherung.passwort_setzen(self.ordner, "Sync-Test-2033")
@@ -5241,8 +5462,8 @@ class SyncStandOhneInterna(unittest.TestCase):
     def test_interner_valueerror(self):
         with mock.patch.object(sync, "_uebersprungen_gemerkt", side_effect=ValueError(INTERNER_TEXT)), mock.patch("builtins.print"):
             with self.assertRaises(ValueError):
-                sync.synchronisieren(self.db, self.t.name, sicherung.TestZiel())
-            _, ergebnis = sync.automatik_schritt(self.db, self.t.name, sicherung.TestZiel(), datetime(2031, 1, 1), (None, None))
+                sync.synchronisieren(self.db, self.t.name, TestZiel())
+            _, ergebnis = sync.automatik_schritt(self.db, self.t.name, TestZiel(), datetime(2031, 1, 1), (None, None))
         self.assertEqual(sync.stand(self.db, self.t.name, None)["letzter"]["fehler"], sync.SYNC_FEHLER)
         self.assertEqual(ergebnis["fehler"], sync.SYNC_FEHLER)
 
@@ -5465,9 +5686,7 @@ class HaertetestWiederherstellenUndImport(unittest.TestCase):
     def setUp(self):
         """Datenbank mit einem Tag, Regeln ab Werk."""
         from tests.vorlage import frisch
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = vorlage.standard_db(self)
         self.db.tag_setzen(date(2027, 4, 1), ho=480, dst=0, art="", notiz="Probe")
         self.ordner = os.path.join(tempfile.mkdtemp(), "sicherung")
 
@@ -5555,10 +5774,7 @@ class SucheSchutz(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit einem Arbeitstag und einem Urlaubstag im März 2031."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        vorlage.server_klasse_starten(cls, takt=None)
         cls.db.tag_setzen(date(2031, 3, 4), 480, 0, "", "Arzt")
         cls.db.tag_setzen(date(2031, 3, 5), 0, 0, "urlaub", "")
 
@@ -5798,11 +6014,7 @@ class QuoteAmpelRoute(unittest.TestCase):
 
     def setUp(self):
         """Startet einen Server als Fassung „server“ im Hintergrund."""
-        self.umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"})
-        self.umgebung.start()
-        self.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.port = self.httpd.server_address[1]
+        vorlage.server_als_plattform_starten(self)
 
     def tearDown(self):
         """Hält den Server an, schließt ihn und stellt die Umgebung wieder her."""
@@ -6040,7 +6252,7 @@ class ZurueckkehrenMeldetNurNachSyncAb(MitDienstK2):
     def setUp(self):
         """Richtet ein Test-Ziel mit Passwort ein, synchronisiert einmal und schaltet das Modul Sync ein."""
         super().setUp()
-        self.ziel = sicherung.TestZiel("lokal")
+        self.ziel = TestZiel("lokal")
         self.httpd.RequestHandlerClass.handy_ziel = self.ziel
         self.addCleanup(setattr, self.httpd.RequestHandlerClass, "handy_ziel", None)
         sicherung.passwort_setzen(self.ordner, "Sync-Test-2033")
@@ -6355,7 +6567,7 @@ class SyncWiederholenOhneInterna(unittest.TestCase):
         sicherung.geraet_aendern(self.t.name, abgleich_auto=True)
 
     def test_stand_nach_netzfehler(self):
-        ziel = sicherung.TestZiel()
+        ziel = TestZiel()
         ziel.stoerung = "weg"
         t0 = datetime(2031, 1, 1, 8, 0)
         z, _ = sync.automatik_schritt(self.db, self.t.name, ziel, t0, (None, None))
@@ -6371,7 +6583,7 @@ class SyncWiederholenOhneInterna(unittest.TestCase):
     def test_fehler_je_ziel_ohne_interna(self):
         """Runde 2: Das Ergebnis je Ziel (geraet.json und Stand) nennt nur Ziel, Zeit und ob es von selbst vergeht: kein Fehlertext, Repo, Token, Pfad."""
         sicherung.geraet_aendern(self.t.name, github_repo="konto/geheimes-repo", github_token="test-token-geheim")
-        ziel = sicherung.TestZiel("github")
+        ziel = TestZiel("github")
         ziel.merk, ziel.stoerung = "github:", "weg"
         sync.automatik_schritt(self.db, self.t.name, ziel, datetime(2031, 1, 1, 8, 0), (None, None))
         s = sync.stand(self.db, self.t.name, None)
@@ -6388,11 +6600,7 @@ class ExportJsonGemerkt(unittest.TestCase):
 
     def setUp(self):
         """Startet einen Server als Fassung „server“ im Hintergrund."""
-        self.umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"})
-        self.umgebung.start()
-        self.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.port = self.httpd.server_address[1]
+        vorlage.server_als_plattform_starten(self)
 
     def tearDown(self):
         """Hält den Server an, schließt ihn und stellt die Umgebung wieder her."""
@@ -6700,7 +6908,7 @@ class KonfigModulUnterSyncSchloss(unittest.TestCase):
         self.ordner = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.ordner, True)
         self.httpd, self.db = server.erstellen(self.ordner, 0)
-        self.addCleanup(konfig.laden, dbmod.Db(os.path.join(tempfile.mkdtemp(), "leer.db")))   # Regeln wie ab Werk für die übrigen Tests
+        self.addCleanup(konfig.laden, vorlage.frisch())   # Regeln wie ab Werk für die übrigen Tests
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
         threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
@@ -6855,7 +7063,7 @@ class AblageNurMitSchluesselUndGrenzen(unittest.TestCase):
         ziel = sicherung.NetzZiel(self.adresse)
         for status in (413, 507):
             fehler = urllib.error.HTTPError(self.adresse, status, "x", {}, io.BytesIO(json.dumps({"fehler": "egal", "kennung": sicherung.PLATZ_KENNUNG}).encode()))
-            with self.subTest(status=status), mock.patch("urllib.request.urlopen", side_effect=fehler), self.assertRaises(sicherung.PlatzFehler) as fall:
+            with self.subTest(status=status), mock.patch("daten.sicherung._oeffnen", side_effect=fehler), self.assertRaises(sicherung.PlatzFehler) as fall:
                 ziel.ablegen(sicherung.sync_name("00000000000000f7"), b"x")
             self.assertEqual(sicherung.ziel_fehler(fall.exception), sicherung.ABLAGE_VOLL)
             self.assertFalse(sicherung.voruebergehend(fall.exception))
@@ -7090,3 +7298,542 @@ class KontostandEingabe(unittest.TestCase):
             with self.assertRaises(self.z.Fehler) as f:
                 self.z._stand_minuten({"stand": wert}, self.z.STAND_BEISPIEL_FREIZEIT)
             self.assertEqual(str(f.exception), self.z.STAND_FEHLER.format(self.z.STAND_BEISPIEL_FREIZEIT))
+
+
+class NetzOhneWeiterleitung(unittest.TestCase):
+    """Fund 08.12.2026 (Server 3): Synchronisieren mit dem eigenen Server, Kopplung und GitHub folgen keiner Weiterleitung. Sonst ginge eine Anfrage an einen
+    fremden Rechner oder per ftp:// hinaus, und die Prüfung der Adresse beim Eintragen liefe ins Leere."""
+
+    def setUp(self):
+        """Zwei lokale Server: „eigen“ leitet jede Anfrage per 302 auf das Ziel in self.weiter um, „fremd“ zählt, ob es je angefragt wird."""
+        import http.server
+        test, self.fremd_anfragen, self.dienste = self, [], []
+
+        class Eigen(http.server.BaseHTTPRequestHandler):
+            """Antwortet auf alles mit 302 und Location self.weiter."""
+            def log_message(self, *a):
+                """Kein Protokoll in der Testausgabe."""
+
+            def umleiten(self):
+                """302 auf das gewählte Ziel, ohne Körper."""
+                self.send_response(302)
+                self.send_header("Location", test.weiter)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            do_GET = do_PUT = do_POST = do_DELETE = umleiten
+
+        class Fremd(http.server.BaseHTTPRequestHandler):
+            """Merkt sich jede Anfrage und antwortet mit leerer JSON-Liste."""
+            def log_message(self, *a):
+                """Kein Protokoll in der Testausgabe."""
+
+            def do_GET(self):
+                """Anfrage zählen, „[]“ zurück."""
+                test.fremd_anfragen.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"[]")
+        for klasse in (Eigen, Fremd):
+            dienst = http.server.ThreadingHTTPServer(("127.0.0.1", 0), klasse)
+            threading.Thread(target=dienst.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+            self.dienste.append(dienst)
+        self.eigen = f"http://127.0.0.1:{self.dienste[0].server_address[1]}"
+        self.ziele = (f"http://localhost:{self.dienste[1].server_address[1]}/x", "ftp://localhost/x")
+
+    def tearDown(self):
+        """Beide Server beenden."""
+        for dienst in self.dienste:
+            dienst.shutdown()
+            dienst.server_close()
+
+    def test_netzziel_folgt_keiner_weiterleitung(self):
+        """NetzZiel (eigener Server und Kopplung über _holen): eine 302 endet als Fehler, das Ziel der Weiterleitung sieht nie eine Anfrage."""
+        for self.weiter in self.ziele:
+            with self.subTest(ziel=self.weiter), self.assertRaises(OSError):
+                sicherung.NetzZiel(self.eigen, warten=5)._holen("/koppeln")
+        self.assertEqual(self.fremd_anfragen, [])
+
+    def test_netz_anfrage_folgt_keiner_weiterleitung(self):
+        """_netz_anfrage (Synchronisieren über GitHub): eine 302 kommt als Status zurück, ohne Inhalt und ohne Anfrage an das Ziel der Weiterleitung."""
+        for self.weiter in self.ziele:
+            with self.subTest(ziel=self.weiter):
+                self.assertEqual(sicherung._netz_anfrage("GET", self.eigen + "/repos/x/y", {"Authorization": "Bearer t"}, None, 5), (302, b""))
+        self.assertEqual(self.fremd_anfragen, [])
+
+
+class MerkerServerFunde0812(unittest.TestCase):
+    """Funde 08.12.2026 am Antwort-Merker von server.py: Antworten, die von der Uhr oder von Dateien abhängen, werden nicht gemerkt; der Merker
+    liest atomar, gepackte Antworten gehören je Dienst; das Cookie wird je Anfrage einmal zerlegt; Antworten ohne _senden über eine Hilfe."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Eigener Dienst mit leerem Wegwerf-Ordner im Hintergrund."""
+        vorlage.server_klasse_starten(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Hält den Dienst an."""
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def lesen(self, pfad, kopf=None):
+        """GET mit JSON-Kopf -> (Status, JSON-Antwort)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request("GET", pfad, headers={"Content-Type": "application/json", **(kopf or {})})
+            r = c.getresponse()
+            return r.status, json.loads(r.read())
+        finally:
+            c.close()
+
+    def test_monat_folgt_der_uhr(self):
+        """Fund 1: /api/monat rechnet mit der laufenden Uhr (jetzt); zwei Abrufe ohne Datenänderung rechnen beide frisch."""
+        from daten import stempel
+        aufrufe = iter(range(1, 10))
+        with mock.patch.object(stempel, "mit_eintraegen", side_effect=lambda *a, **k: {"aufruf": next(aufrufe)}):
+            erster, zweiter = self.lesen("/api/monat/2027/3")[1], self.lesen("/api/monat/2027/3")[1]
+        self.assertEqual((erster, zweiter), ({"aufruf": 1}, {"aufruf": 2}))
+
+    def test_konfig_folgt_der_geraetedatei(self):
+        """Fund 7: /api/konfig liest geraet.json (Sync allein); ändert ein Sync-Lauf nur die Datei, zeigt der nächste Abruf den neuen Stand."""
+        self.addCleanup(sicherung.geraet_aendern, self.ordner, abgleich_allein=False)
+        self.assertFalse(self.lesen("/api/konfig")[1]["abgleich_allein"])
+        sicherung.geraet_aendern(self.ordner, abgleich_allein=True)
+        self.assertTrue(self.lesen("/api/konfig")[1]["abgleich_allein"])
+
+    def test_sicherungsliste_folgt_dem_ordner(self):
+        """Fund 21: /api/sicherung/liste hängt vom Ordnerinhalt ab; eine neue Sicherung erscheint ohne Datenänderung."""
+        ziel = os.path.join(self.ordner, "sicherung")
+        os.makedirs(ziel, exist_ok=True)
+        vorher = self.lesen("/api/sicherung/liste")[1]["sicherungen"]
+        datei = os.path.join(ziel, "zeiterfassung-2027-03-01.db")
+        open(datei, "wb").close()
+        self.addCleanup(os.remove, datei)
+        nachher = [s["name"] for s in self.lesen("/api/sicherung/liste")[1]["sicherungen"]]
+        self.assertEqual(len(nachher), len(vorher) + 1)
+        self.assertIn("zeiterfassung-2027-03-01.db", nachher)
+
+    def test_merker_liest_atomar(self):
+        """Fund 6: Leert ein anderer Thread den Merker zwischen Prüfen und Lesen, gibt es keinen Fehler 500 (ein einziger Zugriff mit get)."""
+        class Fluechtig(dict):
+            """Merker, der sich nach jeder Prüfung mit „in“ leert (der Wettlauf mit clear() eines anderen Threads)."""
+            def __contains__(self, schluessel):
+                """Prüft und leert danach."""
+                da = super().__contains__(schluessel)
+                self.clear()
+                return da
+
+        h = self.httpd.RequestHandlerClass
+        alt = h.antworten
+        h.antworten = Fluechtig()
+        self.addCleanup(setattr, h, "antworten", alt)
+        for _ in range(2):
+            self.assertEqual(self.lesen("/api/jahr/2027")[0], 200)
+
+    def test_gepackt_je_dienst(self):
+        """Fund 8: Jeder Dienst hat seinen eigenen Speicher gepackter Antworten, getrennt vom Klassenwert."""
+        a, db_a = server.handler_erstellen(tempfile.mkdtemp())
+        b, db_b = server.handler_erstellen(tempfile.mkdtemp())
+        self.assertIsNot(a.gepackt, b.gepackt)
+        self.assertIsNot(a.gepackt, server.Handler.gepackt)
+
+    def test_cookie_einmal_zerlegt(self):
+        """Fund 12: Der Cookie-Kopf wird je Anfrage an einer Stelle zerlegt."""
+        import inspect
+        self.assertEqual(inspect.getsource(server.Handler).count('headers.get("Cookie")'), 1)
+
+    def test_cookie_je_anfrage_neu(self):
+        """Fund 12: Auf einer Keep-alive-Verbindung gilt für jede Anfrage ihr eigenes Cookie (kein Zugang aus der vorigen Anfrage)."""
+        geheim = "cd" * 32
+        with tempfile.TemporaryDirectory() as t:
+            httpd, db = server.erstellen(t, 0, "127.0.0.1", "", geheim)
+            threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+            self.addCleanup(httpd.server_close)
+            self.addCleanup(httpd.shutdown)
+            c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+            self.addCleanup(c.close)
+            stati = []
+            for kopf in ({"Cookie": f"{server.ZUGANG_COOKIE}={geheim}"}, {}):
+                c.request("GET", "/api/jahr/2027", headers={"Content-Type": "application/json", **kopf})
+                r = c.getresponse()
+                r.read()
+                stati.append(r.status)
+            self.assertEqual(stati, [200, 403])
+
+    def test_antworten_ohne_senden_ueber_eine_hilfe(self):
+        """Fund 13: Die Schutz-Kopfzeilen schreibt der Handler nur in _senden und in einer Hilfe für Antworten ohne _senden (303, 301, 304, Fehler)."""
+        import inspect
+        self.assertEqual(inspect.getsource(server.Handler).count("schutz_kopf()"), 1)
+        for name in ("send_error", "_zugang_pruefen", "_statisch"):
+            self.assertIn("self._kopf_senden(", inspect.getsource(getattr(server.Handler, name)), name)
+
+
+class ServerFunde0812Zeiten(unittest.TestCase):
+    """Funde 08.12.2026 (Server, Routen Zeiten, Bericht, Export): Sammel-Import ohne quadratische Prüfung (Nr. 2), /api/buero nur GET und PUT (Nr. 10),
+    kein doppeltes GET /api/freizeit (Nr. 9), Kalender-Auswahl der Planung mit Grenzen (Nr. 5)."""
+    IMPORT_TAGE = 600                   # Urlaubstage über mehrere Jahre im selben Zug
+
+    @classmethod
+    def setUpClass(cls):
+        """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
+        vorlage.server_klasse_starten(cls)
+
+    @classmethod
+    def tearDownClass(cls):
+        """Hält den Server an und schließt ihn."""
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def roh(self, methode, pfad, body=b"{}"):
+        """Schickt eine Anfrage mit JSON-Kopf und liefert Status und Inhalt als Text."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            c.request(methode, pfad, body=body, headers={"Content-Type": "application/json"})
+            r = c.getresponse()
+            return r.status, r.read().decode("utf-8", "replace")
+        finally:
+            c.close()
+
+    def test_buero_andere_methoden_405(self):
+        """POST und DELETE auf /api/buero ändern nichts und antworten 405; GET und PUT bleiben."""
+        for methode in ("POST", "DELETE"):
+            with self.subTest(methode=methode):
+                self.assertEqual(self.roh(methode, "/api/buero")[0], 405)
+        self.assertEqual(self.roh("GET", "/api/buero", None)[0], 200)
+        self.assertEqual(self.roh("PUT", "/api/buero", b'{"rate": ""}')[0], 200)
+
+    def test_freizeit_nur_schreiben(self):
+        """GET /api/freizeit war eine Kopie von GET /api/gleitzeit und entfällt (404); PUT /api/freizeit bleibt."""
+        self.assertEqual(self.roh("GET", "/api/freizeit", None)[0], 404)
+        self.assertEqual(self.roh("PUT", "/api/freizeit", b'{"stand": "0:00", "datum": "2026-01-05"}')[0], 200)
+
+    def test_planung_ics_grenzen(self):
+        """Kalender der Planung: Datum 1970 bis 2200, von nicht nach bis, höchstens AUSWAHL_BEREICHE_MAX Bereiche; sonst 400 ohne Echo."""
+        from kern import planung
+        zu_viele = ",".join(["2026-01-05_2026-01-05"] * (planung.AUSWAHL_BEREICHE_MAX + 1))
+        for auswahl in ("1969-12-31_2026-01-01", "2026-01-01_2201-01-01", "2026-02-01_2026-01-01", zu_viele, "2026-13-01_2026-01-01"):
+            with self.subTest(auswahl=auswahl[:40]):
+                status, text = self.roh("GET", f"/api/planung/{auswahl}.ics", None)
+                self.assertEqual(status, 400)
+                self.assertNotIn("1969", text)
+                self.assertNotIn("2201", text)
+        genau = ",".join(["2026-01-05_2026-01-05"] * planung.AUSWAHL_BEREICHE_MAX)
+        for auswahl in ("1970-01-01_2200-12-31", genau):
+            with self.subTest(auswahl=auswahl[:40]):
+                self.assertEqual(self.roh("GET", f"/api/planung/{auswahl}.ics", None)[0], 200)
+
+    def test_sammel_import_waechst_nicht_quadratisch(self):
+        """Sammel-Import vieler Urlaubstage: die Prüfung je Tag liest die vorgemerkten Tage des Jahres aus der Vormerkung je Jahr und
+        durchläuft nie die ganze Liste (sonst wüchse der Import quadratisch)."""
+        from routen import routen_zeiten
+        from tests.vorlage import frisch
+        from kern.feiertage import ist_frei
+
+        class Zaehlend(routen_zeiten.Vormerkung):
+            """Vormerkung, die jedes Durchlaufen der ganzen Liste zählt."""
+            durchlaeufe = 0
+
+            def __iter__(self):
+                """Zählt den Durchlauf und läuft wie eine Liste."""
+                Zaehlend.durchlaeufe += 1
+                return super().__iter__()
+        db, buendel, d = frisch(), Zaehlend(), date(1990, 1, 1)
+        while len(buendel) < self.IMPORT_TAGE:
+            if not ist_frei(d):
+                self.assertTrue(routen_zeiten.tag_speichern(db, {"datum": d.isoformat(), "art": "urlaub"}, buendel)["ok"])
+            d += timedelta(days=1)
+        self.assertEqual(Zaehlend.durchlaeufe, 0)
+
+
+class SyncFundeServer0812(unittest.TestCase):
+    """Server-Funde 08.12.2026 Nr. 15, 16, 19, 20 und 26 (Ablage, Sync, Sicherung): Kopplung je Absender, Geräte-Grenze erst nach dem Nachweis,
+    Werkseinstellungen leeren erst zuletzt, Einstellungen erst ganz prüfen, eine Base64-Entpackung für alle Routen."""
+
+    setUp = SynchronisierungImDienst.setUp
+    js = SynchronisierungImDienst.js
+
+    def put_8793(self, port: int, daten: bytes) -> int:
+        """PUT /api/ablage/koppeln auf dem Anschluss der Freigabe wie ein anderes Gerät -> Status."""
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            koerper = json.dumps({"daten": base64.b64encode(daten).decode()}).encode()
+            c.request("PUT", "/api/ablage/koppeln", body=koerper, headers={"Host": f"127.0.0.1:{port}", "Content-Type": "application/json"})
+            r = c.getresponse()
+            r.read()
+            return r.status
+        finally:
+            c.close()
+
+    def test_15_koppel_versuche_zaehlen_je_absender(self):
+        """Ein Gerät im Netz verbraucht mit falschen Codes nur seine eigenen Versuche; der Code bleibt für das richtige Gerät gültig."""
+        from routen import kopplung
+        self.addCleanup(kopplung._kopplung.clear)
+        kopplung._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + 60, versuche={})
+        with kopplung._KOPPEL_SCHLOSS:
+            fremd = [kopplung.versuch_zaehlen("192.0.2.66") for _ in range(kopplung.KOPPEL_VERSUCHE + 1)]
+            richtig = kopplung.versuch_zaehlen("192.0.2.5")
+        self.assertEqual(fremd, [True] * kopplung.KOPPEL_VERSUCHE + [False])
+        self.assertTrue(richtig)
+        self.assertTrue(kopplung._kopplung)
+
+    def test_15_koppel_absender_begrenzt(self):
+        """Die Zahl der gemerkten Absender ist begrenzt: Ein Gerät mit vielen Adressen rät nicht beliebig oft."""
+        from routen import kopplung
+        self.addCleanup(kopplung._kopplung.clear)
+        kopplung._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + 60, versuche={})
+        with kopplung._KOPPEL_SCHLOSS:
+            erlaubt = [kopplung.versuch_zaehlen(f"192.0.2.{i}") for i in range(kopplung.KOPPEL_ABSENDER + 1)]
+        self.assertEqual(erlaubt, [True] * kopplung.KOPPEL_ABSENDER + [False])
+
+    def test_15_eigenes_paket_zurueck_beendet_die_kopplung_nicht(self):
+        """Wer das Paket per GET holt und unverändert zurückschickt, koppelt nichts und beendet die Kopplung nicht."""
+        from routen import kopplung
+        self.addCleanup(kopplung._kopplung.clear)
+        with unittest.mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN):
+            sicherung.passwort_setzen(self.ordner, "pruef-passwort-1")
+        g = sicherung.geraet_lesen(self.ordner)
+        anschluesse.freigabe_schalten(self.httpd.RequestHandlerClass, True, ausdruecklich=True, adresse="127.0.0.1")
+        port = anschluesse._freigabe["dienst"].server_address[1]
+        salz = b"k" * 16
+        schluessel = sicherung.schluessel_ableiten("pruef-code", salz, sicherung.RUNDEN_MIN)
+        paket = sicherung.packen(kopplung._koppel_inhalt(g), "kopplung", schluessel, salz, sicherung.RUNDEN_MIN, geraet=g["geraet"])
+        kopplung._kopplung.update(paket=paket, schluessel=schluessel, bis=time.monotonic() + 60, versuche={})
+        self.assertEqual(self.put_8793(port, paket), 400)
+        self.assertEqual(kopplung._kopplung.get("paket"), paket)
+
+    def test_20_vorhersehbare_fehler_vor_dem_ersten_schalten(self):
+        """Android kennt keine Freigabe der Oberfläche: Die Anfrage scheitert, bevor 8793 öffnet (vorher war 8793 danach offen)."""
+        with unittest.mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN):
+            sicherung.passwort_setzen(self.ordner, "pruef-passwort-1")
+        with unittest.mock.patch.object(anschluesse, "netz_adresse", return_value="127.0.0.1"):
+            status, _ = self.js("PUT", "/api/abgleich", {"geraet_name": "Neu", "freigabe": True, "oberflaeche": True})
+        self.assertEqual(status, 400)
+        self.assertIsNone(anschluesse._freigabe["dienst"])
+        g = sicherung.geraet_lesen(self.ordner)
+        self.assertFalse(g.get("freigabe"))
+        self.assertNotEqual(g.get("geraet_name"), "Neu")
+
+    def test_20_belegter_anschluss_nimmt_alles_zurueck(self):
+        """8794 belegt: Fehler 400, und alles ist wie vorher: 8793 zu, Name, Freigabe, Oberfläche und Zugangsgeheimnis in geraet.json unverändert."""
+        with unittest.mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN):
+            sicherung.passwort_setzen(self.ordner, "pruef-passwort-1")
+        sicherung.geraet_aendern(self.ordner, oberflaeche_zugang="ab" * 16)
+        with unittest.mock.patch.dict(os.environ, HO_PLATTFORM="desktop"), \
+                unittest.mock.patch.object(anschluesse, "netz_adresse", return_value="127.0.0.1"), \
+                unittest.mock.patch.object(routen_sync, "oberflaeche_schalten", side_effect=OSError("belegt")):
+            status, antwort = self.js("PUT", "/api/abgleich", {"geraet_name": "Neu", "freigabe": True, "oberflaeche": True})
+        self.assertEqual(status, 400, antwort)
+        self.assertIn(str(anschluesse.OBERFLAECHE_PORT), antwort["fehler"])
+        g = sicherung.geraet_lesen(self.ordner)
+        self.assertNotEqual(g["geraet_name"], "Neu")
+        self.assertIsNone(anschluesse._freigabe["dienst"])
+        self.assertEqual((g["freigabe"], g["oberflaeche"], g["oberflaeche_zugang"]), (False, False, "ab" * 16))
+
+    def werkseinstellungen_mit_fehler(self, ort, name):
+        """Werkseinstellungen, bei denen „name“ in „ort“ scheitert -> (Status, Einträge danach)."""
+        self.db.tag_setzen(date(2027, 3, 1), 480, 0, "", "")
+        with unittest.mock.patch.object(routen_sync, "netz_ziel", return_value=None), unittest.mock.patch.object(routen_sync, "github_ziel", return_value=None), \
+                unittest.mock.patch.object(ort, name, side_effect=OSError("nicht schreibbar")):
+            status, _ = self.js("POST", "/api/werkseinstellungen", {"bestaetigt": True})
+        return status, self.db.tage(2027)
+
+    def test_19_werkseinstellungen_leeren_die_daten_erst_zuletzt(self):
+        """Scheitert das Schließen eines Anschlusses oder das Zurücksetzen der Gerätedatei, sind die Einträge noch da (vorher schon gelöscht)."""
+        for ort, name in ((anschluesse, "oberflaeche_schalten"), (anschluesse, "freigabe_schalten"), (sicherung, "geraet_zuruecksetzen")):
+            with self.subTest(name=name):
+                status, tage = self.werkseinstellungen_mit_fehler(ort, name)
+                self.assertNotEqual(status, 200)
+                self.assertTrue(tage, name)
+
+    def test_19_scheitert_das_leeren_bleibt_die_geraetedatei(self):
+        """Scheitert das Leeren der Datenbank, schreibt die Route geraet.json wie vorher zurück (Schlüssel, Server) und die Einträge bleiben."""
+        with unittest.mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN):
+            sicherung.passwort_setzen(self.ordner, "pruef-passwort-1")
+        sicherung.geraet_aendern(self.ordner, ablage_adresse="https://server.example", ablage_schluessel="s" * 43)
+        vorher = sicherung.geraet_lesen(self.ordner)
+        status, tage = self.werkseinstellungen_mit_fehler(self.db, "wiederherstellen")
+        self.assertNotEqual(status, 200)
+        self.assertTrue(tage)
+        g = sicherung.geraet_lesen(self.ordner)
+        self.assertEqual({k: g[k] for k in ("schluessel", "salz", "ablage_adresse", "ablage_schluessel", "abgleich_aus")},
+                         {k: vorher[k] for k in ("schluessel", "salz", "ablage_adresse", "ablage_schluessel", "abgleich_aus")})
+
+    def test_26_eine_base64_entpackung(self):
+        """Fund 26: Alle Routen entpacken Base64 über einen Helfer (routen.eingabe.base64_lesen), nicht je Route eine Kopie."""
+        from routen import eingabe
+        self.assertEqual(eingabe.base64_lesen(base64.b64encode(b"abc").decode(), "daten"), b"abc")
+        for wert in ("kein base64!", 5, ["x"]):
+            with self.assertRaises(eingabe.Fehler) as f:
+                eingabe.base64_lesen(wert, "daten")
+            self.assertEqual(str(f.exception), "daten: Datei als Base64 erwartet")
+        routen = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "routen")
+        kopien = [n for n in os.listdir(routen) if n.endswith(".py") and n != "eingabe.py" and "b64decode" in open(os.path.join(routen, n), encoding="utf-8").read()]
+        self.assertEqual(kopien, [])
+
+
+class AblageGrenzeNachDemNachweis0812(unittest.TestCase):
+    """Server-Fund 08.12.2026 Nr. 16: Die Meldung zur Geräte-Grenze kam vor dem Nachweis; Fremde erfuhren so von der Belegung.
+    Ohne Sync-Passwort auf dem Server nimmt die Ablage nichts an (Entscheidung des Entwicklers 09.12.2026: wie 8793)."""
+    setUp = AblageSchreibNachweis.setUp
+    put, datei, nachweis = AblageSchreibNachweis.put, AblageSchreibNachweis.datei, AblageSchreibNachweis.nachweis
+    liegt, roh_get = AblageSchreibNachweis.liegt, AblageSchreibNachweis.roh_get
+    PASSWORT = AblageSchreibNachweis.PASSWORT
+
+    def test_volle_ablage_meldet_fremden_nur_403(self):
+        """Voll (Grenze 0): ohne Nachweis und mit leerem Inhalt nie der Text zur Grenze; mit gültigem Nachweis weiter die Grenze."""
+        from routen import routen_ablage
+        geraet = "00000000000000e1"
+        name = sicherung.sync_name(geraet)
+        roh, _ = self.datei(geraet)
+        with mock.patch.object(routen_ablage, "ABLAGE_GERAETE", 0):
+            ohne, leer, mit = self.put(name, roh, ""), self.put(name, b"", ""), self.put(name, roh, self.nachweis(name, roh))
+        self.assertEqual((ohne[0], ohne[1].get("kennung")), (403, sicherung.NACHWEIS_KENNUNG))
+        self.assertEqual(leer[0], 400)
+        for s, a in (ohne, leer):
+            self.assertNotIn("Geräte", a["fehler"])
+        self.assertEqual(mit[0], 400)
+        self.assertIn("Geräte", mit[1]["fehler"])
+
+    def test_server_ohne_passwort_nimmt_nichts_an(self):
+        """Entschieden 09.12.2026 (wie 8793): Server ohne Sync-Passwort nimmt nichts in die Ablage an, auch nicht mit leerem Nachweis."""
+        sicherung.geraet_aendern(self.daten, salz="", schluessel="")
+        geraet = "00000000000000e2"
+        roh, _ = self.datei(geraet, passwort="egal-passwort")
+        for nachweis in (None, "", "ab" * 32):
+            s, a = self.put(sicherung.sync_name(geraet), roh, nachweis)
+            self.assertEqual((s, a.get("kennung")), (403, sicherung.NACHWEIS_KENNUNG), nachweis)
+            self.assertEqual(a["fehler"], sicherung.ABLAGE_OHNE_PASSWORT)     # die Web-App vom Server zeigt diesen Text selbst (grundlage.js)
+        self.assertEqual(self.liegt(), [])
+
+    def test_server_ohne_passwort_verraet_die_belegung_nicht(self):
+        """Ohne Passwort und volle Ablage (Grenze 0): 403 des Nachweises, nie der Text zur Geräte-Grenze."""
+        from routen import routen_ablage
+        sicherung.geraet_aendern(self.daten, salz="", schluessel="")
+        geraet = "00000000000000e3"
+        roh, _ = self.datei(geraet, passwort="egal-passwort")
+        with mock.patch.object(routen_ablage, "ABLAGE_GERAETE", 0):
+            s, a = self.put(sicherung.sync_name(geraet), roh, "")
+        self.assertEqual((s, a.get("kennung")), (403, sicherung.NACHWEIS_KENNUNG))
+        self.assertNotIn("Geräte", a["fehler"])
+
+    def test_server_ohne_passwort_liest_wie_bisher(self):
+        """Lesen bleibt: Die Liste antwortet ohne Ankündigung (kein Salz), eine vorhandene Datei lässt sich holen."""
+        geraet = "00000000000000e4"
+        name = sicherung.sync_name(geraet)
+        roh, _ = self.datei(geraet)
+        sicherung.OrdnerZiel(os.path.join(self.daten, "abgleich")).ablegen(name, roh)
+        sicherung.geraet_aendern(self.daten, salz="", schluessel="")
+        s, _, liste = self.roh_get("/api/ablage")
+        self.assertEqual(s, 200)
+        self.assertNotIn("nachweis", json.loads(liste))
+        self.assertEqual(self.roh_get("/api/ablage/" + name)[2], roh)
+
+    def test_erstes_geraet_nach_passwort_am_server(self):
+        """Einrichtung des ersten Geräts: Ohne Passwort am Server weist die Ablage ab und das Gerät sagt, dass dort erst ein Passwort fehlt
+        (nicht „hier das Passwort eingeben“). Nach „Passwort festlegen“ am Server (POST /api/abgleich/passwort) legt dasselbe Passwort ab."""
+        from daten import sync
+        sicherung.geraet_aendern(self.daten, salz="", schluessel="")
+        geraet = "00000000000000e5"
+        name = sicherung.sync_name(geraet)
+        roh, _ = self.datei(geraet, passwort=self.PASSWORT)
+        ziel = sicherung.NetzZiel(self.adresse)
+        ziel.sync_namen()
+        with self.assertRaises(sicherung.NachweisFehler) as f:
+            ziel.ablegen(name, roh)
+        self.assertEqual(str(f.exception), sicherung.ABLAGE_OHNE_PASSWORT)
+        self.assertEqual(self.liegt(), [])
+        v = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        v.request("POST", "/api/abgleich/passwort", json.dumps({"passwort": self.PASSWORT}), {"Content-Type": "application/json"})
+        self.assertEqual(v.getresponse().status, 200)
+        v.close()
+        geraet_ordner = os.path.join(self.t.name, "geraet")
+        os.makedirs(geraet_ordner)
+        ziel.sync_namen()
+        sync.schreib_schluessel_setzen(geraet_ordner, ziel, self.PASSWORT)
+        ziel.ablegen(name, roh)
+        self.assertEqual(self.liegt(), [name])
+
+
+class AbleitungenJeLaufBegrenzt0812(unittest.TestCase):
+    """Server-Fund 08.12.2026 Nr. 17: Fremde Dateien mit je eigenem Salz erzwangen je Datei eine PBKDF2-Rechnung (bis 1,2 Mio Runden).
+    Je Lauf zählen nur Ableitungen, deren Probe scheitert; nach sync.ABLEITUNGEN_FEHL_MAX gilt jede weitere Datei mit unbekanntem Salz als gesperrt."""
+
+    def kopf(self, passwort: str) -> dict:
+        """Kopf einer Datei mit eigenem Salz, verschlüsselt mit dem Passwort."""
+        salz = os.urandom(16)
+        k = sicherung.schluessel_ableiten(passwort, salz, sicherung.RUNDEN_MIN)
+        return sicherung.kopf_lesen(sicherung.packen(b"{}", "abgleich", k, salz, sicherung.RUNDEN_MIN, "00000000000000d1"))
+
+    def test_fremde_salze_rechnen_hoechstens_die_grenze(self):
+        g = {"salz": "00" * 16, "schluessel": "11" * 64, "fremde": {}}
+        koepfe = [self.kopf("fremdes-passwort") for _ in range(sync.ABLEITUNGEN_FEHL_MAX + 3)]
+        abgeleitet, echt = {}, sicherung.schluessel_ableiten
+        with mock.patch.object(sicherung, "schluessel_ableiten", side_effect=echt) as rechnen:
+            ergebnis = [sync._schluessel_fuer(g, k, "eigenes-passwort", abgeleitet, begrenzt=True) for k in koepfe]
+        self.assertEqual(rechnen.call_count, sync.ABLEITUNGEN_FEHL_MAX)
+        self.assertEqual(ergebnis, [(None, False)] * len(koepfe))
+
+    def test_lauf_ueber_die_ablage_rechnet_hoechstens_die_grenze(self):
+        """Ganzer Lauf (sync.synchronisieren) mit Ordner-Ziel: mehr fremde Dateien als die Grenze, je mit eigenem Salz; nur ABLEITUNGEN_FEHL_MAX
+        Rechnungen, alle Dateien gesperrt. Restrisiko: Eine lesbare Datei hinter so vielen unlesbaren bleibt in jedem Lauf gesperrt."""
+        t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(t.cleanup)
+        ordner, ablage = os.path.join(t.name, "geraet"), os.path.join(t.name, "ablage")
+        os.makedirs(ordner)
+        os.makedirs(ablage)
+        db = dbmod.Db(os.path.join(ordner, "z.db"), sicherung.geraet_lesen(ordner)["geraet"])
+        with mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN):
+            sicherung.passwort_setzen(ordner, "eigenes-passwort")
+        ziel = sicherung.OrdnerZiel(ablage, "lokal")
+        zahl = sync.ABLEITUNGEN_FEHL_MAX + 2
+        for i in range(zahl):
+            salz = os.urandom(16)
+            k = sicherung.schluessel_ableiten("fremdes-passwort", salz, sicherung.RUNDEN_MIN)
+            geraet = f"{i + 1:016x}"
+            ziel.ablegen(sicherung.sync_name(geraet), sicherung.packen(b"{}", "abgleich", k, salz, sicherung.RUNDEN_MIN, geraet))
+        echt = sicherung.schluessel_ableiten
+        with mock.patch.object(sicherung, "schluessel_ableiten", side_effect=echt) as rechnen:
+            r = sync.synchronisieren(db, ordner, ziel, "eigenes-passwort")
+        self.assertEqual(rechnen.call_count, sync.ABLEITUNGEN_FEHL_MAX)
+        self.assertEqual(r["gesperrt"], zahl)
+
+    def test_passende_salze_zaehlen_nicht(self):
+        """Eigene Geräte mit eigenem Salz (Passwort stimmt) sperren sich nicht gegenseitig."""
+        g = {"salz": "00" * 16, "schluessel": "11" * 64, "fremde": {}}
+        koepfe = [self.kopf("eigenes-passwort") for _ in range(sync.ABLEITUNGEN_FEHL_MAX + 2)]
+        abgeleitet = {}
+        neu = [sync._schluessel_fuer(g, k, "eigenes-passwort", abgeleitet, begrenzt=True)[1] for k in koepfe]
+        self.assertEqual(neu, [True] * len(koepfe))
+
+    def test_ohne_grenze_fuer_das_salz_der_ablage(self):
+        """Der Schlüssel zum angekündigten Salz der Ablage (Schreib-Nachweis) wird auch nach erschöpfter Grenze noch gerechnet."""
+        g = {"salz": "00" * 16, "schluessel": "11" * 64, "fremde": {}}
+        abgeleitet = {}
+        for k in [self.kopf("fremdes-passwort") for _ in range(sync.ABLEITUNGEN_FEHL_MAX)]:
+            sync._schluessel_fuer(g, k, "eigenes-passwort", abgeleitet, begrenzt=True)
+        self.assertTrue(sync._schluessel_fuer(g, self.kopf("eigenes-passwort"), "eigenes-passwort", abgeleitet)[1])
+
+
+class RatenlimitNurBei403(unittest.TestCase):
+    """Sync-Fund 10 vom 08.12.2026: Nur eine 403 mit Ratenlimit-Kopfzeilen gilt als vorübergehend (429). Ein abgelehntes Token (401) bleibt ein
+    Rechtefehler, auch wenn eine Gegenstelle Retry-After schickt; sonst versuchte die Automatik ein falsches Token immer wieder."""
+
+    def test_401_bleibt(self):
+        self.assertEqual(sicherung._ratenlimit(401, {"Retry-After": "1", "X-RateLimit-Remaining": "0"}.get), 401)
+
+    def test_403_mit_rest_bleibt_rechtefehler(self):
+        self.assertEqual(sicherung._ratenlimit(403, {"X-RateLimit-Remaining": "12"}.get), 403)
+
+
+class UpdateLadenFaden(unittest.TestCase):
+    """server._laden_starten (Selbst-Update im eigenen Faden): Ein Fehler beim Laden kommt nur mit seiner Art ins Protokoll, der Merker wird wieder frei."""
+
+    def test_fehler_ohne_details_und_merker_frei(self):
+        aus = io.StringIO()
+        with mock.patch.object(server.update, "paket_laden", side_effect=OSError("geheim C:/intern")), contextlib.redirect_stdout(aus):
+            server._laden_starten("ungenutzt", date(2026, 12, 9)).join(10)
+        self.assertIn("Update laden: OSError", aus.getvalue())
+        self.assertNotIn("geheim", aus.getvalue())
+        self.assertTrue(server._UPDATE_LAEDT.acquire(blocking=False))
+        server._UPDATE_LAEDT.release()

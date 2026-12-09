@@ -16,13 +16,12 @@ sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
 from webtext import lesen                                                   # noqa: E402
 from tests.vorlage import frisch                                            # noqa: E402
-from tests.test_gegen_tagleer_2911 import tag_seite, woche_seite, monat_seite, kw_von  # noqa: E402
+from tests.test_gegen_tagleer_2911 import tag_seite, woche_seite, kw_von  # noqa: E402
 from tests.test_gegen_taglive import oberflaeche, KEINE_UHR                 # noqa: E402
 from daten import demo, konfig                                              # noqa: E402
 from kern import bericht, regeln                                            # noqa: E402
 from kern.regeln import Abschnitt                                           # noqa: E402
 from routen import routen_zeiten as rz                                      # noqa: E402
-from routen.eingabe import Fehler                                          # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 SAMSTAG = date(2026, 11, 14)

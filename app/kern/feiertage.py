@@ -26,6 +26,7 @@ EINHEIT = "Tag der Dt. Einheit"              # bis 1990 am 17.06., ab 1990 am 03
 EINHEIT_JAHR = 1990
 REFORMATION_JUBILAEUM = 2017                  # 500 Jahre Reformation: einmalig in allen Ländern frei
 BUSS_UND_BETTAG_BIS = 1994                    # danach nur noch in Sachsen
+BEFREIUNG, BEFREIUNG_BE = "Tag der Befreiung", (2020, 2025)   # 08.05. in Berlin: einmalig per Änderung des Berliner Feiertagsgesetzes (75. und 80. Jahrestag des Kriegsendes)
 # Herkunft eines Tags in der Feiertagsliste (R4b, Karte „Eigene Feiertage“); SONDERTAG (24.12./31.12.) kommt in der Liste nicht vor
 GESETZLICH, JAEHRLICH, EINMALIG, ABGEWAEHLT, SONDERTAG = "gesetzlich", "jaehrlich", "einmalig", "abgewaehlt", "sondertag"
 EIGENER_FREIER_TAG = "Eigener freier Tag"                    # Name eines einmaligen freien Tags ohne eigenen Namen (alte Daten)
@@ -35,7 +36,7 @@ EIGENER_FREIER_TAG = "Eigener freier Tag"                    # Name eines einmal
 def _feiertage(jahr: int, bl: str) -> dict:
     """Gesetzliche Feiertage eines Bundeslandes (Kürzel wie „BY“) im Jahr: {Datum: Name}, ohne Sonderregel für Mariä Himmelfahrt in Bayern und ohne 24.12./31.12.
     Mit den Jahren, in denen sie galten (für alte Daten ab 1970): 17.06. bis 1990, 03.10. ab 1990, Reformationstag 2017 überall, Frauentag BE
-    und Weltkindertag TH ab 2019, Buß- und Bettag bis 1994 überall."""
+    und Weltkindertag TH ab 2019, Tag der Befreiung BE 2020 und 2025, Buß- und Bettag bis 1994 überall."""
     o = ostern(jahr)
     t = timedelta
     r = {date(jahr, 1, 1): "Neujahr", o - t(days=2): "Karfreitag", o + t(days=1): "Ostermontag", date(jahr, 5, 1): "Tag der Arbeit",
@@ -49,6 +50,8 @@ def _feiertage(jahr: int, bl: str) -> dict:
         r[date(jahr, 1, 6)] = "Heilige Drei Könige"
     if (bl == "BE" and jahr >= 2019) or (bl == "MV" and jahr >= 2023):
         r[date(jahr, 3, 8)] = "Frauentag"
+    if bl == "BE" and jahr in BEFREIUNG_BE:
+        r[date(jahr, 5, 8)] = BEFREIUNG
     if bl in ("BW", "BY", "HE", "NW", "RP", "SL"):
         r[o + t(days=60)] = "Fronleichnam"
     if bl == "SL":

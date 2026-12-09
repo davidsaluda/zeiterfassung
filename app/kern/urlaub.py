@@ -89,7 +89,7 @@ def _monatstage(jahr: int, m: int):
 def _ruht(d: date, abschnitte) -> bool:
     """Liegt d in einem Elternzeit-Abschnitt mit 0 Std. (regeln.abschnitt_fuer, der spätere Abschnitt gilt)? Elternteilzeit kürzt nicht."""
     a = regeln.abschnitt_fuer(d, abschnitte)
-    return bool(a and a.art == regeln.ELTERNZEIT and a.wochenstunden == 0)
+    return regeln.ohne_stunden(a) and a.art == regeln.ELTERNZEIT
 
 
 def _regel_an(jahr: int, m: int) -> bool:

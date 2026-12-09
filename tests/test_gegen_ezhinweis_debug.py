@@ -15,9 +15,8 @@ from datetime import date
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
-from tests.vorlage import frisch                                            # noqa: E402
+from tests.vorlage import standard_db                                            # noqa: E402
 from tests.test_gegen_taglive import oberflaeche, KEINE_UHR                 # noqa: E402
-from daten import konfig                                                    # noqa: E402
 from kern import bericht                                                    # noqa: E402
 from kern.regeln import Abschnitt                                           # noqa: E402
 
@@ -33,9 +32,7 @@ class Grundlage(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine frische Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def elternzeit(self, von: date, bis: date, stunden: float = 0):
         """Elternzeit-Abschnitt; 0 Std. heißt: kein Urlaub nötig."""

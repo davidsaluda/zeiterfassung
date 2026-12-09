@@ -8,6 +8,7 @@ from kern import bericht
 from daten import konfig
 from kern import regeln
 from daten import sicherung
+from daten import stempel
 from daten import update
 import urheber
 from kern import urlaub as ur
@@ -19,6 +20,9 @@ UPDATE_PLATTFORMEN = ("desktop", "android")       # nur dort führt der Knopf zu
 JETZT_AKTUALISIEREN = "Jetzt aktualisieren"         # Knopf zur Datei des neuesten Release (update.DOWNLOAD)
 SYNC_ALT_TAGE = 7
 TEXT_NACHT_FEHLER = "Nachtsicherung am {datum} fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz)."
+GERAET_KAPUTT_TAGE = 30                           # so lange meldet Zu tun eine neu angelegte Gerätedatei
+GERAET_KAPUTT_TEXT = ("Die Gerätedatei war beschädigt und wurde am {datum} neu angelegt. Passwort, Synchronisieren und Anmeldungen bitte neu einrichten."
+                      " Die alte Datei liegt als „geraet.json.kaputt-…“ im Datenordner.")
 LUECKE_TAGE = 31                                  # so weit zurück sucht „Arbeitstage ohne Eintrag“
 STEMPEL_OFFEN = timedelta(hours=10)
 WOCHENTAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -29,11 +33,7 @@ JAHRESWECHSEL_MONAT = 1
 PLAN_VORLAUF_MONAT = 11                           # ab diesem Monat bieten Brückentage und Einstellungen auch das Folgejahr an (wie grundlage.js)
 URLAUB_PLANEN_MONAT = 12                          # in diesem Monat erinnert Zu tun an die Planung des Folgejahres
 URLAUB_PLANEN = "Urlaub {jahr} planen"
-ANSPAREN_SCHRITT, AUS_SCHRITT = "ansparen", "aus"
-KONTO_SCHON_DA = "Für {jahr} ist schon ein Konto angelegt."
-SCHON_ANGESPART = "Für {jahr} ist das Ansparen schon erledigt."
-ANSPAREN_GRENZE = "Ansparen: ganze Tage von 0 bis {max}"
-ANSPAREN_AUTOMATISCH = "Für {jahr} gibt es kein Ansparen von Hand mehr: Der Resturlaub hat eine Frist (siehe Urlaub)."
+AUS_SCHRITT = "aus"
 FRIST_WARNEN_TAGE = 42                            # so lange vor der Frist des Resturlaubs meldet Zu tun (gelb)
 FRIST_ROT_TAGE = 14                               # ab hier rot (auch wenn alles angespart würde: der Resturlaub ist dann weg)
 NACH_FRIST_TAGE = 42                              # so lange zeigt Zu tun nach der Frist mindestens, was angespart wurde und was verfallen ist
@@ -53,14 +53,12 @@ EIGENE_ABLAGE = ("lokal", "browser")         # Ziel-Arten, die es ohne Zutun der
 WEB_SPEICHER = "browser"                      # dort schützt dasselbe Passwort auch die Sicherung: Nur ein Synchronisieren zeigt, dass es begonnen ist
 ZIEL_NAMEN = {"github": "GitHub", "netz": "dem eigenen Server", "ablage": "diesem Gerät als Speicherort", "drive": "Google Drive"}   # sonst: der Ordner
 ZIEL_ORDNER = "dem Ordner"
+LAUFENDE_UHR_ID = stempel.LAUFENDE_UHR_ID                 # dieselbe Kennung wie in Daten prüfen
+LAUFENDE_UHR_TEXT = "Ein Eintrag am {datum} überschneidet sich mit der laufenden Stempeluhr. Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt."
 STEMPEL_MITTERNACHT = "Die Stempeluhr endet jetzt spätestens um 23:59. Einstellen unter Arbeitszeit."
 TAGESSOLL_BESTAND = "Wochenstunden passen nicht zu den Arbeitstagen: mehr als 24 Stunden je Arbeitstag. Bitte unter Arbeitszeit ändern."
 TAGESSOLL_ABSCHNITT = "Der Abschnitt vom {von} bis {bis} hat mehr als 24 Stunden je Arbeitstag. Bitte unter Arbeitszeit ändern."
 ARBEITSZEIT_ZIEL = "#/einstellungen/arbeitszeit"
-
-
-class AnsparFehler(konfig.Meldung):
-    """Falsche Eingabe beim Ansparen (Text ist für die Person bestimmt und darf an den Browser)."""
 
 
 def _eintrag(id_: str, stufe: str, text: str, knopf: str, ziel: str) -> dict:
@@ -87,7 +85,7 @@ def _de(d: date) -> str:
 
 
 def eintraege(db, heute: date, stand: dict) -> list:
-    """Alle Einträge der Karte, rot vor gelb vor info. heute: date oder datetime (mit Uhrzeit gilt für die Stempeluhr die 10-Stunden-Grenze).
+    """Alle Einträge der Karte, rot vor gelb vor info. heute: date oder datetime (mit Uhrzeit gilt für die Stempeluhr STEMPEL_OFFEN, nicht die Tagesgrenze).
     stand: Stand von Synchronisieren und Sicherung (wie GET /api/abgleich, dazu plattform, letzte_sicherung, admin); fehlende Schlüssel melden nichts.
     Modul „zutun“ aus: leere Liste."""
     aus = set(konfig.fuer(_tag(heute))["module_aus"])
@@ -103,11 +101,11 @@ def eintraege(db, heute: date, stand: dict) -> list:
     if an({"monat"}):
         r += _luecken(db, _tag(heute), vergessen)
     if an({"stempel"}):
-        r += _stempel(db, heute) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
+        r += _stempel(db, heute) + _laufende_uhr(db, heute) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
     if an({"krank"}):
         r += _attest(db, _tag(heute))
     if an({"urlaub", "angespart"}):
-        r += _verfall(db, _tag(heute)) + _uebertrag_pruefen(db, _tag(heute))
+        r += _verfall(db, _tag(heute))
     if an({"urlaub"}):
         r += _resturlaub(db, _tag(heute))
     if an({"urlaub", "planung"}):
@@ -117,7 +115,7 @@ def eintraege(db, heute: date, stand: dict) -> list:
         r += _quote_monat(db, _tag(heute))
     if an({"gleitzeit"}):
         r += _saldo(db, _tag(heute)) + _kappung(db, _tag(heute))
-    r += _tagessoll(db, _tag(heute)) + _admin(stand.get("admin")) + _update(stand)
+    r += _geraet_kaputt(_tag(heute), stand) + _tagessoll(db, _tag(heute)) + _admin(stand.get("admin")) + _update(stand)
     return sorted(r, key=lambda e: STUFEN.index(e["stufe"]))
 
 
@@ -200,6 +198,15 @@ def _nachtsicherung(stand: dict) -> list:
     return [_eintrag("sicherung-nacht", "rot", TEXT_NACHT_FEHLER.format(datum=_de(d)), "Zur Sicherung", "#/sicherung")] if d else []
 
 
+def _geraet_kaputt(heute: date, stand: dict) -> list:
+    """geraet-kaputt, rot: Die Gerätedatei war unlesbar und wurde neu angelegt (sicherung.geraet_lesen); Passwort, Token und Anmeldungen fehlen seitdem.
+    stand["geraet_kaputt"]: Zeitpunkt (ISO); fehlt er, ist er unlesbar oder älter als GERAET_KAPUTT_TAGE, nichts. Unabhängig von Modulen: Die Datei gilt für alles."""
+    d = _datum(stand.get("geraet_kaputt") or "")
+    if not d or (heute - d).days > GERAET_KAPUTT_TAGE:
+        return []
+    return [_eintrag("geraet-kaputt", "rot", GERAET_KAPUTT_TEXT.format(datum=_de(d)), "Zum Synchronisieren", "#/sync")]
+
+
 def _sync_eingerichtet(stand: dict) -> bool:
     """Ist ein Synchronisieren eingerichtet (Ordner, Server oder GitHub)? Die eigene Ablage (Art „lokal“, in der Web-App der Speicher der Seite „browser“)
     gibt es immer; sie zählt erst, wenn die Person das Synchronisieren begonnen hat (schon synchronisiert, außer in der Web-App auch Passwort gesetzt), sonst mahnte die Karte
@@ -249,7 +256,7 @@ def fehlende_tage(db, heute: date) -> list:
     alle = db.tage_alle()
     if not alle:
         return []
-    eingetragen = {t.datum for t in alle if t.ho or t.dst or t.art}
+    eingetragen = {t.datum for t in alle if t.ho or t.dst or t.art or t.befreit}
     abschnitte, eigene = db.abschnitte(), {}
     sw = db.startwerte_lesen()
     von = max(alle[0].datum, heute - timedelta(days=LUECKE_TAGE), sw.ab if sw else date.min)
@@ -274,6 +281,14 @@ def _luecken(db, heute: date, vergessen=None) -> list:
     if n > 1:
         e["fehlend"] = [d.isoformat() for d in fehlen]
     return [e]
+
+
+def _laufende_uhr(db, heute) -> list:
+    """laufende-uhr (rot): Ein Tag schneidet die laufende Stempeluhr bis jetzt (stempel.tage_an_der_uhr; nach Synchronisieren).
+    heute mit Uhrzeit gilt als jetzt, sonst die Uhr der Datenbank."""
+    jetzt = heute if isinstance(heute, datetime) else db.uhr()
+    return [_eintrag(LAUFENDE_UHR_ID, "rot", LAUFENDE_UHR_TEXT.format(datum=_de(d)), "Tag ändern", ZIEL_TAG.format(d.isoformat()))
+            for d, _ in stempel.tage_an_der_uhr(db, jetzt)]
 
 
 def _stempel(db, heute) -> list:
@@ -496,18 +511,19 @@ def _update(stand: dict) -> list:
     """update-da (GitHub meldet eine neuere Version, stand["update_neueste"]) und update-anderes-geraet (ein Gerät im Sync nutzt eine neuere,
     stand["sync_app_neueste"]). In der Windows- und der Android-App „Jetzt aktualisieren“ mit der Datei der Fassung und kurzem Hinweis zur
     Installation (_update_knopf), ebenso update-da auf dem Server (Docker), den nur Admins bekommen; sonst die Release-Seite bzw. die Hilfe. "version": die neue Nummer (geprüft), daraus verlinkt die Oberfläche
-    „Was ist neu?“ im Wiki."""
+    „Was ist neu?“ im Wiki. "auto": „Updates automatisch installieren“ (ab Werk an); nur dann zeigt die Android-App die Zeile zur Erlaubnis."""
     r = []
+    auto = stand.get("update_auto") is not False
     neu = _neuere_version(stand.get("update_neueste"))
     if neu:
         knopf, ziel, hinweis = _update_knopf(stand, ("Zum Download", update.RELEASE_SEITE))
-        r.append({**_eintrag("update-da", "info", f"Version {neu} ist erschienen. Du hast {urheber.VERSION}.{hinweis}", knopf, ziel), "version": neu})
+        r.append({**_eintrag("update-da", "info", f"Version {neu} ist erschienen. Du hast {urheber.VERSION}.{hinweis}", knopf, ziel), "version": neu, "auto": auto})
     neu = _neuere_version(stand.get("sync_app_neueste"))
     if neu:
         sonst = ("Aktualisieren", update.RELEASE_SEITE if stand.get("plattform") in UPDATE_PLATTFORMEN else "#/hilfe")
         knopf, ziel, hinweis = _update_knopf(stand, sonst) if stand.get("plattform") in UPDATE_PLATTFORMEN else (*sonst, "")
         r.append({**_eintrag("update-anderes-geraet", "info", f"Ein anderes Gerät nutzt schon Version {neu}. Bitte auch hier aktualisieren.{hinweis}", knopf, ziel),
-                  "version": neu})
+                  "version": neu, "auto": auto})
     return r
 
 
@@ -520,62 +536,24 @@ def _update_knopf(stand: dict, sonst: tuple) -> tuple:
     return (*sonst, "")
 
 
-def _uebertrag_pruefen(db, heute: date) -> list:
-    """uebertrag-pruefen (funktionen.md 4): Nach dem Ansparen steht der Übertrag von Hand und folgt späteren Änderungen am Vorjahr nicht mehr.
-    Gelb, solange der Merker „ansparen“ gesetzt ist, ein Konto des Vorjahres besteht, der Übertrag nicht max(0, automatisch − Konto) ist und sich
-    der automatische Übertrag seit dem Ansparen geändert hat (eine bewusste Änderung von Hand meldet nichts; ohne gemerkten Wert wie früher).
-    Gilt das ganze Jahr, nicht nur im Januar."""
-    vorjahr = heute.year - 1
-    konto = next((k for k in db.konten() if k.herkunft == vorjahr), None)
-    if konto is None or ANSPAREN_SCHRITT not in db.jahreswechsel_erledigt(vorjahr):
-        return []
-    stand = bericht.urlaub_stand(db, heute.year)
-    soll = max(0, stand["uebertrag_auto"] - konto.tage)
-    if not stand["uebertrag_hand"] or stand["uebertrag"] == soll or db.ansparen_auto(vorjahr) == stand["uebertrag_auto"]:
-        return []
-    text = f"Resturlaub aus {vorjahr} hat sich geändert: Übertrag jetzt {_zahl(soll)} statt {_tage(stand['uebertrag'])}?"
-    return [_eintrag("uebertrag-pruefen", "gelb", text, "Ansehen", "#/urlaub")]
-
-
 def _schritt(id_: str, text: str, erledigt, knopf: str, ziel: str) -> dict:
     """Ein Schritt der Jahreswechsel-Karte in der festen Form."""
     return {"id": id_, "text": text, "erledigt": bool(erledigt), "knopf": knopf, "ziel": ziel}
 
 
-def _anspar_grenze(auto: float) -> int:
-    """Höchstzahl, die das Ansparen annimmt: ganze Tage bis ur.ANSPAR_MAX und bis zum automatischen Übertrag „auto“ (Rest des Vorjahres)."""
-    return int(min(ur.ANSPAR_MAX, auto))
-
-
-def _vorjahr_vor_beginn(db, vorjahr: int) -> bool:
-    """True, wenn das ganze Vorjahr vor „Erfassung gültig ab“ liegt (R6): Dann zählt sein Urlaub nicht und es gibt nichts anzusparen."""
-    sw = db.startwerte_lesen()
-    return bool(sw) and sw.ab.year > vorjahr
-
-
-def _ansparen_erledigt(db, heute: date, rest: float, merker: set) -> bool:
-    """Ansparen gilt als erledigt ohne Rest, mit Merker („Nicht ansparen“), mit Konto des Vorjahres oder mit Übertrag des Jahres von Hand."""
-    vorjahr = heute.year - 1
-    return (rest <= 0 or ANSPAREN_SCHRITT in merker or any(k.herkunft == vorjahr for k in db.konten())
-            or db.jahr_einstellung(heute.year)["uebertrag"] is not None)
-
-
 def jahreswechsel(db, heute: date, stand: dict):
     """Karte „Jahreswechsel“ (funktionen.md 4, GET /api/jahreswechsel): vom 1. bis 31. Januar, wenn das Vorjahr Einträge hat, die Karte nicht
-    ausgeblendet ist und mindestens ein Schritt offen ist; sonst None. Schritte je eingeschaltetem Modul: ansparen, gleitzeit, steuer, sicherung.
+    ausgeblendet ist und mindestens ein Schritt offen ist; sonst None. Schritte je eingeschaltetem Modul: gleitzeit, steuer, sicherung
+    (Resturlaub: Frist statt Ansparen von Hand, bericht._frist).
     stand: wie bei eintraege (eine Sicherung ab dem 1. Januar erledigt den Schritt Sicherung).
-    Rückgabe {jahr: Vorjahr, schritte: [{id, text, erledigt, knopf, ziel}], rest_urlaub}."""
+    Rückgabe {jahr: Vorjahr, schritte: [{id, text, erledigt, knopf, ziel}]}."""
     vorjahr = heute.year - 1
     merker = db.jahreswechsel_erledigt(vorjahr)
     if heute.month != JAHRESWECHSEL_MONAT or AUS_SCHRITT in merker or not db.tage(vorjahr):
         return None
     regel = konfig.fuer(heute)
     an = set(regel["module_aus"]).isdisjoint
-    rest = bericht.urlaub_stand(db, heute.year)["uebertrag_auto"]       # derselbe Wert wie beim Ansparen (jahreswechsel_ansparen)
     schritte = []
-    if an({"urlaub", "angespart"}) and not _vorjahr_vor_beginn(db, vorjahr) and vorjahr < ur.FRIST_AB_HERKUNFT:     # danach: Frist statt Ansparen von Hand
-        schritte.append(_schritt(ANSPAREN_SCHRITT, f"Resturlaub {vorjahr}: {_tage(rest)}. Wie viele davon ansparen? (höchstens {_anspar_grenze(rest)})",
-                                 _ansparen_erledigt(db, heute, rest, merker), "Ansparen", "#/urlaub"))
     if an({"gleitzeit"}):
         k = wo.konto(db, date(vorjahr, 12, 31))
         schritte.append(_schritt("gleitzeit", f"Gleitzeit-Konto am 31.12.{vorjahr}: {wo.fmt_saldo(k, regel['zeitformat'])} Stunden. Es läuft im neuen Jahr weiter.",
@@ -589,25 +567,4 @@ def jahreswechsel(db, heute: date, stand: dict):
                                  "Jetzt sichern", "#/sicherung"))
     if all(s["erledigt"] for s in schritte):
         return None
-    return {"jahr": vorjahr, "schritte": schritte, "rest_urlaub": rest}
-
-
-def jahreswechsel_ansparen(db, heute: date, tage) -> dict:
-    """„Ansparen“ (POST /api/jahreswechsel/ansparen): legt das Konto des Vorjahres mit „tage“ an und setzt den Übertrag des Jahres von Hand auf
-    automatisch − tage, sonst zählten die Tage doppelt (als Konto und als Rest). Eingabe: ganze Zahl 0 bis min(ANSPAR_MAX, Rest); 0 hakt nur ab.
-    Nur für Vorjahre vor ur.FRIST_AB_HERKUNFT; danach gilt die Frist des Resturlaubs (bericht._frist).
-    Rückgabe {ok, konto, uebertrag}. Fehler: AnsparFehler (ein ValueError) bei Vorjahr ab ur.FRIST_AB_HERKUNFT, anderer Zahl, schon angelegtem Konto oder schon erledigtem Schritt."""
-    vorjahr = heute.year - 1
-    if vorjahr >= ur.FRIST_AB_HERKUNFT:
-        raise AnsparFehler(ANSPAREN_AUTOMATISCH.format(jahr=vorjahr))
-    with db.lock:
-        auto = bericht.urlaub_stand(db, heute.year)["uebertrag_auto"]
-        grenze = _anspar_grenze(auto)
-        if isinstance(tage, bool) or not isinstance(tage, int) or not 0 <= tage <= grenze:
-            raise AnsparFehler(ANSPAREN_GRENZE.format(max=grenze))
-        if any(k.herkunft == vorjahr for k in db.konten()):
-            raise AnsparFehler(KONTO_SCHON_DA.format(jahr=vorjahr))
-        if ANSPAREN_SCHRITT in db.jahreswechsel_erledigt(vorjahr):
-            raise AnsparFehler(SCHON_ANGESPART.format(jahr=vorjahr))
-        db.jahreswechsel_ansparen(vorjahr, tage, auto - tage, auto)
-    return {"ok": True, "konto": tage, "uebertrag": auto - tage}
+    return {"jahr": vorjahr, "schritte": schritte}

@@ -9,15 +9,19 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.content.res.AssetManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.LocaleList;
+import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import android.util.Log;
 import android.Manifest;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -26,6 +30,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -36,6 +41,7 @@ import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,6 +51,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -79,16 +87,29 @@ public class MainActivity extends Activity {
     /** Kurzbefehle am App-Symbol (res/xml/shortcuts.xml): Action und die einzigen Werte des Extras „kurzbefehl“. */
     static final String KURZBEFEHL = "de.zeiterfassung.app.KURZBEFEHL", KURZBEFEHL_EXTRA = "kurzbefehl";
     static final String[] KURZBEFEHLE = {"kommen_ho", "kommen_dst", "gehen"};
+    /** Nicht exportierter Alias (Manifest) als einziges Ziel der Kurzbefehle und Widget-Knöpfe (Fund 1, 08.12.2026): Die Activity selbst ist für den Launcher
+     *  exportiert, jede App könnte sie starten; ein Kurzbefehl zählt darum nur, wenn der Intent über diesen Alias kam. */
+    static final String KURZBEFEHL_ZIEL = "de.zeiterfassung.app.Kurzbefehl";
+    /** Schlüssel im gesicherten Zustand: Adresse der Datei, deren Speicherort gerade gewählt wird (Fund 7). */
+    private static final String ZU_SPEICHERN = "zu_speichern";
+    /** So lange wartet ein Speichern nach Neuaufbau oder Prozesstod auf den Start des Dienstes (Sekunden); danach „nicht gespeichert“. */
+    private static final long SPEICHERN_WARTEN_S = 60;
+    /** Textzoom des WebView in Prozent: fontScale 1,0 entspricht 100. */
+    private static final int PROZENT = 100;
 
     private WebView web;
     private String eigeneAdresse = "";
     private ValueCallback<Uri[]> dateiwahl;
     private String zuSpeichern;
     private String zugang = "";                        // Geheimnis dieses Starts: ohne es antwortet der Dienst nicht (Schutz vor anderen Apps im Gerät)
+    private final CountDownLatch dienstBereit = new CountDownLatch(1);   // offen, bis zugang gesetzt ist (Speichern nach einem Neuaufbau wartet darauf)
     private volatile PyObject start;                    // erst gesetzt, wenn der Dienst läuft; bis dahin übernimmt der Start-Faden die Ordnerwahl
     private String kurzbefehlOffen;                     // wartet auf die geladene Seite; immer eine Konstante aus KURZBEFEHLE
     private boolean seiteGeladen;
     private boolean verlaufGeleert;                    // die Ladeseite fällt einmal aus dem Verlauf, sobald die eigene Seite steht
+    /** Zwei Abstürze des Renderers binnen dieser Zeit gelten als Schleife: dann Meldung statt erneutem Neuaufbau (ms). */
+    static final long RENDERER_SCHLEIFE_MS = 60_000;
+    private static long letzterRendererAbsturz = -RENDERER_SCHLEIFE_MS;   // statisch: recreate() baut eine neue Activity
     private static boolean meldungGefragt;             // höchstens einmal je Prozess fragen (auch eine zweite Activity, etwa aus einem Kurzbefehl, fragt nicht noch einmal)
     private int fensterNacht;                          // Nachtmaske (uiMode), für die die Fensterwerte zuletzt galten
     private Object zurueck;                            // ab Android 13: OnBackInvokedCallback, nur angemeldet, solange der WebView zurück kann (sonst null)
@@ -103,6 +124,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle zustand) {
         super.onCreate(zustand);
+        if (zustand != null) {
+            zuSpeichern = zustand.getString(ZU_SPEICHERN);      // der Speichern-Dialog war offen, als Android die Activity neu aufbaute
+        }
         fensterNacht = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         deutschEinstellen();
         if (webViewZuAlt()) {                              // die Oberfläche liefe dort nicht (leere Seite): Meldung statt Start des Dienstes
@@ -119,11 +143,14 @@ public class MainActivity extends Activity {
             });
         }
         einrichten();
+        Update.anzeigen(this);
         web.loadDataWithBaseURL(null, String.format(LADESEITE, getString(R.string.startet)), "text/html", "UTF-8", null);
         if (zustand == null) {
             kurzbefehlMerken(getIntent());
         }
         final boolean selbsttest = selbsttestGewuenscht(getIntent());
+        // Ab Android 12 beendet das Update die App sofort: nicht, wenn ein Kurzbefehl wartet (Kommen, Gehen gingen verloren), nicht beim Neuaufbau, nicht im Selbsttest
+        final boolean updateJetzt = zustand == null && kurzbefehlOffen == null && !selbsttest;
         new Thread(() -> {
             try {
                 File web_ordner = new File(getFilesDir(), "web");
@@ -141,14 +168,14 @@ public class MainActivity extends Activity {
                 // Der Selbsttest setzt die Regeln im Speicher am Ende auf die eingebauten zurück: nie neben einem laufenden Dienst und nie, während
                 // eine zweite Activity (MULTIPLE_TASK, Neuaufbau) den Dienst startet; sonst gingen die eigenen Regeln beim nächsten Speichern verloren
                 synchronized (START_SPERRE) {
-                    long t0 = android.os.SystemClock.elapsedRealtime();
+                    long t0 = SystemClock.elapsedRealtime();
                     oberflaecheBereitstellen(web_ordner);
-                    long t1 = android.os.SystemClock.elapsedRealtime();
+                    long t1 = SystemClock.elapsedRealtime();
                     if (!Python.isStarted()) {
                         Python.start(new AndroidPlatform(app));
                     }
                     if (BuildConfig.DEBUG) {   // Messwert nur für die Entwicklung, nicht im Log der Release-App
-                        Log.i(TAG, "Start: Oberfläche " + (t1 - t0) + " ms, Python " + (android.os.SystemClock.elapsedRealtime() - t1) + " ms");
+                        Log.i(TAG, "Start: Oberfläche " + (t1 - t0) + " ms, Python " + (SystemClock.elapsedRealtime() - t1) + " ms");
                     }
                     modul = Python.getInstance().getModule("handy_start");
                     // Der Aufruf lebt so lange wie der Prozess: Er hält nur den Anwendungskontext und das Modul fest, nie die Activity.
@@ -159,7 +186,7 @@ public class MainActivity extends Activity {
                         Log.i(TAG, "Selbsttest übersprungen: App läuft schon");
                     }
                     port = modul.callAttr("starten", new File(getFilesDir(), "daten").getPath(), web_ordner.getPath(),
-                            ordner.isEmpty() ? "" : Wolke.uebergabe(this).getPath(), Wolke.art(ordner), uebertragen, "android", neu.toString()).toInt();
+                            ordner.isEmpty() ? "" : Wolke.uebergabe(this).getPath(), Wolke.art(ordner), uebertragen, "android", neu.toString(), android.os.Build.VERSION.SDK_INT).toInt();
                 }
                 start = modul;
                 // Lief der Dienst schon, hat starten den Ordner übergangen; eine Ordnerwahl vor start = modul hat die Activity nur gemerkt
@@ -167,12 +194,20 @@ public class MainActivity extends Activity {
                 modul.callAttr("ziel_setzen", gewaehlt.isEmpty() ? "" : Wolke.uebergabe(this).getPath(), Wolke.art(gewaehlt));
                 zugang = modul.callAttr("zugang").toString();          // läuft der Dienst schon, gilt sein Geheimnis weiter
                 eigeneAdresse = "http://127.0.0.1:" + port + "/";
+                dienstBereit.countDown();                              // erst nach Geheimnis und Adresse: speichern prüft beide nach dem Warten
                 Log.i(TAG, "Dienst bereit auf Port " + port);
                 runOnUiThread(() -> CookieManager.getInstance().setCookie(eigeneAdresse, "ho_zugang=" + zugang + "; Path=/; HttpOnly; SameSite=Strict",
-                        gesetzt -> web.loadUrl(eigeneAdresse)));
+                        gesetzt -> {
+                            if (web != null) {
+                                web.loadUrl(eigeneAdresse);
+                            }
+                        }));
+                if (updateJetzt) {
+                    updateBeimStart(modul);
+                }
             } catch (Exception e) {
                 Log.e(TAG, "Start fehlgeschlagen", e);
-                runOnUiThread(() -> Toast.makeText(this, R.string.start_fehler, Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> startFehlerZeigen());
             }
         }, "start").start();
     }
@@ -204,13 +239,32 @@ public class MainActivity extends Activity {
     private void webViewMeldung() {
         PackageInfo anbieter = android.os.Build.VERSION.SDK_INT >= 26 ? WebView.getCurrentWebViewPackage() : null;
         String paket = anbieter != null ? anbieter.packageName : WEBVIEW_PAKET;
+        meldungZeigen(R.string.webview_alt, R.string.webview_aktualisieren, v -> webViewAktualisieren(paket));
+    }
+
+    /** Fund 3: Der Dienst startete nicht (Datenbank gesperrt oder kaputt, Speicher voll). Statt der endlosen Ladeseite eine feste Meldung (nur Text aus
+     *  strings.xml, ohne Details; der Fehler steht im Log) mit „Erneut versuchen“, das die Activity neu aufbaut und den Start wiederholt. */
+    private void startFehlerZeigen() {
+        if (isDestroyed()) {
+            return;
+        }
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        zurueckAktualisieren();                           // eine noch angemeldete Zurück-Geste fände sonst keinen WebView mehr
+        meldungZeigen(R.string.start_fehler, R.string.erneut_versuchen, v -> recreate());
+    }
+
+    /** Zeigt statt des WebViews eine native Seite mit dem Text text und einem Knopf knopf (beides Kennungen aus strings.xml), der aktion ausführt. */
+    private void meldungZeigen(int textId, int knopfId, android.view.View.OnClickListener aktion) {
         int rand = (int) (24 * getResources().getDisplayMetrics().density);
         TextView text = new TextView(this);
-        text.setText(R.string.webview_alt);
+        text.setText(textId);
         text.setTextSize(18);
         Button knopf = new Button(this);
-        knopf.setText(R.string.webview_aktualisieren);
-        knopf.setOnClickListener(v -> webViewAktualisieren(paket));
+        knopf.setText(knopfId);
+        knopf.setOnClickListener(aktion);
         LinearLayout seite = new LinearLayout(this);
         seite.setOrientation(LinearLayout.VERTICAL);
         seite.setGravity(Gravity.CENTER);
@@ -268,7 +322,7 @@ public class MainActivity extends Activity {
                 }
                 String a = u.toString();
                 if (a.equals(WIKI) || a.startsWith(WIKI + "/") || a.equals(ISSUES) || a.startsWith(ISSUES + "/") || a.equals(QUELLTEXT) || a.equals(APK)) {
-                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                    imBrowserOeffnen(u);
                     return true;
                 }
                 return !a.startsWith(eigeneAdresse);                  // nur die eigene App, nichts Fremdes
@@ -297,6 +351,33 @@ public class MainActivity extends Activity {
             @Override
             public void doUpdateVisitedHistory(WebView v, String adresse, boolean neuLaden) {
                 zurueckAktualisieren();
+            }
+
+            /** Fund 9: Das System hat den Renderer beendet (Speicherdruck, Absturz). Ohne diese Methode beendet Android den ganzen Prozess samt Dienst.
+             *  Den toten WebView nur noch entfernen und freigeben, dann die Activity neu aufbauen (der Dienst läuft weiter, die Seite lädt neu).
+             *  Stürzt er binnen RENDERER_SCHLEIFE_MS erneut ab, kommt die Meldung mit „Erneut versuchen“ statt endloser Neuaufbauten. */
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail grund) {
+                long jetzt = SystemClock.elapsedRealtime();
+                boolean schleife = grund.didCrash() && jetzt - letzterRendererAbsturz < RENDERER_SCHLEIFE_MS;
+                if (grund.didCrash()) {
+                    letzterRendererAbsturz = jetzt;
+                }
+                Log.w(TAG, schleife ? "Renderer wieder abgestürzt" : "Renderer beendet, Seite wird neu aufgebaut");
+                seiteGeladen = false;
+                if (v.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) v.getParent()).removeView(v);
+                }
+                v.destroy();
+                if (v == web) {
+                    web = null;
+                }
+                if (schleife) {
+                    startFehlerZeigen();
+                } else {
+                    recreate();
+                }
+                return true;
             }
         });
         web.addJavascriptInterface(new Object() {                 // QR-Code beim Koppeln: Die Oberfläche reicht ein Graustufenbild der Kamera herein, zurück kommt der Text
@@ -338,6 +419,42 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface
             public void einstellungenOeffnen() {
                 runOnUiThread(() -> MainActivity.this.einstellungenOeffnen());
+            }
+
+            /** Selbst-Update: übergibt das geprüfte Paket an Android (Pfad nur aus Python, die Seite reicht keinen herein). Ohne Paket oder ohne Erlaubnis
+             *  meldet es gleich updateAntwort(false). Erst, wenn der Dienst läuft (eigeneSeite). */
+            @android.webkit.JavascriptInterface
+            public void updateInstallieren() {
+                if (!eigeneSeite()) {
+                    return;
+                }
+                PyObject modul = start;
+                Context app = getApplicationContext();
+                new Thread(() -> {
+                    boolean uebergeben = false;
+                    try {
+                        uebergeben = Update.installieren(app, modul.callAttr("update_pfad", false).toString());
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "Update nicht gestartet: " + e.getClass().getSimpleName());
+                    }
+                    if (!uebergeben) {
+                        updateGemeldet(false);
+                    }
+                }, "update").start();
+            }
+
+            /** true, wenn die App Updates installieren darf („Unbekannte Apps installieren“); sonst zeigt die Seite den Hinweis mit dem Weg dorthin. */
+            @android.webkit.JavascriptInterface
+            public boolean updateErlaubt() {
+                return Update.erlaubt(getApplicationContext());
+            }
+
+            /** Öffnet die Einstellung „Unbekannte Apps installieren“ für diese App. */
+            @android.webkit.JavascriptInterface
+            public void updateErlaubnisOeffnen() {
+                if (eigeneSeite()) {
+                    runOnUiThread(() -> Update.erlaubnisOeffnen(MainActivity.this));
+                }
             }
 
             /** Zeitpunkt der Benachrichtigung „Gehen vergessen?“ (ms seit 1970, 0 = keine); Planen und Prüfen macht Erinnerung.planen.
@@ -393,6 +510,59 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** true, sobald der Dienst läuft und die eigene Adresse feststeht (fremde Seiten lädt der WebView ohnehin nicht, shouldOverrideUrlLoading);
+     *  vorher nimmt die Brücke nichts an. */
+    private boolean eigeneSeite() {
+        return start != null && !eigeneAdresse.isEmpty();
+    }
+
+    /** E4 a: Liegt ein geprüftes Paket bereit, das die Person nicht schon abgebrochen hat (Android 7–11), und ist „Unbekannte Apps“ erlaubt, installiert
+     *  die Hülle es gleich beim Start (im Start-Faden, die Seite lädt derweil). Ohne Erlaubnis nichts: Die Seite zeigt den Hinweis. Fehler halten den Start nicht auf. */
+    private void updateBeimStart(PyObject modul) {
+        try {
+            if (Update.erlaubt(this)) {
+                Update.installieren(getApplicationContext(), modul.callAttr("update_pfad", true).toString());
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Update beim Start übergangen: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Gibt der Seite das Ergebnis eines Updates, nur als Wahrheitswert (Text und Zustand liest sie über GET /api/update). */
+    void updateGemeldet(boolean ok) {
+        runOnUiThread(() -> {
+            if (web != null) {
+                web.evaluateJavascript("typeof updateAntwort === \"function\" && updateAntwort(" + ok + ")", null);
+            }
+        });
+    }
+
+    /** Öffnet eine erlaubte fremde Adresse im Browser; gibt es keinen (Arbeitsprofil, Kiosk), kommt ein Hinweis statt eines Absturzes (Fund 8). */
+    private void imBrowserOeffnen(Uri u) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, u));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.kein_browser, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Fund 7: merkt die Datei, deren Speicherort gerade gewählt wird; stirbt der Prozess währenddessen, findet onActivityResult sie wieder. */
+    @Override
+    protected void onSaveInstanceState(Bundle zustand) {
+        super.onSaveInstanceState(zustand);
+        zustand.putString(ZU_SPEICHERN, zuSpeichern);
+    }
+
+    /** Fund 6: gibt den WebView samt Renderer frei, statt ihn bis zur Speicherbereinigung hängen zu lassen. */
+    @Override
+    protected void onDestroy() {
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
+
     /** Kurzbefehl bei schon laufender Activity (z. B. bei singleTop-Start): merken und, wenn die Seite schon steht, gleich ausführen. */
     @Override
     protected void onNewIntent(Intent i) {
@@ -402,12 +572,15 @@ public class MainActivity extends Activity {
         kurzbefehlAusfuehren();
     }
 
-    /** Wechsel zwischen Hell und Dunkel zur Laufzeit: uiMode fängt die Activity selbst ab (configChanges; ein Neuaufbau startete den Dienst neu und
-     *  verwürfe offene Eingaben). Das Thema Fenster (values bzw. values-night) gilt darum nicht von selbst; die Fensterwerte werden nur bei
-     *  geänderter Nachtmaske neu gesetzt. */
+    /** Änderungen aus configChanges zur Laufzeit (ein Neuaufbau startete den Dienst neu und verwürfe offene Eingaben): Die Schriftgröße
+     *  des Systems als Textzoom (ein Sprachwechsel steht nicht in configChanges: Der Neuaufbau stellt in onCreate wieder Deutsch ein); beim Wechsel zwischen Hell und Dunkel gilt das Thema Fenster (values bzw. values-night) nicht von selbst, die Fensterwerte
+     *  werden nur bei geänderter Nachtmaske neu gesetzt. */
     @Override
     public void onConfigurationChanged(Configuration neu) {
         super.onConfigurationChanged(neu);
+        if (web != null) {                                       // der WebView übernimmt fontScale nur beim Anlegen (Emulator: zur Laufzeit blieb die Schrift gleich)
+            web.getSettings().setTextZoom(Math.round(neu.fontScale * PROZENT));
+        }
         int nacht = neu.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (nacht == fensterNacht) {
             return;
@@ -445,10 +618,11 @@ public class MainActivity extends Activity {
     }
 
     /** Merkt einen Kurzbefehl aus dem Intent: nur mit der Action KURZBEFEHL, nicht aus den Letzten Apps und nur, wenn das Extra genau ein Wert aus
-     *  KURZBEFEHLE ist. Gemerkt wird die Konstante aus der Liste, nie der Text aus dem Intent (die Activity ist exportiert, jede App kann sie starten).
+     *  KURZBEFEHLE ist, und nur über den nicht exportierten Alias KURZBEFEHL_ZIEL. Gemerkt wird die Konstante aus der Liste, nie der Text aus dem Intent (die Activity ist exportiert, jede App kann sie starten).
      *  Alles andere wird ohne Meldung übergangen. */
     private void kurzbefehlMerken(Intent i) {
-        if (i == null || !KURZBEFEHL.equals(i.getAction()) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+        if (i == null || !KURZBEFEHL.equals(i.getAction()) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+                || i.getComponent() == null || !KURZBEFEHL_ZIEL.equals(i.getComponent().getClassName())) {
             return;
         }
         String wert;
@@ -552,39 +726,95 @@ public class MainActivity extends Activity {
                 dateiwahl.onReceiveValue(uri == null ? null : new Uri[]{uri});
                 dateiwahl = null;
             }
-        } else if (anfrage == DATEI_SPEICHERN && uri != null && zuSpeichern != null) {
+        } else if (anfrage == DATEI_SPEICHERN && uri != null && zuSpeichern == null) {     // Quelle verloren: eine neu angelegte Datei bliebe leer
+            Toast.makeText(this, R.string.nicht_gespeichert, Toast.LENGTH_SHORT).show();
+            new Thread(() -> zielAufraeumen(uri, false), "speichern").start();
+        } else if (anfrage == DATEI_SPEICHERN && uri != null) {
             final String quelle = zuSpeichern;
+            zuSpeichern = null;
             new Thread(() -> speichern(quelle, uri), "speichern").start();
         } else if (anfrage == ORDNER_WAEHLEN && uri != null) {
-            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            int rechte = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+            getContentResolver().takePersistableUriPermission(uri, rechte);
             SharedPreferences e = getSharedPreferences(EINSTELLUNGEN, MODE_PRIVATE);
+            String alt = e.getString(ORDNER, "");
+            if (!alt.isEmpty() && !alt.equals(uri.toString())) {         // Fund 13: den früher gewählten Ordner nicht dauerhaft behalten
+                try {
+                    getContentResolver().releasePersistableUriPermission(Uri.parse(alt), rechte);
+                } catch (SecurityException schonWeg) {
+                    Log.w(TAG, "Alte Ordnerfreigabe schon weg");
+                }
+            }
             e.edit().putString(ORDNER, uri.toString()).apply();
             Wolke.vergessen(this);
             if (start != null) {                          // nach einem Neuaufbau läuft der Start-Faden noch: er liest die Wahl selbst nach
                 start.callAttr("ziel_setzen", Wolke.uebergabe(this).getPath(), Wolke.art(uri.toString()));
             }
             Toast.makeText(this, R.string.ordner_verbunden, Toast.LENGTH_SHORT).show();
-            web.reload();
+            if (web != null) {
+                web.reload();
+            }
         }
     }
 
-    /** Eine Datei der eigenen App (Export, Sicherung) an den Ort schreiben, den die Person gewählt hat. */
+    /** Eine Datei der eigenen App (Export, Sicherung) an den Ort schreiben, den die Person gewählt hat. Läuft im eigenen Faden und wartet bis
+     *  SPEICHERN_WARTEN_S auf das Geheimnis: Nach einem Neuaufbau kommt das Ergebnis der Auswahl vor dem Start-Faden (Fund 7). */
     private void speichern(String quelle, Uri ziel) {
         boolean gut = false;
+        boolean beschrieben = false;
         try {
+            if (!dienstBereit.await(SPEICHERN_WARTEN_S, TimeUnit.SECONDS)) {
+                throw new IOException("Dienst nicht bereit");
+            }
+            if (!quelle.startsWith(eigeneAdresse)) {             // Ziel aus dem alten Prozess: der Dienst kann jetzt einen anderen Anschluss haben
+                throw new IOException("Quelle nicht eigene Adresse");
+            }
             HttpURLConnection v = (HttpURLConnection) new URL(quelle).openConnection();
             v.setRequestProperty("Cookie", "ho_zugang=" + zugang);
-            try (InputStream ein = v.getInputStream(); OutputStream aus = getContentResolver().openOutputStream(ziel, "wt")) {
-                kopieren(ein, aus);
-                gut = v.getResponseCode() == 200;
+            try (InputStream ein = v.getInputStream()) {
+                try (OutputStream aus = getContentResolver().openOutputStream(ziel, "wt")) {
+                    if (aus == null) {                    // Anbieter ohne Strom: die Datei ist unberührt
+                        throw new IOException("Kein Schreibstrom");
+                    }
+                    beschrieben = true;                   // "wt" hat den alten Inhalt gekürzt: ab hier ist die Datei ohnehin unbrauchbar
+                    kopieren(ein, aus);
+                    gut = v.getResponseCode() == 200;
+                }
             } finally {
                 v.disconnect();
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | InterruptedException | RuntimeException e) {
             Log.w(TAG, "Speichern fehlgeschlagen: " + e.getClass().getSimpleName());
+        }
+        if (!gut) {
+            zielAufraeumen(ziel, beschrieben);
         }
         final int text = gut ? R.string.gespeichert : R.string.nicht_gespeichert;
         runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+    }
+
+    /** Fund 7: entfernt nach einem Fehlschlag die Zieldatei, damit keine leere oder halbe Sicherung zurückbleibt. Hat die Person eine vorhandene
+     *  Datei gewählt und der Schreibstrom war nie offen (beschrieben false), ist sie unverändert und bleibt, außer sie ist leer. Klappt das Löschen
+     *  nicht, bleibt es beim Hinweis. */
+    private void zielAufraeumen(Uri ziel, boolean beschrieben) {
+        if (!beschrieben && !leer(ziel)) {
+            return;
+        }
+        try {
+            DocumentsContract.deleteDocument(getContentResolver(), ziel);
+        } catch (FileNotFoundException | RuntimeException e) {
+            Log.w(TAG, "Leere Datei nicht entfernt: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Wahr nur, wenn der Anbieter für ziel die Größe 0 meldet; unbekannte Größe oder ein Fehler zählen als nicht leer (lieber nichts löschen). */
+    private boolean leer(Uri ziel) {
+        try (Cursor c = getContentResolver().query(ziel, new String[]{DocumentsContract.Document.COLUMN_SIZE}, null, null, null)) {
+            return c != null && c.moveToFirst() && !c.isNull(0) && c.getLong(0) == 0;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Größe nicht lesbar: " + e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /** Die Kalenderdatei der eigenen App laden und der Kalender-App des Geräts zum Übernehmen geben. */
@@ -699,16 +929,17 @@ public class MainActivity extends Activity {
             return;                                       // bis Android 12 gilt onBackPressed
         }
         android.window.OnBackInvokedDispatcher verteiler = getOnBackInvokedDispatcher();
-        if (web.canGoBack() && zurueck == null) {
+        boolean kann = web != null && web.canGoBack();   // ohne WebView (Renderer-Schleife, Meldung) gehört die Geste wieder Android
+        if (kann && zurueck == null) {
             android.window.OnBackInvokedCallback schritt = () -> {
-                if (web.canGoBack()) {
+                if (web != null && web.canGoBack()) {
                     web.goBack();
                 }
                 zurueckAktualisieren();
             };
             verteiler.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, schritt);
             zurueck = schritt;
-        } else if (!web.canGoBack() && zurueck != null) {
+        } else if (!kann && zurueck != null) {
             verteiler.unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) zurueck);
             zurueck = null;
         }

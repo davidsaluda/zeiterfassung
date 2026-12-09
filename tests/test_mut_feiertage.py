@@ -68,5 +68,17 @@ class EigenePruefenUeberJahre(unittest.TestCase):
         feiertage.eigene_pruefen({**werte, "bundesland": "NW"}, 2027)
 
 
+class BefreiungBerlin(unittest.TestCase):
+    """Berlin: Tag der Befreiung (08.05.) war 2020 und 2025 einmalig gesetzlicher Feiertag, sonst nie und in keinem anderen Land."""
+
+    def test_nur_2020_und_2025_nur_in_berlin(self):
+        """08.05. in BE 2020 und 2025 frei mit Namen, 2019, 2021, 2024 und 2026 nicht; in BY 2025 nicht."""
+        for jahr in (2020, 2025):
+            self.assertEqual(feiertage._feiertage(jahr, "BE").get(date(jahr, 5, 8)), "Tag der Befreiung")
+        for jahr in (2019, 2021, 2024, 2026):
+            self.assertNotIn(date(jahr, 5, 8), feiertage._feiertage(jahr, "BE"))
+        self.assertNotIn(date(2025, 5, 8), feiertage._feiertage(2025, "BY"))
+
+
 if __name__ == "__main__":
     unittest.main()

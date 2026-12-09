@@ -2,10 +2,12 @@
 <resources>
     <string name="app_name">Zeiterfassung</string>
     <string name="startet">Zeiterfassung startet …</string>
-    <string name="start_fehler">Die App konnte nicht starten. Bitte schließen und erneut öffnen.</string>
+    <string name="start_fehler">Die App konnte nicht starten. Bitte erneut versuchen. Hilft das nicht, die App schließen und neu öffnen.</string>
+    <string name="erneut_versuchen">Erneut versuchen</string>
     <string name="gespeichert">Datei gespeichert</string>
     <string name="nicht_gespeichert">Die Datei konnte nicht gespeichert werden</string>
     <string name="ordner_verbunden">Ordner verbunden</string>
+    <string name="kein_browser">Kein Browser gefunden. Die Seite lässt sich auf diesem Gerät nicht öffnen.</string>
     <string name="kein_kalender">Keine Kalender-App gefunden. Bitte „Kalender (.ics)“ wählen und die Datei speichern.</string>
     <!-- Kurzbefehle am App-Symbol (res/xml/shortcuts.xml); der kurze Text hat höchstens 10 Zeichen. -->
     <string name="kurzbefehl_kommen_ho">Kommen Homeoffice</string>

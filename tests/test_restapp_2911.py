@@ -8,7 +8,7 @@ Festgelegt je Weg:
 - Synchronisieren: übernimmt den fremden Eintrag ohne Abbruch und ohne Verlust; „Gehen“ lehnt die doppelte Zeit ab (die Uhr läuft weiter) und die
   Live-Werte der Uhr zählen nur die Minuten, die noch nicht gebucht sind.
 R3: Der Name der Tagesgrenze folgt der Einstellung des Tages: „10-Stunden-Grenze“ ab Werk und vor KAPPZEIT_AB, „9-Stunden-Grenze“,
-„9,5-Stunden-Grenze“, sonst „Grenze 9:15 Stunden“ (Band und Kachel Heute der Stempeluhr, Haken der Freigabe, Meldung beim Speichern).
+sonst „Tagesgrenze 9:30 h“, abgeschaltet kein Name (A2, 08.12.2026; Band und Kachel Heute der Stempeluhr, Haken der Freigabe, Meldung beim Speichern).
 R4: Die Web-App auf GitHub Pages (*.github.io) fragt nie nach /api/ablage (sonst 404 in der Konsole); vom eigenen Server ausgeliefert schon.
 Erfundene Tage, keine echten Daten."""
 import json
@@ -221,16 +221,32 @@ def grenze_js(minuten, datum: str = NACH_STICHTAG.isoformat(), an: bool = True) 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class NameDerTagesgrenze(unittest.TestCase):
     """Prüft den Namen der Tagesgrenze in ganzen, halben und anderen Stunden, vor dem Stichtag und abgeschaltet."""
-    def test_ganze_und_halbe_stunden(self):
-        self.assertEqual([grenze_js(m) for m in (600, 540, 570, 720, 30)],
-                         ["10-Stunden-Grenze", "9-Stunden-Grenze", "9,5-Stunden-Grenze", "12-Stunden-Grenze", "0,5-Stunden-Grenze"])
+    def test_ganze_stunden(self):
+        self.assertEqual([grenze_js(m) for m in (600, 540, 720, 1440)], ["10-Stunden-Grenze", "9-Stunden-Grenze", "12-Stunden-Grenze", "24-Stunden-Grenze"])
 
     def test_andere_minuten(self):
-        self.assertEqual([grenze_js(m) for m in (555, 601, 1440)], ["Grenze 9:15 Stunden", "Grenze 10:01 Stunden", "24-Stunden-Grenze"])
+        """A2 (Auftrag 08.12.2026): sonst „Tagesgrenze 9:30 h“, auch bei halben Stunden."""
+        self.assertEqual([grenze_js(m) for m in (570, 555, 601, 30, 1)],
+                         ["Tagesgrenze 9:30 h", "Tagesgrenze 9:15 h", "Tagesgrenze 10:01 h", "Tagesgrenze 0:30 h", "Tagesgrenze 0:01 h"])
 
-    def test_vor_dem_stichtag_und_abgeschaltet_zehn_stunden(self):
+    def test_vor_dem_stichtag_zehn_stunden(self):
         self.assertEqual(grenze_js(540, "2026-11-25"), "10-Stunden-Grenze")
-        self.assertEqual(grenze_js(540, an=False), "10-Stunden-Grenze")
+        self.assertEqual(grenze_js(570, "2026-11-25", an=False), "10-Stunden-Grenze")
+
+    def test_abgeschaltet_kein_name(self):
+        """A2: Tagesgrenze abgeschaltet: keine Zeile, auch wenn der Dienst einen Zeitpunkt nennt."""
+        self.assertEqual(grenze_js(540, an=False), "")
+        vorab = ("const KONFIG = {tagesgrenze_an: false}; let stempelDaten = {laeuft: true, start: '2027-01-04T08:00:00', start_datum: '2027-01-04', "
+                 "soll_erreicht_um: '2027-01-04T16:30:00', grenze_10h_um: '2027-01-04T17:30:00'}; const stempelSekunden = () => 3600;")
+        teile = (*GRENZE_TEILE, "FEIERABEND_SOLL", "feierabendGrenze", "feierabendTeil", "feierabendTeile")
+        self.assertEqual(js_ausfuehren(teile, vorab, "feierabendTeile()"), ["Soll erreicht um 16:30"])
+
+    def test_band_mit_halber_stunde(self):
+        """A2: Band der Uhr bei 9:30 h: „Tagesgrenze 9:30 h um 17:30“."""
+        vorab = ("const KONFIG = {tagesgrenze_min: 570}; let stempelDaten = {laeuft: true, start: '2027-01-04T08:00:00', start_datum: '2027-01-04', "
+                 "soll_erreicht_um: '2027-01-04T16:30:00', grenze_10h_um: '2027-01-04T17:30:00'}; const stempelSekunden = () => 3600;")
+        teile = (*GRENZE_TEILE, "FEIERABEND_SOLL", "feierabendGrenze", "feierabendTeil", "feierabendTeile")
+        self.assertEqual(js_ausfuehren(teile, vorab, "feierabendTeile()"), ["Soll erreicht um 16:30", "Tagesgrenze 9:30 h um 17:30"])
 
     def test_band_der_uhr_nennt_die_grenze_des_tages(self):
         vorab = ("const KONFIG = {tagesgrenze_min: 540}; let stempelDaten = {laeuft: true, start: '2027-01-04T08:00:00', start_datum: '2027-01-04', "
@@ -262,8 +278,8 @@ class MeldungNachDerTagesgrenze(unittest.TestCase):
         self.assertIn("Mehr als 9:30 Stunden", str(f.exception))
 
 
-def abrufe_beim_synchronisieren(host: str) -> list:
-    """Adressen, die netzSync und netzAutomatik der Web-App ohne Server (Pfad /mobil/) auf dem Rechner host abrufen."""
+def abrufe_beim_synchronisieren(host: str, ablauf: str = "netzAutomatik().then(() => netzSync())") -> list:
+    """Adressen, die netzSync und netzAutomatik der Web-App ohne Server (Pfad /mobil/) auf dem Rechner host abrufen; ablauf: Aufrufe als JS-Promise."""
     js = lesen("app.js")
     vorab = f"""const PLATTFORM = "browser", EIGEN = "/mobil/", location = {{hostname: {json.dumps(host)}}}, abrufe = [];
 let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false, rueckId = null;
@@ -272,7 +288,7 @@ const setInterval = () => 0, zurueckGedrosselt = () => {{}}, SYNC_TAKT = 1;
 const netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500;
 const fetch = async adresse => {{ abrufe.push(adresse); return {{ok: false, status: 404}}; }};"""
     teile = "\n".join(js_auszug(js, n) for n in ("ABLAGE", "aufPages", "netzSync", "netzAutomatik"))
-    prog = f"{vorab}\n{teile}\nnetzAutomatik().then(() => netzSync()).then(() => console.log(JSON.stringify(abrufe)));"   # netzSync allein: Knopf „Jetzt synchronisieren“
+    prog = f"{vorab}\n{teile}\n{ablauf}.then(() => console.log(JSON.stringify(abrufe)));"   # netzSync allein: Knopf „Jetzt synchronisieren“
     return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
@@ -281,6 +297,10 @@ class PagesOhneAblage(unittest.TestCase):
     """Prüft, dass die Web-App auf GitHub Pages keine Ablage abruft, vom eigenen Server aber wie bisher."""
     def test_auf_github_pages_kein_abruf(self):
         self.assertEqual(abrufe_beim_synchronisieren("jemand.github.io"), [])
+
+    def test_auf_github_pages_auch_ohne_automatik_vorher_kein_abruf(self):
+        """A4 (08.12.2026): „Jetzt synchronisieren“ oder ein Nachholen vor netzAutomatik fragt auf GitHub Pages schon beim ersten Mal nicht (sonst 404)."""
+        self.assertEqual(abrufe_beim_synchronisieren("jemand.github.io", "netzSync()"), [])
 
     def test_vom_eigenen_server_wie_bisher(self):
         self.assertEqual(abrufe_beim_synchronisieren("server.example"), ["../api/ablage"] * 2)

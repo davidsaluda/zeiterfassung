@@ -3,8 +3,6 @@
 aller Tage mit einer Abfrage. Der Zwischenspeicher muss bei jeder Änderung ungültig werden: Tag, Regeln, Profil, Abschnitte, Import,
 Synchronisieren, Wiederherstellen, Werkseinstellungen. Vergleich immer mit einer frisch geöffneten Datenbank auf derselben Datei."""
 import base64
-import http.client
-import json
 import os
 import shutil
 import tempfile
@@ -19,6 +17,9 @@ from daten import konfig, sicherung, sync
 from daten.db import Db
 from daten.profil_nur_buero import NAME as NUR_BUERO
 from kern import bericht
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import vorlage  # noqa: E402
+from tests import testhilfen
 
 J = 2024                                                     # Schaltjahr
 PASSWORT = "Sync-Test-2024"                               # Form aus weitergabe_bauen.PRUEFWERTE: kein Fund der Sperrliste
@@ -39,7 +40,7 @@ class MitDienst(unittest.TestCase):
         self.httpd, self.db = server.erstellen(self.ordner, 0)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(konfig.laden, Db(os.path.join(tempfile.mkdtemp(), "leer.db")))
+        self.addCleanup(konfig.laden, vorlage.frisch())
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
         for datum, ho in (("2024-02-29", "8:00"), ("2024-03-04", "6:00"), ("2024-12-31", "4:00")):
@@ -47,13 +48,7 @@ class MitDienst(unittest.TestCase):
 
     def js(self, methode, pfad, daten=None) -> tuple:
         """Anfrage mit JSON-Kopf von der eigenen Seite; Rückgabe (Status, Antwort als Objekt)."""
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
-        try:
-            c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={"Content-Type": "application/json"})
-            r = c.getresponse()
-            return r.status, json.loads(r.read())
-        finally:
-            c.close()
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten)
 
     def gilt_nach(self, aendern, j: int = J) -> None:
         """Jahressumme merken, aendern() ausführen: danach muss die gemerkte Summe neu sein und der frisch gerechneten gleichen."""
@@ -210,7 +205,7 @@ class JahressummeNachSync(unittest.TestCase):
         self.addCleanup(setattr, sicherung, "RUNDEN", self.runden)
         t = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, t, True)
-        self.ziel = sicherung.TestZiel("drive")
+        self.ziel = TestZiel("drive")
         self.oa, self.ob = os.path.join(t, "a"), os.path.join(t, "b")
         for o in (self.oa, self.ob):
             os.makedirs(o)
@@ -236,7 +231,7 @@ class ExportEinmalLesen(unittest.TestCase):
 
     def test_wenige_verbindungen(self):
         """40 Tage mit Kommen und Gehen: höchstens eine Handvoll Verbindungen zur Datei."""
-        db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        db = vorlage.frisch()
         for n in range(40):
             db.tag_setzen(date(2024, 1, 1) + timedelta(days=n), 480, 0, "", "", kommen=8 * 60, gehen=16 * 60 + 30, pause=30)
         db.tage_alle()
@@ -247,13 +242,38 @@ class ExportEinmalLesen(unittest.TestCase):
 
     def test_eintraege_nach_aenderung_frisch(self):
         """Ein geänderter Eintrag eines Tages gilt sofort (der gemeinsame Zwischenspeicher wird beim Schreiben geleert)."""
-        db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        db = vorlage.frisch()
         db.meta_setzen("eintraege_2024-01-02", "[1]")
         self.assertEqual("[1]", db.meta_lesen("eintraege_2024-01-02"))
         db.meta_setzen("eintraege_2024-01-02", "[2]")
         self.assertEqual("[2]", db.meta_lesen("eintraege_2024-01-02"))
         db.meta_loeschen("eintraege_2024-01-02")
         self.assertEqual("[]", db.meta_lesen("eintraege_2024-01-02", "[]"))
+
+
+@unittest.skipUnless(os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "werkzeuge", "pruefen", "tempo")),
+                     "nur im Quellprojekt (die Mess-Skripte kommen nicht in die Weitergabe)")
+class TempoSkripteGenannt(unittest.TestCase):
+    """Jedes Mess-Skript in werkzeuge/pruefen/tempo nennt eine andere Datei (Test, Werkzeug, Doku oder Messwert in doku/): sonst ist es ein Rest
+    einer Einmal-Messung ohne Anleitung (Werkzeug-Fund 9, 08.12.2026)."""
+
+    def test_jedes_skript_genannt(self):
+        """Kein Skript im Ordner tempo bleibt ohne Verweis von außerhalb des Ordners."""
+        wurzel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        tempo = os.path.join(wurzel, "werkzeuge", "pruefen", "tempo")
+        texte = []
+        for ordner in ("tests", "werkzeuge", "doku"):
+            for stamm, unter, dateien in os.walk(os.path.join(wurzel, ordner)):
+                unter[:] = [u for u in unter if u != "__pycache__"]
+                if os.path.samefile(stamm, tempo):
+                    continue
+                for name in dateien:
+                    if name.endswith((".py", ".mjs", ".md", ".json")):
+                        with open(os.path.join(stamm, name), encoding="utf-8", errors="replace") as f:
+                            texte.append(f.read())
+        alles = "\n".join(texte)
+        ohne = [n for n in os.listdir(tempo) if n.endswith((".py", ".mjs")) and n not in alles]
+        self.assertEqual([], ohne)
 
 
 if __name__ == "__main__":

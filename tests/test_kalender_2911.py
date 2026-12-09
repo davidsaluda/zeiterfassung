@@ -6,7 +6,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 import unittest
 from datetime import date
 from unittest import mock
@@ -17,9 +16,9 @@ import test_ui_zeit as zeit  # noqa: E402
 from test_akzentfarben import kontrast  # noqa: E402
 from webtext import lesen  # noqa: E402
 from daten import konfig  # noqa: E402
-from daten.db import Db  # noqa: E402
 from kern import bericht  # noqa: E402
 from kern import urlaub as ur  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 KARTE_HELL, KARTE_DUNKEL = "#ffffff", "#15171d"     # Kartengrund ohne Glas (--card-fest), der ungünstigste feste Grund der Raster
 AA_SCHRIFT, AA_FLAECHE = 4.5, 3.0                   # WCAG AA: Schrift (Tageszahl) und Grafik (gestrichelter Rand)
@@ -35,9 +34,7 @@ class BrueckentageNachDatum(unittest.TestCase):
 
     def setUp(self):
         """Regeln ab Werk (Bayern, 24./31.12. frei) und eine leere Wegwerf-Datenbank."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def test_bayern_2026_nach_datum(self):
         """Alle 22 Vorschläge 2026 (bis 06.12.2026 mit bis zu 10 Urlaubstagen 25, Entscheidung des Entwicklers: höchstens 6) aufsteigend nach „von“;

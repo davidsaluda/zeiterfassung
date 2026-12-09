@@ -6,7 +6,6 @@ Alle Daten und Passwörter sind erfunden; es gibt keine Verbindung nach außen."
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -17,6 +16,7 @@ from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_github import REPO, TOKEN, Falsch  # noqa: E402
+from tests.testhilfen import freier_anschluss  # noqa: E402
 
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app")
 PASSWORT = "Nur-ein-Test-2034"
@@ -51,13 +51,6 @@ httpd, db = server.erstellen(sys.argv[2], int(sys.argv[3]))
 print(httpd.server_address[1], flush=True)
 httpd.serve_forever()
 """
-
-
-def freier_anschluss() -> int:
-    """Ein gerade freier Anschluss an 127.0.0.1 (für die Freigabe, die eine feste Zahl braucht)."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class App:

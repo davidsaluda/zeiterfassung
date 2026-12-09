@@ -29,7 +29,7 @@ class UebersichtTexte(unittest.TestCase):
         self.assertIn("(${einheitFest(tage(ho.monat_block.rest_tage))} und ${einheitFest(ho.monat_block.rest_tage_std)})", self.rumpf)
 
     def test_luft_mit_geschuetztem_leerzeichen(self):
-        self.assertIn("Luft bis ${KONFIG.ho_grenze}\\u00a0%", self.rumpf)
+        self.assertIn("Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\\u00a0%", self.rumpf)
 
 
 KRANK = {"jahr": 2026, "kranktage": 3, "krank_start": 1, "attest": 0, "ohne_attest": 2, "im_dienst": 1, "attest_fehlt": 0, "liste": [], "phasen": []}

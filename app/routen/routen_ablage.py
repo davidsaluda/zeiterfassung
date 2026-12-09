@@ -4,16 +4,14 @@
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
-import base64
-import binascii
 import threading
 import time
 
 from daten import konfig
 from daten import sync
 from daten import sicherung
-from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _text, plattform
-from routen.kopplung import KOPPEL_VERSUCHE, _KOPPEL_SCHLOSS, _koppel_merken, _kopplung, partner_angekommen, partner_merken
+from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, base64_lesen, plattform
+from routen.kopplung import _KOPPEL_SCHLOSS, _koppel_merken, _kopplung, partner_angekommen, partner_merken, versuch_zaehlen
 from routen.ziele import ABLAGE_GERAETE, _ablage_liste, eigene_ablage, erstes_ablegen_merken, platz_pruefen, schreiben_pruefen
 
 
@@ -36,21 +34,22 @@ class AblageRouten:
             raise Fehler("Nicht gefunden", 404)
         if p == "/api/ablage/koppeln":                          # Kopplung per Code (koppeln_starten): nur auf dem freigegebenen Anschluss, nur solange der Code gilt
             with _KOPPEL_SCHLOSS:                                # Prüfen und Zählen gehören zusammen: Gleichzeitige Versuche zählen einzeln
-                if _kopplung and (time.monotonic() > _kopplung["bis"] or _kopplung["versuche"] >= KOPPEL_VERSUCHE):
+                if _kopplung and time.monotonic() > _kopplung["bis"]:
                     _kopplung.clear()
                 if not self.nur_ablage or not _kopplung or m not in ("GET", "PUT"):
                     raise Fehler("Nicht gefunden", 404)
-                if m == "PUT":                                   # nur ein eingegebener Code ist ein Versuch; Abrufe des Pakets dürfen die Kopplung nicht abbrechen
-                    _kopplung["versuche"] += 1
+                # nur ein eingegebener Code ist ein Versuch (Abrufe des Pakets brechen nichts ab), gezählt je Absender: Fremde sperren nur sich selbst
+                if m == "PUT" and not versuch_zaehlen(self.client_address[0]):
+                    raise Fehler("Nicht gefunden", 404)
                 paket, schluessel = _kopplung["paket"], _kopplung["schluessel"]
             if m == "GET":
                 self._senden(200, paket, "application/octet-stream")
                 return None
             try:
-                kopf, inhalt = sicherung.auspacken(base64.b64decode(_text(self._body().get("daten"), "daten"), validate=True), schluessel=schluessel)
-                if kopf["art"] != "kopplung":
-                    raise ValueError
-            except ValueError:                                   # falscher Code, kaputtes Paket (auch SicherungFehler, binascii.Error)
+                kopf, inhalt = sicherung.auspacken(base64_lesen(self._body().get("daten"), "daten"), schluessel=schluessel)
+                if kopf["art"] != "kopplung" or kopf.get("geraet") == sicherung.geraet_lesen(self.daten_ordner)["geraet"]:
+                    raise ValueError                             # das eigene Paket aus dem GET zurück: koppelt nichts und beendet die Kopplung nicht
+            except (ValueError, Fehler):                         # falscher Code, kaputtes Paket oder Base64 (auch SicherungFehler)
                 raise Fehler("Der Code stimmt nicht")
             _koppel_merken(self.daten_ordner, inhalt, uebernehmen=False)
             with _KOPPEL_SCHLOSS:
@@ -69,7 +68,11 @@ class AblageRouten:
             if m == "GET":
                 if name not in namen:
                     raise Fehler("Nicht gefunden", 404)
-                self._senden(200, ziel.lesen(name), "application/octet-stream")
+                try:
+                    roh = ziel.lesen(name)
+                except sicherung.SicherungFehler:                # eben verschwunden (Gerät meldet sich ab): wie nie dagewesen
+                    raise Fehler("Nicht gefunden", 404)
+                self._senden(200, roh, "application/octet-stream")
                 return None
             if m not in ("PUT", "DELETE"):
                 raise Fehler("Nicht gefunden", 404)
@@ -77,18 +80,15 @@ class AblageRouten:
                 raise Fehler("Das ist die Sync-Datei des Servers selbst. Sie lässt sich nicht von außen ersetzen.")
             if m == "DELETE":
                 return self._ablage_loeschen(ziel, name, namen)
-            if name not in namen and len(namen) >= ABLAGE_GERAETE:
-                raise Fehler(f"Der Speicherort nimmt höchstens {ABLAGE_GERAETE} Geräte an")
             b = self._body()
-            try:
-                roh = base64.b64decode(_text(b.get("daten"), "daten"), validate=True)
-            except (binascii.Error, ValueError):
-                raise Fehler("daten: Datei als Base64 erwartet")
+            roh = base64_lesen(b.get("daten"), "daten")
             try:
                 sicherung.kopf_lesen(roh)
             except konfig.Meldung as e:                          # nur bewusste Meldungen; ein anderer ValueError bleibt intern (Server: „Ungültige Eingabe“)
                 raise Fehler(str(e))
-            erster = schreiben_pruefen(self.daten_ordner, ziel, name, roh, b.get("nachweis"), self.nur_ablage)
+            erster = schreiben_pruefen(self.daten_ordner, ziel, name, roh, b.get("nachweis"))
+            if name not in namen and len(namen) >= ABLAGE_GERAETE:   # erst nach dem Nachweis: Fremde erfahren nichts über die Belegung (wie platz_pruefen)
+                raise Fehler(f"Der Speicherort nimmt höchstens {ABLAGE_GERAETE} Geräte an")
             platz_pruefen(ziel, name, roh, namen)
             ziel.ablegen(name, roh)
             if erster:
@@ -101,12 +101,9 @@ class AblageRouten:
 
     def _ablage_loeschen(self, ziel, name: str, namen: list) -> dict:
         """DELETE /api/ablage/<Datei> (seit 22.11.2026): ein Gerät nimmt ein anderes aus dem Synchronisieren. Nur mit Schreib-Nachweis über die Datei,
-        die dort liegt, und einen leeren Inhalt (sicherung.LOESCH_INHALT); ohne Passwort auf dem Host löscht die Ablage nichts (strenger als beim Ablegen,
-        denn Löschen holt kein Nachweis zurück). Fehler 404 ohne Datei, 403 ohne gültigen Nachweis."""
+        die dort liegt, und einen leeren Inhalt (sicherung.LOESCH_INHALT); ohne Passwort auf dem Host löscht die Ablage nichts (wie beim Ablegen). Fehler 404 ohne Datei, 403 ohne gültigen Nachweis."""
         if name not in namen:
             raise Fehler("Nicht gefunden", 404)
-        if not sicherung.geraet_lesen(self.daten_ordner)["schluessel"]:
-            raise Fehler(sicherung.ABLAGE_NACHWEIS, 403, sicherung.NACHWEIS_KENNUNG)
         schreiben_pruefen(self.daten_ordner, ziel, name, sicherung.LOESCH_INHALT, self._body().get("nachweis"))
         ziel.loeschen(name)
         return {"ok": True}

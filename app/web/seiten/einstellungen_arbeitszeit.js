@@ -117,7 +117,7 @@ function kappzeitTeil(k) {
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
     <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
     <div class="zeile"${md("stempel")}><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
-    <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne „Über 10 Stunden freigegeben“</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
+    <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
     <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || 600)}">`;
 }
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
@@ -142,7 +142,7 @@ function kappzeitFelder(s) {
 async function regelnSpeichern() {
   const fa = $("#r-fa").value.trim(), modus = document.querySelector("input[name=r-modus]:checked").value;
   try {
-    const r = await api("PUT", "/konfig", {modus, ab: $("#r-ab").value, werte: {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: +$("#r-ut").value, zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: +$("#r-zt").value, elternzeit_kuerzen: $("#r-ek").checked,
+    const r = await api("PUT", "/konfig", {modus, ab: modus === "ab_datum" ? $("#r-ab").value : "", werte: {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: +$("#r-ut").value, zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: +$("#r-zt").value, elternzeit_kuerzen: $("#r-ek").checked,
       wochenstunden: $("#r-ws").value, arbeitstage: [...document.querySelectorAll("#r-tage input:checked")].map(e => e.value).join(","),
       fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, +$("#r-ho").value), gleittage_max: +$("#r-gt").value, familientage_max: +$("#r-ft").value,
       ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: +$("#r-zs").value, zutun_saldo_grenze: +$("#r-zg").value, zutun_saldo_minus: +$("#r-zm").value, stempel_mitternacht: $("#r-sm").checked,

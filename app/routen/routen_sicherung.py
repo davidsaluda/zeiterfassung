@@ -5,8 +5,6 @@ gesperrt), /api/handysicherung mit Unterrouten (nur Handy und Browser) GET /api/
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
-import base64
-import binascii
 import os
 import re
 import tempfile
@@ -19,7 +17,7 @@ from kern import eintraege_pruefen
 from routen import kopplung
 from daten import sicherung
 from daten.db import Db, nacht_fehler, sicherung_liste, sicherung_stand
-from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _text, plattform
+from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _text, base64_lesen, plattform
 
 VOR_WIEDERHERSTELLUNG = re.compile(r"vor-wiederherstellung-[0-9_\-]+\.db")
 HANDY_PLATTFORMEN = ("android", "browser")                 # haben die verschlüsselte Sicherung (sicherung.py)
@@ -84,17 +82,14 @@ class SicherungRouten:
                     raise Fehler("Diese Sicherung gibt es nicht")
                 quelle = os.path.join(ordner, name)
             else:
-                try:
-                    roh = base64.b64decode(str(b.get("daten") or ""), validate=True)
-                except (binascii.Error, ValueError):
-                    raise Fehler("daten: Datei als Base64 erwartet")
+                roh = base64_lesen(b.get("daten"), "daten")
                 if not roh:
                     raise Fehler("Keine Datei gewählt")
                 quelle = os.path.join(t, "hochgeladen.db")
                 with open(quelle, "wb") as f:
                     f.write(roh)
             try:
-                r = self.db.wiederherstellen(quelle, ordner)
+                r = self.db.wiederherstellen(quelle, ordner, neuester_stand=True)
             except konfig.Meldung as e:
                 raise Fehler(str(e))
         sicherung.sync_neu_lesen(self.daten_ordner)          # sonst liefe dieses Gerät still auseinander, bis ein anderes etwas ändert
@@ -107,7 +102,9 @@ class SicherungRouten:
         """Alles auf Anfang: wie Wiederherstellen mit einer leeren Datenbank. Der Stand davor wird gesichert (Datei vor-wiederherstellung-…db).
         Das Gerät verlässt auch das Synchronisieren: vorher ein letztes Synchronisieren mit abgemeldet=True an die eingetragenen Ziele (nur ein Versuch,
         sync.abmelden_versuchen, ohne db.lock), laufende Kopplung verworfen, Anschlüsse 8793 und 8794 zu, geraet.json auf die Vorgabe (Passwort-Schlüssel, gemerkte Schlüssel,
-        Token, Server, Merklisten, Module); nur die Gerätekennung bleibt (sicherung.geraet_zuruecksetzen)."""
+        Token, Server, Merklisten, Module); nur die Gerätekennung bleibt (sicherung.geraet_zuruecksetzen). Die Datenbank leert sich erst danach.
+        Scheitert ein Schritt, bleiben die Einträge, und geraet.json kommt wie vor dem Zurücksetzen zurück (Server-Fund 08.12.2026 Nr. 19);
+        die Anschlüsse öffnen dann im gemerkten Netz wieder (anschluesse.handler_zurueckgeben, sonst erst nach einem Neustart der App)."""
         if demo_an:
             raise Fehler("Im Demo-Modus lässt sich nichts zurücksetzen")
         if not self.daten_ordner:
@@ -116,19 +113,21 @@ class SicherungRouten:
             raise Fehler("Bitte bestätigen: Zurücksetzen löscht alle Einträge und Einstellungen")
         aus_vorher = sicherung.geraet_lesen(self.daten_ordner)["abgleich_aus"]
         sync.abmelden_versuchen(self.db, self.daten_ordner, lambda warten: self._sync_ziele(warten=warten))   # ohne db.lock: die Oberfläche bleibt bedienbar
+        davor = sicherung.geraet_lesen(self.daten_ordner)
         try:
             with self.db.lock:                                   # Reihenfolge wie überall: sync._SCHLOSS (hält _schreiben), dann db.lock
-                with tempfile.TemporaryDirectory() as t:
-                    leer = os.path.join(t, "leer.db")
-                    Db(leer)                                     # legt die leere Datenbank an (keine offene Verbindung)
-                    r = self.db.wiederherstellen(leer, os.path.join(self.daten_ordner, "sicherung"))
                 kopplung.koppeln_beenden()                       # vor dem Schließen von 8793: ein dort wartendes Koppeln findet keinen Code mehr
                 anschluesse.freigabe_schalten(self.__class__, False)
                 anschluesse.oberflaeche_schalten(self.__class__, self.daten_ordner, False)
                 sicherung.geraet_zuruecksetzen(self.daten_ordner)    # leert auch die Merklisten des Syncs und schaltet sein Modul wieder an
+                with tempfile.TemporaryDirectory() as t:         # zuletzt: Scheitert ein Schritt davor, sind die Einträge noch da
+                    leer = os.path.join(t, "leer.db")
+                    Db(leer)                                     # legt die leere Datenbank an (keine offene Verbindung)
+                    r = self.db.wiederherstellen(leer, os.path.join(self.daten_ordner, "sicherung"))
                 konfig.laden(self.db)
         except BaseException:                                    # nicht zurückgesetzt: sonst bliebe der Sync still aus und die Automatik meldete sich bei jedem Lauf ab
-            sicherung.geraet_aendern(self.daten_ordner, **{"abgleich_aus": aus_vorher})
+            sicherung.geraet_aendern(self.daten_ordner, **{**{k: v for k, v in davor.items() if k != "geraet"}, "abgleich_aus": aus_vorher})
+            anschluesse.handler_zurueckgeben(self.__class__, self.daten_ordner, davor)
             raise
         self.antworten.clear()
         self.gepackt.clear()
@@ -162,10 +161,7 @@ class SicherungRouten:
                         raise Fehler(sicherung.KEIN_ZIEL)
                     roh = ziel.lesen(_text(b["datei"], "Datei"))
                 else:
-                    try:
-                        roh = base64.b64decode(_text(b.get("daten"), "daten"), validate=True)
-                    except (binascii.Error, ValueError):
-                        raise Fehler("daten: Datei als Base64 erwartet")
+                    roh = base64_lesen(b.get("daten"), "daten")
                     if not roh:
                         raise Fehler("Keine Sicherung gewählt")
                 r = sicherung.wiederherstellen(self.db, ordner, roh, passwort or None)

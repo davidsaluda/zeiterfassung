@@ -116,6 +116,11 @@ def lesen(pfad: str) -> bytes:
         return f.read()
 
 
+def summe(pfad: str) -> str:
+    """SHA-256 einer Datei als Hex-Text. Die eine Summenfunktion der Bauwerkzeuge (release, fertige_apps, weitergabe_bauen)."""
+    return hashlib.sha256(lesen(pfad)).hexdigest()
+
+
 def _summe(daten: bytes) -> str:
     """SHA-256 der Bytes als Hex-Text."""
     return hashlib.sha256(daten).hexdigest()
@@ -602,9 +607,12 @@ def main(argumente: list) -> None:
         tests_laufen.vor_dem_bau()                          # alle Tests vor dem Bau: rot bricht ab
         try:                                                # Design-Prüfung vor dem Bau (fehlt in der Weitergabe-Kopie): ein Befund bricht ab
             import pruef_design
-            pruef_design.vor_dem_bau()
-        except ImportError:
+        except ModuleNotFoundError as fehler:
+            if fehler.name != "pruef_design":               # nur das fehlende Modul selbst; ein fehlender Baustein darin bricht ab
+                raise
             print("Design-Prüfung: nicht dabei (pruef_design.py fehlt), Bau ohne Prüfung.")
+        else:
+            pruef_design.vor_dem_bau()
     seite = bauen(ziel)
     roh, gepackt = groessen(seite)
     print(f"Web-App {VERSION} gebaut: {ziel}")

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 
 if os.name == "nt":                                          # nur Windows; der Import darf anderswo (Server, Tests) nicht scheitern
@@ -28,6 +29,7 @@ DATENBANK = "zeiterfassung.db"                              # nur ein Ordner „
 ZEITSTEMPEL = "%Y-%m-%d_%H%M%S"
 UMZUG_SPERRE = "Zeiterfassung.umzug.sperre"                 # neben dem Profil: Zwei gleichzeitige Starts ziehen nie zugleich um
 PROTOKOLL = "protokoll.txt"
+PROTOKOLL_TAUSCH = "tausch.txt"                              # Hilfsprogramm des Selbst-Updates: angehängt, protokoll.txt gehört der neuen Fassung
 FENSTER_PROFIL = "fenster"
 APP_PROFIL = "fenster-app"                                  # Speicher des eigenen App-Fensters (Cookies, Darstellung) im Datenordner
 ZEIGEN = "zeigen"                                           # ein zweiter Start legt diese Datei an: Das laufende App-Fenster kommt nach vorn
@@ -37,12 +39,32 @@ APP_NAMEN = frozenset(n + endung for n in (DATENBANK, "homeoffice.db", "demo.db"
     "geraet.json", "geraet.json.teil", LAEUFT, SPERRE, PROTOKOLL, ZEIGEN, FENSTER_PROFIL, FENSTER_PROFIL + "-firefox", APP_PROFIL,
     "sicherung", "abgleich", "profile"}
 TITEL = "Zeiterfassung"
+# Selbst-Update (Schnittstelle U „Windows-Tausch“): Die neue Zeiterfassung.exe aus <App>.neu tauscht die Ordner selbst. Die Befehlszeile
+# --tauschen --app --pid --daten bleibt in allen Fassungen gleich, weil immer die alte Fassung die neue aufruft.
+EXE = "Zeiterfassung.exe"
+NEU, ALT, KAPUTT = ".neu", ".alt", ".kaputt"
+TAUSCHEN = "--tauschen"
+UPDATE_TAUSCH = "HO_UPDATE_TAUSCH"                          # "1": vom Hilfsprogramm gestartet (Lebenszeichen schreiben, <App>.neu stehen lassen)
+UPDATE_VORHER = "HO_UPDATE_VORHER"                          # eigene Version der alten Fassung, nur für den Rückweg am Prüf-Spiegel
+WARTEN_ENDE, WARTEN_LEBEN = 30.0, 90.0                      # Sekunden: Ende der alten Fassung, Lebenszeichen der neuen
+WARTEN_BEENDEN = 10                                         # Sekunden nach terminate bzw. kill der neuen Fassung im Rückweg
+VOR_UPDATE = "vor-update"                                   # Sicherung der Datenbank vor dem Tausch (Ordner „sicherung“)
+UMBENENNEN_VERSUCHE = 20                                    # Windows gibt Ordner eines eben beendeten Prozesses (oder nach dem Virenscanner) erst kurz danach frei
 MARKIERUNG = ":Zone.Identifier"                             # Stream, mit dem Windows Dateien aus dem Internet markiert (Mark of the Web)
 NOTWEG = "Rechtsklick auf die Zip > Eigenschaften > Zulassen, danach neu entpacken"
 # Erste Anzeige im App-Fenster, bis der Dienst antwortet (fester Text, keine Daten, kein Skript): WebView2 startet so parallel zum Dienst.
 LADESEITE = ('<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Zeiterfassung</title><style>:root{color-scheme:light dark}'
              'body{margin:0;height:100vh;display:grid;place-items:center;font:1.1rem system-ui,sans-serif}</style></head>'
              '<body><p role="status">Zeiterfassung startet …</p></body></html>')
+# Startfehler (Fund 3, 08.12.2026): fester Text ohne Details; Einzelheiten nur im Protokoll
+STARTFEHLER = ("Die Zeiterfassung konnte nicht starten. Häufige Gründe: Die Datenbank ist gesperrt oder der Datenordner ist nicht beschreibbar. "
+               "Einzelheiten stehen in protokoll.txt im Datenordner der App (%LOCALAPPDATA%\\Zeiterfassung). Deine Daten bleiben.")
+STARTFEHLER_SEITE = ('<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Zeiterfassung</title><style>:root{color-scheme:light dark}'
+                     'body{margin:0;min-height:100vh;display:grid;place-items:center;font:1.1rem system-ui,sans-serif}p{max-width:34rem;padding:1.5rem}</style>'
+                     f'</head><body><p role="alert">{STARTFEHLER} Schließe dieses Fenster und starte die App neu.</p></body></html>')
+# Rückweg gescheitert (Ordner gesperrt): fester Text mit den Ordnernamen, ohne Pfad; Einzelheiten nur im Protokoll
+RUECKWEG_FEHLER = ("Das Update ist gescheitert, und die alte Version ließ sich nicht zurückholen. Sie liegt im Ordner „{alt}“ neben dem Ordner „{app}“: "
+                   "„{app}“ löschen, „{alt}“ in „{app}“ umbenennen und die App starten. Deine Daten bleiben.")
 NUR_WINDOWS = "Die Windows-App gibt es nur für Windows. Auf anderen Systemen: die Web-App im Browser."
 WEITERGEREICHT = 3.0                                        # endet der Browser-Prozess so schnell, hat ein schon laufender Browser das Fenster übernommen
 # Browser für das Fenster der App: Name -> Stellen unter Windows (Umgebungsvariable, Rest des Pfads). Die Reihenfolge gilt, solange die Person nichts gewählt hat.
@@ -284,7 +306,7 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
     except Exception as e:
         print(f"Kein eigenes App-Fenster ({type(e).__name__}: {e}), es öffnet sich der Browser", flush=True)
         return False
-    gescheitert = []
+    gescheitert, verworfen = [], threading.Event()            # verworfen: webview.start scheiterte, lauf nimmt den Browser (Fund 2)
     # der Dienst startet, während webview.start WebView2 und .NET lädt (bis zu Sekunden); der Wächter holt nur noch die Adresse ab
     adresse_kommt = {}
 
@@ -305,10 +327,16 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
             if "fehler" in adresse_kommt:
                 raise adresse_kommt["fehler"]
             fenster.load_url(adresse_kommt["wert"])
-        except Exception as e:                                  # Dienst startet nicht: Fenster zu, der Fehler geht an lauf weiter
-            gescheitert.append(e)
-            halt.set()
-        while not halt.wait(0.5):
+        except Exception as e:
+            if verworfen.is_set():                              # kein Fenster: lauf ist schon auf dem Browser-Weg, den darf der Wächter nicht beenden
+                return
+            gescheitert.append(e)                               # Dienst startet nicht: fester Text im Fenster, die Person schließt es (Fund 3)
+            try:
+                fenster.load_html(STARTFEHLER_SEITE)
+                e.gezeigt = True
+            except Exception:
+                halt.set()
+        while not halt.wait(0.5) and not verworfen.is_set():
             zeigen = os.path.join(daten, ZEIGEN)
             if os.path.exists(zeigen):
                 try:
@@ -325,6 +353,7 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
     try:
         webview.start(wache, private_mode=False, storage_path=os.path.join(daten, APP_PROFIL))
     except Exception as e:
+        verworfen.set()
         print(f"Das App-Fenster ließ sich nicht starten ({type(e).__name__}: {e}), es öffnet sich der Browser. "
               f"Stammt die Zip aus dem Internet: {NOTWEG}.", flush=True)
         return False
@@ -333,10 +362,243 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
     return True
 
 
-def _protokoll(daten: str) -> None:
-    """Die gebaute Fassung hat keine Konsole: Meldungen gehen in eine kleine Datei im Datenordner (bei jedem Start neu)."""
-    if sys.stdout is None or sys.stderr is None:
-        sys.stdout = sys.stderr = open(os.path.join(daten, PROTOKOLL), "w", encoding="utf-8", buffering=1)
+def _prozess_warten(pid: int, frist: float) -> bool:
+    """Wartet bis frist Sekunden auf das Ende des Prozesses pid (Windows: WaitForSingleObject). True, wenn er beendet ist oder nicht mehr da."""
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    griff = kernel.OpenProcess(0x00100000, False, pid)        # SYNCHRONIZE
+    if not griff:
+        return True                                         # kein solcher Prozess (mehr)
+    try:
+        return kernel.WaitForSingleObject(ctypes.c_void_p(griff), int(frist * 1000)) == 0
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(griff))
+
+
+def _programm_starten(befehl: list, umgebung: dict = None):
+    """Startet ein Programm unabhängig von diesem Prozess (ohne Konsole, ohne geerbte Ein- und Ausgabe) mit seinem eigenen Ordner als Arbeitsverzeichnis:
+    Windows benennt keinen Ordner um, der das Arbeitsverzeichnis eines laufenden Prozesses ist (sonst scheiterte der Tausch nach einem Start per Doppelklick)."""
+    return subprocess.Popen(befehl, env=umgebung, cwd=os.path.dirname(befehl[0]), close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+
+def _umbenennen(von: str, nach: str) -> None:
+    """os.rename mit Wiederholung: Ein eben beendeter Prozess hält Dateien unter Windows noch kurz. Fehler: OSError nach dem letzten Versuch."""
+    for versuch in range(UMBENENNEN_VERSUCHE):
+        try:
+            os.rename(von, nach)
+            return
+        except OSError:
+            if versuch == UMBENENNEN_VERSUCHE - 1:
+                raise
+            time.sleep(0.5)
+
+
+def tausch_argumente(argv: list):
+    """Befehlszeile des Hilfsprogramms: --tauschen --app <Ordner> --pid <Zahl> --daten <Ordner>. -> {"app", "pid", "daten"} oder None."""
+    if len(argv) != 7 or argv[0] != TAUSCHEN or argv[1::2][1:] != ["--pid", "--daten"] or argv[1] != "--app" or not argv[4].isdigit():
+        return None
+    return {"app": argv[2], "pid": int(argv[4]), "daten": argv[6]}
+
+
+def _auf_lebenszeichen_warten(daten: str, version: str, prozess, frist: float) -> bool:
+    """Wartet bis frist Sekunden, bis die neue Fassung ihr Lebenszeichen mit version schreibt. False, wenn sie vorher endet oder die Frist abläuft."""
+    from daten import update
+    ende = time.monotonic() + frist
+    while time.monotonic() < ende:
+        if update.lebenszeichen_lesen(daten) == version:
+            return True
+        if prozess.poll() is not None:
+            return False
+        time.sleep(0.1)
+    return update.lebenszeichen_lesen(daten) == version
+
+
+def _rueckweg(app: str, daten: str, version: str, prozess, starten) -> int:
+    """Die neue Fassung startete nicht: diese Version nicht erneut laden, beenden, <App> -> <App>.kaputt, <App>.alt -> <App>, alte Fassung starten. -> 1.
+    Kein Schritt endet mit Traceback (das Hilfsprogramm hat keine Konsole): Fehler kommen nur mit ihrer Art ins Protokoll. Scheitert das Umbenennen,
+    bleibt <App>.alt stehen und die Person sieht RUECKWEG_FEHLER mit den Ordnernamen."""
+    from daten import update
+    _versuchen(update.ablehnen, daten, version, "start")    # zuerst: auch wenn danach etwas scheitert, lädt die App diese Version nie wieder
+    if prozess is not None:
+        _versuchen(_beenden, prozess)
+    try:
+        shutil.rmtree(app + KAPUTT, ignore_errors=True)
+        if os.path.isdir(app):
+            _umbenennen(app, app + KAPUTT)
+        _umbenennen(app + ALT, app)
+    except OSError as e:
+        print("Rückweg:", type(e).__name__, flush=True)
+        name = os.path.basename(app)
+        startfehler_zeigen(RUECKWEG_FEHLER.format(app=name, alt=name + ALT))
+        return 1
+    _versuchen(starten, [os.path.join(app, EXE)], _alte_umgebung())
+    return 1
+
+
+def _beenden(prozess) -> None:
+    """Beendet die gestartete neue Fassung: terminate, nach WARTEN_BEENDEN Sekunden kill. Fehler: subprocess.TimeoutExpired, wenn auch kill nicht wirkt."""
+    prozess.terminate()
+    try:
+        prozess.wait(WARTEN_BEENDEN)
+    except subprocess.TimeoutExpired:
+        prozess.kill()
+        prozess.wait(WARTEN_BEENDEN)
+
+
+def _versuchen(schritt, *argumente) -> None:
+    """Ein Schritt des Rückwegs; ein Fehler kommt nur mit seiner Art ins Protokoll, die nächsten Schritte laufen weiter."""
+    try:
+        schritt(*argumente)
+    except Exception as e:                                  # jeder Fehler: das Hilfsprogramm soll die alte Fassung trotzdem zurückholen
+        print("Rückweg:", type(e).__name__, flush=True)
+
+
+def _alte_umgebung() -> dict:
+    """Umgebung für den Neustart der alten Fassung: ohne UPDATE_TAUSCH, mit ihrer eigenen Version (nur am Prüf-Spiegel wirksam)."""
+    from daten import update
+    umgebung = {k: v for k, v in os.environ.items() if k != UPDATE_TAUSCH}
+    umgebung[update.EIGENE] = os.environ.get(UPDATE_VORHER, "")
+    return umgebung
+
+
+def tauschen(app: str, pid: int, daten: str, quelle: str = None, warten=_prozess_warten, starten=_programm_starten, frist: float = WARTEN_LEBEN) -> int:
+    """Hilfsprogramm des Selbst-Updates (läuft als neue Zeiterfassung.exe aus <App>.neu = quelle): wartet auf das Ende der alten Fassung (pid),
+    <App> -> <App>.alt (ein älteres .alt wird ersetzt), quelle -> <App> kopiert, neue Fassung gestartet; sie muss binnen frist ihr Lebenszeichen schreiben,
+    sonst Rückweg (_rueckweg). Die Datenbank liegt außerhalb von <App> und bleibt unberührt. Rückgabe: 0 Erfolg, 1 sonst (alte Fassung läuft dann wieder,
+    oder sie lief noch und es wurde nichts getauscht), 2 bei fremdem Ziel (_tausch_ziel_passt, _tausch_daten_passt) oder Daten in <App>
+    (update.daten_im_app_ordner): nichts angefasst."""
+    from daten import update
+    quelle, version, prozess = quelle or basis(), update.eigene(), None
+    if not _tausch_ziel_passt(app, quelle) or not _tausch_daten_passt(daten, version) or update.daten_im_app_ordner(app, daten):
+        return 2
+    _versuchen(_protokoll, daten, PROTOKOLL_TAUSCH, "a", getattr(sys, "frozen", False))   # erst jetzt: --daten ist der eigene Datenordner
+    if not warten(pid, WARTEN_ENDE):                        # vorübergehend: sonst lehnte der nächste Start die Version wegen update_tauschversuch ab
+        _versuchen(update.scheitern, daten, "tausch")
+        return 1
+    try:
+        shutil.rmtree(app + ALT, ignore_errors=True)
+        update.lebenszeichen_loeschen(daten)
+        _umbenennen(app, app + ALT)
+    except OSError:                                         # nichts verschoben (meist kurz gesperrt): die alte Fassung wieder starten
+        update.scheitern(daten, "tausch")
+        starten([os.path.join(app, EXE)], _alte_umgebung())
+        return 1
+    try:
+        shutil.copytree(quelle, app)
+        prozess = starten([os.path.join(app, EXE)], {**os.environ, UPDATE_TAUSCH: "1"})
+        if _auf_lebenszeichen_warten(daten, version, prozess, frist):
+            return 0
+    except OSError:
+        pass
+    return _rueckweg(app, daten, version, prozess, starten)
+
+
+def _tausch_daten_passt(daten: str, version: str) -> bool:
+    """Ist --daten der Datenordner, der genau diese Version als bereit gemerkt hat (geraet.json „update_bereit“)? Nur lesen: Eine fremde Befehlszeile
+    lässt so in keinem anderen Ordner etwas schreiben (Ablehnen, Lebenszeichen)."""
+    from daten import sicherung
+    if not os.path.isfile(os.path.join(daten, sicherung.GERAET_DATEI)):    # geraet_lesen legte die Datei sonst an
+        return False
+    try:
+        b = sicherung.geraet_lesen(daten).get("update_bereit")
+    except OSError:
+        return False
+    return isinstance(b, dict) and b.get("version") == version
+
+
+def _tausch_ziel_passt(app: str, quelle: str) -> bool:
+    """Gehört --app zu diesem Hilfsprogramm? Nur, wenn es aus <app>.neu läuft und in <app> eine Zeiterfassung.exe liegt: Eine fremde Befehlszeile
+    lässt so keinen anderen Ordner löschen oder umbenennen."""
+    gleich = os.path.normcase(os.path.abspath(quelle)) == os.path.normcase(os.path.abspath(app) + NEU)
+    return gleich and os.path.isfile(os.path.join(app, EXE)) and not os.path.islink(app)
+
+
+def _sichern_vor_update(daten: str) -> None:
+    """Kopie der Datenbank nach sicherung/vor-update-<Zeit>.db (wie vor dem Wiederherstellen), wenn es sie gibt."""
+    pfad = os.path.join(daten, DATENBANK)
+    if os.path.isfile(pfad):
+        from daten.db import Db
+        Db(pfad)._kopie(VOR_UPDATE)
+
+
+def tausch_starten(daten: str, app: str, starten=_programm_starten) -> bool:
+    """Startet das Hilfsprogramm, wenn ein geprüftes Paket bereitliegt: Datenbank sichern, Paket nach <App>.neu entpacken (ein altes .neu wird ersetzt),
+    <App>.neu/Zeiterfassung.exe --tauschen … starten. Danach muss diese Fassung sofort enden. -> True, wenn das Hilfsprogramm läuft.
+    Ein Fehler steht danach in update_fehler; ein beschädigtes Paket wird abgelehnt, ein Dateifehler gilt als vorübergehend (update.scheitern).
+    Dann läuft diese Fassung normal weiter. Lief für diese Version schon ein Hilfsprogramm, und diese (alte) Fassung startet trotzdem wieder
+    (update_tauschversuch), tat es nichts: Die Version wird abgelehnt („start“), sonst endete jeder Start gleich wieder."""
+    import sqlite3                                          # erst hier: der zweite Start bleibt schnell
+    from daten import sicherung, update
+    b = update.bereit(daten)
+    if not b:
+        return False
+    if update.daten_im_app_ordner(app, daten):             # der Tausch zöge die Daten mit nach <App>.alt
+        update.scheitern(daten, "daten")
+        return False
+    if sicherung.geraet_lesen(daten).get("update_tauschversuch") == b["version"]:
+        update.ablehnen(daten, b["version"], "start")
+        return False
+    neu = app + NEU
+    try:
+        _sichern_vor_update(daten)
+        shutil.rmtree(neu, ignore_errors=True)
+        update.entpacken(update.paket_pfad(daten), neu)
+        umgebung = {**os.environ, update.EIGENE: b["version"], UPDATE_VORHER: update.eigene()}
+        sicherung.geraet_aendern(daten, update_tauschversuch=b["version"])
+        starten([os.path.join(neu, EXE), TAUSCHEN, "--app", app, "--pid", str(os.getpid()), "--daten", daten], umgebung)
+        return True
+    except update.UpdateFehler as e:
+        update.ablehnen(daten, b["version"], e.art)
+    except (OSError, sqlite3.Error):                        # vorübergehend (Sicherung, gesperrtes .neu, Platte voll): Version nicht sperren
+        update.scheitern(daten, "tausch")
+    shutil.rmtree(neu, ignore_errors=True)
+    return False
+
+
+def update_beim_start(daten: str, app) -> bool:
+    """Beim Start (E4 a): Reste eines Tauschs löschen und ein bereitliegendes Paket installieren. -> True, wenn das Hilfsprogramm läuft und diese
+    Fassung sofort enden muss. Ohne App-Ordner (Quelltext) nichts. Die vom Hilfsprogramm gestartete Fassung installiert nichts und meldet
+    „installiert“ erst mit dem Lebenszeichen (_lebenszeichen): Startet ihr Dienst nicht, bliebe die Meldung sonst nach dem Rückweg stehen.
+    Jeder Fehler hier kommt nur mit seiner Art ins Protokoll (-> False): Ein Update darf den Start nie verhindern."""
+    if not app:
+        return False
+    try:
+        update_aufraeumen(app)
+        if os.environ.get(UPDATE_TAUSCH) == "1":
+            return False
+        from daten import update
+        return update.art() == "still" and tausch_starten(daten, app)
+    except Exception as e:                                  # auch Fehler beim Merken des Fehlers (geraet.json gesperrt)
+        print("Update beim Start:", type(e).__name__, flush=True)
+        return False
+
+
+def update_aufraeumen(app: str) -> None:
+    """Beim Start: Reste eines Tauschs löschen (<App>.neu, <App>.kaputt); <App>.alt bleibt bis zum nächsten Tausch (Rückweg von Hand).
+    Die vom Hilfsprogramm gestartete Fassung lässt .neu stehen: Das Hilfsprogramm läuft noch daraus."""
+    if os.environ.get(UPDATE_TAUSCH) != "1":
+        shutil.rmtree(app + NEU, ignore_errors=True)
+    shutil.rmtree(app + KAPUTT, ignore_errors=True)
+
+
+def _protokoll(daten: str, name: str = PROTOKOLL, modus: str = "w", immer: bool = False) -> None:
+    """Die gebaute Fassung hat keine Konsole: Meldungen gehen in eine kleine Datei im Datenordner (Vorgabe: protokoll.txt, bei jedem Start neu).
+    immer: auch mit vorhandenem sys.stdout (das Hilfsprogramm läuft mit stdout auf DEVNULL, siehe _programm_starten)."""
+    if immer or sys.stdout is None or sys.stderr is None:
+        sys.stdout = sys.stderr = open(os.path.join(daten, name), modus, encoding="utf-8", buffering=1)
+
+
+def _zweiter_start(daten: str, fenster) -> int:
+    """Die App läuft schon: deren Fenster zeigen. Steht laeuft.json noch nicht (erste Sekunden) oder ist das eigene App-Fenster offen, legt dieser
+    Start „zeigen“ an; das App-Fenster holt sich dann selbst nach vorn (Fund 5). Im Browser-Weg öffnet er dessen Adresse. -> 0."""
+    laeuft = _laeuft_lesen(daten)
+    if laeuft and not _laeuft_lesen(daten, "app_fenster"):
+        fenster(adresse(*laeuft), daten)
+    else:
+        open(os.path.join(daten, ZEIGEN), "w").close()
+    return 0
 
 
 def _laeuft_lesen(daten: str, feld: str = ""):
@@ -374,24 +636,28 @@ def ordner_schuetzen(daten: str) -> None:
 def lauf(daten: str, fenster=fenster_oeffnen, halt: threading.Event = None, bereit=None) -> int:
     """Die App starten und warten, bis das Fenster geschlossen oder „App beenden“ gewählt wird. bereit(port, zugang): Rückruf für Tests."""
     ordner_schuetzen(daten)
-    _protokoll(daten)
     os.environ["HO_PLATTFORM"] = "desktop"
     sperre = Sperre(daten)
     if not sperre.bekommen():                               # läuft schon: nur das Fenster zeigen
-        laeuft = _laeuft_lesen(daten)
-        if laeuft and _laeuft_lesen(daten, "app_fenster"):
-            open(os.path.join(daten, ZEIGEN), "w").close()   # das laufende App-Fenster holt sich selbst nach vorn
-        elif laeuft:
-            fenster(adresse(*laeuft), daten)
-        return 0 if laeuft else 1
+        return _zweiter_start(daten, fenster)
+    _protokoll(daten)                                       # erst mit der Sperre: Ein zweiter Start leerte sonst das Protokoll der laufenden App (Fund 4)
     halt = halt or threading.Event()
     eigene_markierung_entfernen()                           # vor dem ersten „import webview“ (lädt pythonnet)
     eigen = fenster is fenster_oeffnen and app_fenster_da()     # Tests geben ein eigenes „fenster“ mit und bekommen den Browser-Weg
     if eigen:
         os.environ["HO_FENSTER"] = "app"                    # der Dienst bietet dann keine Browser-Wahl an
+    app = update_app_ordner()
+    if update_beim_start(daten, app):                       # das Hilfsprogramm tauscht die Ordner, sobald dieser Prozess endet
+        sperre.freigeben()
+        return 0
     zugang = secrets.token_hex(32)                          # gilt nur für diesen Start
     dienst = {}                                             # httpd und port, sobald der Dienst läuft; ende, sobald lauf aufräumt
     start_sperre = threading.Lock()                         # das Aufräumen wartet auf einen laufenden Start (Fenster zu während des Starts)
+
+    def installieren() -> None:
+        """POST /api/update/installieren: App beenden, danach startet lauf das Hilfsprogramm des Tauschs."""
+        dienst["installieren"] = True
+        halt.set()
 
     def starten() -> int:
         """Startet den Dienst genau einmal (im App-Fenster aus dessen Wächter, parallel zum Start der Anzeige) -> Port.
@@ -409,8 +675,10 @@ def lauf(daten: str, fenster=fenster_oeffnen, halt: threading.Event = None, bere
             port = dienst["httpd"].server_address[1]
             dienst["httpd"].RequestHandlerClass.beenden = halt.set
             _laeuft_schreiben(daten, port, zugang, eigen)
-            server.tagessicherung(db, daten)
+            dienst["httpd"].RequestHandlerClass.installieren = staticmethod(installieren)   # sonst bekäme sie den Handler als erstes Argument
             threading.Thread(target=dienst["httpd"].serve_forever, daemon=True).start()
+            _lebenszeichen(daten)
+            threading.Thread(target=server.tagessicherung, args=(db, daten), daemon=True).start()   # nach dem Start: die Seite wartet nicht aufs Kopieren (Fund 14)
             threading.Thread(target=server._lokale_automatik, args=(db, daten, halt), daemon=True).start()
             print(f"Zeiterfassung (Desktop) läuft auf Port {port}", flush=True)
             dienst["port"] = port
@@ -450,9 +718,65 @@ def lauf(daten: str, fenster=fenster_oeffnen, halt: threading.Event = None, bere
         except OSError:
             pass
         sperre.freigeben()
+        if dienst.get("installieren"):
+            jetzt_installieren(daten, app)
+
+
+def jetzt_installieren(daten: str, app: str, starten=_programm_starten) -> None:
+    """„Jetzt installieren“, nachdem der Dienst beendet ist: Hilfsprogramm starten (tausch_starten). Scheitert das, startet diese Fassung neu,
+    sonst wäre die App ohne Meldung weg; der Fehler steht dann in update_fehler."""
+    try:
+        if tausch_starten(daten, app, starten):
+            return
+    except OSError as e:                                    # auch das Merken des Fehlers scheiterte: trotzdem neu starten
+        print("Installieren:", type(e).__name__, flush=True)
+    starten([sys.executable], {k: v for k, v in os.environ.items() if k != UPDATE_TAUSCH})
+
+
+def update_app_ordner():
+    """Ordner der gebauten App für das Selbst-Update (update.app_ordner) oder None beim Arbeiten am Quelltext."""
+    from daten import update
+    return update.app_ordner()
+
+
+def _lebenszeichen(daten: str) -> None:
+    """Vom Hilfsprogramm gestartet: Der Dienst antwortet, also gilt das Update als installiert (update.installiert_melden), und das Lebenszeichen
+    beendet das Warten des Tauschs. Ein Schreibfehler hält den Start nicht an."""
+    if os.environ.get(UPDATE_TAUSCH) == "1":
+        from daten import update
+        try:
+            update.lebenszeichen(daten)                     # zuerst: ohne Lebenszeichen geht das Hilfsprogramm den Rückweg, „installiert“ wäre falsch
+            update.installiert_melden(daten)
+        except OSError as e:
+            print("Lebenszeichen:", type(e).__name__, flush=True)
+
+
+def startfehler_zeigen(text: str = STARTFEHLER) -> None:
+    """Zeigt text (Vorgabe STARTFEHLER) als Meldung von Windows (die gebaute App hat keine Konsole). Scheitert auch das, bleibt nur das Protokoll."""
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, TITEL, 0x10)     # MB_ICONERROR
+    except Exception:
+        pass
+
+
+def main(argv: list) -> int:
+    """Einstieg der gebauten App: Hilfsprogramm des Selbst-Updates (--tauschen …) oder die App. Scheitert der Start, sieht die Person eine feste
+    Meldung (außer das App-Fenster zeigte sie schon); der Traceback geht nur ins Protokoll, Rückgabe dann 1. -> Rückgabe für sys.exit."""
+    if argv[:1] == [TAUSCHEN]:                              # Hilfsprogramm des Selbst-Updates (läuft aus <App>.neu)
+        argumente = tausch_argumente(argv)
+        return tauschen(**argumente) if argumente else 2
+    try:
+        return lauf(datenordner())
+    except Exception as e:                                  # nicht weiterwerfen: die exe ohne Konsole zeigte sonst einen zweiten Dialog mit internen Pfaden
+        if not getattr(e, "gezeigt", False):
+            startfehler_zeigen()
+        if sys.stderr is not None:                          # vor _protokoll (Datenordner nicht beschreibbar) gibt es keins
+            traceback.print_exc()
+        return 1
 
 
 if __name__ == "__main__":
     if os.name != "nt":                                     # sonst bräche die Sperre ohne msvcrt mit einem Traceback ab
         sys.exit(NUR_WINDOWS)
-    sys.exit(lauf(datenordner()))
+    sys.exit(main(sys.argv[1:]))

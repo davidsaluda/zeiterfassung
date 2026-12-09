@@ -23,6 +23,8 @@ from daten.db import Db  # noqa: E402
 from routen import kopplung  # noqa: E402
 from routen.ziele import eigene_ablage  # noqa: E402
 from webtext import block, lesen  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen
 
 PW = "Gegen-Testpasswort-2034"
 SCHALTTAG = date(2032, 2, 29)
@@ -59,11 +61,7 @@ class DreiGeraete(unittest.TestCase):
 
     def geraet(self, name: str):
         """Ein Gerät mit eigenem Datenordner und Passwort: (Datenbank, Ordner)."""
-        o = os.path.join(self.t, name)
-        os.makedirs(o)
-        db = Db(os.path.join(o, "z.db"), sicherung.geraet_lesen(o)["geraet"])
-        sicherung.passwort_setzen(o, PW)
-        return db, o
+        return testhilfen.geraet_anlegen(self.t, name, PW, "z.db")
 
     def wolke_ziel(self):
         """Der gemeinsame Cloud-Ordner."""
@@ -230,7 +228,8 @@ class PasswortwechselUndAbweisung(DreiGeraete):
 
 
 class AbmeldenNach(unittest.TestCase):
-    """Fund 2: sync.abmelden_nach meldet nur ab, wenn das letzte Synchronisieren offen war und jeder Lauf dieses Aufrufs ok war."""
+    """Fund 2: sync.abmelden_nach meldet nur ab, wenn das letzte Synchronisieren offen war und die Abmeldung an jedem eingerichteten Ziel ankam
+    (Sync-Fund 8 vom 08.12.2026)."""
 
     def setUp(self):
         """Setzt schnelle Schlüsselrunden und legt ein Gerät mit eigener Datenbank an."""
@@ -251,34 +250,33 @@ class AbmeldenNach(unittest.TestCase):
 
     def test_ohne_lauf_bleibt_offen(self):
         sync.modul_setzen(self.o, True)
-        sync.abmelden_nach(self.o, [])
+        sync.abmelden_nach(self.o, self.ziel)
         self.assertTrue(sync.letzter_offen(self.o))
 
-    def test_ein_fehler_unter_mehreren_haelt_auf(self):
+    def test_fehlgeschlagener_lauf_haelt_auf(self):
         sync.modul_setzen(self.o, True)
-        sync.abmelden_nach(self.o, [{"ok": True}, {"ok": False, "fehler": "weg"}])
+        with unittest.mock.patch.object(self.ziel, "ablegen", side_effect=OSError(5, "weg")), self.assertRaises(sicherung.SicherungFehler):
+            sync.synchronisieren(self.db, self.o, self.ziel)
+        sync.abmelden_nach(self.o, self.ziel)
         self.assertTrue(sync.letzter_offen(self.o))
 
-    def test_lauf_ohne_ok_feld_zaehlt_als_fehler(self):
+    def test_lauf_ok_meldet_ab(self):
         sync.modul_setzen(self.o, True)
-        sync.abmelden_nach(self.o, [{}])
-        self.assertTrue(sync.letzter_offen(self.o))
-
-    def test_alle_ok_melden_ab(self):
-        sync.modul_setzen(self.o, True)
-        sync.abmelden_nach(self.o, [{"ok": True}, {"ok": True}])
+        sync.synchronisieren(self.db, self.o, self.ziel)
+        sync.abmelden_nach(self.o, self.ziel)
         self.assertFalse(sync.letzter_offen(self.o))
         self.assertTrue(sync.aus(self.o))
 
     def test_modul_an_wird_nie_abgemeldet(self):
-        sync.abmelden_nach(self.o, [{"ok": True}])
+        sync.synchronisieren(self.db, self.o, self.ziel)
+        sync.abmelden_nach(self.o, self.ziel)
         self.assertFalse(sicherung.geraet_lesen(self.o)["abgleich_abgemeldet"])
         self.assertFalse(sync.aus(self.o))
 
     def test_echter_letzter_lauf_traegt_die_abmeldung_in_die_datei(self):
         sync.modul_setzen(self.o, True)
-        erg = sync.synchronisieren(self.db, self.o, self.ziel)
-        sync.abmelden_nach(self.o, [erg])
+        sync.synchronisieren(self.db, self.o, self.ziel)
+        sync.abmelden_nach(self.o, self.ziel)
         g = sicherung.geraet_lesen(self.o)
         roh = open(os.path.join(self.ziel.ordner, sicherung.sync_name(g["geraet"])), "rb").read()
         _, inhalt = sicherung.auspacken(roh, schluessel=bytes.fromhex(g["schluessel"]))
@@ -313,7 +311,7 @@ class RouteJetztNachModulAus(ts.MitDienstK2):
         self._runden = sicherung.RUNDEN
         sicherung.RUNDEN = sicherung.RUNDEN_MIN
         self.addCleanup(setattr, sicherung, "RUNDEN", self._runden)
-        self.ziel = sicherung.TestZiel("lokal")
+        self.ziel = TestZiel("lokal")
         self.httpd.RequestHandlerClass.handy_ziel = self.ziel
         self.addCleanup(setattr, self.httpd.RequestHandlerClass, "handy_ziel", None)
         sicherung.passwort_setzen(self.ordner, PW)

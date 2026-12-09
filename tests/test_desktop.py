@@ -1,6 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Starter der portablen Desktop-Fassung (desktop.py): Datenordner, nur eine laufende App, lokaler Dienst, Fenster, Beenden."""
 import http.client
+import io
 import json
 import os
 import subprocess
@@ -190,7 +191,12 @@ class Starter(Grundlage):
         self.assertNotEqual(self.zugang, erstes_geheimnis)                  # je Start ein neues
         s, b = self.anfrage(e["port"], "GET", "/api/monat/2033/5")
         self.assertEqual(next(t for t in json.loads(b)["tage"] if t["datum"] == "2033-05-02")["ho"], "08:00")
-        self.assertIn(f"zeiterfassung-{date.today().isoformat()}.db", os.listdir(os.path.join(self.daten, "sicherung")))
+        sicherungen = os.path.join(self.daten, "sicherung")             # die Tagessicherung läuft seit 08.12.2026 nach dem Start im Hintergrund (Fund 14)
+        for _ in range(100):
+            if f"zeiterfassung-{date.today().isoformat()}.db" in (os.listdir(sicherungen) if os.path.isdir(sicherungen) else []):
+                break
+            threading.Event().wait(0.05)
+        self.assertIn(f"zeiterfassung-{date.today().isoformat()}.db", os.listdir(sicherungen))
         halt.set()
         faden.join(10)
         self.assertFalse(faden.is_alive())
@@ -496,6 +502,164 @@ class MarkierungAusDemInternet(unittest.TestCase):
     def test_hilfe_nennt_notweg(self):
         """Seit 23.11.2026 (Hilfe kurz) steht der Notweg im Wiki; die Hilfe verlinkt den Abschnitt zum Update, die README der Windows-App nennt ihn selbst."""
         self.assertIn('update: "Bedienung-Daten-und-Sync#neue-version-installieren-windows-und-android"', webtext.lesen("seiten/hilfe.js"))
+
+
+def falsches_webview(**teile):
+    """Ein Ersatz-Modul „webview“ mit den übergebenen Teilen (create_window, start); settings leer."""
+    import types
+    modul = types.ModuleType("webview")
+    modul.settings = {}
+    for name, wert in teile.items():
+        setattr(modul, name, wert)
+    return modul
+
+
+@unittest.skipUnless(os.name == "nt", "Die Desktop-Fassung gibt es nur für Windows")
+class HuellenFunde(Grundlage):
+    """Debugging 08.12.2026, Hüllen (Funde 2, 3, 4, 5, 14): Start und Beenden der Windows-App."""
+
+    def webview_setzen(self, modul):
+        """Setzt das Ersatz-Modul für diesen Test."""
+        alt = sys.modules.get("webview")
+        sys.modules["webview"] = modul
+        self.addCleanup(lambda: sys.modules.pop("webview") if alt is None else sys.modules.__setitem__("webview", alt))
+        self.addCleanup(os.environ.pop, "HO_FENSTER", None)
+
+    def test_fund2_waechter_haelt_den_browser_weg_nicht_an(self):
+        """Scheitert webview.start nach dem Start des Wächters, öffnet lauf den Browser; der Wächter darf danach halt nicht setzen."""
+        import types
+        faeden = []
+
+        def load_url(adresse):
+            """Wie pywebview ohne Fenster: wartet und meldet dann einen Fehler."""
+            threading.Event().wait(0.3)
+            raise RuntimeError("Fenster nie gezeigt")
+
+        def start(wache, **kw):
+            """Startet den Wächter wie pywebview und scheitert dann an der Fensteranlage."""
+            faden = threading.Thread(target=wache, daemon=True)
+            faden.start()
+            faeden.append(faden)
+            raise RuntimeError("Fensteranlage gescheitert")
+        self.webview_setzen(falsches_webview(create_window=lambda titel, **kw: types.SimpleNamespace(load_url=load_url, destroy=lambda: None),
+                                             start=start))
+        halt = threading.Event()
+        self.assertFalse(desktop.app_fenster(lambda: "http://127.0.0.1:1/", self.t.name, halt))
+        faeden[0].join(5)
+        self.assertFalse(faeden[0].is_alive())
+        self.assertFalse(halt.is_set())
+
+    def test_fund3_startfehler_im_fenster_sichtbar(self):
+        """Startet der Dienst nicht, zeigt das App-Fenster einen festen Text (ohne Details) und bleibt offen, bis die Person es schließt."""
+        import types
+        geladen, offen_beim_laden = [], []
+        halt = threading.Event()
+
+        def load_html(html):
+            """Merkt den Text und ob das Fenster da noch offen war."""
+            geladen.append(html)
+            offen_beim_laden.append(not halt.is_set())
+        fenster = types.SimpleNamespace(load_url=lambda adresse: None, load_html=load_html, destroy=lambda: None, restore=lambda: None, show=lambda: None)
+
+        def start(wache, **kw):
+            """Wächter im Faden; die Person schließt das Fenster, sobald der Fehlertext steht."""
+            threading.Thread(target=wache, daemon=True).start()
+            for _ in range(100):
+                if geladen:
+                    break
+                threading.Event().wait(0.05)
+        self.webview_setzen(falsches_webview(create_window=lambda titel, **kw: fenster, start=start))
+        with unittest.mock.patch.object(server, "erstellen", side_effect=OSError("INTERN Anschluss belegt")), \
+                unittest.mock.patch.object(desktop, "startfehler_zeigen") as meldung, self.assertRaises(OSError):
+            desktop.lauf(self.daten, halt=halt)
+        self.assertEqual(geladen, [desktop.STARTFEHLER_SEITE])
+        self.assertEqual(offen_beim_laden, [True])
+        self.assertNotIn("INTERN", geladen[0])
+        meldung.assert_not_called()
+
+    def test_fund3_startfehler_sonst_als_meldung(self):
+        """Ohne Fenster (Browser-Weg, Datenordner nicht beschreibbar): eine feste Meldung von Windows, einmal; der Traceback geht nur ins Protokoll,
+        main endet mit 1 statt mit der Ausnahme (sonst zeigte die exe ohne Konsole einen zweiten Dialog mit internen Pfaden)."""
+        protokoll = io.StringIO()
+        with unittest.mock.patch.object(desktop, "lauf", side_effect=OSError("INTERN")), unittest.mock.patch.object(desktop, "datenordner", return_value=self.daten), \
+                unittest.mock.patch.object(desktop, "startfehler_zeigen") as meldung, unittest.mock.patch.object(desktop.sys, "stderr", protokoll):
+            self.assertEqual(desktop.main([]), 1)
+        meldung.assert_called_once_with()
+        self.assertIn("INTERN", protokoll.getvalue())
+        fehler = OSError("schon im Fenster gezeigt")
+        fehler.gezeigt = True
+        with unittest.mock.patch.object(desktop, "lauf", side_effect=fehler), unittest.mock.patch.object(desktop, "datenordner", return_value=self.daten), \
+                unittest.mock.patch.object(desktop, "startfehler_zeigen") as meldung, unittest.mock.patch.object(desktop.sys, "stderr", None):
+            self.assertEqual(desktop.main([]), 1)                   # vor dem Protokoll (Datenordner nicht beschreibbar): kein stderr, trotzdem kein Absturz
+        meldung.assert_not_called()
+        self.assertNotIn("{", desktop.STARTFEHLER)
+
+    def test_fund4_zweiter_start_leert_das_protokoll_nicht(self):
+        os.makedirs(self.daten)
+        with open(os.path.join(self.daten, desktop.PROTOKOLL), "w", encoding="utf-8") as f:
+            f.write("Spur der laufenden App\n")
+        erste = desktop.Sperre(self.daten)
+        self.assertTrue(erste.bekommen())
+        try:
+            with unittest.mock.patch.object(sys, "stdout", None), unittest.mock.patch.object(sys, "stderr", None):
+                desktop.lauf(self.daten, lambda *a: None)
+        finally:
+            erste.freigeben()
+        with open(os.path.join(self.daten, desktop.PROTOKOLL), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "Spur der laufenden App\n")
+
+    def test_fund5_zweiter_start_in_den_ersten_sekunden(self):
+        """Sperre belegt, laeuft.json fehlt noch: trotzdem „zeigen“ anlegen, das erste Fenster holt sich nach vorn."""
+        os.makedirs(self.daten)
+        erste = desktop.Sperre(self.daten)
+        self.assertTrue(erste.bekommen())
+        try:
+            self.assertEqual(desktop.lauf(self.daten, lambda *a: None), 0)
+        finally:
+            erste.freigeben()
+        self.assertTrue(os.path.exists(os.path.join(self.daten, desktop.ZEIGEN)))
+
+    def test_fund14_tagessicherung_haelt_den_start_nicht_auf(self):
+        """Die Tagessicherung läuft nach dem Start des Dienstes im Hintergrund: Die Seite kommt, auch wenn das Kopieren dauert."""
+        frei, bereit, gesichert = threading.Event(), threading.Event(), threading.Event()
+
+        def langsam(db, daten):
+            """Tagessicherung, die erst nach dem Start fertig wird."""
+            frei.wait(10)
+            gesichert.set()
+        halt = threading.Event()
+        with unittest.mock.patch.object(server, "tagessicherung", langsam):
+            faden = threading.Thread(target=desktop.lauf, args=(self.daten, lambda *a: None, halt, lambda port, zugang: bereit.set()), daemon=True)
+            faden.start()
+            self.assertTrue(bereit.wait(5))
+            self.assertFalse(gesichert.is_set())
+            frei.set()
+            self.assertTrue(gesichert.wait(5))
+            halt.set()
+            faden.join(10)
+
+
+@unittest.skipUnless(os.name == "nt", "Die Desktop-Fassung gibt es nur für Windows")
+class JetztInstallieren(Grundlage):
+    """Selbst-Update: POST /api/update/installieren beendet die laufende App, danach startet lauf das Hilfsprogramm (tausch_starten)."""
+
+    def test_route_beendet_und_tauscht(self):
+        from daten import update
+        app = os.path.join(self.t.name, "Programme", "Zeiterfassung")
+        os.makedirs(app)
+        getauscht, bereit, halt, ergebnis = [], threading.Event(), threading.Event(), {}
+        with unittest.mock.patch.object(update, "app_ordner", return_value=app),                 unittest.mock.patch.object(update, "bereit", return_value={"version": "20990101.0000"}),                 unittest.mock.patch.object(desktop, "tausch_starten", lambda daten, ordner, starten: getauscht.append((daten, ordner)) or True):
+            def los():
+                """Startet die App im Browser-Weg und merkt die Rückgabe."""
+                ergebnis["code"] = desktop.lauf(self.daten, lambda *a: None, halt, lambda port, zugang: (setattr(self, "zugang", zugang), ergebnis.update(port=port), bereit.set()))
+            faden = threading.Thread(target=los, daemon=True)
+            faden.start()
+            self.assertTrue(bereit.wait(20))
+            s, _ = self.anfrage(ergebnis["port"], "POST", "/api/update/installieren", {})
+            self.assertEqual(s, 200)
+            faden.join(10)
+        self.assertFalse(faden.is_alive())
+        self.assertEqual((ergebnis["code"], getauscht), (0, [(self.daten, app)]))
 
 
 class NurWindows(unittest.TestCase):

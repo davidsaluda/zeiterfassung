@@ -8,19 +8,14 @@ Kalender Bayern ab Werk (Schaltjahr 2028): Hl. Drei Könige Do 06.01., Ostern 16
 Neujahr Mo 01.01.2029."""
 import json
 import os
-import tempfile
-import threading
 import unittest
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
-import server
-from daten import konfig
-from daten.db import Db
 from kern import bericht
 from kern.regeln import Abschnitt
-from tests.vorlage import SERVER_TAKT
+from tests import vorlage  # noqa: E402
 
 HEUTE_2028 = date(2027, 11, 26)       # Stichtag vor dem Jahr 2028: alle Vorschläge liegen in der Zukunft
 STERNE_DREI_AB = 4                    # Beispielgrenze aus dem Auftrag: ab 4 freien Tagen je Urlaubstag drei Sterne
@@ -55,9 +50,7 @@ class Basis(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine Temp-Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def vorschlaege(self, j=2028, heute=HEUTE_2028) -> list:
         """Alle Vorschläge des Jahres j am Tag heute."""
@@ -318,9 +311,7 @@ class RouteUrlaubJahrFelder(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank auf einem freien Port."""
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

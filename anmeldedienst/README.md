@@ -40,6 +40,7 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   `{"kennung", "passwort": <Code>}` antwortet 409, `{"kennung", "passwort", "passwort2", "code"}` legt fest.
 - „Neu anlegen“ (`/neu`): für alle, die die Seite erreichen, solange der Schalter offen ist (sonst eine freundliche Meldung, POST 403, kein Link auf der Anmeldeseite).
   Benutzername oder E-Mail, Anzeigename (freiwillig), Passwort zweimal (mindestens 8 Zeichen).
+  Fehlgeschlagene Anfragen zählen je Adresse (Grenze 30 wie bei der Anmeldung, danach 429). Ein vergebener Benutzername bekommt nur die Meldung „Diesen Benutzernamen kann man nicht nehmen. Bitte einen anderen wählen.“ (verrät nicht, ob es ihn gibt).
   Der Anmeldedienst erzeugt die ID, legt den Datenordner `PFOERTNER_PERSONEN/<id>` an (Vorgabe `/ablage/personen`, nie woanders), kopiert die Profile aus `PFOERTNER_PROFILE`
   (alle `*.json` nach `<datenordner>/profile/`, vorhandene bleiben), trägt die Person ein, startet ihren Dienst sofort, wartet höchstens 30 s, bis er seine Startzeile geschrieben hat und auf `/health` antwortet, und meldet sie direkt an.
   Neue Personen bekommen von der App das Voreinstellungs-Profil („Büro + Homeoffice“; beim ersten Start fragt die App „Wie arbeitest du?“). Fehler kommen als deutsche Meldung, die Eingaben bleiben stehen, außer den Passwörtern.
@@ -66,6 +67,7 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
     Sie bleibt über einen Neustart des Containers erhalten: `sitzungen.json` neben der Personenliste (atomar geschrieben, nur für den Besitzer lesbar)
     enthält je Sitzung nur den sha256 des Cookie-Werts, ID, Salz, Ablauf und Beginn, nie den Wert selbst. Geschrieben wird nur beim Anmelden, Abmelden,
     Beenden und Verlängern, nicht je Anfrage. Beim Start fallen abgelaufene Einträge weg; eine kaputte Datei gilt als leer.
+    Unter HTTPS heißt das Cookie `__Host-ho_sitzung` (Secure, Path=/, ohne Domain). Ältere Sitzungen gelten als `ho_sitzung` bis zu ihrem Ablauf weiter, Anmelden und Abmelden löschen das alte Cookie. Über http bleibt `ho_sitzung`.
     Gleitende Verlängerung: Wer die Seite benutzt und dessen letzte Verlängerung über einen Tag her ist, bekommt wieder 30 Tage ab jetzt (neues Cookie),
     höchstens 90 Tage nach der Anmeldung. Neues Passwort, Zurücksetzen, Sperre, Löschen und Abmelden beenden Sitzungen auch in der Datei;
     ein neues Passwort per Befehl (anderer Prozess) gilt über das Salz.
@@ -88,7 +90,7 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
 - Jede 401 des Anmeldedienstes trägt `X-Zeiterfassung-Anmeldedienst` und `X-Zeiterfassung-Pfoertner` mit demselben Wert: `anmeldung` (keine oder ungültige Sitzung)
   bzw. `geraet-ungueltig` (Geräte-Schlüssel auf der Ablage ungültig). Installierte Apps lesen nur den alten Kopf.
 - Abmelden: `POST /abmelden` per fetch mit JSON antwortet `{"ok": true}`, als Formular leitet es zur Anmeldung um. Die Seite `/abmelden` hat einen Knopf dafür.
-- `/health` ist 200, wenn alle laufenden Dienste ihre Startzeile geschrieben haben und auf `/health` antworten (gesperrte zählen nicht), sonst 503, auch solange ein Dienst neu startet. Die Antwort nennt seit 29.11.2026 dazu `version`, `alter_nachtsicherung_stunden` (älteste jüngste Nachtsicherung aller Dienste, ganze Stunden) und `platz_frei_prozent` (kleinster Wert), zusammengefasst ohne Personen, Pfade und Namen (`health_zusammenfassen`). Seit 30.11.2026 nur für angemeldete, nicht gesperrte Admins und für Anfragen aus dem Container selbst (Gegenstelle Loopback, kein `X-Forwarded-For`, `Forwarded` oder `X-Real-IP`, nicht vom Proxy, und `PFOERTNER_PROXY` eingetragen; `health_ausfuehrlich`). Alle anderen bekommen nur `ok` und `version` (die braucht das Ausrollen). Ohne `PFOERTNER_PROXY` steht beim Start ein Hinweis im Log (`TEXT_PROXY_LEER`).
+- `/health` ist 200, wenn alle laufenden Dienste ihre Startzeile geschrieben haben und auf `/health` antworten (gesperrte zählen nicht), sonst 503, auch solange ein Dienst neu startet. Die Antwort nennt seit 29.11.2026 dazu `version`, `alter_nachtsicherung_stunden` (älteste jüngste Nachtsicherung aller Dienste, ganze Stunden) und `platz_frei_prozent` (kleinster Wert), zusammengefasst ohne Personen, Pfade und Namen (`health_zusammenfassen`). Seit 30.11.2026 nur für angemeldete, nicht gesperrte Admins und für Anfragen aus dem Container selbst (Gegenstelle Loopback, kein `X-Forwarded-For`, `Forwarded` oder `X-Real-IP`, nicht vom Proxy, und `PFOERTNER_PROXY` eingetragen; `health_ausfuehrlich`). Alle anderen bekommen nur `ok` und `version` (die braucht das Ausrollen). Die Dienste werden gleichzeitig gefragt (höchstens 3 Sekunden, `GESUND_ZEIT`). Ein gutes Ergebnis gilt 3 Sekunden (`GESUND_MERKEN`), ein schlechtes 0,5 Sekunden (`GESUND_SCHLECHT_MERKEN`). Ohne `PFOERTNER_PROXY` steht beim Start ein Hinweis im Log (`TEXT_PROXY_LEER`).
 
 ## JSON-Wege des Anmeldedienstes (gehen nie an den Dienst)
 

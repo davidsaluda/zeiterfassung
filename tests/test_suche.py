@@ -1,21 +1,15 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Suche nach Tagen (Auftrag A6, 25.11.2026, kern/suche.py): Text in der Anmerkung, Art, Ort und Zeitraum; Treffer neueste zuerst.
 Nur Wegwerf-Datenbanken, nie die echte. Grenzfälle: Jahreswechsel, Schaltjahr, 0 Minuten, Tag über Mitternacht, Elternzeit, HO und Büro an einem Tag."""
-import os
-import tempfile
+import unicodedata
 import unittest
 from datetime import date
 
-from daten.db import Db
 from kern import suche
 from kern.regeln import ELTERNZEIT
+from tests.vorlage import frisch  # noqa: E402
 
 VON, BIS = date(2025, 1, 1), date(2028, 12, 31)
-
-
-def frisch():
-    """Leere Wegwerf-Datenbank im Temp-Ordner."""
-    return Db(os.path.join(tempfile.mkdtemp(), "s.db"))
 
 
 def finden(db, text="", arten=(), ort="", von=VON, bis=BIS, zeitformat="hhmm"):
@@ -87,6 +81,18 @@ class Suche(unittest.TestCase):
         self.assertTrue(aus.startswith(suche.AUSLASSUNG) and aus.endswith(suche.AUSLASSUNG))
         self.assertLessEqual(len(aus), suche.AUSSCHNITT_LAENGE + 2 * len(suche.AUSLASSUNG))
         self.assertEqual(finden(self.db, "arzttermin")["treffer"][0]["notiz"], "Arzttermin am Morgen")   # kurz: ganz
+
+    def test_ausschnitt_mit_vielen_scharfen_s_vor_dem_treffer(self):
+        """casefold macht aus „ß“ zwei Zeichen; der Ausschnitt muss trotzdem den Treffer zeigen."""
+        aus = suche.ausschnitt("Maß " * 45 + "Termin" + " x" * 100, "termin")
+        self.assertIn("Termin", aus)
+
+    def test_umlaute_in_zerlegter_schreibweise(self):
+        """Notiz in NFD („u“ + Trema, etwa von macOS) findet die Eingabe in NFC und umgekehrt."""
+        nfd = unicodedata.normalize("NFD", "Termin bei Müller")
+        self.db.tag_setzen(date(2026, 2, 4), 60, 0, "", nfd)
+        self.assertEqual(daten(finden(self.db, "Müller")), ["2026-02-04"])
+        self.assertEqual(daten(finden(self.db, unicodedata.normalize("NFD", "MÜLLER"))), ["2026-02-04"])
 
     def test_hoechstens_treffer_max_mit_hinweis(self):
         db = frisch()

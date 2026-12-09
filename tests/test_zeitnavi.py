@@ -3,15 +3,14 @@
 Tag als Reiter und am Rechner der Tag rechts daneben (aufbau.md 4, 11). Die reinen Regeln rechnet Node nach."""
 import json
 import os
-import re
 import shutil
-import subprocess
 import sys
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 HEUTE = "2026-11-19"
 REINE = ("isoZuDatum", "datumZuIso", "kwJahr", "zeitZeitraum", "zeitParameter", "zeitDatumFuer", "zeitBlaetternDatum")
@@ -29,7 +28,7 @@ def node(ausdruecke: list) -> list:
     konstanten = [z for z in text.splitlines() if z.startswith("const ZEIT_JAHR")]                # Grenzen und Wörter der Regeln
     quelle = "\n".join(konstanten + [block(text, f"function {n}(") for n in REINE])
     prog = quelle + "\nconsole.log(JSON.stringify([" + ",".join(ausdruecke) + "]));"
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+    return node_json(prog)
 
 
 class ZeitGemeinsamesDatum(unittest.TestCase):
@@ -197,7 +196,7 @@ def wischen(faelle: dict) -> dict:
     konstanten = [z for z in text.splitlines() if z.startswith(("const ZEIT_SEITEN", "const WISCH_"))]
     quelle = "\n".join(konstanten + ["let wischAnfang = null;", WISCH_BUEHNE] + [block(text, f"function {n}(") for n in WISCH_FUNKTIONEN])
     prog = quelle + f"\nconst F = {json.dumps(faelle)};\nconsole.log(JSON.stringify(Object.fromEntries(Object.entries(F).map(([n, f]) => [n, fall(f)]))));"
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+    return node_json(prog)
 
 
 class Wischen(unittest.TestCase):
@@ -339,7 +338,7 @@ s.hidden = false; s.innerHTML = "<form>"; s.dataset = {d: "2026-11-27", geaender
 lauf("handy", "tag"); zeitDatum = "2026-11-28";                   // am Handy zum nächsten Tag geblättert
 aus.andererTag = lauf("web", "tag");
 console.log(JSON.stringify(aus));"""
-        aus = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
+        aus = node_json(prog)
         self.assertEqual(aus, {"handy": [True, "<form>"], "handyNeu": [True, "<form>"], "web": [False, "<form>"],
                                "ohneAenderung": [True, ""], "andereSeite": [True, ""], "andererTag": [True, ""]})
         self.assertIn("zeitSpalteAnpassen();", block(lesen("darstellung.js"), "function darstellung("))

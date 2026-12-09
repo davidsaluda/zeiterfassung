@@ -36,6 +36,8 @@ AUFGEFUELLT = "aufgefüllt"                                  # Hinweis bei „Kr
 
 
 KRANK_IM_DIENST_AUFGEFUELLT = "davon Krank im Dienst aufgefüllt"   # Zeile unter der Ist-Zeit wie auf der Seite Monat (auffuellZeile)
+DAVON_BEFREIT = "davon Dienstbefreiung"                       # Zeile unter der Ist-Zeit: stundenweise Dienstbefreiung (zählt im Ist, nicht in der Quote)
+BEFREIT_HINWEIS = "Dienstbefreiung {}"                        # Hinweis am Tag mit stundenweiser Dienstbefreiung (Monatsbericht, Monatsnachweis)
 ERHOLUNG = "Erholungsurlaub"                                 # Kennzahl und Spalte: nur Erholungsurlaub, Angesparter Urlaub zählt getrennt
 MONAT_ABWESEND = [(ERHOLUNG, "urlaub"), ("Gleittage", "gleittage"), ("Krank", "krank")]   # Kennzahlen nur, wenn sie zutreffen (bericht.zutreffend)
 
@@ -47,7 +49,8 @@ def monat_dokument(db, j: int, m: int, zeitformat: str = "hhmm") -> list:
     d = stempel.mit_eintraegen(db, bericht.monat(db, j, m, zeitformat), zeitformat)
     kapp = any(z.get("kappzeit") for z in d["tage"])
     t, s = d["text"], d["summe"]
-    ist = [("Ist-Zeit", t["ist"])] + ([(KRANK_IM_DIENST_AUFGEFUELLT, t["aufgefuellt"])] if s["aufgefuellt_min"] else [])
+    ist = ([("Ist-Zeit", t["ist"])] + ([(KRANK_IM_DIENST_AUFGEFUELLT, t["aufgefuellt"])] if s["aufgefuellt_min"] else [])
+           + ([(DAVON_BEFREIT, t["befreit"])] if s["befreit_min"] else []))
     if konfig.fuer(date.today())["ho_modus"] in EIN_ORT:
         kopf = ist
     else:
@@ -57,7 +60,7 @@ def monat_dokument(db, j: int, m: int, zeitformat: str = "hhmm") -> list:
     for z in d["tage"]:
         ist = z["ist_min"]
         auf = f"{AUFGEFUELLT} {z['aufgefuellt']}" if z["aufgefuellt"] else ""
-        info = " · ".join(x for x in (z["feiertag"], ARTEN[z["art"]] if z["art"] else "", zaehlt_nicht(z), zeitumstellung(z), auf, z["notiz"]) if x)
+        info = " · ".join(x for x in (z["feiertag"], ARTEN[z["art"]] if z["art"] else "", zaehlt_nicht(z), zeitumstellung(z), auf, befreit_hinweis(z), z["notiz"]) if x)
         zeile = Zeile([f"{z['tag']}. {z['wt']}", z["ho"] or "", z["dst"] or "", fmt_dauer(ist, zeitformat) if ist else "", z["soll_zeit"],
                        *([z.get("kappzeit", "")] if kapp else []), info])
         zeile.frei = bool(z["feiertag"])                     # Feiertage erscheinen grau wie Samstag und Sonntag
@@ -297,14 +300,15 @@ NACHWEIS_KRANK = ("krank", "krank_attest", "kind_krank")
 NACHWEIS_OHNE_NOTIZ = NACHWEIS_KRANK + ("krank_dienst",)
 # Arten ohne Arbeitsstunden. Bewusst kein Rückgriff auf regeln.ARTEN: eine neue Art darf nie als „Krank …“ im Nachweis landen.
 NACHWEIS_ARTEN = {"urlaub": "Erholungsurlaub", "angespart": "Angesparter Urlaub", "gleittag": "Gleittag (Überstundenabbau)", "freizeit": "Freizeitausgleich (Überstundenabbau)",
-                  **dict.fromkeys(NACHWEIS_KRANK, NACHWEIS_ABWESEND), "familientag": "Familientag", "elternzeit": "Elternzeit", "sonderurlaub_tag": "Sonderurlaub"}
+                  **dict.fromkeys(NACHWEIS_KRANK, NACHWEIS_ABWESEND), "familientag": "Familientag", "elternzeit": "Elternzeit", "sonderurlaub_tag": "Sonderurlaub",
+                  "dienstbefreiung_tag": "Dienstbefreiung"}
 NACHWEIS_SPALTEN = ["Tag", "Stunden", "Anmerkung"]
 NACHWEIS_SPALTEN_ZEITEN = ["Tag", "Kommen", "Gehen", "Pause", "Stunden", "Anmerkung"]
 KAPPZEIT = "Kappzeit"                                       # Spalte nur, wenn ein Tag Kappzeit hat (Auftrag vom 25.11.2026)
 # Summen in einer Zeile statt vier: so passt die Unterschrift mit 2,5 cm Platz auch bei 31 Tagen auf die erste Seite
 NACHWEIS_ANGESPART = "Angesparter Urlaub (Tage)"           # eigene Summe: Erholungsurlaub und Angesparter Urlaub werden nie zusammengezählt
 NACHWEIS_SUMMEN = [("Arbeitsstunden gesamt", "stunden"), ("Erholungsurlaub (Tage)", "urlaub"), (NACHWEIS_ANGESPART, "angespart"), ("Gleittage", "gleittage"),
-                   ("Freizeitausgleich (Tage)", "freizeit")]
+                   ("Freizeitausgleich (Tage)", "freizeit"), ("Dienstbefreiung (Tage)", "dienstbefreiung"), ("Dienstbefreiung stundenweise (Stunden)", "befreit")]
 NACHWEIS_TAGE_AUS_SUMME = ("urlaub", "angespart", "gleittage")   # zählt regeln.summe (über bericht.monat), damit der Nachweis dieselben Tage zählt wie die App
 NACHWEIS_PFLICHT = "stunden"                                # Arbeitsstunden gesamt stehen immer da, die anderen Summen nur über 0 (Auftrag 29.11.2026)
 NACHWEIS_ORT_DATUM, NACHWEIS_UNTERSCHRIFT, NACHWEIS_VORGESETZT = "Ort, Datum", "Unterschrift", "Vorgesetzter/Vorgesetzte"
@@ -410,13 +414,18 @@ def zaehlende_tage(db, tage: list) -> list:
 
 
 def _anmerkung(z: dict) -> str:
-    """Anmerkung eines Tages: Feiertag, Art, Hinweis „Zählt nicht“ (zaehlt_nicht), Vermerk Zeitumstellung und Notiz mit „ · “; an Kranktagen nur „abwesend“
-    (bei Krank im Dienst nichts), ohne Notiz."""
+    """Anmerkung eines Tages: Feiertag, Art, Hinweis „Zählt nicht“ (zaehlt_nicht), Vermerk Zeitumstellung, Dienstbefreiung und Notiz mit „ · “;
+    an Kranktagen nur „abwesend“ (bei Krank im Dienst ohne Art) und die gezählte Dienstbefreiung, ohne Notiz."""
     feiertag = z["feiertag"] if z["frei"] else ""          # an Soll-Tagen (Faschingsdienstag) steht dort das Soll, das der Nachweis nicht zeigt
     art = NACHWEIS_ARTEN.get(z["art"], "")
     if z["art"] in NACHWEIS_OHNE_NOTIZ:
-        return " · ".join(t for t in (feiertag, art) if t)
-    return " · ".join(t for t in (feiertag, art, zaehlt_nicht(z), zeitumstellung(z), notiz_bereinigen(z["notiz"])) if t)
+        return " · ".join(t for t in (feiertag, art, befreit_hinweis(z)) if t)
+    return " · ".join(t for t in (feiertag, art, zaehlt_nicht(z), zeitumstellung(z), befreit_hinweis(z), notiz_bereinigen(z["notiz"])) if t)
+
+
+def befreit_hinweis(z: dict) -> str:
+    """Hinweis „Dienstbefreiung hh:mm“ an einem Tag mit stundenweiser Dienstbefreiung (Monatszeile von bericht.monat), sonst ""."""
+    return BEFREIT_HINWEIS.format(z["befreit"]) if z.get("befreit") else ""
 
 
 def _nachweis_tag(z: dict, zeitformat: str) -> tuple:
@@ -432,16 +441,24 @@ def _nachweis_tag(z: dict, zeitformat: str) -> tuple:
              "bloecke": _nachweis_bloecke(z, anmerkung, stunden) if minuten else []}, minuten)
 
 
+def _befreit_summe(s: dict, zeitformat: str) -> dict:
+    """Summen der Dienstbefreiung für den Monatsnachweis (ganze Tage, stundenweise als Text und Minuten), nur wenn es welche gibt: sonst bleibt
+    die Summe wie vor dem 09.12.2026."""
+    if not (s["dienstbefreiung"] or s["befreit_min"]):
+        return {}
+    return {"dienstbefreiung": s["dienstbefreiung"], "befreit": fmt_dauer(s["befreit_min"], zeitformat), "befreit_min": s["befreit_min"]}
+
+
 def nachweis_daten(db, j: int, m: int, kopf=None, zeitformat: str = "hhmm") -> dict:
     """Monatsnachweis als Daten (Vorschau und Grundlage der Dateien): alle Kalendertage, Kopf, Summen. Keine eigene Rechnung, nur bericht.monat.
     Eingaben: Db, Jahr, Monat 1–12, Kopf {name, arbeitgeber, personalnummer, ort, datum, zweite, vorgesetzt} (fehlt = leer), Zeitformat „hhmm“/„dezimal“. Tage vor „Erfassung gültig ab“
     (Startwerte der Datenbank) bleiben leer und zählen nicht in die Summen. Rückgabe: {jahr, monat, name, kopf, tage: [{datum, tag, wt, frei, kommen, gehen,
-    pause, stunden, anmerkung, bloecke: [{kommen, gehen, pause, stunden, anmerkung}]}], summe: {stunden, urlaub, angespart, gleittage, freizeit}, unterschrift: siehe _unterschrift}.
+    pause, stunden, anmerkung, bloecke: [{kommen, gehen, pause, stunden, anmerkung}]}], summe: {stunden, urlaub, angespart, gleittage, freizeit, mit Dienstbefreiung dazu dienstbefreiung, befreit, befreit_min}, unterschrift: siehe _unterschrift}.
     Urlaub, Angesparter Urlaub und Gleittage aus der Summe von bericht.monat (regeln.summe: nur Werktage außerhalb der Elternzeit, je eigener Zähler),
     Freizeitausgleich nur an Soll-Tagen. Fehler: ValueError bei Monat außerhalb 1–12 oder unbekanntem Zeitformat."""
     d = stempel.mit_eintraegen(db, bericht.monat(db, j, m), zeitformat)
     tage, minuten = [], 0
-    summe = {k: d["summe"][k] for k in NACHWEIS_TAGE_AUS_SUMME} | {"freizeit": 0}
+    summe = {k: d["summe"][k] for k in NACHWEIS_TAGE_AUS_SUMME} | {"freizeit": 0} | _befreit_summe(d["summe"], zeitformat)
     for z in d["tage"]:
         zeile, n = _nachweis_tag(z, zeitformat)
         tage.append(zeile)
@@ -472,7 +489,7 @@ def nachweis_dokument(daten: dict, mit_zeiten: bool = False) -> list:
             zeile.frei = t["frei"]
             zeilen.append(zeile)
     s, u = daten["summe"], daten["unterschrift"]
-    summen = [(text, k) for text, k in NACHWEIS_SUMMEN if k == NACHWEIS_PFLICHT or bericht.zutreffend(k, s[k])]
+    summen = [(text, k) for text, k in NACHWEIS_SUMMEN if k == NACHWEIS_PFLICHT or bericht.zutreffend(k, s.get(f"{k}_min", s.get(k, 0)))]   # Stunden als Text: zählt die Minuten
     spalten = [(u["ort_datum"], NACHWEIS_ORT_DATUM, ""), ("", NACHWEIS_UNTERSCHRIFT, u["name"])] + ([("", NACHWEIS_VORGESETZT, u["vorgesetzt"])] if u["zweite"] else [])
     return [("h", f"Monatsnachweis {daten['name']} {daten['jahr']}"), ("p", f"Erstellt am {date.today().strftime('%d.%m.%Y')}"),
             ("t", ["Angabe", "Wert"], [[text, daten["kopf"][k]] for k, text in NACHWEIS_KOPF]),

@@ -718,18 +718,21 @@ class DesignD4Leiste(unittest.TestCase):
         self.assertFalse([b for b in bloecke(css, "body[data-design=web]#seite") if "border-right" in b or "background:var(--card)" in b])   # auch die Grundregel
 
     def test_seitenleiste_fasst_alle_schnell_symbole(self):
-        """Auftrag 26.11.2026: Die Seitenleiste am Rechner ist genau so breit, dass alle sechs Schnell-Symbole (Hilfe, Wolke, Farbe, Heute, Lupe,
-        Abmelden) zu 44 px mit gleichem Abstand und dem Innenabstand der Leiste in eine Zeile passen; ihre Breite errechnet sich daraus (eine Stelle),
+        """Auftrag 26.11.2026: Die Seitenleiste am Rechner ist genau so breit, dass alle Schnell-Symbole (Hilfe, Wolke, Farbe, Heute, Lupe,
+        mit Anmeldedienst auch Abmelden) zu 44 px mit gleichem Abstand und dem Innenabstand der Leiste in eine Zeile passen; ihre Breite errechnet sich daraus (eine Stelle),
         und keine Regel blendet am Rechner die Lupe aus."""
         css = norm(alle_stile())
         breite = [b for b in bloecke(css, "body[data-design=web]") if "--seite-b:" in b]
         self.assertEqual(len(breite), 1, breite)
-        for teil in ("--schnell-zahl:6", "--schnell-knopf:44px", "--schnell-abstand:3px", "--leiste-innen:16px",
+        for teil in ("--schnell-zahl:5", "--schnell-knopf:44px", "--schnell-abstand:14px", "--leiste-innen:16px",
                      "--seite-b:calc(var(--schnell-zahl)*var(--schnell-knopf)+(var(--schnell-zahl)-1)*var(--schnell-abstand)+2*var(--leiste-innen))"):
             self.assertIn(teil, breite[0])
         self.assertIn("gap:var(--schnell-abstand)", "".join(bloecke(css, "body[data-design=web].schnell-leiste")))
         self.assertIn("padding:22pxvar(--leiste-innen)", "".join(bloecke(css, "body[data-design=web]#seite")))
         self.assertNotIn("body[data-design=web].schnell-leiste:has(#abmelden-knopf)#suche-knopf{display:none}", css)
+        # Sichtung 08.12.2026 Fund 1: fünf Symbole mit 14 px Lücke füllen die Leiste (308 px); mit Abmelden (Anmeldedienst) sechs mit 8 px (336 px),
+        # nie unter 8 px zwischen zwei Tippzielen
+        self.assertIn("body[data-design=web]:has(#abmelden-knopf){--schnell-zahl:6;--schnell-abstand:8px}", css)
 
     def test_kachel_am_handy_ohne_doppelten_rand(self):
         """Entscheidung 23.11.2026: Kacheln der Übersicht haben am Handy 16 px Innenabstand (--kachel-innen); der Rand von 16 px, den die Kinder
@@ -871,6 +874,184 @@ class DesignBildfundeA(unittest.TestCase):
         css = norm(seiten_css(["urlaub"]))
         self.assertIn("margin-bottom:14px", "".join(bloecke(css, ".hinweis.nach-karten")))
         self.assertIn('<p class="hinweis nach-karten">Anspruch, Übertrag', lesen("seiten/urlaub.js"))
+
+
+class KeineTotenRegeln(unittest.TestCase):
+    """Funde 08.12.2026 Nr. 9 bis 12: Regeln für Klassen und IDs, die kein Skript erzeugt (.ring .zone, .farbe-eigen, .drei-sp, #pl-von/#pl-bis)."""
+
+    TOT = (".zone", ".farbe-eigen", ".drei-sp", "#pl-von", "#pl-bis")
+
+    def test_keine_regel_ohne_element(self):
+        for datei in glob.glob(os.path.join(WEB, "**", "*.css"), recursive=True):
+            text = open(datei, encoding="utf-8").read()
+            for name in self.TOT:
+                with self.subTest(datei=os.path.relpath(datei, WEB), name=name):
+                    self.assertIsNone(re.search(re.escape(name) + r"(?![\w-])", text))
+
+class DesignTippflaechenBeideDesigns(unittest.TestCase):
+    """Sichtung 08.12.2026, Funde 3, 4 und 9: Tippflächen mindestens 44 px gelten im Web-Design wie am Handy (Regel „Design und Bedienung“ gilt für
+    Web und Handy; Tablet quer und Touch-Laptop zeigen das Web-Design). Vorher im Web-Design: Standardknöpfe und Felder 40 px, Jahr-Pfeile 34 × 32,
+    „Heute“ in der Jahresleiste 32 px hoch, „?“ an den Zahlen 28 × 28, Segmente 34 px, „Automatisch“ 32 px, Sprunglink 42 px."""
+
+    BEIDE = ("body[data-design] .jahr button", "body[data-design] .kopf button", "body[data-design] .seg button", "body[data-design] .kal-wahl button",
+             "body[data-design] .stepper button", "body[data-design] .zeile button.gef", "body[data-design] .hilfe-knopf",
+             "body[data-design] tr.klick td",   # Monatszeilen der Jahresübersicht (Sichtung 08.12.2026: im Web-Design 40 px)
+             "body[data-design] .farben button")   # Akzentfarben unter Einstellungen › Aussehen (im Web-Design 40 × 40)
+
+    def test_zaehler_innen_44(self):
+        """Der Zähler (.stepper) ist so hoch wie die Felder daneben (var(--h)), Plus und Minus füllen ihn ganz (im Web-Design 44 px): der 1-px-Rand
+        ist ein Umriss nach innen (outline-offset:-1px) statt border, nimmt also keine Höhe. Vorher 46 px außen, 2 px über den Nachbarn in .reihe."""
+        regeln = "".join(bloecke(alle_stile(), ".stepper"))
+        self.assertIn("height:var(--h)", regeln)
+        self.assertNotIn("46px", regeln)
+        self.assertIn("outline:1pxsolidvar(--feld-rand);outline-offset:-1px", regeln)   # bloecke() entfernt Leerzeichen
+        self.assertNotIn("border:1px", regeln)
+
+    def test_bedienhoehe_ab_werk_44(self):
+        """--h (Standardknöpfe, Felder) ist an :root 44 px, am Handy bleibt sie 46 px."""
+        css = alle_stile()
+        self.assertEqual(variablen(bloecke(css, ":root")[0])["--h"], "44px")
+        self.assertIn("--h:46px", "".join(bloecke(css, "body[data-design=handy]")))
+
+    def test_regeln_gelten_in_beiden_designs(self):
+        """Die 44-px-Regeln stehen unter body[data-design] (beide Designs), nicht mehr nur unter body[data-design=handy]."""
+        css = alle_stile()
+        for auswahl in self.BEIDE:
+            with self.subTest(auswahl=auswahl):
+                self.assertIn("44px", "".join(bloecke(css, norm(auswahl))), auswahl)
+                self.assertNotIn("44px", "".join(bloecke(css, norm(auswahl.replace("body[data-design]", "body[data-design=handy]")))), auswahl)
+        self.assertIn("height:44px!important", "".join(bloecke(css, "body[data-design].heute-knopf")))
+
+    def test_knopf_alter_tag_44(self):
+        """„Ändern oder leeren“ in der Karte zu einem alten Tag (tag.js, .kein-werktag-karte) war im Web-Design 40 px hoch, weil er nur die
+        Grundregel button (Polster ohne Mindesthöhe) bekam: er steht jetzt in der Liste der Standardknöpfe mit min-height:var(--h)."""
+        regeln = [inhalt for kopf, inhalt in re.findall(r"([^{}]+)\{([^{}]*)\}", alle_stile()) if ".kein-werktag-karte>button" in kopf.split(",")]
+        self.assertTrue(any("min-height:var(--h)" in r for r in regeln), regeln)
+
+    def test_heute_in_der_jahresleiste_nicht_niedriger(self):
+        """Die alte Regel .jahr .heute-knopf{height:32px} ist weg: „Heute“ ist überall 44 px hoch."""
+        self.assertNotIn("height:32px", "".join(bloecke(alle_stile(), ".jahr.heute-knopf")))
+
+    def test_sprunglink_44(self):
+        """„Zum Inhalt springen“ (nur bei Fokus sichtbar) war 42 px hoch."""
+        self.assertIn("min-height:44px", "".join(bloecke(alle_stile(), ".sprung")))
+
+    def test_design_pruefung_meldet_tippflaechen_in_beiden_designs(self):
+        """doku/design_pruefung.js meldet Tippflächen unter 44 px auch im Web-Design."""
+        with open(os.path.join(WEB, "..", "..", "doku", "design_pruefung.js"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("if (handy && (t.width < 43.5", text)
+        self.assertIn("(t.width < 43.5 || t.height < 43.5)", text)
+
+
+class DesignSeitenleisteFlucht(unittest.TestCase):
+    """Sichtung 08.12.2026, Funde 4 und 8: In der Seitenleiste standen drei linke Kanten (Logo bei 22 px, Schnell-Symbole bei 16, Symbole der Navigation bei 30)
+    und das Logo war als Link nur 34 px hoch. Jetzt beginnen Logo, Schnell-Symbole und die Pillen der Navigation an derselben Kante (Innenabstand der Leiste),
+    das Logo ist mindestens 44 px hoch."""
+
+    def test_logo_ohne_eigenen_rand_links(self):
+        """.marke hat links und rechts keinen eigenen Rand mehr."""
+        regel = "".join(bloecke(alle_stile(), ".marke"))
+        self.assertRegex(regel, r"margin:2px0(22px)?(;|$)")
+
+    def test_logo_44_hoch(self):
+        self.assertIn("min-height:44px", "".join(bloecke(alle_stile(), ".marke")))
+
+
+class DesignKnoepfeEinheitlich(unittest.TestCase):
+    """Sichtung 08.12.2026, Fund 5: Zwei Nebenknöpfe derselben Ansicht sahen verschieden aus („Demo beenden“ 36 px, Radius 10, Schrift 14; „Stempeluhr“
+    40 px, Radius 12, Schrift 16), „Automatisch“ 32 px, Radius 10, Schrift 13. Höhe, Radius und Schrift der Knöpfe kommen aus Variablen an :root."""
+
+    def test_variablen_an_root(self):
+        werte = variablen(bloecke(alle_stile(), ":root")[0])
+        self.assertEqual((werte.get("--knopf-schrift"), werte.get("--knopf-schrift-klein")), ("var(--schrift-6)", "var(--schrift-4)"))   # 16 und 14 px
+
+    def test_demo_band_wie_standardknopf(self):
+        regel = "".join(bloecke(alle_stile(), ".demo-bandbutton,.demo-band.btn"))
+        for teil in ("min-height:var(--h)", "border-radius:var(--rr)", "font-size:var(--knopf-schrift)"):
+            self.assertIn(teil, regel)
+
+    def test_automatisch_wie_standardknopf(self):
+        regel = "".join(bloecke(alle_stile(), ".auto-knopf"))
+        for teil in ("min-height:var(--h)", "border-radius:var(--rr)", "font-size:var(--knopf-schrift-klein)"):
+            self.assertIn(teil, regel)
+
+
+class DesignKeineUeberdecktenMasse(unittest.TestCase):
+    """Sichtung 08.12.2026, Runde 2: Seit die Tippflächen-Regeln mit body[data-design] in beiden Designs gelten (darstellung.js setzt das Merkmal immer),
+    sind die Maße der Grundregeln überdeckt. Tote Reste bleiben nicht stehen; Radius, Schrift und Farbe der Grundregeln gelten weiter."""
+
+    # (Datei, Auswahl der Grundregel, Eigenschaften, die dort nicht mehr stehen dürfen)
+    TOT = (("grundlage.css", ".hilfe-knopf", ("min-width", "min-height", "width", "height", "padding")),
+           ("grundlage.css", ".kopf button", ("width", "height")),
+           ("grundlage.css", ".stepper button", ("width",)),
+           ("grundlage.css", ".jahr button", ("min-width",)),
+           ("grundlage.css", "body[data-design=handy] .heute-knopf", ("height",)),
+           ("grundlage.css", "body[data-design=handy] .kopf button", ("width", "height")),
+           ("grundlage.css", ".heute-knopf", ("width", "height")),
+           ("grundlage.css", ".kal-wahl button", ("width", "height")),
+           ("grundlage.css", ".zeile>button.gef", ("min-width", "min-height")),
+           ("grundlage.css", ".seg button", ("min-height",)),
+           ("seiten/einstellungen.css", ".farben button", ("width", "height")))
+
+    def test_grundregeln_ohne_ueberdeckte_masse(self):
+        funde = []
+        for datei, auswahl, eigenschaften in self.TOT:
+            with open(os.path.join(WEB, datei), encoding="utf-8") as f:
+                css = norm(f.read())
+            kopf = re.escape(norm(auswahl))
+            for inhalt in re.findall(rf"(?:^|}})(?:@media[^{{]*{{)?{kopf}{{([^}}]*)}}", css):
+                eigen = {e.split(":")[0] for e in inhalt.split(";") if e}
+                funde += [f"{datei} {auswahl} {e}" for e in eigenschaften if e in eigen]
+        self.assertEqual(funde, [])
+
+
+class DesignHilfeLetzteGruppe(unittest.TestCase):
+    """Sichtung 08.12.2026, Fund 10: Die letzte Gruppe der Hilfe („Datenschutz · 1 Frage“) stieß bei 375 und 768 px mit 3 px an den unteren Kartenrand."""
+
+    def test_letzte_gruppe_mit_abstand_unten(self):
+        css = norm(seiten_css(["hilfe"]))
+        self.assertIn("padding-bottom:var(--a-2)", "".join(bloecke(css, "details.hilfe-gruppe:last-of-type")))
+
+
+class DesignSchriftSkala(unittest.TestCase):
+    """Sichtung 08.12.2026, Fund 7: 6 bis 13 Schriftgrößen je Seite, darunter Bruchwerte (11,67 und 13,33 px aus <small> ohne eigene Größe, 18,72 px aus h3).
+    Alle Schriftgrößen kommen aus einer festen Skala von Variablen an :root (--schrift-1 bis --schrift-16); Stellen, die relativ zur Umgebung kleiner
+    sein müssen (<small>, Feierabend-Zeile), runden auf ganze Pixel."""
+
+    SKALA = (11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28, 30, 34, 54)
+    WERT = re.compile(r"(?<![\w-])font-size:([^;}]*)")
+    KURZ = re.compile(r"(?<![\w-])font:\s*(?:\d{3}\s+)?(\d*\.?\d+)px")
+    TOT_PARALLEL = (".farbe-eigen",)       # tote Regel, die ein paralleles Team (Aufräumen 08.12.2026) entfernt; danach diesen Eintrag löschen
+
+    def test_skala_an_root(self):
+        werte = variablen(bloecke(alle_stile(), ":root")[0])
+        self.assertEqual([werte.get(f"--schrift-{i}") for i in range(1, len(self.SKALA) + 1)], [f"{px}px" for px in self.SKALA])
+
+    def test_keine_feste_pixelgroesse_ausserhalb_der_skala(self):
+        """font-size und font: nur über var(--schrift-…) (oder --knopf-schrift…), inherit, gerundete Rechnungen; Pixelzahlen in round/min/clamp aus der Skala."""
+        funde = []
+        for pfad in glob.glob(os.path.join(WEB, "**", "*.css"), recursive=True):
+            with open(pfad, encoding="utf-8") as f:
+                text = KOMMENTAR.sub("", f.read())
+            for regel in re.findall(r"([^{}]*)\{([^{}]*)\}", text):
+                kopf, inhalt = regel[0].strip(), regel[1]
+                if any(a in kopf for a in self.TOT_PARALLEL):
+                    continue
+                for m in self.WERT.finditer(inhalt):
+                    wert = m.group(1).replace("!important", "").strip()
+                    if wert in ("inherit", "smaller") or wert.startswith("var(--schrift-") or wert.startswith("var(--knopf-schrift"):
+                        continue
+                    zahlen = [float(z) for z in re.findall(r"(\d*\.?\d+)px", re.sub(r",\s*1px\)", ")", wert))]   # Raster 1px von round() zählt nicht
+                    fliessend = re.search(r"\d(?:cqi|vw|vh)\b", wert) and "round(" not in wert   # Größe nach Fenster oder Container ergibt Bruchteile (27,09 px)
+                    if not wert.startswith(("round(", "min(", "clamp(")) or any(z not in self.SKALA for z in zahlen) or fliessend:
+                        funde.append(f"{os.path.basename(pfad)}: {kopf[-40:]} font-size:{wert}")
+                funde += [f"{os.path.basename(pfad)}: {kopf[-40:]} font: …{m.group(1)}px" for m in self.KURZ.finditer(inhalt)]
+        self.assertEqual(funde, [])
+
+    def test_small_rundet(self):
+        """<small> ohne eigene Größe ist im Browser 1/1,2 der Umgebung (16 → 13,33 px); die Regel rundet auf ganze Pixel."""
+        self.assertIn("font-size:round(calc(1em/1.2),1px)", "".join(bloecke(alle_stile(), "small")))
 
 
 if __name__ == "__main__":

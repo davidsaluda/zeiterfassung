@@ -235,7 +235,7 @@ const SYNC_DEMO = "Im Demo-Modus wird nichts synchronisiert. Einrichten geht nac
 function syncDemoHinweis() { return DEMO?.aktiv ? `<p class="hinweis">${SYNC_DEMO}</p>` : ""; }                            // Server, Web-App und freigegebene Oberfläche haben keine Wahl des Speicherorts
 // Wege der Wahl in Schritt 1: [Schlüssel, Name, Satz, Modul oder ""]
 const SYNC_WEGE = [["ordner", "Cloud-Ordner", "Ein Ordner, den alle Geräte sehen, zum Beispiel in Google Drive oder iCloud Drive.", ""],
-  ["server", "Eigener Server", "Die Zeiterfassung auf deinem Server im Heimnetz, auch über VPN.", ""],
+  ["server", "Eigener Server", "Die Zeiterfassung auf deinem Server im Heimnetz, auch über VPN. Lege dort zuerst das Sync-Passwort fest.", ""],
   ["koppeln", "Per Code mit einem anderen Gerät", "Im selben WLAN oder VPN: Das andere Gerät zeigt einen Code, du gibst ihn hier ein.", "koppeln"],
   ["freigabe", "Dieses Gerät als Speicherort", "Die anderen Geräte im selben WLAN oder VPN synchronisieren direkt mit diesem.", ""],
   ["github", "GitHub", `Ein eigenes Repo bei GitHub, von überall erreichbar. ${GITHUB_PRIVAT}`, "github"]];

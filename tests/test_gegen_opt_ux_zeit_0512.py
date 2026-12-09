@@ -22,7 +22,7 @@ sys.path.insert(0, HIER)
 import webtext  # noqa: E402
 from daten import konfig  # noqa: E402
 from kern import bericht  # noqa: E402
-from tests.test_gegen_tagleer_2911 import FEST, JETZT, ROUTE, kw_von, leere_db, tag_seite, verlauf, zeichnen  # noqa: E402
+from tests.test_gegen_tagleer_2911 import FEST, JETZT, ROUTE, kw_von, leere_db, verlauf, zeichnen  # noqa: E402
 from tests.test_gegen_taglive import HEUTE, HEUTE_MIT_EINTRAG, KEINE_UHR, oberflaeche, woche_antwort  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -424,7 +424,7 @@ class BrueckentageZustandGemerkt(unittest.TestCase):
         schluessel = dict(re.findall(r"const (\w+) = [\"'`]([^\"'`]*)[\"'`]", js))        # Schlüssel auch als Konstante (Clean Code)
         namen = re.findall(r"data-merken=\"\$\{(\w+)\}\"", js)
         self.assertTrue(any(re.search("br(ue|ü)ck", schluessel.get(n, "")) for n in namen), f"kein gemerkter Zustand der Brückentage: {namen}")
-        self.assertIn("speicher.s(k, ev.target.open", webtext.lesen("anlauf.js"))
+        self.assertIn("speicher.s(k, d.open", webtext.lesen("anlauf.js"))
 
     def test_hilfe_nennt_aufklappen(self):
         """Hilfe „brueckentage“ nennt das Auf- bzw. Einklappen."""

@@ -54,7 +54,7 @@ def _zeile(t) -> dict:
 def _stand(text: str):
     """Ein abgelegter Stand (JSON) als Wörterbuch der TAG_FELDER, None ohne Tag. Stände alter Versionen tragen noch vermerk und geprueft: fallen weg."""
     d = json.loads(text)
-    return {f: d[f] for f in TAG_FELDER} if d else None
+    return {f: d.get(f, 0) for f in TAG_FELDER} if d else None      # befreit fehlt in Ständen vor dem 09.12.2026
 
 
 def ablegen(db, iso: str, vorher, nachher, eintraege: list, eintraege_nachher: int, art_weg: bool = False) -> bool:

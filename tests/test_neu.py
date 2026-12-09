@@ -2,7 +2,6 @@
 import json
 import os
 import re
-import sqlite3
 import sys
 import tempfile
 import threading
@@ -25,6 +24,8 @@ from tests import apptext
 from tests.vorlage import SERVER_TAKT, frisch
 from kern.regeln import Abschnitt
 from kern.zeit import fmt_hhmm, fmt_prozent
+from tests import vorlage
+from tests import testhilfen
 
 
 def urlaub_nehmen(db, jahr, n):
@@ -737,6 +738,18 @@ class KrankOhneAttest(unittest.TestCase):
         db.tag_setzen(date(2033, 5, 6), 0, 0, "krank_attest", "", 0, "2033-05-06")
         self.assertEqual(bericht.krank(db, 2033, date(2033, 5, 7))["phasen"][0]["status"], "attest")
 
+    def test_krank_mit_attest_ohne_datum_gilt_als_attest(self):
+        """Fund K2: Art „Krank mit Attest“ ohne Abgabedatum (in der Oberfläche freiwillig) gilt auf der Krank-Seite wie in der Übersicht als Attest."""
+        db = frisch()
+        for t in range(2, 6):
+            db.tag_setzen(date(2033, 5, t), 0, 0, "krank", "")
+        db.tag_setzen(date(2033, 5, 6), 0, 0, "krank_attest", "")
+        k = bericht.krank(db, 2033, date(2033, 5, 7))
+        self.assertEqual(k["phasen"][0]["status"], "attest")
+        self.assertEqual(k["attest_fehlt"], 0)
+        self.assertFalse(any(e.get("hinweis") for e in k["liste"]))
+        self.assertEqual(bericht.steuer(db, 2033)["krank_zeitraeume"][0]["attest_text"], bericht.ATTEST_TEILWEISE.format(mit=1, alle=5))
+
 
 class Fasching(unittest.TestCase):
     """Prüft, dass der Faschingsdienstag ein halbes Soll hat."""
@@ -855,9 +868,7 @@ class Server(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -867,13 +878,7 @@ class Server(unittest.TestCase):
 
     def call(self, methode, pfad, daten=None):
         """Schickt eine Anfrage mit JSON-Kopf an den Server und liefert Status, Kopfzeilen und Inhalt, auch bei HTTP-Fehlern."""
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{pfad}", method=methode, data=json.dumps(daten).encode() if daten is not None else None,
-                                     headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req) as r:
-                return r.status, r.headers, r.read()
-        except urllib.error.HTTPError as e:
-            return e.code, e.headers, e.read()
+        return testhilfen.json_aufruf(self.port, methode, pfad, daten)
 
     def js(self, *a):
         """Schickt eine Anfrage und liefert Status und die gelesene JSON-Antwort."""
@@ -967,7 +972,6 @@ class Server(unittest.TestCase):
         self.assertTrue(b.startswith(b"SQLite format 3"))
         self.assertIn("attachment", h["Content-Disposition"])
         self.assertTrue(dokument.monat_pdf(self.db, 2032, 2).startswith(b"%PDF"))
-
 
 
 class ProfileMitGueltigerAkzentfarbe(unittest.TestCase):
@@ -1153,7 +1157,7 @@ class Konfig(unittest.TestCase):
         text = apptext.alle()
         self.assertIn("if sync.aus(ordner):", text)                                         # Sync-Adressen
         self.assertIn("if self.daten_ordner and sync.aus(self.daten_ordner):", text)        # Ablage für andere Geräte
-        self.assertIn("sync.abmelden_nach(daten, erg)", text)                                 # Automatik meldet nach dem letzten Sync ab
+        self.assertIn("sync.abmelden_nach(daten, ziel)", text)                                 # Automatik meldet nach dem letzten Sync ab
         self.assertIn('werte = {**werte, "module_aus": [x for x in werte["module_aus"] if x != "abgleich"]}', text)   # steht nie in den abgeglichenen Regeln
 
     def test_unbekannte_einstellung_einer_neueren_version_verwirft_die_regeln_nicht(self):
@@ -1561,7 +1565,7 @@ class FreizeitDemo(Server):
         self.assertEqual((z["saldo"], z["freizeit_min"]), ("", 180))
         # Startstand setzen
         self.js("PUT", "/api/freizeit", {"stand": "10:00", "datum": sa.isoformat()})
-        self.assertEqual(self.js("GET", "/api/freizeit")[1]["freizeit_min"], 600 - 480)
+        self.assertEqual(self.js("GET", "/api/gleitzeit")[1]["freizeit_min"], 600 - 480)
         self.assertEqual(self.js("PUT", "/api/freizeit", {"stand": "abc"})[0], 400)
 
     def test_demo_modus_getrennt(self):
@@ -1792,6 +1796,11 @@ class DemoPasstZumProfil(unittest.TestCase):
             konfig.aendern(werte, "rueckwirkend")
         return [self._demo(None, s)[1] for s in self.SAMEN]
 
+    def test_modul_dienstbefreiung_aus_ohne_dienstbefreiung(self):
+        """Modul Dienstbefreiung aus (09.12.2026): kein ganzer Tag und keine Stunden Dienstbefreiung in der Demo."""
+        for tage in self._alle({"module_aus": ["dienstbefreiung"]}):
+            self.assertFalse([t for t in tage if t.art == regeln.DIENSTBEFREIUNG or t.befreit])
+
     def test_tage_mit_uhrzeit_zeigen_die_pausenleiste(self):
         """Pausen sichtbar: Einige Arbeitstage ab regeln.KAPPZEIT_AB haben Kommen und Gehen, deren Tagesrechnung genau die Minuten des Tages
         ergibt; jeder davon trägt auf der Seite Tag die Leiste (Prüfrunde 3, Befund 2)."""
@@ -1854,7 +1863,7 @@ class DemoPasstZumProfil(unittest.TestCase):
             self.assertFalse([t.datum for t in gearbeitet if t.datum.weekday() in (3, 4)])   # Do und Fr sind frei
             for t in gearbeitet:
                 if t.datum.weekday() < 5 and t.art != "krank_dienst":                          # Krank im Dienst: nur ein Teil des Tages
-                    self.assertLessEqual(abs(t.ho + t.dst - 480), 30)                    # 24 Std. auf 3 Tage = 8:00, höchstens 30 Min. Schwankung
+                    self.assertLessEqual(abs(t.ho + t.dst + t.befreit - 480), 30)        # 24 Std. auf 3 Tage = 8:00, höchstens 30 Min. Schwankung (Dienstbefreiung zählt mit)
 
     def test_kappung_der_gleitzeit(self):
         """Kappung an (Stichtag 15.05., in den 75 Tagen der Demo; Grenze 10:00, ab 2031): Die Demo bucht frei, das Konto am Stichtag geht nie über die Grenze, und wo der
@@ -1946,6 +1955,25 @@ class DemoPasstZumProfil(unittest.TestCase):
                         self.assertFalse([t.datum for t in tage if t.ho])
                     self.assertFalse({a for a, m in arten.items() if m in aus} & {t.art for t in tage})
                 konfig.zuruecksetzen()
+
+    def test_dienstbefreiung_nur_an_soll_tagen(self):
+        """Dienstbefreiung (09.12.2026): Die Demo zeigt sie zufällig als ganzen Tag und stundenweise, nur an Soll-Tagen des Profils,
+        stundenweise wie die Eingabe (regeln.befreit_pruefen: höchstens bis zum Tagessoll, nie neben einer Art)."""
+        from kern import regeln
+        ganz = stunden = 0
+        for samen in self.SAMEN:
+            db, tage = self._demo(None, samen)
+            for t in tage:
+                if t.art == regeln.DIENSTBEFREIUNG or t.befreit:
+                    eigene = db.eigene_frei_tage(t.datum.year)
+                    self.assertTrue(regeln.ist_soll_tag(t.datum, eigene, db.abschnitte()), t)
+                if t.befreit:
+                    self.assertEqual(t.art, "")
+                    regeln.befreit_pruefen(t.datum, t.befreit, t.ho + t.dst, t.art, eigene, db.abschnitte())   # wie die Eingabe
+                ganz += t.art == regeln.DIENSTBEFREIUNG
+                stunden += t.befreit > 0
+        self.assertGreater(ganz, 0)
+        self.assertGreater(stunden, 0)
 
     def test_schreibt_alle_tage_in_einer_transaktion(self):
         """Tempo (erste Demo, Tests): befuellen schreibt die Tage gesammelt mit tage_setzen, nicht je Tag eine Transaktion."""

@@ -8,6 +8,13 @@ import {URLAUB_ALS} from "./gemeinsam.mjs";
 export const DEMO = [
   ["sondertage/zaehler", "sondertage", `${URLAUB_ALS({sonderurlaub: 2, kind_krank: 1, kind_krank_max: 10, kind_krank_rest: 9})}
     if (!document.querySelector("#inhalt").innerText.includes("noch 9\u00a0von\u00a010")) throw new Error("Zähler Kind krank fehlt");`],
+  // Dienstbefreiung (09.12.2026): eigener Zähler ohne Limit, ganze Tage und stundenweise (Tage und Stunden)
+  ["sondertage/dienstbefreiung", "sondertage", `${URLAUB_ALS({dienstbefreiung: 2, befreit_tage: 3, befreit_min: 270})}
+    const k = document.querySelector("#so-befreit-t")?.closest(".card");
+    if (!k || !k.innerText.includes("Ganze Tage") || !k.innerText.includes("04:30")) throw new Error("Karte Dienstbefreiung fehlt oder unvollständig");`],
+  // Modul Dienstbefreiung aus (09.12.2026): Karte weg, die anderen Karten bleiben
+  ["sondertage/dienstbefreiung-aus", "sondertage", `KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), "dienstbefreiung"]}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();
+    if (document.querySelector("#so-befreit-t") || !document.querySelector("#so-kind-t")) throw new Error("Karte Dienstbefreiung trotz Modul aus oder Kind krank fehlt");`],
   ["sondertage/limit-erreicht", "sondertage", `${URLAUB_ALS({kind_krank: 10, kind_krank_max: 10, kind_krank_rest: 0})}
     if (!document.querySelector("#inhalt").innerText.includes("Das Limit für")) throw new Error("Hinweis Limit fehlt");`],
   // Auftrag 29.11. freizeit: Karte „Freizeitkonto“ mit Stand heute, Startsaldo und den Listen seit Beginn (Demo) bzw. leer mit Hinweisen

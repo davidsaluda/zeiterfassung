@@ -24,6 +24,7 @@ from kern import bericht
 from kern.regeln import Abschnitt
 from routen.routen_zeiten import tag_mit_rueckgaengig
 from tests.vorlage import SERVER_TAKT
+from tests.speicherziel import TestZiel  # noqa: E402
 
 PASSWORT = "Nur-ein-Test-2026"
 SCHALTTAG, SILVESTER, NEUJAHR, NULL_TAG, NACHT_TAG = "2028-02-29", "2026-12-31", "2027-01-01", "2026-12-23", "2026-12-30"
@@ -162,7 +163,7 @@ class Wege(Grundlage):
 
     def test_verschluesselte_sicherung_mit_passwort(self):
         sicherung.passwort_setzen(self.quelle_ordner, PASSWORT)
-        ablage = sicherung.TestZiel("drive")
+        ablage = TestZiel("drive")
         sicherung.sichern(self.quelle, self.quelle_ordner, ablage)
         ziel, o = self.geraet("ziel")
         sicherung.wiederherstellen(ziel, o, ablage.lesen(sicherung.liste(ablage)[0]["name"]), PASSWORT)
@@ -170,7 +171,7 @@ class Wege(Grundlage):
 
     def test_verschluesselte_sicherung_falsches_passwort_laesst_ziel_unberuehrt(self):
         sicherung.passwort_setzen(self.quelle_ordner, PASSWORT)
-        ablage = sicherung.TestZiel("drive")
+        ablage = TestZiel("drive")
         sicherung.sichern(self.quelle, self.quelle_ordner, ablage)
         ziel, o = self.geraet("ziel")
         tag_mit_rueckgaengig(ziel, {"datum": EIGENER_TAG, "art": "", "ho": "3:00"})
@@ -180,7 +181,7 @@ class Wege(Grundlage):
         self.assertEqual(tage_roh(ziel), vorher)
 
     def test_sync_auf_leeres_geraet(self):
-        ablage = sicherung.TestZiel("drive")
+        ablage = TestZiel("drive")
         ziel, o = self.geraet("ziel")
         for ordner in (self.quelle_ordner, o):
             sicherung.passwort_setzen(ordner, PASSWORT)
@@ -193,7 +194,7 @@ class Wege(Grundlage):
 
     def test_sync_mit_geraet_mit_eigenen_daten_vereint_beide(self):
         """Ziel hat einen eigenen Tag: nach dem Sync in beide Richtungen haben beide Geräte alle Tage, keiner geht verloren."""
-        ablage = sicherung.TestZiel("drive")
+        ablage = TestZiel("drive")
         ziel, o = self.geraet("ziel")
         tag_mit_rueckgaengig(ziel, {"datum": EIGENER_TAG, "art": "", "ho": "3:00", "notiz": "nur am Ziel"})
         eigener = tag_roh(ziel, EIGENER_TAG)

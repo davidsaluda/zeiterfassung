@@ -11,6 +11,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 import urllib.error
@@ -24,6 +25,7 @@ import server  # noqa: E402
 from daten import sicherung  # noqa: E402
 from daten.db import Db  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests import testhilfen
 # Private Beispiel-Adressen zusammengesetzt: Die Weitergabe-Prüfung (weitergabe_bauen.VERBOTEN) meldet jede private IP im Text.
 PRIVAT_A, PRIVAT_B = "192" + ".168.1.5", "10" + ".0.0.2"
 
@@ -37,6 +39,11 @@ def im_netz_dieses_rechners(test: unittest.TestCase) -> None:
         netz.start()
         test.addCleanup(netz.stop)
 
+
+
+KEIN_ANSCHLUSS = 10048            # WinError: alle Anschlüsse für ausgehende Verbindungen belegt (viele Tests parallel), kein Fehler der App
+KEIN_ANSCHLUSS_VERSUCHE = 3
+KEIN_ANSCHLUSS_PAUSE_S = 0.5
 
 class Ablage(unittest.TestCase):
     """Prüft die Ablage der Sync-Dateien auf dem Server und die Freigaben der Desktop-Fassung: Annahme, Kopplung, Oberfläche fürs Handy und
@@ -80,12 +87,17 @@ class Ablage(unittest.TestCase):
         """Schickt eine Anfrage an den Server (JSON-Körper optional) und liefert (Status, Kopfzeilen, Körper), auch bei HTTP-Fehlern."""
         a = urllib.request.Request(self.adresse + pfad, data=json.dumps(daten).encode() if daten is not None else None, method=methode,
                                    headers={"Content-Type": "application/json"} if daten is not None else {})
-        try:
-            with urllib.request.urlopen(a, timeout=10) as r:
-                return r.status, dict(r.headers), r.read()
-        except urllib.error.HTTPError as e:
-            with e:
-                return e.code, dict(e.headers), e.read()
+        for versuch in range(KEIN_ANSCHLUSS_VERSUCHE):
+            try:
+                with urllib.request.urlopen(a, timeout=10) as r:
+                    return r.status, dict(r.headers), r.read()
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, dict(e.headers), e.read()
+            except urllib.error.URLError as e:                      # Windows unter Testlast: kein freier Anschluss für die Verbindung (10048)
+                if getattr(e.reason, "winerror", None) != KEIN_ANSCHLUSS or versuch == KEIN_ANSCHLUSS_VERSUCHE - 1:
+                    raise
+                time.sleep(KEIN_ANSCHLUSS_PAUSE_S)
 
     def geraet(self, name):
         """Ein lokales Gerät (Desktop oder Handy) mit eigener Datenbank und demselben Passwort."""
@@ -105,6 +117,21 @@ class Ablage(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/api/ablage/" + gut)[0], 404)
         self.assertEqual(os.listdir(os.path.join(self.daten, "abgleich")), [])
 
+    def test_1b_datei_verschwindet_beim_holen(self):
+        """Fund Server 23 (08.12.2026): Verschwindet eine Datei zwischen Liste und Lesen, antwortet GET /api/ablage/<Datei> mit 404."""
+        name = "abgleich-00000000000000aa.zsich"
+        pfad = os.path.join(self.daten, "abgleich", name)
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        with open(pfad, "wb") as f:
+            f.write(b"inhalt")
+        self.addCleanup(os.remove, pfad)                     # die Ablage gilt für die ganze Klasse: die nächsten Tests erwarten sie leer
+
+        def weg(_ziel, _name):
+            """Wie OrdnerZiel.lesen bei einer eben gelöschten Datei."""
+            raise sicherung.SicherungFehler("Diese Sicherung gibt es nicht.")
+        with unittest.mock.patch.object(sicherung.OrdnerZiel, "lesen", weg):
+            self.assertEqual(self.anfrage("GET", "/api/ablage/" + name)[0], 404)
+
     def test_2_nur_auf_dem_server(self):
         os.environ["HO_PLATTFORM"] = "desktop"
         self.assertEqual(self.anfrage("GET", "/api/ablage")[0], 404)
@@ -115,26 +142,33 @@ class Ablage(unittest.TestCase):
         db.tag_setzen(date(2027, 1, 4), 465, 0, "", "vom Handy")
         ziel = sicherung.NetzZiel(self.adresse)
         self.assertEqual(ziel.sync_namen(), [])
-        r = sync.synchronisieren(db, ordner, ziel)
-        self.assertTrue(r["ok"])
+        r = sync.synchronisieren(db, ordner, ziel)                 # Server-Fund 16 (09.12.2026): ohne Passwort am Server nimmt die Ablage nichts an
+        self.assertEqual((r["ok"], r["fehler"], ziel.sync_namen()), (False, sicherung.ABLAGE_OHNE_PASSWORT, []))
+        # Einrichtung: erst am Server das Passwort festlegen (Karte, Passwort), dann gleicht das Gerät mit demselben Passwort ab
+        s, _, stand = self.anfrage("GET", "/api/abgleich")
+        self.assertEqual((s, json.loads(stand)["plattform"], json.loads(stand)["passwort"]), (200, "server", False))
+        self.assertEqual(self.anfrage("POST", "/api/abgleich/passwort", {"passwort": PASSWORT})[0], 200)
+        r = sync.synchronisieren(db, ordner, ziel, PASSWORT)
+        self.assertTrue(r["ok"], r)
         eigene = sicherung.sync_name(sicherung.geraet_lesen(ordner)["geraet"])
         self.assertEqual(ziel.sync_namen(), [eigene])
         self.assertEqual(ziel.lesen(eigene)[:8], b"ZEITSICH")
         liste = json.loads(self.anfrage("GET", "/api/ablage")[2])["dateien"]
         self.assertEqual([d["name"] for d in liste], [eigene])
-        # Der Server gleicht selbst mit ab, sobald dort das Passwort gesetzt ist: Karte, Passwort, Sync über die Oberfläche
-        s, _, stand = self.anfrage("GET", "/api/abgleich")
-        self.assertEqual((s, json.loads(stand)["plattform"], json.loads(stand)["passwort"]), (200, "server", False))
-        self.assertEqual(self.anfrage("POST", "/api/abgleich/passwort", {"passwort": PASSWORT})[0], 200)
+        # Der Server gleicht selbst mit ab: Sync über die Oberfläche
         s, _, stand = self.anfrage("POST", "/api/abgleich/jetzt", {"passwort": PASSWORT})
         stand = json.loads(stand)
         self.assertEqual((s, stand["letzter"]["ok"], stand["letzter"]["geraete"]), (200, True, 1))
         self.assertEqual(json.loads(self.anfrage("GET", "/api/monat/2027/1")[2])["tage"][3]["ho"], "07:45")   # der Tag des Handys steht jetzt auf dem Server
         self.assertEqual(len(json.loads(self.anfrage("GET", "/api/ablage")[2])["dateien"]), 2)                # Datei des Handys und die des Servers
-        # zweiter Lauf des Handys: liest die Datei des Servers, schreibt die eigene wieder (immer_ablegen), nichts geht verloren
+        # zweiter Lauf des Handys: liest die Datei des Servers, die eigene nur, wenn sie sich geändert hat (sync._eigener_merkwert), nichts geht verloren
         r = sync.synchronisieren(db, ordner, ziel, PASSWORT)
         self.assertEqual((r["ok"], r["geraete"]), (True, 1))
         self.assertTrue(all(k.startswith("netz:") for k in sicherung.geraet_lesen(ordner)["abgleich_gelesen"]))
+        # Fund Sync 4: ohne Änderung bleibt die Datei am Server dieselbe (sonst läsen die anderen Geräte sie jede Runde neu)
+        vorher = ziel.lesen(eigene)
+        self.assertTrue(sync.synchronisieren(db, ordner, ziel, PASSWORT)["ok"])
+        self.assertEqual(ziel.lesen(eigene), vorher)
 
     def test_3b_datei_des_servers_laesst_sich_nicht_von_aussen_ersetzen(self):
         """Review 9: Sonst bliebe eine untergeschobene Datei liegen, bis sich auf dem Server etwas ändert."""
@@ -326,10 +360,10 @@ class Ablage(unittest.TestCase):
                 c.close()
                 return r.status
 
-            server._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + 60, versuche=0)
+            server._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + 60, versuche={})
             for methode in ("POST", "DELETE"):
                 self.assertEqual(abruf(methode, b"{}"), 404, methode)
-            self.assertEqual(server._kopplung.get("versuche"), 0)
+            self.assertEqual(server._kopplung.get("versuche"), {})
             self.assertEqual(abruf("GET"), 200)                          # die Kopplung läuft noch
             server._kopplung["bis"] = time.monotonic() - 1
             self.assertEqual(abruf("GET"), 404)
@@ -389,13 +423,13 @@ class Ablage(unittest.TestCase):
                                                                               schluessel, b"k" * 16, sicherung.RUNDEN_MIN)).decode()}).encode()
             falsch = json.dumps({"daten": base64.b64encode(b"falsch").decode()}).encode()
             for fehlversuche, letzter, erwartet in ((server.KOPPEL_VERSUCHE - 1, richtig, 200), (server.KOPPEL_VERSUCHE, falsch, 404)):
-                server._kopplung.update(paket=b"paket", schluessel=schluessel, bis=time.monotonic() + 60, versuche=0)
+                server._kopplung.update(paket=b"paket", schluessel=schluessel, bis=time.monotonic() + 60, versuche={})
                 for _ in range(server.KOPPEL_VERSUCHE + 2):
                     self.assertEqual(abruf(f"127.0.0.1:{port}", pfad="/api/ablage/koppeln"), 200)    # Abrufe zählen nicht als Versuch
                 for _ in range(fehlversuche):
                     self.assertEqual(abruf(f"127.0.0.1:{port}", "PUT", "/api/ablage/koppeln", falsch), 400)
                 self.assertEqual(abruf(f"127.0.0.1:{port}", "PUT", "/api/ablage/koppeln", letzter), erwartet)   # nach vier falschen koppelt der richtige Code noch, nach fünf ist Schluss
-                self.assertFalse(server._kopplung)
+                self.assertEqual(bool(server._kopplung), erwartet == 404)    # gekoppelt: Code verbraucht; nur der Absender gesperrt (Server-Fund 08.12.2026 Nr. 15): Code gilt für andere weiter
         finally:
             server._kopplung.clear()
             server.freigabe_schalten(None, False)
@@ -411,6 +445,25 @@ class Ablage(unittest.TestCase):
             ziel = types.SimpleNamespace(ordner=ordner, lesen=lambda n: open(os.path.join(ordner, n), "rb").read())
             liste = server._ablage_liste(ziel, ["da.zabgl", "weg.zabgl"])
             self.assertEqual([d["name"] for d in liste], ["da.zabgl"])
+
+    def test_6h_liste_uebersteht_datei_die_beim_lesen_verschwindet(self):
+        """Fund Server 23 (08.12.2026): OrdnerZiel.lesen meldet eine eben verschwundene Datei als SicherungFehler; auch dann fehlt nur diese Datei."""
+        with tempfile.TemporaryDirectory() as ordner:
+            da, weg = sicherung.sync_name("a" * 16), sicherung.sync_name("b" * 16)
+            for n in (da, weg):
+                with open(os.path.join(ordner, n), "wb") as f:
+                    f.write(b"inhalt")
+            ziel = sicherung.OrdnerZiel(ordner)
+            echt = ziel.lesen
+
+            def lesen(name):
+                """Löscht die zweite Datei nach stat und vor dem Lesen (ein Gerät meldet sich ab)."""
+                if name == weg:
+                    os.remove(os.path.join(ordner, name))
+                return echt(name)
+            ziel.lesen = lesen
+            liste = server._ablage_liste(ziel, [da, weg])
+            self.assertEqual([d["name"] for d in liste], [da])
 
     def test_7_oberflaeche_fuers_handy(self):
         """Die Desktop-Fassung gibt ihre Oberfläche auf einem dritten Anschluss für das eigene Handy frei: nur mit dem Geheimnis aus dem QR-Code,
@@ -545,7 +598,7 @@ class Ablage(unittest.TestCase):
             os.environ["HO_PLATTFORM"] = "server"
 
     def test_6e_kopplung_gleichzeitige_rateversuche(self):
-        """Prüfung 18.11.2026: Viele gleichzeitige falsche Codes zählen einzeln. Genau KOPPEL_VERSUCHE werden geprüft, danach ist die Kopplung weg.
+        """Prüfung 18.11.2026: Viele gleichzeitige falsche Codes zählen einzeln. Genau KOPPEL_VERSUCHE werden geprüft, danach ist der Absender gesperrt.
         Eine abgelaufene Kopplung nimmt auch gleichzeitig niemand mehr an."""
         import time
         os.environ["HO_PLATTFORM"] = "desktop"
@@ -563,7 +616,7 @@ class Ablage(unittest.TestCase):
                 ergebnis.append(r.status)
 
             for bis, erwartet in ((60, [400] * server.KOPPEL_VERSUCHE + [404] * 15), (-1, [404] * 20)):
-                server._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + bis, versuche=0)
+                server._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + bis, versuche={})
                 ergebnis, start = [], threading.Barrier(20)
                 faeden = [threading.Thread(target=lambda: (start.wait(), raten(ergebnis))) for _ in range(20)]
                 for f in faeden:
@@ -571,7 +624,7 @@ class Ablage(unittest.TestCase):
                 for f in faeden:
                     f.join(30)
                 self.assertEqual(sorted(ergebnis), erwartet, bis)
-                self.assertFalse(server._kopplung)
+                self.assertEqual(bool(server._kopplung), bis > 0)          # je Absender gezählt: Der Code bleibt für andere Geräte, bis er abläuft
         finally:
             server._kopplung.clear()
             server.freigabe_schalten(None, False)
@@ -676,11 +729,7 @@ class AblageMitNachweis(unittest.TestCase):
 
     def geraet(self, name):
         """Legt ein Gerät mit eigener Datenbank und demselben Passwort an und liefert (Datenbank, Ordner)."""
-        ordner = os.path.join(self.t.name, name)
-        os.makedirs(ordner)
-        db = Db(os.path.join(ordner, "zeiterfassung.db"), sicherung.geraet_lesen(ordner)["geraet"])
-        sicherung.passwort_setzen(ordner, PASSWORT)                              # dasselbe Passwort, eigenes Salz
-        return db, ordner
+        return testhilfen.geraet_anlegen(self.t.name, name, PASSWORT, "zeiterfassung.db")
 
     def liegt(self, ordner):
         """Liefert, ob die Sync-Datei des Geräts aus diesem Ordner in der Ablage des Servers liegt."""
@@ -883,7 +932,7 @@ class Anmeldedienst(unittest.TestCase):
     def test_4_zertifikat_nicht_vertraut(self):
         import ssl
         fehler = urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
-        with unittest.mock.patch("urllib.request.urlopen", side_effect=fehler):
+        with unittest.mock.patch("daten.sicherung._oeffnen", side_effect=fehler):
             with self.assertRaises(sicherung.AnmeldeFehler) as e:
                 sicherung.NetzZiel("https://zeit.example").sync_namen()
             self.assertEqual((e.exception.grund, str(e.exception)), ("zertifikat", sicherung.ZERTIFIKAT))
@@ -914,7 +963,7 @@ class Anmeldedienst(unittest.TestCase):
             fremd.shutdown()
             fremd.server_close()
         traeger = [t for _, _, t, _ in FalscherAnmeldedienst.protokoll]
-        self.assertEqual((traeger[0], set(traeger[1:])), ("Bearer " + "s" * 43, {""}))                # nur der eigene Server bekommt ihn, die Umleitungen nie
+        self.assertEqual(traeger, ["Bearer " + "s" * 43])                # nur der eigene Server wird gefragt; einer Weiterleitung folgt die App nicht (Fund 08.12.2026)
 
     def test_8_passwort_und_schluessel_nur_ueber_https(self):
         """Abnahme Sicherheit 9 (Entscheidung 18.11.2026): Passwort und Geräte-Schlüssel nur über https. Auch eine private IP über http nicht, denn in
@@ -939,7 +988,7 @@ class Anmeldedienst(unittest.TestCase):
     def test_9_alter_schluessel_nie_ueber_http(self):
         """Ein Schlüssel aus einer älteren Fassung an einer http-Adresse geht nicht mehr hinaus: Fehler „anmeldung“ mit Hinweis auf https, die Automatik ruht.
         Ohne Schlüssel (eigener Server ohne Anmeldedienst, Freigabe 8793) bleibt http wie bisher."""
-        with unittest.mock.patch("urllib.request.urlopen") as offen:
+        with unittest.mock.patch("daten.sicherung._oeffnen") as offen:
             with self.assertRaises(sicherung.AnmeldeFehler) as e:
                 sicherung.NetzZiel(f"http://{PRIVAT_A}:8099", schluessel="s" * 43).sync_namen()
             self.assertEqual((e.exception.grund, str(e.exception)), ("anmeldung", sicherung.NUR_HTTPS))

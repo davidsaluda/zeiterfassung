@@ -4,20 +4,26 @@
 Auf einem halben Pixel zeichnete Chrome die Glas-Kante von .jahr je Aufnahme anders (bistabiler Fleck). Darum gilt überall: Kanten (links, rechts,
 oben, Breite) sind ganze Pixel. Halbe Pixel werden auf den nächsten ganzen aufgerundet (round(up, …, 1px)), zentral statt je Element:
 Zeilenhöhen als Faktor über die Variable --zh (grundlage.css), nie als bloße Zahl; Maße nach Fenster- oder Containergröße (vh, vw, cqi) gerundet."""
+import functools
+import html
+import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "app")]
 from test_gegen_leisten import MIT_CHROME, messen  # noqa: E402
-from webtext import WEB  # noqa: E402
+from test_pruef_design import BROWSER  # noqa: E402
+from webtext import WEB, lesen, stile  # noqa: E402
 
-BREITEN = (375, 390, 430, 768, 1280, 1366, 1920)   # Prüfbreiten der Design-Prüfung und eine verbreitete Laptop-Breite
+BREITEN = (375, 390, 430, 768, 1279, 1280, 1366, 1920)   # Prüfbreiten der Design-Prüfung, eine verbreitete Laptop-Breite und eine ungerade Web-Breite
 DESIGNS = ("handy", "web")
-KANTEN = ("l", "r", "t", "w")
+KANTEN = ("l", "r", "t", "b", "w", "h")
 WEB_AB = 900                                                                 # px: darunter zeigt die App das Handy-Design (darstellung.js weitMq)
 TEILE = ("kopf", "seite", "nav", "kopfleiste", "heute", "menue", "schnell", "jahr", "fab")   # Rahmen, Leisten und Glas-Flächen der Mini-Seite (test_gegen_leisten.MESSUNG); Textknöpfe sind ausgenommen
 TOLERANZ = 0.01                                                              # px: Rauschen der Layout-Einheiten
@@ -69,7 +75,7 @@ class RahmenAufGanzenPixeln(unittest.TestCase):
     """Kopf, Hülle, Seitenleiste, Tableiste und Kopfknöpfe haben ganzzahlige Kanten, in jeder Prüfbreite und beiden Designs."""
 
     def test_kanten_ganzzahlig(self):
-        """Bei geraden Fensterbreiten ist die Hülle neben der 311 px breiten Leiste ungerade; die Mitte darf trotzdem nicht auf einem halben Pixel liegen."""
+        """Die Hülle neben der 308 px breiten Leiste ist bei ungeraden Fensterbreiten (1279) ungerade; die Mitte darf nie auf einem halben Pixel liegen."""
         for design in DESIGNS:
             for breite in BREITEN:
                 if design == "web" and breite < WEB_AB:
@@ -81,6 +87,108 @@ class RahmenAufGanzenPixeln(unittest.TestCase):
                         continue
                     with self.subTest(design=design, breite=breite, teil=teil):
                         self.assertEqual([k for k in KANTEN if abs(x[k] - round(x[k])) > TOLERANZ], [], f"{teil}: {x}")
+
+
+# Unterkanten (Sichtung 08.12.2026, Fund 2): Das Bild des Gleitzeit-Verlaufs skaliert mit der Kartenbreite (height:auto), die Karte war 274,45 px hoch;
+# ihre Unterkante, main und die Fußzeile lagen damit auf Bruch-Pixeln. Die Mini-Seite trägt Kopf, Seitenleiste und Fußzeile aus index.html und im Inhalt
+# die Karte mit dem Bild, eingepasst wie gzEinpassen (viewBox-Breite wie gzBildBreite: Breite / GZ_SKALA, mindestens GZ_BREITE).
+GZ_BREITE, GZ_SKALA, GZ_HOEHE = 360, 4 / 3, 152                                # wie bausteine/gleitzeit_verlauf.js
+UNTERKANTEN = ("karte", "main", "fuss")
+UNTEN_MESSUNG = """
+const svg = document.querySelector("svg.gz-verlauf"); svg.classList.add("eingepasst");
+const b = Math.max(%d, Math.round(svg.getBoundingClientRect().width / %r)); svg.setAttribute("viewBox", `0 0 ${b} %d`); svg.setAttribute("width", b);
+const r = e => { const x = e.getBoundingClientRect(); return {t: x.top, b: x.bottom, h: x.height}; };
+const aus = {karte: r(document.querySelector("#inhalt > .card")), main: r(document.querySelector("#inhalt")), fuss: r(document.querySelector("footer.fuss"))};
+parent.document.body.insertAdjacentHTML("beforeend", "<pre id=aus>" + JSON.stringify(aus) + "</pre>");
+"""
+
+
+def _unten_seite(design: str) -> str:
+    """Mini-Seite: echte Stile, Seitenleiste, Kopf und Fußzeile aus index.html, im Inhalt nur die Karte „Gleitzeit-Verlauf“ mit Bild, Messskript am Ende."""
+    index = lesen("index.html")
+    rumpf = index[index.index('<aside id="seite"'):index.index('<nav id="nav"')]
+    karte = (f'<div class="card"><h2>Gleitzeit-Verlauf</h2><svg class="gz-verlauf" viewBox="0 0 {GZ_BREITE} {GZ_HOEHE}" width="{GZ_BREITE}" '
+             f'height="{GZ_HOEHE}" aria-hidden="true"></svg><p class="hinweis">Stand +3:20</p></div>')
+    rumpf = re.sub(r'<main id="inhalt"[^>]*>.*?</main>', f'<main id="inhalt" tabindex="-1">{karte}</main>', rumpf, flags=re.S)
+    basis = pathlib.Path(WEB).resolve().as_uri() + "/"
+    stil = "".join(f'<link rel="stylesheet" href="{n}">' for n in stile())
+    return (f'<!doctype html><html lang="de" data-theme="light"><head><meta charset="utf-8"><base href="{basis}">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">{stil}</head><body data-design="{design}">'
+            f"{rumpf}<script>{UNTEN_MESSUNG % (GZ_BREITE, GZ_SKALA, GZ_HOEHE)}</script></body></html>")
+
+
+@functools.lru_cache(maxsize=None)
+def unten_messen(design: str, breite: int, hoehe: int = 900) -> dict:
+    """Misst die Mini-Seite mit der Verlaufs-Karte in Chrome ohne Fenster (iframe in genau der Breite, wie test_gegen_leisten.messen);
+    Rückgabe: Oberkante, Unterkante und Höhe von Karte, main und Fußzeile."""
+    with tempfile.TemporaryDirectory(prefix="pruef-unten-", ignore_cleanup_errors=True) as ordner:
+        seite = pathlib.Path(ordner, "unten.html")
+        seite.write_text(f'<!doctype html><body style="margin:0"><iframe style="border:0;width:{breite}px;height:{hoehe}px" '
+                         f'srcdoc="{html.escape(_unten_seite(design), quote=True)}"></iframe></body>', encoding="utf-8")
+        aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil", "--allow-file-access-from-files",
+                              f"--window-size={max(breite, 800)},{hoehe + 100}", "--dump-dom", seite.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
+    assert treffer, aus.stderr[-500:]
+    return json.loads(html.unescape(treffer.group(1)))
+
+
+@MIT_CHROME
+class UnterkantenAufGanzenPixeln(unittest.TestCase):
+    """Karte mit dem Gleitzeit-Verlauf, main und Fußzeile enden auf ganzen Pixeln, in jeder Prüfbreite und beiden Designs (Fund 2 der Sichtung 08.12.2026)."""
+
+    def test_verlauf_karte_und_fusszeile_ganzzahlig(self):
+        """Ober- und Unterkante und Höhe von Karte, main und Fußzeile ganzzahlig."""
+        for design in DESIGNS:
+            for breite in BREITEN:
+                if design == "web" and breite < WEB_AB:
+                    continue
+                m = unten_messen(design, breite)
+                for teil in UNTERKANTEN:
+                    with self.subTest(design=design, breite=breite, teil=teil):
+                        self.assertEqual([k for k, v in m[teil].items() if abs(v - round(v)) > TOLERANZ], [], f"{teil}: {m[teil]}")
+
+
+class HoehenOhneBruchteile(unittest.TestCase):
+    """Sichtung 08.12.2026, Fund 6: section.card auf Sondertage (692,88 px) und Monatsnachweis (1787,19 px) hatten gebrochene Höhen. Ursachen: die
+    Überschrift h3 ohne eigene Schriftgröße (Browser: 1,17 em = 18,72 px, Rand 1 em) und min-height:1.3em an der Unterschrift (18,2 px)."""
+
+    EM_HOEHE = re.compile(r"(?<![\w-])(?:min-|max-)?height:\s*(\d*\.?\d+em)\b")
+
+    def test_keine_hoehe_in_em_ohne_rundung(self):
+        """height, min-height, max-height nie als bloßes em (ergibt bei 14 px Schrift Bruchteile); erlaubt ist round(up, …, 1px)."""
+        funde = []
+        for pfad in css_dateien():
+            text = ohne_kommentare(pathlib.Path(pfad).read_text(encoding="utf-8"))
+            funde += [f"{os.path.relpath(pfad, WEB)}: {m.group(0)}" for m in self.EM_HOEHE.finditer(text)]
+        self.assertEqual(funde, [])
+
+    def test_h3_mit_eigener_schriftgroesse(self):
+        """h3 hat eine Schriftgröße in px (sonst 1,17 em des Browsers)."""
+        text = ohne_kommentare((pathlib.Path(WEB) / "grundlage.css").read_text(encoding="utf-8"))
+        self.assertRegex(text, r"(?:^|\})\s*h3\s*\{[^}]*font-size:\s*(?:\d+px|var\(--schrift-[\w-]+\))")
+
+
+class BlattMittigAufGanzenPixeln(unittest.TestCase):
+    """Sichtung 08.12.2026 (1920 × 1080, Web-Design): Das Blatt „Urlaub planen“ stand mittig bei top 213,5 px (Fenster 1080 minus Blatt 653, halbiert);
+    ein volles Blatt wäre mit max-height:92vh 993,6 px hoch. Die Höhe des Blatts ist gerade, sein Höchstmaß gerundet, und der Rahmen gleicht ein
+    ungerades Fenster mit einem Pixel unten aus."""
+
+    def test_blatt_gerade_und_gerundet(self):
+        text = re.sub(r"\s+", "", ohne_kommentare((pathlib.Path(WEB) / "grundlage.css").read_text(encoding="utf-8")))
+        self.assertIn("body[data-design=web]#blatt{align-items:center;padding-bottom:mod(100vh,2px)}", text)
+        self.assertIn("height:calc-size(auto,round(up,size,2px))", "".join(re.findall(r"body\[data-design=web\]#blatt\.inh\{([^}]*)\}", text)))
+        self.assertIn("max-height:round(down,92vh,2px)", "".join(re.findall(r"(?:^|\})#blatt\.inh\{([^}]*)\}", text)))
+
+
+class ErklaerfensterMittigAufGanzenPixeln(unittest.TestCase):
+    """Sichtung 08.12.2026: Das Erklär-Fenster am „?“ (.hilfe-pop, mittig über inset:0 und margin:auto) stand bei 390 × 900 px bei top 373,5
+    (Fenster 900 minus Höhe 153, halbiert). Seine Höhe ist gerade, und der Rahmen gleicht eine ungerade Fensterhöhe unten mit einem Pixel aus."""
+
+    def test_hoehe_gerade_und_ausgleich(self):
+        text = re.sub(r"\s+", "", ohne_kommentare((pathlib.Path(WEB) / "grundlage.css").read_text(encoding="utf-8")))
+        regel = "".join(re.findall(r"(?:^|\})\.hilfe-pop\{([^}]*)\}", text))
+        self.assertIn("height:calc-size(fit-content,round(up,size,2px))", regel)
+        self.assertIn("bottom:mod(100vh,2px)", regel)
 
 
 if __name__ == "__main__":

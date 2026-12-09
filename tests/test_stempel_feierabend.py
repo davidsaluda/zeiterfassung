@@ -145,12 +145,13 @@ class FeierabendText(unittest.TestCase):
     """Text der Grenze im Band der laufenden Uhr (Befund 26.11.2026, Handy 375 px bei Schrift 130 %: „10-Stunden- | Grenze“ brach am Bindestrich)."""
 
     def test_zahl_und_wort_bleiben_zusammen(self):
-        """Normaler Bindestrich (Suche, Vorlesen, Kopieren); zusammen h\u00e4lt allein am-stueck (white-space: nowrap) im Band und in der Kachel Heute."""
+        """Im Quelltext normaler Bindestrich (Suche, Kopieren); festText setzt den Wortverbinder U+2011 nur in der Anzeige (09.12.2026, Band und
+        Kachel liegen außerhalb der Seitenbehandlung); zusammen hält am-stueck (white-space: nowrap) im Band und in der Kachel Heute."""
         from tests.webtext import lesen
         js = lesen("stempeluhr.js")
-        self.assertIn('return `${h}${m ? ",5" : ""}-Stunden-Grenze`;', js)          # Name folgt der Tagesgrenze (R3, Auftrag 29.11.2026)
+        self.assertIn('`${h}-Stunden-Grenze`', js)                                   # Name folgt der Tagesgrenze (R3 29.11., A2 08.12.2026)
         self.assertNotIn("\u2011", js)
-        self.assertIn('<span class="am-stueck">${esc(t)}</span>', js)
+        self.assertIn('<span class="am-stueck">${esc(festText(t))}</span>', js)
 
     def test_kachel_bricht_vor_um(self):
         """Kachel Heute am Handy 375 px (Sichtung 26.11.2026): „10-Stunden-Grenze um 18:30“ ganz am Stück lief über den Kachelrand. Zusammen bleiben nur
@@ -159,7 +160,7 @@ class FeierabendText(unittest.TestCase):
         js = lesen("stempeluhr.js")
         self.assertNotIn('<span id="hk-grenze" class="am-stueck">', js)
         self.assertIn('<span id="hk-grenze">${grenzeKachelHtml(text)}</span>', js)
-        self.assertIn('<span class="am-stueck">${esc(name)}</span> <span class="am-stueck">', js)
+        self.assertIn('<span class="am-stueck">${esc(festText(name))}</span> <span class="am-stueck">', js)
         self.assertIn("grenze.innerHTML = grenzeKachelHtml(grenzeText)", js)
 
 

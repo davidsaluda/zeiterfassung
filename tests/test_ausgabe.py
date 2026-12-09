@@ -4,11 +4,8 @@ im Temp-Ordner, dazu die neuen Einträge der Karte „Zu tun“ (Testklassen hie
 import http.client
 import io
 import json
-import os
 import re
 import sqlite3
-import tempfile
-import threading
 import unittest
 import zipfile
 import zlib
@@ -16,14 +13,15 @@ from datetime import date, datetime, timedelta
 from unittest import mock
 
 from daten import konfig
-import server
 from daten import update
 import urheber
 from kern import bericht
 from kern import zutun
 from routen import routen_urlaub
-from daten.db import ANSPAREN_AUTO, Db
+from daten.db import Db
 from kern.regeln import Abschnitt
+from tests.vorlage import frisch  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 MONAT = "/api/monatsnachweis/2026/11"
 
@@ -33,12 +31,7 @@ class MitDienst(unittest.TestCase):
 
     def setUp(self):
         """Dienst im Temp-Ordner starten."""
-        self.ordner = tempfile.mkdtemp()
-        self.httpd, self.db = server.erstellen(self.ordner, 0)
-        self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.addCleanup(self.httpd.server_close)
-        self.addCleanup(self.httpd.shutdown)
+        vorlage.server_starten(self)
 
     def roh(self, methode, pfad, daten=None, kopf=None) -> tuple:
         """Anfrage (Vorgabe: JSON-Kopf von der eigenen Seite); Rückgabe (Status, Kopfzeilen, Körper als Bytes)."""
@@ -184,11 +177,6 @@ class NachweisKopfRoute(MitDienst):
 
     def test_grenze_80_zeichen(self):
         self.assertEqual(self.js("PUT", "/api/nachweiskopf", {"name": "x" * 80})[0], 200)
-
-
-def frisch():
-    """Neue, leere Datenbank in einem eigenen Ordner."""
-    return Db(os.path.join(tempfile.mkdtemp(), "t.db"))
 
 
 def eintrag(db, heute, kennung):
@@ -571,18 +559,20 @@ def schritte(karte) -> dict:
 
 
 class Jahreswechsel(unittest.TestCase):
-    """Jahreswechsel-Helfer (funktionen.md 4): Karte vom 1. bis 31. Januar, Schritte je Modul, Ansparen in einem Zug, uebertrag-pruefen."""
+    """Jahreswechsel-Helfer (funktionen.md 4): Karte vom 1. bis 31. Januar, Schritte je Modul; Resturlaub über die Frist, nicht von Hand."""
     JANUAR = date(2028, 1, 10)                                # 2028 ist ein Schaltjahr
-
-    def setUp(self):
-        """Stichjahr der Frist-Regel nach hinten: hier gilt noch das Ansparen von Hand."""
-        alt = mock.patch("kern.urlaub.FRIST_AB_HERKUNFT", 3000)    # altes Ansparen von Hand (gilt nur für Vorjahre vor der Frist-Regel)
-        alt.start()
-        self.addCleanup(alt.stop)
 
     def tearDown(self):
         """Regeln zurück auf den Standard."""
         konfig.zuruecksetzen()
+
+    def test_kein_ansparen_von_hand(self):
+        """Ansparen von Hand ist durch die Frist des Resturlaubs ersetzt (bericht._frist): Die Karte hat den Schritt nie, auch nicht für ein Vorjahr
+        vor ur.FRIST_AB_HERKUNFT, und der Kern bietet keine Funktion mehr dafür."""
+        with mock.patch("kern.urlaub.FRIST_AB_HERKUNFT", 3000):
+            k = zutun.jahreswechsel(vorjahr_mit_rest(), self.JANUAR, {})
+        self.assertEqual([s["id"] for s in k["schritte"]], ["gleitzeit", "steuer", "sicherung"])
+        self.assertFalse(hasattr(zutun, "jahreswechsel_ansparen"))
 
     def test_nur_im_januar(self):
         db = vorjahr_mit_rest()
@@ -593,45 +583,16 @@ class Jahreswechsel(unittest.TestCase):
     def test_form_und_texte(self):
         db = vorjahr_mit_rest()
         k = zutun.jahreswechsel(db, self.JANUAR, {})
-        self.assertEqual((k["jahr"], k["rest_urlaub"]), (2027, 7))
-        self.assertEqual([s["id"] for s in k["schritte"]], ["ansparen", "gleitzeit", "steuer", "sicherung"])
+        self.assertEqual(set(k), {"jahr", "schritte"})
+        self.assertEqual(k["jahr"], 2027)
+        self.assertEqual([s["id"] for s in k["schritte"]], ["gleitzeit", "steuer", "sicherung"])
         for s in k["schritte"]:
             self.assertEqual(set(s), {"id", "text", "erledigt", "knopf", "ziel"})
             self.assertFalse(s["erledigt"], s["id"])
         texte = {s["id"]: s["text"] for s in k["schritte"]}
-        self.assertEqual(texte["ansparen"], "Resturlaub 2027: 7 Tage. Wie viele davon ansparen? (höchstens 7)")
         self.assertTrue(texte["gleitzeit"].startswith("Gleitzeit-Konto am 31.12.2027: "), texte["gleitzeit"])
         self.assertEqual(texte["steuer"], "Homeoffice-Übersicht 2027 für die Steuer herunterladen")
         self.assertEqual({s["id"]: s["ziel"] for s in k["schritte"]}["steuer"], "api/steuer/2027.pdf")
-
-    def ansparen_text(self, db):
-        """Text des Schritts „ansparen“ der Karte im Januar 2028, None ohne den Schritt."""
-        return {s["id"]: s["text"] for s in zutun.jahreswechsel(db, self.JANUAR, {})["schritte"]}.get("ansparen")
-
-    def startwerte(self, db, ab: str, urlaub: int = 0):
-        """„Erfassung gültig ab“ mit Start-Urlaub setzen (ohne Sicherungskopie)."""
-        db.startwerte_setzen({"ab": ab, "ho_min": 0, "dst_min": 0, "urlaub": urlaub, "gleittage": 0, "krank": 0, "kind_krank": 0,
-                              "gleitzeit_min": 0, "freizeit_min": 0}, sichern=False)
-
-    def test_ansparen_grenze_wie_beim_ansparen(self):
-        """Text und Grenze kommen aus uebertrag_auto wie bei jahreswechsel_ansparen: höchstens der Rest, nie mehr als 15; 0,5 Tage ergeben 0."""
-        for rest, grenze in ((7, 7), (15, 15), (20, 15), (0.5, 0)):
-            with self.subTest(rest=rest):
-                self.assertEqual(self.ansparen_text(vorjahr_mit_rest(rest)),
-                                 f"Resturlaub 2027: {zutun._tage(rest)}. Wie viele davon ansparen? (höchstens {grenze})")
-
-    def test_vorjahr_vor_erfassung_ab_ohne_ansparen(self):
-        """„Erfassung gültig ab“ am 1.1. des neuen Jahres oder später im Januar: Das Vorjahr zählt nicht (R6), der Schritt Ansparen fehlt,
-        die übrigen Schritte bleiben. Ab am 31.12. des Vorjahres: Das Vorjahr zählt (Rest 7 − Start-Urlaub 2), der Schritt bleibt."""
-        for ab in ("2028-01-01", "2028-01-09"):
-            with self.subTest(ab=ab):
-                db = vorjahr_mit_rest()
-                self.startwerte(db, ab)
-                k = zutun.jahreswechsel(db, self.JANUAR, {})
-                self.assertEqual([s["id"] for s in k["schritte"]], ["gleitzeit", "steuer", "sicherung"])
-        db = vorjahr_mit_rest()
-        self.startwerte(db, "2027-12-31", urlaub=2)
-        self.assertEqual(self.ansparen_text(db), "Resturlaub 2027: 5 Tage. Wie viele davon ansparen? (höchstens 5)")
 
     def test_gleitzeit_im_zeitformat_dezimal(self):
         """Schritt „gleitzeit“ zeigt den Stand am 31.12. im Zeitformat der Regel (dezimal), über den Jahreswechsel ins Schaltjahr."""
@@ -646,17 +607,6 @@ class Jahreswechsel(unittest.TestCase):
         db.tag_setzen(date(2028, 1, 3), 0, 480, "", "")
         self.assertIsNone(zutun.jahreswechsel(db, self.JANUAR, {}))
 
-    def test_rest_null_ansparen_erledigt(self):
-        self.assertTrue(schritte(zutun.jahreswechsel(vorjahr_mit_rest(0), self.JANUAR, {}))["ansparen"])
-
-    def test_uebertrag_von_hand_oder_konto_ansparen_erledigt(self):
-        db = vorjahr_mit_rest()
-        db.uebertrag_setzen(2028, 3)
-        self.assertTrue(schritte(zutun.jahreswechsel(db, self.JANUAR, {}))["ansparen"])
-        db = vorjahr_mit_rest()
-        db.konto_setzen(2027, 2)
-        self.assertTrue(schritte(zutun.jahreswechsel(db, self.JANUAR, {}))["ansparen"])
-
     def test_sicherung_im_neuen_jahr_erledigt(self):
         db = vorjahr_mit_rest()
         self.assertFalse(schritte(zutun.jahreswechsel(db, self.JANUAR, {"letzte_sicherung": "2027-12-31"}))["sicherung"])
@@ -665,95 +615,18 @@ class Jahreswechsel(unittest.TestCase):
     def test_module_aus_schritt_fehlt(self):
         db = vorjahr_mit_rest()
         konfig.aendern({"module_aus": ["gleitzeit"]}, "rueckwirkend")
-        self.assertEqual([s["id"] for s in zutun.jahreswechsel(db, self.JANUAR, {})["schritte"]], ["ansparen", "steuer", "sicherung"])
-        konfig.aendern({"module_aus": ["angespart", "gleitzeit", "sicherung"], "ho_modus": "kein"}, "rueckwirkend")
+        self.assertEqual([s["id"] for s in zutun.jahreswechsel(db, self.JANUAR, {})["schritte"]], ["steuer", "sicherung"])
+        konfig.aendern({"module_aus": ["gleitzeit", "sicherung"], "ho_modus": "kein"}, "rueckwirkend")
         self.assertIsNone(zutun.jahreswechsel(db, self.JANUAR, {}))      # kein Schritt übrig
 
     def test_alle_erledigt_oder_ausgeblendet_keine_karte(self):
         db = vorjahr_mit_rest()
         for schritt in ("gleitzeit", "steuer", "sicherung"):
             db.jahreswechsel_abhaken(2027, schritt)
-        self.assertIsNotNone(zutun.jahreswechsel(db, self.JANUAR, {}))
-        db.jahreswechsel_abhaken(2027, "ansparen")
         self.assertIsNone(zutun.jahreswechsel(db, self.JANUAR, {}))
         db = vorjahr_mit_rest()
         db.jahreswechsel_abhaken(2027, "aus")
         self.assertIsNone(zutun.jahreswechsel(db, self.JANUAR, {}))
-
-    def test_ansparen_5_von_7(self):
-        db = vorjahr_mit_rest()
-        vorher = bericht.urlaub_stand(db, 2028)["rest"]
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-        self.assertEqual([(k.herkunft, k.tage) for k in db.konten()], [(2027, 5)])
-        stand = bericht.urlaub_stand(db, 2028)
-        self.assertEqual((stand["uebertrag"], stand["uebertrag_hand"], stand["rest"]), (2, True, vorher - 5))
-        self.assertIn("ansparen", db.jahreswechsel_erledigt(2027))
-
-    def test_ansparen_fehler(self):
-        for tage in (16, 8, -1, 2.5, True, "5", None):        # über ANSPAR_MAX, über dem Rest, negativ, halb, kein int
-            with self.assertRaises(ValueError, msg=repr(tage)):
-                zutun.jahreswechsel_ansparen(vorjahr_mit_rest(), self.JANUAR, tage)
-        db = vorjahr_mit_rest()
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-        with self.assertRaises(ValueError):
-            zutun.jahreswechsel_ansparen(db, self.JANUAR, 1)    # doppelt
-        db = vorjahr_mit_rest()
-        db.konto_setzen(2027, 3)
-        with self.assertRaisesRegex(ValueError, "Für 2027 ist schon ein Konto angelegt."):
-            zutun.jahreswechsel_ansparen(db, self.JANUAR, 1)
-
-    def test_ansparen_in_einem_zug(self):
-        """Bricht der letzte Schreibschritt (Merker) ab, ist weder Übertrag noch Konto geschrieben; danach klappt das Ansparen."""
-        db = vorjahr_mit_rest()
-        with mock.patch.object(Db, "_meta_schreiben", side_effect=RuntimeError("Absturz")), self.assertRaises(RuntimeError):
-            zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-        self.assertEqual((db.konten(), db.jahr_einstellung(2028)["uebertrag"], db.jahreswechsel_erledigt(2027)), ([], None, set()))
-        self.assertEqual(zutun.jahreswechsel_ansparen(db, self.JANUAR, 5), {"ok": True, "konto": 5, "uebertrag": 2})
-        self.assertEqual(([(k.herkunft, k.tage) for k in db.konten()], db.jahr_einstellung(2028)["uebertrag"]), ([(2027, 5)], 2))
-        self.assertIn("ansparen", db.jahreswechsel_erledigt(2027))
-
-    def test_ansparen_null_hakt_nur_ab(self):
-        db = vorjahr_mit_rest()
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 0)
-        self.assertEqual((db.konten(), db.jahr_einstellung(2028)["uebertrag"], db.jahreswechsel_erledigt(2027)), ([], None, {"ansparen"}))
-
-    def test_vorjahr_nach_ansparen_geaendert(self):
-        db = vorjahr_mit_rest()
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-        self.assertIsNone(eintrag(db, self.JANUAR, "uebertrag-pruefen"))
-        db.tag_setzen(date(2027, 12, 20), 0, 0, "urlaub", "")
-        e = eintrag(db, date(2028, 3, 1), "uebertrag-pruefen")       # gilt auch nach Januar
-        self.assertEqual(form([e]), [("uebertrag-pruefen", "gelb", "Resturlaub aus 2027 hat sich geändert: Übertrag jetzt 1 statt 2 Tage?", "Ansehen", "#/urlaub")])
-        db.uebertrag_setzen(2028, 1)
-        self.assertIsNone(eintrag(db, date(2028, 3, 1), "uebertrag-pruefen"))
-
-    def test_uebertrag_bewusst_von_hand_geaendert(self):
-        """Nach dem Ansparen (Konto 5, Übertrag 2) setzt die Person den Übertrag bewusst auf 3, das Vorjahr bleibt gleich: kein Hinweis,
-        auch nicht am 31.12. des Schaltjahres. Ändert sich danach das Vorjahr, meldet sich der Hinweis wieder."""
-        db = vorjahr_mit_rest()
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-        db.uebertrag_setzen(2028, 3)
-        for heute in (self.JANUAR, date(2028, 2, 29), date(2028, 12, 31)):
-            self.assertIsNone(eintrag(db, heute, "uebertrag-pruefen"), heute)
-        db.tag_setzen(date(2027, 12, 20), 0, 0, "urlaub", "")
-        self.assertIsNotNone(eintrag(db, date(2028, 3, 1), "uebertrag-pruefen"))
-
-    def test_uebertrag_ohne_merkwert_wie_bisher(self):
-        """Angespart mit einer älteren Fassung (kein gemerkter automatischer Übertrag) oder unlesbarer Wert: Der Hinweis prüft wie bisher nur
-        Übertrag gegen automatisch − Konto. Ansparen mit 0 Tagen merkt nichts."""
-        for wert in (None, "kaputt"):
-            with self.subTest(wert=wert):
-                db = vorjahr_mit_rest()
-                zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-                db.meta_loeschen(ANSPAREN_AUTO.format(2027))
-                if wert:
-                    db.meta_setzen(ANSPAREN_AUTO.format(2027), wert)
-                db.uebertrag_setzen(2028, 3)
-                self.assertIsNotNone(eintrag(db, date(2028, 3, 1), "uebertrag-pruefen"))
-        db = vorjahr_mit_rest()
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 0)
-        self.assertIsNone(db.ansparen_auto(2027))
-
 
 class FesterTag(date):
     """date mit festem heute (10.01.2028) für die Routen des Jahreswechsels."""
@@ -765,30 +638,29 @@ class FesterTag(date):
 
 
 class JahreswechselRouten(MitDienst):
-    """GET /api/jahreswechsel, POST /api/jahreswechsel/ansparen und /erledigt (funktionen.md 4, Schnittstellen)."""
+    """GET /api/jahreswechsel und POST /api/jahreswechsel/erledigt (funktionen.md 4, Schnittstellen)."""
 
     def setUp(self):
         """Dienst mit Vorjahr 2027 (Rest 7) und festem heute im Januar 2028."""
         super().setUp()
-        alt = mock.patch("kern.urlaub.FRIST_AB_HERKUNFT", 3000)    # altes Ansparen von Hand (gilt nur für Vorjahre vor der Frist-Regel)
-        alt.start()
-        self.addCleanup(alt.stop)
         self.db.tag_setzen(date(2027, 3, 1), 0, 480, "", "")
         self.db.jahr_setzen(2027, 7, [])
         patcher = mock.patch.object(routen_urlaub, "date", FesterTag)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_karte_ansparen_erledigt(self):
+    def test_karte_erledigt(self):
         s, k = self.js("GET", "/api/jahreswechsel")
-        self.assertEqual((s, k["jahr"], k["rest_urlaub"]), (200, 2027, 7))
-        s, a = self.js("POST", "/api/jahreswechsel/ansparen", {"tage": 5})
-        self.assertEqual((s, a), (200, {"ok": True, "konto": 5, "uebertrag": 2}))
-        self.assertEqual(self.js("POST", "/api/jahreswechsel/ansparen", {"tage": 1})[0], 400)
+        self.assertEqual((s, k["jahr"]), (200, 2027))
         self.assertEqual(self.js("POST", "/api/jahreswechsel/erledigt", {"id": "steuer"}), (200, {"ok": True}))
         self.assertTrue(schritte(self.js("GET", "/api/jahreswechsel")[1])["steuer"])
         self.assertEqual(self.js("POST", "/api/jahreswechsel/erledigt", {"id": "aus"})[0], 200)
         self.assertEqual(self.js("GET", "/api/jahreswechsel"), (200, None))
+
+    def test_ansparen_weg_gibt_es_nicht(self):
+        """POST /api/jahreswechsel/ansparen ist entfernt: 404, nichts angelegt, kein Merker."""
+        self.assertEqual(self.js("POST", "/api/jahreswechsel/ansparen", {"tage": 5})[0], 404)
+        self.assertEqual((self.db.konten(), self.db.jahreswechsel_erledigt(2027)), ([], set()))
 
     def test_demo_null(self):
         s, _, b = self.roh("GET", "/api/jahreswechsel", kopf={"Cookie": "ho_demo=1"})
@@ -838,7 +710,7 @@ class ZeitformatDerExporte(MitDienst):
 
     def test_gleitzeit_und_freizeit(self):
         """Gleitzeit- und Freizeitkonto (GET und PUT) stehen im Zeitformat, das heute gilt; der Stand wird weiter als hh:mm eingegeben."""
-        for methode, pfad, daten in (("GET", "/api/gleitzeit", None), ("GET", "/api/freizeit", None),
+        for methode, pfad, daten in (("GET", "/api/gleitzeit", None),
                                      ("PUT", "/api/gleitzeit", {"stand": "01:30"}), ("PUT", "/api/freizeit", {"stand": "-00:30"})):
             with self.subTest(methode=methode, pfad=pfad):
                 s, r = self.js(methode, pfad, daten)

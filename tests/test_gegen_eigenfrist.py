@@ -88,8 +88,8 @@ class AbWerk(EigenBasis):
 
     def test_sync_format_mit_eigener_frist(self):
         """Die Regeln der eigenen Frist kamen im damals unveröffentlichten Format 7 dazu; seit 25.11.2026 Format 8 (Einträge je Tag), seit 29.11.2026 Format 9 (Kürzung bei Elternzeit),
-        seit 01.12.2026 Format 10 (ignorierte Befunde von „Daten prüfen“), seit 02.12.2026 Format 11 (Pause von Hand 0 je Eintrag)."""
-        self.assertEqual(sync.FORMAT, 11)
+        seit 01.12.2026 Format 10 (ignorierte Befunde von „Daten prüfen“), seit 02.12.2026 Format 11 (Pause von Hand 0 je Eintrag), seit 09.12.2026 Format 12 (Dienstbefreiung)."""
+        self.assertEqual(sync.FORMAT, 12)
 
     def test_eigen_ohne_angaben_frist_31_03_verfall_sicher(self):
         """„Eigene Frist“ ohne weitere Angabe: Frist 31.03.2026, Ansparen nein. 31.03.: 30 + 10 − 4 = 36; 01.04.: 6 verfallen sicher → 30."""

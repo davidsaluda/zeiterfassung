@@ -1,12 +1,12 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-// Reiter „Sondertage“: Zähler für Sonderurlaub und Kind krank je Jahr, dazu das Freizeitkonto seit Beginn der Konten. Das Limit für Kind krank
+// Reiter „Sondertage“: Zähler für Sonderurlaub, Kind krank und Dienstbefreiung je Jahr, dazu das Freizeitkonto seit Beginn der Konten. Das Limit für Kind krank
 // kommt aus der API (Regel kind_krank_max) und wird in den Einstellungen geändert, den Stand des Freizeitkontos legt die Person unter Person fest.
 const LIMIT_WEG = "#/einstellungen/arbeitszeit";                 // mit „/<Jahr>“: die Einstellungen öffnen im Jahr der Seite
 const STAND_WEG = "#/einstellungen/person";
 const FREIZEIT_LISTE_MAX = 20;                                    // so viele Tage je Liste sofort, der Rest hinter „Alle zeigen“
 const FREIZEIT_LEER = {geleistet: "Noch keine Arbeit an freien Tagen.", genommen: "Noch kein Freizeitausgleich genommen."};
-// Karten „Sonderurlaub“ und „Kind krank“ des Jahres; nur eingeschaltete Module.
+// Karten „Sonderurlaub“, „Kind krank“ und „Dienstbefreiung“ des Jahres (nur eingeschaltete Module).
 function sondertageKarten(u) {
   const start = u.kind_krank_start ? `<p class="hinweis">davon ${u.kind_krank_start} aus Startwerten</p>` : "";
   const voll = u.kind_krank_rest === 0 ? `<p class="hinweis">Das Limit für ${jahr} ist erreicht.</p>` : "";
@@ -14,8 +14,13 @@ function sondertageKarten(u) {
       <p class="hinweis">Sonderurlaub trägst du am Tag unter „Mehr“ ein oder planst ihn unter Urlaub.</p>`, {mehr: md("sonderurlaub")}) : "",
     modulAn("kind_krank") ? karteMitTitel("so-kind-t", `Kind krank ${jahr}`, `${wertZeile("Verbraucht", u.kind_krank)}${start}
       ${wertZeile("Verfügbar", `noch ${u.kind_krank_rest} von ${u.kind_krank_max}`, u.kind_krank_rest === 0 ? "rot" : "")}${voll}
-      <div class="knoepfe"><a class="btn" href="${LIMIT_WEG}/${jahr}">Limit ändern</a></div>`, {mehr: md("kind_krank")}) : ""].join("");
+      <div class="knoepfe"><a class="btn" href="${LIMIT_WEG}/${jahr}">Limit ändern</a></div>`, {mehr: md("kind_krank")}) : "", befreitKarte(u)].join("");
 }
+// Karte „Dienstbefreiung“ des Jahres (Entscheidung des Entwicklers 09.12.2026): ganze Tage und stundenweise, ohne Limit; eigenes Modul, immer
+// sichtbar wie Sonderurlaub und Kind krank (auch mit 0).
+const befreitKarte = u => !modulAn("dienstbefreiung") ? "" : karteMitTitel("so-befreit-t", `${BEFREIT_NAME} ${jahr}`, `${wertZeile("Ganze Tage", u.dienstbefreiung)}
+    ${wertZeile("Stundenweise", `${zeitText(u.befreit_min)} an ${anzahl(u.befreit_tage, "Tag", "Tagen")}`)}
+    <p class="hinweis">Einen ganzen Tag trägst du am Tag unter „Mehr“ ein, Stunden (z. B. Arzttermin) im Feld „${BEFREIT_NAME}“ bei den Zeiten. Es gibt kein Limit.</p>`, {mehr: md("dienstbefreiung")});
 // Tabelle Tag/Dauer einer Liste des Freizeitkontos; alle Texte vom Server maskiert.
 const freizeitTabelle = (zeilen, name) => tabelleHtml(["Tag", "Dauer"], zeilen.map(z => `<tr><td>${esc(z.text)}</td><td>${esc(z.dauer)}</td></tr>`).join(""), {label: name});
 // Liste „Geleistet“ oder „Genommen“ mit Summe, neueste zuerst; nach FREIZEIT_LISTE_MAX Tagen der Rest hinter „Alle zeigen“, leer mit Hinweis.

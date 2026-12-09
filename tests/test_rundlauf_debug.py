@@ -14,6 +14,7 @@ from daten.db import ABSCHNITTE, EINRICHTUNG, RESTURLAUB_BEHALTEN, SYNC_META, ZA
 from kern import bericht, regeln, woche
 from kern.regeln import Abschnitt
 from routen.routen_zeiten import tag_mit_rueckgaengig
+from tests.speicherziel import TestZiel  # noqa: E402
 
 SAMEN = "design-pruefung"                       # derselbe feste Samen wie die Design-Prüfung (HO_DEMO_SAMEN)
 HEUTE = date(2026, 11, 28)                      # „Erfassung gültig ab“ liegt dann im selben Jahr: Startwerte und Übertrag sind gesetzt
@@ -130,26 +131,32 @@ class Rundlauf(unittest.TestCase):
     def test_verschluesselte_sicherung_auf_zweitem_geraet(self):
         """Verschlüsselte Sicherung (Handy-Apps, Web-App) mit Passwort auf einem anderen Gerät einspielen."""
         sicherung.passwort_setzen(self.quelle_ordner, PASSWORT)
-        ablage = sicherung.TestZiel("drive")
+        ablage = TestZiel("drive")
         sicherung.sichern(self.quelle, self.quelle_ordner, ablage)
         name = sicherung.liste(ablage)[0]["name"]
         ziel, o = self.leeres_geraet("ziel")
         sicherung.wiederherstellen(ziel, o, ablage.lesen(name), PASSWORT)
-        self.vergleich_eingespielt(ziel)
+        self.vergleich_eingespielt(ziel, neu_gestempelt=True)
 
-    def vergleich_eingespielt(self, ziel):
-        """Nach dem Einspielen: alle Tabellen der Quelle gleich (bis auf die geleerten und den Zähler-Anfang des Syncs), Zähler gleich."""
+    def vergleich_eingespielt(self, ziel, neu_gestempelt=False):
+        """Nach dem Einspielen: alle Tabellen der Quelle gleich (bis auf die geleerten und den Zähler-Anfang des Syncs), Zähler gleich.
+        neu_gestempelt: Das Einspielen gilt als neuester Stand (Sync-Fund 5), das Protokoll trägt Zeit, Gerät und Fassung des Ziels;
+        verglichen werden dort nur Eintrag und Löschmarke."""
         vorher, nachher = tabellen(self.quelle), tabellen(ziel)
         for n in GELEERT_BEIM_EINSPIELEN:
             self.assertEqual(nachher.pop(n), [], n)
             vorher.pop(n)
         nachher["meta"] = [z for z in nachher["meta"] if z[0] != ZAEHLER_AB]
+        if neu_gestempelt:
+            self.assertEqual({z[3] for z in nachher["stand"]}, {ziel.geraet})
+            for t in (vorher, nachher):
+                t["stand"] = sorted((art, schluessel, geloescht) for art, schluessel, _, _, _, geloescht in t["stand"])
         self.assertEqual(nachher, vorher)
         self.gleiche_zaehler(ziel)
 
     def test_sync_datei_auf_zweites_geraet(self):
         """Sync über ein gemeinsames Ziel: Die verschlüsselte Datei der Quelle bringt alles Gemeinsame auf ein leeres zweites Gerät."""
-        ablage = sicherung.TestZiel("drive")
+        ablage = TestZiel("drive")
         ziel, o = self.leeres_geraet("ziel")
         for ordner in (self.quelle_ordner, o):
             sicherung.passwort_setzen(ordner, PASSWORT)

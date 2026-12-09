@@ -20,12 +20,14 @@ import unittest
 import urllib.request
 import warnings
 from unittest import mock
+from tests import vorlage  # noqa: E402
 
 try:
     import pruef_design
 except ImportError:                                                # fehlt in der Weitergabe-Kopie
     pruef_design = None
 
+MESSEN, KACHEL_MESSEN = "async function messen(", "async function kachelMessen("   # messen() vergleicht die Bilder in kachelMessen() je Kachel (09.12.2026)
 ZUSTAENDE = {"start": "start", "urlaub": "urlaub", "urlaub-erweitert": "urlaub", "leiste-passt": "start"}
 
 
@@ -461,6 +463,28 @@ class Merker(unittest.TestCase):
             self.assertIn("schon ohne Befund geprüft", aus.getvalue())
             self.assertIn("0 Befunde", aus.getvalue())
 
+    def _gruener_lauf(self, argumente: list) -> dict:
+        """Lässt _pruefen mit argumente ohne Node und Chrome grün enden (Teile, Liste und Aufräumen ersetzt). -> Inhalt des Merkers."""
+        liste = {"zustaende": {"start": "start"}, "kombis": [{"name": "hell-375", "gewaehlt": 1, "alle": 1, "bilder": False, "rundgang": False}]}
+        with mock.patch.object(pruef_design, "MERKER", self.merker), mock.patch.object(pruef_design, "_stand", return_value="s6"), \
+                mock.patch.object(pruef_design, "_liste", return_value=liste), \
+                mock.patch.object(pruef_design, "seiten_summen", return_value={"start": "a"}), \
+                mock.patch.object(pruef_design, "_teile_laufen", return_value=(0, [])), \
+                mock.patch.object(pruef_design, "_lauf_vorbereiten"), mock.patch.object(pruef_design, "_uebergaben_loeschen"), \
+                mock.patch.object(pruef_design, "geaendert_zusammenfuehren"), mock.patch.object(pruef_design, "dauern_zusammenfuehren"), \
+                mock.patch.object(pruef_design, "dienst_fehler", return_value=False), mock.patch.object(pruef_design, "gruen_merken"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(pruef_design._pruefen("node", argumente), 0)
+        return pruef_design.json_lesen(self.merker)
+
+    def test_stand_nur_mit_gate_bildern(self):
+        """Ein voller Lauf ohne --gate-bilder vergleicht die Gate-Breiten nicht: er merkt die Seiten, aber keinen Stand (sonst melden
+        --gate und vor_dem_bau sofort „0 Befunde“). Derselbe Lauf mit --gate-bilder merkt den Stand."""
+        ohne = self._gruener_lauf([])
+        self.assertEqual(ohne.get("seiten"), {"start": "a"})
+        self.assertNotIn("stand", ohne)
+        self.assertEqual(self._gruener_lauf([pruef_design.GATE_BILDER]).get("stand"), "s6")
+
     def test_version_tests_und_doku_aendern_den_stand_nicht(self):
         """Der Merker hängt nur an App, Anmeldedienst, Referenzen und Prüfwerkzeug: release.py setzt die Version (version_setzen.py) vor dem Bau,
         Tests und Doku ändern sich nebenher; das alles darf den grünen Stand nicht ungültig machen. Eine Datei unter app/web schon."""
@@ -490,6 +514,28 @@ class Merker(unittest.TestCase):
 @unittest.skipIf(pruef_design is None, "nur im Quellprojekt")
 class Teile(unittest.TestCase):
     """Anzahl der Teile nach Kernen und Speicher, Verteilung nach gemessener Dauer."""
+
+    def test_abbruch_beendet_offene_teile(self):
+        """Bricht das Warten ab (Ausnahme, Strg+C), beendet _teile_laufen die noch laufenden Teile, damit nach dem Freigeben der Sperre
+        kein zweiter Lauf neben Waisen startet; ein schon beendetes Teil wird nicht noch einmal beendet. Unter Windows mit dem ganzen
+        Prozessbaum (taskkill /T), sonst liefen Chrome und der Prüf-Dienst, die node gestartet hat, weiter."""
+        for system in ("nt", "posix"):
+            with self.subTest(system=system):
+                fertig, offen = mock.Mock(), mock.Mock()
+                fertig.wait.side_effect, fertig.poll.return_value = KeyboardInterrupt, 0
+                offen.poll.return_value, offen.pid = None, 4711
+                with mock.patch.object(pruef_design, "_teil_starten", side_effect=[fertig, offen]), \
+                        mock.patch.object(pruef_design, "_freie_ports", return_value=[1, 2]), \
+                        mock.patch.object(pruef_design.os, "name", system), \
+                        mock.patch.object(pruef_design.subprocess, "run") as run, self.assertRaises(KeyboardInterrupt):
+                    pruef_design._teile_laufen("node", [], [["a"], ["b"]], ["d1", "d2"])
+                if system == "nt":
+                    self.assertEqual(run.call_args.args[0], ["taskkill", "/T", "/F", "/PID", "4711"])
+                    offen.terminate.assert_not_called()
+                else:
+                    run.assert_not_called()
+                    offen.terminate.assert_called_once()
+                fertig.terminate.assert_not_called()
 
     def test_teile_zahl(self):
         """Halb so viele Teile wie Kerne, mindestens MIN_TEILE, höchstens so viele, wie der Speicher trägt."""
@@ -649,6 +695,7 @@ class Teile(unittest.TestCase):
 # 29.11.2026 (Sicherungs-Erinnerung): woche/sichern-band-sync (mit eingerichtetem Synchronisieren kein Band zur Sicherung)
 # 30.11.2026 (Android-Nacharbeit): suche/tastatur (Tableiste bei offener Bildschirmtastatur ausgeblendet)
 # 29.11.2026 (Debugging 29.11. langzeit): sicherung/papierkorb-entfernt-am (jeder Eintrag nennt den Tag des Entfernens)
+# 09.12.2026 (Modul Dienstbefreiung): sondertage/dienstbefreiung-aus (Modul aus: Karte weg)
 # 29.11.2026 (Auftrag 29.11. freizeit): sondertage/freizeit, sondertage/freizeit-leer (Karte Freizeitkonto), start/freizeit-kachel (Ziel Sondertage)
 # 29.11.2026 (Auftrag, tagleer): tag/eintrag-neu entfällt („+ neuer Eintrag“ öffnet das Formular von „Bearbeiten“, Zustand tag/neuer-eintrag);
 # neu tag/leer-heute, tag/leer-anderer-tag, tag/neuer-eintrag, tag/gleitzeit-verlauf-abstand, woche/andere-woche-leer, monat/leer-zukunft
@@ -684,16 +731,16 @@ PHASEN_VOR_DER_TEILUNG = {
     "leer": """
 leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer leer/sicherung
 leer/sync leer/einstellungen leer/hilfe leer/sync-passwort-zu-kurz leer/sync-passwort-gesetzt leer/sync-passwort-feld-fokus
-leer/sync-passwort-neu-offen leer/sync-passwort-neu-zu-kurz leer/sync-abgeglichen leer/sync-automatisch-an leiste/passt start/leiste-symbole leiste/abstand leer/einstellungen-person
+leer/sync-passwort-neu-offen leer/sync-passwort-neu-zu-kurz leer/sync-abgeglichen leer/sync-automatisch-an start/schnell-symbol-abstand leiste/passt start/leiste-symbole leiste/abstand leer/einstellungen-person
 leer/einstellungen-geraete-leer leer/einstellungen-geraet-entfernen-rueckfrage leer/einstellungen-arbeitszeit einstellungen/arbeitszeit-vorlage leer/einstellungen-module
 leer/einstellungen-demo leer/einstellungen-mit-sync einstellungen/regeln-kind-krank-limit einstellungen/regeln-kind-krank-folgejahr einstellungen/regeln-kind-krank-wechsel einstellungen/arbeitszeit-kappzeit einstellungen/arbeitszeit-mitternacht-kapp einstellungen/arbeitszeit-folgejahr
 einstellungen/regeln-zusatzurlaub einstellungen/regeln-elternzeit-kuerzen einstellungen/regeln-gleitzeit-grenzen einstellungen/regeln-gleitzeit-grenzen-null einstellungen/regeln-gleitzeit-grenzen-fehler einstellungen/regeln-ab-datum-fehler
 einstellungen/regeln-dienstverhaeltnis
 einstellungen/regeln-dienstverhaeltnis-fehler einstellungen/regeln-dienstverhaeltnis-eigen einstellungen/regeln-kappung einstellungen/regeln-kappung-fehler einstellungen/feiertage
 einstellungen/feiertag-fehler einstellungen/abschnitt-teilzeit-stunden einstellungen/abschnitt-stunden-teilweise einstellungen/abschnitt-abbrechen-fragt einstellungen/abschnitt-weg1
-einstellungen/startwerte einstellungen/startwerte-fehler einstellungen/startwerte-01-01 einstellungen/person-nachweis-kopf
+einstellungen/startwerte einstellungen/startwerte-fehler einstellungen/startwerte-01-01 einstellungen/person-neuer-stand einstellungen/person-nachweis-kopf
 einstellungen/person-nachweis-kopf-fehler einstellungen/geraete-update-an
-einstellungen/geraete-update-aus einstellungen/ueber-leer einstellungen/ueber-pruefversion einstellungen/ueber-fehler einstellungen/ueber-leeren-rueckfrage leer/sync-desktop-wolke
+einstellungen/geraete-update-aus einstellungen/geraete-update-bereit einstellungen/geraete-update-fehler einstellungen/geraete-update-auto-aus einstellungen/geraete-update-link einstellungen/geraete-update-installiert einstellungen/geraete-update-erlaubnis einstellungen/ueber-leer einstellungen/ueber-pruefversion einstellungen/ueber-fehler einstellungen/ueber-leeren-rueckfrage leer/sync-desktop-wolke
 leer/sync-server-anmeldung leer/sync-server-abgemeldet leer/sync-server-lokales-netz-android leer/sync-server-lokales-netz-oeffentlich leer/sync-server-lokales-netz-fehlgeschlagen leer/sync-server-fehler leer/sync-andere-geraete leer/sync-geraet-entfernen-rueckfrage
 leer/sync-github-verbunden leer/sync-konflikt leer/sync-freigabe-pausiert leer/sync-freigabe-an
 leer/sync-koppeln-rueckfrage leer/sync-uebersprungen leer/sync-fehler-je-ziel leer/sync-ablage-abgewiesen leer/sync-speicherorte-zuerst leer/sync-noch-kein-geraet leer/sync-einrichten-1 leer/sync-einrichten-2
@@ -712,10 +759,10 @@ einstellungen/ueber-leeren-rueckfrage/hintergruende
     "demo": """
 start tag woche monat horest jahr urlaub krank sondertage monatsnachweis export steuer sicherung sync einstellungen hilfe start/aufgeklappt tag/aufgeklappt
 woche/aufgeklappt monat/aufgeklappt horest/aufgeklappt jahr/aufgeklappt urlaub/aufgeklappt krank/aufgeklappt sondertage/aufgeklappt monatsnachweis/aufgeklappt
-export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/zutun-nachtsicherung start/zutun
+export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/zutun-nachtsicherung start/zutun-laufende-uhr start/zutun
 start/gleitzeit-kappung start/zutun-tage start/zutun-tage-alle start/zutun-kompakt start/zutun-ausblenden-offen start/zutun-leer start/reihenfolge start/angeordnet start/zutun-ausgeblendet start/anordnen-knopf start/gleitzeit-sprung start/warnung-unter-quote start/kacheln-paarweise start/kacheln-grosse-schrift start/stempel-ohne-band
 start/zahl-am-symbol start/kachel-fokus start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version start/zutun-neue-version-server
-start/zutun-anderes-geraet start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
+start/zutun-anderes-geraet start/zutun-update-erlaubnis start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
 start/abmelden start/abmelden-menue start/menue-schliessen start/stempel-blatt start/stempel-fehler
 start/stempel-beginn-fokus start/stempel-laeuft tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft horest/stempel-laeuft jahr/stempel-laeuft
 urlaub/stempel-laeuft krank/stempel-laeuft sondertage/stempel-laeuft monatsnachweis/stempel-laeuft export/stempel-laeuft steuer/stempel-laeuft sicherung/stempel-laeuft
@@ -723,9 +770,9 @@ sync/stempel-laeuft einstellungen/stempel-laeuft hilfe/stempel-laeuft start/gehe
 start/frage-verwerfen start/frage-verwerfen-daumen start/stempel-verworfen start/stempel-verworfen-rueckgaengig start/stempel-gehen-fokus start/aus-navigation start/heute-laeuft start/beginn-korrigieren start/beginn-korrigieren-fehler start/beginn-korrigiert
 start/band-geteilt monat/tag-blatt monat/tag-blatt-zurueck monat/tag-kommen-gehen monat/tag-fehler monat/tag-speichern-speicher-voll monat/tag-speichern-ohne-netz monat/tag-bloecke monat/tag-bloecke-fehler
 monat/tag-krank-attest monat/tag-angespart monat/tag-ueber-10 monat/tag-notiz-fokus monat/tag-ho-fokus monat/lange-notiz
-monat/kalender monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung tag/fehler-am-feld tag/blatt tag/blatt-schliessen-daumen tag/daneben tag/daneben-fehler tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt tag/daneben-breitenwechsel tag/blaettern
+monat/kalender monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung tag/fehler-am-feld tag/blatt tag/blatt-schliessen-daumen tag/daneben tag/daneben-mit-abmelden tag/daneben-fehler tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt tag/daneben-breitenwechsel tag/blaettern
 tag/stempel-laeuft-live tag/mehrere-eintraege tag/eintrag-blatt tag/eintrag-blatt-tastatur tag/eintrag-ohne-uhrzeit tag/eintrag-laufende-uhr tag/tagesgrenze-9h
-tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-verlauf-zukunft woche/kommen-zeichnet-neu woche/laeuft-heute tag/alter-tag-kein-werktag woche/alter-tag-kein-werktag monat/alter-tag-kein-werktag urlaub/planen-alter-tag urlaub/planen-alter-tag-gewaehlt woche/tag-sprung urlaub/erweitert urlaub/zusatzurlaub urlaub/mit-planung urlaub/planung-link urlaub/ohne-planung urlaub/ohne-gleittage
+tag/tagesgrenze-930 tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-verlauf-zukunft woche/kommen-zeichnet-neu woche/laeuft-heute tag/alter-tag-kein-werktag woche/alter-tag-kein-werktag monat/alter-tag-kein-werktag urlaub/planen-alter-tag urlaub/planen-alter-tag-gewaehlt woche/tag-sprung urlaub/erweitert urlaub/zusatzurlaub urlaub/mit-planung urlaub/planung-link urlaub/ohne-planung urlaub/ohne-gleittage
 urlaub/planen-blatt urlaub/planen-bleiben urlaub/planen-aufteilung urlaub/brueckentage urlaub/brueckentage-top3 urlaub/brueckentage-alle urlaub/brueckentage-eingetragen urlaub/brueckentage-alle-geplant urlaub/bruecke-tippen-planen urlaub/brueckentage-resturlaub urlaub/krank-und-sondertage-aus urlaub/planung-eingetragen-rueckgaengig urlaub/resturlaub-behalten
 urlaub/brueckentage-sortiert urlaub/planung-feiertag urlaub/blatt-esc urlaub/bruecke-rueckfrage urlaub/resturlaub-frist einstellungen/aussehen einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange
 einstellungen/aussehen-zurueck einstellungen/aussehen-schalter-zeile einstellungen/aussehen-glas-aus einstellungen/aussehen-glas einstellungen/aussehen-hintergrund einstellungen/aussehen-abmeldefrage einstellungen/aussehen-kuerzel einstellungen/aussehen-anordnen einstellungen/aussehen-ohne-sprung
@@ -733,16 +780,16 @@ einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat 
 einstellungen/person einstellungen/module einstellungen/geraete einstellungen/demo-beenden einstellungen/kombi start/hintergrund-aurora start/hintergrund-verlauf start/hintergrund-uni monat/hintergrund-verlauf monat/hintergrund-uni urlaub/angespart-konten
 urlaub/familientage-an urlaub/erweitert-aufgeklappt urlaub/minus-einfach urlaub/minus-erweitert horest/quote-ring horest/erklaerung horest/prognose-automatisch horest/prognose-hand horest/ohne-daten
 krank/eintragen-blatt krank/phase-frei krank/vor-beginn jahr/mit-startwerten jahr/vor-beginn-zusammen jahr/volles-jahr-saeulen jahr/gleitzeit-gekappt jahr/lange-werte jahr/ohne-spielraum jahr/ohne-homeoffice jahr/rueckblick jahr/quote-ampel jahr/ist-zeit-auffuellung jahr/vergangen-ohne-ampel
-sondertage/zaehler sondertage/limit-erreicht sondertage/freizeit sondertage/freizeit-leer monat/prognose-monat monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht
+sondertage/zaehler sondertage/dienstbefreiung sondertage/dienstbefreiung-aus sondertage/limit-erreicht sondertage/freizeit sondertage/freizeit-leer monat/prognose-monat monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht
 start/gehen-rueckgaengig start/kommen-rueckgaengig start/gehen-vergessen-abend start/gehen-vergessen start/gleittag-heute start/wochenende-arbeit start/gleitzeit-aus start/abmelden-frage start/abmelden-frage-menue
-start/neue-version start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten sync/weiterleitung sync/dieses-geraet sync/gesperrt-grund sync/github-beschreibung sync/demo-geraete einstellungen/geraete-eigenes einstellungen/abschnitt-null-std monat/feiertag monat/gleitzeit-verlauf monat/raster monat/raster-fokus monat/liste monat/tag-krank-im-dienst tag/kappzeit tag/pausen-luecke tag/pausen-pflichtpause tag/pausen-kappzeit start/pflichtpause-vor start/pflichtpause-nach start/pflichtpause-blatt tag/kappzeit-ohne-leerkarte tag/leer-satz-einmal tag/blatt-schnellwahl
+start/neue-version start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten sync/weiterleitung sync/dieses-geraet sync/gesperrt-grund sync/github-beschreibung sync/demo-geraete einstellungen/geraete-eigenes einstellungen/abschnitt-null-std monat/feiertag monat/gleitzeit-verlauf monat/raster monat/raster-fokus monat/liste monat/tag-krank-im-dienst monat/tag-dienstbefreiung-stunden monat/raster-dienstbefreiung tag/kappzeit tag/pausen-luecke tag/pausen-pflichtpause tag/pausen-kappzeit start/pflichtpause-vor start/pflichtpause-nach start/pflichtpause-blatt tag/kappzeit-ohne-leerkarte tag/leer-satz-einmal tag/blatt-schnellwahl
 tag/blatt-mehr tag/blatt-zeiten tag/blatt-fehler-aufklappen tag/blatt-freigabe tag/blatt-urlaub-minus tag/gespeichert-rueckgaengig tag/krank-im-dienst-handy woche/krank-im-dienst woche/tage-vor-verlauf woche/gleitzeit-verlauf woche/gleitzeit-verlauf-nur-minus woche/gleitzeit-verlauf-ohne-minus woche/gleitzeit-gekappt
 woche/gleitzeit-tabelle woche/wochenziel woche/wochenziel-marke-rand woche/sichern-band woche/sichern-band-rot woche/sichern-band-sync woche/hilfe-knopf
 export/reiter-breite export/klar export/module-aus steuer/zeitraeume steuer/mit-startwerten steuer/startwerte-ohne-krank steuer/ohne-elternzeit steuer/mit-elternzeit
-monatsnachweis/mit-zeiten monatsnachweis/unterschrift monatsnachweis/vormonat monatsnachweis/nur-zutreffend monatsnachweis/angespart-getrennt monatsnachweis/zaehlt-nicht sicherung/nachtsicherung-fehler sicherung/papierkorb sicherung/papierkorb-belegt sicherung/papierkorb-leer sicherung/papierkorb-entfernt-am sicherung/wiederherstellen-rueckfrage sicherung/app-pruefen-ok sicherung/handy-android sicherung/handy-browser
+monatsnachweis/mit-zeiten monatsnachweis/unterschrift monatsnachweis/vormonat monatsnachweis/nur-zutreffend monatsnachweis/angespart-getrennt monatsnachweis/zaehlt-nicht sicherung/nachtsicherung-fehler sicherung/papierkorb sicherung/papierkorb-belegt sicherung/papierkorb-laufende-uhr sicherung/papierkorb-leer sicherung/papierkorb-entfernt-am sicherung/wiederhergestellt-uhr-beendet sicherung/wiederherstellen-rueckfrage sicherung/app-pruefen-ok sicherung/handy-android sicherung/handy-browser
 sicherung/browser-passwort
-sicherung/pruefen-leer sicherung/pruefen-funde sicherung/pruefen-ignoriert sicherung/pruefen-ignorierte-offen sicherung/pruefen-alle-ignoriert sicherung/pruefen-laedt sicherung/wiederherstellen-laedt sicherung/handy-passwort-laedt
-sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel start/jahreswechsel-teilweise start/jahreswechsel-ansparen-fehler start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu hilfe/suche
+sicherung/pruefen-leer sicherung/pruefen-funde sicherung/pruefen-ignoriert sicherung/pruefen-ignorierte-offen sicherung/pruefen-alle-ignoriert sicherung/pruefen-laedt sicherung/pruefen-laufende-uhr sicherung/wiederherstellen-laedt sicherung/handy-passwort-laedt
+sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel start/jahreswechsel-teilweise start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu hilfe/suche
 hilfe/suche-leer hilfe/aus-seite hilfe/kind-krank hilfe/rundgang hilfe/erste-schritte-knopf hilfe/lizenzen hilfe/lizenztext hilfe/was-ist-neu hilfe/widget-android hilfe/wiederherstellen
 suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/fehler
 start/kombi start/hintergrund-verlauf/kombi start/hintergrund-uni/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi
@@ -847,6 +894,7 @@ class Liste(unittest.TestCase):
         ordner = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, ordner, True)
         shutil.copy(os.path.join(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs"), ordner)
+        shutil.copy(os.path.join(pruef_design.HIER, "werkzeuge/pruefen/chrome_schalter.mjs"), ordner)
         shutil.copytree(os.path.join(pruef_design.HIER, "werkzeuge", "pruefen", "zustaende"), os.path.join(ordner, "zustaende"))
         pfad = os.path.join(ordner, "zustaende", datei)
         with open(pfad, encoding="utf-8") as f:
@@ -999,7 +1047,8 @@ class Aufnahme(unittest.TestCase):
     def funktion(self, kopf):
         """Quelltext einer Funktion oder Hilfe in pruef_design.mjs, vom Kopf bis zur ersten Zeile, die nur „}“ oder „};“ enthält."""
         teil = self.quelle[self.quelle.index(kopf):]
-        return teil[:re.search(r"\n *\};?\n", teil).start()]
+        rumpf = teil[:re.search(r"\n *\};?\n", teil).start()]
+        return rumpf + "\n" + self.funktion(KACHEL_MESSEN) if kopf == MESSEN else rumpf   # Bildteil je Kachel (09.12.2026)
 
     def test_stabilitaetsprobe_zweites_bild_pixelgleich(self):
         """Stabilitätsprobe (Plan Abläufe, Punkt 13): Mit --stabil, --nur oder --erneuern (neue und geänderte Zustände) folgt auf das Bild eines Zustands
@@ -1106,7 +1155,7 @@ class Aufnahme(unittest.TestCase):
 
     def test_breiten_regeln_fest_vor_dem_bild(self):
         """Flackern hilfe/stil-lizenztext bei 768 und 1280 px (Ursache gemessen 24.11.2026): Das Ganzseitenbild (captureBeyondViewport) setzt das
-        Fenster bei offenem Blatt kurz auf 1 × 1 px; dabei gilt @media (max-width:699px), die Seitenleiste wird 64 statt 311 px breit, und je nach
+        Fenster bei offenem Blatt kurz auf 1 × 1 px; dabei gilt @media (max-width:699px), die Seitenleiste wird 64 statt 308 px (mit Abmelden 336 px) breit, und je nach
         Zeitpunkt landet das im Bild. __vorBild schreibt alle Werte aus Regeln, die von der Breite abhängen (@media mit Breite, @container), als
         Inline-Werte fest (mit Vorrang der Regel), __nachBild gibt sie in umgekehrter Reihenfolge frei (mehrere Regeln je Element und Eigenschaft)."""
         regeln = self.funktion("const breitenRegeln")
@@ -1132,18 +1181,15 @@ class Aufnahme(unittest.TestCase):
 
     def test_feste_flaechen_bis_seitenende(self):
         """Prüfbefund 24.11.2026: Im Ganzseitenbild endeten Abdunkelung und Unschärfe des Blatts und die Seitenleiste bei Fensterhöhe (~900 px),
-        darunter stand die Seite hell. __vorBild streckt jedes sichtbare feste Element, das die ganze Fensterhöhe deckt, bis zum Seitenende
-        (bottom um den Überstand tiefer, padding-bottom um ihn größer: der Inhalt bleibt an seiner Stelle), vor den zwei Frames;
-        __nachBild setzt die alten Werte zurück. Nur ohne Ausschnitt (Wiki-Bilder blieben sonst nicht gleich). Leisten unten (Navigation, Meldung) bleiben, wo sie sind.
-        Mit sicht (nur erster Bildschirm) nie gestreckt."""
-        s = self.funktion("const festStrecken")
-        for teil in ('"fixed"', "innerHeight", "scrollHeight", "paddingBottom", "bottom"):
-            self.assertIn(teil, s)
+        darunter stand die Seite hell. Seit W0 (08.12.2026) entsteht jedes Ganzseitenbild mit dem Fenster auf Seitenhöhe (ganzeSeite): feste
+        Flächen reichen damit von selbst bis zum Seitenende, festStrecken entfällt. Das Layout bleibt bei Gerätehöhe: __vorBild(…, ganz) schreibt
+        die vh-Werte fest (hoeheFestschreiben), __nachBild setzt sie zurück. Mit Ausschnitt oder sicht nie (Wiki-Bilder unverändert)."""
         vor, nach = self.funktion("window.__vorBild"), self.funktion("window.__nachBild")
-        self.assertIn("strecken ? festStrecken() : []", vor)
+        self.assertNotIn("festStrecken", self.quelle)
+        self.assertIn("ganz ? hoeheFestschreiben() : []", vor)
         self.assertIn("__vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht})", self.funktion("async function aufnehmen("))
-        self.assertLess(vor.index("festStrecken()"), vor.index("requestAnimationFrame"))
-        self.assertIn("__gestreckt", nach)
+        self.assertLess(vor.index("hoeheFestschreiben()"), vor.index("requestAnimationFrame"))
+        self.assertIn("__hoeheAlt", nach)
 
     def test_nur_einmal_auf_ruhe_warten(self):
         """Nach dem Klick-Skript wartet nur messen() auf Ruhe (und meldet „laden“, wenn sie ausbleibt); ein zweites __ruhig am Ende des Skripts
@@ -1157,7 +1203,7 @@ class Aufnahme(unittest.TestCase):
         m = self.quelle[self.quelle.index("async function messen("):]
         teil = m[m.index("if (ERNEUERN && ERNEUERN.test(name))"):m.index("const bezug = BEZUG")]
         self.assertLess(teil.index("await ruhigAufnehmen("), teil.index('melden(k, zustand, "referenz"'))
-        self.assertLess(teil.index('melden(k, zustand, "referenz"'), teil.index("writeFileSync(ref"))
+        self.assertLess(teil.index('melden(k, zustand, "referenz"'), teil.index("referenzSchreiben("))
         r = self.funktion("async function ruhigAufnehmen(")
         self.assertIn("ERNEUERN_VERSUCHE", r)
         self.assertLess(r.index("await aufnehmen("), r.index("await abweichung(bild, nochmal"))   # dritter Wert: Bildname für die Schwelle (W4)
@@ -1266,7 +1312,8 @@ class TextAbdruck(unittest.TestCase):
     def funktion(self, kopf):
         """Quelltext einer Funktion in pruef_design.mjs, vom Kopf bis zur ersten Zeile, die nur „}“ enthält."""
         teil = self.quelle[self.quelle.index(kopf):]
-        return teil[:re.search(r"\n\}\n", teil).start()]
+        rumpf = teil[:re.search(r"\n\}\n", teil).start()]
+        return rumpf + "\n" + self.funktion(KACHEL_MESSEN) if kopf == MESSEN else rumpf   # Bildteil je Kachel (09.12.2026)
 
     def test_fehlende_text_referenz_nicht_still(self):
         """Fehlt die Text-Datei zu einer Bild-Referenz, legt der Lauf sie nur mit --texte-anlegen an (und nur bei pixelgleichem Bild);
@@ -1281,7 +1328,8 @@ class TextAbdruck(unittest.TestCase):
     def test_bild_und_text_zusammen(self):
         """Ohne Bild-Referenz oder mit --erneuern entstehen Bild und Text zusammen; verglichen wird der Text jedes Bild-Zustands."""
         m = self.funktion("async function messen(")
-        self.assertRegex(m, r"writeFileSync\(ref, .*\n.*writeFileSync\(textRef\(name\), textBild\)")
+        self.assertIn("referenzSchreiben(name, neu, textBild)", m)
+        self.assertRegex(self.funktion("function referenzSchreiben("), r"writeFileSync\(new URL\(name, REFERENZ\), .*\n.*writeFileSync\(textRef\(name\), text\)")
         self.assertIn("textVergleichen(k, zustand, name, textBild, ", m)
         self.assertIn("dezimalpunkte(text)", m)                           # Dezimalpunkt in jedem gemessenen Zustand, auch ohne Bild
 
@@ -1289,14 +1337,14 @@ class TextAbdruck(unittest.TestCase):
         """Der Text zum Bild wird direkt nach jeder Aufnahme neu gelesen, auch nach dem zweiten Versuch: Sonst stammt er unter Last aus einem
         früheren Moment (Flackern ohne Wiederholung; mit --texte-anlegen ein alter Text neben einem pixelgleichen Bild)."""
         m = self.funktion("async function messen(")
-        self.assertEqual(len(re.findall(r"neu = await aufnehmen\(BILD_QUALITAET, ausschnitt, name\)[,;] textBild = await textLesen\(\)", m)), 2)
+        self.assertEqual(len(re.findall(r"neu = await aufnehmen\(BILD_QUALITAET, ausschnitt, (?:name|dateiName\(k, zustand\))\)[,;] textBild = await textLesen\(\)", m)), 2)
         self.assertEqual(m.count("aufnehmen(BILD_QUALITAET"), 2)          # keine Aufnahme ohne Text danach
 
     def test_referenz_nie_still_angelegt(self):
         """Eine Bild-Referenz entsteht nur mit passendem --erneuern. Fehlt sie sonst, ist das ein Befund „Referenz fehlt“ (mit Bild in
         doku/design/abweichung), mit --ohne-bildbefund nur gezählt; früher legte jeder Lauf sie still an (Rückgabe 0)."""
         m = self.funktion("async function messen(")
-        self.assertEqual(m.count("writeFileSync(ref, "), 1)
+        self.assertEqual(m.count("referenzSchreiben("), 1)
         self.assertIn("if (ERNEUERN && ERNEUERN.test(name)) {", m)
         self.assertNotIn("!existsSync(ref) ||", m)
         f = self.funktion("function referenzFehlt(")
@@ -1369,7 +1417,8 @@ class TextAbdruck(unittest.TestCase):
     def test_chrome_waehlt_seinen_anschluss_selbst(self):
         """Chrome bekommt Anschluss 0 und nennt seinen Anschluss in DevToolsActivePort im eigenen Profil (22.11.2026: Mit einem Zufallsport
         liefen die Hilfen in einem Chrome doppelt, „Identifier 'ZAHL' has already been declared“, vermutlich ein zweiter Treiber am selben Anschluss)."""
-        self.assertIn("--remote-debugging-port=0", self.quelle)
+        self.assertIn("chromeSchalter(PROFIL", self.quelle)
+        self.assertIn("--remote-debugging-port=", pathlib.Path(pruef_design.HIER, "werkzeuge/pruefen/chrome_schalter.mjs").read_text(encoding="utf-8"))
         self.assertIn('join(PROFIL, "DevToolsActivePort")', self.funktion("async function verbinden("))
         self.assertNotRegex(self.quelle, r"CPORT = [^\n]*Math\.random")
 
@@ -1865,9 +1914,9 @@ class Uebergabe(unittest.TestCase):
             return self.lauf("--geaendert", *argumente, summen={"start": "a", "urlaub": "b"})
 
     def test_geaendert_gemeinsam_ist_voller_lauf(self):
-        """--geaendert, und eine gemeinsame Datei (Rechenkern) ist geändert: voller Lauf ohne --seiten, der Stand wird für vor_dem_bau gemerkt;
-        die Ausgabe nennt vorab Zahl der Zustände, Kombinationen und den Grund je Datei."""
-        code, aus = self.geaendert(["app/kern/regeln.py"])
+        """--geaendert, und eine gemeinsame Datei (Rechenkern) ist geändert: voller Lauf ohne --seiten, mit --gate-bilder wird der Stand für
+        vor_dem_bau gemerkt; die Ausgabe nennt vorab Zahl der Zustände, Kombinationen und den Grund je Datei."""
+        code, aus = self.geaendert(["app/kern/regeln.py"], pruef_design.GATE_BILDER)
         self.assertEqual(code, 0)
         self.assertIn("geprüft werden 2 Zustände in 2 Kombinationen", aus)
         self.assertIn("app/kern/regeln.py", aus)
@@ -2744,7 +2793,7 @@ class ChromeAnschlussAllerWerkzeuge(unittest.TestCase):
         for name in ("pruef_seiten", "pruef_webapp"):
             with self.subTest(name=name):
                 text = pathlib.Path(pruef_design.HIER, f"werkzeuge/pruefen/{name}.mjs").read_text(encoding="utf-8")
-                self.assertIn("--remote-debugging-port=0", text)
+                self.assertIn("chromeSchalter(PROFIL", text)
                 self.assertIn("chromeAnschluss(PROFIL)", text)
                 self.assertNotRegex(text, r"Math\.random")
 
@@ -3069,6 +3118,22 @@ class SchalterAusnahme(unittest.TestCase):
         self.assertNotIn("checkbox", kurz)
 
 
+@unittest.skipIf(pruef_design is None or not shutil.which("node"), "nur im Quellprojekt mit Node")
+class ZaehlerAusnahme(unittest.TestCase):
+    """Ausnahme für die Zahl im Zähler der Urlaubsseite (input#u-anspruch, #u-uebertrag): Seit der Rand des Zählers ein Umriss nach innen ist
+    (Nacharbeit Design B2, 09.12.2026), ist das Feld 2 px breiter und am Handy 2 px höher (vorher 34 × 44). Die Ausnahme gilt nur für diese
+    beiden Felder in den bekannten Größen (34 oder 36 breit, 44 oder 46 hoch); andere Felder und ein Rückschritt auf kleinere Maße bleiben ein Befund."""
+
+    def test_trifft_die_zaehler_der_urlaubsseite_in_bekannter_groesse(self):
+        """Das Muster trifft #u-anspruch und #u-uebertrag in alter und neuer Größe, weder ein anderes Feld noch eine kleinere Größe."""
+        with open(os.path.join(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs"), encoding="utf-8") as f:
+            zeile = next(z for z in f if z.lstrip().startswith("[/tipp:") and "u-(anspruch|uebertrag)" in z)
+        texte = ["tipp: 34×44 input#u-anspruch „30“", "tipp: 36×46 input#u-uebertrag „2“", "tipp: 36×46 input#suche „x“", "tipp: 20×30 input#u-anspruch „30“"]
+        aus = subprocess.run([shutil.which("node"), "-e", f"const [m] = {zeile.strip().rstrip(',')}; console.log(JSON.stringify({json.dumps(texte)}.map(t => m.test(t))));"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+        self.assertEqual(json.loads(aus.stdout), [True, True, False, False])
+
+
 @unittest.skipIf(pruef_design is None, "nur im Quellprojekt")
 class PflichtpauseInDerRegelarbeitszeit(unittest.TestCase):
     """start/pflichtpause-vor, -nach, -blatt: Die Uhr beginnt so lange vor der festen Prüf-Uhr (pruef_design.FEST), dass die vorgetäuschte Schwelle
@@ -3117,10 +3182,9 @@ class BrueckentageImFolgejahr(unittest.TestCase):
     def test_folgejahr_der_demo_reicht(self):
         """Demo der Design-Prüfung (Samen, Prüf-Uhr): im Folgejahr mehr als 8 Vorschläge, einer über mehrere Teilstücke, 3 ohne gemeinsamen Urlaubstag."""
         from daten import demo
-        from daten.db import Db
         from kern import bericht
         heute = datetime.date(*pruef_design.FEST[:3])
-        db = Db(os.path.join(tempfile.mkdtemp(), "d.db"))
+        db = vorlage.frisch()
         with mock.patch.dict(os.environ, {"HO_DEMO_SAMEN": "design-pruefung"}):
             demo.befuellen(db, heute)
         liste = bericht.brueckentage(db, heute.year + 1, heute=heute)

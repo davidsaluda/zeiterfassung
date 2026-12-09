@@ -7,4 +7,4 @@
 .quote-ampel.ampel-rot .qa-wert{color:var(--rot-t,var(--rot))}
 div.quote-ampel{display:flex;flex-direction:column;gap:2px;margin:0 0 12px}   /* Zeile über dem Ring (Seiten Monat und Jahr) */
 /* In der Kachel kleiner als andere Kachel-Werte: Zeichen und Wort sind eine Stufe, keine Zahl; umbrechbar bei großer Schrift */
-.kachel.quote-ampel .qa-wert{font-size:20px;--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);flex-wrap:wrap;overflow-wrap:anywhere}
+.kachel.quote-ampel .qa-wert{font-size:var(--schrift-9);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);flex-wrap:wrap;overflow-wrap:anywhere}

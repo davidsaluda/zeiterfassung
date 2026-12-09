@@ -1,7 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Synchronisierung zwischen Geräten (sync.py): Änderungsprotokoll, Zusammenführen, Konflikte, Löschen, gleiche Zeit, Jahreswechsel, Dateien im Ziel.
 Alle Daten sind erfunden, die Passwörter stehen nur für diese Tests hier."""
-import http.client
 import json
 import os
 import random
@@ -20,11 +19,13 @@ import server
 from daten import sicherung
 from daten.profil_buero_homeoffice import NAME as BUERO_HOMEOFFICE                # Namen der mitgelieferten Profile stehen nur in ihren Dateien
 from daten.profil_nur_buero import NAME as NUR_BUERO
-from daten.db import ALT, Db
+from daten.db import ALT, Db, pruefe_sicherung
 from kern.regeln import Abschnitt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.test_sync“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
 from tests.vorlage import SERVER_TAKT, frisch  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen
 
 PASSWORT = "Sync-Test-2033"
 T0 = datetime(2033, 5, 2, 8, 0, 0, tzinfo=timezone.utc)
@@ -330,6 +331,26 @@ class Zusammenfuehren(Geraete):
         self.assertEqual(sync.alle_entscheiden(self.a, sync.DORT), 1)
         self.assertEqual(self.a.meta_lesen("gleitzeit_start_min"), "60")
 
+    def test_alle_entscheiden_liest_einmal(self):
+        """Fund 13: Alle Konflikte auf einmal lesen die Sätze einmal und laden die Regeln einmal (nicht je Konflikt). Das Ergebnis bleibt:
+        Die Wahl gilt, und nach dem nächsten Synchronisieren sind beide Geräte gleich und ohne Konflikt."""
+        tage = (MO, DI, MI)
+        for d in tage:
+            self.a.tag_setzen(d, 480, 0, "", "")
+        self.holen(self.b, self.a)
+        self.weiter()
+        for d in tage:
+            self.a.tag_setzen(d, 300, 0, "", "")
+            self.b.tag_setzen(d, 0, 300, "", "von B")
+        self.assertEqual(self.holen(self.a, self.b)["konflikte"], 3)
+        with mock.patch.object(self.a, "saetze", wraps=self.a.saetze) as saetze, \
+                mock.patch.object(sync.konfig, "laden", wraps=sync.konfig.laden) as laden:
+            self.assertEqual(sync.alle_entscheiden(self.a, sync.DORT), 3)
+        self.assertEqual((saetze.call_count, laden.call_count), (1, 1))
+        self.assertEqual([(self.tag(self.a, d).dst, self.tag(self.a, d).notiz) for d in tage], [(300, "von B")] * 3)
+        self.assertEqual(self.holen(self.b, self.a)["konflikte"], 0)
+        self.assertEqual(self.inhalt(self.a), self.inhalt(self.b))
+
     def test_drei_geraete(self):
         self.a.tag_setzen(MO, 480, 0, "", "")
         self.holen(self.b, self.a)
@@ -509,8 +530,8 @@ class Eingang(Geraete):
         Format 9 seit 29.11.2026: Regel elternzeit_kuerzen (Kürzung bei Elternzeit).
         Format 10 seit 01.12.2026: ignorierte Befunde von „Daten prüfen“ (pruefen_ignoriert_<Schlüssel>).
         Format 11 seit 02.12.2026: Pause von Hand ausdrücklich 0 je Eintrag (regeln.PAUSE_AUS)."""
-        self.assertEqual(sync.FORMAT, 11)
-        self.assertEqual(json.loads(sync.paket(self.a))["format"], 11)
+        self.assertEqual(sync.FORMAT, 12)                              # seit 09.12.2026 (Dienstbefreiung)
+        self.assertEqual(json.loads(sync.paket(self.a))["format"], 12)
         for alt in (2, 3, 4, 5, 6, 7, 8):                                                    # Format 1 bis 3 bleiben lesbar
             self.assertEqual(sync.paket_lesen(self.datei(self.satz())), sync.paket_lesen(self.datei(self.satz(), format=alt)))
         konfig.profil_speichern(self.a, "Teilzeit", "#aa3300", "hell")
@@ -721,6 +742,81 @@ class ProfileImSync(Geraete):
         self.assertNotIn(("meta", "profile"), self.b.saetze())
 
 
+class WiederherstellenGiltUeberall(Geraete):
+    """Sync-Fund 5 (08.12.2026): Der wiederhergestellte Stand wird der neueste und geht an die anderen Geräte. Vorher trugen die eingespielten
+    Einträge ihre alten Fassungen, und das nächste Synchronisieren holte den Fehler zurück, den das Wiederherstellen zurücknehmen sollte."""
+
+    def setUp(self):
+        """A und B sind gleich (MO und MI eingetragen), A hat davon eine Sicherung."""
+        super().setUp()
+        self.ordner = os.path.join(self.t.name, "sich")
+        self.a.tag_setzen(MO, 480, 0, "", "")
+        self.a.tag_setzen(MI, 300, 0, "", "")
+        self.holen(self.b, self.a)
+        self.sicherung = os.path.join(self.t.name, "sicherung.db")
+        with open(self.sicherung, "wb") as f:
+            f.write(self.a.sicherung_bytes())
+        self.weiter()
+
+    def fehler_auf_b(self):
+        """B ändert MO, legt DI an und löscht MI; A übernimmt das."""
+        self.b.tag_setzen(MO, 0, 450, "", "")
+        self.b.tag_setzen(DI, 400, 0, "", "")
+        self.b.tag_setzen(MI, 0, 0, "", "")
+        self.holen(self.a, self.b)
+        self.weiter()
+
+    def test_wiederhergestellter_stand_geht_an_die_anderen(self):
+        self.fehler_auf_b()
+        self.a.wiederherstellen(self.sicherung, self.ordner, neuester_stand=True)
+        self.assertEqual(self.holen(self.a, self.b)["uebernommen"], 0)                 # A holt den Fehler nicht zurück
+        self.assertEqual(self.holen(self.b, self.a)["konflikte"], 0)
+        self.assertEqual((self.tag(self.b, MO).ho, self.tag(self.b, DI), self.tag(self.b, MI).ho), (480, None, 300))
+        self.assertEqual(self.inhalt(self.a), self.inhalt(self.b))
+        self.assertEqual((self.a.konflikte(), self.b.konflikte()), ({}, {}))
+
+    def test_aenderung_die_a_nie_sah_wird_konflikt(self):
+        """Grenze der Entscheidung: Was B nach der Sicherung änderte und A nie gesehen hat, wird ein Konflikt, keine stille Übernahme."""
+        self.b.tag_setzen(MO, 0, 450, "", "")
+        self.a.wiederherstellen(self.sicherung, self.ordner, neuester_stand=True)
+        r = self.holen(self.a, self.b)
+        self.assertEqual((r["uebernommen"], r["konflikte"]), (0, 1))
+        self.assertEqual(self.tag(self.a, MO).ho, 480)
+
+    def test_neue_eingabe_danach_gewinnt(self):
+        self.fehler_auf_b()
+        self.a.wiederherstellen(self.sicherung, self.ordner, neuester_stand=True)
+        self.holen(self.b, self.a)
+        self.weiter()
+        self.a.tag_setzen(MO, 360, 0, "", "")
+        self.assertEqual(self.holen(self.b, self.a)["uebernommen"], 1)
+        self.assertEqual(self.tag(self.b, MO).ho, 360)
+
+    def test_abschnitte_und_einstellungen_nach_der_sicherung_verschwinden_ueberall(self):
+        """Elternteilzeit-Abschnitt und Einstellung (meta) gab es erst nach der Sicherung: Nach dem Wiederherstellen sind sie auch auf B weg,
+        die eigene Sync-Datei bleibt gültig und eine neue Sicherung besteht die Prüfung."""
+        self.b.abschnitt_speichern(Abschnitt(date(2033, 1, 1), date(2033, 6, 30), 20.0, "elternteilzeit", "Mo,Di,Mi"))
+        self.b.meta_setzen("gleitzeit_start_min", 90)
+        self.holen(self.a, self.b)
+        self.weiter()
+        self.a.wiederherstellen(self.sicherung, self.ordner, neuester_stand=True)
+        self.holen(self.b, self.a)
+        self.assertEqual((self.b.abschnitte(), self.b.meta_lesen("gleitzeit_start_min")), ([], None))
+        self.assertEqual(self.inhalt(self.a), self.inhalt(self.b))
+        sync.paket_lesen(sync.paket(self.a))
+        neu = os.path.join(self.t.name, "danach.db")
+        with open(neu, "wb") as f:
+            f.write(self.a.sicherung_bytes())
+        pruefe_sicherung(neu)
+
+    def test_ohne_schalter_keine_loeschmarken(self):
+        """Werkseinstellungen spielen eine leere Datenbank ein: Dort darf nichts als gelöscht an andere Geräte gehen."""
+        leer = os.path.join(self.t.name, "leer.db")
+        Db(leer)
+        self.a.wiederherstellen(leer, self.ordner)
+        self.assertEqual(self.a.saetze(), {})
+
+
 class UnbekannteProfilnamen(Geraete):
     """Auftrag 18.11.2026: Die mitgelieferten Profile heißen „Büro + Homeoffice“ und „Nur Büro“; frühere Namen kennt die App nicht mehr.
     Ein Ein/Aus für ein Profil, das es weder fest noch eigen gibt, verwirft sie beim Laden; die Regeln bleiben, eigene Profile behalten ihren Namen."""
@@ -850,7 +946,7 @@ class Ablauf(unittest.TestCase):
         self.runden = sicherung.RUNDEN
         sicherung.RUNDEN = sicherung.RUNDEN_MIN
         self.t = tempfile.TemporaryDirectory()
-        self.ziel = sicherung.TestZiel("drive")
+        self.ziel = TestZiel("drive")
         self.oa, self.ob = os.path.join(self.t.name, "a"), os.path.join(self.t.name, "b")
         self.a, self.b = (Db(os.path.join(o, "zeiterfassung.db"), sicherung.geraet_lesen(self.mk(o))["geraet"]) for o in (self.oa, self.ob))
         sicherung.passwort_setzen(self.oa, PASSWORT)
@@ -1073,7 +1169,7 @@ class Schnittstelle(unittest.TestCase):
         sicherung.RUNDEN = sicherung.RUNDEN_MIN
         cls.ordner = tempfile.mkdtemp()
         cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.ziel = sicherung.TestZiel("lokal")
+        cls.ziel = TestZiel("lokal")
         cls.httpd.RequestHandlerClass.handy_ziel = cls.ziel
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
@@ -1096,13 +1192,7 @@ class Schnittstelle(unittest.TestCase):
 
     def js(self, methode, pfad, daten=None, kopf=None):
         """Schickt Daten als JSON, wahlweise mit Zusatz-Kopfzeilen, und liefert Status und die gelesene JSON-Antwort."""
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
-        try:
-            c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={"Content-Type": "application/json", **(kopf or {})})
-            r = c.getresponse()
-            return r.status, json.loads(r.read())
-        finally:
-            c.close()
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten, kopf=kopf, timeout=20)
 
     def test_1_nur_in_lokalen_fassungen(self):
         os.environ["HO_PLATTFORM"] = "server"
@@ -1226,7 +1316,7 @@ class EinSyncZurZeit(unittest.TestCase):
         ordner = tempfile.mkdtemp()
         sicherung.passwort_setzen(ordner, PASSWORT)
         db = Db(os.path.join(ordner, "z.db"), sicherung.geraet_lesen(ordner)["geraet"])
-        ziel = sicherung.TestZiel("lokal")
+        ziel = TestZiel("lokal")
         sync._SCHLOSS.acquire()
         try:
             t = threading.Thread(target=sync.synchronisieren, args=(db, ordner, ziel))
@@ -1415,43 +1505,14 @@ class ZuTunZielSync(unittest.TestCase):
 
 
 class AnsparenAutoImSync(Geraete):
-    """Der beim Ansparen gemerkte automatische Übertrag („ansparen_auto_<Vorjahr>“) wandert seit Format 5 mit (Phase 2, Schuld B):
-    Sonst meldete ein zweites Gerät nach einer bewussten Änderung des Übertrags von Hand „Übertrag prüfen“, obwohl sich nichts geändert hat.
-    Ältere Geräte lesen Dateien mit Format 5 ohnehin nicht (ZU_NEU), also bricht der neue Schlüssel dort nichts."""
-    JANUAR, MAERZ = date(2028, 1, 10), date(2028, 3, 1)            # 2028 ist ein Schaltjahr
-
-    def setUp(self):
-        """Stichjahr der Frist-Regel nach hinten: hier gilt noch das Ansparen von Hand."""
-        super().setUp()
-        alt = mock.patch("kern.urlaub.FRIST_AB_HERKUNFT", 3000)    # altes Ansparen von Hand (gilt nur für Vorjahre vor der Frist-Regel)
-        alt.start()
-        self.addCleanup(alt.stop)
+    """Der beim früheren Ansparen von Hand gemerkte automatische Übertrag („ansparen_auto_<Vorjahr>“) wandert seit Format 5 mit (Phase 2, Schuld B).
+    Die App schreibt ihn nicht mehr (Frist statt Ansparen), Daten und Sync-Dateien mit ihm bleiben aber lesbar und werden weiter geprüft.
+    Ältere Geräte lesen Dateien mit Format 5 ohnehin nicht (ZU_NEU), also bricht der Schlüssel dort nichts."""
 
     def angespart(self, db):
-        """Vorjahr 2027 mit Rest 7 Tagen, 5 davon angespart (Übertrag 2), dann der Übertrag bewusst von Hand auf 3."""
-        from kern import zutun
-        db.tag_setzen(date(2027, 3, 1), 0, 480, "", "")
-        db.jahr_setzen(2027, 7, [])
-        zutun.jahreswechsel_ansparen(db, self.JANUAR, 5)
-        db.uebertrag_setzen(2028, 3)
-
-    def hinweis(self, db, heute=None) -> bool:
-        """Steht „Übertrag prüfen“ auf der Karte Zu tun?"""
-        from kern import zutun
-        return "uebertrag-pruefen" in [e["id"] for e in zutun.eintraege(db, heute or self.MAERZ, {})]
-
-    def test_hinweis_auch_auf_dem_anderen_geraet_still(self):
-        """Ansparen auf A, Übertrag von Hand: Nach dem Sync meldet auch B nichts. Ändert sich danach das Vorjahr auf B, melden B und (nach dem Sync) A."""
-        self.angespart(self.a)
-        self.assertFalse(self.hinweis(self.a))
-        self.holen(self.b, self.a)
-        self.assertEqual(self.b.ansparen_auto(2027), 7.0)
-        self.assertFalse(self.hinweis(self.b))
-        self.weiter()
-        self.b.tag_setzen(date(2027, 12, 20), 0, 0, "urlaub", "")
-        self.assertTrue(self.hinweis(self.b))
-        self.holen(self.a, self.b)
-        self.assertTrue(self.hinweis(self.a, date(2028, 12, 31)))
+        """Altbestand: Konto 2027 mit 5 Tagen und der damals gemerkte automatische Übertrag 7 (wie es das Ansparen von Hand schrieb)."""
+        db.konto_setzen(2027, 5)
+        db.meta_setzen("ansparen_auto_2027", "7")
 
     def test_rundlauf_und_loeschen(self):
         """Der Schlüssel steht im Paket, liest sich unverändert zurück; ein Löschen auf A kommt als Löschung auf B an."""
@@ -1462,7 +1523,7 @@ class AnsparenAutoImSync(Geraete):
         self.weiter()
         self.a.meta_loeschen("ansparen_auto_2027")
         self.holen(self.b, self.a)
-        self.assertIsNone(self.b.ansparen_auto(2027))
+        self.assertIsNone(self.b.meta_lesen("ansparen_auto_2027"))
 
     def test_altbestand_ohne_stempel_geht_als_alt_mit(self):
         """Ein Wert aus der Zeit, als der Schlüssel noch nicht mitwanderte (ohne Eintrag im Protokoll), gilt als Fassung ALT und wandert mit."""
@@ -1470,7 +1531,7 @@ class AnsparenAutoImSync(Geraete):
             c.execute("INSERT INTO meta (k,v) VALUES (?,?)", ("ansparen_auto_2027", "6.5"))
         self.assertEqual(self.a.saetze()[("meta", "ansparen_auto_2027")]["fassung"], {ALT: 1})
         self.holen(self.b, self.a)
-        self.assertEqual(self.b.ansparen_auto(2027), 6.5)
+        self.assertEqual(self.b.meta_lesen("ansparen_auto_2027"), "6.5")
 
     def test_ungueltiger_wert_wird_abgelehnt(self):
         """Keine Zahl, nicht endlich, außerhalb von ±URLAUB_MAX oder ein fremdes Jahr-Format: Die Datei des anderen Geräts gilt als ungültig."""
@@ -1497,11 +1558,18 @@ class AnsparenAutoImSync(Geraete):
 class FormatInDerDoku(unittest.TestCase):
     """Die Doku nennt das aktuelle Sync-Format (sync.FORMAT), damit ältere Geräte und „bitte aktualisieren“ nachvollziehbar bleiben."""
 
-    DATEIEN = ("README.md", "DESKTOP.md", "ENTWICKLER.md", os.path.join("mobil", "README.md"))
+    WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    # WEITERGABE.md wird in der Weitergabe-Kopie zur README (weitergabe_bauen); dort gibt es die Datei selbst nicht.
+    WEITERGABE = "WEITERGABE.md" if os.path.exists(os.path.join(WURZEL, "WEITERGABE.md")) else "README.md"
+    DATEIEN = ("README.md", WEITERGABE, "DESKTOP.md", "ENTWICKLER.md", os.path.join("mobil", "README.md"))
 
     def test_doku_nennt_aktuelles_format(self):
         """Jede Doku-Datei mit Sync-Format-Angaben nennt „Format <sync.FORMAT>“."""
-        wurzel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for name in self.DATEIEN:
-            with self.subTest(datei=name), open(os.path.join(wurzel, name), encoding="utf-8") as f:
+            with self.subTest(datei=name), open(os.path.join(self.WURZEL, name), encoding="utf-8") as f:
                 self.assertRegex(f.read(), rf"Format {sync.FORMAT}\b")
+
+    def test_weitergabe_nennt_dienstbefreiung(self):
+        """Die Weitergabe-Doku erklärt die Art Dienstbefreiung (ganzer Tag und stundenweise)."""
+        with open(os.path.join(self.WURZEL, self.WEITERGABE), encoding="utf-8") as f:
+            self.assertIn("Dienstbefreiung: ganzer Tag", f.read())

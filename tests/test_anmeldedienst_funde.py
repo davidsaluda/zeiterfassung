@@ -1,0 +1,198 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""Tests zu den Funden im Anmeldedienst (Prüfung 08.12.2026, Server Nr. 4, 30, 31, 32, 37, 38, 39): belegter interner Anschluss, abgebrochene
+Antwort der App, kein HTTP am Anschluss, Wettläufe beim Sperren und Wiederherstellen, Frist im Notdienst, Schreibfehler bei Sitzungen."""
+import errno
+import os
+import shutil
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+from tests.test_anmeldedienst import KleinBasis, anmeldedienst
+from tests.vorlage import SERVER_TAKT
+
+BRICHT_AB = '''"""Ersatz-Dienst: /health antwortet sauber, alles andere bricht mitten in einer chunked-Antwort ab."""
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path == "/health":
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
+        self.send_response(200)
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        self.wfile.write(b"5\\r\\nhallo\\r\\nff\\r\\nab")
+        self.close_connection = True
+
+
+dienst = ThreadingHTTPServer(("127.0.0.1", int(os.environ["PORT"])), H)
+print(f"Zeiterfassung-App läuft auf Port {os.environ['PORT']}", flush=True)
+dienst.serve_forever()
+'''
+
+
+def nackter_dienst(test: unittest.TestCase) -> "anmeldedienst.Anmeldedienst":
+    """Anmeldedienst ohne Personen und ohne gestartete Dienste in einem eigenen Ordner (nur für Aufrufe seiner Methoden)."""
+    tmp = tempfile.mkdtemp()
+    test.addCleanup(shutil.rmtree, tmp, True)
+    pf = anmeldedienst.Anmeldedienst(tmp, host="127.0.0.1", port=0)
+    test.addCleanup(pf.httpd.server_close)
+    return pf
+
+
+class InternBelegtTest(KleinBasis):
+    """Nr. 4: Ein belegter interner Anschluss einer Person hält den Start der anderen nicht auf."""
+
+    def test_belegter_interner_anschluss_startet_die_anderen(self):
+        """Wirft das Binden des internen Anschlusses OSError, laufen beide Dienste; nur der interne Zugang der Person fehlt."""
+        echt, belegt = anmeldedienst.Server, 1
+
+        def server(adresse, *args, **kw):
+            """Wie Server, aber der interne Anschluss der Person ist belegt."""
+            if adresse[1] == belegt:
+                raise OSError(errno.EADDRINUSE, "belegt")
+            return echt(adresse, *args, **kw)
+        self.anlegen("anna", intern=belegt)
+        self.anlegen("ben")
+        self.pf = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), port=0, app=self.app, personen_ordner=os.path.join(self.tmp, "personen"))
+        threading.Thread(target=self.pf.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()   # beenden() wartet auf diese Schleife
+        with mock.patch.object(anmeldedienst, "Server", server):
+            self.pf.starten()
+        self.assertEqual(set(self.pf.prozesse), {self.ids["anna"], self.ids["ben"]})
+        self.assertNotIn(self.ids["anna"], self.pf.intern)
+
+
+class AbbruchTest(KleinBasis):
+    """Nr. 30: Bricht die App mitten in der Antwort ab, folgt keine zweite Antwort im Körper."""
+
+    def test_keine_zweite_statuszeile(self):
+        """Nach den weitergereichten Köpfen endet die Verbindung still, statt „HTTP/1.0 500“ in den Körper zu schreiben."""
+        with open(self.app, "w", encoding="utf-8") as f:
+            f.write(BRICHT_AB)
+        self.starten("anna")
+        wert = self.anmelden("anna")
+        with socket.create_connection(("127.0.0.1", self.port), timeout=30) as s:
+            s.sendall(f"GET /api/x HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nCookie: {anmeldedienst.SITZUNG_COOKIE}={wert}\r\n\r\n".encode())
+            antwort = b""
+            while stueck := s.recv(4096):
+                antwort += stueck
+        self.assertTrue(antwort.startswith(b"HTTP/1.0 200"), antwort[:40])
+        self.assertEqual(antwort.count(b"HTTP/1."), 1, antwort)
+
+
+class HealthTest(unittest.TestCase):
+    """Nr. 31: Antwortet am Anschluss etwas ohne gültiges HTTP, gilt der Dienst als nicht erreichbar."""
+
+    def test_kein_http_ist_nicht_erreichbar(self):
+        """_health_lesen liefert None statt BadStatusLine zu werfen."""
+        lauscher = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(lauscher.close)
+
+        def antworten():
+            """Nimmt eine Verbindung an und antwortet mit Unsinn."""
+            verbindung, _ = lauscher.accept()
+            with verbindung:
+                verbindung.recv(4096)
+                verbindung.sendall(b"kaputt\r\n\r\n")
+        threading.Thread(target=antworten, daemon=True).start()
+        self.assertIsNone(anmeldedienst._health_lesen(lauscher.getsockname()[1]))
+
+
+class WettlaufTest(KleinBasis):
+    """Nr. 32 und 37: Dienstwechsel und Wiederherstellen in einem Zug unter liste_lock."""
+
+    def test_doppeltes_dienst_starten_startet_einmal(self):
+        """Zwei gleichzeitige dienst_starten derselben Person starten ihren Dienst nur einmal."""
+        pf, gestartet = nackter_dienst(self), []
+
+        def langsam(person):
+            """Ersatz für _person_starten: zählt und braucht etwas Zeit."""
+            gestartet.append(person["kennung"])
+            time.sleep(0.3)
+        with mock.patch.object(pf, "_person_starten", langsam):
+            self.parallel(2, lambda i: pf.dienst_starten({"kennung": "p00000001"}))
+        self.assertEqual(gestartet, ["p00000001"])
+
+    def test_scheitert_der_start_bleibt_die_person_startbar(self):
+        """Wirft _person_starten, fällt die Person wieder aus den laufenden; der nächste Versuch startet sie."""
+        pf = nackter_dienst(self)
+        with mock.patch.object(pf, "_person_starten", side_effect=OSError), self.assertRaises(OSError):
+            pf.dienst_starten({"kennung": "p00000001"})
+        self.assertEqual(pf.personen, [])
+
+    def test_sperren_wechselt_den_dienst_unter_liste_lock(self):
+        """Sperren und Entsperren stoppen bzw. starten den Dienst, solange liste_lock gehalten wird (wie loeschen)."""
+        self.anmeldedienst_starten("anna", "ben")
+        gesehen = []
+        with mock.patch.object(self.pf, "dienst_stoppen", lambda k: gesehen.append(self.pf.liste_lock.locked())), \
+                mock.patch.object(self.pf, "dienst_starten", lambda p: gesehen.append(self.pf.liste_lock.locked())):
+            self.pf.sperren(self.ids["ben"], True)
+            self.pf.sperren(self.ids["ben"], False)
+        self.assertEqual(gesehen, [True, True])
+
+    def test_korb_zurueck_eintrag_weg_ist_ungueltig(self):
+        """Verschwindet der Papierkorb-Eintrag zwischen Prüfen und Verschieben, meldet korb_zurueck Ungueltig und legt niemanden an."""
+        korb = os.path.join(self.tmp, "papierkorb")
+        self.anmeldedienst_starten("anna", papierkorb=korb)
+        name = f"2026-12-01_1200_{self.ids['anna']}"
+        os.makedirs(os.path.join(korb, name))
+        echt = anmeldedienst.einmal_code
+
+        def dazwischen():
+            """Ein zweiter Admin leert den Eintrag, bevor er verschoben wird."""
+            shutil.rmtree(os.path.join(korb, name))
+            return echt()
+        with mock.patch.object(anmeldedienst, "einmal_code", dazwischen), self.assertRaises(anmeldedienst.Ungueltig):
+            self.pf.korb_zurueck(name, "neu-name")
+        self.assertNotIn("neu-name", [p["benutzer"] for p in anmeldedienst.personen_lesen(self.liste)])
+
+
+class NotdienstFristTest(unittest.TestCase):
+    """Nr. 38: Der Notdienst hält eine langsame Verbindung nicht beliebig lange."""
+
+    def test_notdienst_hat_frist(self):
+        """Notdienst liest mit derselben Frist je Schritt wie der Anmeldedienst."""
+        self.assertEqual(anmeldedienst.Notdienst.timeout, anmeldedienst.SOCKET_ZEIT)
+
+
+class SitzungSchreibfehlerTest(unittest.TestCase):
+    """Nr. 39: Scheitert das Schreiben der Sitzungsdatei, bleibt der Speicher wie die Datei."""
+
+    def setUp(self):
+        """Anmeldedienst ohne Dienste mit einer Sitzung, die verlängert würde."""
+        self.pf = nackter_dienst(self)
+        jetzt = time.time()
+        self.wert = "sitzung-im-test"
+        self.alt = ("p00000001", "salz", jetzt + anmeldedienst.SITZUNG_DAUER - 2 * anmeldedienst.VERLAENGERN_NACH, jetzt - 60)
+        self.pf.sitzungen = {anmeldedienst.schluessel_hash(self.wert): self.alt}
+
+    def test_verlaengern_ohne_schreiben_zaehlt_nicht(self):
+        """OSError beim Verlängern: 0 (kein neues Cookie), die Sitzung behält ihren Ablauf."""
+        with mock.patch.object(anmeldedienst, "sitzungen_schreiben", side_effect=OSError):
+            self.assertEqual(self.pf.sitzung_verlaengern(self.wert), 0)
+        self.assertEqual(self.pf.sitzungen[anmeldedienst.schluessel_hash(self.wert)], self.alt)
+
+    def test_neue_sitzung_ohne_schreiben_bleibt_weg(self):
+        """OSError beim Anlegen: der Fehler geht hoch, im Speicher steht keine neue Sitzung."""
+        vorher = dict(self.pf.sitzungen)
+        with mock.patch.object(anmeldedienst, "sitzungen_schreiben", side_effect=OSError), self.assertRaises(OSError):
+            self.pf.sitzung_neu({"kennung": "p00000002", "salz": "s"})
+        self.assertEqual(self.pf.sitzungen, vorher)
+
+
+if __name__ == "__main__":
+    unittest.main()

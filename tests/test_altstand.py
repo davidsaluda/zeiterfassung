@@ -30,6 +30,7 @@ from daten import konfig
 import pruefdaten
 import server
 from daten import sicherung
+from routen.routen_einstellungen import ABSCHNITT_INZWISCHEN
 from tests.vorlage import SERVER_TAKT
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -68,15 +69,16 @@ KOPF_SCHLUESSEL = {"art", "erstellt", "app", "geraet"}           # S4
 INHALT_SCHLUESSEL = {"format", "geraet", "saetze", "abgemeldet", "angaben"}  # S5; „angaben“ seit 01.12.2026 (GEWOLLT_SYNC_ANGABEN)
 FORMAT_1825 = 3
 GERAET_FELDER = ("abgleich", "abgleich_aus", "abgleich_abgemeldet", "abgleich_allein", "abgleich_auto", "abgleich_partner", "abgleich_zaehlung",
-                 "abgleich_weg", "abgleich_inhalt", "abgleich_gelesen", "abgleich_format", "ablage_adresse", "ablage_schluessel", "ablage_geraet",
-                 "ablage_fehler", "github_repo", "github_token", "github_privat")   # S6
+                 "abgleich_weg", "abgleich_gelesen", "abgleich_format", "ablage_adresse", "ablage_schluessel", "ablage_geraet",
+                 "ablage_fehler", "github_repo", "github_token", "github_privat")   # S6; abgleich_inhalt seit 08.12.2026 nicht mehr geschrieben (Sync-Fund 17), alte Dateien lesbar
 ZUTUN_IDS = ("abgleich-passwort", "abgleich-anmeldung", "abgleich-fehler", "abgleich-konflikte", "abgleich-alt")   # S8
 BROWSER_SPEICHER = "ho_abgleich_auto"                            # S9
 VOR_SYNC = "vor-abgleich-"                                       # S10
 VOR_SYNC_BEHALTEN = 5
 MODUL_SYNC = "abgleich"                                          # S7
 PERSONEN = {benutzer: passwort for benutzer, _, passwort in erzeugen.PERSONEN}
-UNBEKANNT_ERLAUBT = set()                                        # Schlüssel, die ein Test bewusst als unbekannt in geraet.json setzt
+# Schlüssel, die ein Test bewusst als unbekannt in geraet.json setzt; abgleich_inhalt: Gerätedatei vor dem 29.11.2026 (gestrichen 08.12.2026, Sync-Fund 17)
+UNBEKANNT_ERLAUBT = {"abgleich_inhalt"}
 GITHUB_TEST = {k: erzeugen.ABLAGE_TEST[k] for k in ("github_repo", "github_token")}
 
 FEHLT = "<fehlt>"
@@ -176,7 +178,7 @@ KAPPUNG_HINWEIS = "Kappung der Gleitzeit (23.11.2026): Hinweis „gekappt am …
 FEIERABEND = "Feierabend (Entscheidung des Entwicklers vom 25.11.2026): die laufende Stempeluhr nennt, ab wann Tagessoll und 10-Stunden-Grenze erreicht sind"
 KAPPZEIT_LIVE = ("Pause und Kappzeit (Auftrag vom 25.11.2026): die laufende Stempeluhr liefert die Stücke der Tagesrechnung („live“), aus denen "
                  "die Oberfläche die laufenden Minuten liest")
-GEWOLLT_NEU = {("GET", "/api/urlaub/2023"): {"brueckentage": BRUECKENTAGE, "kind_krank_vorgaben": KIND_KRANK_VORGABEN}, **{(m, w): {"kappung": KAPPUNG_HINWEIS} for m in ("GET", "PUT") for w in ("/api/gleitzeit", "/api/freizeit")}, ("GET", "/api/woche/2023/1"): {"kappung": KAPPUNG_HINWEIS, "tagesziel": TAGESZIEL},
+GEWOLLT_NEU = {("GET", "/api/urlaub/2023"): {"brueckentage": BRUECKENTAGE, "kind_krank_vorgaben": KIND_KRANK_VORGABEN}, **{(m, w): {"kappung": KAPPUNG_HINWEIS} for m, w in (("GET", "/api/gleitzeit"), ("PUT", "/api/gleitzeit"), ("PUT", "/api/freizeit"))}, ("GET", "/api/woche/2023/1"): {"kappung": KAPPUNG_HINWEIS, "tagesziel": TAGESZIEL},
                **{(m, "/api/stempel"): {**dict.fromkeys(("soll_erreicht_um", "grenze_10h_um"), FEIERABEND), "live": KAPPZEIT_LIVE}
                   for m in ("GET", "POST")}}
 # Auftrag 29.11.2026 geraete (P6, P19): der Stand der Synchronisierung nennt dieses Gerät, nur mit Kennung (Name der Sync-Datei, kurz), nie ein Schlüssel
@@ -201,6 +203,10 @@ GEWOLLT_NEU[("POST", "/api/stempel")]["ende"] = "Debugging 29.11.2026: gebuchtes
 for _m in ("GET", "POST"):
     GEWOLLT_NEU[(_m, "/api/stempel")]["pflichtpause"] = "Pausen sichtbar 05.12.2026: Hinweis zur Pflichtpause der laufenden Uhr (stempel._pflicht_stufen)"
 GEWOLLT_NEU[("POST", "/api/stempel")]["leer"] = "Abnahme 30.11.2026: Kommen und Gehen in derselben Minute, nichts gebucht (routen_zeiten.NICHTS_GEBUCHT)"
+# Fund 09.12.2026: Wiederherstellen (und Werkseinstellungen, gleicher Weg db.wiederherstellen) nennt den Beginn einer dabei beendeten Stempeluhr
+UHR_BEENDET = "Fund 09.12.2026: Wiederherstellen nennt die beendete Stempeluhr (db._laufende_uhr), sonst ginge die Zeit still verloren"
+for _weg in ("/api/sicherung/wiederherstellen", "/api/werkseinstellungen"):
+    GEWOLLT_NEU[("POST", _weg)] = {"uhr_beendet": UHR_BEENDET}
 # Neue Felder nur dort, wo die Antwort im Bezug sie nicht hatte (sonst verglichen wie bisher): POST /api/stempel „verwerfen“ ohne, „start“ und „stop“ mit Rückgängig
 GEWOLLT_NEU_WO_FEHLT = {("POST", "/api/stempel"): {"rueckgaengig": "Auftrag 05.12.2026: „Laufende Zeit verwerfen“ merkt die alte Uhr (routen_zeiten.verwerfen_mit_rueckgaengig)"}}
 # Auftrag 23.11.2026 „Resturlaub und Ansparen“: Frist des Übertrags und automatisch angesparter Teil der Konten (in jeder Tiefe, auch GET /api/jahr → urlaub)
@@ -213,6 +219,8 @@ GEWOLLT_NEU_TIEF["wiederholen"] = "Debugging 29.11.2026 (syncwdh): Sync nach Feh
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("fehler_ziele",), "Debugging 30.11.2026 (syncwdh Runde 2): Fehler je Sync-Ziel (sync.fehler_ziele), die Warnung nennt das Ziel"))
 GEWOLLT_NEU_TIEF["sicherung_rot_tage"] = "Audit 2 Runde 2 (30.11.2026): Rot-Grenze der Sicherungs-Erinnerung in GET /api/konfig fürs Band der Web-App"
 GEWOLLT_NEU_TIEF["fehler_text"] = "Audit 2 Runde 2 (30.11.2026): GET /api/abgleich nennt fehlgeschlagene Ziele als Text (zutun.sync_fehler_text)"
+GEWOLLT_NEU_TIEF.update(dict.fromkeys(("dienstbefreiung", "befreit", "befreit_min", "befreit_tage", "befreit_stunden", "befreit_eingetragen"),
+                                     "Entscheidung des Entwicklers 09.12.2026: Dienstbefreiung (ganzer Tag und stundenweise) mit eigenem Zähler"))
 GEWOLLT_NEU_TIEF["fehlend"] = "Auftrag A7 25.11.2026: Liste der fehlenden Tage in „Zu tun“ (zutun._luecken)"
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("bleiben", "aus_konten"), "Debugging 29.11.2026: Urlaubsvorschau nennt je Konto, was danach bleibt, und die Herkunft des Angesparten Urlaubs (planung._jahr_zeile)"))
 # Seit 25.11.2026 (Wunsch): GET /api/woche liefert für die Seite Tag jeden Eintrag eines Tages einzeln, auch einen und Stunden ohne Uhrzeit.
@@ -222,6 +230,8 @@ GEWOLLT_TAG_NEU = {**dict.fromkeys(("eintraege", "eintraege_pause", "eintraege_s
                    "ohne_stunden_urlaub": "Hinweis an alten Urlaubstagen in Abschnitten ohne Stunden (Debugging 29.11.2026, ezurlaub, brueckenez)"}
 # Auftrag 26.11.2026: Die Karten des HO-Spielraums zeigen den Quote-Ring der Seite Monat; nur in den Blöcken von GET /api/horest (mit „rest_min“).
 GEWOLLT_SPIELRAUM_NEU = dict.fromkeys(("quote_zahl", "dst"), "Quote-Ring und Büro-Zeit auf den Karten des HO-Spielraums (26.11.2026)")
+# Fund K1 08.12.2026: Die Prognose (Form mit „varianten“) nennt die HO-Grenze ihres Zeitraums für Text und Ring; nur dort, „grenze“ der Ampel bleibt verglichen.
+GEWOLLT_PROGNOSE_NEU = {"grenze": "HO-Grenze des Zeitraums in der Prognose (bericht.hochrechnung, Fund K1 08.12.2026)"}
 # Gewollt andere Werte: (Methode, Weg) -> (Ersatz für jahre[0] im Bezug, Grund, Ersatz oben in der Antwort)
 KONTEN_GETRENNT = ("Debugging 29.11.2026, urlaubsantrag: Erholungsurlaub und Angesparter Urlaub sind getrennte Konten und heißen sichtbar so "
                    "(planung.PLAN_ARTEN, Bezeichnung der Jahreszeile)")
@@ -234,7 +244,18 @@ GEWOLLT_WERT = {("POST", "/api/planung/vorschau"): ({"vor": 30.0, "nach": 28.0, 
 # Gewollt ohne Anhang (Entscheidung des Entwicklers vom 25.11.2026, Export nur noch PDF, Excel, CSV, Kalender): /api/export.json sind nur noch die
 # Daten der Seite Export (Vorschau, Kalender), kein Download mehr.
 GEWOLLT_OHNE_ANHANG = {("GET", "/api/export.json")}
+# Gewollt andere Antwort (Methode, Weg) -> (Felder, Grund). Sync-Fund 2 vom 08.12.2026: Löschen eines Abschnitts, den es nicht (mehr) gibt, meldete still ok.
+GEWOLLT_ANTWORT = {("DELETE", "/api/abschnitt/999999"): ({"status": 409, "form": {"fehler": "str"}, "wert": {"fehler": ABSCHNITT_INZWISCHEN}},
+                                                         "Sync-Fund 2: alte Abschnitt-Nummer nach dem Synchronisieren, 409 statt stillem ok")}
 ENTFALLEN = re.compile(r"/api/(monat/[^/]+/[^/]+\.(docx|odt|ods|md|txt|json|xml)|steuer/[^/]+\.(docx|odt|ods|md|txt|json|xml|csv)|export\.xml|kalender/\d+/\d+\.ics)")   # Monatskalender: Debugging 29.11.2026 (werkzeug2), kein Knopf, kein Aufrufer
+# Gewollt entfallen nur für eine Methode -> Status heute (Funde 08.12.2026): GET /api/freizeit war eine Kopie von GET /api/gleitzeit, die Oberfläche
+# liest dort (Nr. 9); POST und DELETE auf /api/buero lieferten still den Stand, nur GET und PUT gelten (Nr. 10)
+ENTFALLEN_METHODE = {("GET", "/api/freizeit"): 404, ("POST", "/api/buero"): 405, ("DELETE", "/api/buero"): 405}
+
+
+def entfallen(methode: str, weg: str) -> bool:
+    """True, wenn der Weg gewollt entfallen ist: ENTFALLEN für jede Methode (heute 404), ENTFALLEN_METHODE nur für diese Methode (heute der Status dort)."""
+    return bool(ENTFALLEN.fullmatch(weg)) or (methode, weg) in ENTFALLEN_METHODE
 
 
 def lesen(name: str):
@@ -656,7 +677,10 @@ class Browser1825(unittest.TestCase):
 # Seit 01.12.2026 Format 10 (ignorierte Befunde von „Daten prüfen“, pruefen_ignoriert_<Schlüssel>): Format 9 lehnte den unbekannten Schlüssel ab.
 # Der Prüfdatensatz hat keinen ignorierten Befund, sonst bleibt jedes Byte gleich.
 # Seit 02.12.2026 Format 11 (Pause von Hand 0 je Eintrag, regeln.PAUSE_AUS): Format 10 verwarf solche Einträge still.
-GEWOLLT_SYNC_FORMAT = (b'{"format":5,', b'{"format":11,')
+# Seit 09.12.2026 Format 12 (Dienstbefreiung: Art dienstbefreiung_tag, Tag-Feld befreit): Format 11 lehnte beides ab.
+GEWOLLT_SYNC_FORMAT = (b'{"format":5,', b'{"format":12,')
+# Seit 09.12.2026 trägt jeder Tag das Feld befreit (Minuten stundenweise Dienstbefreiung); im Prüfdatensatz überall 0, sonst bleibt jedes Byte gleich.
+GEWOLLT_SYNC_BEFREIT = "befreit"
 # Seit 23.11.2026 (Hinweis-Grenze 0 = kein Hinweis, im selben Format 7): Der Bezug hat Minus 0 im alten Sinn „wie Plus“ (40); konfig._saldo_minus_alt
 # stellt das beim Laden auf den Plus-Wert um, die Sync-Datei trägt daher 40 (in „konfig“ und im eigenen Profil).
 GEWOLLT_SALDO_MINUS = (b'zutun_saldo_minus\\": 0,', b'zutun_saldo_minus\\": 40,')
@@ -683,10 +707,14 @@ GEWOLLT_SYNC_ANGABEN = "angaben"
 
 
 def ohne_eintraege(roh: bytes) -> bytes:
-    """Klartext einer Sync-Datei ohne die Sätze der Einträge je Tag (GEWOLLT_SYNC_EINTRAEGE) und ohne GEWOLLT_SYNC_ANGABEN, sonst unverändert geschrieben."""
+    """Klartext einer Sync-Datei ohne die Sätze der Einträge je Tag (GEWOLLT_SYNC_EINTRAEGE), ohne GEWOLLT_SYNC_ANGABEN und ohne befreit 0 an Tagen
+    (GEWOLLT_SYNC_BEFREIT), sonst unverändert geschrieben."""
     d = json.loads(roh)
     d.pop(GEWOLLT_SYNC_ANGABEN, None)
     d["saetze"] = [s for s in d["saetze"] if not (s["art"] == "meta" and GEWOLLT_SYNC_EINTRAEGE.fullmatch(s["schluessel"]))]
+    for s in d["saetze"]:
+        if s["art"] == "tag" and isinstance(s.get("wert"), dict) and s["wert"].get(GEWOLLT_SYNC_BEFREIT) == 0:
+            del s["wert"][GEWOLLT_SYNC_BEFREIT]
     return json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -760,10 +788,11 @@ class Routen(unittest.TestCase):
             return [v for i, v in enumerate(map(einmal, x)) if v not in [einmal(w) for w in x[:i]]] if isinstance(x, list) else x
 
         def tag_neu(x) -> set:
-            """Die gewollt neuen Schlüssel einer Tageszeile (GEWOLLT_TAG_NEU) oder eines Spielraum-Blocks (GEWOLLT_SPIELRAUM_NEU), sonst keine."""
+            """Die gewollt neuen Schlüssel einer Tageszeile (GEWOLLT_TAG_NEU), eines Spielraum-Blocks (GEWOLLT_SPIELRAUM_NEU) oder einer Prognose (GEWOLLT_PROGNOSE_NEU), sonst keine."""
             if not isinstance(x, dict):
                 return set()
-            return (GEWOLLT_TAG_NEU.keys() & x.keys() if "datum" in x else set()) | (GEWOLLT_SPIELRAUM_NEU.keys() & x.keys() if "rest_min" in x else set())
+            return (GEWOLLT_TAG_NEU.keys() & x.keys() if "datum" in x else set()) | (GEWOLLT_SPIELRAUM_NEU.keys() & x.keys() if "rest_min" in x else set()) \
+                | (GEWOLLT_PROGNOSE_NEU.keys() & x.keys() if "varianten" in x else set())
 
         def formen(x):
             """Form wie tief, dazu ohne GEWOLLT_TAG_NEU in Tageszeilen; Tagesformen, die nur durch sie verschieden waren, stehen einmal da."""
@@ -791,7 +820,8 @@ class Routen(unittest.TestCase):
     @staticmethod
     def _bezug_gewollt(a: dict) -> dict:
         """Bezug mit den gewollt anderen Werten aus GEWOLLT_WERT (jahre[0] ersetzt), ohne Vermerk und „geprüft“ in Woche, Monat und Gesamtexport (GEWOLLT_ENTFALLEN_TAG), ohne entfallene Module (konfig.MODULE_ENTFALLEN: Export
-        Markdown und Text, Entscheidung des Entwicklers vom 25.11.2026) in der Form von GET/PUT /api/konfig, ohne die weggefallenen Felder aus GEWOLLT_FELDER in der Form; ohne Anhang bei GEWOLLT_OHNE_ANHANG; Fehlertexte aus GEWOLLT_TEXTE neu."""
+        Markdown und Text, Entscheidung des Entwicklers vom 25.11.2026) in der Form von GET/PUT /api/konfig, ohne die weggefallenen Felder aus GEWOLLT_FELDER in der Form; ohne Anhang bei GEWOLLT_OHNE_ANHANG; ganze Antwortteile aus GEWOLLT_ANTWORT; Fehlertexte aus GEWOLLT_TEXTE neu."""
+        a = {**a, **GEWOLLT_ANTWORT.get((a["methode"], a["weg"]), ({}, ""))[0]}
         if a["weg"].startswith(GEWOLLT_ENTFALLEN_WEGE) and "form" in a:
             a = {**a, "form": ohne_entfallene_tagfelder(a["form"])}
         form = a.get("form")
@@ -815,21 +845,21 @@ class Routen(unittest.TestCase):
 
     def test_status_und_form_wie_im_bezug(self):
         felder = ("status", "typ", "anhang", "form", "wert")
-        paare = [(a, e) for a, e in zip(self.bezug, self.heute) if not ENTFALLEN.fullmatch(a["weg"])]
+        paare = [(a, e) for a, e in zip(self.bezug, self.heute) if not entfallen(a["methode"], a["weg"])]
         anders = [f"{self._anfrage(a)}: {k} {a.get(k)!r} -> {e.get(k)!r}"[:400] for a, e in ((self._bezug_gewollt(a), self._ohne_neue(a, e)) for a, e in paare)
                   for k in felder if a.get(k) != (ohne_neue_regeln(e.get(k)) if k == "form" else e.get(k)) and not self._ueber_der_grenze(a, e, k)]
         self.assertEqual(anders, [])
 
     def test_entfallene_formate_404(self):
-        """Jeder gewollt entfallene Weg (ENTFALLEN) antwortet heute 404; die Liste trifft wirklich Anfragen des Bezugs."""
-        entfallen = [(a, e) for a, e in zip(self.bezug, self.heute) if ENTFALLEN.fullmatch(a["weg"])]
-        self.assertGreaterEqual(len(entfallen), 15)
-        self.assertEqual([self._anfrage(a) for a, e in entfallen if e["status"] != 404], [])
+        """Jeder gewollt entfallene Weg (entfallen) antwortet heute 404 (ENTFALLEN_METHODE: der Status dort); die Liste trifft wirklich Anfragen des Bezugs."""
+        weg = [(a, e) for a, e in zip(self.bezug, self.heute) if entfallen(a["methode"], a["weg"])]
+        self.assertGreaterEqual(len(weg), 18)
+        self.assertEqual([self._anfrage(a) for a, e in weg if e["status"] != ENTFALLEN_METHODE.get((a["methode"], a["weg"]), 404)], [])
 
     def test_jeder_alte_weg_lebt(self):
         self.assertEqual([self._anfrage(a) for k, a in self.alt_je.items() if k not in self.heute_je], [], "Anfragen von 1825 fehlen in routen.json")
         tot = [f"{self._anfrage(a)}: 1825 {a['status']}, heute {e['status']}" for a, e in self._paare()
-               if a["status"] != 404 and e["status"] in (404, 500) and not ENTFALLEN.fullmatch(a["weg"])]
+               if a["status"] != 404 and e["status"] in (404, 500) and not entfallen(a["methode"], a["weg"])]
         self.assertEqual(tot, [])
 
     def test_felder_von_1825_gibt_es_noch(self):
@@ -848,7 +878,7 @@ class Routen(unittest.TestCase):
         """Jeder Aufruf der Oberfläche von 1825 trifft eine Anfrage der Liste, die heute auf mindestens einer Plattform nicht 404 ergibt."""
         ohne = []
         for methode, muster in lesen("app-wege-1825.json"):
-            if ENTFALLEN.fullmatch(muster):
+            if entfallen(methode, muster):
                 continue
             regel = re.compile("".join(".*?" if teil.startswith("${") else re.escape(teil) for teil in re.split(r"(\$\{[^}]*\})", muster)))
             treffer = [e["status"] for a, e in zip(self.anfragen, self.heute) if a["methode"] == methode and regel.fullmatch(a["weg"])]

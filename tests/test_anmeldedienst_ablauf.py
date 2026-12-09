@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -19,6 +18,7 @@ import unicodedata
 import unittest
 import urllib.parse
 import uuid
+from tests.testhilfen import freier_anschluss  # noqa: E402
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIENST_PY = os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py")
@@ -469,13 +469,6 @@ class SperreTest(unittest.TestCase):
         self.assertGreaterEqual(geprueft, SPERR_GRENZE, f"Status: {sorted(ergebnisse)}")
         self.assertEqual(set(ergebnisse), {401, 429})
         self.assertEqual(anmelden(self.pf, self.zeno)[0], 429, "richtiges Passwort nach der Sperre")
-
-
-def freier_anschluss() -> int:
-    """Ein Anschluss, den das System gerade frei vergibt."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def passwort_eintrag(passwort: str) -> dict:

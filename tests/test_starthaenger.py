@@ -2,10 +2,8 @@
 """Hänger beim Start der Web-App ohne Server (Befund 23.11.2026): GitHub ohne Antwort blockierte den Rechenkern, der Folgestart wartete auf das
 Update des Dienst-Skripts, „Neu laden“ wartete ohne Obergrenze. Geprüft: Zeitlimit der Browser-Anfrage, Start-Wächter, Folgestart ohne Warten
 auf register(), Obergrenze von neuLaden und der Knopf „Neu laden“ bei 503."""
-import json
 import os
 import shutil
-import subprocess
 import sys
 import types
 import unittest
@@ -17,13 +15,9 @@ sys.path.insert(0, HIER)
 from daten import sicherung  # noqa: E402
 from webtext import lesen  # noqa: E402
 from test_webupdate import funktion  # noqa: E402
+from tests.testhilfen import node_json as node  # noqa: E402
 
 MOBIL = os.path.join(HIER, "..", "mobil", "web")
-
-
-def node(prog: str):
-    """Führt prog mit node aus und liefert, was es als JSON ausgibt."""
-    return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
 class BrowserAnfrageMitZeitlimit(unittest.TestCase):
@@ -303,7 +297,7 @@ const ruhe = () => new Promise(ok => setTimeout(ok, 10));
         p = node(f"""{HAENGENDES_NETZ}
 const PLATTFORM = "browser", EIGEN = "/mobil/", syncErlaubt = () => true;
 let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false;
-var githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
+var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const NETZ_WARTEN_MS = 100;
 {zeile(self.js, "ABLAGE")}
 {zeile(self.js, "netzFrist")}

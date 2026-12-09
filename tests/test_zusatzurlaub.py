@@ -3,7 +3,6 @@
 Jahresanspruch inkl. Zusatz in bericht.urlaub_stand, Übertrag, Verbrauch (Zusatz vor Erholung) und die Teilung an der Frist für das Ansparen
 (ur.frist_offen_teilen; eingehängt wird sie im Zweig fix/ansparen). Grenzfälle: Jahreswechsel, Schaltjahr, Teilzeit und Elternzeit, 0 Tage."""
 import json
-import os
 import unittest
 from datetime import date
 
@@ -12,15 +11,9 @@ from kern import bericht
 from kern import urlaub as ur
 from kern.regeln import Abschnitt
 from tests.vorlage import frisch
+from tests.testhilfen import web_lesen as lesen  # noqa: E402
 
-WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "web")
 SCHWER, EIGEN, KEINER = konfig.ZUSATZ_SCHWER, konfig.ZUSATZ_EIGEN, konfig.ZUSATZ_KEINER
-
-
-def lesen(name: str) -> str:
-    """Quelltext einer Datei der Oberfläche."""
-    with open(os.path.join(WEB, name), encoding="utf-8") as f:
-        return f.read()
 
 
 class Basis(unittest.TestCase):

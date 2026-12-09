@@ -172,6 +172,16 @@ class Freizeitkonto(MitRegeln):
         self.assertEqual(woche.freizeit_tag(DI, Tag(DI, art="freizeit"), set(), []), -480)
         self.assertEqual(woche.freizeit_tag(DI, Tag(DI, ho=60), set(), []), 0)
 
+    def test_freizeitausgleich_nur_an_soll_tagen(self):
+        """Fund K3: Wird der Tag nachträglich durch einen Teilzeit- oder Elternzeit-Abschnitt frei, kostet ein Freizeitausgleich dort nichts
+        (der Monatsnachweis zählt ihn auch nicht); an einem Arbeitstag des Abschnitts kostet er dessen Tagessoll."""
+        mo = date(2030, 3, 11)
+        teilzeit = [Abschnitt(mo, FR, 16.0, "teilzeit", "Mo,Mi")]
+        elternzeit = [Abschnitt(mo, FR, 0.0, "elternzeit", "")]
+        self.assertEqual(woche.freizeit_tag(DI, Tag(DI, art="freizeit"), set(), teilzeit), 0)
+        self.assertEqual(woche.freizeit_tag(DI, Tag(DI, art="freizeit"), set(), elternzeit), 0)
+        self.assertEqual(woche.freizeit_tag(mo, Tag(mo, art="freizeit"), set(), teilzeit), -480)
+
 
 class Kappungstage(MitRegeln):
     """woche.kappungstage (Mutanten woche.py:124)."""

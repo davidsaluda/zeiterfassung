@@ -18,9 +18,10 @@ from routen.eingabe import Fehler
 from routen.ziele import _github_angaben
 
 KOPPEL_DAUER = 300                                         # Sekunden, die ein Kopplungs-Code gilt
-KOPPEL_VERSUCHE = 5
+KOPPEL_VERSUCHE = 5                                        # falsche Codes je Absender (IP)
+KOPPEL_ABSENDER = 20                                       # verschiedene Absender je Code: Wer viele Adressen hat, rät trotzdem nicht beliebig oft
 _KOPPEL_SCHLOSS = threading.Lock()
-_kopplung = {}                                             # laufende Kopplung dieses Geräts: {"schluessel", "paket", "bis", "versuche"}
+_kopplung = {}                                             # laufende Kopplung dieses Geräts: {"schluessel", "paket", "bis", "versuche": {Absender: Zahl}}
 _partner = {}                                              # nach bestandener Kopplung: {"datei": Sync-Datei des neuen Geräts, "bis": Frist}
 
 
@@ -64,7 +65,7 @@ def _koppel_merken(daten: str, inhalt: bytes, uebernehmen: bool) -> None:
             except ValueError:
                 pass
         if uebernehmen and not g["schluessel"]:
-            sicherung.geraet_aendern(daten, salz=salz.hex(), schluessel=schluessel.hex(), runden=runden, inhalt="", **{"abgleich_inhalt": "", "abgleich_gelesen": sicherung.ohne_eigene_datei(g)})
+            sicherung.geraet_aendern(daten, salz=salz.hex(), schluessel=schluessel.hex(), runden=runden, inhalt="", **{"abgleich_gelesen": sicherung.ohne_eigene_datei(g)})
         elif salz.hex() != g["salz"]:
             sicherung.fremden_schluessel_merken(daten, salz.hex(), schluessel.hex())
 
@@ -90,7 +91,18 @@ def koppeln_starten(h, daten: str) -> None:
     with _KOPPEL_SCHLOSS:                                    # GET /api/abgleich und die Ablage lesen _kopplung aus anderen Fäden
         _kopplung.clear()
         _partner.clear()                                     # ein neuer Code: das zuvor gekoppelte Gerät löst keinen Lauf mehr aus
-        _kopplung.update(code="-".join(code[i:i + 4] for i in range(0, 16, 4)), schluessel=schluessel, bis=time.monotonic() + KOPPEL_DAUER, versuche=0, paket=paket)
+        _kopplung.update(code="-".join(code[i:i + 4] for i in range(0, 16, 4)), schluessel=schluessel, bis=time.monotonic() + KOPPEL_DAUER, versuche={}, paket=paket)
+
+
+def versuch_zaehlen(absender: str) -> bool:
+    """Unter _KOPPEL_SCHLOSS: zählt einen eingegebenen Code des Absenders (IP) der laufenden Kopplung. False, wenn er seine KOPPEL_VERSUCHE
+    verbraucht hat oder schon KOPPEL_ABSENDER andere geraten haben. Ein Gerät im Netz sperrt so nur sich selbst, nicht das richtige Gerät."""
+    versuche = _kopplung["versuche"]
+    zahl = versuche.get(absender, 0)
+    if zahl >= KOPPEL_VERSUCHE or (zahl == 0 and len(versuche) >= KOPPEL_ABSENDER):
+        return False
+    versuche[absender] = zahl + 1
+    return True
 
 
 def partner_merken(geraet) -> None:

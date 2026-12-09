@@ -3,12 +3,10 @@
 Antworten mit Daten werden nie gespeichert (no-store). Die Kopfzeilen selbst prüft tests/test_sicherheit.py (test_kopfzeilen, Kamera, Anmeldedienst)."""
 import http.client
 import shutil
-import tempfile
-import threading
 import unittest
 
 import server
-from tests.vorlage import SERVER_TAKT
+from tests import vorlage
 
 DATEN_PFADE = ("/api/konfig", "/api/heute", "/api/stempel", "/api/export.json", "/api/sicherung/info")
 
@@ -19,10 +17,7 @@ class KopfzeilenJederAntwort(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank in einem Wegwerf-Ordner."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

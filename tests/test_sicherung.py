@@ -2,7 +2,6 @@
 """Verschlüsselte Sicherung der Handy-Fassung (sicherung.py): Dateiformat, Fehlerfälle, Ziele, Automatik und Schnittstelle.
 Alle Daten sind erfunden, die Passwörter stehen nur für diese Tests hier."""
 import base64
-import http.client
 import json
 import os
 import sqlite3
@@ -26,6 +25,8 @@ from daten.db import Db
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.test_sicherung“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen
 
 PASSWORT = "Nur-ein-Test-2033"
 # Eine Datei im Format 1, am 15.11.2026 mit packen() erzeugt (Passwort „Format-1-Probe“). Jede spätere Fassung der App muss sie weiter lesen können.
@@ -198,6 +199,13 @@ class Aes(unittest.TestCase):
         self.assertEqual(aes.entschluesseln(self.K, self.IV, aes.verschluesseln(self.K, self.IV, gross)), gross)
 
 
+class NurFuerTests(unittest.TestCase):
+    """Fund 15: Das Ziel im Speicher gehört zu den Tests, nicht ins Modul, das jede Fassung mitbaut."""
+
+    def test_testziel_nicht_im_produktionsmodul(self):
+        self.assertFalse(hasattr(sicherung, "TestZiel"))
+
+
 class Ablauf(unittest.TestCase):
     """Prüft Sichern und Wiederherstellen: Passwort nie gespeichert, anderes Gerät, Passwortwechsel, beschädigte Sicherung und nicht erreichbares Ziel."""
     def setUp(self):
@@ -208,7 +216,7 @@ class Ablauf(unittest.TestCase):
         self.ordner = self.t.name
         self.db = neue_db(self.ordner)
         self.anzahl = len(self.db.tage_alle())
-        self.ziel = sicherung.TestZiel("drive")
+        self.ziel = TestZiel("drive")
         sicherung.passwort_setzen(self.ordner, PASSWORT)
 
     def tearDown(self):
@@ -236,6 +244,27 @@ class Ablauf(unittest.TestCase):
         self.assertEqual(e["tage"], self.anzahl)
         self.assertEqual(pruefdaten.abweichungen(self.db), [])
         self.assertTrue(os.path.isfile(os.path.join(self.ordner, "sicherung", e["davor"])))      # der Stand davor ist gesichert
+        self.assertGreater(self.db.saetze()[("tag", "2024-03-04")]["fassung"].get(self.db.geraet, 0), 1)   # Sync-Fund 5: neue Fassung, gilt beim Synchronisieren als neuester
+
+    def test_wiederherstellen_nennt_die_beendete_uhr(self):
+        """Nichts still verlieren: Läuft vor dem Wiederherstellen eine Uhr, nennt die Antwort ihren Beginn (uhr_beendet, ohne Sekunden);
+        die Uhr ist danach aus, gebucht wird nichts in den eingespielten Stand."""
+        r = sicherung.sichern(self.db, self.ordner, self.ziel)
+        tage_vorher = self.db.tage_alle()
+        self.db.stempel_setzen("ho", datetime(2026, 12, 9, 8, 15, 42))
+        e = sicherung.wiederherstellen(self.db, self.ordner, self.ziel.lesen(r["datei"]))
+        self.assertEqual(e["uhr_beendet"], "2026-12-09T08:15:00")
+        self.assertIsNone(self.db.stempel_lesen())
+        self.assertEqual(self.db.tage_alle(), tage_vorher)
+
+    def test_alte_uhr_der_sicherung_meldet_nichts(self):
+        """Eine Uhr, die nur in der Sicherung lief, ist nicht die Zeit dieser Person jetzt: kein Hinweis, Uhr aus."""
+        self.db.stempel_setzen("dst", datetime(2025, 1, 2, 7, 0))
+        r = sicherung.sichern(self.db, self.ordner, self.ziel)
+        self.db.stempel_loeschen()
+        e = sicherung.wiederherstellen(self.db, self.ordner, self.ziel.lesen(r["datei"]))
+        self.assertEqual(e["uhr_beendet"], "")
+        self.assertIsNone(self.db.stempel_lesen())
 
     def test_anderes_geraet_braucht_das_passwort(self):
         r = sicherung.sichern(self.db, self.ordner, self.ziel)
@@ -365,6 +394,39 @@ class Ablauf(unittest.TestCase):
             os.rmdir(pfad)
             open(pfad, "wb").write(inhalt)
         self.assertEqual(sicherung.geraet_lesen(self.ordner), vorher)
+
+    def test_aufraeumen_loescht_nie_die_neue_sicherung(self):
+        """Fund Sync 1: Sicherungen mit Zukunftsdatum im Namen (Uhr ging einmal falsch) verdrängen nie die eben geschriebene."""
+        kurz = sicherung.geraet_lesen(self.ordner)["geraet"][:6]
+        zukunft = [f"zeiterfassung-2040-01-0{t}_000000-{kurz}.zsich" for t in (1, 2)]
+        for n in zukunft:
+            self.ziel.dateien[n] = b"x"
+        sicherung.einstellungen_setzen(self.ordner, behalten=2)
+        start = datetime(2033, 5, 2, 8, 0, 0)
+        neue = [sicherung.sichern(self.db, self.ordner, self.ziel, start + timedelta(days=i))["datei"] for i in range(2)]
+        for n in neue:
+            self.assertIn(n, self.ziel.dateien)
+        eigene = sorted(n for n in self.ziel.dateien if kurz in n)
+        self.assertEqual(eigene, sorted(neue))                              # Zukunfts-Namen zählen als die ältesten
+
+    def test_kaputte_geraetedatei_wird_beiseitegelegt(self):
+        """Fund Sync 3: Eine unlesbare geraet.json wird nicht still ersetzt, sondern als „.kaputt-<Zeit>“ behalten und in Zu tun gemeldet."""
+        pfad = os.path.join(self.ordner, sicherung.GERAET_DATEI)
+        alt = sicherung.geraet_lesen(self.ordner)["geraet"]
+        open(pfad, "w", encoding="utf-8").write('{"geraet": "' + alt + '", "schl')     # halb geschrieben
+        g = sicherung.geraet_lesen(self.ordner)
+        self.assertNotEqual(g["geraet"], alt)
+        beiseite = [n for n in os.listdir(self.ordner) if n.startswith(sicherung.GERAET_DATEI + ".kaputt-")]
+        self.assertEqual(len(beiseite), 1)
+        self.assertIn(alt, open(os.path.join(self.ordner, beiseite[0]), encoding="utf-8").read())
+        self.assertTrue(g["geraet_kaputt"])
+        self.assertEqual(sicherung.geraet_lesen(self.ordner)["geraet_kaputt"], g["geraet_kaputt"])     # bleibt beim nächsten Lesen
+        from kern import zutun
+        heute = datetime.fromisoformat(g["geraet_kaputt"])
+        e = [x for x in zutun.eintraege(self.db, heute, {"geraet_kaputt": g["geraet_kaputt"]}) if x["id"] == "geraet-kaputt"]
+        self.assertEqual(len(e), 1)
+        self.assertEqual(e[0]["stufe"], "rot")
+        self.assertFalse([x for x in zutun.eintraege(self.db, heute + timedelta(days=zutun.GERAET_KAPUTT_TAGE + 1), {"geraet_kaputt": g["geraet_kaputt"]}) if x["id"] == "geraet-kaputt"])
 
     def test_gleichzeitige_aenderungen_gehen_nicht_verloren(self):
         import threading
@@ -667,7 +729,7 @@ class Schnittstelle(unittest.TestCase):
         cls.ordner = tempfile.mkdtemp()
         cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
         pruefdaten.befuellen(cls.db)
-        cls.ziel = sicherung.TestZiel("drive")
+        cls.ziel = TestZiel("drive")
         cls.httpd.RequestHandlerClass.handy_ziel = cls.ziel
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
@@ -689,13 +751,7 @@ class Schnittstelle(unittest.TestCase):
 
     def js(self, methode, pfad, daten=None, kopf=None):
         """Schickt Daten als JSON, wahlweise mit Zusatz-Kopfzeilen, und liefert Status und die gelesene JSON-Antwort."""
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
-        try:
-            c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={"Content-Type": "application/json", **(kopf or {})})
-            r = c.getresponse()
-            return r.status, json.loads(r.read())
-        finally:
-            c.close()
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten, kopf=kopf, timeout=20)
 
     def test_1_auf_dem_server_gibt_es_die_adressen_nicht(self):
         os.environ["HO_PLATTFORM"] = "server"

@@ -30,9 +30,13 @@ const KD_SATZ = "Die fehlende Zeit bis zur Sollzeit des Tages füllt die App auf
 const ZEHN_STUNDEN_MIN = 600;          // vor KAPPZEIT_AB gilt die feste Grenze von 10 Stunden (wie regeln.MAX_TAG_MIN)
 // Meldungen des Dienstes zu PUT /tag (routen_zeiten.py), die ein Feld eindeutig nennen: Textanfang und Feld (für formFehler)
 const TAG_FEHLER_FELD = [["Block", "#e-liste input"], ["Die Blöcke", "#e-liste input"], ["Kommen und Gehen", "#e-kommen"],["Mehr Homeoffice", "#e-ho"], ["Mehr als ", "#e-frei"], ["Konto", "#e-konto"],
-  ["In der ", "#e-art"], ["Im ", "#e-art"], ["In einem ", "#e-art"]];   // Sperre „… wird kein Urlaub gebraucht“ (regeln.ABSCHNITT_IM) betrifft die Art
+  ["In der ", "#e-art"], ["Im ", "#e-art"], ["In einem ", "#e-art"], ["Stunden Dienstbefreiung", "#e-befreit"]];   // Sperre „… wird kein Urlaub gebraucht“ (regeln.ABSCHNITT_IM) betrifft die Art
 // Zeitfelder des Formulars: Lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen, markiert formFehler das erste unlesbare davon
-const TAG_ZEITFELDER = "#e-ho, #e-dst, #e-kommen, #e-gehen, #e-pause, #e-hv, #e-hb, #e-dv, #e-db, #e-liste input";
+const TAG_ZEITFELDER = "#e-ho, #e-dst, #e-befreit, #e-kommen, #e-gehen, #e-pause, #e-hv, #e-hb, #e-dv, #e-db, #e-liste input";
+// Feld „Dienstbefreiung“ (stundenweise) im Tag-Blatt; bei abgeschaltetem Modul blendet CSS es aus, ein gespeicherter Wert bleibt sichtbar und änderbar.
+const befreitZeileHtml = z => `<div id="befreit-zeile"${z.befreit_eingetragen ? "" : md("dienstbefreiung")}><label for="e-befreit">${BEFREIT_NAME} <small>${befreitEtikett()}</small></label><input id="e-befreit" inputmode="numeric" placeholder="hh:mm" value="${z.befreit_eingetragen ? hhmm(z.befreit_eingetragen) : ""}"></div>`;
+// Erklärung am Feld der stundenweisen Dienstbefreiung; „nicht in der Quote“ nur, wenn es eine Quote gibt (wie [[quote]] in der Hilfe).
+const befreitEtikett = () => `(Stunden frei vom Dienst; zählen im Ist${["grenze", "ohne"].includes(hoModus()) ? ", nicht in der Quote" : ""})`;
 // Gibt es den Knopf im Profil? Homeoffice und Büro nur, wenn der Ort erfasst wird (nicht bei „nur Büro“ bzw. „nur Homeoffice“), Krank nur mit seinem Modul.
 const schnellwahlAn = a => SCHNELL_ORT.includes(a) ? !einOrt() || einOrt() === a : artAn(a);
 // Knöpfe der Karte „Art des Tages“ (nur, was Profil und Module kennen, Zustand über aria-pressed) und „Mehr“, das das Auswahlfeld #e-mehr auf- und zuklappt (offen: Feld sichtbar).
@@ -182,6 +186,7 @@ async function tagBearbeiten(datum, neu) {
       <div><label for="e-pause">Pause</label><input id="e-pause" inputmode="numeric" placeholder="hh:mm" value="${z.kommen ? z.pause_gebucht ?? z.pause : ""}" data-eigen="${z.kommen && minuten(z.pause_gebucht ?? z.pause) !== pauseAuto(minuten(z.gehen) - minuten(z.kommen)) ? 1 : ""}"></div></div></div>
       <div id="e-liste"></div><button type="button" class="leise" id="e-plus">+ Block</button>
       <div id="e-kg" class="hinweis">Die Pause wird nach der Pausenregel vorbelegt (${pausenText()}, unter ${esc(weg("einstellungen", "arbeitszeit"))} einstellbar) und lässt sich ändern.</div></details>
+    ${befreitZeileHtml(z)}
     <div id="frei-zeile"${freigabeNoetig(datum, z.ist_min || 0, z.freigabe) ? "" : " hidden"}><div class="zeile"><span>${freigabeText(datum)}<br><small>sonst verfällt Arbeitszeit über der Tagesgrenze als Kappzeit</small></span><input type="checkbox" id="e-frei" ${z.freigabe ? "checked" : ""} aria-label="${freigabeText(datum)}"></div></div>
     <label for="e-notiz">Anmerkung</label><input id="e-notiz" value="${esc(z.notiz)}"></section>
     <div id="e-fehler"></div>
@@ -196,13 +201,14 @@ async function tagBearbeiten(datum, neu) {
   }
   // Normalisiert ein Zeitfeld beim Verlassen zu hh:mm.
   const norm = id => { const e = $(id); e.onblur = () => e.value = zeitNorm(e.value); };
-  norm("#e-ho"); norm("#e-dst");
+  norm("#e-ho"); norm("#e-dst"); norm("#e-befreit");
   // Zeigt je nach Art die Zeile für das Konto (Angesparter Urlaub) oder das Attest; die Konten werden erst bei Bedarf geladen.
   async function kontoZeigen() {
     const an = $("#e-art").value === "angespart";
     $("#konto-zeile").style.display = an ? "" : "none";
     $("#attest-zeile").style.display = ["krank", "krank_attest"].includes($("#e-art").value) ? "" : "none";
     $("#kd-hinweis").hidden = $("#e-art").value !== "krank_dienst";
+    $("#befreit-zeile").hidden = !ART_MIT_ZEIT.includes($("#e-art").value);   // stundenweise Dienstbefreiung nur an einem Tag mit Arbeitszeit
     urlaubMinusZeigen();
     if (!an || $("#e-konto").dataset.geladen) return;
     const u = await api("GET", `/urlaub/${datum.slice(0, 4)}`);
@@ -225,7 +231,7 @@ async function tagBearbeiten(datum, neu) {
   const knopfWahlZeigen = () => { const g = schnellGewaehlt($("#e-art").value, ortWahl); w.querySelectorAll("[data-schnell]:not([data-schnell=mehr])").forEach(b => b.setAttribute("aria-pressed", b.dataset.schnell === g)); };
   // Eine ganztägige Art im Auswahlfeld leert Stunden und Uhrzeiten wie Krank: sonst blieben Stunden eines vorigen Tipps auf Homeoffice oder Büro stehen.
   $("#e-art").onchange = () => {
-    if (!ART_MIT_ZEIT.includes($("#e-art").value)) { uhrLeeren(); $("#e-ho").value = ""; $("#e-dst").value = ""; kg(); }
+    if (!ART_MIT_ZEIT.includes($("#e-art").value)) { uhrLeeren(); $("#e-ho").value = ""; $("#e-dst").value = ""; $("#e-befreit").value = ""; kg(); }
     kontoZeigen(); knopfWahlZeigen();
   };
   kontoZeigen(); knopfWahlZeigen();
@@ -343,14 +349,15 @@ async function tagBearbeiten(datum, neu) {
   if ((z.eintraege?.length || 0) > 1 && z.eintraege.some(e => e.kommen)) { blockAn(); blockZeigen(bloeckeAusTag(z)); } else kg();
   if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (!ziel) blattWache = null; }   // der leere Block ist im Blatt noch keine Änderung
   // Speichert den Tag, schließt das Blatt, bietet Rückgängig an (text: Meldung der Leiste), zeichnet neu und setzt den Fokus zurück auf den Tag.
-  const senden = async (daten, text = "Gespeichert.") => {
+  // knopf: der sendende Knopf, an dem eine Meldung ohne Feld hängt (formFehler).
+  const senden = async (daten, text = "Gespeichert.", knopf = $("#e-ok")) => {
     try {
       const r = await api("PUT", "/tag", {datum, ...daten}); if (!ziel) blattZuOhneFrage();
       rueckgaengigZeigen(r, text) || toast(text); await zeigen();
       if (ziel) await tagBearbeiten(datum);                                  // die Spalte zeigt den gespeicherten Stand
       const tag = [...document.querySelectorAll(`#inhalt [data-d="${datum}"]`)].find(e => e.offsetParent);
       tag?.focus({preventScroll: true}); rueckFreiRollen(tag, document.querySelector("#tag-knoepfe"));   // Tastatur und Screenreader bleiben beim Tag, die Leiste verdeckt weder ihn noch seine Knöpfe
-    } catch (e) { fehlerZeigen(e.message); formFehler($("#e-fehler"), e.message, {felder: TAG_FEHLER_FELD, zeitfelder: TAG_ZEITFELDER}); }
+    } catch (e) { fehlerZeigen(e.message); formFehler($("#e-fehler"), e.message, {felder: TAG_FEHLER_FELD, zeitfelder: TAG_ZEITFELDER, knopf}); }
   };
   // Öffnet vor der Meldung den Aufklapper (und die Zeile der Freigabe), in dem das genannte Feld steht, damit es sichtbar ist.
   const fehlerZeigen = text => {
@@ -361,9 +368,9 @@ async function tagBearbeiten(datum, neu) {
   $("#e-ok").onclick = gesperrt(() => {
     let art = $("#e-art").value; const attest = $("#e-attest").value;
     if (attest && art === "krank") art = "krank_attest";
-    return senden({ho: zeitNorm($("#e-ho").value), dst: zeitNorm($("#e-dst").value), kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen || (artWert("e-ort") === "beides" && $("#e-kommen").value) ? pauseNorm($("#e-pause").value) : "", ort: artWert("e-ort"), art, notiz: $("#e-notiz").value, konto: +($("#e-konto").value || 0), freigabe: $("#e-frei").checked, attest: ["krank", "krank_attest"].includes(art) ? attest : "", ...blockDaten()});
+    return senden({ho: zeitNorm($("#e-ho").value), dst: zeitNorm($("#e-dst").value), kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen || (artWert("e-ort") === "beides" && $("#e-kommen").value) ? pauseNorm($("#e-pause").value) : "", ort: artWert("e-ort"), art, notiz: $("#e-notiz").value, konto: +($("#e-konto").value || 0), freigabe: $("#e-frei").checked, attest: ["krank", "krank_attest"].includes(art) ? attest : "", befreit: ART_MIT_ZEIT.includes(art) ? zeitNorm($("#e-befreit").value) : "", ...blockDaten()});
   });
-  $("#e-leer").onclick = gesperrt(() => senden({ho: "", dst: "", art: "", notiz: ""}, "Tag geleert."));
+  $("#e-leer").onclick = gesperrt(() => senden({ho: "", dst: "", art: "", notiz: ""}, "Tag geleert.", $("#e-leer")));
   // „Mehr“ klappt nur das Auswahlfeld aller Arten auf und zu; geöffnet steht der Fokus darin.
   const mehrSchalten = () => {
     const auf = $("#e-mehr").hidden;
@@ -400,6 +407,7 @@ function tagKarteHtml(t, vorz, titel) {
   return `<div class="card">${kopf}${wertZeile("Ist", zeitText(t.ist_soll_min))}${wertZeile("Soll", zeitText(t.arbeit_min))}
     ${t.zukunft ? "" : wertZeile("Saldo", zeitText(saldo, true), `saldo ${vorz(saldo)}`)}
     ${t.aufgefuellt_min > 0 ? `<p class="hinweis">davon ${KD_AUFGEFUELLT} ${esc(t.aufgefuellt)}</p>` : ""}
+    ${t.befreit_min > 0 ? `<p class="hinweis">davon ${BEFREIT_NAME} ${esc(t.befreit)}</p>` : ""}
     ${kappzeitZeile(t)}
     ${t.art ? wertZeile("Art", ARTEN[t.art]) : ""}</div>`;
 }
@@ -495,12 +503,12 @@ function eintraegeBinden(d) {
   document.querySelectorAll("#inhalt [data-eintrag]").forEach(b => b.onclick = () => eintragBearbeiten(d, +b.dataset.eintrag));
 }
 // Angaben für PUT /tag nach dem Ändern (block) oder Löschen (block null) eines Eintrags auf der Seite Tag: alle Blöcke des Tages
-// (bloeckeAusTag, die übrigen mit ihrer Pause) mit dem einen geänderten, dazu Art, Anmerkung, Attest, Konto und Freigabe des Tages.
+// (bloeckeAusTag, die übrigen mit ihrer Pause) mit dem einen geänderten, dazu Art, Anmerkung, Attest, Konto, Freigabe und Dienstbefreiung des Tages.
 // Ohne Block bleiben Stunden und Uhrzeiten leer.
 function eintragDaten(z, i, block) {
   const liste = bloeckeAusTag(z);
   liste.splice(i, 1, ...(block ? [block] : []));
-  const tag = {art: z.art || "", notiz: z.notiz || "", attest: z.attest || "", konto: z.konto || 0, freigabe: z.freigabe || 0};
+  const tag = {art: z.art || "", notiz: z.notiz || "", attest: z.attest || "", konto: z.konto || 0, freigabe: z.freigabe || 0, befreit: z.befreit_eingetragen ? hhmm(z.befreit_eingetragen) : ""};
   return liste.length ? {...tag, eintraege: liste} : {...tag, ho: "", dst: "", kommen: "", gehen: "", pause: ""};
 }
 const EINTRAG_FEHLER_FELD = [["Block", "#blatt-inh .e-block input"], ["Die Blöcke", "#blatt-inh .e-block input"], ["Mehr als ", "#blatt-inh .e-block input"]];
@@ -542,9 +550,10 @@ async function eintragBearbeiten(datum, i) {
 function zeitTagSprung() {
   document.querySelectorAll(ZEIT_TAGE).forEach(e => e.onclick = async () => { if (await zeitVerwerfenOk()) location.hash = zeitAdresse("tag", e.dataset.d); });
 }
-// Kennzeichen eines Tages für Zeilen in Monat, Woche und Tag: Homeoffice, Büro und Art.
+// Kennzeichen eines Tages für Zeilen in Monat, Woche und Tag: Homeoffice, Büro, Art und stundenweise Dienstbefreiung.
 const tagChips = z => [z.ho ? `<span class="chip ho">HO ${z.ho}</span>` : "", z.dst ? `<span class="chip ds">Büro ${z.dst}</span>` : "",
-  z.art ? `<span class="chip art a-${z.art}">${ARTEN[z.art]}</span>` : ""].join("");
+  z.art ? `<span class="chip art a-${z.art}">${ARTEN[z.art]}</span>` : "",
+  z.befreit_min > 0 ? `<span class="chip art a-dienstbefreiung_tag">${BEFREIT_NAME} ${esc(z.befreit)}</span>` : ""].join("");
 // Text unter den Kennzeichen (noch nicht maskiert): Feiertag, Hinweis „Zeitumstellung“, Kommen–Gehen, Notiz (die Auffüllung bei „Krank im Dienst“ hat eine eigene Zeile, kdZeileHtml).
 // einzeln: die Einträge des Tages stehen darunter (Seite Tag), siehe uhrText. Der Hinweis (zeitumstellung vom Dienst, stempel.ueber_umstellung) erklärt
 // wie in den Exporten, warum Kommen bis Gehen minus Pause eine Stunde mehr oder weniger ergibt als die Stunden (22:00–28:00 in der Herbstnacht);
@@ -556,11 +565,11 @@ const inLaufenderWoche = (d, heuteIso) => String(kwJahr(isoZuDatum(d))) === Stri
 // Text ohne Eintrag: bis heute der Hinweis auf den fehlenden Eintrag, mit wocheVon (heute, ISO) nur in dieser Kalenderwoche (Woche und Tag, Auftrag 29.11.2026:
 // frühere Wochen ohne den Satz, die Zeile bleibt ohne Kennzeichen und Ist erkennbar leer; die Monatsliste nennt jeden Tag), ein späterer Arbeitstag blass
 // sein Soll (soll_min aus /woche; nur Anzeige, ohne Saldo).
-// Freie Tage, Feiertage, Tage mit 0 Minuten Soll und Tage mit Kappzeit (es wurde gebucht, nur außerhalb des Rahmens) bleiben leer.
+// Freie Tage, Feiertage, Tage mit 0 Minuten Soll, Tage mit Kappzeit (es wurde gebucht, nur außerhalb des Rahmens) und mit gespeicherter Dienstbefreiung bleiben leer.
 function tagLeerHtml(z, wocheVon) {
   if (wocheVon && z.datum === wocheVon && stempelHeute()) return "";        // die Uhr läuft seit heute: darunter steht die Zeile „läuft“ (laufendZeileHtml)
   if (z.zukunft) return z.soll_min > 0 ? `<span class="leer-tag soll-spaeter">Soll ${zeitText(z.soll_min)}</span>` : "";
-  return z.soll && !z.kappzeit_min && (!wocheVon || inLaufenderWoche(z.datum, wocheVon)) ? '<span class="leer-tag">noch nichts eingetragen</span>' : "";
+  return z.soll && !z.kappzeit_min && !z.befreit_eingetragen && (!wocheVon || inLaufenderWoche(z.datum, wocheVon)) ? '<span class="leer-tag">noch nichts eingetragen</span>' : "";
 }
 // Eigene Zeile „Krank im Dienst aufgefüllt 02:45“ unter der Info-Zeile, die umbricht statt abzuschneiden (Fund 05.12.2026: am Handy stand nur „aufgef…“); leer ohne Auffüllung.
 const kdZeileHtml = z => z.aufgefuellt_min > 0 ? `<div class="info kd-aufgefuellt">${KD_AUFGEFUELLT} ${esc(z.aufgefuellt)}</div>` : "";
@@ -578,8 +587,9 @@ function tagZeileHtml(z, heuteIso, vorz, einzeln, rechtsSoll) {
 // Saldo und Freizeit rechts in der Zeile (Tag, Woche), beide erst ab dem Tag selbst, nie für spätere Tage.
 const tagSaldoHtml = (z, vorz) => (z.saldo && !z.zukunft ? `<small class="saldo ${vorz(z.saldo_min)}">${z.saldo}</small>` : "")
   + (z.freizeit && !z.zukunft ? `<small class="saldo ${vorz(z.freizeit_min)}"${md("freizeit")}>Freizeit ${z.freizeit}</small>` : "");
-// Hat der Tag irgendeinen Eintrag (Zeiten, Art, Notiz oder Kappzeit)? Kappzeit allein heißt: es wurde gebucht, nur außerhalb des Rahmens.
-const tagHatEintrag = z => !!(z.ho || z.dst || z.art || z.notiz || z.kappzeit_min);
+// Hat der Tag irgendeinen Eintrag (Zeiten, Art, Notiz, Kappzeit oder gespeicherte Dienstbefreiung, auch wenn sie nicht mehr zählt, wie zutun)?
+// Kappzeit allein heißt: es wurde gebucht, nur außerhalb des Rahmens.
+const tagHatEintrag = z => !!(z.ho || z.dst || z.art || z.notiz || z.kappzeit_min || z.befreit_min || z.befreit_eingetragen);
 const LEER_HEUTE = "Heute eintragen", LEER_DIESER_TAG = "Für diesen Tag eintragen";
 // Leerzustand der Seiten Tag und Woche (funktionen.md 6.3; Monat ohne, Auftrag 29.11.2026): Karte mit Symbol, Satz und Knopf, wenn keiner der tage
 // einen Eintrag hat, sonst leer. Der Knopf öffnet das Formular genau für Tag d (vorab oder rückwirkend; über eintragNeu, damit ungesicherte

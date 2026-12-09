@@ -4,12 +4,12 @@ Herkunft, übergroße und fremde Anfragen) und die Container-Rechte der Server-F
 import json
 import os
 import re
-import socket
 import threading
 import unittest
 
 from tests.test_sicherheit import AD_ADRESSE_A, AD_PROXY, AnmeldedienstBasis, ad_passwort, anmeldedienst
 from tests.vorlage import SERVER_TAKT
+from tests import testhilfen
 try:
     from werkzeuge.bauen import weitergabe_bauen
 except ImportError:                                                # fehlt in der Weitergabe-Kopie selbst
@@ -24,17 +24,11 @@ HAERTUNG = ("    read_only: true\n", "    cap_drop:\n      - ALL\n", "    securi
 FREMDE_SEITE = "https://fremd.example"
 GROSSE_ZEILE = 70 * 1024                                   # über der Grenze von http.server (65536) für Anfragezeile und Kopfzeile
 VIELE_KOEPFE = 150                                         # über der Grenze von http.client (100 Kopfzeilen)
-LESEN = 64 * 1024
 
 
 def roh(port: int, anfrage: bytes) -> bytes:
     """Schickt eine rohe Anfrage und liest die ganze Antwort (der Anmeldedienst schließt danach die Verbindung)."""
-    with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
-        s.sendall(anfrage)
-        teile = []
-        while chunk := s.recv(LESEN):
-            teile.append(chunk)
-    return b"".join(teile)
+    return testhilfen.roh_senden(port, anfrage)
 
 
 class FremdeAnfragenOhneHtmlTest(AnmeldedienstBasis):

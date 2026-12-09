@@ -20,6 +20,7 @@ from routen.kopplung import koppeln_annehmen
 from routen.ziele import ablage_des_servers, eigene_ablage, netz_ziel
 import server
 from tests.vorlage import SERVER_TAKT
+from tests import testhilfen
 
 PW = "Testpasswort-2033"
 TAG = date(2033, 5, 2)
@@ -39,11 +40,7 @@ class Grundlage(unittest.TestCase):
 
     def geraet(self, name: str):
         """Ein Gerät mit eigenem Datenordner und Passwort: (Datenbank, Ordner)."""
-        o = os.path.join(self.t, name)
-        os.makedirs(o)
-        db = Db(os.path.join(o, "z.db"), sicherung.geraet_lesen(o)["geraet"])
-        sicherung.passwort_setzen(o, PW)
-        return db, o
+        return testhilfen.geraet_anlegen(self.t, name, PW, "z.db")
 
 
 class OrdnerFehlt(Grundlage):

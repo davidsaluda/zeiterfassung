@@ -43,13 +43,22 @@ function zutunMehr(e) {
   return `<details class="zt-mehr"><summary aria-label="Ausblenden: ${esc(e.text)}">Ausblenden</summary><div class="knoepfe">`
     + `<button ${kl("zutunSpaeter", e.id)}>Später</button>${e.stufe !== "rot" ? `<button ${kl("zutunAus", e.id)}>Nicht mehr zeigen</button>` : ""}</div></details>`;
 }
-// Karte „Zu tun“: je Eintrag Stufe (Farbe und Text für den Screenreader), Text, ein Hauptknopf zum Ziel und das Menü „Ausblenden“. Ohne Einträge leer.
+// Karte „Zu tun“: je Eintrag Stufe (Farbe und Text für den Screenreader), Text, ein Hauptknopf zum Ziel und das Menü „Ausblenden“; bei einer neuen
+// Version dazu einmal die Zeile zur Erlaubnis der Android-App (zutunErlaubnis). Ohne Einträge leer.
 function zutunKarte(antwort) {
   const liste = zutunSichtbar(antwort);
   if (!liste.length) return "";
   const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"><p><span class="sr">${ZUTUN_STUFEN[e.stufe]}: </span>${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
     + `${zutunKnopf(e)}${zutunMehr(e)}</div></li>`;
-  return `<section class="card kachel breit zutun" id="zutun" aria-labelledby="zutun-titel"><h2 id="zutun-titel">Zu tun</h2><ul>${liste.map(zeile).join("")}</ul></section>`;
+  return `<section class="card kachel breit zutun" id="zutun" aria-labelledby="zutun-titel"><h2 id="zutun-titel">Zu tun</h2><ul>${liste.map(zeile).join("")}${zutunErlaubnis(liste)}</ul></section>`;
+}
+// Eigene Zeile unter „Zu tun“, solange eine neue Version ansteht (Einträge mit version), „Updates automatisch installieren“ an ist (Feld auto)
+// und der Android-App „Unbekannte Apps installieren“ fehlt: einmal, auch bei mehreren solchen Einträgen; ohne „Ausblenden“, sie verschwindet
+// mit der Erlaubnis (updateErlaubnisPruefen in darstellung.js).
+function zutunErlaubnis(liste) {
+  if (!liste.some(e => "version" in e && e.auto !== false) || !updateErlaubnisFehlt()) return "";
+  return `<li class="zt-info update-erlaubnis"><p><span class="sr">${ZUTUN_STUFEN.info}: </span>${UPDATE_ERLAUBNIS_FEHLT}</p>`
+    + `<div class="knoepfe"><button type="button" class="prim" ${kl("updateErlaubnisOeffnen")}>Einstellung öffnen</button></div></li>`;
 }
 // Nimmt einen Eintrag aus der Karte (ohne Neuladen), den letzten samt Karte; der Fokus geht zum nächsten Eintrag. Die Zahl am Symbol sinkt ohne neue Anfrage.
 function zutunWeg(id) {
@@ -71,15 +80,9 @@ function zutunAus(id) {
 }
 
 // ---- Jahreswechsel (funktionen.md 4): Karte im Januar unter „Zu tun“; die Schritte kommen vom Dienst (GET /api/jahreswechsel)
-const JW_ANSPAR_MAX = 15;                                              // wie urlaub.ANSPAR_MAX im Rechenkern
 const JW_STEUER = /^api\/steuer\/\d{4}\.pdf$/;                        // einziges Ziel außerhalb der Seiten: die eigene Homeoffice-Übersicht als PDF
-// Bedienung eines offenen Schritts: Ansparen mit Zahl, Gleitzeit bestätigen, Steuerdatei laden (hakt ab), sonst Link zur Seite.
-function jahreswechselAktion(x, rest) {
-  if (x.id === "ansparen") {
-    const max = Math.max(0, Math.min(JW_ANSPAR_MAX, Math.floor(rest)));
-    return `<label for="jw-tage">Tage ansparen (0 bis ${max})</label><input type="number" id="jw-tage" min="0" max="${max}" step="1" inputmode="numeric">
-      <div class="knoepfe"><button class="prim" ${kl("jahreswechselAnsparen")}>Ansparen</button><button ${kl("jahreswechselErledigt", "ansparen")}>Nicht ansparen</button></div><div id="jw-fehler"></div>`;
-  }
+// Bedienung eines offenen Schritts: Gleitzeit bestätigen, Steuerdatei laden (hakt ab), sonst Link zur Seite.
+function jahreswechselAktion(x) {
   if (x.id === "gleitzeit") return `<div class="knoepfe"><button class="prim" ${kl("jahreswechselErledigt", "gleitzeit")}>${esc(x.knopf)}</button>${ZUTUN_ZIEL.test(x.ziel) ? `<a class="btn" href="${esc(x.ziel)}">Stand ändern</a>` : ""}</div>`;
   if (x.id === "steuer") return JW_STEUER.test(x.ziel) ? `<div class="knoepfe"><a class="btn prim" href="${esc(x.ziel)}" download ${kl("jahreswechselErledigt", "steuer")}>${esc(x.knopf)}</a></div>` : "";
   return ZUTUN_ZIEL.test(x.ziel) ? `<div class="knoepfe"><a class="btn prim" href="${esc(x.ziel)}">${esc(x.knopf)}</a></div>` : "";
@@ -87,19 +90,11 @@ function jahreswechselAktion(x, rest) {
 // Karte „Jahreswechsel“: offene Schritte mit Bedienung, erledigte abgehakt (Text für den Screenreader), dazu „Ausblenden“. Ohne Antwort keine Karte.
 function jahreswechselKarte(jw) {
   if (!jw) return "";
-  const schritt = x => `<li class="${x.erledigt ? "jw-erledigt" : ""}"><p>${x.erledigt ? `<span class="jw-haken" aria-hidden="true">✓</span><span class="sr">Erledigt: </span>` : ""}${esc(x.text)}</p>${x.erledigt ? "" : jahreswechselAktion(x, jw.rest_urlaub)}</li>`;
+  const schritt = x => `<li class="${x.erledigt ? "jw-erledigt" : ""}"><p>${x.erledigt ? `<span class="jw-haken" aria-hidden="true">✓</span><span class="sr">Erledigt: </span>` : ""}${esc(x.text)}</p>${x.erledigt ? "" : jahreswechselAktion(x)}</li>`;
   return `<section class="card kachel breit jahreswechsel" id="jahreswechsel" aria-labelledby="jw-titel"><h2 id="jw-titel">Jahreswechsel ${Number(jw.jahr)}/${Number(jw.jahr) + 1}</h2>
     <ul>${jw.schritte.map(schritt).join("")}</ul><div class="knoepfe"><button ${kl("jahreswechselErledigt", "aus")}>Ausblenden</button></div></section>`;
 }
-// „Ansparen“: ganze Zahl aus dem Feld an den Dienst; der prüft die Grenzen. Fehler stehen am Feld, die Eingabe bleibt.
-async function jahreswechselAnsparen() {
-  const feld = $("#jw-tage"), box = $("#jw-fehler"), wert = feld.value.trim();
-  if (!/^\d+$/.test(wert)) { formFehler(box, `Bitte eine ganze Zahl von 0 bis ${feld.max} eingeben.`, {feld}); feld.focus(); return; }
-  try { await api("POST", "/jahreswechsel/ansparen", {tage: +wert}); }
-  catch (e) { formFehler(box, e.message, {feld}); feld.focus(); return; }
-  toast(`${tage(+wert)} angespart.`); zeigen();
-}
-// Hakt einen Schritt ab („Nicht ansparen“, „Stimmt“, Steuerdatei) oder blendet die Karte aus (id „aus“).
+// Hakt einen Schritt ab („Stimmt“, Steuerdatei) oder blendet die Karte aus (id „aus“).
 async function jahreswechselErledigt(id) {
   try { await api("POST", "/jahreswechsel/erledigt", {id}); } catch (e) { toastFehler(e.message); return; }
   zeigen();
@@ -360,7 +355,7 @@ async function seiteStart() {
   const teile = {
     monat: einOrt() ? "" : `<div class="card kachel klickbar quote q-monat">${quoteKopfHtml(mo.summe.quote, mo.text.quote, mo.rot, kachelKopf(MONATE[m - 1], mitGrenze() ? "horest" : "monat", "", `${QUOTE_KACHEL_NAME} ${MONATE[m - 1]}`),
       `<small>${einheitFest(mo.text.ho)} HO<br>${einheitFest(mo.text.dst)} Büro${mitGrenze() ? `<br>noch ${einheitFest(ho.monat_block.rest)} HO möglich<br>(${einheitFest(tage(ho.monat_block.rest_tage))} und ${einheitFest(ho.monat_block.rest_tage_std)})` : ""}</small>`)}</div>`,
-    jahr: einOrt() ? "" : `<div class="card kachel klickbar quote q-jahr">${quoteKopfHtml(ja.gesamt.quote, ja.text.quote, ja.rot, kachelKopf(`Jahr ${j}`, "jahr", "", `${QUOTE_KACHEL_NAME} Jahr ${j}`), `<small>${jp && mitGrenze() ? `Prognose Jahresende <b class="${jp.status === "ueber" ? "rot" : ""}">${einheitFest(jp.quote_ende)}</b><br>${jp.status === "ueber" ? `${einheitFest(jp.reserve + " Std.")} zu viel HO` : `${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})<br>Luft bis ${KONFIG.ho_grenze}\u00a0%`}` : `${einheitFest(ja.text.ho)} HO<br>${einheitFest(ja.text.dst)} Büro`}</small>`, "", !!jp)}</div>`,
+    jahr: einOrt() ? "" : `<div class="card kachel klickbar quote q-jahr">${quoteKopfHtml(ja.gesamt.quote, ja.text.quote, ja.rot, kachelKopf(`Jahr ${j}`, "jahr", "", `${QUOTE_KACHEL_NAME} Jahr ${j}`), `<small>${jp && mitGrenze() ? `Prognose Jahresende <b class="${jp.status === "ueber" ? "rot" : ""}">${einheitFest(jp.quote_ende)}</b><br>${jp.status === "ueber" ? `${einheitFest(jp.reserve + " Std.")} zu viel HO` : `${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})<br>Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\u00a0%`}` : `${einheitFest(ja.text.ho)} HO<br>${einheitFest(ja.text.dst)} Büro`}</small>`, "", !!jp, jp?.grenze)}</div>`,
     zutun: zutunKarte(ztSicht),                                                                         // enthält auch „Attest fehlt“ (früher eigene Warnung hier)
     jahreswechsel: jahreswechselKarte(jwAntwort),
     tag: heuteKachel(tagHeute, wo.tagesziel),

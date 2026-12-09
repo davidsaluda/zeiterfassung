@@ -5,15 +5,13 @@ Block endet dann an der Abschnittsgrenze. Grenzfälle: Elternzeit endet vor eine
 (Neujahr), Schaltjahr, Teilstück einer Kette, Teilzeit-Abschnitt grenzt an Elternzeit, Elternzeit nur am Wochenende. Kein Test berührt eine
 echte Datenbank."""
 import os
-import tempfile
 import unittest
 from datetime import date, timedelta
 
-from daten import konfig
-from daten.db import Db
 from kern import bericht
 from kern import urlaub as ur
 from kern.regeln import Abschnitt
+from tests import vorlage  # noqa: E402
 
 HEUTE = date(2026, 11, 26)
 
@@ -63,9 +61,7 @@ class BerichtGegen(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine Temp-Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def urlaub(self, j: int) -> list:
         """Urlaubstage aller Vorschläge des Jahres j als Listen."""

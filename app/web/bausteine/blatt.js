@@ -2,6 +2,16 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Das Blatt ist ein Dialog: Die Seite dahinter ist gesperrt (inert), der Fokus geht ins Blatt und beim Schließen zurück zum Knopf, der es geöffnet hat.
 let blattVon = null;
+// Safari (iPhone, Mac) fokussiert beim Tippen auf einen Knopf nicht: Ohne den gemerkten Tipp ginge der Fokus nach dem Schließen an das vorher
+// fokussierte Element (#inhalt, #titel) statt an den Knopf (Funde 08.12.2026 Nr. 17). Ein Fokuswechsel danach zählt wieder.
+const BLATT_AUSLOESER = "button, a[href], summary, [role=button]";
+let blattGeklickt = null;
+// Merkt beim Tipp (click, Erfassungsphase) das angetippte Bedienelement; ein Tipp daneben vergisst es.
+function blattKlickMerken(e) { blattGeklickt = e.target?.closest?.(BLATT_AUSLOESER) || null; }
+// Fokuswechsel (focusin): Ab jetzt gilt das fokussierte Element als Auslöser, der gemerkte Tipp ist vergessen.
+function blattFokusGewechselt() { blattGeklickt = null; }
+// Auslöser eines neuen Blatts: der gemerkte Tipp, wenn der Knopf noch da ist, sonst das fokussierte Element.
+const blattAusloeser = () => blattGeklickt?.isConnected ? blattGeklickt : document.activeElement;
 // Nie gesperrt: das Blatt selbst und die Meldungen (toast, Rückgängig), sonst fehlten sie im Barrierefreiheits-Baum und der Screenreader sagte sie nicht an.
 const BLATT_FREI = ["blatt", "toast", "rueck"];
 // Sperrt die Seite hinter dem Blatt (inert), solange das Blatt offen ist.
@@ -35,7 +45,7 @@ function blattVerlauf() {
 function blatt(html) {
   rueckfrageBeenden();
   const inh = $("#blatt-inh"), warOffen = $("#blatt").classList.contains("auf");
-  if (!warOffen) blattVon = document.activeElement;
+  if (!warOffen) blattVon = blattAusloeser();
   inh.innerHTML = html; beschriften(inh);
   blattWache = null; inh.oninput = null;                    // neuer Inhalt: wer Eingaben schützt, meldet sich danach mit blattWachen an
   inh.setAttribute("aria-label", inh.querySelector("h3")?.textContent || "Eingabe");
@@ -101,7 +111,7 @@ function blattZu() {
   if (blattWache) { blattWache(); return; }                // die Rückfrage schließt bei ja selbst (blattZu ohne Wache), bei nein kommt die Wache zurück
   $("#blatt").classList.remove("auf"); blattSperre(false);
   if (blattVon?.isConnected) blattVon.focus({preventScroll: true});
-  blattVon = null;
+  blattVon = blattGeklickt = null;                         // ein Tipp im Blatt gilt nie als Auslöser des nächsten
   rueckNachBlatt();
 }
 // ---- Rückweg aus der Hilfe (Hilferunde 23.11.2026): Das „?“ merkt im Eintrag der Seite die Scrollposition (y) und legt den Eintrag der Hilfe selbst an,

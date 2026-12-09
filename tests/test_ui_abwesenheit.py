@@ -15,12 +15,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # 
 import webtext  # noqa: E402
 from kern import bericht
 from kern import planung
+from tests.testhilfen import node_json  # noqa: E402
 
 # KW und Woche aus zeitnavi.js (ohne dessen Startzustand), die der Gleitzeit-Verlauf für seine Tabelle braucht
 ZEIT_HELFER = "\n".join(webtext.block(webtext.lesen("bausteine/zeitnavi.js"), f"function {n}(") for n in ("isoZuDatum", "datumZuIso", "kwJahr", "zeitZeitraum"))
 # Einzeilige Helfer der Grundlage, die die Seiten brauchen (werden aus dem Quelltext übernommen, nicht nachgebaut)
 HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const tage =", "const minusHinweis =", "const de =",
-          "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
+          "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const STUNDEN_GRENZE =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
           "const segHtml =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const leerHtml =", "const auswahlHeute =", "const auffuellZeile =", "const quoteKopfHtml =", "const KOPF_ZEIT =", "const KOPF_SPIELRAUM =",
           "const KOPF_NAMEN =", "const kopfHtml =", "const KONTO_TITEL =", "const kontoKarte =", "const ZEIT_JAHR_MIN =", "const ZEIT_KAL_GRENZEN =",
           "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =")
@@ -56,11 +57,7 @@ def node(seite: str, aufruf: str, api: dict = None, konfig: dict = None, vorher:
                       "async function api(m, p, b) { GESENDET.push([m, p, b]); const a = ANTWORT[m + ' ' + p]; if (a === undefined) throw new Error('keine Antwort: ' + m + ' ' + p); return a; }",
                       _helfer(), webtext.lesen("bausteine/dauer.js"), webtext.lesen("bausteine/quote_ampel.js"), *map(webtext.lesen, seiten), vorher,
                       f"(async () => console.log(JSON.stringify(await ({aufruf}))))();"])
-    # über stdin statt -e: Windows begrenzt die Befehlszeile auf 32767 Zeichen (WinError 206), urlaub.js allein kommt nahe heran
-    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 # Schließen und Wache des Blatts (bausteine/blatt.js) als Attrappe: ZU merkt, wie geschlossen wurde, blatt() setzt die Wache zurück wie das echte.
@@ -209,7 +206,7 @@ def urlaub_antwort(**mehr) -> dict:
     return {"jahr": 2026, "anspruch": 30, "uebertrag": 4, "genommen": 10, "rest": 24, "gleittage": 1, "gleittage_max": 2, "gleittage_rest": 1,
             "familientage_aktiv": False, "familientage": 0, "familientage_max": 0, "familientage_rest": 0, "sonderurlaub": 2, "kind_krank": 1,
             "kind_krank_max": 10, "kind_krank_rest": 9, "kind_krank_start": 0, "urlaub_start": 0, "gleittage_start": 0, "konten": [],
-            "eigene_frei": ["2026-12-24"], "verlauf": [], "uebertrag_hand": False, "uebertrag_auto": 4, "angespart_genommen_jahr": 0, "brueckentage": [], **mehr}
+            "dienstbefreiung": 0, "befreit_min": 0, "befreit_tage": 0, "eigene_frei": ["2026-12-24"], "verlauf": [], "uebertrag_hand": False, "uebertrag_auto": 4, "angespart_genommen_jahr": 0, "brueckentage": [], **mehr}
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -249,10 +246,10 @@ class Sondertage(unittest.TestCase):
         self.assertIn("davon 3 aus Startwerten", html)
 
     def test_reiter_nur_bei_modul(self):
-        """Reiter Sondertage sichtbar, wenn Modul sonderurlaub, kind_krank oder (seit 29.11.2026) freizeit an ist (teamplan 5.2)."""
+        """Reiter Sondertage sichtbar, wenn Modul sonderurlaub, kind_krank, (seit 29.11.2026) freizeit oder (seit 09.12.2026) dienstbefreiung an ist (teamplan 5.2)."""
         js = webtext.lesen(webtext.GESAMT_SKRIPT)
         zeilen = [z for z in js.splitlines() if z.startswith(("const SEITE_MODUL =", "const SONDERTAGE_MODULE =", "const navWeg =", "const modulAn ="))]
-        for aus, weg in (([], False), (["sonderurlaub"], False), (["kind_krank"], False), (["sonderurlaub", "kind_krank"], False), (["sonderurlaub", "kind_krank", "freizeit"], True)):
+        for aus, weg in (([], False), (["sonderurlaub"], False), (["kind_krank"], False), (["sonderurlaub", "kind_krank"], False), (["sonderurlaub", "kind_krank", "freizeit"], False), (["sonderurlaub", "kind_krank", "freizeit", "dienstbefreiung"], True)):
             prog = "\n".join([f"const KONFIG = {{module_aus: {json.dumps(aus)}}}; const mitGrenze = () => true, hoModus = () => 'grenze';",
                               "const MIT_SYNC = [], PLATTFORM = 'web';", *zeilen, "console.log(JSON.stringify(navWeg('sondertage')));"])
             lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", check=True)
@@ -386,7 +383,7 @@ class Urlaub(unittest.TestCase):
         liste = [self.vorschlag(f"2026-0{m}-01", m) for m in range(5, 10)]
         html = self.karte(liste, vorher="speicher.l = (k, v) => k === 'ho_bruecken_alle' ? '1' : v;")
         self.assertIn('<details class="auf br-alle" data-merken="ho_bruecken_alle" open>', html)
-        self.assertIn("speicher.s(k, ev.target.open", webtext.lesen("anlauf.js"))             # Auf- und Zuklappen schreibt den Schlüssel aus data-merken
+        self.assertIn("speicher.s(k, d.open", webtext.lesen("anlauf.js"))             # Auf- und Zuklappen schreibt den Schlüssel aus data-merken
 
     def test_zeile_bruecke_eine_regel(self):
         """.zeile.bruecke steht in urlaub.css nur einmal (zwei Regeln gaben doppelte Logik, justify-content wirkte nach der Spalte senkrecht)."""

@@ -105,10 +105,11 @@ public class Widget extends AppWidgetProvider {
         m.updateAppWidget(ids, v);
     }
 
-    /** Legt auf den Knopf id den Start der App mit einem festen Kurzbefehl (dieselben Werte wie res/xml/shortcuts.xml). CLEAR_TOP und SINGLE_TOP:
+    /** Legt auf den Knopf id den Start der App mit einem festen Kurzbefehl (dieselben Werte wie res/xml/shortcuts.xml), über den nicht exportierten
+     *  Alias MainActivity.KURZBEFEHL_ZIEL (nur er bucht, Fund 1). CLEAR_TOP und SINGLE_TOP:
      *  Läuft die App schon, kommt der Kurzbefehl über onNewIntent an, statt eine zweite Activity zu stapeln. Je Knopf ein eigener Request-Code. */
     private static void knopf(Context c, RemoteViews v, int id, String kurzbefehl) {
-        Intent i = new Intent(c, MainActivity.class).setAction(MainActivity.KURZBEFEHL).putExtra(MainActivity.KURZBEFEHL_EXTRA, kurzbefehl)
+        Intent i = new Intent().setClassName(c, MainActivity.KURZBEFEHL_ZIEL).setAction(MainActivity.KURZBEFEHL).putExtra(MainActivity.KURZBEFEHL_EXTRA, kurzbefehl)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         v.setOnClickPendingIntent(id, PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
     }

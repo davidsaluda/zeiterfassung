@@ -15,23 +15,16 @@ from daten import stempel
 from kern import bericht
 from kern import regeln
 from kern.regeln import Abschnitt
-from tests.vorlage import frisch
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
 from test_uebersicht_anordnen import MIT_NODE, STANDARD_REIHE, node  # noqa: E402
+from tests.vorlage import standard_db as _db  # noqa: E402
 
 TAG = 480                                                  # Tagessoll bei 40 Stunden an 5 Tagen
 MONAT_FELDER = {"stufe", "noetig", "noetig_min", "geplant", "geplant_min", "quote", "jetzt_rot", "grenze", "laeuft"}   # wie bisher (Golden Master)
 JAHR_FELDER = MONAT_FELDER - {"laeuft"}
-
-
-def _db(test):
-    """Leere Datenbank mit Standardregeln, danach wieder Standard."""
-    konfig.zuruecksetzen()
-    test.addCleanup(konfig.zuruecksetzen)
-    return frisch()
 
 
 def _tage(db, jahr, monat, tage, ho=TAG, dst=0, art=""):

@@ -48,13 +48,14 @@ def _kandidaten():
         yield None                                         # das laufende Programm selbst (OpenSSL fest eingebaut)
 
 
-def _laden():
-    """Sucht eine OpenSSL-Bibliothek mit allen nötigen Funktionen und richtet sie ein. Gibt sie zurück oder None."""
+def _laden(funktionen=_FUNKTIONEN, einrichten=None):
+    """Sucht eine OpenSSL-Bibliothek mit allen „funktionen“ und richtet sie mit „einrichten“ ein (Vorgabe: AES, _einrichten; signatur.py nutzt
+    dasselbe Suchen für Ed25519). Gibt sie zurück oder None."""
     for kandidat in _kandidaten():
         try:
             lib = ctypes.CDLL(kandidat)
-            if all(hasattr(lib, f) for f in _FUNKTIONEN):
-                return _einrichten(lib)
+            if all(hasattr(lib, f) for f in funktionen):
+                return (einrichten or _einrichten)(lib)
         except OSError:
             continue
     return None

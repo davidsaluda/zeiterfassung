@@ -12,6 +12,7 @@ import unittest
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import WEB, block, lesen  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 PRUEFEN = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen")
@@ -32,12 +33,9 @@ def node(aufruf: str, gespeichert=None, module_aus=(), ho_modus: str = "grenze")
                       "const mitGrenze = () => (KONFIG.ho_modus || 'grenze') === 'grenze';",
                       *konst, block(bereiche, "const UEBERSICHT_KACHELN = ["), block(bereiche, "function zutunVersteckt("),
                       *(block(bereiche, k) for k in ("function uebersichtLesen(", "function uebersichtListe(", "function uebersichtSchieben(")),
-                      *(block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function quoteGruppe(", "function uebersichtReihe(")),
+                      *(block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function zutunErlaubnis(", "function quoteGruppe(", "function uebersichtReihe(")),
                       f"console.log(JSON.stringify({{r: (() => {aufruf})(), werte: WERTE}}));"])
-    lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 TEILE = "Object.fromEntries(UEBERSICHT_KACHELN.map(k => k.id).map(id => [id, `<${id}>`]))"
@@ -270,7 +268,7 @@ class KachelnNachBreite(unittest.TestCase):
         """Mindestbreite in em: wächst die Schrift (130 %, 200 %), passt keine zweite Kachel mehr daneben, statt dass Text überläuft."""
         self.assertRegex(self.css, r"\.dash>\.klein\{[^}]*min-width:min\(100%,\d+(\.\d+)?em\)")
         # die Zahl bricht nie mitten im Wort („24 Tag|e“, Prüfbefund 24.11.2026; die alte Regel .klein>b verlor gegen die spätere .kachel>b), sie wird kleiner
-        self.assertRegex(self.css, r"\.dash\.kachel>b\{font-size:min\(34px,\d+cqi\)[^}]*overflow-wrap:normal\}")
+        self.assertRegex(self.css, r"\.dash\.kachel>b\{font-size:round\(down,min\(34px,\d+cqi\),1px\)[^}]*overflow-wrap:normal\}")
         self.assertNotRegex(self.css, r"\.kachel>b\{[^}]*overflow-wrap:anywhere")
 
     def test_alte_raster_regeln_weg(self):
@@ -348,7 +346,6 @@ class ZuTunAus(unittest.TestCase):
         teile = {"zutun": "<zutun>", "krank": "<krank>"}
         r = node(f"uebersichtReihe({json.dumps(teile)}, {{folge: ['zutun', 'krank'], aus: ['zutun']}})")["r"]
         self.assertEqual(r, "<krank>")
-
 
 
 @MIT_NODE
@@ -493,7 +490,6 @@ class KeinSprung(unittest.TestCase):
         self.assertIn('history.replaceState(history.state, "", AUSSEHEN_ADRESSE); zeigen.letzte = location.hash;', rumpf)
         self.assertLess(rumpf.index("replaceState"), rumpf.index("ueberschriftZeigen("))
         self.assertIn('const AUSSEHEN_ADRESSE = "#/einstellungen/aussehen";', self.js)
-
 
 
 class HeuteKarteGleicheHoehe(unittest.TestCase):

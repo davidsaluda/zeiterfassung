@@ -21,7 +21,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -42,15 +41,13 @@ GECKO = "pruef_gecko.mjs"
 DIESE_DATEI = os.path.basename(__file__)
 GRUEN, BEFUND, LIEF_NICHT = 0, 1, 2                           # Rückgaben wie pruef_gecko.mjs
 LIEF_NICHT_TEXT = "WebKit: Prüfung lief nicht"
+GRUEN_TEXT = "WebKit: grün"                                  # Grün-Text des Gate-Teils (test_pruef_webkit.test_heutiger_stand_gruen)
 FRIST = 300                                                   # Sekunden je Lauf: Ziel des Auftrags unter 5 min
-MINDEST_MESSUNGEN = 12                                        # wie Gecko: 3 Seiten mit Kopf × 4 Breiten
 HANDY_BREITEN, WEB_BREITE = (375, 390, 430), 1280             # iPhone-Profile und eine Web-Breite (Auftrag)
 CSS_FUNKTIONEN = ("calc-size", "round(", "mod(", "color-mix", ":has")   # im Code genutzt, Safari-kritisch (Auftrag)
-VOR_DER_KORREKTUR = "203cf5a4^"                               # grundlage.css mit calc-size ohne Ersatzzeile
 MARKER = "webkit-gegenprobe-7f3a"                             # eindeutiger Konsolenfehler der künstlichen Gegenprobe
 EIGENE_ADRESSEN = ("127.0.0.1", "localhost")
 ADRESSE = re.compile(r"(?:https?|wss?)://([^/:\"'`\s$]+)")
-MESSUNGEN = re.compile(r"\((\d+) Messungen")
 
 
 def skript_text(test: unittest.TestCase) -> str:
@@ -66,12 +63,10 @@ def webkit_teil() -> tuple | None:
     return next((t for t in release.GATE if any(NAME in str(a) for a in t[1])), None)
 
 
-def stichprobe(*argumente: str, python: str = sys.executable) -> tuple:
-    """pruef_webkit.mjs starten (Prüf-Dienst mit python). -> (CompletedProcess, Sekunden)."""
-    beginn = time.monotonic()
-    r = subprocess.run(["node", SKRIPT, *argumente], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=FRIST,
-                       env=dict(os.environ, PRUEF_PYTHON=python), cwd=WURZEL)
-    return r, time.monotonic() - beginn
+def stichprobe(*argumente: str) -> subprocess.CompletedProcess:
+    """pruef_webkit.mjs starten (Prüf-Dienst mit diesem Python). -> Ergebnis mit Rückgabecode und Ausgabe."""
+    return subprocess.run(["node", SKRIPT, *argumente], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=FRIST,
+                          env=dict(os.environ, PRUEF_PYTHON=sys.executable), cwd=WURZEL)
 
 
 @unittest.skipUnless(release, "release.py fehlt (Weitergabe)")
@@ -155,8 +150,8 @@ class WebKitImGate(unittest.TestCase):
         self.assertTrue(any(GECKO in str(n) for n in namen[:-1]), namen)
 
     def test_gruen_text_nicht_leer(self):
-        """Ohne Erwartungstext wäre Rückgabe 0 mit leerer Ausgabe grün."""
-        self.assertTrue(self.teil[2].strip())
+        """Ohne Erwartungstext wäre Rückgabe 0 mit leerer Ausgabe grün; der Text ist der, den test_pruef_webkit im echten Lauf erwartet."""
+        self.assertEqual(self.teil[2], GRUEN_TEXT)
         self.assertNotEqual(self.teil[0], next(t[0] for t in release.GATE if any(GECKO in str(a) for a in t[1])))
 
     def test_gate_gruen_mit_zeitzeile(self):
@@ -333,62 +328,27 @@ class NacharbeitRunde3(unittest.TestCase):
 @unittest.skipUnless(release and PLAYWRIGHT_DA and shutil.which("node") and os.path.isfile(SKRIPT),
                      "release.py, Playwright mit WebKit, node oder pruef_webkit.mjs fehlt")
 class WebKitLaeufe(unittest.TestCase):
-    """Echte Läufe (Playwright-WebKit, je höchstens FRIST): rot gegen den alten und einen künstlich kaputten Stand, grün gegen heute.
-    Rückgabe 2 heißt „lief nicht“ (Playwright oder WebKit fehlen), nie ein Befund der App."""
+    """Echter Lauf (Playwright-WebKit, höchstens FRIST) gegen einen künstlich kaputten Stand: calc-size in einer Seiten-CSS und ein Konsolenfehler.
+    Alter Stand, heutiger Stand und Startfehler laufen nur einmal, in test_pruef_webkit.WebKitStichprobe (dort auch die Zahl der Messungen)."""
 
     def kopie_mit(self, ordner: str, aenderungen: dict) -> str:
-        """app/web nach ordner/web kopieren und je Datei (relativ) den Inhalt ersetzen (bytes) oder anhängen (str). -> Pfad."""
+        """app/web nach ordner/web kopieren und je Datei (relativ) den Text anhängen. -> Pfad."""
         web = os.path.join(ordner, "web")
         shutil.copytree(os.path.join(WURZEL, "app", "web"), web)
         for name, inhalt in aenderungen.items():
-            ziel = os.path.join(web, *name.split("/"))
-            if isinstance(inhalt, bytes):
-                with open(ziel, "wb") as f:
-                    f.write(inhalt)
-            else:
-                with open(ziel, "a", encoding="utf-8") as f:
-                    f.write(inhalt)
+            with open(os.path.join(web, *name.split("/")), "a", encoding="utf-8") as f:
+                f.write(inhalt)
         return web
-
-    def test_alter_stand_rot(self):
-        """grundlage.css vor 203cf5a4 (calc-size ohne Ersatzzeile): Rückgabe 1 und calc-size im Befund."""
-        try:
-            alt = subprocess.run(["git", "-C", WURZEL, "show", f"{VOR_DER_KORREKTUR}:app/web/grundlage.css"], capture_output=True, check=True).stdout
-        except (OSError, subprocess.CalledProcessError):
-            self.skipTest("Git-Geschichte fehlt")
-        with tempfile.TemporaryDirectory() as ordner:
-            r, _ = stichprobe("--web", self.kopie_mit(ordner, {"grundlage.css": alt}))
-        self.assertEqual(BEFUND, r.returncode, r.stdout + r.stderr)
-        self.assertIn("calc-size", r.stdout)
 
     def test_kuenstlich_kaputt_rot(self):
         """calc-size ohne Ersatzzeile in einer Seiten-CSS (nicht grundlage.css) und ein Konsolenfehler: beide gemeldet."""
         kaputt = {"seiten/monat.css": "\n.webkit-gegenprobe{width:calc-size(auto,size)}\n",
                   "grundlage.js": f'\nconsole.error("{MARKER}");\n'}
         with tempfile.TemporaryDirectory() as ordner:
-            r, _ = stichprobe("--web", self.kopie_mit(ordner, kaputt))
+            r = stichprobe("--web", self.kopie_mit(ordner, kaputt))
         self.assertEqual(BEFUND, r.returncode, r.stdout + r.stderr)
         self.assertIn("calc-size", r.stdout)
         self.assertIn(MARKER, r.stdout)
-
-    def test_heutiger_stand_gruen_unter_5_min(self):
-        """app/web: Rückgabe 0, Grün-Text des Gate-Teils, mindestens 12 Messungen, unter FRIST Sekunden."""
-        teil = webkit_teil()
-        r, dauer = stichprobe()
-        self.assertEqual(GRUEN, r.returncode, r.stdout + r.stderr)
-        self.assertIsNotNone(teil, f"kein Gate-Teil startet {NAME}")
-        self.assertIn(teil[2], r.stdout)
-        treffer = MESSUNGEN.search(r.stdout)
-        self.assertIsNotNone(treffer, r.stdout)
-        self.assertGreaterEqual(int(treffer.group(1)), MINDEST_MESSUNGEN)
-        self.assertLess(dauer, FRIST)
-
-    def test_startfehler_rueckgabe_2(self):
-        """Prüf-Dienst startet nicht (Python fehlt): Rückgabe 2 und „Prüfung lief nicht“, ohne Absturz von node."""
-        r, _ = stichprobe(python=os.path.join(WURZEL, "gibt-es-nicht.exe"))
-        self.assertEqual(LIEF_NICHT, r.returncode, r.stdout + r.stderr)
-        self.assertIn(LIEF_NICHT_TEXT, r.stdout + r.stderr)
-        self.assertNotIn("node:", r.stderr)
 
 
 if __name__ == "__main__":

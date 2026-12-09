@@ -22,6 +22,8 @@ const ZURUECK_ZUR_LISTE = `await __ruhig(); const z = document.querySelector("#z
     if (history.length > eintraege) throw new Error("Zurück legt einen Verlaufseintrag an (der Pfeil der Liste am Handy pendelte zur Unterseite)");
     if (location.hash !== "#/einstellungen" || !document.querySelector(".einst-liste")) throw new Error("Zurück führt nicht zur Liste: " + location.hash);
     if (document.body.dataset.design === "web" && z.getBoundingClientRect().width) throw new Error("Zurück-Knopf auf der Liste der Web-Darstellung");`;
+// Selbst-Update (Schnittstelle U, 08.12.2026): Antwort von GET /api/update mit Schalter, bereitem Paket, Fehler oder Link (felder überschreibt die Vorgabe)
+const UPDATE_SELBST = (felder, pruefung) => `PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: true, zuletzt: "2026-12-08", neueste: "20261208.1200", eigene: "20261201.1200", neuer: true, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}} : {ok: true}) : echt(m, p, b); await zeigen(); ${pruefung}`;
 const UPDATE_ALS = an => `const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: ${an}, zuletzt: "2026-11-01", neueste: "20261101.1200", eigene: "20261118.1200", neuer: false} : {ok: true}) : echt(m, p, b); await zeigen(); if (!document.querySelector("#up-an")) throw new Error("Karte „Neue Version“ fehlt");`;
 
 export const LEER_PERSON = [
@@ -128,11 +130,25 @@ export const LEER_PERSON = [
   ["einstellungen/startwerte", "einstellungen/person", `if (!document.querySelector("#sw-ab")) throw new Error("Startwerte fehlen");`],
   ["einstellungen/startwerte-fehler", "einstellungen/person", `document.querySelector("#sw-ab").value = "2099-01-02"; document.querySelector("#sw-speichern").click(); ${FEHLER_DA("#sw-fehler", "#sw-ab", "2099-01-02")} ${FOKUS_AUF("#sw-ab")}`],
   ["einstellungen/startwerte-01-01", "einstellungen/person", `const ab = document.querySelector("#sw-ab"); ab.value = "2026-01-01"; ab.dispatchEvent(new Event("change")); await __ruhig(); if (!document.querySelector("#sw-ho").disabled || document.querySelector("#sw-gleitzeit").disabled) throw new Error("Sperre am 1.1. fehlt");`],
+  // Web-Fund 2 (08.12.2026): ein Sync im Hintergrund zeichnet nicht über eine ungespeicherte Eingabe, sondern zeigt den Hinweis „Neuer Stand“
+  ["einstellungen/person-neuer-stand", "einstellungen/person", `const f = document.querySelector("#sw-ho"); f.value = "12:34"; f.dispatchEvent(new Event("input", {bubbles: true})); f.blur();
+    neuZeichnen(); await __ruhig(); if (document.querySelector("#sw-ho").value !== "12:34") throw new Error("Eingabe verloren");
+    if (!document.querySelector("#inhalt .neuer-stand [data-klick=zeigen]")) throw new Error("Hinweis „Neuer Stand“ fehlt");`],
   ["einstellungen/person-nachweis-kopf", "einstellungen/person", `if (!document.querySelector("#nk-name")) throw new Error("Kopf des Monatsnachweises fehlt");`],
   ["einstellungen/person-nachweis-kopf-fehler", "einstellungen/person", `document.querySelector("#nk-name").value = "x".repeat(81); document.querySelector("#nk-speichern").click(); ${FEHLER_DA("#nk-fehler", "#nk-name", "x".repeat(81))}`],
   // Geräte und Anmeldung: Schalter der Update-Prüfung (nur Windows- und Android-App, hier nachgestellt)
   ["einstellungen/geraete-update-an", "einstellungen/geraete", UPDATE_ALS(true)],
   ["einstellungen/geraete-update-aus", "einstellungen/geraete", UPDATE_ALS(false)],
+  ["einstellungen/geraete-update-bereit", "einstellungen/geraete", UPDATE_SELBST(`{bereit: "20261208.1200"}`, `if (!document.querySelector("#up-auto")?.checked || !document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter „Updates automatisch installieren“ oder „Jetzt installieren“ fehlt"); if (document.querySelector("#inhalt").textContent.includes("lädt die neue Version im Hintergrund.")) throw new Error("Geladenes Paket als „lädt“ beschrieben");`)],
+  ["einstellungen/geraete-update-fehler", "einstellungen/geraete", UPDATE_SELBST(`{fehler: "Die Signatur des Pakets passt nicht. Nicht installiert."}`, `if (!document.querySelector("#up-fehler .fehler")?.textContent.includes("Signatur")) throw new Error("Fehler des Selbst-Updates nicht sichtbar");`)],
+  ["einstellungen/geraete-update-auto-aus", "einstellungen/geraete", UPDATE_SELBST(`{auto: false, neuer: false, neueste: "20261201.1200"}`, `if (document.querySelector("#up-auto")?.checked !== false || document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter aus erwartet, ohne „Jetzt installieren“");`)],
+  ["einstellungen/geraete-update-link", "einstellungen/geraete", UPDATE_SELBST(`{art: "link"}`, `if (document.querySelector("#up-auto")) throw new Error("Server und Web-App haben keinen Schalter fürs Installieren");`)],
+  ["einstellungen/geraete-update-installiert", "einstellungen/geraete", UPDATE_SELBST(`{installiert: "20261208.1200"}`, `await updateInstalliertMelden(); await __ruhig(); const t = document.querySelector("#toast"); if (!t?.textContent.includes("Neue Version installiert")) throw new Error("Hinweis „Neue Version installiert“ fehlt"); toast(t.textContent, 600000, true);`)],
+  // Prüfung A6 Runde 2: Android ohne „Unbekannte Apps installieren“ zeigt den Hinweis mit „Einstellung öffnen“; zurück in der App mit Erlaubnis ist er weg
+  ["einstellungen/geraete-update-erlaubnis", "einstellungen/geraete", `PLATTFORM = "android"; const echtSync = api; api = async (m, p, b) => p === "/abgleich" ? {...await echtSync(m, p, b), plattform: "android"} : echtSync(m, p, b); let erlaubt = false; window.ZeiterfassungHuelle = {updateErlaubt: () => erlaubt, updateErlaubnisOeffnen() {}}; ${UPDATE_ALS(true)}
+    if (document.querySelectorAll("#inhalt [data-klick=updateErlaubnisOeffnen]").length !== 1) throw new Error("Knopf „Einstellung öffnen“ fehlt oder steht doppelt");
+    erlaubt = true; document.dispatchEvent(new Event("visibilitychange")); if (document.querySelector(".update-erlaubnis")) throw new Error("Hinweis bleibt trotz Erlaubnis");
+    erlaubt = false; await zeigen();`],
   // Debugging 29.11. fehlerprotokoll: Über die App mit leerem und mit gefülltem Fehlerprotokoll (feste, erfundene Einträge, langer Text bricht um)
   ["einstellungen/ueber-leer", "einstellungen/ueber", `speicher.s("ho_fehlerprotokoll", "[]"); await zeigen(); if (!document.querySelector("#fehler-karte .leer")) throw new Error("Leer-Text fehlt");`],
   // Plan 8a: Stand vor dem Release mit der festen Prüfversion (im Zustand eingefroren, nie die echte Version): Über die App und Fußzeile nennen

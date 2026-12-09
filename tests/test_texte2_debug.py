@@ -80,7 +80,7 @@ class StundenAlsStd(unittest.TestCase):
         """Toast „Vorlage „Teilzeit 30 Std.“ eingetragen …“ brach am Handy zwischen 30 und Std. um (Design-Prüfung 01.12.2026)."""
         from tests.test_webapp import js_auszug
         js = webtext.lesen("darstellung.js")
-        teile = [js_auszug(js, n) for n in ("ZAHL_VOR_PROZENT", "ZAHL_VOR_EINHEIT", "WERTPAAR", "SPANNE", "ORDNUNGSZAHL", "festText", "toast")]
+        teile = [js_auszug(js, n) for n in ("ZAHL_VOR_PROZENT", "ZAHL_VOR_EINHEIT", "WERTPAAR", "SPANNE", "ORDNUNGSZAHL", "STUNDEN_GRENZE", "festText", "toast")]
         attrappe = ("const feld = {classList: {toggle() {}, add() {}, remove() {}}, setAttribute() {}, textContent: ''};"
                     "const toastFeld = () => feld, toastDauer = () => 0, setTimeout = () => 0, clearTimeout = () => 0;")
         prog = "\n".join([attrappe, *teile, "toast('Vorlage „Teilzeit 30 Std.“ eingetragen.'); process.stdout.write(feld.textContent);"])

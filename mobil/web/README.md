@@ -59,7 +59,7 @@ Jede neue Version kommt mit dem nächsten Push von selbst dorthin. Geöffnete Ap
 4. Unter *Sicherung* ein Passwort festlegen, „Sicherung erstellen“, die Datei mit „In Dateien sichern“ ablegen (zum Beispiel in iCloud Drive).
 
 ## Vom eigenen Server ausliefern, mit automatischem Synchronisieren (seit 20261116.2400)
-Liegt der Bau (`dist/web`) als Ordner `webapp` neben `server.py`, liefert die Web-App auf dem eigenen Server ihn unter `…/mobil/` aus. Von dort geladen synchronisiert die App selbst mit der Ablage dieses Servers (`../api/ablage`): beim Öffnen, alle 15 Minuten, wenn sie in den Vordergrund kommt, und mit „Jetzt synchronisieren“. Ohne Verbindung läuft sie weiter und holt das Synchronisieren nach.
+Liegt der Bau (`dist/web`) als Ordner `webapp` neben `server.py`, liefert die Web-App auf dem eigenen Server ihn unter `…/mobil/` aus. Von dort geladen synchronisiert die App selbst mit der Ablage dieses Servers (`../api/ablage`): beim Öffnen, alle 15 Minuten, wenn sie in den Vordergrund kommt, und mit „Jetzt synchronisieren“. Ohne Verbindung läuft sie weiter und holt das Synchronisieren nach. Auf GitHub Pages (`aufPages()`) fragt die App `/api/ablage` gar nicht erst ab (dort gibt es keine Ablage), die Konsole bleibt ohne 404.
 - Einrichten Schritt für Schritt: Haupt-README, Abschnitt „Synchronisieren zwischen Geräten“.
 - Die App liegt dann unter derselben Adresse wie die Server-Oberfläche. Sie setzt den Ort (`/mobil/`) vor jeden Speicher-Schlüssel, damit sich die beiden nichts teilen. Cookies setzt die Web-App nicht; Demo und Akzentfarbe liegen im Speicher des Browsers.
 - Der Server schickt für `/mobil/` seine eigene Sicherheitsrichtlinie nicht mit; die Web-App bringt ihre mit (sie erlaubt WebAssembly für den Rechenkern).

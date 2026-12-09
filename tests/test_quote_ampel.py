@@ -10,16 +10,9 @@ from daten import stempel
 from kern import bericht
 from kern import regeln
 from kern.regeln import Abschnitt
-from tests.vorlage import frisch
+from tests.vorlage import standard_db as _db  # noqa: E402
 
 TAG = 480                                                  # Tagessoll bei 40 Stunden an 5 Tagen
-
-
-def _db(test):
-    """Leere Datenbank mit Standardregeln (Bayern, Mo–Fr, 40 h, Grenze 80 %), danach wieder Standard."""
-    konfig.zuruecksetzen()
-    test.addCleanup(konfig.zuruecksetzen)
-    return frisch()
 
 
 def _tage(db, jahr, monat, tage, ho=TAG, dst=0):
@@ -191,6 +184,53 @@ class QuoteAmpelLaufendeUhr(unittest.TestCase):
         stempel.start(db, "dst", datetime(2037, 3, 13, 20, 0))
         a = bericht.quote_ampel(db, datetime(2037, 3, 16, 9, 0))
         self.assertEqual((a["noetig_min"], a["laeuft"]), (2112, False))
+
+
+class GrenzeDesZeitraums(unittest.TestCase):
+    """Fund K1: Jahressicht, Prognose und Ampel lesen die HO-Grenze am selben Stichtag wie konfig.fuer_jahr:
+    vergangener Zeitraum am Ende, laufender heute, künftiger am Anfang. Tag mit 300 min HO und 180 min Büro = 62,5 %."""
+
+    JAHR = (date(2037, 1, 1), date(2037, 12, 31))
+    TAGE = [regeln.Tag(date(2037, 1, 5), ho=300, dst=180)]
+
+    def setUp(self):
+        """Standardregeln (Grenze 80 %), danach wieder Standard."""
+        konfig.zuruecksetzen()
+        self.addCleanup(konfig.zuruecksetzen)
+
+    def _rot(self, stichtag, von=None, bis=None):
+        """quote_rot von regeln.summe für den Zeitraum (Standard: Jahr 2037) mit diesem Stichtag."""
+        return regeln.summe(self.TAGE, set(), [], von or self.JAHR[0], bis or self.JAHR[1], stichtag=stichtag)["quote_rot"]
+
+    def test_kuenftiges_jahr_mit_neuer_grenze(self):
+        konfig.aendern({"ho_grenze": 60}, "ab_datum_folgend", "2037-01-01")
+        self.assertTrue(self._rot(date(2036, 12, 1)))
+
+    def test_regel_mitten_im_jahr(self):
+        konfig.aendern({"ho_grenze": 60}, "ab_datum_folgend", "2037-07-01")
+        self.assertFalse(self._rot(date(2036, 12, 1)))             # künftiges Jahr: Regel vom 01.01. (80 %)
+        self.assertTrue(self._rot(date(2037, 8, 1)))               # laufendes Jahr: heutige Regel (60 %)
+        self.assertTrue(self._rot(date(2038, 3, 1)))               # vergangenes Jahr: Regel vom 31.12. (60 %)
+
+    def test_jahreswechsel_im_zeitraum(self):
+        konfig.aendern({"ho_grenze": 60}, "ab_datum_folgend", "2037-01-01")
+        self.assertFalse(self._rot(date(2036, 12, 15), date(2036, 12, 1), date(2037, 1, 31)))   # läuft noch: heute 80 %
+
+    def test_prognose_und_ampel_gleiche_grenze(self):
+        konfig.aendern({"ho_grenze": 60}, "ab_datum_folgend", "2037-01-01")
+        heute = date(2036, 12, 1)
+        s = regeln.summe(self.TAGE, set(), [], *self.JAHR, stichtag=heute)
+        self.assertEqual(s["grenze_min"], s["plan_min"] * 60 // 100)
+        h = bericht.hochrechnung(self.TAGE, set(), [], *self.JAHR, heute=heute)
+        self.assertEqual(h["grenze80"], bericht.fmt_dauer(s["grenze_min"]))
+        a = bericht._ampel(self.TAGE, set(), [], heute, None, "hhmm", *self.JAHR)
+        self.assertEqual(a["grenze"], 60)
+
+    def test_prognose_nennt_grenze_des_jahres(self):
+        """Der Text der Prognose („HO-Luft bis … %“) nimmt die Grenze aus der Antwort, nicht die heutige."""
+        konfig.aendern({"ho_grenze": 60}, "ab_datum_folgend", "2037-01-01")
+        h = bericht.hochrechnung(self.TAGE, set(), [], *self.JAHR, heute=date(2036, 12, 1))
+        self.assertEqual(h["grenze"], 60)
 
 
 if __name__ == "__main__":

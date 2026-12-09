@@ -33,18 +33,19 @@ def soll_tag(d: date, t, eigene, abschnitte) -> int:
 
 
 def saldo_tag(d: date, t, eigene, abschnitte) -> int:
-    """Gleitzeit-Saldo des Tages: Ist (mit Auffüllung bei „Krank im Dienst“) minus Soll. Zeit an freien Tagen (Wochenende, Feiertag) gehört zum Freizeitkonto."""
-    ist = 0 if ist_frei(d, eigene) else ((t.ho + t.dst) if t else 0) + regeln.aufgefuellt_min(d, t, eigene, abschnitte)
+    """Gleitzeit-Saldo des Tages: Ist (mit Auffüllung bei „Krank im Dienst“ und stundenweiser Dienstbefreiung) minus Soll. Zeit an freien Tagen (Wochenende, Feiertag) gehört zum Freizeitkonto."""
+    ist = 0 if ist_frei(d, eigene) else ((t.ho + t.dst) if t else 0) + regeln.aufgefuellt_min(d, t, eigene, abschnitte) + regeln.befreit_min(d, t, eigene, abschnitte)
     return ist - soll_tag(d, t, eigene, abschnitte)
 
 
 def freizeit_tag(d: date, t, eigene, abschnitte) -> int:
-    """Veränderung des Freizeitkontos an diesem Tag: Arbeitszeit an freien Tagen plus, Freizeitausgleich = Tagessoll minus."""
+    """Veränderung des Freizeitkontos an diesem Tag: Arbeitszeit an freien Tagen plus, Freizeitausgleich = Tagessoll minus,
+    aber nur an Soll-Tagen (ein Tag, den ein Abschnitt frei macht, kostet nichts, wie im Monatsnachweis)."""
     if t is None:
         return 0
     if ist_frei(d, eigene):
         return t.ho + t.dst
-    if t.art == "freizeit":
+    if t.art == "freizeit" and regeln.ist_soll_tag(d, eigene, abschnitte):
         return -regeln.tagessoll_min(d, abschnitte)
     return 0
 

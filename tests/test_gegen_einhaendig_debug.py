@@ -6,7 +6,6 @@ und die Stempel-Taste in der Pause (Pause von gestern, Jahreswechsel, Schaltjahr
 mit erfundenen Helfern statt DOM; keine Routen, kein Server, keine Datenbank."""
 import json
 import shutil
-import subprocess
 import sys
 import os
 import unittest
@@ -14,16 +13,14 @@ import unittest
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 
 
 def node(programm: str):
     """Führt programm in Node aus und gibt die letzte Zeile der Ausgabe als JSON zurück; AssertionError mit stderr bei Fehler."""
-    lauf = subprocess.run(["node", "-e", programm], capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout.strip().splitlines()[-1])
+    return node_json(programm, letzte_zeile=True)
 
 
 def zeile(js: str, kopf: str) -> str:

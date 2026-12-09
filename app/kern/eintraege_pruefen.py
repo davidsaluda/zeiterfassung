@@ -6,7 +6,7 @@ Gedacht für Einträge, die die Eingabe heute verhindert, die aber über Synchro
 import hashlib
 from datetime import date
 
-from daten import konfig
+from daten import konfig, stempel
 from kern import bericht
 from kern import feiertage
 from kern import regeln
@@ -15,13 +15,16 @@ from kern.zeit import fmt_hhmm
 SCHLUESSEL_LAENGE = 16                                      # Hex-Zeichen des Schlüssels eines Funds (muss zu db.PRUEFEN_IGNORIERT_META passen)
 FUNDE_MAX = 500                                             # mehr zeigt die Liste nicht, der Rest steht als Zahl in „mehr“
 GEHEN_VOR_KOMMEN, DOPPELT, FEIERTAG, URLAUB = "gehen-vor-kommen", "doppelt", "zeit-an-feiertag", "urlaub-ueber-anspruch"
+BEFREIT_FREI = "dienstbefreiung-frei"                       # Dienstbefreiung an einem Tag ohne Soll zählt nicht (09.12.2026)
+BEFREIT_ZUVIEL = "dienstbefreiung-zuviel"                   # mehr Dienstbefreiung als bis zum Tagessoll fehlt: zählt nur bis dahin
+LAUFENDE_UHR_ID = stempel.LAUFENDE_UHR_ID                 # nach Synchronisieren oder Wiederherstellen (Entscheidung des Entwicklers 08.12.2026)
 FEHLER, HINWEIS = "fehler", "hinweis"
-SCHWERE = {GEHEN_VOR_KOMMEN: FEHLER, DOPPELT: FEHLER, FEIERTAG: HINWEIS, URLAUB: FEHLER}   # Arbeit am Feiertag kann gewollt sein
+SCHWERE = {GEHEN_VOR_KOMMEN: FEHLER, DOPPELT: FEHLER, FEIERTAG: HINWEIS, URLAUB: FEHLER, LAUFENDE_UHR_ID: FEHLER, BEFREIT_FREI: HINWEIS, BEFREIT_ZUVIEL: HINWEIS}   # Arbeit am Feiertag kann gewollt sein
 ZIEL_TAG = "#/tag/{}"
 ZIEL_URLAUB = "#/urlaub"
 ZIEL_SYNC = "#/sync"
 GANZER_TAG = regeln.ABWESEND                                # ganztägige Arten; „Krank im Dienst“ gehört nicht dazu
-NICHT_AM_FEIERTAG = ("urlaub", "angespart", "gleittag")     # zählen an freien Tagen nicht (regeln.summe)
+NICHT_AM_FEIERTAG = regeln.WERKTAG_ARTEN                    # zählen an freien Tagen nicht (regeln.summe)
 EIGENER_FREIER_TAG = "eigener freier Tag"
 TEXT_HALB = "nur Kommen oder nur Gehen eingetragen"
 TEXT_GEHEN = "Gehen ({gehen}) liegt nicht nach Kommen ({kommen})"
@@ -34,7 +37,12 @@ TEXT_DOPPELT = "{art} und {zeit} Stunden Arbeitszeit am selben Tag"
 TEXT_KONFLIKT = "zwei Fassungen nach dem Synchronisieren"
 TEXT_FEIERTAG_ZEIT = "{zeit} Stunden Arbeitszeit"
 TEXT_FEIERTAG_ART = "{art} zählt an freien Tagen nicht"
+TEXT_BEFREIT_FREI = "Dienstbefreiung zählt an freien Tagen nicht"
+TEXT_BEFREIT_DOPPELT = "{art} und {zeit} Stunden Dienstbefreiung am selben Tag"
+TEXT_BEFREIT_ZUVIEL = "Von {zeit} Stunden Dienstbefreiung zählen nur {zaehlt} (Tagessoll minus gearbeitete Zeit)"
+TEXT_OHNE_STUNDEN = "{art} zählt in {grund} nicht"
 TEXT_JAHR = "{jahr}: {tage} mehr eingetragen als Anspruch und Übertrag."
+TEXT_LAUFENDE_UHR = "Eintrag {von}–{bis} überschneidet sich mit der laufenden Stempeluhr (seit {beginn} Uhr). Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt."
 TEXT_KONTO = "Angesparter Urlaub aus {herkunft}: {tage} mehr genommen als angespart."
 
 
@@ -46,7 +54,12 @@ def pruefen(db) -> dict:
     """Ergebnis für GET /api/pruefen: {"funde": höchstens FUNDE_MAX sichtbare Funde nach Datum, "ignoriert": höchstens FUNDE_MAX ignorierte Funde,
     "tage": Anzahl Tage der Datenbank, "mehr": weggelassene sichtbare Funde}. Ignoriert ist ein Fund, dessen Schlüssel als Einstellung gemerkt ist.
     Die ignorierten kommen ungekürzt: Jeder kam einzeln per Knopf dazu, die Zahl darunter soll stimmen."""
-    alle, ignoriert = funde(db), db.befunde_ignoriert()
+    return _ergebnis(db, funde(db))
+
+
+def _ergebnis(db, alle: list) -> dict:
+    """Ergebnis wie pruefen aus schon gerechneten Funden „alle“ (ignorieren rechnet sie so nur einmal)."""
+    ignoriert = db.befunde_ignoriert()
     sichtbar = [f for f in alle if f["schluessel"] not in ignoriert]
     weg = [f for f in alle if f["schluessel"] in ignoriert]
     return {"funde": sichtbar[:FUNDE_MAX], "ignoriert": weg, "tage": len(db.tage_alle()), "mehr": max(0, len(sichtbar) - FUNDE_MAX)}
@@ -58,11 +71,12 @@ def ignorieren(db, schluessel, an) -> dict:
     Rückgabe: das neue Ergebnis wie pruefen. Fehler: KonfigFehler bei unbekanntem Schlüssel oder an nicht true/false; dann ist nichts geschrieben."""
     if not isinstance(an, bool):
         raise konfig.KonfigFehler(WAHL_FEHLER)
-    erlaubt = {f["schluessel"] for f in funde(db)} if an else db.befunde_ignoriert()
+    alle = funde(db)
+    erlaubt = {f["schluessel"] for f in alle} if an else db.befunde_ignoriert()
     if not isinstance(schluessel, str) or schluessel not in erlaubt:
         raise konfig.KonfigFehler(IGNORIEREN_FEHLER)
     db.befund_ignorieren(schluessel, an)
-    return pruefen(db)
+    return _ergebnis(db, alle)
 
 
 def funde(db) -> list:
@@ -70,10 +84,12 @@ def funde(db) -> list:
     tage = db.tage_alle()
     jahre = sorted({t.datum.year for t in tage})
     frei = {j: _freie_tage(db, j) for j in jahre}
+    eigene, abschnitte = {j: db.eigene_frei_tage(j) for j in jahre}, db.abschnitte()
     r = []
     for t in tage:
         r += _gehen_vor_kommen(t) + _doppelt(t) + _feiertag(t, frei[t.datum.year])
-    r += _konflikte(db) + _urlaub(db, jahre, tage)
+        r += _ohne_stunden(t, eigene[t.datum.year], abschnitte) + _dienstbefreiung(t, eigene[t.datum.year], abschnitte)
+    r += _konflikte(db) + _urlaub(db, jahre, tage) + _laufende_uhr(db)
     return sorted(r, key=lambda f: f["datum"])
 
 
@@ -135,6 +151,12 @@ def _konflikte(db) -> list:
             for f in _am_tag(DOPPELT, date.fromisoformat(schluessel), TEXT_KONFLIKT, ZIEL_SYNC)]
 
 
+def _laufende_uhr(db) -> list:
+    """Tage, deren Einträge die laufende Stempeluhr bis jetzt (db.uhr) schneiden (stempel.tage_an_der_uhr): Synchronisieren
+    übernimmt sie, „Gehen“ lehnt dann die doppelte Zeit ab. Der Text nennt nie jetzt: So bleibt der Schlüssel gleich, solange die Uhr läuft."""
+    return [f for d, treffer in stempel.tage_an_der_uhr(db, db.uhr()) for f in _am_tag(LAUFENDE_UHR_ID, d, TEXT_LAUFENDE_UHR.format(**treffer))]
+
+
 def _freie_tage(db, jahr: int) -> dict:
     """Freie Tage des Jahres: {Datum: Name}. Gesetzliche Feiertage immer; Heiligabend, Silvester und eigene freie Tage
     nur an Werktagen, denn sie geben nur einen Werktag frei (am Wochenende ist Arbeit dort gewollte Wochenendarbeit)."""
@@ -145,7 +167,7 @@ def _freie_tage(db, jahr: int) -> dict:
 
 
 def _feiertag(t, frei: dict) -> list:
-    """Arbeitszeit, Urlaub oder Gleittag an einem freien Tag aus _freie_tage; ein gewöhnliches Wochenende ist gewollt und zählt nicht."""
+    """Arbeitszeit oder eine Werktag-Art (Urlaub, Gleittag, Familientag) an einem freien Tag aus _freie_tage; ein gewöhnliches Wochenende ist gewollt und zählt nicht."""
     name = frei.get(t.datum)
     if not name:
         return []
@@ -154,6 +176,26 @@ def _feiertag(t, frei: dict) -> list:
     if t.art in NICHT_AM_FEIERTAG:
         return _am_tag(FEIERTAG, t.datum, TEXT_FEIERTAG_ART.format(art=regeln.ARTEN[t.art]), name=name)
     return []
+
+
+def _dienstbefreiung(t, eigene, abschnitte) -> list:
+    """Dienstbefreiung (ganzer Tag oder stundenweise) an einem Tag ohne Soll (Wochenende, Feiertag, freier Tag, Abschnitt): zählt nicht;
+    stundenweise neben einer ganztägigen Art: doppelt; mehr Stunden als bis zum Tagessoll fehlen (etwa gestempelt nach der Eintragung): zählt nur
+    bis dahin (regeln.befreit_min). Die Eingabe verhindert die ersten beiden, Sync, Import und alte Sicherungen nicht."""
+    if t.befreit and t.art in GANZER_TAG:
+        return _am_tag(DOPPELT, t.datum, TEXT_BEFREIT_DOPPELT.format(art=regeln.ARTEN[t.art], zeit=fmt_hhmm(t.befreit)))
+    if (t.befreit or t.art == regeln.DIENSTBEFREIUNG) and not regeln.ist_soll_tag(t.datum, eigene, abschnitte):
+        return _am_tag(BEFREIT_FREI, t.datum, TEXT_BEFREIT_FREI)
+    zaehlt = regeln.befreit_min(t.datum, t, eigene, abschnitte)
+    if t.befreit > zaehlt:
+        return _am_tag(BEFREIT_ZUVIEL, t.datum, TEXT_BEFREIT_ZUVIEL.format(zeit=fmt_hhmm(t.befreit), zaehlt=fmt_hhmm(zaehlt)))
+    return []
+
+
+def _ohne_stunden(t, eigene, abschnitte) -> list:
+    """Urlaub, Gleittag oder Familientag an einem Werktag in einem Abschnitt ohne Stunden (regeln.ohne_stunden_eintrag): zählt nicht."""
+    grund = regeln.ohne_stunden_eintrag(t.datum, t.art, eigene, abschnitte)
+    return _am_tag(FEIERTAG, t.datum, TEXT_OHNE_STUNDEN.format(art=regeln.ARTEN[t.art], grund=grund)) if grund else []
 
 
 def _anzahl(n: float, einzahl: str, mehrzahl: str) -> str:

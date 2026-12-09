@@ -4,7 +4,6 @@ Schutz gegen Formeln und Steuerzeichen, Umbruch langer Anmerkungen, Aufbau der P
 import io
 import os
 import re
-import tempfile
 import unittest
 import zipfile
 import zlib
@@ -15,6 +14,7 @@ from ausgabe import dokument
 from kern import zeit
 from daten.db import Db
 from kern.regeln import Abschnitt
+from tests import vorlage  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 NULL_START = {"ho_min": 0, "dst_min": 0, "urlaub": 0, "gleittage": 0, "krank": 0, "kind_krank": 0, "gleitzeit_min": 0, "freizeit_min": 0}
@@ -24,7 +24,7 @@ VERBOTEN = re.compile(r"\b(krank\w*|quote|homeoffice|ho|büro|dienststelle)\b", 
 
 def neue_db() -> Db:
     """Leere Datenbank in einem eigenen Temp-Ordner (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+    return vorlage.frisch()
 
 
 def januar_2027(db: Db) -> None:

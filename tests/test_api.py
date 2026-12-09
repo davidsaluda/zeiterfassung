@@ -15,6 +15,8 @@ import webtext  # noqa: E402
 from kern import regeln  # noqa: E402
 from daten.profil_buero_homeoffice import NAME as BUERO_HOMEOFFICE                # Name des mitgelieferten Voreinstellungs-Profils (steht nur dort)
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests import vorlage  # noqa: E402
+from tests import testhilfen
 
 
 class T(unittest.TestCase):
@@ -23,9 +25,7 @@ class T(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank in einem Temp-Ordner auf einem freien Port."""
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -35,14 +35,7 @@ class T(unittest.TestCase):
 
     def call(self, methode, pfad, daten=None):
         """Schickt eine Anfrage mit JSON-Kopf an den Server und liefert (Status, Kopfzeilen, Körper), auch bei HTTP-Fehlern."""
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{pfad}", method=methode,
-                                     data=json.dumps(daten).encode() if daten is not None else None,
-                                     headers={"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(req) as r:
-                return r.status, r.headers, r.read()
-        except urllib.error.HTTPError as e:
-            return e.code, e.headers, e.read()
+        return testhilfen.json_aufruf(self.port, methode, pfad, daten)
 
     def js(self, *a):
         """Wie call, liefert aber (Status, JSON-Körper)."""

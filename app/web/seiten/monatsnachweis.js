@@ -8,7 +8,7 @@ const NACHWEIS_ORT_DATUM = "Ort, Datum", NACHWEIS_UNTERSCHRIFT = "Unterschrift",
 const NACHWEIS_DATUM_WAHL = [["", "leer (von Hand)"], ["heute", "heute"], ["letzter", "letzter Arbeitstag"], ["eigen", "eigenes Datum"]];   // db.NACHWEIS_WAHL, dazu „eigen“
 const NACHWEIS_TEXT_MAX = 80;
 // Summen in Tagen (dokument.NACHWEIS_SUMMEN): nur über 0 und mit eingeschaltetem Modul (gleichnamig); Arbeitsstunden gesamt stehen immer da (Auftrag 29.11.2026).
-const NACHWEIS_SUMMEN_TAGE = [["Erholungsurlaub (Tage)", "urlaub"], ["Angesparter Urlaub (Tage)", "angespart"], ["Gleittage", "gleittage"], ["Freizeitausgleich (Tage)", "freizeit"]];                                         // wie db.NACHWEIS_MAX
+const NACHWEIS_SUMMEN_TAGE = [["Erholungsurlaub (Tage)", "urlaub"], ["Angesparter Urlaub (Tage)", "angespart"], ["Gleittage", "gleittage"], ["Freizeitausgleich (Tage)", "freizeit"], ["Dienstbefreiung (Tage)", "dienstbefreiung"]];                                         // wie db.NACHWEIS_MAX
 // Nur für den angezeigten Nachweis, nicht gemerkt: überschriebener Name (null = aus den Personendaten) und eigenes Datum. Gilt je Monat.
 // offen: gemerkte Angaben, deren Speichern noch läuft; der Link trägt sie so lange selbst (Klick direkt nach dem Ändern).
 let nachweisEinmal = {monat: "", name: null, datum: "", eigen: false, offen: {}};
@@ -92,7 +92,8 @@ function nachweisVorschau(n, mz) {
   const zeile = (t, name, z) => `<tr${t.frei ? ' class="frei"' : ""}><td>${name}</td>${mz ? `<td>${esc(z.kommen)}</td><td class="geh">${esc(z.gehen)}</td><td>${esc(z.pause)}</td>` : ""}<td>${esc(z.stunden)}</td><td class="anm">${esc(z.anmerkung)}</td></tr>`;
   // mit Beginn und Ende: je Block eine Zeile, das Datum nur in der ersten (dokument._nachweis_zeilen)
   const tag = t => mz && t.bloecke?.length ? t.bloecke.map((b, i) => zeile(t, i ? "" : `${+t.tag}. ${esc(t.wt)}`, b)).join("") : zeile(t, `${+t.tag}. ${esc(t.wt)}`, t);
-  const s = n.summe, summen = [["Arbeitsstunden gesamt", s.stunden], ...NACHWEIS_SUMMEN_TAGE.filter(([, k]) => s[k] > 0 && modulAn(k)).map(([t, k]) => [t, s[k]])];
+  const s = n.summe, summen = [["Arbeitsstunden gesamt", s.stunden], ...NACHWEIS_SUMMEN_TAGE.filter(([, k]) => s[k] > 0 && modulAn(k)).map(([t, k]) => [t, s[k]]),
+    ...(s.befreit_min > 0 && modulAn("dienstbefreiung") ? [["Dienstbefreiung stundenweise (Stunden)", s.befreit]] : [])];   // wie dokument.NACHWEIS_SUMMEN
   const tabelle = (name, kopf, zeilen, extra = "") => tabelleHtml(kopf.map(k => [k, k === "Anmerkung" || k === "Wert" ? ' class="anm"' : ""]), zeilen, {klasse: "nachweis" + extra, label: esc(name)});
   return `<section class="card" aria-labelledby="mn-vorschau"><h2 id="mn-vorschau">Vorschau</h2>
     <h3 class="nachweis-titel">Monatsnachweis ${MONATE[n.monat - 1]} ${n.jahr}</h3><p class="nachweis-datum">Erstellt am ${pad(heute.getDate())}.${pad(heute.getMonth() + 1)}.${heute.getFullYear()}</p>

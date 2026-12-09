@@ -88,9 +88,58 @@ class Auswahl(unittest.TestCase):
         self.assertTrue({"test_webapp", "test_sicherheit", "test_qr"} <= set(wahl))
         self.assertLess(len(wahl), len(ALLE))
 
+    def test_zweiter_aufruf_liest_keine_testdatei_neu(self):
+        """Die Bezüge einer unveränderten Testdatei werden gemerkt: der zweite Aufruf parst nichts mehr (Pfad und Änderungszeit als Schlüssel)."""
+        tests_laufen.betroffene_tests(["app/kern/urlaub.py"])
+        with mock.patch.object(tests_laufen.ast, "parse", wraps=tests_laufen.ast.parse) as lesen:
+            tests_laufen.betroffene_tests(["app/kern/urlaub.py"])
+        self.assertEqual(0, lesen.call_count)
+
+    def test_geaenderte_testdatei_wird_neu_gelesen(self):
+        """Ändert sich die Änderungszeit einer Testdatei, gilt der Zwischenspeicher für sie nicht mehr."""
+        tests_laufen.betroffene_tests(["app/kern/urlaub.py"])
+        echt = os.stat(os.path.join(tests_laufen.REPO, "tests", "test_urheber.py"))
+        with mock.patch.object(tests_laufen.os, "stat", return_value=mock.Mock(st_mtime_ns=echt.st_mtime_ns + 1)),                 mock.patch.object(tests_laufen.ast, "parse", wraps=tests_laufen.ast.parse) as lesen:
+            tests_laufen.betroffene_tests(["app/kern/urlaub.py"])
+        self.assertGreater(lesen.call_count, 0)
+
     def test_web_helfer_geaendert(self):
-        """Eine Änderung an tests/webtext.py startet test_webapp mit (heute laufen dabei alle Tests, weil die Datei keiner Testdatei zugeordnet ist)."""
-        self.assertIn("test_webapp", self.waehle("tests/webtext.py"))
+        """Eine Änderung an tests/webtext.py startet seine Nutzer mit, dazu die Tests der Werkzeuge, die ihn einbinden (fertige_apps), nicht alle."""
+        wahl = self.waehle("tests/webtext.py")
+        self.assertTrue({"test_webapp", "test_bereiche", "test_fertige_apps"} <= set(wahl))
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_test_hilfe_trifft_nur_ihre_nutzer(self):
+        """Hilfsmodule in tests/ (testhilfen, vorlage) sind keiner Testdatei mit Namen zugeordnet: Sie wählen ihre Nutzer, nicht die ganze Suite."""
+        for hilfe, nutzer in (("tests/testhilfen.py", "testhilfen"), ("tests/vorlage.py", "vorlage")):
+            wahl = set(self.waehle(hilfe))
+            self.assertTrue({t for t in ALLE if nutzer in tests_laufen.bezuege_gemerkt(t)[0]} <= wahl, hilfe)
+            self.assertLess(len(wahl), len(ALLE), hilfe)
+
+    def test_beispiel_nur_doku(self):
+        """Beispiel-Diff nur Doku: kein Test der Oberfläche oder des Rechenkerns, nur wer die Datei beim Namen liest."""
+        wahl = self.waehle("OPTIMIERUNG.md", "doku/messwerte-0812.md", "ENTWICKLER.md")
+        self.assertNotIn("test_webapp", wahl)
+        self.assertNotIn("test_rechenwerte", wahl)
+        self.assertLess(len(wahl), len(ALLE) // 10)
+
+    def test_beispiel_ein_kern_modul(self):
+        """Beispiel-Diff ein Modul in app/kern, das nicht zum Rechenkern gehört: dessen Nutzer, Wächter und Rechenwerte, keine reinen Oberflächen-Tests."""
+        wahl = self.waehle("app/kern/feiertage.py")
+        self.assertTrue({"test_rechenwerte", "test_waechter", "test_bericht"} <= set(wahl))
+        self.assertNotIn("test_bereiche", wahl)
+        self.assertLess(len(wahl), len(ALLE) // 3)
+
+    def test_beispiel_eine_js_seite(self):
+        """Beispiel-Diff eine Seite der Oberfläche: Web-Tests, wer die Seite nennt und wer die ganze Oberfläche liest (test_bereiche über GESAMT_SKRIPT),
+        nicht wer über webtext nur andere, fest benannte Dateien liest."""
+        wahl = set(self.waehle("app/web/seiten/hilfe.js"))
+        self.assertTrue({"test_webapp", "test_sicherheit", "test_bereiche", "test_hilfe"} <= wahl)
+        fest = {t for t in ALLE if tests_laufen.WEB_FEST in tests_laufen.bezuege_gemerkt(t)[0] and not tests_laufen.liest_datei(tests_laufen.bezuege_gemerkt(t)[1], "app/web/seiten/hilfe.js")}
+        self.assertTrue(fest, "kein Test liest die Oberfläche nur über feste Namen")
+        self.assertFalse(fest & wahl)
+        self.assertLess(len(wahl), len(ALLE) // 2)
+
 
     def test_waechter_bei_web_und_app(self):
         """Der Wächter prüft den Aufbau von app/web und app/*.py, ohne die geänderte Datei beim Namen zu nennen: Er läuft bei beiden mit."""
@@ -199,6 +248,46 @@ class Auswahl(unittest.TestCase):
             wahl = self.waehle("doku/design/referenz/" + bild)
         self.assertIn("test_qr", wahl)
         self.assertNotIn("test_webapp", wahl)
+
+
+class WebFest(unittest.TestCase):
+    """Wann eine Testdatei die Oberfläche über webtext nur mit festen Dateinamen liest (dann wählt sie nur eine Änderung an genau diesen Dateien)."""
+
+    def fest(self, quelltext):
+        """True, wenn webtext_fest den Quelltext als „nur feste Namen“ einstuft."""
+        return tests_laufen.webtext_fest(tests_laufen.ast.parse(quelltext))
+
+    def test_feste_namen(self):
+        """lesen und roh mit Literal, block und ohne_kommentare auf dem Ergebnis: fest."""
+        self.assertTrue(self.fest("from webtext import lesen, block; x = block(lesen('seiten/monat.js'), 'a')"))
+        self.assertTrue(self.fest("import webtext; x = webtext.ohne_kommentare(webtext.lesen('grundlage.js')) + webtext.roh('bild.png')"))
+
+    def test_ganze_oberflaeche(self):
+        """GESAMT_SKRIPT, Text „app.js“, skripte, stile oder WEB: nicht fest."""
+        for quelltext in ("import webtext; webtext.lesen(webtext.GESAMT_SKRIPT)", "from webtext import lesen; lesen('app.js')",
+                          "from webtext import lesen; lesen('style.css')", "import webtext; [0 for n in webtext.skripte()]",
+                          "from webtext import stile", "from tests.webtext import WEB"):
+            self.assertFalse(self.fest(quelltext), quelltext)
+
+    def test_berechnete_namen(self):
+        """Ein Name aus einer Variablen, einem f-Text oder lesen als Wert weitergereicht: nicht fest."""
+        for quelltext in ("from webtext import lesen; [lesen(n) for n in NAMEN]", "import webtext as w; w.lesen(f'seiten/{x}.js')",
+                          "from webtext import lesen; list(map(lesen, NAMEN))", "from webtext import lesen as l; l()"):
+            self.assertFalse(self.fest(quelltext), quelltext)
+
+    def test_andere_wege_zur_oberflaeche(self):
+        """Wer die Oberfläche auch anders erreicht (Dienst, Bündel, HTTP, Ordner durchlaufen, Pfad app/web) oder webtext über den Paketpfad ohne Alias
+        einbindet, ist nicht fest: Er liefe sonst bei einer Änderung an einer nicht genannten Datei nicht mit."""
+        for quelltext in ("from webtext import lesen; import server; lesen('a.js')", "from webtext import lesen; import buendel; lesen('a.js')",
+                          "from webtext import lesen; import http.client; lesen('a.js')", "from webtext import lesen; import os; os.walk('x'); lesen('a.js')",
+                          "from webtext import lesen; import os; os.listdir('x'); lesen('a.js')", "from webtext import lesen; P = 'app/web'; lesen('a.js')",
+                          "from webtext import lesen; P = ('app', 'web'); lesen('a.js')", "import tests.webtext; tests.webtext.lesen('a.js')"):
+            self.assertFalse(self.fest(quelltext), quelltext)
+
+    def test_ohne_webtext(self):
+        """Wer webtext nicht einbindet, ist nicht fest (die Regel betrifft nur seine Nutzer)."""
+        self.assertFalse(self.fest("lesen('seiten/monat.js')"))
+
 
 
 class Schnelllauf(unittest.TestCase):
@@ -424,6 +513,12 @@ class Beispieldatei(unittest.TestCase):
     def test_erbende_klasse_bleibt_ganz(self):
         """Eine Klasse, die Tests von einer anderen Testklasse erbt, läuft ganz, sonst fehlten die geerbten."""
         self.assertIn("test_beispiel.Erbe", self.beispiel(Erbe=self.LANG))
+
+    def test_klasse_auf_hilfsklasse_der_testhilfen_ist_kein_test(self):
+        """Eine Klasse auf einer Hilfsklasse aus tests.<hilfe> (kein test_-Modul) ist kein Test, sonst bricht unittest beim Laden ab."""
+        with open(os.path.join(tests_laufen.REPO, tests_laufen.TESTORDNER, "test_beispiel.py"), "a", encoding="utf-8") as f:
+            f.write("from tests.speicherziel import TestZiel\nclass Attrappe(TestZiel):\n    pass\n")
+        self.assertNotIn("Attrappe", tests_laufen.testklassen("test_beispiel"))
 
 
 class Aufteilen(unittest.TestCase):

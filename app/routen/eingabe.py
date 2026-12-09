@@ -1,6 +1,8 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Gemeinsame Bausteine der Routen (aus server.py geschnitten, Runde 1.4): Fehler mit Status, Plattform der Fassung, Prüfung von
 Datum, Jahr, Zahl und Text, dazu der Merker NICHT_ZUSTAENDIG. Enthält keine Routen; server.py und alle routen_*.py binden es ein."""
+import base64
+import binascii
 import threading
 from datetime import date
 
@@ -79,6 +81,14 @@ def _text(wert, name: str) -> str:
     if not isinstance(wert, str):
         raise Fehler(f"{name}: Text erwartet")
     return wert
+
+
+def base64_lesen(wert, name: str) -> bytes:
+    """Ein Base64-Feld der Anfrage (Datei) -> Bytes; fehlend gilt als leer. Fehler 400 „<name>: Datei als Base64 erwartet“ bei Nicht-Text oder kaputtem Base64."""
+    try:
+        return base64.b64decode(_text(wert, name), validate=True)
+    except (binascii.Error, ValueError, Fehler):
+        raise Fehler(f"{name}: Datei als Base64 erwartet")
 
 
 NICHT_ZUSTAENDIG = object()                 # Antwort einer Routen-Gruppe „gehört nicht zu mir“; None heißt „schon gesendet“

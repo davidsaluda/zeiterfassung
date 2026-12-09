@@ -10,13 +10,13 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 
@@ -28,10 +28,7 @@ def _zeile(js: str, anfang: str) -> str:
 
 def node(programm: list) -> object:
     """Führt die Zeilen programm in Node aus; die letzte gibt ihr Ergebnis mit console.log(JSON.stringify(…)) aus. Rückgabe: das Ergebnis."""
-    lauf = subprocess.run(["node", "-"], input="\n".join(programm), capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json("\n".join(programm))
 
 
 GRUND = ["const kl = (n, ...a) => `data-klick=\"${n}\"`; const md = n => ` data-modul=\"${n}\"`; const sym = () => '<svg></svg>';",
@@ -212,7 +209,6 @@ class LeererTag(unittest.TestCase):
                              "console.log(JSON.stringify(zeitLeerHtml([{datum: '2026-12-03'}], '2026-12-03', '2026-12-03')));"])
         self.assertNotIn("knoepfe", html)
         self.assertEqual(knoepfe(html), ["eintragNeu"])
-
 
 
 class HeuteKartePflichtHinweis(unittest.TestCase):

@@ -214,8 +214,10 @@ function gzVerlaufEinpassen() {
   const v = gzZuletzt, svg = document.querySelector("svg.gz-verlauf"), karte = svg?.parentElement;
   if (!v?.punkte?.length || !karte || svg.dataset.gz !== gzSchluessel(v)) return;
   gzEinpassen(karte, v);
-  gzBeobachter = new ResizeObserver(() => requestAnimationFrame(() => gzEinpassen(karte, v)));
-  gzBeobachter.observe(karte);
+  // Steht die Karte nicht mehr im Dokument (Seite gewechselt), trennt sich der eigene Beobachter: sonst hielte er Karte und Bild im Speicher.
+  const beobachter = new ResizeObserver(() => requestAnimationFrame(() => { if (karte.isConnected) gzEinpassen(karte, v); else beobachter.disconnect(); }));
+  gzBeobachter = beobachter;
+  beobachter.observe(karte);
 }
 // Holt den Gleitzeit-Verlauf: art „jahr“ das Jahr d (GET /gleitzeit/verlauf/<J>), sonst den Zeitraum gzZeitraum(art, d) bis höchstens heute; liegt er ganz
 // nach heute, ohne Anfrage leer. Ohne Modul Gleitzeit oder bei einem Fehler keine Karte (die Seite zeigt sich trotzdem). Die Antwort bleibt für

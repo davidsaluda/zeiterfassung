@@ -33,6 +33,8 @@ final class Wolke {
     private static final String MERKER = "wolke";
     private static final Pattern SICHERUNG = Pattern.compile("zeiterfassung-\\d{4}-\\d{2}-\\d{2}_\\d{6}-([0-9a-f]{6})(-\\d{1,3})?\\.zsich");
     private static final Pattern SYNC_DATEI = Pattern.compile("abgleich-([0-9a-f]{16})\\.zsich");
+    /** Endung der Hilfsdatei beim Hochladen (Fund 11): andere Geräte lesen nur fertige Dateien, die Muster oben passen nicht auf sie. */
+    static final String TEIL = ".teil";
 
     /** Nur statische Hilfen, keine Objekte. */
     private Wolke() {
@@ -59,6 +61,45 @@ final class Wolke {
         return (s.matches() && geraet.startsWith(s.group(1))) || (a.matches() && a.group(1).equals(geraet));
     }
 
+    /** Lädt eine eigene Datei in den Ordner (Fund 11). Neue Datei: zuerst ganz unter name + TEIL, dann umbenennen (ohne Umbenennen beim Anbieter direkt
+     *  schreiben); ein Abbruch hinterlässt so nie eine halbe Datei name. Vorhandene Datei alt: direkt überschreiben. Löschen und Umbenennen ginge nicht, denn
+     *  ohne Datei im Ordner hielte ein anderes Gerät dieses für abgemeldet (sync.py zählt nur vorhandene Sync-Dateien), und renameDocument überschreibt
+     *  nicht. Bricht das Überschreiben ab, bleibt die Datei bis zum nächsten Lauf abgeschnitten (wie vor Fund 11). */
+    private static void hochladen(ContentResolver r, Uri wurzel, Uri alt, String name, File quelle) throws IOException {
+        if (alt != null) {
+            schreiben(r, quelle, alt);
+            return;
+        }
+        Uri teil = anlegen(r, wurzel, name + TEIL);
+        schreiben(r, quelle, teil);
+        Uri fertig;
+        try {
+            fertig = DocumentsContract.renameDocument(r, teil, name);
+        } catch (IOException | RuntimeException kannNicht) {        // Anbieter ohne Umbenennen
+            fertig = null;
+        }
+        if (fertig == null) {
+            DocumentsContract.deleteDocument(r, teil);
+            schreiben(r, quelle, anlegen(r, wurzel, name));
+        }
+    }
+
+    /** Legt im Ordner wurzel ein leeres Dokument name an. */
+    private static Uri anlegen(ContentResolver r, Uri wurzel, String name) throws IOException {
+        Uri neu = DocumentsContract.createDocument(r, wurzel, "application/octet-stream", name);
+        if (neu == null) {
+            throw new IOException("Datei nicht anlegbar");
+        }
+        return neu;
+    }
+
+    /** Schreibt die Datei quelle ganz in das Dokument ziel. */
+    private static void schreiben(ContentResolver r, File quelle, Uri ziel) throws IOException {
+        try (InputStream ein = new FileInputStream(quelle); OutputStream aus = r.openOutputStream(ziel, "wt")) {
+            MainActivity.kopieren(ein, aus);
+        }
+    }
+
     /** Ein Durchgang in beide Richtungen. Liefert false, wenn etwas nicht übertragen werden konnte (kein Netz, Ordner entfernt); die App meldet
      *  die Sicherung dann als fehlgeschlagen. Die Daten der App bleiben in jedem Fall, wie sie sind. */
     static synchronized boolean uebertragen(Context c, String geraet) {
@@ -81,7 +122,9 @@ final class Wolke {
                     new String[]{Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED}, null, null, null)) {
                 while (z != null && z.moveToNext()) {
                     String name = z.getString(1);
-                    if (name != null && (SICHERUNG.matcher(name).matches() || SYNC_DATEI.matcher(name).matches())) {
+                    if (name != null && name.endsWith(TEIL) && eigene(name.substring(0, name.length() - TEIL.length()), geraet)) {
+                        DocumentsContract.deleteDocument(r, DocumentsContract.buildDocumentUriUsingTree(baum, z.getString(0)));    // Rest eines abgebrochenen Hochladens
+                    } else if (name != null && (SICHERUNG.matcher(name).matches() || SYNC_DATEI.matcher(name).matches())) {
                         fern.put(name, new String[]{z.getString(0), String.valueOf(z.getLong(2))});
                     }
                 }
@@ -99,14 +142,7 @@ final class Wolke {
                 if (!eigene(name, geraet) || (fern.containsKey(name) && stand.equals(merker.getString("auf:" + name, "")))) {
                     continue;
                 }
-                Uri ziel = fern.containsKey(name) ? DocumentsContract.buildDocumentUriUsingTree(baum, fern.get(name)[0])
-                        : DocumentsContract.createDocument(r, wurzel, "application/octet-stream", name);
-                if (ziel == null) {
-                    throw new IOException("Datei nicht anlegbar");
-                }
-                try (InputStream ein = new FileInputStream(e.getValue()); OutputStream aus = r.openOutputStream(ziel, "wt")) {
-                    MainActivity.kopieren(ein, aus);
-                }
+                hochladen(r, wurzel, fern.containsKey(name) ? DocumentsContract.buildDocumentUriUsingTree(baum, fern.get(name)[0]) : null, name, e.getValue());
                 neu.putString("auf:" + name, stand);
             }
             for (Map.Entry<String, String[]> e : fern.entrySet()) {

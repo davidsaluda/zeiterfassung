@@ -157,19 +157,19 @@ function uebersichtLaufend() {
 const laufText = () => hhmm(stempelMinuten());
 // ---- Feierabend: ab wann Tagessoll und Tagesgrenze erreicht sind (Rechnung im Server: soll_erreicht_um, grenze_10h_um von GET /api/stempel)
 const FEIERABEND_SOLL = "Soll erreicht";
-// Name der Tagesgrenze des Tages datum nach den Regeln (freigabeGrenze; vor KAPPZEIT_AB und abgeschaltet 10 Stunden): „10-Stunden-Grenze“,
-// „9-Stunden-Grenze“, halbe Stunden „9,5-Stunden-Grenze“, sonst „Grenze 9:15 Stunden“. Normaler Bindestrich; zusammen hält am-stueck (white-space: nowrap).
+// Name der Tagesgrenze des Tages datum nach den Regeln (freigabeGrenze; vor KAPPZEIT_AB 10 Stunden): ganze Stunden „9-Stunden-Grenze“,
+// sonst „Tagesgrenze 9:30 h“; abgeschaltet "" (keine Zeile). Normaler Bindestrich; zusammen hält am-stueck (white-space: nowrap).
 function grenzeName(datum) {
-  const g = freigabeGrenze(datum) || ZEHN_STUNDEN_MIN, h = Math.floor(g / 60), m = g % 60;
-  if (m % 30) return `Grenze ${h}:${String(m).padStart(2, "0")} Stunden`;
-  return `${h}${m ? ",5" : ""}-Stunden-Grenze`;
+  const g = freigabeGrenze(datum), h = Math.floor(g / 60), m = g % 60;
+  if (!g) return "";
+  return m ? `Tagesgrenze ${h}:${String(m).padStart(2, "0")} h` : `${h}-Stunden-Grenze`;
 }
 // Name der Grenze für den Tag, an dem die laufende Uhr begann.
 const feierabendGrenze = () => grenzeName(stempelDaten?.start_datum || "");
-// „Soll erreicht um 16:30“ bzw. „… seit 16:30“, sobald die Uhr so lange läuft; leer ohne Zeitpunkt. Verglichen wird mit der Dauer seit dem Beginn, nicht mit
+// „Soll erreicht um 16:30“ bzw. „… seit 16:30“, sobald die Uhr so lange läuft; leer ohne Zeitpunkt oder Namen (Tagesgrenze aus). Verglichen wird mit der Dauer seit dem Beginn, nicht mit
 // der Uhr des Geräts, damit eine abweichende Geräte-Uhr nicht stört.
 function feierabendTeil(name, zeitpunkt) {
-  if (!zeitpunkt || !stempelDaten?.laeuft) return "";
+  if (!name || !zeitpunkt || !stempelDaten?.laeuft) return "";
   const erreicht = (Date.parse(zeitpunkt) - Date.parse(stempelDaten.start)) / 1000 <= stempelSekunden();
   return `${name} ${erreicht ? "seit" : "um"} ${zeitpunkt.slice(11, 16)}`;
 }
@@ -177,12 +177,12 @@ function feierabendTeil(name, zeitpunkt) {
 const feierabendTeile = () => [feierabendTeil(FEIERABEND_SOLL, stempelDaten?.soll_erreicht_um), feierabendTeil(feierabendGrenze(), stempelDaten?.grenze_10h_um)].filter(Boolean);
 // Zeile im Band als Text: „Soll erreicht um 16:30 · 10-Stunden-Grenze um 18:30“.
 const feierabendText = () => feierabendTeile().join(" · ");
-// Dieselbe Zeile als HTML: jeder Teil am Stück, umgebrochen wird nur am „·“ (sonst „10-Stunden- | Grenze“ bei großer Schrift, Gate 26.11.2026).
-const feierabendHtml = () => feierabendTeile().map(t => `<span class="am-stueck">${esc(t)}</span>`).join(" · ");
+// Dieselbe Zeile als HTML (festText: das Band liegt außerhalb der Seitenbehandlung): jeder Teil am Stück, umgebrochen wird nur am „·“ (sonst „10-Stunden- | Grenze“ bei großer Schrift, Gate 26.11.2026).
+const feierabendHtml = () => feierabendTeile().map(t => `<span class="am-stueck">${esc(festText(t))}</span>`).join(" · ");
 // Text der Grenze als HTML für die schmale Kachel: das Wort und „um 18:30“ je am Stück, umgebrochen wird davor (Sichtung 26.11.2026: ganz am Stück lief
 // die Zeile bei 375 px über den Kachelrand).
-const grenzeKachelHtml = (text, name = feierabendGrenze()) => `<span class="am-stueck">${esc(name)}</span> <span class="am-stueck">${esc(text.slice(name.length + 1))}</span>`;
-// Zeile der Kachel Heute (das Soll nennt dort schon der Satz des Kerns): 10-Stunden-Grenze, nur wenn die Uhr für den Tag datum läuft; sonst leer.
+const grenzeKachelHtml = (text, name = feierabendGrenze()) => `<span class="am-stueck">${esc(festText(name))}</span> <span class="am-stueck">${esc(festText(text.slice(name.length + 1)))}</span>`;
+// Zeile der Kachel Heute (das Soll nennt dort schon der Satz des Kerns): Tagesgrenze (grenzeName), nur wenn die Uhr für den Tag datum läuft; sonst leer.
 function feierabendKachel(datum) {
   const text = stempelDaten?.start_datum === datum ? feierabendTeil(feierabendGrenze(), stempelDaten.grenze_10h_um) : "";
   return text ? `<span id="hk-grenze">${grenzeKachelHtml(text)}</span>` : "";
@@ -190,8 +190,8 @@ function feierabendKachel(datum) {
 // Schaltet „um“ auf „seit“, sobald ein Zeitpunkt erreicht ist; geschrieben wird nur bei geändertem Text (kein aria-live, Fokus bleibt).
 function feierabendLaufend() {
   const ziel = $("#b-ziel"), text = feierabendText(), grenze = $("#hk-grenze"), grenzeText = feierabendTeil(feierabendGrenze(), stempelDaten?.grenze_10h_um);
-  if (ziel && text && ziel.textContent !== text) ziel.innerHTML = feierabendHtml();
-  if (grenze && grenzeText && grenze.textContent !== grenzeText) grenze.innerHTML = grenzeKachelHtml(grenzeText);
+  if (ziel && text && ziel.textContent !== festText(text)) ziel.innerHTML = feierabendHtml();
+  if (grenze && grenzeText && grenze.textContent !== festText(grenzeText)) grenze.innerHTML = grenzeKachelHtml(grenzeText);
 }
 const FAB_PLUS = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;     // ohne Stempeluhr-Modul: „Heute eintragen“
 // Kommen: Play-Dreieck, Gehen: Stopp-Quadrat, beide als Fläche in der Schriftfarbe (Entscheidung vom 19.11.2026)

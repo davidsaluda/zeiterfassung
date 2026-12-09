@@ -31,7 +31,7 @@ import webtext  # noqa: E402
 import test_gegen_geraete_2911 as geraete  # noqa: E402  (nur der Dienst im Wegwerf-Ordner)
 from test_gegen_taglive import KEINE_UHR, oberflaeche  # noqa: E402  (nur Hilfsfunktionen)
 from test_ui_auswertung import export_api  # noqa: E402  (nur erfundene Antworten)
-from tests.vorlage import frisch  # noqa: E402
+from tests.vorlage import frisch, standard_db  # noqa: E402
 from daten import konfig, stempel  # noqa: E402
 from kern import bericht, woche as wo  # noqa: E402
 from routen.routen_bericht import BerichtRouten  # noqa: E402
@@ -78,9 +78,7 @@ class WochensaldoWieKonto(unittest.TestCase):
 
     def setUp(self):
         """Regeln ab Werk, danach wieder ab Werk."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def pruefen(self, montag: date, jetzt: datetime):
         """Vergleicht saldo_min der Woche von montag mit der Differenz des Kontos; liefert die Antwort."""

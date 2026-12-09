@@ -51,7 +51,7 @@ async function zeitformatSetzen(knopf) {
 function abmeldeFrageKarte() {
   if (!PERSON && !$("#app-beenden")) return "";
   const was = PERSON ? "Abmelden" : "Beenden", an = speicher.l(ABMELDE_FRAGE, ABMELDE_FRAGE_AN) !== ABMELDE_FRAGE_AUS;
-  return `<div class="card"><h2>Rückfrage</h2><div class="zeile"><span>Vor dem ${was} fragen<br><small>Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="abmeldeFrageSchalten" aria-label="Vor dem ${was} fragen"></div></div>`;
+  return `<div class="card"><h2>Rückfrage</h2><div class="zeile"><span>Vor dem ${was} fragen<br><small>Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="abmeldeFrageSchalten" data-nur-geraet aria-label="Vor dem ${was} fragen"></div></div>`;
 }
 // Schalter „Vor dem Abmelden/Beenden fragen“: an fragt wieder, aus wirkt wie „Nicht mehr fragen“.
 function abmeldeFrageSchalten(an) {
@@ -59,7 +59,7 @@ function abmeldeFrageSchalten(an) {
 }
 // Karte „Tastenkürzel“ (Debugging 29.11.2026): K, G, P und ? an oder aus, nur auf diesem Gerät.
 function kuerzelKarte() {
-  return `<div class="card"><h2>Tastenkürzel</h2><div class="zeile"><span>Kommen (K), Gehen (G), Pause oder Weiter (P), Übersicht (?)<br><small>Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${kuerzelAn() ? "checked" : ""} data-wechsel="kuerzelSchalten" aria-label="Tastenkürzel (K, G, P und Fragezeichen)"></div></div>`;
+  return `<div class="card"><h2>Tastenkürzel</h2><div class="zeile"><span>Kommen (K), Gehen (G), Pause oder Weiter (P), Übersicht (?)<br><small>Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${kuerzelAn() ? "checked" : ""} data-wechsel="kuerzelSchalten" data-nur-geraet aria-label="Tastenkürzel (K, G, P und Fragezeichen)"></div></div>`;
 }
 // Schalter „Tastenkürzel“: an oder aus auf diesem Gerät.
 function kuerzelSchalten(an) {
@@ -73,7 +73,7 @@ function uebersichtKarte() {
   const zeile = (k, i) => `<li class="zeile nur-schalter"><span>${esc(k.name)}</span><span class="pfeile">
     <button type="button" id="ua-${k.id}-hoch" ${kl("uebersichtHoch", k.id)} aria-label="${k.name} nach oben"${i ? "" : " disabled"}>${PFEIL_HOCH}</button>
     <button type="button" id="ua-${k.id}-runter" ${kl("uebersichtRunter", k.id)} aria-label="${k.name} nach unten"${i < liste.length - 1 ? "" : " disabled"}>${PFEIL_RUNTER}</button></span>
-    <input type="checkbox" ${aus.includes(k.id) ? "" : "checked"} data-wechsel="uebersichtZeigen" data-kachel="${k.id}" aria-label="${k.name} zeigen"></li>`;
+    <input type="checkbox" ${aus.includes(k.id) ? "" : "checked"} data-wechsel="uebersichtZeigen" data-nur-geraet data-kachel="${k.id}" aria-label="${k.name} zeigen"></li>`;
   return `<div class="card" id="uebersicht-anordnen"><h2>Kacheln anpassen</h2>
     <p class="hinweis">Welche Karten die Übersicht zeigt und in welcher Folge. Gilt nur auf diesem Gerät. „Heute“ mit der Stempeluhr steht immer oben. Ist „Zu tun“ aus, zeigt die Übersicht nichts daraus.</p>
     <ol class="anordnen">${liste.map(zeile).join("")}</ol>

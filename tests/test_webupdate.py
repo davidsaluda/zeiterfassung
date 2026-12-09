@@ -2,16 +2,15 @@
 """Hinweis „Neue Version bereit“ in der Web-App (Server und ohne Server, Wunsch vom 22.11.2026): Die offene App fragt beim Zurückkehren und alle
 15 Minuten nur die eigene Adresse nach einer neuen Version. Gleiche Version: kein Hinweis; neuere: Band oben mit „Neu laden“; Fehler beim Abruf: still.
 Neu geladen wird nur nach dem Klick; ein neues Dienst-Skript (mobil/web/sw.js) wartet bis dahin und übernimmt erst beim nächsten Start."""
-import json
 import os
 import shutil
-import subprocess
 import sys
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import lesen  # noqa: E402
+from tests.testhilfen import node_json as node  # noqa: E402
 
 MOBIL = os.path.join(HIER, "..", "mobil", "web")
 
@@ -23,11 +22,6 @@ def funktion(js: str, name: str, einzug: str = "") -> str:
             a = js.index(kopf) + 1
             return js[a:js.index(f"\n{einzug}}}\n", a) + len(einzug) + 2]
     raise ValueError(name)
-
-
-def node(prog: str):
-    """Führt prog mit node aus und liefert, was es als JSON ausgibt."""
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
 # Attrappen der Oberfläche: Protokoll statt Bildschirm, Neu laden nur gezählt
@@ -54,7 +48,7 @@ class HinweisInDerOberflaeche(unittest.TestCase):
 
     def lauf(self, plattform: str, vorab: str, ablauf: str) -> dict:
         """Führt die Erkennung mit Attrappen aus (vorab: Registrierung oder fetch) und liefert das Protokoll samt NEUE_VERSION."""
-        konstanten = [z for z in self.js.splitlines() if z.startswith(("const NEU_LADEN_WARTEN_MS = ", "const NEU_LADEN_HOECHSTENS_MS = ", "const NEUE_VERSION_MELDUNG = ", "const ohneNetz = ", "const FEHLER_SPEICHER = "))] + ["function fehlerMerken() {}"]   # api() merkt Serverfehler (Debugging 29.11.2026)
+        konstanten = [z for z in self.js.splitlines() if z.startswith(("const NEU_LADEN_WARTEN_MS = ", "const NEU_LADEN_HOECHSTENS_MS = ", "const NEUE_VERSION_MELDUNG = ", "const ohneNetz = ", "const FEHLER_SPEICHER = "))] + ["function fehlerMerken() {}", "function eingabeGespeichert() {}", 'const RUECKGAENGIG_ENDE = "/rueckgaengig/ende";']   # api() merkt Serverfehler (Debugging 29.11.2026)
         teile = "\n".join([*konstanten, *(funktion(self.js, n) for n in ("api", "neueVersionMelden", "versionPruefen", "wartendeBeobachten", "neuLaden"))])
         return node(f"""{OBERFLAECHE}
 let PLATTFORM = "{plattform}";

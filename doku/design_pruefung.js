@@ -1,7 +1,7 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Design-Messung in der Seite (nur zum Prüfen, gehört nicht zur App): in der Browser-Konsole einfügen, dann `await designPruefung()`.
 // designMessen() misst den Zustand, der gerade zu sehen ist (auch ein offenes Blatt); designPruefung() geht alle Seiten im Ausgangszustand durch.
-// Gemeldet wird: Überlauf nach rechts, Kontrast unter WCAG AA, Tippflächen unter 44 px (nur Handy-Design), Bedienelemente ohne Namen für
+// Gemeldet wird: Überlauf nach rechts, Kontrast unter WCAG AA, Tippflächen unter 44 px (beide Designs, seit 08.12.2026), Bedienelemente ohne Namen für
 // Screenreader, abgeschnittener Text, Bedienelemente ohne Abstand zueinander oder zum Kartenrand, übereinanderliegender Text, Feld mit Fokus außerhalb des Bildes,
 // Zähler an der Beschriftung (zahl), Text am Pillenrand der Handy-Tableiste (pille), runde Elemente, die nicht rund sind (rund), Knopf einer Spalte mit fester Lage
 // unter dem Fensterrand (fenster), Inhalt, der auch ganz unten gerollt unter der Tableiste oder der Rückgängig-Leiste läge (verdeckt),
@@ -123,7 +123,7 @@ window.designMessen = function () {
       if (!sichtbar(e)) continue;
       const etikett = /^(checkbox|radio)$/.test(e.type) && e.closest("label");                 // Haken und Auswahlpunkte: getippt wird auf das ganze Etikett
       const r = e.getBoundingClientRect(), t = (etikett || e).getBoundingClientRect();
-      if (handy && (t.width < 43.5 || t.height < 43.5) && !(e.tagName === "A" && getComputedStyle(e).display === "inline") && e.type !== "hidden") f.tipp.push(`${Math.round(t.width)}×${Math.round(t.height)} ${kurz(e)}${e.type === "checkbox" ? HAKEN : ""} „${name(e).slice(0, 18)}“`);
+      if ((t.width < 43.5 || t.height < 43.5) && !(e.tagName === "A" && getComputedStyle(e).display === "inline") && e.type !== "hidden") f.tipp.push(`${Math.round(t.width)}×${Math.round(t.height)} ${kurz(e)}${e.type === "checkbox" ? HAKEN : ""} „${name(e).slice(0, 18)}“`);
       if (!name(e) && !(e.labels && e.labels.length) && e.type !== "hidden") f.ohneName.push(kurz(e));
       if (r.right > soll + 1 || r.left < -1) f.abgeschnitten.push(`aus dem Bild: ${kurz(e)}`);
       if (e.matches(KASTEN)) kaesten.push({e, r});

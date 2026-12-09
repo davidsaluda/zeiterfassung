@@ -426,9 +426,9 @@ class SyncNeueFelder(Basis):
         self.assertEqual(db.abschnitte()[0].tagesminuten, "Mo:480,Di:360,Mi:240")
 
     def test_format_11(self):
-        # rechenkern.md 0: Geräte mit Format 10 bis 3 melden „bitte aktualisieren“ statt „ungültig“ (6: Unterschrift des Monatsnachweises, 7: Resturlaub behalten und Kappung der Gleitzeit, Zusatzurlaub, 8: Einträge je Tag, 9: Kürzung bei Elternzeit, 10: ignorierte Befunde von „Daten prüfen“, 11: Pause von Hand 0 je Eintrag)
-        self.assertEqual(self.sync.FORMAT, 11)
-        self.assertEqual(json.loads(self.sync.paket(self.a))["format"], 11)
+        # rechenkern.md 0: Geräte mit Format 10 bis 3 melden „bitte aktualisieren“ statt „ungültig“ (6: Unterschrift des Monatsnachweises, 7: Resturlaub behalten und Kappung der Gleitzeit, Zusatzurlaub, 8: Einträge je Tag, 9: Kürzung bei Elternzeit, 10: ignorierte Befunde von „Daten prüfen“, 11: Pause von Hand 0 je Eintrag, 12: Dienstbefreiung)
+        self.assertEqual(self.sync.FORMAT, 12)
+        self.assertEqual(json.loads(self.sync.paket(self.a))["format"], 12)
 
     def test_felder_wandern_mit(self):
         # Weg 3 auf B: Mi 03.09.2025 (kein Feiertag) Soll 240 = Mi 4 Stunden. Ginge tagesminuten verloren, rechnete B Weg 2: 18 h × 60 / 3 Tage = 360.
@@ -579,6 +579,43 @@ class UmstellungGleichzeitig(Basis):
         finally:
             con.close()
 
+    def test_fruehe_sicherung_ohne_spalten_im_wettlauf(self):
+        # Fund 16: Eine frühe Sicherung ohne uebertrag, konto, attest, freigabe und Uhrzeiten öffnet auch, wenn ein anderes Db-Objekt jede Spalte
+        # genau vor dem eigenen ALTER TABLE anlegt. Die Werte bleiben, die neuen Spalten tragen ihre Vorgaben.
+        fehlend = (("jahr", "uebertrag"), ("tag", "konto"), ("tag", "attest"), ("tag", "freigabe"), ("tag", "kommen"), ("tag", "gehen"), ("tag", "pause"))
+        pfad = alte_db(self.pfad(), "INSERT INTO tag (datum, ho) VALUES ('2025-06-16', 480); INSERT INTO jahr (jahr, anspruch) VALUES (2025, 30);"
+                       + "".join(f"ALTER TABLE {t} DROP COLUMN {s};" for t, s in fehlend))
+        verbinden = sqlite3.connect
+
+        class Dazwischen(sqlite3.Connection):
+            """Verbindung, die vor jedem ALTER TABLE dieselbe Spalte über eine zweite Verbindung anlegt."""
+            def execute(self, sql, *werte):
+                """Lässt vor jedem ALTER TABLE eine zweite Verbindung denselben Befehl ausführen, dann den eigenen."""
+                if sql.startswith("ALTER TABLE"):
+                    andere = verbinden(pfad)
+                    andere.execute(sql)
+                    andere.commit()
+                    andere.close()
+                return super().execute(sql, *werte)
+        with unittest.mock.patch.object(dbmod.sqlite3, "connect", lambda p, *a, **k: verbinden(p, *a, factory=Dazwischen, **k)):
+            Db(pfad)
+        for tabelle, spalte in fehlend:
+            self.assertIn(spalte, spalten(pfad, tabelle))
+        self.assertEqual(roh(pfad, "SELECT ho, konto, attest, freigabe, kommen, gehen, pause FROM tag"), [(480, 0, "", 0, -1, -1, 0)])
+        self.assertEqual(roh(pfad, "SELECT anspruch, uebertrag FROM jahr"), [(30.0, None)])
+
+    def test_fruehe_sicherung_ohne_spalten_wiederherstellen(self):
+        # Fund 16: Dieselbe frühe Sicherung lässt sich einspielen; Spalten und Werte wie beim Öffnen.
+        fehlend = (("jahr", "uebertrag"), ("tag", "konto"), ("tag", "attest"), ("tag", "freigabe"), ("tag", "kommen"), ("tag", "gehen"), ("tag", "pause"))
+        alt = alte_db(self.pfad("alt.db"), "INSERT INTO tag (datum, ho) VALUES ('2025-06-16', 480); INSERT INTO jahr (jahr, anspruch) VALUES (2025, 30);"
+                      + "".join(f"ALTER TABLE {t} DROP COLUMN {s};" for t, s in fehlend))
+        db = Db(self.pfad())
+        db.wiederherstellen(alt, os.path.join(self.t.name, "sicherung"))
+        for tabelle, spalte in fehlend:
+            self.assertIn(spalte, spalten(db.pfad, tabelle))
+        self.assertEqual(roh(db.pfad, "SELECT ho, konto, attest, freigabe, kommen, gehen, pause FROM tag"), [(480, 0, "", 0, -1, -1, 0)])
+        self.assertEqual(roh(db.pfad, "SELECT anspruch, uebertrag FROM jahr"), [(30.0, None)])
+
 
 class KonfigNeueRegeln(Basis):
     """R4b und R5: Regeln kind_krank_max, feiertage_eigen, feiertage_aus, Modus ab_datum_folgend, neue Module."""
@@ -618,13 +655,13 @@ class KonfigNeueRegeln(Basis):
                          [m for m in konfig.MODULE if m in ("kind_krank", "monatsnachweis", "sonderurlaub")])
         for name, p in konfig.PROFILE_FEST.items():                                          # ab Werk in allen mitgelieferten Profilen an
             with self.subTest(profil=name):
-                self.assertFalse({"sonderurlaub", "kind_krank", "monatsnachweis"} & set(p["werte"]["module_aus"]))
+                self.assertFalse({"sonderurlaub", "kind_krank", "dienstbefreiung", "monatsnachweis"} & set(p["werte"]["module_aus"]))
 
     def test_feiertag_namen_gleich_feiertage(self):
         # alle Namen, die feiertage._feiertage in irgendeinem Bundesland und Jahr liefert (Frauentag in MV erst ab 2023), plus Mariä Himmelfahrt (Bayern-Schalter)
         namen = {n for bl in konfig.BUNDESLAENDER for j in (2022, 2024, 2025) for n in feiertage._feiertage(j, bl).values()} | {"Mariä Himmelfahrt"}
         self.assertEqual(set(konfig.FEIERTAG_NAMEN), namen)
-        self.assertEqual(len(konfig.FEIERTAG_NAMEN), 17)                                     # 9 bundesweit + 8 je Land (von Hand gezählt)
+        self.assertEqual(len(konfig.FEIERTAG_NAMEN), 18)                                     # 9 bundesweit + 9 je Land (von Hand gezählt)
 
     def test_feiertage_eigen_gueltig(self):
         self.assertEqual(konfig.STANDARD["feiertage_eigen"], [])
@@ -1340,16 +1377,18 @@ class UpdatePruefung(Basis):
         VERSION = self.u.VERSION
         self.u.pruefen(self.daten, date(2026, 11, 19), self.spion(koerper=b'{"tag_name": "v20990101.0000"}'))
         self.assertEqual(self.u.stand(self.daten, True), {"verfuegbar": True, "an": True, "zuletzt": "2026-11-19", "neueste": "20990101.0000",
-                                                         "eigene": VERSION, "neuer": True})
+                                                         "eigene": VERSION, "neuer": True, "auto": True, "bereit": None, "fehler": "", "installiert": "",
+                                                         "art": "link"})
         self.assertFalse(self.u.stand(self.daten, False)["verfuegbar"])
 
     def test_nur_erlaubte_module(self):
-        # funktionen.md 8.1: update.py bindet nur json, re, datetime, urllib.request, urllib.error, sicherung und urheber ein
+        # funktionen.md 8.1: update.py bindet nur diese Module ein (seit 08.12.2026 mit Selbst-Update: Laden, Prüfen, Entpacken; Liste wie test_keine_verbindung_nach_aussen)
         import ast
         baum = ast.parse(open(self.u.__file__, encoding="utf-8").read())
         module = {a.name for k in ast.walk(baum) if isinstance(k, ast.Import) for a in k.names}
         module |= {k.module for k in ast.walk(baum) if isinstance(k, ast.ImportFrom)}
-        self.assertLessEqual(module, {"json", "re", "datetime", "urllib.request", "urllib.error", "daten", "urheber"})
+        self.assertLessEqual(module, {"base64", "hashlib", "json", "os", "re", "shutil", "stat", "sys", "tempfile", "time", "zipfile", "datetime",
+                                      "urllib.parse", "urllib.request", "urllib.error", "http.client", "daten", "urheber"})
 
 
 

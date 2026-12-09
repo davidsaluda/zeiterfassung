@@ -33,7 +33,7 @@ KONFIG = {"ho_grenze": 80, "ho_modus": "grenze", "gleittage_max": 20, "familient
 # Einzeilige Definitionen aus der Grundlage, die die Hilfe so nutzt, wie die App sie hat (Modus, Wege, Module, Pausen, Dienstverhältnis)
 ECHT = ("const esc =", "const kl =", "const komma =", "const modulAn =", "const hoModus =", "const mitGrenze =", "const einOrt =", "const navWeg =",
         "const SEITE_MODUL =", "const SONDERTAGE_MODULE =", "const MIT_SYNC =", "const HO_MODI =", "const pausenText =", "const KIND_KRANK_DIENSTE =", "const ZUTUN_RELEASE =",
-        "const aufzaehlung =", "const kappungTag =", "const WIKI =", "const wikiLink =", "const ISSUES =", "const QUELLTEXT =")
+        "const aufzaehlung =", "const kappungTag =", "const KAPPZEIT_AB =", "const kappRegeln =", "const ZEHN_STUNDEN_MIN =", "function freigabeGrenze(", "const WIKI =", "const wikiLink =", "const ISSUES =", "const QUELLTEXT =")
 
 
 def _helfer() -> str:
@@ -73,7 +73,8 @@ def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy:
         "const HANDY_NAV = ['start', 'zeit', 'homeoffice', 'abwesenheit'];",
         f"const UPDATE = {json.dumps(glob['UPDATE'])};",
         "const api = async (m, p) => { if (p === '/update') { if (!UPDATE) throw new Error('weg'); return UPDATE; } return {kind_krank_max: p === '/urlaub/' + heute.getFullYear() ? 15 : 10}; };",
-        _helfer(), webtext.block(webtext.lesen("grundlage.js"), "function aufPages("), webtext.lesen("bausteine/bereiche.js"), webtext.lesen("bausteine/blatt.js"), webtext.lesen("seiten/hilfe.js"),
+        _helfer(), webtext.block(webtext.lesen("grundlage.js"), "function aufPages("),
+        webtext.block(webtext.lesen("stempeluhr.js"), "function grenzeName("), webtext.block(webtext.lesen("bausteine/zeitnavi.js"), "function datumZuIso("), webtext.lesen("bausteine/bereiche.js"), webtext.lesen("bausteine/blatt.js"), webtext.lesen("seiten/hilfe.js"),
         schluss])
     with tempfile.TemporaryDirectory() as ordner:                              # das Programm ist länger als eine Befehlszeile erlaubt
         datei = os.path.join(ordner, "hilfe.js")
@@ -232,6 +233,20 @@ class Inhalt(unittest.TestCase):
         text = abschnitt(hilfe()["html"], "daten_pruefen")
         for wort in ("Nicht mehr anzeigen", "ignoriert – anzeigen", "Wieder anzeigen", "Sicherung", "Zahl"):
             self.assertIn(wort, text)
+
+    def test_laufende_uhr(self):
+        """Plan 08.12.2026 A1: Die Hilfe erklärt die Überschneidung mit der laufenden Stempeluhr: Import, Papierkorb und
+        Rückgängig lehnen ab, Synchronisieren übernimmt und meldet den Tag hier und unter „Zu tun“."""
+        text = abschnitt(hilfe()["html"], "laufende_uhr")
+        for wort in ("laufenden Stempeluhr", "Daten prüfen", "Import", "Papierkorb", "Rückgängig", "Synchronisieren", "Zu tun"):
+            self.assertIn(wort, text)
+        self.assertIn("Wiederherstellen aus dem Papierkorb", text)
+        # „neben“ der Uhr ist erlaubt (Berühren, Lücke); abgelehnt wird nur, was in ihre Zeit fällt
+        self.assertIn("Warum lehnt die App einen Eintrag ab, der in die Zeit der laufenden Stempeluhr fällt?", text)
+        self.assertIn("die laufende Stempeluhr schneiden (nach dem Synchronisieren)", abschnitt(hilfe()["html"], "daten_pruefen"))
+        ohne = abschnitt(hilfe(konfig={"module_aus": ["stempel"]})["html"], "daten_pruefen")
+        self.assertNotIn("laufende Stempeluhr", ohne)                     # wie der Eintrag laufende_uhr nur mit Modul Stempeluhr
+        self.assertIn("doppelt belegte Tage, Arbeit an Feiertagen", ohne)
 
     def test_datenschutz_update(self):
         """Die Datenschutz-Aussage nennt die Update-Prüfung: alle 30 Tage, nur die Nummer, GitHub, abschaltbar unter Geräte und Anmeldung."""
@@ -1126,13 +1141,59 @@ class Endpruefung2611(unittest.TestCase):
         self.assertIn("Pause und Tagesgrenze", abschnitt(self.voll, "pause"))
 
     def test_grenze_folgt_der_einstellung(self):
-        for s in ("uebersicht_heute", "wochenziel"):
-            with self.subTest(s):
-                self.assertIn("ab Werk 10 Stunden, folgt deiner Einstellung", abschnitt(self.voll, s))
+        self.assertIn("Pause eingerechnet, höchstens bis zur 10-Stunden-Grenze)", abschnitt(self.voll, "wochenziel"))
 
     def test_spalte_kappzeit_in_den_dateien(self):
         self.assertIn("mit dem Grund; die Monatsdatei (PDF, Excel), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit.",
                       abschnitt(self.voll, "kappzeit"))
+
+
+class GrenzeNameNachEinstellung(unittest.TestCase):
+    """A2 (08.12.2026): Die Kachel Heute nennt die Tagesgrenze wie die Einstellung von heute (grenzeName), abgeschaltet fehlt der Teil zur laufenden Uhr."""
+    HEUTE = "2027-01-05"                                 # nach KAPPZEIT_AB; davor gilt fest 10 Stunden
+
+    def kachel(self, **konfig) -> str:
+        """Text des Abschnitts „Kachel Heute“ mit den Regeln konfig, heute = HEUTE."""
+        return abschnitt(hilfe(konfig=konfig, HEUTE=self.HEUTE)["html"], "uebersicht_heute")
+
+    def test_ab_werk(self):
+        text = self.kachel()
+        self.assertIn("bei laufender Uhr auch die 10-Stunden-Grenze (Pause und gebuchte Zeit eingerechnet;", text)
+        self.assertIn("„Soll erreicht um 16:30 · 10-Stunden-Grenze um 18:30“", text)
+
+    def test_ganze_und_halbe_stunden(self):
+        for minuten, name in ((540, "9-Stunden-Grenze"), (570, "Tagesgrenze 9:30 h")):
+            with self.subTest(name):
+                text = self.kachel(tagesgrenze_min=minuten)
+                self.assertIn(f"Soll erreicht um 16:30 · {name} um 18:30", text)
+                self.assertNotIn("10-Stunden-Grenze", text)
+
+    def test_vor_dem_stichtag_zehn_stunden(self):
+        text = abschnitt(hilfe(konfig={"tagesgrenze_min": 540}, HEUTE="2026-11-25")["html"], "uebersicht_heute")
+        self.assertIn("10-Stunden-Grenze um 18:30", text)
+
+    def test_abgeschaltet_ohne_teil_zur_uhr(self):
+        text = self.kachel(tagesgrenze_an=False)
+        self.assertNotIn("bei laufender Uhr", text)
+        self.assertNotIn("Grenze", text)
+
+    def wochenziel(self, **konfig) -> str:
+        """Text des Abschnitts „Wochenziel“ mit den Regeln konfig, heute = HEUTE."""
+        return abschnitt(hilfe(konfig=konfig, HEUTE=self.HEUTE)["html"], "wochenziel")
+
+    def test_wochenziel_nennt_die_grenze_der_einstellung(self):
+        self.assertIn("(„Bis 16:12 für dein Tagessoll“, Pause eingerechnet, höchstens bis zur Tagesgrenze 9:30 h)",
+                      self.wochenziel(tagesgrenze_min=570))
+
+    def test_wochenziel_abgeschaltet_ohne_grenze(self):
+        text = self.wochenziel(tagesgrenze_an=False)
+        self.assertIn("(„Bis 16:12 für dein Tagessoll“, Pause eingerechnet)", text)
+        self.assertNotIn("höchstens", text)
+
+    def test_tag_blatt_haken_wie_in_kappzeit(self):
+        """Der Haken heißt in „tag_blatt“ wie in „kappzeit“ nach der Tagesgrenze, mit dem Namen ab Werk als Beispiel."""
+        self.assertIn("der Haken „Über … Stunden freigegeben“ erscheint erst an der Tagesgrenze und heißt wie sie (ab Werk „Über 10 Stunden freigegeben“).",
+                      abschnitt(hilfe(HEUTE=self.HEUTE)["html"], "tag_blatt"))
 
 
 class Abschluss0112(unittest.TestCase):

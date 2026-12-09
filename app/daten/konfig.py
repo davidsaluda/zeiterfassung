@@ -69,7 +69,7 @@ STANDARD[GEHEN_HINWEIS_REGELZEIT] = True
 # Pausenregel: [Zeit von Kommen bis Gehen länger als, Pause insgesamt] in Minuten, Stufen aufsteigend
 PAUSEN_STUFEN_MAX = 4
 # Kappzeit (Auftrag vom 25.11.2026, kern.regeln.tag_rechnen): Zeit außerhalb der Regelarbeitszeit [Beginn, Ende] (Minuten ab Mitternacht, Ende
-# einschließlich) verfällt; Arbeitszeit netto über der Tagesgrenze ohne „Über 10 Stunden freigegeben“ auch. Beides ab Werk an.
+# einschließlich) verfällt; Arbeitszeit netto über der Tagesgrenze ohne Freigabe am Tag auch. Beides ab Werk an.
 REGELZEIT_VORGABE = [6 * 60, 20 * 60]
 TAGESGRENZE_VORGABE = 10 * 60
 STANDARD.update({"regelzeit_an": True, "regelzeit": REGELZEIT_VORGABE, "tagesgrenze_an": True, "tagesgrenze_min": TAGESGRENZE_VORGABE})
@@ -81,7 +81,7 @@ HO_MODI = {"grenze": "mit Grenze", "ohne": "ohne Grenze", "kein": "kein Homeoffi
 # Module (Wunsch vom 17.11.2026): abgeschaltete Teile zeigt die Oberfläche nirgends mehr. Gerechnet wird unverändert, vorhandene Einträge bleiben.
 MODULE = {"monat": "Monat", "horest": "Spielraum (nur mit HO-Grenze)", "jahr": "Jahr", "urlaub": "Urlaub", "darstellung": "Darstellung", "hilfe": "Hilfe",
           "gleittage": "Gleittage", "familientage": "Familientage", "angespart": "Angesparter Urlaub", "freizeit": "Freizeitkonto und Freizeitausgleich",
-          "krank": "Krankmeldungen", "sonderurlaub": "Sonderurlaub", "kind_krank": "Kind krank", "planung": "Urlaubsplanung",
+          "krank": "Krankmeldungen", "sonderurlaub": "Sonderurlaub", "kind_krank": "Kind krank", "dienstbefreiung": "Dienstbefreiung", "planung": "Urlaubsplanung",
           "stempel": "Stempeluhr", "gleitzeit": "Gleitzeit-Konto", "woche": "Woche", "nachweis": "Homeoffice-Übersicht", "monatsnachweis": "Monatsnachweis",
           "export": "Export", "ex_pdf": "Export: PDF", "ex_office": "Export: Excel und Word (Monatsnachweis)", "ex_daten": "Export: CSV",
           "ex_kalender": "Export: Kalender", "sicherung": "Sicherung", "abgleich": "Synchronisieren", "github": "Synchronisieren über GitHub", "koppeln": "Geräte koppeln", "zutun": "Zu tun"}
@@ -110,7 +110,7 @@ ZEITFORMATE = {"hhmm": "7:30", "dezimal": "7,50"}
 FASCHING_MAX_STD = 12                                        # Faschingsdienstag: höchstens so viele Stunden
 # Namen aller Feiertage, die feiertage.py berechnet (alle Länder, dazu der Bayern-Schalter): nur diese lassen sich abwählen (feiertage_aus).
 # Als Liste hier, weil konfig feiertage nicht importieren darf; tests/test_daten_kern.py hält beide gleich.
-FEIERTAG_NAMEN = ("Neujahr", "Heilige Drei Könige", "Frauentag", "Karfreitag", "Ostermontag", "Tag der Arbeit", "Christi Himmelfahrt", "Pfingstmontag",
+FEIERTAG_NAMEN = ("Neujahr", "Heilige Drei Könige", "Frauentag", "Karfreitag", "Ostermontag", "Tag der Arbeit", "Tag der Befreiung", "Christi Himmelfahrt", "Pfingstmontag",
                   "Fronleichnam", "Mariä Himmelfahrt", "Weltkindertag", "Tag der Dt. Einheit", "Reformationstag", "Allerheiligen", "Buß- und Bettag",
                   "1. Weihnachtstag", "2. Weihnachtstag")
 FEIERTAGE_EIGEN_MAX = 20                                     # jährliche eigene Feiertage
@@ -149,7 +149,7 @@ STARTWERTE = "startwerte"
 STARTWERTE_ZUKUNFT = "Erfassung gültig ab: nicht in der Zukunft"   # Fehlertext für db und bericht
 STARTWERTE_TEXT_MAX = 300                                    # längster Text (neun Felder); längere Texte werden gar nicht erst gelesen
 STARTWERTE_JAHRE = (1970, 2200)                              # wie regeln.JAHR_MIN/JAHR_MAX (konfig importiert regeln nicht)
-AB_FEHLER = "Gültig ab: Datum JJJJ-MM-TT von 1970 bis 2200"   # PUT /api/konfig, Modus ab_datum und ab_datum_folgend
+AB_FEHLER = "Gültig ab: Datum JJJJ-MM-TT von 1970 bis 2200"   # PUT /api/konfig: jedes mitgeschickte ab (konfig.aendern)
 STARTWERTE_KONTO_MAX = 59_999                                # Betrag von Gleitzeit- und Freizeitkonto: höchstens 999:59
 STARTWERTE_NAMEN = {"ho_min": "HO-Zeit", "dst_min": "Büro-Zeit", "urlaub": "Urlaub", "gleittage": "Gleittage", "krank": "Kranktage",
                     "kind_krank": "Kind krank", "gleitzeit_min": "Gleitzeit-Saldo", "freizeit_min": "Freizeitkonto"}
@@ -751,7 +751,9 @@ def aendern(werte: dict, modus: str = "ab_heute", ab=None, abschnitte=()) -> Non
     """modus: ab_heute (Standard, nur künftig) | ab_datum (mit ab) | ab_datum_folgend (mit ab; die Werte gelten zusätzlich in jeder späteren Version,
     z. B. eigene Feiertage „ab 2027“, die eine spätere Version für Wochenstunden sonst wieder aufhöbe) | rueckwirkend (ersetzt alle Versionen) | ueberall.
     abschnitte: die gespeicherten Abschnitte; brächte die Änderung einen davon über TAGESSOLL_MAX (_abschnitte_bleiben_gueltig), gilt der alte Stand
-    wieder und KonfigFehler kommt."""
+    wieder und KonfigFehler kommt. Ein mitgeschicktes ab (nicht None, nicht "") muss in jedem Modus gültig sein (ab_datum), sonst KonfigFehler(AB_FEHLER)."""
+    if ab not in (None, ""):
+        ab_datum(ab)
     neu = pruefen(werte)
     _tagessoll_der_aenderung(neu, modus, ab)
     _mit_abschnitten(abschnitte, lambda: _aendern(neu, modus, ab))

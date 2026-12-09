@@ -26,6 +26,7 @@ import unittest
 import uuid
 
 from daten import sicherung
+from tests.testhilfen import freier_anschluss  # noqa: E402
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKRIPT = os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py")   # seit dem Umzug (S4); vorher pfoertner/pfoertner.py
@@ -45,6 +46,7 @@ PERSON_KOPF = "x-zeiterfassung-person"                     # nur auf weitergelei
 BENUTZER_KOPF = "x-zeiterfassung-benutzer"
 ADMIN_KOPF = "x-zeiterfassung-admin"
 SITZUNG = "ho_sitzung"
+SITZUNG_SICHER = "__Host-ho_sitzung"                      # neue Sitzungen unter HTTPS (seit 08.12.2026); alte unter SITZUNG gelten weiter
 PERSON = "ho_person"
 LISTE_ALT = "pfoertner.json"
 SITZUNGEN = "sitzungen.json"
@@ -80,13 +82,6 @@ def skript() -> str:
     if not os.path.exists(SKRIPT):
         raise AssertionError(f"Dienst nicht gefunden: {SKRIPT}")
     return SKRIPT
-
-
-def freier_anschluss() -> int:
-    """Ein Anschluss, den das System gerade frei vergibt."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def umgebung(werte: dict) -> dict:
@@ -348,7 +343,7 @@ class VorhandeneListeTest(AltVertragTest):
         status, kopf, daten, b = self.anmelden(Bestand.CLARA, self.bestand.passwort["clara"])
         self.assertEqual(status, 401)
         self.assertEqual(kopf.get(ALT_KOPF), KOPF_ANMELDUNG)
-        self.assertNotIn(SITZUNG, b.kekse)
+        self.assertFalse({SITZUNG, SITZUNG_SICHER} & set(b.kekse))
 
     def test_sitzung_aus_der_alten_datei_gilt_und_wird_weitergeleitet(self):
         """Das Cookie aus sitzungen.json öffnet die App von anna: Antwort der App mit Person, Benutzer und Admin im Kopf; Schreiben geht durch."""
@@ -642,7 +637,7 @@ class UmgebungUndWegeTest(AltVertragTest):
         status, kopf, daten = b.json("POST", "/pfoertner/selbst-loeschen", {"passwort": self.passwort["sara"]})
         self.assertEqual((status, daten), (200, {"ok": True}))
         self.vom_dienst_selbst(kopf)
-        self.assertNotIn(SITZUNG, b.kekse)
+        self.assertFalse({SITZUNG, SITZUNG_SICHER} & set(b.kekse))
 
     def test_geraet_anmelden_ablage_entfernen(self):
         """A4, A5: POST /pfoertner/geraet ohne Cookies wie eine App → {schluessel, id}; der Schlüssel öffnet nur die Ablage,

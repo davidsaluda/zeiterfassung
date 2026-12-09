@@ -544,6 +544,13 @@ class KrankImDienstFuelltAuf(unittest.TestCase):
         s = regeln.summe([regeln.Tag(d, art=self.KID)], frozenset(), [], date(2031, 3, 1), date(2031, 3, 31), stichtag=date(2031, 4, 1))
         self.assertEqual((s["krank"], s["krank_dienst"], s["quote"], s["ist_min"], s["aufgefuellt_min"], s["ist_soll_min"]), (0, 1, None, 0, 480, 480))
 
+    def test_k6_zaehler_nur_an_soll_tagen(self):
+        """Fund K6: „Krank im Dienst“ zählt wie die Auffüllung nur an Soll-Tagen. Sa 15.03.2031, Neujahr Mi 01.01.2031 und eigener freier Tag
+        Do 13.03.2031 zählen nicht, Mi 12.03.2031 zählt; die Minuten zählen überall."""
+        tage = [regeln.Tag(d, dst=120, art=self.KID) for d in (date(2031, 1, 1), date(2031, 3, 12), date(2031, 3, 13), date(2031, 3, 15))]
+        s = regeln.summe(tage, {date(2031, 3, 13)}, [], date(2031, 1, 1), date(2031, 3, 31), stichtag=date(2031, 4, 1))
+        self.assertEqual((s["krank_dienst"], s["dst_min"], s["aufgefuellt_min"]), (1, 480, 360))
+
     def test_null_minuten_nicht_geplant_und_kein_rest_tag(self):
         """Do 13.03.2031 Krank im Dienst ohne Minuten, heute Mi 12.03.: kein geplanter Tag, kein Rest-Tag der Prognose, kein gearbeiteter Tag."""
         db = frisch()
@@ -2177,16 +2184,16 @@ class AbschnittWeg(unittest.TestCase):
         w2 = Abschnitt(date(2023, 7, 1), date(2023, 7, 31), 21.0, "teilzeit", "Mo,Di,Mi")
         ez = Abschnitt(date(2026, 1, 1), date(2026, 12, 31), 0.0, "elternzeit", "")
         self.assertEqual([regeln.weg(a) for a in (w1, w2, w3, ez)], [1, 2, 3, 2])
-        self.assertEqual([regeln.minuten_je_tag(a) for a in (w1, w2, w3, ez)], [{}, {}, {"Mo": 480, "Di": 360, "Mi": 240}, {}])
+        self.assertEqual([regeln.tagessoll_min(date(2025, 9, t), [w3]) for t in (1, 2, 3, 4)], [480, 360, 240, 0])
         self.assertEqual([regeln.wochensoll_min(a) for a in (w1, w2, w3, ez)], [1800, 1260, 1080, 0])
 
     def test_null_minuten_aus_sync_und_kopie(self):
-        """Weg 3 mit Di 0 (nur über Synchronisierung oder Sicherung möglich): weiter Weg 3, die Antwort zeigt die gespeicherten Minuten, Di ist kein Arbeitstag.
-        Die Antwort ist eine Kopie: Ändern verändert die nächste Antwort nicht (die Lesefunktion merkt sich ihr Ergebnis)."""
+        """Weg 3 mit Di 0 (nur über Synchronisierung oder Sicherung möglich): weiter Weg 3, Di ist kein Arbeitstag, Tagessoll Mo 480, Di 0.
+        Die ungenutzte öffentliche Lesefunktion minuten_je_tag ist entfernt (Fund K8)."""
         a = Abschnitt(date(2031, 1, 1), date(2031, 12, 31), 8.0, "teilzeit", "Mo", tagesminuten="Mo:480,Di:0")
         self.assertEqual((regeln.weg(a), regeln.arbeitstage_am(date(2031, 3, 11), a)), (3, ["Mo"]))
-        regeln.minuten_je_tag(a)["Mo"] = 1
-        self.assertEqual(regeln.minuten_je_tag(a), {"Mo": 480, "Di": 0})
+        self.assertEqual([regeln.tagessoll_min(date(2031, 3, t), [a]) for t in (10, 11)], [480, 0])
+        self.assertFalse(hasattr(regeln, "minuten_je_tag"))
 
 
 class FeiertagListe(unittest.TestCase):

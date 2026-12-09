@@ -78,7 +78,7 @@ class MonatKennzahlenKnoepfeSichtbar(unittest.TestCase):
     def test_knoepfe_in_einer_zeile(self):
         """Stempeluhr, Heute eintragen, Monats-PDF teilen sich eine Zeile; keine feste Knopfzeile unten."""
         knoepfe = "".join(bloecke(self.breit, "body[data-design=web][data-seite=monat].links.monat-schnell>*"))
-        for teil in ("flex:1 1 auto", "font-size:13px"):
+        for teil in ("flex:1 1 auto", "font-size:var(--schrift-3)"):
             with self.subTest(teil=teil):
                 self.assertIn(teil.replace(" ", ""), knoepfe)
         # klebend ist die Spalte nur über die Grundregel in grundlage.css (mit Klasse „klebt“, siehe test_spalte_klebt_nur_mit_klasse)
@@ -108,6 +108,16 @@ class MonatKennzahlenKnoepfeSichtbar(unittest.TestCase):
         self.assertIn("grid-column:1/-1;grid-row:1", titel)                     # Titel über beiden Spalten
         ring = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links>.card:has(>details.jp-auf[open])>.hero"))
         self.assertIn("grid-row:2/span2", ring)   # sonst hätte die erste Zeile die Höhe des Rings und die rechte Spalte begänne erst darunter
+
+    def test_jahres_prognose_ab_1800_dicht(self):
+        """Mit der Demo-Leiste (80 px) und 44-px-Knöpfen war die Karte bei 1920 × 900 626 px hoch und klebte nicht (248 + 646 + 12 > 900, Rückkehr der
+        Rückmeldung 1900 × 906): In der offenen Jahres-Prognose neben den Kennzahlen sind Abstand oben, Überschrift der Varianten und Abstand unter
+        den Varianten je 4 px knapper; die Knöpfe selbst bleiben mindestens 44 px hoch."""
+        sehr = "".join(bloecke(norm(seiten_css(["monat"])), "@media(min-width:1800px)"))
+        innen = "body[data-design=web][data-seite=monat].links>.card>details.jp-auf[open]>.prognose"
+        self.assertIn("margin-top:4px", "".join(bloecke(sehr, innen)))
+        self.assertIn("margin:4px04px", "".join(bloecke(sehr, innen + ".var-titel")))
+        self.assertIn("margin-bottom:4px", "".join(bloecke(sehr, innen + ".varianten")))
 
     def test_druck_ohne_tag_spalte(self):
         """Gedruckt fehlt die Knopfzeile der Tag-Spalte, ihre Karte hat unten keinen Rand mehr (Befund „stoesst“ bei 1280 px, Druck): Die Spalte wird nicht gedruckt."""

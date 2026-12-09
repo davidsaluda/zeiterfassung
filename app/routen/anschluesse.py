@@ -16,7 +16,7 @@ from routen.eingabe import MIT_ADRESSE, plattform
 OBERFLAECHE_PORT = 8794                                    # Anschluss, auf dem die Desktop-Fassung ihre Oberfläche für das eigene Handy im selben Netz freigibt (nur mit Zugangsgeheimnis)
 FREIGABE_PORT = sicherung.FREIGABE_PORT                    # 8793: Anschluss, auf dem eine lokale App als Speicherort für andere Geräte lauscht (nur die Ablage); Tests binden ihn hier um
 KEIN_NETZ = "Dieses Gerät ist gerade in keinem Netz. Bitte WLAN oder VPN einschalten."   # Freigabe und Kopplung merken sich das Netz: ohne Netz abgelehnt
-# Ohne Passwort nähme die Ablage jede Datei ohne Nachweis an (ziele.schreiben_pruefen): 8793 öffnet darum nur mit Passwort (Nachprüfung 22.11.2026)
+# Ohne Passwort nimmt die Ablage nichts an (ziele.schreiben_pruefen): 8793 öffnet darum nur mit Passwort (Nachprüfung 22.11.2026)
 FREIGABE_OHNE_PASSWORT = "Erst ein Sync-Passwort festlegen. Ohne Passwort könnte jedes Gerät im Netz die Sync-Dateien ersetzen."
 
 
@@ -30,6 +30,41 @@ class Dienst(ThreadingHTTPServer):
         """Trennt die Gegenseite eine wartende Verbindung, ist das kein Fehler des Dienstes: nichts ins Protokoll schreiben."""
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
             super().handle_error(request, client_address)
+
+
+ABLAGE_GLEICHZEITIG = 4                                    # 8793 ohne Zugangsgeheimnis: höchstens so viele Verbindungen zugleich (je bis 8 MB Körper, Fund 12)
+ABLAGE_WARTEN = 5.0                                        # Sekunden, die eine weitere Verbindung auf einen Platz wartet (in der Warteschlange des Systems)
+ABLAGE_ZEITLIMIT = 30                                      # Sekunden je Lesen auf 8793 (Socket-Zeitlimit): ein stummes Gerät hält einen Platz höchstens so lange
+_PLAETZE = threading.BoundedSemaphore                      # beim Laden gemerkt: Tests ersetzen „threading“ dieses Moduls
+
+
+class AblageDienst(Dienst):
+    """Dienst für 8793: Jede Anfrage liest ihren Körper, bevor die Route den Ablage-Schlüssel prüft. Darum höchstens ABLAGE_GLEICHZEITIG Verbindungen
+    zugleich; jede weitere wartet bis ABLAGE_WARTEN auf einen Platz und wird sonst ohne Faden und ohne Lesen geschlossen (ein Gerät im Netz kann so
+    den Speicher nicht füllen, Debugging 08.12.2026). Solange alle Plätze belegt sind, nimmt der Dienst keine neue Verbindung an."""
+
+    def __init__(self, *a, **k):
+        """Wie Dienst, dazu die Plätze."""
+        super().__init__(*a, **k)
+        self.plaetze = _PLAETZE(ABLAGE_GLEICHZEITIG)
+
+    def process_request(self, request, client_address):
+        """Nur mit freiem Platz (höchstens ABLAGE_WARTEN gewartet) einen Faden starten, sonst die Verbindung schließen."""
+        if not self.plaetze.acquire(timeout=ABLAGE_WARTEN):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.plaetze.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        """Wie ThreadingMixIn, gibt den Platz am Ende frei."""
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.plaetze.release()
 
 
 _freigabe = {"dienst": None, "handler": None}               # handler: Klasse für 8793, gemerkt beim Einschalten (auch wenn der Anschluss zu bleibt), None nach dem Ausschalten
@@ -108,8 +143,13 @@ def _dienst_schalten(an: bool, adresse: str = "") -> None:
     damit nie zwei Dienste entstehen und ein Ausschalten nicht überholt wird. Lauscht er schon an einer anderen Adresse, bindet er neu. Nur an dieser Adresse, nicht an allen: Über andere Adapter
     (VPN daneben, fremdes WLAN nach dem Aufwachen) ist er so nie erreichbar. OSError: Anschluss belegt oder Adresse nicht (mehr) da."""
     with _FREIGABE_SCHLOSS:
-        _anschluss_schalten(_freigabe, an, adresse, lambda: Dienst((adresse, FREIGABE_PORT), type("A", (_freigabe["handler"],),
-                            {"nur_ablage": True, "erlaubte_hosts": frozenset(), "zugang": "", "antworten": {}})))
+        _anschluss_schalten(_freigabe, an, adresse, lambda: AblageDienst((adresse, FREIGABE_PORT), _ablage_klasse(_freigabe["handler"])))
+
+
+def _ablage_klasse(handler):
+    """Handler für 8793: nur /api/ablage, ohne Hosts, ohne Zugangsgeheimnis, eigene gemerkte Antworten, kürzeres Zeitlimit ABLAGE_ZEITLIMIT
+    (bei nur ABLAGE_GLEICHZEITIG Plätzen hielten stumme Verbindungen sonst bis zum Zeitlimit der Oberfläche alles zu)."""
+    return type("A", (handler,), {"nur_ablage": True, "erlaubte_hosts": frozenset(), "zugang": "", "antworten": {}, "timeout": ABLAGE_ZEITLIMIT})
 
 
 def _anschluss_schalten(stand: dict, an: bool, adresse: str, bauen) -> None:
@@ -170,6 +210,18 @@ def oberflaeche_schalten(h, daten: str, an: bool, adresse: str = "") -> None:
         with _OBERFLAECHE_SCHLOSS:                         # Ausschalten wirkt sofort: Ohne Handler öffnet auch die Automatik nicht mehr
             _oberflaeche["handler"] = None
     _oberflaeche_dienst(daten, an, adresse)
+
+
+def handler_zurueckgeben(h, daten: str, gemerkt: dict) -> None:
+    """Nach einem zurückgenommenen Schließen (Route gescheitert): 8793 und 8794 bekommen ihren Handler zurück, wenn gemerkt (geraet.json-Felder
+    „freigabe“, „oberflaeche“ von vorher) sie eingeschaltet zeigt. Das Schließen nahm ihn weg, und die Automatik öffnete sonst erst nach einem
+    Neustart der App wieder. Ohne Adresse: Sie öffnen nur im gemerkten Netz, wie beim Start. Ein belegter Anschluss bleibt still (nächster Durchgang)."""
+    for name, schalten in (("freigabe", lambda: freigabe_schalten(h, True)), ("oberflaeche", lambda: oberflaeche_schalten(h, daten, True))):
+        if gemerkt.get(name):
+            try:
+                schalten()
+            except OSError:
+                pass
 
 
 def _oberflaeche_dienst(daten: str, an: bool, adresse: str = "") -> None:

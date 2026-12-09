@@ -4,7 +4,7 @@ tr.klick{cursor:pointer}
 /* Jahres-Balken */
 .balken{display:flex;align-items:flex-end;gap:6px;height:150px;position:relative;padding:0 2px;margin-top:6px}
 .balken .linie{position:absolute;left:0;right:0;border-top:2px dashed var(--rot);opacity:.55}
-.balken .linie small{position:absolute;right:0;top:-18px;font-size:11px;color:var(--rot-t,var(--rot))}
+.balken .linie small{position:absolute;right:0;top:-18px;font-size:var(--schrift-1);color:var(--rot-t,var(--rot))}
 .balken a{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;text-decoration:none;color:var(--mut);min-width:0}
 .balken i{display:block;width:100%;max-width:34px;border-radius:10px 10px 3px 3px;background:var(--ok);min-height:3px}
 .balken i.rot{background:var(--rot)}.balken i.nix{background:var(--line)}
@@ -12,14 +12,14 @@ tr.klick{cursor:pointer}
 /* Kürzel unter 2 px Abstand (Web 360 px, Schrift 130 %, Prüfbefund 25.11.2026): passen zwölf Kürzel (je bis 2 em) samt 2 px Abstand nicht,
    wird jedes zweite 0 px breit; em, damit die Schwelle mit der Schrift wächst. Rechnung mit cqw statt @container: die Abfrage blieb nach einer später
    größeren Schrift stehen (Messung 25.11.2026). Den Monat nennt weiter das aria-label. */
-.balken{container-type:inline-size;font-size:11px}
+.balken{container-type:inline-size;font-size:var(--schrift-1)}
 .balken a:nth-of-type(even) span{overflow:hidden;max-width:clamp(0px,(100cqw - 24em - 24px) * 1000,3em)}
 body[data-design=handy] .card>.balken{margin:8px 16px 14px}
 body[data-design=handy] .tbl{padding:0}
 /* Monatsbalken: Der Abstand gehört zur Tippfläche (vorher 20 px breit mit 6 px Lücke, jetzt 26 px ohne Lücke; das Bild bleibt gleich) */
 .balken{gap:0}
 .balken a{padding:0 3px}
-body[data-design=handy] tr.klick td{height:44px}
+body[data-design] tr.klick td{height:44px}
 /* Jahrestabelle: acht Spalten passen immer in die Breite der Karte (feste Spaltenanteile, Schrift wächst mit dem Bildschirm), kein seitliches Rollen;
    Url und Soll je 1 % mehr (von T HO und T Büro, HO braucht Platz für „1360:00“): bei 375 px standen „URL“ und „SOLL“ nur 4 px auseinander;
    Büro 1 % von T Büro (drei Ziffern): seit die Schrift auf ganze Pixel aufrundet (360 px: 12 statt 11,16 px), lag „1359:59“ über „1360:00“ */

@@ -2,7 +2,7 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 const ARTEN = {"": "–", urlaub: "Erholungsurlaub", angespart: "Angesparter Urlaub", gleittag: "Gleittag", krank: "Krank",
   krank_attest: "Krank mit Attest", krank_dienst: "Krank im Dienst", elternzeit: "Elternzeit", familientag: "Familientag", freizeit: "Freizeitausgleich",
-  sonderurlaub_tag: "Sonderurlaub", kind_krank: "Kind krank"};
+  sonderurlaub_tag: "Sonderurlaub", kind_krank: "Kind krank", dienstbefreiung_tag: "Dienstbefreiung"};
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
 const $ = s => document.querySelector(s);
 // Maskiert & < > " ' als HTML-Zeichen. Jeder Text aus Daten, Eingaben oder vom Server geht hier durch, bevor er in innerHTML landet:
@@ -67,6 +67,7 @@ window.addEventListener("error", e => fehlerMerken(e.message || FEHLER_SKRIPT));
 window.addEventListener("unhandledrejection", e => { if (!e.reason?.status && !e.reason?.ohneNetz) fehlerMerken(e.reason?.message || FEHLER_SKRIPT); });
 
 const KEINE_VERBINDUNG = "Keine Verbindung zur App. Deine Eingabe ist nicht gespeichert. Bitte die Verbindung prüfen und es noch einmal versuchen.";
+const KEINE_VERBINDUNG_LADEN = "Keine Verbindung zur App. Die Seite lässt sich gerade nicht laden. Bitte die Verbindung prüfen und es noch einmal versuchen.";   // Lesen: es ging keine Eingabe verloren
 // Version der geladenen Oberfläche (aus der Adresse des ersten Skripts mit ?v=…, alle tragen dieselbe). Meldet der Dienst eine andere, läuft im Tab noch die alte Oberfläche.
 const GELADEN = ((document.querySelector('script[src*="?v="]') || {}).src || "").split("v=")[1] || "";
 let SCHREIBEN_OFFEN = 0;                                                // Schreibzugriffe, deren Antwort noch aussteht
@@ -74,6 +75,11 @@ let NEUE_VERSION = false, PLATTFORM = "server", FERN = false, KONFLIKTE = 0, OHN
 const MIT_SYNC = ["desktop", "android", "browser", "server"];  // die eigenständige Web-App („browser“) hat keinen Cloud-Ordner: Dort tauscht die Person die Sync-Dateien selbst aus
 // Kopf jeder 401 des Anmeldedienstes, alter Name (ein alter Dienst schickt nur ihn, wie sicherung.ANMELDEDIENST_KOEPFE) und Wert ohne Sitzung
 const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner", DIENST_ANMELDUNG = "anmeldung";
+const RUECKGAENGIG_ENDE = "/rueckgaengig/ende";                      // läuft von selbst, wenn der Rückgängig-Hinweis abläuft: speichert keine Eingabe
+// Eine Eingabe ist gespeichert: Merker „geaendert“ weg (anlauf.js), damit der nächste Sync wieder neu zeichnet statt „Neuer Stand“ zu melden.
+function eingabeGespeichert() {
+  delete $("#inhalt").dataset.geaendert;
+}
 // Einziger Weg zu den Daten: JSON-Anfrage an „api/…“ mit dem JSON-Kopf, den der Server für Schreibzugriffe verlangt. Bei Fehlern wird ein Error mit der
 // deutschen Meldung geworfen (ohne Verbindung mit ohneNetz). Sie merkt eine neue App-Version (Kopf X-Version) und stößt nach jeder Änderung den Sync an.
 async function api(methode, pfad, body) {
@@ -81,7 +87,7 @@ async function api(methode, pfad, body) {
   const schreibt = methode !== "GET";
   if (schreibt) SCHREIBEN_OFFEN++;                                   // „Neu laden“ wartet darauf (neuLaden)
   try { r = await fetch("api" + pfad, {method: methode, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}); }
-  catch (x) { const e = new Error(KEINE_VERBINDUNG); e.ohneNetz = true; throw e; }   // der Browser meldet hier nur englische Technik („Failed to fetch“)
+  catch (x) { const e = new Error(schreibt ? KEINE_VERBINDUNG : KEINE_VERBINDUNG_LADEN); e.ohneNetz = true; throw e; }   // der Browser meldet hier nur englische Technik („Failed to fetch“)
   finally { if (schreibt) SCHREIBEN_OFFEN--; }
   const person = r.headers.get("X-Zeiterfassung-Person");          // nur hinter dem Anmeldedienst (Anmeldung auf der NAS)
   if (person) abmeldenKnopf(person);
@@ -98,6 +104,7 @@ async function api(methode, pfad, body) {
     throw e;
   }
   if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();
+  if (schreibt && !pfad.startsWith("/abgleich") && pfad !== RUECKGAENGIG_ENDE) eingabeGespeichert();   // Sync speichert keine Eingabe
   return d;
 }
 const COOKIE_SICHER = location.protocol === "https:" ? "; Secure" : "";
@@ -201,11 +208,23 @@ function zurueckGedrosselt(aufgabe) {
   });
 }
 let STAND = null;
-// Nach einer Übernahme im Hintergrund die offene Seite neu zeichnen, aber nie mitten in einer Eingabe, im offenen Blatt oder im Export.
+const NEUER_STAND_BAND = `<div class="demo-band neuer-stand" role="status"><span><b>Neuer Stand</b> · Erst speichern, was noch offen ist, dann neu laden</span><button ${kl("zeigen")}>Neu laden</button></div>`;
+// Ist gerade etwas in Arbeit: offenes Blatt, Fokus in einem Feld oder eine ungespeicherte Eingabe auf der Seite (Merker „geaendert“, anlauf.js)?
+function eingabeOffen() {
+  return blattOffen() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") || !!$("#inhalt").dataset.geaendert;
+}
+// Neuer Stand bei offener Eingabe: statt Neuzeichnen der Hinweis „Neuer Stand“, aber nur bei ungespeicherter Eingabe oder anstelle eines überholten
+// Bands „Keine Verbindung“; bloßer Fokus (etwa auf einem Schalter, der schon gespeichert hat) bekommt keins, sonst springt die Seite unter dem Finger.
+function neuerStandHinweis() {
+  const alt = $("#inhalt .ohne-netz"); alt?.remove();
+  if ((alt || $("#inhalt").dataset.geaendert) && !$("#inhalt .neuer-stand")) $("#inhalt").insertAdjacentHTML("afterbegin", NEUER_STAND_BAND);
+}
+// Nach einer Übernahme im Hintergrund die offene Seite neu zeichnen, aber nie über eine Eingabe hinweg (dann nur der Hinweis „Neuer Stand“) und nie im Export.
+// Rückgabe: true, wenn neu gezeichnet wird.
 function neuZeichnen() {
-  const blattOffen = $("#blatt").classList.contains("auf"), feldAktiv = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "");
   seitenCacheLeeren();
-  if (blattOffen || feldAktiv || ["export", "sicherung", "sync"].includes(seitenName())) return;
+  if (["export", "sicherung", "sync"].includes(seitenName())) return;
+  if (eingabeOffen()) { neuerStandHinweis(); return; }
   api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(zeigen); return true;
 }
 // Symbolleiste: Sync-Status (nur wenn ein Sync eingerichtet ist). Grün = synchronisiert, Rot = Fehler, Passwort nötig oder Konflikt.
@@ -265,24 +284,27 @@ async function syncSymbolTippen() {
 // Desktop, Android, Server: Beim Zurückkehren in die App sofort synchronisieren (die Automatik im Hintergrund läuft nur alle 15 Minuten)
 let ZURUECK_ZULETZT = 0;
 // Beim Zurückkehren in die App synchronisieren (höchstens einmal je Minute) und die Seite bei neuem Stand neu zeichnen. Nicht in der Demo: Dort lehnt
-// der Dienst den Sync ab; ist der Demo-Stand beim Start noch nicht geladen, wird er nachgefragt.
-async function beimZurueckkommen() {
+// der Dienst den Sync ab; ist der Demo-Stand beim Start noch nicht geladen, wird er nachgefragt. stand: eben geholte Antwort von GET /abgleich
+// (beim Start), sonst fragt es selbst.
+async function beimZurueckkommen(stand = null) {
   if (document.hidden) return;
+  let s = stand;
   if (syncErlaubt() && Date.now() - ZURUECK_ZULETZT >= ZURUECK_ABSTAND_MS) {
     ZURUECK_ZULETZT = Date.now();
     try {
-      const s = await api("GET", "/abgleich");
-      if (s.auto && !s.fern && !(DEMO || await api("GET", "/demo")).aktiv) syncSymbol(await api("POST", "/abgleich/jetzt", {automatik: true}));   // neu zeichnet seiteAktuellHalten, wenn sich der Stand geändert hat
+      s ??= await api("GET", "/abgleich");
+      if (s.auto && !s.fern && !(DEMO || await api("GET", "/demo")).aktiv) { s = null; syncSymbol(await api("POST", "/abgleich/jetzt", {automatik: true})); }   // Stand danach neu holen: neu zeichnet seiteAktuellHalten, wenn er sich geändert hat
     } catch (e) { /* ohne Verbindung: später noch einmal */ }
   }
-  seiteAktuellHalten();
+  seiteAktuellHalten(s);
   if (seitenName() !== "start") zutunZahlLaden();          // Zahl am Symbol; die Übersicht fragt selbst
 }
-// Fragt, ob sich der Datenstand geändert hat (Sync im Hintergrund), und zeichnet die Seite dann neu.
-async function seiteAktuellHalten() {
+// Fragt, ob sich der Datenstand geändert hat (Sync im Hintergrund), und zeichnet die Seite dann neu. stand: eben geholte Antwort von GET /abgleich,
+// sonst fragt es selbst.
+async function seiteAktuellHalten(stand = null) {
   if (document.hidden || !modulAn("abgleich")) return;
   try {
-    const s = await api("GET", "/abgleich"); syncSymbol(s);
+    const s = stand || await api("GET", "/abgleich"); syncSymbol(s);
     const neu = STAND !== null && s.stand !== STAND;
     if (neu && modulAn("stempel")) stempelAuffrischen();               // auch bei offenem Blatt: „Gehen“ auf einem anderen Gerät löscht die Erinnerung der Android-Hülle
     if (neu && !neuZeichnen()) return;                                  // erst als gesehen merken, wenn neu gezeichnet ist
@@ -358,7 +380,7 @@ const hexSumme = async blob => Array.from(new Uint8Array(await crypto.subtle.dig
 // legt die eigene Datei ab, wenn sie sich geändert hat, und liefert den Stand der App (null ohne Ablage oder Verbindung).
 async function netzSync(passwort) {
   if (PLATTFORM !== "browser" || !EIGEN || netzLaeuft || !syncErlaubt() || ohneNetz()) return null;
-  if (KEINE_ABLAGE && aufPages()) return null;                 // GitHub Pages (netzAutomatik): auch „Jetzt synchronisieren“ fragt nicht, sonst 404
+  if (aufPages()) return null;                                 // GitHub Pages hat keine Ablage: nie fragen, auch nicht beim ersten Mal (sonst 404)
   netzLaeuft = true;
   try {
     const r = await fetch(ABLAGE, {cache: "no-store", signal: netzFrist()});
@@ -412,7 +434,7 @@ const netzNochmal = wiederholer(() => { if (autoLokal() && !rueckId) netzSync();
 // Eigenständige Web-App: Gleicht mit der Ablage des Servers beim Öffnen, alle 15 Minuten und beim Zurückkehren in die App ab.
 async function netzAutomatik() {
   if (PLATTFORM !== "browser" || !EIGEN) return;
-  KEINE_ABLAGE = KEINE_ABLAGE || aufPages();                   // GitHub Pages hat keine Ablage: gar nicht erst fragen (sonst 404 in der Konsole)
+  KEINE_ABLAGE = KEINE_ABLAGE || aufPages();                   // Pages: Automatik gar nicht erst einrichten (netzSync prüft aufPages selbst)
   if (!modulAn("abgleich")) return;
   if (autoLokal() && !KEINE_ABLAGE) await netzSync();
   if (KEINE_ABLAGE) return;                                    // von GitHub Pages geladen: Dort gibt es keine Ablage, also auch nichts zu fragen
@@ -429,11 +451,13 @@ const PRUEFVERSION = "pruefversion", PRUEFVERSION_TEXT = "Prüfversion (vor dem 
 function versionText(v) { return v === PRUEFVERSION ? PRUEFVERSION_TEXT : v; }
 // Beim Start eine Abfrage für Symbol, Konflikte und Datenstand (vorher drei gleiche Abfragen hintereinander)
 async function syncStart() {
+  let s = null;
   try {
-    const s = await api("GET", "/abgleich"); syncSymbol(s); STAND = s.stand; letzterNachholen(s);
+    s = await api("GET", "/abgleich"); syncSymbol(s); STAND = s.stand; letzterNachholen(s);
     if (modulAn("abgleich") && s.konflikte.length !== KONFLIKTE) { KONFLIKTE = s.konflikte.length; if (seitenName() === "start") zeigen(); }
   } catch (e) { /* ohne Verbindung: später noch einmal */ }
-  if (PLATTFORM !== "browser") { setInterval(seiteAktuellHalten, SEITE_TAKT); document.addEventListener("visibilitychange", beimZurueckkommen); beimZurueckkommen(); }   // auch beim Öffnen
+  // auch beim Öffnen, mit der eben geholten Antwort; das Ereignis nicht durchreichen (es wäre sonst der Stand)
+  if (PLATTFORM !== "browser") { setInterval(seiteAktuellHalten, SEITE_TAKT); document.addEventListener("visibilitychange", () => beimZurueckkommen()); beimZurueckkommen(s); }
 }
 // Hinter dem Anmeldedienst: Hat sich in diesem Browser eine andere Person angemeldet (Cookie ho_person, setzt der Anmeldedienst), die gemerkten Seiten
 // der vorigen verwerfen. Läuft beim Start vor dem ersten Zeichnen, damit nichts von der vorigen Person aufblitzt.
@@ -491,8 +515,23 @@ async function appBeenden() {
   try { await api("POST", "/desktop/beenden", {}); } catch (e) { toastFehler(e.message); return; }
   document.body.innerHTML = `<main class="beendet"><h1>Zeiterfassung beendet</h1><p>Alle Eingaben sind gespeichert. Dieses Fenster kannst du schließen.</p></main>`;
 }
+// Gemerkte Seiten (Schlüssel SEITEN_MERKER + Adresse): höchstens SEITEN_MERKER_MAX, sonst füllte jeder besuchte Tag den Speicher, bis auch andere
+// Schlüssel nicht mehr passen. Die Reihenfolge steht unter SEITEN_LISTE (älteste zuerst); seitenCacheLeeren verwirft sie mit.
+const SEITEN_MERKER = "ho_seite_", SEITEN_LISTE = SEITEN_MERKER + "liste", SEITEN_MERKER_MAX = 30;
 // Verwirft die gemerkten Seiten im Browser-Speicher (ho_seite_…).
-function seitenCacheLeeren() { try { Object.keys(localStorage).filter(k => k.startsWith(EIGEN + "ho_seite_")).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
+function seitenCacheLeeren() { try { Object.keys(localStorage).filter(k => k.startsWith(EIGEN + SEITEN_MERKER)).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
+// Merkt html unter merk als zuletzt gezeigte Seite und verwirft die älteste über der Grenze. Ist der Speicher voll, verwirft es alle gemerkten Seiten
+// und schreibt noch einmal; geht auch das nicht, bleibt die Seite ungemerkt.
+function seiteMerken(merk, html) {
+  try {
+    const alt = JSON.parse(speicher.l(SEITEN_LISTE, "[]"));
+    let liste = [...(Array.isArray(alt) ? alt : []).filter(k => k !== merk), merk];
+    liste.splice(0, liste.length - SEITEN_MERKER_MAX).forEach(k => localStorage.removeItem(EIGEN + k));
+    try { localStorage.setItem(EIGEN + merk, html); }
+    catch (e) { seitenCacheLeeren(); liste = [merk]; localStorage.setItem(EIGEN + merk, html); }
+    localStorage.setItem(EIGEN + SEITEN_LISTE, JSON.stringify(liste));
+  } catch (e) { /* kein Speicher: ohne gemerkte Seite */ }
+}
 // Verwirft die gemerkten Seiten und lädt die App neu.
 // „Neu laden“ (nur auf Klick): erst laufende Schreibzugriffe (Speichern, Synchronisieren auch mit GitHub) und den Austausch mit der Ablage
 // fertig werden lassen, sonst bräche er mittendrin ab. Ein offenes Rückgängig wird regulär geschlossen (die Änderung bleibt).
@@ -575,11 +614,16 @@ function jahrLeiste(name, unter) {
 // Teile der Adresse nach dem „#/“, zum Beispiel [„monat“, „2026“, „11“].
 const hashTeile = () => (location.hash.replace(/^#\/?/, "") || "start").split("/");
 const seitenName = () => Object.hasOwn(SEITEN, hashTeile()[0]) && !navWeg(hashTeile()[0]) ? hashTeile()[0] : "start";   // abgeschaltete Seite: Übersicht
+// Holt den Demo-Stand einmal je Start vor der Seite name (Darstellung und Regeln zeigen je nach Demo andere Knöpfe); null, wenn er schon da ist oder
+// name die Übersicht ist (seiteStart holt ihn bei jedem Zeichnen selbst). Ohne Antwort gilt „keine Demo“.
+function demoVorLaden(name) {
+  return DEMO || name === "start" ? null : api("GET", "/demo").then(d => { DEMO = d; }, () => { DEMO = {}; });
+}
 // Baut die Seite zur aktuellen Adresse (#/seite/…): Titel, Navigation, sofort die gemerkte Fassung, dann mit frischen Daten. Nur die jüngste Anforderung
 // darf die Seite füllen. Ohne Verbindung bleibt der letzte Stand mit Hinweis stehen.
 async function zeigen() {
   adresseUmstellen();
-  const demoLaden = DEMO ? null : api("GET", "/demo").then(d => { DEMO = d; }, () => { DEMO = {}; });   // einmal je Start, vor der Seite: Darstellung, Regeln und Übersicht zeigen je nach Demo andere Knöpfe
+  const demoLaden = demoVorLaden(seitenName());
   const teile = hashTeile(), name = seitenName();
   if (name !== "export") exportWahl = null;                           // Export: beim Öffnen heute, aus dem Monat dessen Monat (#/export/JJJJ/M)
   else if (teile[1] && !exportWahl) exportWahl = {j: +teile[1], m: Math.min(12, Math.max(1, +teile[2] || 1)), nj: +teile[1]};
@@ -602,7 +646,7 @@ async function zeigen() {
   document.querySelectorAll("#seitennav a").forEach(a => aktiv(a, a.dataset.t === b));
   navAnpassen();
   const mein = ++zeigenZaehler;                                       // nur die jüngste Anforderung darf die Seite füllen (schnelles Wechseln)
-  const merk = "ho_seite_" + location.hash;                           // zuletzt gezeigte Seite sofort anzeigen, dann mit frischen Daten ersetzen
+  const merk = SEITEN_MERKER + location.hash;                          // zuletzt gezeigte Seite sofort anzeigen, dann mit frischen Daten ersetzen
   if (zeigen.letzte !== location.hash) {                              // Seitenwechsel: gemerkte Fassung oder Platzhalter, nie die alte Seite unter dem neuen Titel
     const alt = name !== "start" || OHNE_NETZ ? speicher.l(merk, "") : "";
     $("#inhalt").innerHTML = reiterHuelle(alt || `<div class="lade" role="status" aria-busy="true" aria-label="Lädt …"></div>`);
@@ -614,12 +658,12 @@ async function zeigen() {
     if (zeigen.letzte !== undefined && seite !== zeigen.letzteSeite && !document.activeElement?.closest("[role=tablist]")) $("#titel").focus({preventScroll: true});
     zeigen.vorige = zeigen.letzte; zeigen.letzte = location.hash; zeigen.letzteSeite = seite;   // vorige: Ziel des Zurück-Pfeils einer Unterseite
   }
-  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; $("#inhalt").innerHTML = baender() + reiterHuelle(html); beschriften($("#inhalt")); scrollTo(0, y); speicher.s(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
+  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; delete $("#inhalt").dataset.geaendert; $("#inhalt").innerHTML = baender() + reiterHuelle(html); beschriften($("#inhalt")); scrollTo(0, y); seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
   catch (e) {
     if (mein !== zeigenZaehler) return;
     if (!e.ohneNetz && !e.status) fehlerMerken(e.message);          // Fehler beim Zeichnen der Seite (Meldungen des Dienstes tragen einen Status)
     const alt = e.ohneNetz ? speicher.l(merk, "") : "";               // ohne Verbindung: die zuletzt gesehene Fassung bleibt stehen, klar gekennzeichnet
-    OHNE_NETZ = !!e.ohneNetz;
+    OHNE_NETZ = !!e.ohneNetz; delete $("#inhalt").dataset.geaendert;
     $("#inhalt").innerHTML = alt ? OHNE_NETZ_BAND + reiterHuelle(alt) : reiterHuelle(meldung(e.message) + fehlerKnoepfe(e, name));
     if (alt) beschriften($("#inhalt"));
   }
@@ -634,7 +678,7 @@ function fehlerKnoepfe(e, name) {
   const weiter = e.anmelden ? `<button class="btn" ${kl("neuLaden")}>Anmelden</button>` : neuLadenKnopf(e) || `<button class="btn" ${kl("zeigen")}>Neu versuchen</button>`;
   return `<div class="knoepfe">${weiter}${name === "start" ? "" : `<a class="btn" href="#/start">Zur Übersicht</a>`}</div>`;
 }
-const OHNE_NETZ_BAND =`<div class="demo-band" role="status"><span><b>Keine Verbindung</b> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung</span><button ${kl("zeigen")}>Neu versuchen</button></div>`;
+const OHNE_NETZ_BAND =`<div class="demo-band ohne-netz" role="status"><span><b>Keine Verbindung</b> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung</span><button ${kl("zeigen")}>Neu versuchen</button></div>`;
 // Wechselt das Jahr und zeichnet neu.
 function setJahr(j) { jahr = j; zeigen(); }
 // Blättert den gewählten Monat um d vor oder zurück (mit Jahreswechsel).
@@ -701,11 +745,11 @@ async function letzterNachholen(stand) {
 }
 // Attribut data-modul für Elemente, die CSS bei abgeschaltetem Modul ausblendet.
 const md = n => ` data-modul="${n}"`;
-const ART_MODUL = {gleittag: "gleittage", familientag: "familientage", angespart: "angespart", freizeit: "freizeit", krank: "krank", krank_attest: "krank", krank_dienst: "krank", sonderurlaub_tag: "sonderurlaub", kind_krank: "kind_krank"};
+const ART_MODUL = {gleittag: "gleittage", familientag: "familientage", angespart: "angespart", freizeit: "freizeit", krank: "krank", krank_attest: "krank", krank_dienst: "krank", sonderurlaub_tag: "sonderurlaub", kind_krank: "kind_krank", dienstbefreiung_tag: "dienstbefreiung"};
 // Ist die Art eines Tages (z. B. Gleittag) bei den eingeschalteten Modulen wählbar?
 const artAn = k => !ART_MODUL[k] || modulAn(ART_MODUL[k]);
 const SEITE_MODUL = {monat: "monat", woche: "woche", horest: "horest", jahr: "jahr", urlaub: "urlaub", krank: "krank", steuer: "nachweis", export: "export", sicherung: "sicherung", sync: "abgleich", hilfe: "hilfe", monatsnachweis: "monatsnachweis"};
-const SONDERTAGE_MODULE = ["sonderurlaub", "kind_krank", "freizeit"];   // Reiter Sondertage, solange eines davon an ist
+const SONDERTAGE_MODULE = ["sonderurlaub", "kind_krank", "dienstbefreiung", "freizeit"];   // Reiter Sondertage, solange eines davon an ist
 // Der Homeoffice-Modus der Regeln: grenze, ohne, kein oder nur.
 const hoModus = () => KONFIG.ho_modus || "grenze";
 // Gilt die HO-Grenze (Quote, Prognose)?
@@ -761,10 +805,12 @@ const leerHtml = (text, tag = "div") => `<${tag} class="leer">${text}</${tag}>`;
 // („aktueller Monat“; groß geschrieben die Aufschrift, UX-Prüfung 05.12.2026: zweimal „Heute“ war nicht zu unterscheiden), mehr weitere Attribute des Felds.
 const auswahlHeute = (id, etikett, werte, gewaehlt, wechsel, heute, was, mehr = "") => `<label for="${id}">${esc(etikett)}</label><div class="feld-heute"><select id="${id}" data-wechsel="${wechsel}"${mehr}>${werte.map(([w, t]) => `<option value="${w}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("")}</select><button type="button" class="heute-knopf" ${heute}>${esc(was.charAt(0).toUpperCase() + was.slice(1))}</button></div>`;
 // Zeile unter „Ist-Zeit“: die bei „Krank im Dienst“ aufgefüllte Zeit, nur wenn es welche gibt (U2); m: Monat oder Jahr als {summe, text}, auf Jahr mit summe = gesamt.
-const auffuellZeile = m => m.summe.aufgefuellt_min > 0 ? `<br>davon Krank im Dienst aufgefüllt ${esc(m.text.aufgefuellt)}` : "";
-// Quote-Kopf (Monat, Jahr, Kacheln „Quote Monat“ und „Quote Jahr“): Ring links, rechts Titel, Werte und ein Zusatz (Marke); ohne Ring (ein Ort, Jahr ohne Prognose) nur der Text.
+const auffuellZeile = m => (m.summe.aufgefuellt_min > 0 ? `<br>davon Krank im Dienst aufgefüllt ${esc(m.text.aufgefuellt)}` : "")
+  + (m.summe.befreit_min > 0 ? `<br>davon ${BEFREIT_NAME} ${esc(m.text.befreit)}` : "");   // stundenweise Dienstbefreiung zählt im Ist, nicht in der Quote
+const BEFREIT_NAME = "Dienstbefreiung";                // Wortwahl der stundenweisen Dienstbefreiung in Zeile, Formular, Monat und Jahr
+// Quote-Kopf (Monat, Jahr, Kacheln „Quote Monat“ und „Quote Jahr“): Ring links, rechts Titel, Werte und ein Zusatz (Marke); ohne Ring (ein Ort, Jahr ohne Prognose) nur der Text. grenze: HO-Grenze des Zeitraums aus der Antwort (Prognose), fehlt sie, die heutige.
 // Passt der Text nicht daneben (schmale Kachel, große Schrift), rückt er unter den Ring (.hero bricht um).
-const quoteKopfHtml = (q, quote, rot, titel, werte, zusatz = "", mitRing = true) => `<div class="hero">${mitRing ? ring(q, quote, rot) : ""}<div class="txt">${titel}${werte}${zusatz}</div></div>`;
+const quoteKopfHtml = (q, quote, rot, titel, werte, zusatz = "", mitRing = true, grenze = undefined) => `<div class="hero">${mitRing ? ring(q, quote, rot, grenze) : ""}<div class="txt">${titel}${werte}${zusatz}</div></div>`;
 // Aktionen des Kopfs ‹ Titel ›: Tag, Woche und Monat teilen ein Datum (zeitnavi.js), der Spielraum blättert nur Monate (jahr, monat).
 const KOPF_ZEIT = {blaettern: r => kl("zeitBlaettern", r), heute: "zeitHeute", datum: "zeitKalenderDatum"};
 const KOPF_SPIELRAUM = {blaettern: r => kl("monatBlaettern", r, false), heute: "zuHeute", datum: "monatDatum"};

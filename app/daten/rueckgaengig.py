@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from daten import papierkorb, stempel
 from daten.db import InzwischenGeaendert
+from kern.regeln import Tag
 
 GRENZE = timedelta(seconds=60)                               # so lange nimmt der Dienst Rückgängig an (die Leiste schließt nach spätestens 55 s)
 KENNUNG = re.compile(r"[0-9a-f]{16}")
@@ -80,14 +81,15 @@ def anwenden(db, kennung, jetzt: datetime = None) -> dict:
 
 
 def _neben_der_uhr(db, aenderungen: dict, jetzt: datetime) -> None:
-    """RueckgaengigFehler 409 (stempel.LAUFENDE_UHR), wenn ein Tag im Stand davor die laufende Stempeluhr bis jetzt schneidet.
-    shortcut: der Stand trägt nur Kommen und Gehen, nicht die Einträge; eine Uhr in einer Lücke zwischen zwei Einträgen wird daher auch abgelehnt;
-    genauer, sobald Rückgängig die Einträge des Tages mitmerkt."""
+    """RueckgaengigFehler 409 (stempel.LAUFENDE_UHR), wenn ein Tag im Stand davor die laufende Stempeluhr bis jetzt schneidet. Geprüft werden die
+    Einträge, die nach dem Zurücksetzen gelten (die gemerkte Liste bleibt, stempel.eintraege passt sie an den Stand davor an), wie beim Speichern:
+    eine Uhr in der Lücke zwischen zwei Einträgen ist erlaubt."""
     try:
         for iso, (vorher, _) in aenderungen.items():
             if vorher:
                 tag = date.fromisoformat(iso)
-                stempel.neben_der_uhr(db, tag, stempel.spannen([], vorher["kommen"], vorher["gehen"], tag), jetzt)
+                liste = stempel.eintraege(db, Tag(tag, **vorher))
+                stempel.neben_der_uhr(db, tag, stempel.spannen(liste, vorher["kommen"], vorher["gehen"], tag), jetzt)
     except stempel.StempelFehler as e:
         raise RueckgaengigFehler(str(e), 409)
 

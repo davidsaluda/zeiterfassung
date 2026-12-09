@@ -109,7 +109,7 @@ class Reihenfolge(MitDb):
 
     def test_schon_eingetragener_tag_zaehlt_nicht_zu_n(self):
         """01.02. ist schon Erholungsurlaub: n = 2 trifft 02. und 03.02."""
-        routen_zeiten.tag_speichern(self.db, {"datum": "2027-02-01", "art": "urlaub"}, b := [])
+        routen_zeiten.tag_speichern(self.db, {"datum": "2027-02-01", "art": "urlaub"}, b := routen_zeiten.Vormerkung())
         self.db.tage_setzen(b)
         self.antrag(date(2027, 2, 1), date(2027, 2, 5), 2)
         self.assertEqual(sorted(t.datum.day for t in self.db.tage_alle() if t.art == "angespart"), [2, 3])

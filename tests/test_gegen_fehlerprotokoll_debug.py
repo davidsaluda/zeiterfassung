@@ -382,7 +382,7 @@ class GegenHealthAnmeldedienstRoute(unittest.TestCase):
         self.assertEqual(set(d), HEALTH_FELDER)
 
     def test_gesundheit_ohne_laufenden_dienst(self):
-        pf = mock.Mock(personen={"a": {"port": 1}}, dienst_laeuft=lambda p: False)
+        pf = mock.Mock(personen={"a": {"port": 1}}, dienst_laeuft=lambda p: False, gesund_merker=(0.0, None))
         self.assertFalse(anmeldedienst.Anmeldedienst.gesundheit(pf)["ok"])
 
 

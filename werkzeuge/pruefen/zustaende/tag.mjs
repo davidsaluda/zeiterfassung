@@ -14,6 +14,8 @@ const EINTRAEGE = (liste, ho, dst) => `const echt = api; api = async (m, p, b) =
 const ZWEI_EINTRAEGE = EINTRAEGE([{art: "ho", kommen: "06:03", gehen: "12:13", dauer: "06:00", pause: "00:10"}, {art: "dst", kommen: "17:36", gehen: "18:37", dauer: "01:01", pause: ""}], 360, 61);
 
 // Formular des Tages (Blatt am Handy, Spalte am Rechner), wie nach „Bearbeiten“
+// Mindestbreite der Ansicht neben der Spalte „Tag bearbeiten“; darunter bricht die Seite in eine Spalte um (grundlage.css @media max-width:1179px)
+const ANSICHT_MIN = 420;
 const FORMULAR_DES_TAGES = `const w = zeitDaneben() ? document.querySelector("#tag-daneben:not([hidden])") : document.querySelector("#blatt.auf #blatt-inh");
     if (!w || !w.querySelector("#e-ho") || !w.querySelector("#e-plus")) throw new Error("Formular von „Bearbeiten“ fehlt");`;
 export const DEMO_ZEIT = [
@@ -68,6 +70,14 @@ export const DEMO_ZEIT = [
     if (s.dataset.d !== zeitDatum) throw new Error("Spalte zeigt " + s.dataset.d + " statt " + zeitDatum);
     if (document.querySelector("#blatt.auf")) throw new Error("Blatt offen, obwohl das Formular daneben steht");
     if (document.querySelector('#inhalt [data-klick="tagBearbeiten"]')) throw new Error("Knopf „Bearbeiten“ am Rechner");`, {nur: "web"}],
+  // Mit Abmelden (Server hinter dem Anmeldedienst) ist die Seitenleiste 336 statt 308 px breit: die Ansicht neben der Spalte behält ihre Mindestbreite
+  // (Sichtung 08.12.2026: bei 1160 px nur 400 px, Umbruch darum schon unter 1180 px)
+  ["tag/daneben-mit-abmelden", "tag", `if (innerWidth < 1180) return "entfaellt"; abmeldenKnopf("Anna%20Beispiel"); await __ruhig();
+    const s = document.querySelector("#tag-daneben"), m = document.querySelector("#huelle > main");
+    if (s.hidden || !s.querySelector("#e-ho")) throw new Error("Formular steht mit Abmelden nicht in #tag-daneben");
+    const sr = s.getBoundingClientRect(), mr = m.getBoundingClientRect();
+    if (sr.left < mr.right) throw new Error("Spalte steht mit Abmelden nicht neben der Ansicht");
+    if (mr.width < ${ANSICHT_MIN}) throw new Error("Ansicht neben der Spalte nur " + Math.round(mr.width) + " px (mindestens ${ANSICHT_MIN})");`, {nur: "web"}],
   // Ungültige Eingabe in der Spalte, Speichern: die Meldung steht in der Spalte, der eingetippte Wert bleibt (bis 25.11.2026 woche/tag-daneben-fehler)
   ["tag/daneben-fehler", "tag", `const s = document.querySelector("#tag-daneben"); if (s.hidden) throw new Error("Spalte fehlt");
     __f("#tag-daneben #e-ho", "25:99"); const wert = s.querySelector("#e-ho").value; s.querySelector("#e-ok").click(); await __ruhig();
@@ -152,9 +162,18 @@ export const DEMO_ZEIT = [
   ["tag/tagesgrenze-9h", "tag", `freigabeGrenze = () => 540; const h = zeitHeuteIso();
     stempelDaten = {laeuft: true, art: "ho", start: h + "T08:00:00", start_text: "08:00", start_datum: h, sekunden: 60 * 60, heute: {}, t0: Date.now(),
       soll_erreicht_um: h + "T16:30:00", grenze_10h_um: h + "T17:30:00"}; stempelAnzeige(); await __ruhig();
-    const z = document.querySelector("#b-ziel"); if (!z || !z.innerText.includes("9-Stunden-Grenze um 17:30") || z.innerText.includes("10-Stunden")) throw new Error("Band: " + z?.innerText);
+    const z = document.querySelector("#b-ziel"); if (!z || !z.innerText.includes("9‑Stunden‑Grenze um 17:30") || z.innerText.includes("10-Stunden")) throw new Error("Band: " + z?.innerText);
     await stempelBlatt(); await __ruhig(); const f = document.querySelector("#blatt.auf #s-frei");
     if (!f || f.getAttribute("aria-label") !== "Über 9 Stunden freigegeben") throw new Error("Haken: " + f?.getAttribute("aria-label"));
+    blattZu(); await __ruhig();`],
+  // Auftrag 08.12. (A2): Tagesgrenze 9:30 h, sonst wie tag/tagesgrenze-9h. Das Band nennt „Tagesgrenze 9:30 h um 17:30“ am Stück, der Haken
+  // heißt „Über 9:30 Stunden freigegeben“
+  ["tag/tagesgrenze-930", "tag", `freigabeGrenze = () => 570; const h = zeitHeuteIso();
+    stempelDaten = {laeuft: true, art: "ho", start: h + "T08:00:00", start_text: "08:00", start_datum: h, sekunden: 60 * 60, heute: {}, t0: Date.now(),
+      soll_erreicht_um: h + "T16:30:00", grenze_10h_um: h + "T17:30:00"}; stempelAnzeige(); await __ruhig();
+    const z = document.querySelector("#b-ziel"); if (!z || !z.innerText.includes("Tagesgrenze 9:30\u00a0h um 17:30") || /Stunden.Grenze/.test(z.innerText)) throw new Error("Band: " + z?.innerText);
+    await stempelBlatt(); await __ruhig(); const f = document.querySelector("#blatt.auf #s-frei");
+    if (!f || f.getAttribute("aria-label") !== "Über 9:30 Stunden freigegeben") throw new Error("Haken: " + f?.getAttribute("aria-label"));
     blattZu(); await __ruhig();`],
 ];
 // Tag-Blatt mit den Karten „Art des Tages“ und „Zeiten“ (26.11.2026), Rückgängig-Leiste. Am Handy das Blatt, am Rechner die Spalte daneben.

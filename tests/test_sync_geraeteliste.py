@@ -16,7 +16,8 @@ from unittest import mock
 from daten import demo
 from daten import sicherung
 from daten import sync
-from daten.db import Db
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen
 
 PASSWORT = "geraeteliste-probe-wort"
 SAFARI_IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1")
@@ -34,16 +35,12 @@ class ZweiGeraete(unittest.TestCase):
         """Legt zwei Geräte mit eigenem Datenordner an einem gemeinsamen Ziel im Speicher an."""
         self.t = tempfile.TemporaryDirectory()
         self.addCleanup(self.t.cleanup)
-        self.ziel = sicherung.TestZiel("lokal")
+        self.ziel = TestZiel("lokal")
         (self.a, self.ordner_a), (self.b, self.ordner_b) = self.geraet("a"), self.geraet("b")
 
     def geraet(self, name):
         """Legt Ordner und Datenbank eines Geräts mit Passwort an und liefert beide."""
-        ordner = os.path.join(self.t.name, name)
-        os.makedirs(ordner)
-        db = Db(os.path.join(ordner, "zeiterfassung.db"), sicherung.geraet_lesen(ordner)["geraet"])
-        sicherung.passwort_setzen(ordner, PASSWORT)
-        return db, ordner
+        return testhilfen.geraet_anlegen(self.t.name, name, PASSWORT, "zeiterfassung.db")
 
     def sync_a(self, **umgebung):
         """Synchronisiert Gerät a mit den gegebenen Umgebungswerten."""

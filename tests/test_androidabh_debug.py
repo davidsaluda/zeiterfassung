@@ -35,7 +35,8 @@ class WidgetManifest(unittest.TestCase):
         # Entscheidung des Entwicklers 30.11.2026, tests/test_lokales_netz_android.py), nicht zum Widget.
         self.assertEqual(re.findall(r'<uses-permission android:name="([^"]+)"', self.manifest),
                          ["android.permission.INTERNET", "android.permission.ACCESS_LOCAL_NETWORK", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS",
-                          "android.permission.RECEIVE_BOOT_COMPLETED"])
+                          "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.REQUEST_INSTALL_PACKAGES",
+                          "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"])     # Selbst-Update (Auftrag 08.12.2026, tests/test_android_update_0812.py)
 
     def test_kein_regelmaessiger_takt(self):
         info = _lesen(HAUPT, "res", "xml", "widget.xml")

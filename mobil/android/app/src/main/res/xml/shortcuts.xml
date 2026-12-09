@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kurzbefehle am App-Symbol (ab Android 7.1): fest, ohne Bibliothek. Die Hülle nimmt nur diese drei Werte an und reicht eine Konstante an die Oberfläche. -->
+<!-- Kurzbefehle am App-Symbol (ab Android 7.1): fest, ohne Bibliothek. Ziel ist der nicht exportierte Alias Kurzbefehl (Fund 1, 08.12.2026). Die Hülle nimmt nur diese drei Werte an und reicht eine Konstante an die Oberfläche. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="kommen_ho"
@@ -10,7 +10,7 @@
         <intent
             android:action="de.zeiterfassung.app.KURZBEFEHL"
             android:targetPackage="de.zeiterfassung.app"
-            android:targetClass="de.zeiterfassung.app.MainActivity">
+            android:targetClass="de.zeiterfassung.app.Kurzbefehl">
             <extra android:name="kurzbefehl" android:value="kommen_ho" />
         </intent>
     </shortcut>
@@ -23,7 +23,7 @@
         <intent
             android:action="de.zeiterfassung.app.KURZBEFEHL"
             android:targetPackage="de.zeiterfassung.app"
-            android:targetClass="de.zeiterfassung.app.MainActivity">
+            android:targetClass="de.zeiterfassung.app.Kurzbefehl">
             <extra android:name="kurzbefehl" android:value="kommen_dst" />
         </intent>
     </shortcut>
@@ -36,7 +36,7 @@
         <intent
             android:action="de.zeiterfassung.app.KURZBEFEHL"
             android:targetPackage="de.zeiterfassung.app"
-            android:targetClass="de.zeiterfassung.app.MainActivity">
+            android:targetClass="de.zeiterfassung.app.Kurzbefehl">
             <extra android:name="kurzbefehl" android:value="gehen" />
         </intent>
     </shortcut>

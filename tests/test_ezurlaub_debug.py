@@ -6,7 +6,6 @@ Gleittag und Familientag an einem Werktag in der Elternzeit (Soll 0) lehnt das S
 (Feld ohne_stunden_urlaub) und zählen nicht (seit der Entscheidung des Entwicklers vom 29.11.2026). Grenzfälle: Beginn/Ende mitten im Monat, Jahreswechsel, Schaltjahr, Teilzeit davor.
 Nur erfundene Tage, nie die echte Datenbank."""
 import json
-import os
 import re
 import shutil
 import unittest
@@ -21,18 +20,12 @@ from routen.eingabe import Fehler
 from tests.vorlage import frisch
 from tests.test_gegen_tagleer_2911 import tag_seite, woche_seite
 from tests.test_gegen_taglive import oberflaeche, KEINE_UHR
+from tests.testhilfen import web_lesen as lesen  # noqa: E402
 
-WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "web")
 SCHALTER = "elternzeit_kuerzen"
 SPERRE = "In der Elternzeit wird kein Urlaub gebraucht."
 HINWEIS_ALT = "Zählt nicht: Elternzeit (0 Std.). Bitte ändern oder leeren."     # Entscheidung des Entwicklers 29.11.2026: zählt nicht
 MONTAG_EZ = date(2027, 4, 12)                  # Montag in der Elternzeit April bis Juni 2027
-
-
-def lesen(name: str) -> str:
-    """Quelltext einer Datei der Oberfläche."""
-    with open(os.path.join(WEB, name), encoding="utf-8") as f:
-        return f.read()
 
 
 def ez(von: date, bis: date, stunden: float = 0, art: str = "elternzeit") -> Abschnitt:
@@ -311,9 +304,6 @@ class Oberflaeche(unittest.TestCase):
 
     def test_hilfe(self):
         self.assertIn("§ 17 BEEG", lesen("seiten/hilfe.js"))
-
-    def test_hinweis_im_formular(self):
-        self.assertIn("alterTagHinweis(z)", lesen("bausteine/tagblatt.js").split("async function tagBearbeiten(")[1].split("\n}\n")[0])
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")

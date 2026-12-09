@@ -27,6 +27,7 @@ TAGESSUMME = "Summe {}"                     # letzte Blockzeile eines Tages mit 
 # Kopfzeile der CSV ist Text für die Person („Büro“); JSON-Schlüssel bleiben „dienststelle*“, weil Programme sie lesen (namen.md 5, S18a)
 HINWEIS_SPALTE = "hinweis"
 CSV_KOPF = {"dienststelle": "buero", "dienststelle_minuten": "buero_minuten"}
+BEFREIT_SPALTEN = ("dienstbefreiung", "dienstbefreiung_minuten")             # stundenweise Dienstbefreiung, nur wenn ein Tag sie hat (09.12.2026)
 
 
 def _kappzeit(db, t, zeitformat: str) -> dict:
@@ -42,7 +43,8 @@ def alle_tage(db, zeitformat: str = "hhmm") -> list:
              "ho_minuten": t.ho, "dienststelle_minuten": t.dst,
              **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_hhmm(t.pause)} if t.kommen >= 0 else {"kommen": "", "gehen": "", "pause": ""}),
              **_kappzeit(db, t, zeitformat),
-             "notiz": notiz_bereinigen(t.notiz), "attest": t.attest, "konto": t.konto}
+             "notiz": notiz_bereinigen(t.notiz), "attest": t.attest, "konto": t.konto,
+             **({"dienstbefreiung": fmt_dauer(t.befreit, zeitformat), "dienstbefreiung_minuten": t.befreit} if t.befreit else {})}
             for t in db.tage_alle()]
 
 
@@ -52,6 +54,14 @@ def mit_kappzeit(felder: list, zeilen: list) -> list:
         return felder
     i = felder.index("pause") + 1
     return [*felder[:i], "kappzeit", *felder[i:]]
+
+
+def mit_befreit(felder: list, zeilen: list) -> list:
+    """Spalten einer Tabelle, dazu am Ende die Spalten der stundenweisen Dienstbefreiung (BEFREIT_SPALTEN, die die Zeilen tragen), wenn ein Tag
+    sie hat; sonst unverändert, damit alte Auswertungen der CSV passen."""
+    if not any(z.get(BEFREIT_SPALTEN[0]) for z in zeilen):
+        return felder
+    return [*felder, *(f for f in BEFREIT_SPALTEN if any(f in z for z in zeilen))]
 
 
 def mit_hinweisen(zeilen: list, hinweise: dict) -> list:
@@ -70,7 +80,7 @@ def tage_csv(zeilen: list) -> bytes:
     o = io.StringIO()
     w = csv.writer(o, delimiter=";", lineterminator="\r\n")
     felder = mit_kappzeit(["datum", "art", "ho", "dienststelle", "ho_minuten", "dienststelle_minuten", "kommen", "gehen", "pause", "notiz", "attest", "konto"], zeilen)
-    felder = mit_hinweis(felder, zeilen)
+    felder = mit_hinweis(mit_befreit(felder, zeilen), zeilen)
     w.writerow([CSV_KOPF.get(f, f) for f in felder])
     for z in zeilen:
         w.writerow([_csv_sicher(z.get(f, "")) for f in felder])
@@ -90,7 +100,8 @@ def monat_zeilen(m: dict, hinweise: dict | None = None) -> list:
     „hinweis“ aus {Datum (ISO): Text} (dokument.hinweise_monat)."""
     hinweise = hinweise or {}
     return [_mit_bloecken(z, {"datum": z["datum"], "wochentag": z["wt"], "feiertag": notiz_bereinigen(z["feiertag"]), "arbeitstag": z["soll"], "soll": z["soll_zeit"], "ho": z["ho"],
-             "dienststelle": z["dst"], "kommen": z["kommen"], "gehen": z["gehen"], "pause": z["pause"], "art": z["art"], "notiz": notiz_bereinigen(z["notiz"]), "attest": z["attest"], "aufgefuellt": z["aufgefuellt"], **({HINWEIS_SPALTE: hinweise[z["datum"]]} if hinweise.get(z["datum"]) else {}),
+             "dienststelle": z["dst"], "kommen": z["kommen"], "gehen": z["gehen"], "pause": z["pause"], "art": z["art"], "notiz": notiz_bereinigen(z["notiz"]), "attest": z["attest"], "aufgefuellt": z["aufgefuellt"],
+             **({"dienstbefreiung": z["befreit"]} if z["befreit"] else {}), **({HINWEIS_SPALTE: hinweise[z["datum"]]} if hinweise.get(z["datum"]) else {}),
              **({"kappzeit": z["kappzeit"]} if z.get("kappzeit") else {})})
             for z in m["tage"]]
 
@@ -114,7 +125,7 @@ def tage_csv_monat(zeilen: list) -> bytes:
     o = io.StringIO()
     w = csv.writer(o, delimiter=";", lineterminator="\r\n")
     felder = mit_kappzeit(["datum", "wochentag", "feiertag", "arbeitstag", "soll", "ho", "dienststelle", "kommen", "gehen", "pause", "art", "notiz", "attest", "aufgefuellt"], zeilen)
-    felder = mit_hinweis(felder, zeilen)
+    felder = mit_hinweis(mit_befreit(felder, zeilen), zeilen)
     w.writerow([CSV_KOPF.get(f, f) for f in felder])
     for z in (x for tag in zeilen for x in _csv_tag(tag)):
         w.writerow([JA_NEIN[bool(z[f])] if f == "arbeitstag" and z[f] != "" else _csv_sicher(z.get(f, "")) for f in felder])
@@ -123,7 +134,8 @@ def tage_csv_monat(zeilen: list) -> bytes:
 
 # ---------------------------------------------------------------- Kalender (.ics)
 ICS_ARTEN = {"urlaub": "Erholungsurlaub", "angespart": "Angesparter Urlaub", "gleittag": "Gleittag", "krank": "Krank", "krank_attest": "Krank (mit Attest)",
-             "familientag": "Familientag", "elternzeit": "Elternzeit", "freizeit": "Freizeitausgleich", "sonderurlaub_tag": "Sonderurlaub", "kind_krank": "Kind krank"}
+             "familientag": "Familientag", "elternzeit": "Elternzeit", "freizeit": "Freizeitausgleich", "sonderurlaub_tag": "Sonderurlaub", "kind_krank": "Kind krank",
+             "dienstbefreiung_tag": "Dienstbefreiung"}
 ICS_UID_ALT = {"Erholungsurlaub": "urlaub", "Angesparter Urlaub": "urlaub"}   # UID-Teil wie vor der Umbenennung 30.11.2026: erneuter Import ersetzt statt doppelt
 
 

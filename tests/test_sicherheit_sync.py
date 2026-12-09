@@ -3,13 +3,16 @@
 gemerkte Schlüssel nach einem Passwortwechsel, Regeln einer neueren Version, Grenze der Fassung, Sicherung vor der Synchronisierung,
 Zeitlimit für den eigenen Server, Zurücksetzen der Gerätedatei und Koppeln neben einem eigenen Server.
 Alle Daten sind erfunden, die Passwörter stehen nur für diese Tests hier."""
+import hashlib
 import http.server
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from datetime import date, datetime
 
 from daten import sync
@@ -17,6 +20,8 @@ from daten import konfig
 from daten import sicherung
 from daten.db import Db
 from tests.vorlage import SERVER_TAKT
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen
 
 PASSWORT, NEU = "Sync-Test-2033", "Sync-Neu-2033"
 MO, DI = date(2033, 5, 2), date(2033, 5, 3)
@@ -30,7 +35,7 @@ class ZweiGeraete(unittest.TestCase):
         self.runden = sicherung.RUNDEN
         sicherung.RUNDEN = sicherung.RUNDEN_MIN
         self.t = tempfile.TemporaryDirectory()
-        self.ziel = sicherung.TestZiel("drive")
+        self.ziel = TestZiel("drive")
         (self.a, self.oa), (self.b, self.ob) = self.geraet("a"), self.geraet("b")
         for _ in range(2):
             self.ab(self.a, self.oa, PASSWORT)
@@ -44,11 +49,7 @@ class ZweiGeraete(unittest.TestCase):
 
     def geraet(self, name):
         """Neues Gerät mit Datenordner und Sync-Passwort."""
-        ordner = os.path.join(self.t.name, name)
-        os.makedirs(ordner)
-        db = Db(os.path.join(ordner, "zeiterfassung.db"), sicherung.geraet_lesen(ordner)["geraet"])
-        sicherung.passwort_setzen(ordner, PASSWORT)
-        return db, ordner
+        return testhilfen.geraet_anlegen(self.t.name, name, PASSWORT, "zeiterfassung.db")
 
     def ab(self, db, ordner, passwort=None):
         """Eine Synchronisierung dieses Geräts mit dem gemeinsamen Ziel."""
@@ -85,8 +86,9 @@ class WiederherstellenBehaeltZaehler(ZweiGeraete):
         self.ab(self.a, self.oa)
         self.assertEqual((self.ho(self.a, MO), self.ho(self.b, MO)), (480, 480))
 
-    def test_ohne_neue_eingabe_gleicht_das_geraet_sich_den_anderen_an(self):
-        """Kein stilles Auseinanderlaufen: Nach dem Einspielen liest das Gerät die Dateien der anderen neu."""
+    def test_ohne_neue_eingabe_gilt_der_eingespielte_stand_ueberall(self):
+        """Kein stilles Auseinanderlaufen: Nach dem Einspielen liest das Gerät die Dateien der anderen neu. Seit Sync-Fund 5 (08.12.2026)
+        gewinnt dabei der eingespielte Stand und geht an die anderen Geräte, statt deren neueren Stand zurückzuholen."""
         self.a.tag_setzen(MO, 100, 0, "", "")
         self.ab(self.a, self.oa)
         self.ab(self.b, self.ob)
@@ -100,7 +102,8 @@ class WiederherstellenBehaeltZaehler(ZweiGeraete):
         sicherung.wiederherstellen(self.a, self.oa, roh)
         self.assertEqual(self.ho(self.a, MO), 100)
         self.ab(self.a, self.oa)
-        self.assertEqual(self.ho(self.a, MO), self.ho(self.b, MO))
+        self.ab(self.b, self.ob)
+        self.assertEqual((self.ho(self.a, MO), self.ho(self.b, MO)), (100, 100))
 
     def test_zaehler_steigt_ueber_den_stand_vor_dem_einspielen(self):
         """Auch zweimal hintereinander und nach dem Zurücksetzen mit einer leeren Datenbank (Werkseinstellungen)."""
@@ -417,6 +420,8 @@ class SicherungVorDemSync(ZweiGeraete):
     def kopien(self):
         """Die Sicherungen vor der Synchronisierung, älteste zuerst."""
         ordner = os.path.join(self.oa, "sicherung")
+        if not os.path.isdir(ordner):                            # ohne Einspielen beim Einrichten noch keine Kopie (Fund Sync 4)
+            return []
         return sorted((os.path.join(ordner, n) for n in os.listdir(ordner) if n.startswith(sync.VOR_SYNC)), key=os.path.getmtime)
 
     def test_zwei_sicherungen_in_einer_sekunde(self):
@@ -442,6 +447,103 @@ class SicherungVorDemSync(ZweiGeraete):
         self.assertEqual(len(namen), 5)
         self.assertTrue(namen[-1].startswith(f"{sync.VOR_SYNC}2033-05-02"))
         self.assertNotIn(f"{sync.VOR_SYNC}2099-01-01_000000.db", namen)
+
+
+    def test_lokaler_fehler_beim_sichern_ist_kein_netzfehler(self):
+        """Fund Server 24 (08.12.2026): Scheitert die Sicherung vor dem Einspielen auf diesem Gerät (Rechte, Platz), meldet der Sync das
+        mit eigenem Text, versucht es nicht still wieder und spielt nichts ohne Sicherung ein."""
+        self.b.tag_setzen(MO, 480, 0, "", "")
+        self.ab(self.b, self.ob)
+
+        def scheitert(*_):
+            """Wie ein Sicherungsordner ohne Schreibrecht."""
+            raise PermissionError(13, "kein Zugriff")
+        with unittest.mock.patch.object(sync, "vor_sync_sichern", scheitert):
+            with self.assertRaises(ValueError) as fehler:
+                self.ab(self.a, self.oa)
+        self.assertEqual(str(fehler.exception), sync.SICHERUNG_LOKAL)
+        self.assertFalse(getattr(fehler.exception, "wiederholen", False))
+        self.assertIsNone(self.ho(self.a, MO))
+
+    def test_volle_platte_beim_sichern_ist_kein_netzfehler(self):
+        """Nachbesserung Fund Server 24: Volle Platte oder fehlende Rechte melden sich beim Kopieren als sqlite3.OperationalError, nicht als OSError;
+        auch dann eigener Text und nichts eingespielt."""
+        self.b.tag_setzen(MO, 480, 0, "", "")
+        self.ab(self.b, self.ob)
+
+        def voll(*_):
+            """Wie sqlite3.backup auf eine volle Platte."""
+            raise sqlite3.OperationalError("database or disk is full")
+        with unittest.mock.patch.object(Db, "_kopieren", voll):
+            with self.assertRaises(ValueError) as fehler:
+                self.ab(self.a, self.oa)
+        self.assertEqual(str(fehler.exception), sync.SICHERUNG_LOKAL)
+        self.assertIsNone(self.ho(self.a, MO))
+
+    def test_geraetedatei_mit_fsync_vor_dem_ersetzen(self):
+        """Fund Server 18 (08.12.2026): geraet.json wird erst auf die Platte gezwungen, dann ersetzt (sonst bei Stromausfall leer)."""
+        ablauf = []
+        echt_fsync, echt_replace = os.fsync, os.replace
+        with unittest.mock.patch("os.fsync", lambda fd: (ablauf.append("fsync"), echt_fsync(fd))), \
+                unittest.mock.patch("os.replace", lambda a, b: (ablauf.append("replace"), echt_replace(a, b))):
+            sicherung.geraet_aendern(self.oa, geraet_name="Test")
+        self.assertEqual(ablauf[:2], ["fsync", "replace"])
+
+
+class ServerAttrappe(TestZiel):
+    """Ablage wie der eigene Server (NetzZiel): eigene Merkliste, die Liste nennt die SHA-256 jeder Datei, die Datei dort kann ersetzt werden."""
+    art, merk, summe_vergleichen = "server", "netz:", True
+
+    def sync_namen(self) -> list:
+        """Namen der Sync-Dateien; merkt dabei ihre Summen wie NetzZiel."""
+        namen = super().sync_namen()
+        self.summen = {n: hashlib.sha256(self.dateien[n]).hexdigest() for n in namen}
+        return namen
+
+
+class OhneAenderungKeinNeuesAblegen(ZweiGeraete):
+    """Fund Sync 4 (08.12.2026): Am eigenen Server legte jedes Gerät jede Runde neu ab (neuer Einmalwert, neue Bytes); die anderen lasen sie
+    jedes Mal neu und legten jedes Mal eine Sicherung vor dem Synchronisieren an. Nach 5 Runden ohne Änderung waren die Schutzkopien durchrotiert."""
+
+    def setUp(self):
+        """Zwei Geräte am Server statt am Ordner, beide haben schon zweimal synchronisiert."""
+        super().setUp()
+        self.ziel = ServerAttrappe()
+        for _ in range(2):
+            self.ab(self.a, self.oa, PASSWORT)
+            self.ab(self.b, self.ob, PASSWORT)
+
+    def kopien(self, ordner):
+        """Namen der Sicherungen vor dem Synchronisieren im Datenordner."""
+        sicherung_ordner = os.path.join(ordner, "sicherung")
+        return {n for n in os.listdir(sicherung_ordner) if n.startswith(sync.VOR_SYNC)} if os.path.isdir(sicherung_ordner) else set()
+
+    def test_runden_ohne_aenderung(self):
+        dateien, kopien = dict(self.ziel.dateien), self.kopien(self.ob)
+        for _ in range(3):
+            self.ab(self.a, self.oa, PASSWORT)
+            self.ab(self.b, self.ob, PASSWORT)
+        self.assertEqual(self.ziel.dateien, dateien)                # nichts geändert: keine Datei neu abgelegt
+        self.assertEqual(self.kopien(self.ob), kopien)              # und keine Sicherung vor dem Synchronisieren
+
+    def test_ersetzte_datei_am_server_wird_neu_abgelegt(self):
+        """Liegt dort nicht mehr die zuletzt abgelegte Datei (etwa nach dem Zurückspielen einer Sicherung am Server), legt das Gerät neu ab."""
+        eigene = sicherung.sync_name(sicherung.geraet_lesen(self.oa)["geraet"])
+        alt = self.ziel.dateien[eigene]
+        self.ziel.dateien[eigene] = alt[:-1] + bytes([alt[-1] ^ 1])
+        self.ab(self.a, self.oa, PASSWORT)
+        self.assertNotIn(self.ziel.dateien[eigene], (alt, alt[:-1] + bytes([alt[-1] ^ 1])))
+
+    def test_kopie_nur_wenn_etwas_eingespielt_wird(self):
+        """Die Datei des anderen Geräts ist neu, bringt aber nichts Neues (es hat nur den eigenen Stand übernommen): keine Kopie."""
+        self.a.tag_setzen(MO, 100, 0, "", "")
+        self.ab(self.a, self.oa, PASSWORT)
+        kopien_b = self.kopien(self.ob)
+        self.ab(self.b, self.ob, PASSWORT)                          # B spielt den Tag ein: eine Kopie
+        self.assertEqual(len(self.kopien(self.ob) - kopien_b), 1)
+        kopien_a = self.kopien(self.oa)
+        self.ab(self.a, self.oa, PASSWORT)                          # A liest die neue Datei von B, darin nur der eigene Tag
+        self.assertEqual(self.kopien(self.oa), kopien_a)
 
 
 class Troepfeln(http.server.BaseHTTPRequestHandler):
@@ -511,6 +613,20 @@ class GeraetZuruecksetzen(unittest.TestCase):
             neu = sicherung.geraet_lesen(t)
             self.assertEqual(neu["geraet"], g["geraet"])
             self.assertEqual({k: v for k, v in neu.items() if k != "geraet"}, {k: v for k, v in sicherung._vorgabe().items() if k != "geraet"})
+
+    def test_altes_merkfeld_der_geraetedatei(self):
+        """Fund 17: abgleich_inhalt (bis 29.11.2026, seit dem je Ziel in abgleich_gelesen) gehört nicht mehr zur Gerätedatei.
+        Eine alte Datei damit bleibt lesbar, die Werkseinstellungen lassen nur die Felder der Vorgabe übrig."""
+        self.assertNotIn("abgleich_inhalt", sicherung._vorgabe())
+        with tempfile.TemporaryDirectory() as t:
+            pfad = os.path.join(t, sicherung.GERAET_DATEI)
+            alt = {**sicherung._vorgabe(), "abgleich_inhalt": "abc"}
+            with open(pfad, "w", encoding="utf-8") as f:
+                json.dump(alt, f)
+            self.assertEqual(sicherung.geraet_lesen(t)["geraet"], alt["geraet"])
+            sicherung.geraet_zuruecksetzen(t)
+            with open(pfad, encoding="utf-8") as f:
+                self.assertEqual(set(json.load(f)), set(sicherung._vorgabe()))
 
 
 class KoppelnNebenEigenemServer(unittest.TestCase):

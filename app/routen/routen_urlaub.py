@@ -1,6 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Routen des Urlaubs (aus server.py geschnitten, Runde 1.4): GET /api/urlaub/<jahr>, PUT /api/urlaub, PUT /api/familientage,
-GET /api/jahreswechsel, POST /api/jahreswechsel/ansparen und /erledigt;
+GET /api/jahreswechsel, POST /api/jahreswechsel/erledigt;
 dazu urlaub_speichern.
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
@@ -16,7 +16,7 @@ from kern import zutun
 from daten.db import Db, RESTURLAUB_BEHALTEN
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _datum, _jahr, _zahl
 
-JAHRESWECHSEL_WEGE = ("/api/jahreswechsel/ansparen", "/api/jahreswechsel/erledigt")
+JAHRESWECHSEL_ERLEDIGT = "/api/jahreswechsel/erledigt"
 EIGENE_FREI_MAX = 366                                        # Einträge in eigene_frei (ein Jahr)
 EIGENE_FREI_FORM = "eigene_frei: Liste mit höchstens 366 Tagen, je Tag ein Datum oder {datum, name}"
 EIGENE_FREI_JAHR = "eigene_frei: Jeder freie Tag muss im gewählten Jahr liegen"
@@ -124,17 +124,15 @@ class UrlaubRouten:
 
     def _jahreswechsel(self, m, p, db, demo_an):
         """Jahreswechsel-Helfer (funktionen.md 4): GET /api/jahreswechsel (Karte oder null; in der Demo immer null),
-        POST /api/jahreswechsel/ansparen {"tage": ganze Zahl}, POST /api/jahreswechsel/erledigt {"id": Schritt oder "aus"}. Fehler 400 bei falscher Eingabe."""
+        POST /api/jahreswechsel/erledigt {"id": Schritt oder "aus"}. Fehler 400 bei falscher Eingabe."""
         if m == "GET" and p == "/api/jahreswechsel":
             self._senden(200, None if demo_an else zutun.jahreswechsel(db, date.today(), self._zutun_stand()))
             return None
-        if m != "POST" or p not in JAHRESWECHSEL_WEGE:
+        if m != "POST" or p != JAHRESWECHSEL_ERLEDIGT:
             return NICHT_ZUSTAENDIG
         b = self._body()
         try:
-            if p == "/api/jahreswechsel/ansparen":
-                return zutun.jahreswechsel_ansparen(db, date.today(), b.get("tage"))
             db.jahreswechsel_abhaken(date.today().year - 1, b.get("id"))
-        except konfig.Meldung as e:                           # AnsparFehler, KonfigFehler; andere ValueError: allgemeine Meldung (server)
+        except konfig.Meldung as e:                           # KonfigFehler; andere ValueError: allgemeine Meldung (server)
             raise Fehler(str(e))
         return {"ok": True}

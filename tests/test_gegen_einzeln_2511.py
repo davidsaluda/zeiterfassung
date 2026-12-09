@@ -24,7 +24,7 @@ from kern import bericht  # noqa: E402
 from kern.regeln import Abschnitt  # noqa: E402
 from routen.eingabe import Fehler  # noqa: E402
 from routen.routen_zeiten import tag_speichern  # noqa: E402
-from tests.vorlage import frisch  # noqa: E402
+from tests.vorlage import frisch, standard_db  # noqa: E402
 
 EINTRAG_FELDER = ("eintraege", "eintraege_pause", "eintraege_summe", "pausen")   # pausen: Leiste der Seite Tag (05.12.2026)
 
@@ -147,9 +147,7 @@ class EinzelnAendern(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine frische Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def speichern(self, liste):
         """Speichert die Einträge am Testtag über tag_speichern und liefert die Antwort."""

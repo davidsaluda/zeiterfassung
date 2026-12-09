@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 
@@ -17,6 +16,7 @@ from webtext import block, lesen  # noqa: E402
 from test_ui_abwesenheit import ZEIT_HELFER, _helfer  # noqa: E402
 from daten import konfig  # noqa: E402
 from kern import regeln  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 TAGBLATT = "bausteine/tagblatt.js"
 STUBS = "const saldoKlasse = m => m < 0 ? 'minus' : (m > 0 ? 'plus' : ''); const minuten = t => 0; const uhrText = z => '';"
@@ -32,10 +32,7 @@ def node(seite: str, aufruf: str, konfig: dict = None, vorher: str = "") -> obje
                       "const window = globalThis; const hoModus = () => KONFIG.ho_modus; const einOrt = () => ({kein: 'dst', nur: 'ho'})[hoModus()] || '';",
                       "const sym = n => '';", _helfer(), lesen("bausteine/dauer.js"), vorher, lesen(seite),
                       f"(async () => console.log(JSON.stringify(await ({aufruf}))))();"])
-    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 def tag(datum: str, **mehr) -> dict:

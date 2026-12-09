@@ -7,13 +7,13 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.…“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
 from kern import bericht  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 # Einzeilige Helfer der Grundlage, die die Seiten brauchen (werden aus dem Quelltext übernommen, nicht nachgebaut)
 HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const de =", "const iso =",
@@ -46,10 +46,7 @@ def node(seite: str, aufruf: str, api: dict = None, konfig: dict = None, hash_: 
                       "async function api(m, p, b) { GESENDET.push([m, p, b]); const a = ANTWORT[m + ' ' + p]; if (a === undefined) throw new Error('keine Antwort: ' + m + ' ' + p); return a; }",
                       _helfer(), webtext.lesen("bausteine/dauer.js"), webtext.lesen("bausteine/zeitnavi.js"), webtext.lesen("bausteine/formate.js"), webtext.lesen(seite),
                       f"(async () => console.log(JSON.stringify(await ({aufruf}))))();"])
-    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")     # über stdin: als -e wäre es über der Grenze der Windows-Befehlszeile
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 def monat_tag(tag: int, **mehr) -> dict:

@@ -442,14 +442,6 @@ class ResturlaubFristAmJahresrand(MitRegelnAbWerk):
         db.tag_setzen(date(2025, 7, 1), 0, 0, "urlaub", "")
         self.assertEqual([e["id"] for e in zutun._resturlaub(db, date(2027, 1, 10))], ["resturlaub-2025", "resturlaub-2026"])
 
-class AnsparenOhneRest(MitRegelnAbWerk):
-    """Jahreswechsel-Karte, Schritt „ansparen“ (zutun._ansparen_erledigt): erledigt erst, wenn kein Rest mehr da ist (ein halber Tag zählt)."""
-
-    def test_halber_tag_ist_noch_offen(self):
-        """zutun.py:483:20: Rest 0 erledigt, Rest 0,5 nicht (ohne Merker, Konto, Übertrag von Hand)."""
-        db, heute = frisch(), date(2027, 1, 10)
-        self.assertEqual((zutun._ansparen_erledigt(db, heute, 0, set()), zutun._ansparen_erledigt(db, heute, 0.5, set())), (True, False))
-
 
 if __name__ == "__main__":
     unittest.main()

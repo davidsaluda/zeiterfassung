@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import sys
 import threading
 import time
@@ -23,8 +24,9 @@ from daten import protokoll
 from daten import sicherung
 from daten import stempel
 from daten import update
-from daten.db import SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, RESTURLAUB_BEHALTEN_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig
-from kern.regeln import ABSCHNITT_ARTEN, ARTEN, BUERO_TAGE_MAX, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
+import urheber
+from daten.db import KOPIEN_BEHALTEN, alte_kopien_loeschen, SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, RESTURLAUB_BEHALTEN_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig, vereinen
+from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, DIENSTBEFREIUNG, BUERO_TAGE_MAX, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
 
 VERMERK_ALT = ("vermerk", "geprueft")                         # Felder am Tag bis 26.11.2026 (Format 5 bis 8), heute ohne Bedeutung
 PROFIL_TEXT_MAX = konfig.PROFIL_DATEI_MAX                     # ein eigenes Profil als Text: höchstens so lang wie eine Profil-Datei
@@ -52,12 +54,16 @@ PROFIL_TEXT_MAX = konfig.PROFIL_DATEI_MAX                     # ein eigenes Prof
 # 11 seit 02.12.2026: Pause von Hand ausdrücklich 0 in den Einträgen je Tag (regeln.PAUSE_AUS = −1, keine Pflichtpause für diesen Eintrag). Format 10
 # verwarf solche Einträge still, zeigte den Tag als eine Zeile und rechnete beim nächsten „Gehen“ die Pflichtpause wieder ein; mit 11 meldet es
 # „bitte aktualisieren“. Gespeicherte 0 bleibt „leer = Regel“, alte Daten brauchen keine Umstellung.
-FORMAT = 11
+# 12 seit 09.12.2026: Dienstbefreiung (Tag-Art dienstbefreiung_tag, Tag-Feld befreit = Minuten stundenweise). Format 11 lehnte die unbekannte Art
+# und das Feld ab; mit 12 meldet es „bitte aktualisieren“. Dateien bis Format 11 ohne das Feld gelten weiter (befreit 0).
+FORMAT = 12
 MAX_SAETZE = 200_000
 FASSUNG_MAX = 10 ** 9                                       # höchster Zähler in einer fremden Datei
 FASSUNG_RAND = ZAEHLER_AB_MAX                              # eigener Zähler darüber: nicht übernehmen, sonst zählt dieses Gerät über FASSUNG_MAX und seine Datei gilt überall als ungültig
 GERAET = re.compile(r"[0-9a-z]{1,32}")
 HIER, DORT = "hier", "dort"
+SICHERUNG_LOKAL = ("Die Sicherung vor dem Synchronisieren ließ sich auf diesem Gerät nicht anlegen (Speicher voll oder keine Schreibrechte "
+                   "im Ordner „sicherung“). Es wurde nichts übernommen.")
 UNGUELTIG = "Die Sync-Datei eines anderen Geräts ist ungültig und wurde nicht übernommen."
 ZU_NEU = "Ein anderes Gerät benutzt eine neuere Version der App. Bitte die App auf diesem Gerät aktualisieren."
 GERAET_UNBEKANNT = "Dieses Gerät ist beim Synchronisieren nicht (mehr) dabei."
@@ -105,11 +111,6 @@ def vergleichen(a: dict, b: dict) -> str:
     a_vorn = any(n > b.get(g, 0) for g, n in a.items())
     b_vorn = any(n > a.get(g, 0) for g, n in b.items())
     return "getrennt" if a_vorn and b_vorn else "a" if a_vorn else "b" if b_vorn else "gleich"
-
-
-def vereinen(a: dict, b: dict) -> dict:
-    """Fassung, die alles kennt, was a oder b kennt (je Gerät der höhere Zähler)."""
-    return {g: max(a.get(g, 0), b.get(g, 0)) for g in set(a) | set(b)}
 
 
 def _inhalt(s: dict):
@@ -171,16 +172,18 @@ def _wert_tag(schluessel, w):
         w = {**w, "kommen": -1, "gehen": -1, "pause": 0}       # Gerät mit einer Fassung vor Kommen/Gehen/Pause
     if isinstance(w, dict):
         w = {k: v for k, v in w.items() if k not in VERMERK_ALT}   # Gerät mit Format 5 bis 8: Vermerk und geprüft fallen still weg
+        w = {"befreit": 0, **w}                                   # Gerät mit Format bis 11: ohne stundenweise Dienstbefreiung
     _felder(w, TAG_FELDER)
     if w["art"] not in ARTEN or (w["konto"] and not JAHR_MIN <= _ganz(w["konto"], 0, JAHR_MAX)):
         raise ValueError("Tag")
     if w["attest"] != "":
         _tag(w["attest"])
-    if not tageszeit_gueltig(w["ho"], w["dst"], w["art"]) or not uhrzeiten_gueltig(w["kommen"], w["gehen"], w["pause"]):
+    if not tageszeit_gueltig(w["ho"], w["dst"], w["art"]) or not uhrzeiten_gueltig(w["kommen"], w["gehen"], w["pause"]) or not befreit_gueltig(w["befreit"]):
         raise ValueError("Tag")
     notiz = notiz_bereinigen(w["notiz"]) if isinstance(w["notiz"], str) else w["notiz"]   # alte Anmerkungen aus dem Import mit Zeilenumbruch: bereinigen statt die Datei abzulehnen
     return {"ho": w["ho"], "dst": w["dst"], "art": w["art"], "notiz": _text(notiz, NOTIZ_MAX), "konto": _ganz(w["konto"], 0, JAHR_MAX),
-            "attest": w["attest"], "freigabe": _ganz(w["freigabe"], 0, 1), "kommen": w["kommen"], "gehen": w["gehen"], "pause": w["pause"]}
+            "attest": w["attest"], "freigabe": _ganz(w["freigabe"], 0, 1), "kommen": w["kommen"], "gehen": w["gehen"], "pause": w["pause"],
+            "befreit": w["befreit"]}
 
 
 def _wert_jahr(schluessel, w):
@@ -362,6 +365,11 @@ def geraet_name_setzen(daten_ordner: str, name) -> None:
 def paket_lesen(roh: bytes) -> dict:
     """-> {(art, schluessel): Eintrag}. SyncFehler, wenn die Datei nicht passt; dann wird nichts übernommen.
     Ausnahme: Ein eigenes Profil mit ungültigem Inhalt fehlt nur selbst (ProfilUngueltig), ebenso der alte Sammelsatz „profile“."""
+    return _paket_lesen(roh)[0]
+
+
+def _paket_lesen(roh: bytes) -> tuple:
+    """Wie paket_lesen -> (Sätze, Zahl der übersprungenen eigenen Profile)."""
     try:
         d = json.loads(roh.decode("utf-8"))
         if not isinstance(d, dict) or not isinstance(d.get("format"), int) or isinstance(d.get("format"), bool):
@@ -370,7 +378,7 @@ def paket_lesen(roh: bytes) -> dict:
             raise SyncFehler(ZU_NEU)
         if d["format"] < 1 or not isinstance(d.get("saetze"), list) or len(d["saetze"]) > MAX_SAETZE:
             raise ValueError("Format")
-        saetze, schluessel = {}, set()
+        saetze, schluessel, profile_fehlen = {}, set(), 0
         for s in d["saetze"]:
             if _sammel_profile(s):
                 continue
@@ -381,9 +389,10 @@ def paket_lesen(roh: bytes) -> dict:
             try:
                 k, e = satz_pruefen(s)
             except ProfilUngueltig:
+                profile_fehlen += 1
                 continue
             saetze[k] = e
-        return saetze
+        return saetze, profile_fehlen
     except SyncFehler:
         raise
     except (ValueError, TypeError, KeyError, RecursionError):
@@ -392,8 +401,9 @@ def paket_lesen(roh: bytes) -> dict:
 
 # ---- Zusammenführen
 
-def zusammenfuehren(db, fremd: dict) -> dict:
-    """Die Einträge eines anderen Geräts mit den eigenen zusammenführen. -> {"uebernommen", "konflikte" (aus dieser Datei), "gleich",
+def zusammenfuehren(db, fremd: dict, vorher=None) -> dict:
+    """Die Einträge eines anderen Geräts mit den eigenen zusammenführen. vorher() läuft nur, wenn sich hier etwas ändert, unmittelbar vor dem
+    Schreiben (die Sicherung vor dem Synchronisieren, vor_sync_sichern); wirft es, bleibt alles unverändert. -> {"uebernommen", "konflikte" (aus dieser Datei), "gleich",
     "uebersprungen" (Sätze mit einem Zähler dieses Geräts, den es nie vergeben hat: nicht übernommen, U1)}."""
     with db.lock:
         eigene, offen = db.saetze(), db.konflikte()
@@ -420,6 +430,8 @@ def zusammenfuehren(db, fremd: dict) -> dict:
         jetzt = {**eigene, **nehmen}
         erledigt = [k for k, f in offen.items() if k not in neu and k in jetzt
                     and (_inhalt(jetzt[k]) == _inhalt(f) or vergleichen(jetzt[k]["fassung"], f["fassung"]) == "a")]
+        if vorher and (nehmen or neu or erledigt):
+            vorher()
         db.saetze_schreiben(nehmen)
         db.konflikte_aendern(neu, erledigt)
         if nehmen:
@@ -439,28 +451,38 @@ def _zaehler_unbekannt(db, eigener, fremder: dict, untergrenze: int) -> bool:
 
 def entscheiden(db, art: str, schluessel: str, wahl: str) -> None:
     """Einen Konflikt auflösen: HIER = der Eintrag dieses Geräts gilt, DORT = der des anderen. Die Entscheidung ist eine neue Änderung,
-    die beide alten Fassungen kennt; sie setzt sich beim nächsten Synchronisieren auf allen Geräten durch."""
-    if wahl not in (HIER, DORT):
-        raise SyncFehler("Bitte wählen: dieses Gerät oder anderes Gerät")
-    with db.lock:
-        k = (art, schluessel)
-        fremd = db.konflikte().get(k)
-        if fremd is None:
-            raise SyncFehler("Diesen Konflikt gibt es nicht mehr")
-        eigener = db.saetze().get(k) or {"wert": None, "fassung": {}}
-        fassung = db.fassung_weiter(vereinen(eigener["fassung"], fremd["fassung"]))
-        gewaehlt = fremd if wahl == DORT else eigener
-        db.saetze_schreiben({k: {"wert": gewaehlt["wert"], "zeit": db.uhr().isoformat(timespec="seconds"), "geraet": db.geraet, "fassung": fassung}})
-        db.konflikte_aendern({}, [k])
-        konfig.laden(db)
+    die beide alten Fassungen kennt; sie setzt sich beim nächsten Synchronisieren auf allen Geräten durch. SyncFehler bei falscher Wahl
+    oder wenn es den Konflikt nicht mehr gibt."""
+    _aufloesen(db, [(art, schluessel)], wahl)
 
 
 def alle_entscheiden(db, wahl: str) -> int:
-    """Löst alle offenen Konflikte mit derselben Wahl (HIER oder DORT) auf und gibt ihre Anzahl zurück."""
-    offen = list(db.konflikte())
-    for art, schluessel in offen:
-        entscheiden(db, art, schluessel, wahl)
+    """Löst alle offenen Konflikte mit derselben Wahl (HIER oder DORT) auf und gibt ihre Anzahl zurück. Ohne offene Konflikte ist nichts zu tun."""
+    with db.lock:
+        offen = list(db.konflikte())
+        if offen:
+            _aufloesen(db, offen, wahl)
     return len(offen)
+
+
+def _aufloesen(db, schluessel: list, wahl: str) -> None:
+    """Löst die Konflikte (art, schluessel) mit derselben Wahl: Konflikte und Sätze einmal lesen, alles zusammen schreiben, Regeln einmal laden.
+    Sonst wüchse das Entscheiden vieler Konflikte (erster Sync zweier gefüllter Geräte) quadratisch. SyncFehler wie bei entscheiden."""
+    if wahl not in (HIER, DORT):
+        raise SyncFehler("Bitte wählen: dieses Gerät oder anderes Gerät")
+    with db.lock:
+        konflikte, saetze, neu = db.konflikte(), db.saetze(), {}
+        for k in schluessel:
+            fremd = konflikte.get(k)
+            if fremd is None:
+                raise SyncFehler("Diesen Konflikt gibt es nicht mehr")
+            eigener = saetze.get(k) or {"wert": None, "fassung": {}}
+            gewaehlt = fremd if wahl == DORT else eigener
+            neu[k] = {"wert": gewaehlt["wert"], "zeit": db.uhr().isoformat(timespec="seconds"), "geraet": db.geraet,
+                      "fassung": db.fassung_weiter(vereinen(eigener["fassung"], fremd["fassung"]))}
+        db.saetze_schreiben(neu)
+        db.konflikte_aendern({}, schluessel)
+        konfig.laden(db)
 
 
 # ---- Konflikte für die Oberfläche beschreiben
@@ -538,6 +560,7 @@ def inhalt_text(art: str, schluessel: str, wert) -> str:
     if art == "tag":
         teile = [f"Homeoffice {_hhmm(wert['ho'])}"] if wert["ho"] else []
         teile += [f"Büro {_hhmm(wert['dst'])}"] if wert["dst"] else []
+        teile += [f"{ARTEN[DIENSTBEFREIUNG]} {_hhmm(wert['befreit'])}"] if wert.get("befreit") else []   # fehlt bis Format 11
         teile += [ARTEN[wert["art"]]] if wert["art"] else []
         teile += [f"Notiz „{wert['notiz']}“"] if wert["notiz"] else []
         return ", ".join(teile) or "leer"
@@ -614,10 +637,15 @@ def konfliktliste(db) -> list:
 
 # ---- Ablauf: Dateien der anderen lesen, zusammenführen, eigenen Stand ablegen
 
-def _schluessel_fuer(g: dict, kopf: dict, passwort, abgeleitet: dict = None):
+ABLEITUNGEN_FEHL_MAX = 3                                   # PBKDF2-Rechnungen je Lauf, deren Probe scheitert (fremde Dateien mit je eigenem Salz)
+
+
+def _schluessel_fuer(g: dict, kopf: dict, passwort, abgeleitet: dict = None, begrenzt: bool = False):
     """Der Schlüssel zur Datei eines anderen Geräts: der eigene (gleiches Salz), ein früher gemerkter oder aus dem Passwort abgeleitet. None = Passwort nötig.
-    abgeleitet: (Salz, Runden) -> Schlüssel aus dem Passwort, schon in diesem Lauf gerechnet (N4, 22.11.2026): Eine fremde Ablage mit vielen Dateien
-    gleichen Salzes und falscher Probe erzwingt so nur einmal PBKDF2 (bis RUNDEN_MAX Runden), nicht je Datei. Die Probe prüft weiter jede Datei."""
+    abgeleitet: (Salz, Runden) -> [Schlüssel aus dem Passwort, Probe einmal bestanden], schon in diesem Lauf gerechnet (N4, 22.11.2026): Eine fremde
+    Ablage mit vielen Dateien gleichen Salzes und falscher Probe erzwingt so nur einmal PBKDF2 (bis RUNDEN_MAX Runden), nicht je Datei. Die Probe prüft
+    weiter jede Datei. begrenzt (Dateien der Ablage): Nach ABLEITUNGEN_FEHL_MAX Ableitungen ohne bestandene Probe rechnet der Lauf für kein
+    weiteres unbekanntes Salz mehr (Server-Fund 08.12.2026 Nr. 17: je Datei ein eigenes Salz); diese Dateien gelten als gesperrt."""
     salz = kopf["salz"].hex()
     if salz == g["salz"]:
         return bytes.fromhex(g["schluessel"]), False
@@ -626,14 +654,17 @@ def _schluessel_fuer(g: dict, kopf: dict, passwort, abgeleitet: dict = None):
     if passwort:
         abgeleitet = {} if abgeleitet is None else abgeleitet
         stand = (kopf["salz"], kopf["runden"])
-        try:
-            if stand not in abgeleitet:
-                abgeleitet[stand] = sicherung.schluessel_ableiten(passwort, *stand)
-        except UnicodeError:
-            return None, False
-        k = abgeleitet[stand]
-        if sicherung.probe_stimmt(k, kopf):
-            return k, True
+        if stand not in abgeleitet:
+            if begrenzt and sum(not bestanden for _, bestanden in abgeleitet.values()) >= ABLEITUNGEN_FEHL_MAX:
+                return None, False
+            try:
+                abgeleitet[stand] = [sicherung.schluessel_ableiten(passwort, *stand), False]
+            except UnicodeError:
+                return None, False
+        eintrag = abgeleitet[stand]
+        if sicherung.probe_stimmt(eintrag[0], kopf):
+            eintrag[1] = True
+            return eintrag[0], True
     return None, False
 
 
@@ -653,7 +684,7 @@ VOR_SYNC = "vor-abgleich-"
 MERKER = ("netz:", "ablage:", "github:")                   # Vorsilben der Merklisten je Ziel; ohne Vorsilbe: der Cloud-Ordner
 
 
-def vor_sync_sichern(db, daten_ordner: str, behalten: int = 5) -> None:
+def vor_sync_sichern(db, daten_ordner: str, behalten: int = KOPIEN_BEHALTEN) -> None:
     """Kopie der Datenbank im Ordner „sicherung“, bevor ein Synchronisieren Einträge eines anderen Geräts einspielt. Jedes Gerät sichert so sich selbst;
     die Kopie steht unter „Wiederherstellen“ zur Wahl. Die letzten fünf bleiben. Scheitert die Sicherung, findet das Synchronisieren nicht statt."""
     ordner = os.path.join(daten_ordner, "sicherung")
@@ -665,11 +696,10 @@ def vor_sync_sichern(db, daten_ordner: str, behalten: int = 5) -> None:
         pfad = f"{stamm}-{nr}.db"
     db.papierkorb_aufraeumen()                              # wie jede Sicherung: Abgelaufenes aus dem Papierkorb nicht mitnehmen
     db._kopieren(db.pfad, pfad)
-    alle = [os.path.join(ordner, f) for f in os.listdir(ordner) if f.startswith(VOR_SYNC) and f.endswith(".db")]
-    for alt in sorted(alle, key=lambda p: (os.path.getmtime(p), p))[:-behalten]:   # nach Alter, nicht nach Namen: Stand die Uhr einmal in der Zukunft, bliebe sonst die neue nie
-        os.remove(alt)
+    alte_kopien_loeschen(ordner, VOR_SYNC, pfad, behalten)
 
 
+ABGEMELDET = "abgemeldet"                                  # in sync_ziele: die Abmeldung (Modul aus) ist an diesem Ziel angekommen
 ABGESCHALTET = "Das Synchronisieren ist abgeschaltet (Einstellungen → Module und Profile)."
 
 
@@ -677,7 +707,10 @@ def modul_setzen(daten_ordner: str, aus_: bool) -> None:
     """Modul „Synchronisieren“ dieses Geräts ein- oder ausschalten. Die Wahl gilt nur hier und wird nicht synchronisiert:
     Schaltet eines von drei Geräten ab, synchronisieren die beiden anderen weiter (Wunsch vom 17.11.2026)."""
     if modul_wechselt(daten_ordner, aus_):
-        sicherung.geraet_aendern(daten_ordner, **{"abgleich_aus": bool(aus_), "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False, "abgleich_zaehlung": {}})
+        ziele = {k: ({f: w for f, w in v.items() if f != ABGEMELDET} if isinstance(v, dict) else v)        # eine Abmeldung von früher gilt nicht für das nächste Abschalten
+                 for k, v in sicherung.geraet_lesen(daten_ordner)["sync_ziele"].items()}
+        sicherung.geraet_aendern(daten_ordner, **{"abgleich_aus": bool(aus_), "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False,
+                                                 "abgleich_zaehlung": {}, "sync_ziele": ziele})
 
 
 
@@ -700,10 +733,16 @@ def letzter_offen(daten_ordner: str) -> bool:
     return bool(daten_ordner) and bool(sicherung.geraet_lesen(daten_ordner)["abgleich_aus"]) and not aus(daten_ordner)
 
 
-def abmelden_nach(daten_ordner: str, ergebnisse: list) -> None:
-    """Nach den Läufen eines Durchgangs (ergebnisse: Rückgaben von synchronisieren): abmelden, wenn das letzte Synchronisieren offen war,
-    mindestens ein Lauf stattfand und alle ok waren. Sonst bleibt es offen, und der nächste Durchgang versucht es wieder."""
-    if ergebnisse and all(e.get("ok") for e in ergebnisse) and letzter_offen(daten_ordner):
+def abmelden_nach(daten_ordner: str, ziel) -> None:
+    """Nach den Läufen eines Durchgangs (ziel: der Ordner oder None): abmelden, wenn das letzte Synchronisieren offen war und die Abmeldung an jedem
+    eingerichteten Ziel angekommen ist (sync_ziele, ABGEMELDET). Sonst bleibt es offen, und die Automatik versucht die übrigen Ziele weiter:
+    Ein Ziel, das gerade nicht dran oder nicht erreichbar war, zählte das Gerät sonst für immer als aktiv."""
+    if not letzter_offen(daten_ordner):
+        return
+    g = sicherung.geraet_lesen(daten_ordner)
+    ziele = [k for k, ja in _eingerichtet(g, ziel).items() if ja and k in g["sync_ziele"]]   # ein Ziel, das nie lief (Freigabe ohne Dienst), kennt das Gerät nicht
+    angekommen = lambda k: isinstance(s := g["sync_ziele"].get(k), dict) and s.get(ABGEMELDET) is True
+    if ziele and all(angekommen(k) for k in ziele):
         abmelden(daten_ordner)
 
 
@@ -783,6 +822,14 @@ def zaehlen(g: dict) -> tuple:
 # Reihenfolge der Schlösser, überall gleich: erst _SCHLOSS, dann db.lock, dann sicherung._schloss. Wer db.lock hält, wartet nie auf _SCHLOSS
 # (sonst Verklemmung mit der Automatik). RLock: Die Routen /api/abgleich* halten es und rufen darin synchronisieren.
 _SCHLOSS = threading.RLock()
+# Gesamtfrist eines Laufs: Er hält _SCHLOSS, und jede Datei eines anderen Geräts ist eine eigene Anfrage (GitHub bis 15 s Aufbau plus 3 × 15 s Lesen,
+# also bis 60 s je Datei). Nach SYNC_GESAMT Sekunden wird keine weitere Datei gelesen; so warten Passwortwechsel, Wiederherstellen und „Jetzt
+# synchronisieren“ höchstens die Frist plus eine Datei. 90 s: Eine Datei im schlechtesten Fall passt ganz hinein; ohne Netz dauerte ein
+# Lauf mit 10 Dateien zu je 200 Tagen 1,7 s, unverändert 0,01 s (gemessen 09.12.2026 unter Volllast), die Frist trifft also nur ein langsames Ziel. Das bis dahin Gelesene wird zusammengeführt und gemerkt, nur die eigene Datei nicht abgelegt:
+# So kommt auch bei dauerhaft langsamem Ziel jeder Lauf ein Stück weiter.
+SYNC_GESAMT = 90.0
+SYNC_FRIST = "Das Synchronisieren dauert zu lange. Der Rest folgt beim nächsten Synchronisieren."   # nicht ZIEL_WEG: Gelesenes ist schon übernommen
+STAND = "stand"                                            # in der Rückgabe von synchronisieren: Datenstand (db.gen), den die eigene Datei enthält (für die Automatik)
 
 
 def synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: datetime = None) -> dict:
@@ -799,6 +846,15 @@ def _hoehere_version(bisher: str, fremd) -> str:
     return bisher
 
 
+BIS_UPDATE = "@"                                           # Merkwert „Abdruck@App-Version“: Datei gilt nur mit dieser App-Version als gelesen
+
+
+def _merkwert(abdruck: str, ganz: bool) -> str:
+    """Wert der Merkliste für eine fremde Datei. ganz False (Profil, das erst eine neuere App kennt): mit der eigenen App-Version, damit die
+    Datei bis zum Update als gelesen gilt (keine Kopie vor dem Synchronisieren je Lauf) und nach dem Update neu gelesen wird."""
+    return abdruck if ganz else f"{abdruck}{BIS_UPDATE}{urheber.VERSION}"
+
+
 def _uebersprungen_gemerkt(g: dict) -> dict:
     """Die gemerkten Zähler übersprungener Sätze je Datei (geraet.json sync_uebersprungen, U1). Unbrauchbares (beschädigte Datei) fällt weg:
     Ein Zähler gilt nur mit Abdruck als Text und einer ganzen Zahl von 1 bis MAX_SAETZE (mehr Sätze hat keine Datei)."""
@@ -811,10 +867,12 @@ def _uebersprungen_gemerkt(g: dict) -> dict:
 def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: datetime = None) -> dict:
     """Ein Synchronisieren in zwei Durchgängen (funktionen.md 8.3): erst alle Dateien der anderen Geräte lesen und prüfen, dann zusammenführen.
     Kommt eine Datei aus einer neueren App (ZU_NEU), wird nichts zusammengeführt und die eigene Datei nicht abgelegt; andere Fehler gelten je Datei.
+    Nach SYNC_GESAMT kommt nur das schon Gelesene herein (gemerkt), dann SicherungFehler mit wiederholen.
     Schreibt das Ergebnis in den Stand des Geräts (auch bei Fehlern) und gibt es zurück. SicherungFehler/SyncFehler mit Text für die Oberfläche."""
     if aus(daten_ordner):
         raise SyncFehler(ABGESCHALTET)
     zeit = (jetzt or datetime.now()).isoformat(timespec="seconds")
+    frist = time.monotonic() + SYNC_GESAMT
     g = sicherung.geraet_lesen(daten_ordner)
     try:
         if not g["schluessel"]:
@@ -831,21 +889,26 @@ def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: d
         gelesen = {k: v for k, v in g["abgleich_gelesen"].items() if not dieses_ziel(k)}   # die Merkliste der anderen Ziele bleibt
         uebersprungen_alt = _uebersprungen_gemerkt(g)
         uebersprungen = {k: v for k, v in uebersprungen_alt.items() if not dieses_ziel(k)}   # ebenso; die dieses Ziels entstehen je Lauf neu
-        abgeleitet = {}                                       # (Salz, Runden) -> Schlüssel aus dem Passwort, je Lauf einmal gerechnet (_schluessel_fuer)
-        gepruefte, zu_neu = [], False                         # Durchgang 1: (Name, Abdruck, Sätze) jeder neuen Datei, die sich lesen lässt
+        abgeleitet = {}                                       # (Salz, Runden) -> [Schlüssel aus dem Passwort, Probe bestanden], je Lauf einmal gerechnet (_schluessel_fuer)
+        gepruefte, zu_neu, verschwunden, abgebrochen = [], False, False, False                       # Durchgang 1: (Name, Abdruck, Sätze, merken) jeder neuen Datei, die sich lesen lässt
         aktiv, weg = set(), set()                             # Geräte an diesem Ziel: synchronisieren noch / haben sich abgemeldet
         neueste_app = g["sync_app_neueste"]                   # Dateien im Zweig „unverändert“ werden nicht geöffnet: deshalb nie zurücksetzen, nur erhöhen
         geraete = _gemerkte_geraete(g)                        # Stand und App-Version der anderen Geräte für die Liste der Karte
         try:
             namen = sorted(ziel.sync_namen())
-            for name in namen:
+            # noch nie gelesene Dateien zuerst: Bricht die Frist einen Lauf ab, kommt der nächste trotzdem weiter
+            # shortcut: eine geänderte, schon gemerkte Datei hinter vielen anderen kann bei dauerhaft langsamem Ziel liegen bleiben; dann reihum lesen
+            for name in sorted(namen, key=lambda n: (merk + n in g["abgleich_gelesen"], n)):
                 if name == eigene_datei:
                     continue
+                if time.monotonic() > frist:                  # das schon Gelesene kommt noch herein (siehe SYNC_GESAMT)
+                    abgebrochen = True
+                    break
                 try:
                     roh = ziel.lesen(name)
                     abdruck = hashlib.sha256(roh).hexdigest()
-                    if g["abgleich_gelesen"].get(merk + name) == abdruck:          # unverändert seit dem letzten Sync: nichts Neues darin
-                        gelesen[merk + name] = abdruck
+                    if g["abgleich_gelesen"].get(merk + name) in (abdruck, _merkwert(abdruck, False)):   # unverändert seit dem letzten Sync: nichts Neues darin
+                        gelesen[merk + name] = g["abgleich_gelesen"][merk + name]
                         ergebnis["geraete"] += 1
                         (weg if merk + name in g["abgleich_weg"] else aktiv).add(name)
                         alt = uebersprungen_alt.get(merk + name)
@@ -856,7 +919,7 @@ def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: d
                         if "angaben" not in geraete.get(name, {}) and (datei := _datei_ansehen(g, roh)):
                             geraete[name] = _merkbar(*datei)
                         continue
-                    k, neu = _schluessel_fuer(g, sicherung.kopf_lesen(roh), passwort, abgeleitet)
+                    k, neu = _schluessel_fuer(g, sicherung.kopf_lesen(roh), passwort, abgeleitet, begrenzt=True)
                     if k is None:
                         ergebnis["gesperrt"] += 1
                         aktiv.add(name)
@@ -868,8 +931,14 @@ def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: d
                         g = sicherung.fremden_schluessel_merken(daten_ordner, sicherung.kopf_lesen(roh)["salz"].hex(), k.hex())
                     if kopf["art"] != "abgleich":
                         raise SyncFehler(UNGUELTIG)
-                    gepruefte.append((name, abdruck, paket_lesen(inhalt)))
+                    saetze, profile_fehlen = _paket_lesen(inhalt)
+                    # Profile, die erst eine neuere App kennt: nur bis zum Update als gelesen merken, damit sie danach hereinkommen (Hinweis über sync_app_neueste)
+                    merken = not (profile_fehlen and _hoehere_version(urheber.VERSION, kopf.get("app")) != urheber.VERSION)
+                    gepruefte.append((name, abdruck, saetze, merken))
                     (weg if _abgemeldet(inhalt) else aktiv).add(name)
+                except (sicherung.DateiFehlt, FileNotFoundError):     # zwischen Liste und Lesen verschwunden (Gerät eben entfernt): ohne sie weiter
+                    verschwunden = True
+                    continue
                 except (sicherung.SicherungFehler, SyncFehler) as e:      # eine kaputte Datei hält die anderen nicht auf
                     fehler = str(e) if isinstance(e, SyncFehler) else UNGUELTIG
                     zu_neu = zu_neu or fehler == ZU_NEU
@@ -877,39 +946,62 @@ def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: d
                 ergebnis.update(ok=False, fehler=ZU_NEU)
                 sicherung.geraet_aendern(daten_ordner, **{"abgleich": ergebnis, "sync_app_neueste": neueste_app})
                 return ergebnis
-            for name, abdruck, fremd in gepruefte:            # Durchgang 2
-                if not gesichert:                             # bevor fremde Einträge hereinkommen: den Stand dieses Geräts sichern (je Lauf einmal)
-                    vor_sync_sichern(db, daten_ordner)
+
+            def sichern():
+                """Bevor fremde Einträge hereinkommen: den Stand dieses Geräts sichern, je Lauf einmal und nur, wenn wirklich etwas eingespielt wird.
+                Fehler: SyncFehler(SICHERUNG_LOKAL), wenn die eigene Platte oder die Rechte die Kopie verhindern."""
+                nonlocal gesichert
+                if not gesichert:
+                    try:
+                        vor_sync_sichern(db, daten_ordner)
+                    except (OSError, sqlite3.Error):          # eigene Platte oder Rechte (sqlite3 meldet beides als OperationalError), nicht das Ziel: eigener Text, kein stilles Wiederholen
+                        raise SyncFehler(SICHERUNG_LOKAL)
                     gesichert = True
-                r = zusammenfuehren(db, fremd)
-                gelesen[merk + name] = abdruck
+
+            for name, abdruck, fremd, merken in gepruefte:    # Durchgang 2
+                r = zusammenfuehren(db, fremd, sichern)
+                gelesen[merk + name] = _merkwert(abdruck, merken)
                 ergebnis["geraete"] += 1
                 ergebnis["uebernommen"] += r["uebernommen"]
                 if r["uebersprungen"]:
                     uebersprungen[merk + name] = {"abdruck": abdruck, "zahl": r["uebersprungen"]}
                     ergebnis["uebersprungen"] += r["uebersprungen"]
+            if abgebrochen:                                   # Zählung, Abmelden und eigene Datei erst, wenn ein Lauf alle Dateien gesehen hat
+                # nicht erreichte Dateien und die eigene behalten ihren Merkwert: sonst führte der nächste Lauf sie neu zusammen und legte neu ab
+                # weg der zusammengeführten Dateien nachführen: Der nächste Lauf öffnet sie als „unverändert“ nicht und nimmt weg aus der Merkliste
+                zusammengefuehrt = {merk + n for n, *_ in gepruefte}
+                weg_liste = [k for k in g["abgleich_weg"] if k not in zusammengefuehrt] + [merk + n for n, *_ in gepruefte if n in weg]
+                sicherung.geraet_aendern(daten_ordner, **{"abgleich_gelesen": {**g["abgleich_gelesen"], **gelesen}, "abgleich_weg": weg_liste,
+                                                          "sync_uebersprungen": {**{k: v for k, v in uebersprungen_alt.items() if k not in gelesen}, **uebersprungen}, "sync_geraete": geraete,
+                                                          "sync_app_neueste": neueste_app})
+                frist_fehler = sicherung.SicherungFehler(SYNC_FRIST)
+                frist_fehler.wiederholen = True
+                raise frist_fehler
             zaehlung = {**{k: v for k, v in _zaehlung(g).items() if isinstance(v, dict)}, merk: {"aktiv": sorted(aktiv), "weg": sorted(weg)}}
             alle_aktiv, alle_weg = zaehlen({"abgleich_zaehlung": zaehlung})
             # Allein übrig: Alle anderen haben sich abgemeldet. Dann hört auch dieses Gerät auf und meldet sich mit diesem Sync selbst ab.
             # Nur wer seit dem Einschalten schon einen Partner hatte: Sonst schaltete sich das erste Gerät, das wieder einschaltet, sofort wieder ab.
-            allein = not g["abgleich_aus"] and g["abgleich_partner"] and not alle_aktiv and bool(alle_weg) and not fehler
-            eigenes = paket(db, abgemeldet=bool(g["abgleich_aus"]) or allein, angaben=eigene_angaben(g))
+            allein = not g["abgleich_aus"] and g["abgleich_partner"] and not alle_aktiv and bool(alle_weg) and not fehler and not verschwunden
+            abmeldung, stand = bool(g["abgleich_aus"]) or allein, db.gen    # stand vor dem Paket: was danach gespeichert wird, ist nicht darin
+            eigenes = paket(db, abgemeldet=abmeldung, angaben=eigene_angaben(g))
             abdruck = f"{sicherung.FORMAT}:{hashlib.sha256(eigenes).hexdigest()}"   # mit Format: nach einem Formatwechsel legt jedes Ziel neu ab
             veraltet = g["abgleich_format"] != sicherung.FORMAT and not eigener_stand   # die eigene Datei liegt noch im alten Format im Ordner (Stand vor einem Update)
             # Was dort liegt, steht in der Merkliste dieses Ziels (ein anderes Ziel ändert daran nichts). Das alte gemeinsame abgleich_inhalt
             # (bis 29.11.2026) wird nicht mehr gelesen: Es sagt nicht, in welchem Ziel die Datei lag; ohne Eintrag legt jedes Ziel einmal neu ab.
-            schreiben = (abdruck != g["abgleich_gelesen"].get(merk + eigene_datei) or eigene_datei not in namen or veraltet
-                         or getattr(ziel, "immer_ablegen", False))
+            merkwert = _eigener_merkwert(ziel, abdruck, getattr(ziel, "summen", {}).get(eigene_datei, ""))
+            schreiben = merkwert != g["abgleich_gelesen"].get(merk + eigene_datei) or eigene_datei not in namen or veraltet
             abgewiesen = False
             if schreiben:                                                         # sonst nicht schreiben (jede Datei kostet einen Upload)
                 schreib_schluessel_setzen(daten_ordner, ziel, passwort, abgeleitet)
+                gepackt = sicherung.packen(eigenes, "abgleich", eigener, salz, runden, g["geraet"], zeit)
                 try:
-                    ziel.ablegen(eigene_datei, sicherung.packen(eigenes, "abgleich", eigener, salz, runden, g["geraet"], zeit))
+                    ziel.ablegen(eigene_datei, gepackt)
+                    merkwert = _eigener_merkwert(ziel, abdruck, hashlib.sha256(gepackt).hexdigest())
                 except sicherung.NachweisFehler as e:                          # die Ablage kennt dieses Gerät nicht: melden, „gesperrt“ bleibt (Passwortfrage)
                     fehler, abgewiesen = str(e), True
             ergebnis_merken = {"abgleich_gelesen": gelesen}
             if not abgewiesen:                                                    # abgewiesen liegt dort der alte Stand: der nächste Lauf schreibt neu
-                gelesen[merk + eigene_datei] = abdruck
+                gelesen[merk + eigene_datei] = merkwert
                 ergebnis_merken.update({} if eigener_stand else {"abgleich_format": sicherung.FORMAT})
             weg_liste = [k for k in g["abgleich_weg"] if not dieses_ziel(k)] + [merk + n for n in sorted(weg)]
             ergebnis_merken.update(**{"abgleich_zaehlung": zaehlung, "abgleich_weg": weg_liste, "sync_app_neueste": neueste_app,
@@ -927,8 +1019,15 @@ def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: d
         sicherung.geraet_aendern(daten_ordner, **{"abgleich": {"zeit": zeit, "ok": False, "fehler": fehlertext(e), "geraete": 0, "uebernommen": 0, "gesperrt": 0, "uebersprungen": 0}},
                                  **_ziel_merken(daten_ordner, ziel, zeit, False, getattr(e, "wiederholen", False)))
         raise
-    sicherung.geraet_aendern(daten_ordner, **{"abgleich": ergebnis}, **ergebnis_merken, **_ziel_merken(daten_ordner, ziel, zeit, ergebnis["ok"], False))
-    return ergebnis
+    sicherung.geraet_aendern(daten_ordner, **{"abgleich": ergebnis}, **ergebnis_merken, **_ziel_merken(daten_ordner, ziel, zeit, ergebnis["ok"], False, ergebnis["ok"] and abmeldung))
+    return {**ergebnis, STAND: stand}
+
+
+def _eigener_merkwert(ziel, abdruck: str, summe: str) -> str:
+    """Merkwert der eigenen Datei in einem Ziel: der Abdruck des Inhalts; am eigenen Server (summe_vergleichen) dazu die SHA-256 der Datei dort.
+    Die Datei am Server kann ersetzt werden (etwa durch eine ältere): Dann passt die Summe aus der Liste nicht mehr, und das Gerät legt neu ab.
+    Sonst nicht: packen würfelt jedes Mal einen neuen Einmalwert, und die anderen Geräte läsen eine unveränderte Datei jedes Mal neu."""
+    return f"{abdruck}@{summe}" if getattr(ziel, "summe_vergleichen", False) else abdruck
 
 
 ORDNER_SCHLUESSEL = "ordner"                               # Ziel ohne eigene Merkliste: der Ordner (Cloud-Ordner, Google Drive, Speicher der Seite)
@@ -939,15 +1038,16 @@ def ziel_schluessel(ziel) -> str:
     return getattr(ziel, "merk", "").rstrip(":") or ORDNER_SCHLUESSEL
 
 
-def _ziel_merken(daten_ordner: str, ziel, zeit: str, ok: bool, wiederholen: bool) -> dict:
+def _ziel_merken(daten_ordner: str, ziel, zeit: str, ok: bool, wiederholen: bool, abgemeldet: bool = False) -> dict:
     """Ergebnis dieses Ziels für geraet.json (sync_ziele), die der anderen Ziele bleiben: Ein Erfolg am Ordner löscht den Fehler bei GitHub nicht.
-    Ohne Ziel ({}) nichts. Gemerkt werden nur Zeit, ok, ob es von selbst vergeht und welches Ziel (art des Ordners), kein Fehlertext und keine Adresse."""
+    Ohne Ziel ({}) nichts. Gemerkt werden nur Zeit, ok, ob es von selbst vergeht, welches Ziel (art des Ordners) und ob die Abmeldung
+    angekommen ist (ABGEMELDET, für abmelden_nach), kein Fehlertext und keine Adresse."""
     if ziel is None:
         return {}
     schluessel = ziel_schluessel(ziel)
     art = ziel.art if schluessel == ORDNER_SCHLUESSEL else schluessel
     alle = sicherung.geraet_lesen(daten_ordner)["sync_ziele"]
-    return {"sync_ziele": {**alle, schluessel: {"ziel": art, "zeit": zeit, "ok": ok, "wiederholen": wiederholen}}}
+    return {"sync_ziele": {**alle, schluessel: {"ziel": art, "zeit": zeit, "ok": ok, "wiederholen": wiederholen, **({ABGEMELDET: True} if abgemeldet else {})}}}
 
 
 AUTOMATIK_ABSTAND = timedelta(minutes=15)                  # so oft sieht die Automatik nach Änderungen der anderen Geräte (Wunsch vom 18.11.2026);
@@ -995,7 +1095,8 @@ def automatik_schritt(db, daten_ordner: str, ziel, jetzt: datetime, zustand: tup
     g = sicherung.geraet_lesen(daten_ordner)
     if ziel is None or not g["abgleich_auto"] or not g["schluessel"]:
         return zustand, None
-    if not faellig(zustand, db.gen, jetzt):
+    vorher = db.gen
+    if not faellig(zustand, vorher, jetzt):
         return zustand, None
     try:
         ergebnis = synchronisieren(db, daten_ordner, ziel, jetzt=jetzt)
@@ -1003,13 +1104,19 @@ def automatik_schritt(db, daten_ordner: str, ziel, jetzt: datetime, zustand: tup
         ergebnis = {"ok": False, "fehler": fehlertext(e)}
         if getattr(e, "wiederholen", False):
             return unerreicht(zustand, db.gen, jetzt), ergebnis
-    return (db.gen, jetzt, 0), ergebnis
+    # gesehen ist nur, was in der eigenen Datei steckt (STAND, samt eigener Übernahmen); was die Person währenddessen speichert, bleibt fällig
+    return (ergebnis.get(STAND, vorher), jetzt, 0), ergebnis
+
+
+def _eingerichtet(g: dict, ziel) -> dict:
+    """Je Ziel-Kennung (wie sync_ziele), ob dieses Ziel auf dem Gerät eingerichtet ist; ziel: der Ordner oder None."""
+    return {"github": bool(g["github_repo"]), "netz": bool(g["ablage_adresse"]), "ablage": bool(g["freigabe"]), ORDNER_SCHLUESSEL: ziel is not None}
 
 
 def fehler_ziele(g: dict, ziel) -> list:
     """Ziele, deren letzter Sync fehlschlug und die noch eingerichtet sind (ein getrenntes GitHub mahnt nicht weiter), für Warnung und Oberfläche:
     je {"ziel", "zeit", "wiederholen"}, ohne Fehlertext, Pfad, Repo oder Token."""
-    eingerichtet = {"github": bool(g["github_repo"]), "netz": bool(g["ablage_adresse"]), "ablage": bool(g["freigabe"]), ORDNER_SCHLUESSEL: ziel is not None}
+    eingerichtet = _eingerichtet(g, ziel)
     return [{"ziel": str(s.get("ziel", "")), "zeit": str(s.get("zeit", "")), "wiederholen": bool(s.get("wiederholen"))}
             for k, s in sorted(g["sync_ziele"].items()) if isinstance(s, dict) and not s.get("ok") and eingerichtet.get(k)]
 

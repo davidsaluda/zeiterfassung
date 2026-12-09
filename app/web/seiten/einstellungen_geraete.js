@@ -36,6 +36,7 @@ async function anAnmeldedienst(pfad, daten, leerText, fehlerText, feld) {
   try { r = await fetch(pfad, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(daten)}); d = await r.json().catch(() => ({})); }
   catch (e) { formFehler(box, KEINE_VERBINDUNG); return null; }
   if (!r.ok) { formFehler(box, d.fehler || fehlerText, {feld: $(feld)}); return null; }
+  eingabeGespeichert();   // eigenes fetch statt api(): sonst bliebe der Merker und der nächste Sync meldete „Neuer Stand“ ohne Grund
   box.innerHTML = ""; return d;
 }
 // Ändert den Benutzernamen (Anmeldename) beim Anmeldedienst; die Person bleibt dieselbe, weil sie an ihrer festen ID hängt.
@@ -79,7 +80,7 @@ async function geraeteKarte() {
   if (!PERSON) return "";
   let d, fehler = "";
   try { const r = await fetch("pfoertner/geraete", {headers: {"Accept": "application/json"}}); d = await r.json().catch(() => ({})); if (!r.ok) fehler = d.fehler || GERAETE_FEHLER; }
-  catch (e) { fehler = KEINE_VERBINDUNG; }
+  catch (e) { fehler = KEINE_VERBINDUNG_LADEN; }
   const liste = fehler ? meldung(fehler) : (d.geraete || []).map(g => `<div class="zeile geraet"><span>${esc(g.name)}<br><small>angemeldet seit ${esc(geraetSeit(g.seit))}</small></span><button type="button" class="gef" ${kl("geraetEntfernen", g.id, g.name)}>Entfernen</button></div>`).join("")
     || leerHtml(GERAETE_KEINS);
   return `<div class="card"><h2>Meine Geräte</h2><p class="hinweis">Diese Geräte tauschen deine Daten mit diesem Server aus. Ein neues Passwort meldet alle ab.</p>${liste}<div id="gr-meldung" role="status"></div></div>`;
@@ -148,18 +149,40 @@ async function adminPapierkorbZurueck(name, i) {
   adminSenden("pfoertner/admin/papierkorb/zurueck", {name, benutzer}, "Wiederhergestellt", undefined, benutzer);
 }
 // Karte „Neue Version“: Schalter der Update-Prüfung je Gerät, nur in der Windows- und der Android-App (u.verfuegbar); die Abfrage macht nur der Server.
+// Selbst-Update (Schnittstelle U, 08.12.2026): u.art "still"/"dialog" zeigt den Schalter „Updates automatisch installieren“, ein geprüftes Paket
+// (u.bereit) mit „Jetzt installieren“ und den letzten Fehler (fester Text des Dienstes); "link" (Server, Web-App) wie bisher nur den Hinweis.
 function updateKarte(u) {
   if (!u || !u.verfuegbar) return "";
+  const selbst = u.art === "still" || u.art === "dialog";
   const stand = u.zuletzt ? `Zuletzt gefragt am ${esc(geraetSeit(u.zuletzt))}${u.neueste ? `, neueste Version ${esc(u.neueste)}` : ""}.` : "Noch nicht gefragt.";
+  const neu = !u.neuer || (selbst && u.bereit) ? "" : selbst && u.auto && !u.fehler ? " Die App lädt die neue Version im Hintergrund."
+    : " Es gibt eine neuere Version. Die Übersicht zeigt den Hinweis unter „Zu tun“.";   // bereit: steht darunter; nach einem Fehler gilt der Hinweis
+  const auto = !selbst ? "" : `<div class="zeile"><span>Updates automatisch installieren<br><small>lädt die neue Version von GitHub, prüft ihre Signatur und installiert sie beim nächsten Start</small></span><input type="checkbox" id="up-auto" ${u.auto ? "checked" : ""} aria-label="Updates automatisch installieren"></div>`;
+  const bereit = !selbst || !u.bereit ? "" : `<p class="hinweis">Version ${esc(u.bereit)} ist geladen und geprüft. Sie wird beim nächsten Start installiert.</p>
+    <div class="knoepfe"><button type="button" ${kl("updateInstallieren")}>Jetzt installieren</button></div>`;
   return `<div class="card"><h2>Neue Version</h2>
-    <div class="zeile"><span>Alle 30 Tage nach einer neuen Version fragen<br><small>bei GitHub, ohne Download; diese Version: ${esc(versionText(u.eigene))}</small></span><input type="checkbox" id="up-an" ${u.an ? "checked" : ""} aria-label="Alle 30 Tage nach einer neuen Version fragen"></div>
-    <p class="hinweis">${stand}${u.neuer ? " Es gibt eine neuere Version. Die Übersicht zeigt den Hinweis unter „Zu tun“." : ""}</p><div id="up-fehler"></div></div>`;
+    <div class="zeile"><span>Nach einer neuen Version fragen<br><small>bei GitHub, ${selbst ? "täglich, solange Updates automatisch installiert werden, sonst alle 30 Tage" : "alle 30 Tage, ohne Download"}; diese Version: ${esc(versionText(u.eigene))}</small></span><input type="checkbox" id="up-an" ${u.an ? "checked" : ""} aria-label="Nach einer neuen Version fragen"></div>
+    ${auto}<p class="hinweis">${stand}${neu}</p>${bereit}<div id="up-fehler">${u.fehler ? meldung(u.fehler) : ""}</div>${updateErlaubnisHinweis(u)}</div>`;
 }
-// Schaltet die Update-Prüfung dieses Geräts; bei einem Fehler springt der Schalter zurück.
+// Schaltet die Update-Prüfung dieses Geräts; aus verwirft ein geladenes Paket (darum neu zeichnen). Bei einem Fehler springt der Schalter zurück.
 async function updateSchalten(feld) {
   const an = feld.checked;
-  try { await api("PUT", "/update", {an}); toast(an ? "Update-Prüfung an." : "Update-Prüfung aus."); }
+  try { await api("PUT", "/update", {an}); toast(an ? "Update-Prüfung an." : "Update-Prüfung aus."); zeigen(); }
   catch (e) { feld.checked = !an; $("#up-fehler").innerHTML = meldung(e.message); }
+}
+// Schaltet „Updates automatisch installieren“; aus verwirft ein geladenes Paket. Bei einem Fehler springt der Schalter zurück.
+async function updateAutoSchalten(feld) {
+  const auto = feld.checked;
+  try { await api("PUT", "/update", {auto}); toast(auto ? "Updates werden automatisch installiert." : "Updates nur mit Hinweis."); zeigen(); }
+  catch (e) { feld.checked = !auto; $("#up-fehler").innerHTML = meldung(e.message); }
+}
+// „Jetzt installieren“: Windows beendet sich, das Hilfsprogramm tauscht und startet die neue Version; Android übergibt an die Hülle (Brücke updateInstallieren).
+async function updateInstallieren() {
+  try {
+    const r = await api("POST", "/update/installieren", {});
+    if (r.huelle) window.ZeiterfassungHuelle?.updateInstallieren?.();
+    else toast("Die App beendet sich und startet gleich in der neuen Version.");
+  } catch (e) { $("#up-fehler").innerHTML = meldung(e.message); }
 }
 const SYNC_GERAET_ADRESSE = "#/sync/geraet";   // Eintrag dieses Geräts auf der Seite Synchronisieren (dort Abschnitt SYNC_ZUM_GERAET)
 const FASSUNG_FERN = "Windows-App, vom Handy bedient";   // freigegebene Oberfläche: Die Daten gehören dem Rechner, eine eigene Kennung hat das Handy hier nicht
@@ -185,6 +208,6 @@ const umzugKarte = () => `<div class="card"><h2>${UMZUG_TITEL}</h2><p class="hin
 async function einstGeraete() {
   const [u, sync] = await Promise.all([api("GET", "/update").catch(() => null), api("GET", "/abgleich").catch(() => null)]);   // die Web-App ohne Datenordner kennt /update nicht
   const html = personKarte() + await geraeteKarte() + await adminKarte() + updateKarte(u);
-  einstBinden({"up-an": ["change", updateSchalten]});
+  einstBinden({"up-an": ["change", updateSchalten], "up-auto": ["change", updateAutoSchalten]});
   return eigenesGeraetKarte(sync) + (html || `<div class="card">${leerHtml(GERAETE_LEER)}</div>`) + umzugKarte();
 }

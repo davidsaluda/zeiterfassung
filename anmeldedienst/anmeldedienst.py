@@ -26,6 +26,7 @@ PFOERTNER_PROXY (Adresse des eigenen Proxys: von ihm gilt der letzte Eintrag von
 Jeder PFOERTNER_-Name gilt auch als ANMELDEDIENST_<gleiche Endung>; ist dieser gesetzt, gewinnt er.
 """
 import base64
+import concurrent.futures
 import contextlib
 import errno
 import filecmp
@@ -94,8 +95,14 @@ PASSWORT_MIN = 8
 RUNDEN = 600_000                                           # wie app/daten/sicherung.py
 SALZ_BYTES = 16
 SITZUNG_COOKIE = "ho_sitzung"
+# unter HTTPS: ein Cookie mit __Host- setzt nur dieser Host selbst (Secure, ohne Domain), kein Nachbar-Host im selben Namensraum (Cookie-Tossing)
+SITZUNG_COOKIE_SICHER = "__Host-" + SITZUNG_COOKIE
+# Vorsatz der unter HTTPS ausgestellten Sitzungen (Punkt: nie in token_urlsafe). Sie gelten nie unter dem alten Namen; ältere ohne Vorsatz
+# gelten dort bis zu ihrem Ablauf weiter (Alt-Vertrag: installierte Apps und offene Seiten bleiben angemeldet).
+SITZUNG_VORSATZ = "h."
 PERSON_COOKIE = "ho_person"                                # nur die ID, kein Geheimnis: die App erkennt daran einen Wechsel der Person
 BEKANNT_COOKIE = "ho_bekannt"                              # Marke „bekannter Browser“: öffnet nur die Sperre über alle Adressen (sperre_gesamt)
+EIGENE_COOKIES = frozenset((SITZUNG_COOKIE, SITZUNG_COOKIE_SICHER, PERSON_COOKIE, BEKANNT_COOKIE))   # bleiben beim Anmeldedienst
 BEKANNT_MARKE_DAUER = 90 * 24 * 3600                       # Inhaber-Token ohne Widerruf: nicht länger als eine Sitzung mit Verlängerung (SITZUNG_HOECHSTENS)
 BEKANNT_MARKE = re.compile(r"([0-9]{1,12})\.([0-9a-f]{64})")
 PERSON_KOPF = "X-Zeiterfassung-Person"                     # Anzeigename (URL-codiert) auf Antworten mit Sitzung: die App zeigt dann „Abmelden“
@@ -154,6 +161,8 @@ JE_GEGENSTELLE = 8                                         # so viele Verbindung
 RESERVE = 16                                               # freie Plätze, die keine einzelne Gegenstelle allein belegen darf
 WEITER_ZEIT = 300                                          # Sekunden für eine weitergeleitete Anfrage (große Exporte)
 GESUND_ZEIT = 3
+GESUND_MERKEN = 3.0                                        # so lange gilt ein gutes /health (gegen viele Aufrufe ohne Anmeldung)
+GESUND_SCHLECHT_MERKEN = 0.5                               # so lange gilt ein schlechtes (bremst das Start-Polling kaum)
 START_WARTEN = 30.0                                        # so lange wartet das Anlegen, bis der neue Dienst antwortet
 START_TAKT = 0.2
 STUECK = 64 * 1024
@@ -214,6 +223,8 @@ TEXT_NICHT_GEFUNDEN = "Nicht gefunden"
 TEXT_BENUTZER = (f"Der Benutzername braucht {BENUTZER_MIN} bis {BENUTZER_MAX} Zeichen: nur a\u2060–\u2060z, 0\u2060–\u20609, Punkt, Unterstrich und Bindestrich, "
                  "oder eine E-Mail-Adresse.")
 TEXT_BENUTZER_DOPPELT = "Diesen Benutzernamen gibt es schon. Bitte einen anderen wählen."
+# Neu anlegen ist ohne Anmeldung offen: dort nie sagen, dass ein Name vergeben ist (Benutzernamen können E-Mail-Adressen sein)
+TEXT_BENUTZER_NICHT_FREI = "Diesen Benutzernamen kann man nicht nehmen. Bitte einen anderen wählen."
 TEXT_VOLL = "Es sind schon {anzahl} Personen angelegt, mehr geht nicht."
 TEXT_NAME_DOPPELT = "Diesen Anzeigenamen gibt es schon. Bitte einen anderen wählen."
 TEXT_NAME_LAENGE = f"Der Anzeigename braucht 1 bis {ANZEIGENAME_MAX} Zeichen."
@@ -251,6 +262,9 @@ TEXT_UMZUG_PERSON = "{benutzer} ({kennung}): {alt} -> {neu} kopieren ({dateien} 
 TEXT_UMZUG_LISTE = "Personenliste mit den neuen Ordnern schreiben: {liste} (die alte bleibt liegen)"
 TEXT_UMZUG_ZIEL = f"Der neue Datenordner muss ein anderer sein als der jetzige (neben {PERSONEN_DATEI_ALT} darf keine {PERSONEN_DATEI} liegen)."
 TEXT_UMZUG_LAEUFT = "Der Anmeldedienst läuft noch (Anschluss {ports} belegt). Erst den Container stoppen."
+LOG_INTERN_BELEGT = "Anmeldedienst: interner Anschluss {anschluss} von {kennung} nicht frei ({fehler}), interner Zugang aus"
+LOG_ANTWORT_ABGEBROCHEN = "Anmeldedienst: Antwort der App abgebrochen ({fehler})"
+LOG_SITZUNG_NICHT_GESCHRIEBEN = "Anmeldedienst: Sitzungsdatei nicht geschrieben ({fehler}), Verlängerung später"
 TEXT_UMZUG_ID = "Eine ID in der Personenliste hat nicht die Form einer ID. Kein Umzug."
 TEXT_UMZUG_ORDNER = "Datenordner {ordner} fehlt, ist ein Verweis oder liegt im Ziel. Kein Umzug."
 TEXT_UMZUG_DA = "{ordner} gibt es schon. Kein Umzug; bitte nachsehen, was dort liegt."
@@ -535,6 +549,17 @@ def neue_id(personen: list, geloescht=()) -> str:
     return kennung
 
 
+def neue_namen(personen: list, benutzer, anzeige: str) -> tuple:
+    """Benutzer- und Anzeigename einer neuen Person: gültig (benutzer_pruefen, name_pruefen; Anzeigename Vorgabe = Benutzername) und noch frei.
+    -> (Benutzername, Anzeigename); Ungueltig bei Regelverstoß."""
+    name = benutzer_pruefen(benutzer)
+    if any(p["benutzer"] == name for p in personen):
+        raise Ungueltig(TEXT_BENUTZER_DOPPELT)
+    anzeigename = name_pruefen(anzeige.strip() or name)
+    _name_frei(personen, anzeigename)
+    return name, anzeigename
+
+
 def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str = "", port: int = None, runden: int = RUNDEN,
                    intern: int = None, kennung: str = None, belegt: frozenset = frozenset(), admin: bool = None, einmal_hash: str = None) -> dict:
     """Legt eine Person an (ID im Feld „kennung“, neu erzeugt, wenn nicht gegeben). Benutzername eindeutig, Anzeigename Vorgabe = ganzer Benutzername,
@@ -557,11 +582,7 @@ def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str
             liste.setdefault("neu_anlegen_offen", False)
         if len(personen) >= MAX_PERSONEN:
             raise Ungueltig(TEXT_VOLL.format(anzahl=MAX_PERSONEN))
-        name = benutzer_pruefen(benutzer)
-        if any(p["benutzer"] == name for p in personen):
-            raise Ungueltig(TEXT_BENUTZER_DOPPELT)
-        anzeigename = name_pruefen(anzeige.strip() or name)
-        _name_frei(personen, anzeigename)
+        name, anzeigename = neue_namen(personen, benutzer, anzeige)
         if not os.path.isabs(ordner):
             raise Ungueltig("Der Datenordner muss ein absoluter Pfad sein.")
         if any(os.path.normpath(p["ordner"]) == os.path.normpath(ordner) for p in personen):
@@ -971,14 +992,15 @@ def dienst_koepfe(wert: str) -> dict:
 
 def kopf_weitergeben(kopf: list, ohne_cookie: bool = False) -> list:
     """Kopfzeilen der Anfrage für den Unterprozess: Host, Origin und Co. unverändert (die Schutzprüfungen der App greifen so weiter),
-    ohne hop-by-hop, ohne Content-Length (setzt der Anmeldedienst selbst), nie Authorization (Geräte-Schlüssel), nie ADMIN_KOPF (die Rolle meldet
-    nur der Anmeldedienst selbst, _weiterleiten) und ohne die Cookies des Anmeldedienstes. ohne_cookie: gar keine Cookies (Anfragen eines Geräts)."""
+    ohne hop-by-hop, ohne Content-Length (setzt der Anmeldedienst selbst), nie Authorization (Geräte-Schlüssel), nie EIGENE_KOEPFE (Person, Benutzer,
+    Rolle, Code und Dienst meldet nur der Anmeldedienst selbst, _weiterleiten; ein Wert aus dem Browser wäre gefälscht) und ohne die Cookies des
+    Anmeldedienstes. ohne_cookie: gar keine Cookies (Anfragen eines Geräts)."""
     aus = []
     for n, w in _ohne_hop(kopf):
-        if n.lower() in ("content-length", "authorization", ADMIN_KOPF.lower()) or (ohne_cookie and n.lower() == "cookie"):
+        if n.lower() in ("content-length", "authorization") or n.lower() in EIGENE_KOEPFE or (ohne_cookie and n.lower() == "cookie"):
             continue
         if n.lower() == "cookie":
-            w = "; ".join(c.strip() for c in w.split(";") if c.strip() and c.split("=", 1)[0].strip() not in (SITZUNG_COOKIE, PERSON_COOKIE, BEKANNT_COOKIE))
+            w = "; ".join(c.strip() for c in w.split(";") if c.strip() and c.split("=", 1)[0].strip() not in EIGENE_COOKIES)
             if not w:
                 continue
         aus.append((n, w))
@@ -1156,10 +1178,13 @@ class Anmeldedienst:
         self.personen_ordner, self.profile = os.path.abspath(personen_ordner), profile
         self.sitzungen_datei = os.path.join(daten, SITZUNGEN_DATEI)
         self.sitzungen, self.lock, self.liste_lock = sitzungen_laden(self.sitzungen_datei), threading.Lock(), threading.Lock()
-        self.geraete_index = (None, {})                     # (Stand der Liste, {sha256: kennung}): falsche Schlüssel lesen die Datei nicht
+        self.liste_merker, self.liste_merker_lock = (None, None), threading.Lock()   # (Stand, Liste) für die Lesewege, siehe liste_gelesen
+        self.geraete_index = (None, {})                     # (gelesene Liste, {sha256: kennung}): falsche Schlüssel lesen die Datei nicht
+        self.gesund_merker = (0.0, None)                    # (Zeit, Werte) des letzten guten /health, siehe gesundheit
         self.sperre_person, self.sperre_adresse = Sperre(), Sperre(ADRESSE_GRENZE)
         self.sperre_gesamt, self.bekannt, self.proxy_gemeldet = Sperre(GESAMT_GRENZE), {}, False
         self.sperre_anlage = Sperre(ANLAGE_GRENZE, ANLAGE_BASIS, ANLAGE_HOECHSTENS)
+        self.sperre_neu_fehler = Sperre(ADRESSE_GRENZE)                # Fehlanfragen beim Neu anlegen je Adresse, wie Anmeldeversuche
         self.rechnen = threading.BoundedSemaphore(GLEICHZEITIG_RECHNEN)
         self.gross, self.anlage_lock, self.proxy = threading.BoundedSemaphore(GROSS_GLEICHZEITIG), threading.Lock(), proxy
         self.prozesse, self.halt, self.intern, self.intern_host = {}, threading.Event(), {}, intern_host
@@ -1173,11 +1198,16 @@ class Anmeldedienst:
             self._person_starten(person)
 
     def _person_starten(self, person: dict) -> None:
-        """Startet den Dienst der Person mit einer Wache, die ihn nach einem Absturz neu startet, und den internen Anschluss, wenn eingetragen."""
+        """Startet den Dienst der Person mit einer Wache, die ihn nach einem Absturz neu startet, und den internen Anschluss, wenn eingetragen.
+        Ist der interne Anschluss nicht frei (OSError), läuft der Dienst ohne ihn weiter; das Log sagt es."""
         self._starten(person, None)
         threading.Thread(target=self._wache, args=(person,), daemon=True).start()
         if "intern" in person:
-            dienst = Server((self.intern_host, person["intern"]), type("I", (InternHandler,), {"pf": self, "person": person}))
+            try:
+                dienst = Server((self.intern_host, person["intern"]), type("I", (InternHandler,), {"pf": self, "person": person}))
+            except OSError as e:                                # ein belegter interner Anschluss darf weder sie noch andere aufhalten
+                print(LOG_INTERN_BELEGT.format(anschluss=person["intern"], kennung=person["kennung"], fehler=type(e).__name__), flush=True)
+                return
             with self.lock:
                 self.intern[person["kennung"]] = dienst
             threading.Thread(target=dienst.serve_forever, daemon=True).start()
@@ -1242,12 +1272,19 @@ class Anmeldedienst:
             self._starten(person, prozess, neu_waehlen=not prozess.gebunden.is_set())
 
     def dienst_starten(self, person: dict) -> None:
-        """Nimmt die Person zu den laufenden und startet ihren Dienst (neu angelegt, wiederhergestellt, entsperrt); läuft er schon, nichts."""
+        """Nimmt die Person zu den laufenden und startet ihren Dienst (neu angelegt, wiederhergestellt, entsperrt); läuft er schon, nichts.
+        self.personen ist der einzige Merker, geprüft und gesetzt in einem Zug: Zwei gleichzeitige Aufrufe starten nie zwei Dienste.
+        Scheitert der Start, fällt die Person wieder heraus, damit ein späterer Versuch sie startet."""
         with self.lock:
-            if person["kennung"] in self.prozesse:
+            if any(p["kennung"] == person["kennung"] for p in self.personen):
                 return
             self.personen.append(person)
-        self._person_starten(person)
+        try:
+            self._person_starten(person)
+        except BaseException:
+            with self.lock:
+                self.personen = [p for p in self.personen if p is not person]
+            raise
 
     def dienst_stoppen(self, kennung: str) -> None:
         """Stoppt den Dienst und den internen Anschluss der Person und beendet ihre Sitzungen (gesperrt, gelöscht). Wartet, bis der Prozess
@@ -1270,7 +1307,7 @@ class Anmeldedienst:
 
     def _neue_person(self, benutzer: str, passwort, daten_holen, anzeige: str = "", von=None, einmal_hash: str = None) -> dict:
         """Neue Person mit neuer ID und Datenordner <personen_ordner>/<id> (nie woanders): Eintrag, dann daten_holen(ordner), dann Dienst starten.
-        Scheitert daten_holen, fällt der Eintrag wieder weg. von: ID des ausführenden Admins (siehe _admin_pruefen). einmal_hash: siehe person_anlegen.
+        Scheitert daten_holen (OSError, Ungueltig), fällt der Eintrag wieder weg. von: ID des ausführenden Admins (siehe _admin_pruefen). einmal_hash: siehe person_anlegen.
         -> die Person; Ungueltig bei Regelverstoß."""
         with self.liste_lock:
             self._admin_pruefen(von)
@@ -1282,7 +1319,7 @@ class Anmeldedienst:
             person = person_anlegen(self.liste, benutzer, ordner, passwort, anzeige=anzeige, kennung=kennung, belegt=laufend, einmal_hash=einmal_hash)
             try:
                 daten_holen(ordner)
-            except OSError:
+            except (OSError, Ungueltig):
                 person_loeschen(self.liste, kennung)
                 raise
         self.dienst_starten(person)
@@ -1300,7 +1337,7 @@ class Anmeldedienst:
     def neu_offen(self) -> bool:
         """Darf man sich gerade selbst anlegen? Ohne Personen immer (sonst käme niemand hinein), danach nach dem Schalter der Admins.
         Nie gesetzt (Listen von vor dem 21.11.2026): offen wie bisher; neue Einrichtungen setzen ihn mit der ersten Person auf zu (person_anlegen)."""
-        liste = liste_lesen(self.liste)
+        liste = self.liste_gelesen()
         return not liste["personen"] or liste.get("neu_anlegen_offen", True)
 
     def neu_schalten(self, offen: bool, von=None) -> None:
@@ -1365,12 +1402,13 @@ class Anmeldedienst:
 
     def korb_zurueck(self, name, benutzer, von=None) -> str:
         """Stellt einen Eintrag als neue Person wieder her (neue ID, Passwort beim ersten Anmelden mit Einmal-Code); ihr Dienst startet sofort.
+        Der Eintrag wird beim Verschieben unter liste_lock noch einmal geprüft: Leert ihn ein anderer Admin dazwischen, Ungueltig statt Fehler 500.
         -> der Einmal-Code für den Admin."""
         with self.liste_lock:
             self._admin_pruefen(von)
-            quelle = self._korb_pfad(name)
+            self._korb_pfad(name)
         code, einmal_hash = einmal_code()
-        self._neue_person(benutzer, None, lambda ordner: _verschieben(quelle, ordner), von=von, einmal_hash=einmal_hash)
+        self._neue_person(benutzer, None, lambda ordner: _verschieben(self._korb_pfad(name), ordner), von=von, einmal_hash=einmal_hash)
         return code
 
     def sperren(self, kennung: str, gesperrt: bool, von=None) -> None:
@@ -1378,11 +1416,11 @@ class Anmeldedienst:
         with self.liste_lock:
             self._admin_pruefen(von)
             person = sperre_setzen(self.liste, kennung, gesperrt)
-        if gesperrt:
-            self.dienst_stoppen(kennung)
-        else:
-            self.sitzungen_beenden(kennung)                     # Sitzungen von vor der Sperre gelten nicht wieder
-            self.dienst_starten(person)
+            if gesperrt:                                        # unter liste_lock: Dienst folgt der Liste in derselben Reihenfolge
+                self.dienst_stoppen(kennung)
+            else:
+                self.sitzungen_beenden(kennung)                 # Sitzungen von vor der Sperre gelten nicht wieder
+                self.dienst_starten(person)
 
     def passwort_zuruecksetzen(self, kennung: str, von=None) -> str:
         """Die Person legt beim nächsten Anmelden mit dem Einmal-Code ein neues Passwort fest; ihre Sitzungen enden. -> der Code für den Admin."""
@@ -1428,8 +1466,20 @@ class Anmeldedienst:
         return self.dienst_laeuft(person) and _gesund(person["port"])
 
     def gesundheit(self) -> dict:
-        """/health aller laufenden Dienste, zusammengefasst (health_zusammenfassen): ok nur, wenn jeder erreichbar ist."""
-        return health_zusammenfassen([_health_lesen(p["port"]) if self.dienst_laeuft(p) else None for p in list(self.personen)])
+        """/health aller laufenden Dienste, zusammengefasst (health_zusammenfassen): ok nur, wenn jeder erreichbar ist. /health ist ohne
+        Anmeldung offen, darum fragt es alle Dienste gleichzeitig (höchstens GESUND_ZEIT, auch wenn mehrere hängen) und merkt sich ein gutes
+        Ergebnis GESUND_MERKEN, ein schlechtes nur GESUND_SCHLECHT_MERKEN Sekunden (ein gerade startender Dienst ist bald sichtbar).
+        Ohne Lock: im schlimmsten Fall fragen zwei Aufrufe gleichzeitig."""
+        zeit, werte = self.gesund_merker
+        if werte is not None and time.monotonic() - zeit < (GESUND_MERKEN if werte["ok"] else GESUND_SCHLECHT_MERKEN):
+            return werte
+        personen = list(self.personen)
+        laufend = [p["port"] for p in personen if self.dienst_laeuft(p)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(laufend))) as pool:
+            antworten = list(pool.map(_health_lesen, laufend))
+        werte = health_zusammenfassen(antworten + [None] * (len(personen) - len(laufend)))
+        self.gesund_merker = (time.monotonic(), werte)
+        return werte
 
     def _laufend(self) -> set:
         """IDs der Personen, deren Dienst dieser Anmeldedienst betreibt."""
@@ -1440,12 +1490,26 @@ class Anmeldedienst:
         """Die Person aus der aktuellen Liste, wenn ihr Dienst läuft, sonst None."""
         if kennung not in self._laufend():
             return None
-        return next((p for p in personen_lesen(self.liste) if p["kennung"] == kennung), None)
+        return next((dict(p) for p in self.liste_gelesen()["personen"] if p["kennung"] == kennung), None)
 
     def anmeldbar(self) -> list:
         """Personen, die sich anmelden können (ihr Dienst läuft, Eintrag noch vorhanden), in der Reihenfolge der Liste."""
         laufend = self._laufend()
-        return [p for p in personen_lesen(self.liste) if p["kennung"] in laufend]
+        return [dict(p) for p in self.liste_gelesen()["personen"] if p["kennung"] in laufend]
+
+    def liste_gelesen(self) -> dict:
+        """Die Personenliste für die Lesewege jeder Anfrage (Sitzung, Gerät, Anmeldeseite): neu geparst nur, wenn sich ihr Stand (Inode, Zeit,
+        Größe) geändert hat, auch durch Befehle. Der Inode gehört dazu, weil liste_schreiben jedes Mal eine neue Datei einsetzt: Ein neues Salz
+        hat dieselbe Länge, und eine veraltete Liste ließe alte Sitzungen weiter gelten. Nur lesen, nie ändern (Schreiber lesen selbst frisch)."""
+        try:
+            st = os.stat(self.liste)
+        except OSError:
+            return liste_lesen(self.liste)
+        stand = (st.st_ino, st.st_mtime_ns, st.st_size)
+        with self.liste_merker_lock:
+            if self.liste_merker[0] != stand:                    # nach stat gelesen: höchstens neuer als der Stand, dann liest der nächste Aufruf erneut
+                self.liste_merker = (stand, liste_lesen(self.liste))
+            return self.liste_merker[1]
 
     def bekannt_merken(self, kennung: str, adresse: str) -> None:
         """Merkt sich nach einer Anmeldung: Von dieser Adresse kam die Person (nur im Speicher). Abgelaufene fallen weg; ist die Liste
@@ -1462,18 +1526,20 @@ class Anmeldedienst:
         zeit = self.bekannt.get((kennung, adresse))
         return zeit is not None and time.monotonic() - zeit <= BEKANNT_DAUER
 
-    def sitzung_neu(self, person: dict) -> str:
+    def sitzung_neu(self, person: dict, sicher: bool = False) -> str:
         """Neue Sitzung für die Person; gilt, bis sie abläuft, die Person abmeldet oder ein neues Passwort bekommt.
-        Je Person höchstens SITZUNGEN_JE_PERSON: die älteste dieser Person fällt weg, nie die einer anderen."""
-        wert = secrets.token_urlsafe(32)
+        Je Person höchstens SITZUNGEN_JE_PERSON: die älteste dieser Person fällt weg, nie die einer anderen.
+        sicher: über HTTPS ausgestellt, dann mit SITZUNG_VORSATZ (gilt nur als SITZUNG_COOKIE_SICHER, siehe Handler._sitzung).
+        Scheitert das Schreiben (OSError), geht der Fehler hoch und der Speicher bleibt wie die Datei."""
+        wert = (SITZUNG_VORSATZ if sicher else "") + secrets.token_urlsafe(32)
         jetzt = time.time()
         with self.lock:
-            self.sitzungen = {k: s for k, s in self.sitzungen.items() if s[2] > jetzt}
-            eigene = sorted((k for k, s in self.sitzungen.items() if s[0] == person["kennung"]), key=lambda k: self.sitzungen[k][3])
+            neu = {k: s for k, s in self.sitzungen.items() if s[2] > jetzt}
+            eigene = sorted((k for k, s in neu.items() if s[0] == person["kennung"]), key=lambda k: neu[k][3])
             for k in eigene[:max(0, len(eigene) - SITZUNGEN_JE_PERSON + 1)]:
-                self.sitzungen.pop(k)
-            self.sitzungen[schluessel_hash(wert)] = (person["kennung"], person["salz"], jetzt + SITZUNG_DAUER, jetzt)
-            sitzungen_schreiben(self.sitzungen_datei, self.sitzungen)
+                neu.pop(k)
+            neu[schluessel_hash(wert)] = (person["kennung"], person["salz"], jetzt + SITZUNG_DAUER, jetzt)
+            self._sitzungen_ersetzen(neu)
         return wert
 
     def sitzung_person(self, wert: str):
@@ -1487,7 +1553,8 @@ class Anmeldedienst:
 
     def sitzung_verlaengern(self, wert: str) -> int:
         """Gleitende Verlängerung: Liegt die letzte über VERLAENGERN_NACH zurück, gilt die Sitzung wieder SITZUNG_DAUER ab jetzt
-        (nie über SITZUNG_HOECHSTENS nach der Anmeldung) und die Datei wird geschrieben. -> neues Max-Age in Sekunden, 0 ohne Verlängerung."""
+        (nie über SITZUNG_HOECHSTENS nach der Anmeldung) und die Datei wird geschrieben. -> neues Max-Age in Sekunden, 0 ohne Verlängerung
+        (auch wenn das Schreiben scheitert; dann bleibt der alte Ablauf)."""
         jetzt, schluessel = time.time(), schluessel_hash(wert)
         with self.lock:
             s = self.sitzungen.get(schluessel)
@@ -1497,8 +1564,11 @@ class Anmeldedienst:
             if s[2] >= min(jetzt + SITZUNG_DAUER - VERLAENGERN_NACH, grenze):
                 return 0
             neu = min(jetzt + SITZUNG_DAUER, grenze)
-            self.sitzungen[schluessel] = (s[0], s[1], neu, s[3])
-            sitzungen_schreiben(self.sitzungen_datei, self.sitzungen)
+            try:
+                self._sitzungen_ersetzen({**self.sitzungen, schluessel: (s[0], s[1], neu, s[3])})
+            except OSError as e:                                # Datenträger voll oder gesperrt: Anfrage trotzdem bedienen, später neu versuchen
+                melden_gedrosselt(LOG_SITZUNG_NICHT_GESCHRIEBEN.format(fehler=type(e).__name__))
+                return 0
         return round(neu - jetzt)
 
     def sitzung_beenden(self, wert: str) -> None:
@@ -1522,15 +1592,11 @@ class Anmeldedienst:
         self.sitzungen = rest
 
     def _geraete_hashes(self) -> dict:
-        """{sha256: kennung} aller gültigen Geräte-Schlüssel; neu gelesen nur, wenn sich die Liste geändert hat (auch durch Befehle)."""
-        try:
-            st = os.stat(self.liste)
-        except OSError:
-            return {}
-        stand = (st.st_mtime_ns, st.st_size)
+        """{sha256: kennung} aller gültigen Geräte-Schlüssel; neu gebaut nur, wenn sich die Liste geändert hat (liste_gelesen, auch durch Befehle)."""
+        liste = self.liste_gelesen()
         with self.lock:
-            if self.geraete_index[0] != stand:
-                self.geraete_index = (stand, {g["hash"]: p["kennung"] for p in personen_lesen(self.liste) for g in gueltige_geraete(p)})
+            if self.geraete_index[0] is not liste:
+                self.geraete_index = (liste, {g["hash"]: p["kennung"] for p in liste["personen"] for g in gueltige_geraete(p)})
             return self.geraete_index[1]
 
     def geraet_person(self, schluessel) -> dict:
@@ -1697,7 +1763,7 @@ def _health_lesen(port: int):
         except ValueError:
             return {}
         return d if isinstance(d, dict) else {}
-    except OSError:
+    except (OSError, http.client.HTTPException):         # auch ein fremder Dienst ohne gültiges HTTP gilt als nicht erreichbar
         return None
     finally:
         v.close()
@@ -1945,8 +2011,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json(status, {"fehler": text})
 
     def _sitzung(self) -> str:
-        """Wert des Sitzungs-Cookies aus der Anfrage (leer ohne)."""
-        return self._cookie(SITZUNG_COOKIE)
+        """Wert des Sitzungs-Cookies aus der Anfrage (leer ohne). Über http wie bisher SITZUNG_COOKIE. Unter HTTPS zuerst SITZUNG_COOKIE_SICHER,
+        sonst SITZUNG_COOKIE nur ohne SITZUNG_VORSATZ: Eine unter HTTPS ausgestellte Sitzung kann ein Nachbar-Host so nie als altes Cookie
+        unterschieben (Cookie-Tossing), ältere Sitzungen gelten bis zu ihrem Ablauf weiter."""
+        if not self._https():
+            return self._cookie(SITZUNG_COOKIE)
+        alt = self._cookie(SITZUNG_COOKIE)
+        return self._cookie(SITZUNG_COOKIE_SICHER) or ("" if alt.startswith(SITZUNG_VORSATZ) else alt)
 
     def _cookie(self, gesucht: str) -> str:
         """Wert des Cookies „gesucht“ aus der Anfrage (leer ohne)."""
@@ -1970,9 +2041,14 @@ class Handler(BaseHTTPRequestHandler):
         return f"{BEKANNT_COOKIE}={marke}; Path=/; SameSite=Strict; Max-Age={BEKANNT_MARKE_DAUER}; HttpOnly; Secure"
 
     def _cookies(self, sitzung: str, kennung: str, dauer: int) -> dict:
-        """Set-Cookie für die Sitzung (HttpOnly) und für die ID (für die App lesbar, kein Geheimnis); dauer 0 löscht beide."""
-        rest = f"; Path=/; SameSite=Strict; Max-Age={dauer}" + ("; Secure" if self._https() else "")
-        return {"Set-Cookie": [f"{SITZUNG_COOKIE}={sitzung}{rest}; HttpOnly", f"{PERSON_COOKIE}={kennung}{rest}"]}
+        """Set-Cookie für die Sitzung (HttpOnly) und für die ID (für die App lesbar, kein Geheimnis); dauer 0 löscht beide.
+        Unter HTTPS heißt die Sitzung SITZUNG_COOKIE_SICHER, und ein altes SITZUNG_COOKIE fällt weg (sonst gälte es nach dem Abmelden weiter)."""
+        if not self._https():
+            rest = f"; Path=/; SameSite=Strict; Max-Age={dauer}"
+            return {"Set-Cookie": [f"{SITZUNG_COOKIE}={sitzung}{rest}; HttpOnly", f"{PERSON_COOKIE}={kennung}{rest}"]}
+        rest = f"; Path=/; SameSite=Strict; Max-Age={dauer}; Secure"
+        return {"Set-Cookie": [f"{SITZUNG_COOKIE_SICHER}={sitzung}{rest}; HttpOnly", f"{PERSON_COOKIE}={kennung}{rest}",
+                               f"{SITZUNG_COOKIE}=; Path=/; SameSite=Strict; Max-Age=0; Secure; HttpOnly"]}
 
     def _verlaengerung(self) -> dict:
         """Set-Cookie mit neuem Max-Age, wenn diese Anfrage die Sitzung verlängert hat, sonst leer."""
@@ -1982,10 +2058,6 @@ class Handler(BaseHTTPRequestHandler):
     def _ist_json(self) -> bool:
         """Schickt die Anfrage JSON (fetch der App) statt eines Formulars?"""
         return (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() == "application/json"
-
-    def _koerper_lesen(self, grenze: int) -> bytes:
-        """Den Körper nach denselben Regeln wie die App lesen: kein Transfer-Encoding, genau eine Content-Length aus Ziffern, höchstens grenze."""
-        return self._lesen(self._laenge(grenze))
 
     def _laenge(self, grenze: int) -> int:
         """Die angekündigte Länge des Körpers: kein Transfer-Encoding, genau eine Content-Length aus Ziffern, höchstens grenze. Sonst Eingabefehler."""
@@ -2093,7 +2165,7 @@ class Handler(BaseHTTPRequestHandler):
     def _einloggen(self, person: dict, formular: bool) -> None:
         """Neue Sitzung und Cookies; Formular weiter zur App, JSON {"ok": true}."""
         self._erfolg(person["kennung"])
-        kopf = self._cookies(self.pf.sitzung_neu(person), person["kennung"], SITZUNG_DAUER)
+        kopf = self._cookies(self.pf.sitzung_neu(person, self._https()), person["kennung"], SITZUNG_DAUER)
         if self._https():                                       # ohne TLS ginge die langlebige Marke im Klartext übers Netz
             kopf["Set-Cookie"].append(self._bekannt_keks(person))
         if formular:
@@ -2239,17 +2311,26 @@ class Handler(BaseHTTPRequestHandler):
         with self.pf.anlage_lock:                                # prüfen, anlegen und zählen in einem Schritt: gleichzeitige Anfragen überholen die Grenze nicht
             if not self.pf.neu_offen():
                 return self._antwort_fuer(formular, 403, TEXT_NEU_ZU, "Neu anlegen", NEU_ZU)
-            if self.pf.sperre_anlage.gesperrt(self._adresse()):
-                return self._antwort_fuer(formular, 429, TEXT_ZU_VIELE_ANLAGEN, "Neu anlegen", neuformular(TEXT_ZU_VIELE_ANLAGEN, benutzer, anzeige))
+            if gesperrt := self._anlage_gesperrt():
+                return self._antwort_fuer(formular, 429, gesperrt, "Neu anlegen", neuformular(gesperrt, benutzer, anzeige))
             try:
                 passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""))
+                neue_namen(self.pf.liste_gelesen()["personen"], benutzer, anzeige)   # billig vor dem Hash; person_anlegen prüft unter der Sperre erneut
                 with self.pf.rechnen:                            # nur der Passwort-Hash, das Warten auf den Dienst danach
                     person = self.pf.person_neu(benutzer, anzeige, passwort)
             except Ungueltig as e:
-                return self._antwort_fuer(formular, 400, str(e), "Neu anlegen", neuformular(str(e), benutzer, anzeige))
-            self.pf.sperre_anlage.fehlversuch(self._adresse())    # zählt Anlagen, nicht Fehler
+                self.pf.sperre_neu_fehler.fehlversuch(self._adresse())   # jede Fehlanfrage zählt: sonst ließen sich vergebene Namen unbegrenzt raten
+                text = TEXT_BENUTZER_NICHT_FREI if str(e) == TEXT_BENUTZER_DOPPELT else str(e)
+                return self._antwort_fuer(formular, 400, text, "Neu anlegen", neuformular(text, benutzer, anzeige))
+            self.pf.sperre_anlage.fehlversuch(self._adresse())    # zählt Anlagen (Massenanlage); Fehler zählt sperre_neu_fehler
         self.pf.bereit(person)
         self._einloggen(person, formular)
+
+    def _anlage_gesperrt(self) -> str:
+        """Ist Neu anlegen für diese Adresse gesperrt? -> Meldung (zu viele Anlagen bzw. zu viele Fehlanfragen) oder leer."""
+        if self.pf.sperre_anlage.gesperrt(self._adresse()):
+            return TEXT_ZU_VIELE_ANLAGEN
+        return TEXT_GESPERRT if self.pf.sperre_neu_fehler.gesperrt(self._adresse()) else ""
 
     def _abmeldeseite(self, person) -> None:
         """Seite mit Abmelde-Knopf."""
@@ -2504,10 +2585,19 @@ class Handler(BaseHTTPRequestHandler):
                 for keks in self._verlaengerung().get("Set-Cookie", []):
                     self.send_header("Set-Cookie", keks)
             self.end_headers()
-            while self.command != "HEAD" and (stueck := r.read(STUECK)):
-                self.wfile.write(stueck)
+            self._koerper_weitergeben(r)
         finally:
             v.close()
+
+    def _koerper_weitergeben(self, r) -> None:
+        """Reicht den Körper der Antwort Stück für Stück weiter. Bricht die App mittendrin ab (HTTPException, z. B. IncompleteRead), nur melden
+        und die Verbindung schließen: Die Köpfe sind schon gesendet, eine zweite Antwort landete im Körper."""
+        try:
+            while self.command != "HEAD" and (stueck := r.read(STUECK)):
+                self.wfile.write(stueck)
+        except http.client.HTTPException as e:
+            melden_gedrosselt(LOG_ANTWORT_ABGEBROCHEN.format(fehler=type(e).__name__))
+            self.close_connection = True
 
 
 ADMIN_AKTIONEN = {"/pfoertner/admin/loeschen": "_admin_loeschen", "/pfoertner/admin/papierkorb/leeren": "_admin_korb_leeren",
@@ -2534,7 +2624,7 @@ class InternHandler(Handler):
     def _ablauf(self):
         """Host prüfen, nur GET und HEAD (sonst 405), nur INTERN_WEGE (sonst 404), dann unverändert weiterleiten. Mit HO_HOSTS prüft der
         Dienst der App den Host (dort steht 127.0.0.1:<intern>, siehe umgebung); ohne Liste prüft sie nichts, dann prüft der Anmeldedienst."""
-        self._koerper = self._koerper_lesen(OHNE_SITZUNG_MAX)
+        self._koerper = self._lesen(self._laenge(OHNE_SITZUNG_MAX))
         if not self.pf.hosts:
             self._host_pruefen()
         if self.command not in LESEN:
@@ -2775,6 +2865,7 @@ class Notdienst(BaseHTTPRequestHandler):
             self.wfile.write(inhalt)
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = antworten
+    timeout = SOCKET_ZEIT                                  # eine langsame Verbindung hält keinen Thread beliebig lange
     server_version = "Zeiterfassung"                       # keine Python-Version in der Server-Kopfzeile
     sys_version = ""
 

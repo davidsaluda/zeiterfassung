@@ -51,15 +51,25 @@ export const DEMO = [
     { const echt = api; api = (m, p, b) => p === "/papierkorb/wiederherstellen" ? Promise.reject(new Error("Der Tag ist inzwischen neu belegt. Erst den Tag leeren oder so ändern, wie er nach dem Löschen war, dann wiederherstellen.")) : echt(m, p, b); }
     document.querySelector("#papierkorb-liste button[data-korb]").click(); await __ruhig();
     if (!document.querySelector("#papierkorb-liste .fehler")) throw new Error("Meldung „neu belegt“ fehlt");`],
+  // Plan 08.12.2026 A1: Wiederherstellen schnitte die laufende Stempeluhr (400, Text stempel.LAUFENDE_UHR); der Eintrag bleibt im Papierkorb
+  ["sicherung/papierkorb-laufende-uhr", "sicherung", `${KORB_ZEIGEN}
+    { const echt = api; api = (m, p, b) => p === "/papierkorb/wiederherstellen" ? Promise.reject(new Error("Der Eintrag 08:00–10:00 überschneidet sich mit der laufenden Stempeluhr (seit 09:00 Uhr). Bitte die Zeiten ändern oder erst „Gehen“ buchen.")) : echt(m, p, b); }
+    document.querySelector("#papierkorb-liste button[data-korb]").click(); await __ruhig();
+    if (!document.querySelector("#papierkorb-liste .fehler")?.innerText.includes("laufenden Stempeluhr") || document.querySelectorAll("#papierkorb-liste button[data-korb]").length !== 2) throw new Error("Meldung zur laufenden Stempeluhr fehlt oder Eintrag weg");`],
   ["sicherung/papierkorb-leer", "sicherung", `${ANTWORT("/papierkorb", {eintraege: []})} await zeigen(); await __ruhig(); document.querySelector("#papierkorb-karte").scrollIntoView({block: "start"});
     if (!document.querySelector("#papierkorb-liste").innerText.includes("leer")) throw new Error("Leerzustand des Papierkorbs fehlt");`],
   // Debugging 29.11. langzeit: jeder Eintrag nennt den Tag, an dem die App ihn endgültig entfernt
   ["sicherung/papierkorb-entfernt-am", "sicherung", `${KORB_ZEIGEN}
     if (!document.querySelector("#papierkorb-liste").innerText.includes("wird am 25.12.2026 entfernt")) throw new Error("Tag des Entfernens fehlt");`],
+  // Fund 09.12.2026: Meldung nach dem Wiederherstellen nennt die beendete Stempeluhr (sonst ginge die Zeit seit dem Kommen still verloren);
+  // der Toast hält Zahl und Einheit mit geschütztem Leerzeichen zusammen (festText), daher vor dem Vergleich zurück zu normalem Leerzeichen
+  ["sicherung/wiederhergestellt-uhr-beendet", "sicherung", `toast(wiederhergestelltText({tage: 12, uhr_beendet: zeitHeuteIso() + "T08:15:00"}), 600000, true); await __ruhig();
+    if (!document.querySelector("#toast").textContent.replace(/\u00a0/g, " ").includes("Stempeluhr (seit 08:15 Uhr) ist beendet")) throw new Error("Hinweis zur beendeten Stempeluhr fehlt");`],
   // Bilder fürs Wiki (23.11.2026): Rückfrage vor dem Wiederherstellen (nicht bestätigt), App prüfen ohne Abweichung, Handy-Sicherung eingerichtet
-  // (Android und Web-App), Web-App noch ohne Passwort der Sicherung
+  // (Android und Web-App), Web-App noch ohne Passwort der Sicherung; Sync-Fund 5 (08.12.2026): Rückfrage sagt, dass der Stand mit Synchronisieren überall gilt
   ["sicherung/wiederherstellen-rueckfrage", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")} ${WH_DATEI}
-    if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage vor dem Wiederherstellen fehlt");`, {fokus: true}],
+    if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage vor dem Wiederherstellen fehlt");
+    if (!document.querySelector("#blatt.auf").innerText.includes("Mit Synchronisieren gilt dieser Stand danach auf allen Geräten.")) throw new Error("Hinweis zum Synchronisieren fehlt");`, {fokus: true}],
   ["sicherung/app-pruefen-ok", "sicherung", `${ANTWORT("/selbsttest", {anzahl: 120, abweichungen: []})} __k("App prüfen"); await __ruhig();
     if (!document.querySelector("#app-pruefen-ergebnis").innerText.includes("Alle")) throw new Error("Ergebnis „alle Werte stimmen“ fehlt");`],
   ["sicherung/handy-android", "sicherung", `${HANDY_FERTIG("android")}
@@ -86,6 +96,9 @@ export const DEMO = [
     if (!["Keine offenen Auffälligkeiten in 412", "Befunde sind ausgeblendet."].every(t => e.innerText.includes(t)) || !e.querySelector(".pf-ignoriert:not([open])")) throw new Error("Hinweis „alle ignoriert“ fehlt");`],
   ["sicherung/pruefen-laedt", "sicherung", `${ANTWORT("/pruefen", "nie")} __k("Daten prüfen"); await __ruhig();
     if (!document.querySelector("#pruefen-knopf").disabled || !document.querySelector("#pruefen-ergebnis").innerText.includes("Prüfe")) throw new Error("Ladezustand fehlt");`],
+  // Plan 08.12.2026 A1: Tag neben der laufenden Stempeluhr (nach Synchronisieren), Text wie eintraege_pruefen._laufende_uhr
+  ["sicherung/pruefen-laufende-uhr", "sicherung", `${ANTWORT("/pruefen", {funde: [{id: "laufende-uhr", datum: "2026-11-18", text: "18.11.2026: Eintrag 08:00–10:00 überschneidet sich mit der laufenden Stempeluhr (seit 09:00 Uhr). Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt.", ziel: "#/tag/2026-11-18", schwere: "fehler", schluessel: "6".repeat(16)}], ignoriert: [], tage: 412, mehr: 0})} __k("Daten prüfen"); await __ruhig();
+    if (!document.querySelector('#pruefen-ergebnis .pruef-liste a[href="#/tag/2026-11-18"]') || !document.querySelector("#pruefen-ergebnis").innerText.includes("laufenden Stempeluhr")) throw new Error("Befund zur laufenden Stempeluhr fehlt");`],
   // Ladezeile (W1): Wiederherstellen wartet auf eine laufende Synchronisierung; die Antwort bleibt aus, nichts wird ersetzt
   ["sicherung/wiederherstellen-laedt", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")}
     const dt = new DataTransfer(); dt.items.add(new File(["x"], "sicherung-2026-11-18.db")); const f = document.querySelector("#wh-datei"); f.files = dt.files;

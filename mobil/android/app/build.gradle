@@ -5,8 +5,12 @@ plugins {
 
 // Die Version steht an einer Stelle: app/urheber.py, Zeile VERSION (JJJJMMTT.HHMM; vor dem Release die Prüfversion, Plan 8a).
 def appVersion = (file("../../../app/urheber.py").text =~ /(?m)^VERSION = "([^"]+)"/)[0][1]
-// Die Prüfversion hat keine Nummer: versionCode 1 (ein Release mit gestempelter Version ersetzt sie, nie umgekehrt).
+// Die Prüfversion hat keine Nummer: versionCode 1 (ein Release mit gestempelter Version ersetzt sie, nie umgekehrt). Für den Nachweis des
+// Selbst-Updates (Fassung N -> N+1 mit Prüfbauten) setzt „-PpruefVersionCode=<n>“ eine eigene Nummer; nur die Prüfversion nimmt sie an.
 def appVersionCode = appVersion ==~ /\d{8}\.\d{4}/ ? (int) ((Long.parseLong(appVersion.replace(".", "")) - 202600000000L) % 2000000000L) : 1
+if (!(appVersion ==~ /\d{8}\.\d{4}/) && project.findProperty("pruefVersionCode")) {
+    appVersionCode = Integer.parseInt(project.findProperty("pruefVersionCode").toString())
+}
 
 // Signieren: Der Schlüssel liegt außerhalb des Projekts. Die Umgebungsvariable ZEITERFASSUNG_SCHLUESSEL nennt die Datei keystore.properties
 // (storeFile, storePassword, keyAlias, keyPassword). Ohne sie entsteht die Release-APK unsigniert; die Debug-APK braucht sie nicht.

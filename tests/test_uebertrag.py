@@ -1,20 +1,19 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 import os
 import sys
-import tempfile
 import unittest
 from datetime import date
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 from kern import bericht
-from daten.db import Db
+from tests import vorlage  # noqa: E402
 
 
 class T(unittest.TestCase):
     """Prüft den Übertrag des Resturlaubs ins Folgejahr: automatisch, von Hand korrigiert, nie negativ, auch für Homeoffice-Tage."""
     def setUp(self):
         """Legt eine Datenbank mit Resturlaub behalten 2029 bis 2034 und Urlaubstagen im Januar 2030 und 2031 an."""
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.frisch()
         for j in range(2029, 2035):                       # Mechanik des Übertrags ohne Frist 31.03. (die Frist prüft test_resturlaub_frist)
             self.db.meta_setzen(f"resturlaub_behalten_{j}", "1")
         for tag in (7, 8, 9, 10, 11):                     # 5 Urlaubstage im Januar 2030

@@ -219,6 +219,28 @@ const weg = (s, u) => "Einstellungen → Module und Profile";"""
             self.assertEqual(self.lauf(kennung), [], kennung)
 
 
+class WiederhergestelltMeldung(unittest.TestCase):
+    """Fund 09.12.2026: Die Meldung nach dem Wiederherstellen nennt eine dabei beendete Stempeluhr (uhr_beendet), sonst ginge die Zeit still verloren."""
+    NAMEN = ("zeitpunktText", "uhrBeendetText", "wiederhergestelltText")
+    VORAB = 'const zeitHeuteIso = () => "2026-12-09";'
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_heute_nur_die_uhrzeit(self):
+        text = js_ausfuehren(self.NAMEN, self.VORAB, 'wiederhergestelltText({tage: 12, uhr_beendet: "2026-12-09T08:15:00"})')
+        self.assertIn("Wiederhergestellt: 12 Tage. Die laufende Stempeluhr (seit 08:15 Uhr) ist beendet. Bitte die Zeit seit dem Kommen nachtragen.", text)
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_anderer_tag_mit_datum(self):
+        text = js_ausfuehren(self.NAMEN, self.VORAB, 'wiederhergestelltText({tage: 1, uhr_beendet: "2026-12-08T22:40:00"})')
+        self.assertIn("(seit 08.12.2026, 22:40)", text)
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_ohne_uhr_kein_satz(self):
+        for r in ('{tage: 3, uhr_beendet: ""}', "{tage: 3}"):
+            text = js_ausfuehren(self.NAMEN, self.VORAB, f"wiederhergestelltText({r})")
+            self.assertEqual(text, "Wiederhergestellt: 3 Tage. Der Stand davor ist gesichert. Du kannst ihn unter „Wiederherstellen“ herunterladen.")
+
+
 class FeierabendZeile(unittest.TestCase):
     """Gate 26.11.2026: Die Zeile im Band der laufenden Uhr bricht nur am „·“ um, nie in „10-Stunden-Grenze um 18:30“ (große Schrift, 375 px);
     auch nach dem Wechsel von „um“ auf „seit“ bleibt jeder Teil am Stück."""
@@ -229,13 +251,14 @@ class FeierabendZeile(unittest.TestCase):
 let sek = 3600; const stempelSekunden = () => sek;
 const el = {textContent: "", set innerHTML(h) { this.html = h; this.textContent = h.replace(/<[^>]+>/g, ""); }};
 const $ = s => s === "#b-ziel" ? el : null;"""
-        namen = ("KAPPZEIT_AB", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName", "feierabendGrenze",       # Name der Grenze (R3, 29.11.2026)
+        namen = ("ZAHL_VOR_PROZENT", "ZAHL_VOR_EINHEIT", "WERTPAAR", "SPANNE", "ORDNUNGSZAHL", "STUNDEN_GRENZE", "festText",   # festText seit 09.12.2026 (Band und Kachel)
+                 "KAPPZEIT_AB", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName", "feierabendGrenze",       # Name der Grenze (R3, 29.11.2026)
                  "FEIERABEND_SOLL", "feierabendTeil", "feierabendTeile", "feierabendText", "feierabendHtml", "grenzeKachelHtml", "feierabendLaufend")
-        stueck = '<span class="am-stueck">'
+        stueck, GRENZE_FEST = '<span class="am-stueck">', "10‑Stunden‑Grenze"   # festText: Wortverbinder ohne Umbruch
         self.assertEqual(js_ausfuehren(namen, vorab, "feierabendHtml()"),
-                         f"{stueck}Soll erreicht um 16:30</span> · {stueck}10-Stunden-Grenze um 18:30</span>")
+                         f"{stueck}Soll erreicht um 16:30</span> · {stueck}{GRENZE_FEST} um 18:30</span>")
         html = js_ausfuehren(namen, vorab, "(sek = 9 * 3600, feierabendLaufend(), el.html)")
-        self.assertEqual(html, f"{stueck}Soll erreicht seit 16:30</span> · {stueck}10-Stunden-Grenze um 18:30</span>")
+        self.assertEqual(html, f"{stueck}Soll erreicht seit 16:30</span> · {stueck}{GRENZE_FEST} um 18:30</span>")
 
 
 class GehenVergessen(unittest.TestCase):
@@ -439,7 +462,7 @@ class AblageWeistDateiAb(unittest.TestCase):
         antwort = json.dumps({"fehler": fehler} if fehler is not None else {})
         attrappen = f"""
 let ABLAGE_FEHLER = "", NETZ = false, netzLaeuft = false, KEINE_ABLAGE = false, LETZTER_OFFEN = false, wolke = null;
-var githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
+var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const PLATTFORM = "browser", EIGEN = true, ABLAGE = "../api/ablage", syncErlaubt = () => true, neuZeichnen = () => {{}};
 const speicher = {{l: (k, v) => v, s: () => {{}}}}, dateiBase64 = async () => "QQ==", hexSumme = async () => {json.dumps("gleich" if summe_gleich else "neu")};
 const APP = {{passwort: true, konflikte: [], letzter: {{ok: true, zeit: "2026-11-22T10:00:00", uebernommen: 0}}}};
@@ -490,7 +513,7 @@ class WebAppSyncAutomatik(unittest.TestCase):
         attrappen = f"""
 const PLATTFORM = "browser", LETZTER_OFFEN = false, SYNC_TAKT = 900000, syncErlaubt = () => true, neuZeichnen = () => {{}}, syncSymbol = () => {{}};
 let KEINE_ABLAGE = false, rueckId = null, UHR = null;
-var githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
+var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const GEMERKT = {{ho_abgleich_auto: {json.dumps(auto)}}}, speicher = {{l: (k, v) => GEMERKT[k] ?? v, s: () => {{}}}};
 const HOERER = {{}}, document = {{hidden: false, addEventListener: (t, f) => {{ HOERER[t] = f; }}}};
 const SPUR = [], api = async (m, p, b) => {{ SPUR.push([m, p, b]); return m === "GET" ? {{github: true, passwort: true}} : {{letzter: null}}; }};
@@ -752,8 +775,141 @@ class OhneVerbindung(unittest.TestCase):
     def test_ohne_verbindung_bleibt_die_letzte_seite_stehen(self):
         js = lesen("app.js")
         self.assertIn("Keine Verbindung</b> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung", js)
-        self.assertIn('window.addEventListener("online", () => { OHNE_NETZ = false; zeigen(); });', js)
+        # Prüfer 09.12.: bei offener Eingabe nur ein Band „Keine Verbindung“ ersetzen; einen neuen Stand meldet der Sync danach selbst (neuZeichnen)
+        self.assertIn('window.addEventListener("online", () => { OHNE_NETZ = false; if (!eingabeOffen()) zeigen(); else if ($("#inhalt .ohne-netz")) neuerStandHinweis(); netzZurueck(); });', js)
         self.assertIn("e.ohneNetz = true", js)
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class EingabenBleibenBeimNeuzeichnen(unittest.TestCase):
+    """Web-Funde 1, 2, 13, 16 (08.12.2026): Netzwechsel und Sync im Hintergrund zeichnen nie über ungespeicherte Eingaben; der Satz
+    „Deine Eingabe ist nicht gespeichert“ erscheint nur bei Schreibzugriffen."""
+    GRUNDLAGE = lesen("grundlage.js")
+
+    def node(self, prog: str):
+        """Führt prog mit node aus und liefert die eine JSON-Zeile, die es ausgibt."""
+        return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+
+    def ohne_netz(self, methode: str) -> str:
+        """Meldung von api(methode) bei scheiterndem fetch."""
+        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KEINE_VERBINDUNG_LADEN", "api")]
+        return self.node("\n".join(["let SCHREIBEN_OFFEN = 0;", 'globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };', *teile,
+                                    f'api("{methode}", "/tag", {{}}).catch(e => console.log(JSON.stringify(e.message)));']))
+
+    def test_laden_ohne_netz_ohne_satz_zur_eingabe(self):
+        self.assertNotIn("Deine Eingabe", self.ohne_netz("GET"))
+        self.assertIn("Deine Eingabe ist nicht gespeichert", self.ohne_netz("PUT"))
+
+    def neu_zeichnen(self, geaendert: bool, fokus: str = "BODY") -> dict:
+        """Ruft neuZeichnen() mit einem Formular in #inhalt auf (geaendert: ungespeicherte Eingabe, fokus: Tag des fokussierten Elements) und meldet,
+        ob neu gezeichnet wurde und welches Band kam."""
+        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
+        vorab = f"""let gezeichnet = 0, band = "", KONFIG = {{}};
+const kl = n => `data-klick="${{n}}"`, seitenCacheLeeren = () => {{}}, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
+const api = async () => ({{werte: {{}}}});
+const inhalt = {{dataset: {json.dumps({"geaendert": "1"} if geaendert else {})}, querySelector: () => null, insertAdjacentHTML: (o, h) => {{ band += h; }}}};
+const blattOffen = () => false, $ = s => s === "#inhalt" ? inhalt : null;
+globalThis.document = {{activeElement: {{tagName: "{fokus}"}}}};"""
+        return self.node("\n".join([vorab, *teile, "const r = neuZeichnen(); setTimeout(() => console.log(JSON.stringify({r: !!r, gezeichnet, band})), 0);"]))
+
+    def test_ungespeicherte_eingabe_bleibt_mit_hinweis(self):
+        e = self.neu_zeichnen(True)
+        self.assertEqual((e["r"], e["gezeichnet"]), (False, 0))
+        self.assertIn("Neuer Stand", e["band"])
+        self.assertIn('data-klick="zeigen"', e["band"])
+        self.assertNotIn("bis du speicherst", e["band"])     # Prüfer 09.12.: stimmt nicht, wenn das Feld schon beim Ändern gespeichert hat
+
+    def test_netz_zurueck_mit_eingabe_ersetzt_band_ohne_netz(self):
+        """Prüfer 09.12.: Kommt das Netz bei offener Eingabe zurück, darf „Keine Verbindung“ nicht stehen bleiben; dafür kommt „Neuer Stand“."""
+        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("NEUER_STAND_BAND", "neuerStandHinweis")]
+        vorab = """let band = "", weg = 0;
+const kl = n => `data-klick="${n}"`, inhalt = {insertAdjacentHTML: (o, h) => { band += h; }};
+const $ = s => ({"#inhalt": inhalt, "#inhalt .ohne-netz": {remove: () => { weg++; }}})[s] ?? null;"""
+        e = self.node("\n".join([vorab, *teile, "neuerStandHinweis(); console.log(JSON.stringify({weg, band}));"]))
+        self.assertEqual(e["weg"], 1)
+        self.assertIn("Neuer Stand", e["band"])
+        self.assertIn('const OHNE_NETZ_BAND =`<div class="demo-band ohne-netz"', self.GRUNDLAGE)
+
+    def test_nur_fokus_ohne_hinweis(self):
+        """Prüfer 09.12.: Fokus auf einem Schalter, der schon gespeichert hat: nicht neu zeichnen, aber auch kein Band (es verschob die Seite unter dem Finger)."""
+        e = self.neu_zeichnen(False, "INPUT")
+        self.assertEqual((e["r"], e["gezeichnet"], e["band"]), (False, 0, ""))
+
+    def merken(self, *kennzeichen: str, seite: str = "einstellungen") -> bool:
+        """Ruft eingabeMerken() für ein Feld auf, das genau die einfachen Selektoren kennzeichen erfüllt; meldet, ob der Merker gesetzt ist."""
+        anlauf = lesen("anlauf.js")
+        vorab = f"""const inhalt = {{dataset: {{}}}}, $ = s => s === "#inhalt" ? inhalt : null, seitenName = () => "{seite}";
+const ziel = {{matches: s => s.split(/,\\s*/).some(t => {json.dumps(list(kennzeichen))}.includes(t))}};"""
+        teile = [js_auszug(anlauf, n) for n in ("OHNE_MERKER", "eingabeMerken")]
+        return self.node("\n".join([vorab, *teile, 'eingabeMerken({target: ziel}); console.log(JSON.stringify("geaendert" in inhalt.dataset));']))
+
+    def test_auswahl_und_haken_im_formular_setzen_merker(self):
+        """Prüfer 09.12.: Auswahl und Haken vor einem eigenen „Speichern“ (#kk-dienst, #dv-wahl, #dv-ansparen) sind ungespeichert, auch ohne Fokus."""
+        self.assertTrue(self.merken("select", "#kk-dienst"))
+        self.assertTrue(self.merken("select", "#dv-wahl", "[data-wechsel=dienstEigenWahl]"))
+        self.assertTrue(self.merken("input", "[type=checkbox]", "#dv-ansparen"))
+        self.assertTrue(self.merken("input", "#nk-name"))
+
+    def test_suche_und_schalter_nur_fuer_dieses_geraet_ohne_merker(self):
+        """Suchfelder filtern nur; Schalter, die gleich im Gerät speichern (ohne Schreibzugriff), setzen keinen Merker, sonst käme das Band ohne Grund."""
+        self.assertFalse(self.merken("input", "[type=search]", "#hilfe-suche", seite="hilfe"))
+        self.assertFalse(self.merken("select", "#s-art", seite="suche"))
+        self.assertFalse(self.merken("input", "[type=checkbox]", "[data-nur-geraet]"))
+        for wechsel, datei in (("abmeldeFrageSchalten", "seiten/einstellungen_aussehen.js"), ("kuerzelSchalten", "seiten/einstellungen_aussehen.js"),
+                               ("uebersichtZeigen", "seiten/einstellungen_aussehen.js"), ("neuSchalten", "darstellung.js")):
+            self.assertIn(f'data-wechsel="{wechsel}" data-nur-geraet', lesen(datei), wechsel)
+
+    def speichern_dann_zeichnen(self, methode: str, pfad: str, status: int) -> dict:
+        """Getippte Eingabe (Merker gesetzt), dann api(methode, pfad) mit Antwort status, dann neuZeichnen(): Merker danach, neu gezeichnet?"""
+        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KEINE_VERBINDUNG_LADEN", "RUECKGAENGIG_ENDE", "eingabeGespeichert", "api",
+                                                         "NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
+        vorab = f"""let SCHREIBEN_OFFEN = 0, gezeichnet = 0, KONFIG = {{}}; const SERVERFEHLER_AB = 500, NICHT_BEREIT_STATUS = 503;
+const abmeldenKnopf = () => {{}}, syncBald = () => {{}}, fehlerMerken = () => {{}}, seitenCacheLeeren = () => {{}}, blattOffen = () => false;
+const kl = n => `data-klick="${{n}}"`, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
+const inhalt = {{dataset: {{geaendert: "1"}}, querySelector: () => null, insertAdjacentHTML: () => {{}}}}, $ = s => s === "#inhalt" ? inhalt : null;
+globalThis.document = {{activeElement: {{tagName: "BODY"}}}};
+globalThis.fetch = async (url, o) => ({{ok: {status} < 400, status: {status}, headers: {{get: () => null}}, json: async () => (url === "api/konfig" ? {{werte: {{}}}} : {{}})}});"""
+        nachher = f"""api("{methode}", "{pfad}", {{}}).catch(() => {{}}).finally(() => {{ const merker = "geaendert" in inhalt.dataset, r = !!neuZeichnen();
+  setTimeout(() => console.log(JSON.stringify({{merker, r, gezeichnet}})), 0); }});"""
+        return self.node("\n".join([vorab, *teile, nachher]))
+
+    def test_gespeichert_dann_zeichnet_sync_wieder_neu(self):
+        """Prüfer 09.12.: Name tippen, „Speichern“ (PUT ok, ohne zeigen()): der nächste Sync zeichnet neu statt „Neuer Stand“ zu melden."""
+        self.assertEqual(self.speichern_dann_zeichnen("PUT", "/person/nachweis", 200), {"merker": False, "r": True, "gezeichnet": 1})
+
+    def an_anmeldedienst(self, status: int) -> bool:
+        """Getippte Eingabe (Merker gesetzt), dann anAnmeldedienst() mit Antwort status; meldet, ob der Merker danach noch steht."""
+        teile = [js_auszug(self.GRUNDLAGE, "eingabeGespeichert"), js_auszug(lesen("seiten/einstellungen_geraete.js"), "anAnmeldedienst")]
+        vorab = f"""const KEINE_VERBINDUNG = "x", formFehler = () => {{}};
+const inhalt = {{dataset: {{geaendert: "1"}}}}, box = {{innerHTML: ""}}, $ = s => ({{"#inhalt": inhalt, "#ps-meldung": box}})[s] ?? null;
+globalThis.fetch = async () => ({{ok: {status} < 400, status: {status}, json: async () => ({{}})}});"""
+        return self.node("\n".join([vorab, *teile, 'anAnmeldedienst("pfoertner/name", {name: "A"}, "", "", "#ps-name").then(() => console.log(JSON.stringify("geaendert" in inhalt.dataset)));']))
+
+    def test_anmeldedienst_gespeichert_loescht_merker(self):
+        """Prüfer 09.12.: Name oder Benutzername beim Anmeldedienst gespeichert (eigenes fetch, nicht api()): Merker weg, sonst kommt „Neuer Stand“ ohne Grund."""
+        self.assertFalse(self.an_anmeldedienst(200))
+        self.assertTrue(self.an_anmeldedienst(400))
+
+    def test_fehler_oder_sync_im_hintergrund_lassen_merker(self):
+        """Ein abgelehntes Speichern und Schreibzugriffe, die von selbst laufen (Sync, Ende des Rückgängig-Hinweises), lassen die Eingabe geschützt."""
+        for methode, pfad, status in (("PUT", "/person/nachweis", 400), ("POST", "/abgleich/jetzt", 200), ("POST", "/rueckgaengig/ende", 200)):
+            self.assertEqual(self.speichern_dann_zeichnen(methode, pfad, status), {"merker": True, "r": False, "gezeichnet": 0}, pfad)
+
+    def test_ohne_eingabe_wird_neu_gezeichnet(self):
+        e = self.neu_zeichnen(False)
+        self.assertEqual((e["r"], e["gezeichnet"], e["band"]), (True, 1, ""))
+
+    def test_eingabe_merkt_sich_zeigen_vergisst(self):
+        js = lesen("anlauf.js")
+        self.assertIn('$("#inhalt").addEventListener("input", eingabeMerken);', js)
+        self.assertIn('delete $("#inhalt").dataset.geaendert;', js_auszug(self.GRUNDLAGE, "zeigen"))
+
+    def test_je_ereignis_ein_handler_ohne_blindes_zeigen(self):
+        js = lesen("anlauf.js")
+        for ereignis in ("online", "offline", "toggle"):
+            self.assertEqual(js.count(f'addEventListener("{ereignis}"'), 1, ereignis)
+        for zeile in (z for z in js.splitlines() if 'addEventListener("online"' in z or 'addEventListener("offline"' in z):
+            self.assertIn("eingabeOffen()", zeile)
 
 
 class EigenstaendigeWebApp(unittest.TestCase):
@@ -878,12 +1034,12 @@ class BrowserOberflaeche(unittest.TestCase):
         self.assertIn("BALD = setTimeout(syncNachAenderung, SYNC_BALD_MS);", js)
         self.assertIn("const SYNC_TAKT = 900000;", js)                               # alle 15 Minuten (Wunsch vom 18.11.2026), dazu nach jeder Änderung und beim Zurückkommen
         self.assertIn("const SEITE_TAKT = 120000;", js)                                   # neu zeichnen fragt nur die eigene App, kein Sync
-        self.assertIn('document.addEventListener("visibilitychange", beimZurueckkommen);', js)   # Desktop, Android, Server: beim Zurückkommen synchronisieren
+        self.assertIn('document.addEventListener("visibilitychange", () => beimZurueckkommen());', js)   # Desktop, Android, Server: beim Zurückkommen synchronisieren
         self.assertNotIn("300000", js)
         self.assertIn("function appsLink()", js)                                         # Link zur Release-Seite in jeder Fassung (22.11.2026)
         self.assertIn("/releases/latest", js)
         self.assertIn("setInterval(seiteAktuellHalten, SEITE_TAKT);", js)              # jede offene Seite zeichnet nach einer Übernahme im Hintergrund neu
-        self.assertIn('if (blattOffen || feldAktiv || ["export", "sicherung", "sync"].includes(seitenName())) return;', js)   # aber nie mitten in einer Eingabe
+        self.assertIn('if (eingabeOffen()) {', js)                                            # aber nie mitten in einer Eingabe
         self.assertNotIn('autocomplete="new-password"', js)                              # sonst setzt Safari ein zufälliges „starkes Passwort“ ein
         felder = re.findall(r'<input type="password" id="((?:sync|hs)-pw\d?)" autocomplete="([^"]+)">', js)
         self.assertEqual(len(felder), 11)                                                 # seit Runde 2.6 dazu #sync-pw1/#sync-pw2 der geführten Synchronisierung
@@ -1296,7 +1452,7 @@ class DesignStufen(unittest.TestCase):
             self.assertIn(f"[data-seite={seite}]", stil)
 
     def test_werte_in_zeilen_in_textfarbe(self):
-        self.assertIn(".zeile.gr b{font-size:20px;color:var(--tx);font-weight:600}", lesen("style.css"))
+        self.assertIn(".zeile.gr b{font-size:var(--schrift-9);color:var(--tx);font-weight:600}", lesen("style.css"))
 
 
 class KopfzeileAmHandy(unittest.TestCase):
@@ -1309,7 +1465,7 @@ class KopfzeileAmHandy(unittest.TestCase):
 
     def test_schmales_handy_kleinere_kopfschrift(self):
         stil = lesen("style.css")
-        self.assertIn("@media (max-width:399px){body[data-design=handy] .kopf h2{font-size:17px}body[data-design=handy] .kw-kopf .kw-zeit{font-size:12px}}", stil)
+        self.assertIn("@media (max-width:399px){body[data-design=handy] .kopf h2{font-size:var(--schrift-7)}body[data-design=handy] .kw-kopf .kw-zeit{font-size:var(--schrift-2)}}", stil)
 
     def test_ringkarten_der_uebersicht_oben_buendig(self):
         self.assertIn(".dash .kachel.quote .txt>.kachel-kopf{", lesen("style.css"))       # seit 25.11.2026 Quote-Kopf wie Seite Jahr: Ring links, Text daneben (K7b)
@@ -1335,7 +1491,7 @@ class RasterUndTippflaechen(unittest.TestCase):
         """25.11.2026, Design-Prüfung „eng“: Bei 360 px (Web) und 130 % Schrift standen die Kürzel unter 2 px auseinander („SepOktNovDez“).
         Unter der Schwelle (zwölf Kürzel je 2 em plus 2 px, in em: wächst mit der Schrift) wird jedes zweite Kürzel 0 px breit; den Monat nennt weiter das aria-label."""
         stil = lesen("style.css")
-        self.assertIn(".balken{container-type:inline-size;font-size:11px}", stil)
+        self.assertIn(".balken{container-type:inline-size;font-size:var(--schrift-1)}", stil)
         self.assertIn(".balken a:nth-of-type(even) span{overflow:hidden;max-width:clamp(0px,(100cqw - 24em - 24px) * 1000,3em)}", stil)
 
     def test_kw1_weicht_bei_grosser_schrift_in_zweite_zeile(self):
@@ -1406,7 +1562,7 @@ class GrenzMarkeAmHandy(unittest.TestCase):
 
     def test_marke_kleiner_und_abstand_zur_prognose(self):
         stil = lesen("style.css")
-        for regel in ("body[data-design=handy] .card>.hero+.prognose{margin-top:12px}", "@media (max-width:430px){.hero .txt .chip{font-size:12px}}", "@media (max-width:399px){.hero{gap:10px 12px}}"):
+        for regel in ("body[data-design=handy] .card>.hero+.prognose{margin-top:12px}", "@media (max-width:430px){.hero .txt .chip{font-size:var(--schrift-2)}}", "@media (max-width:399px){.hero{gap:10px 12px}}"):
             self.assertIn(regel, stil)
 
 
@@ -1442,7 +1598,8 @@ class BlattIstEinDialog(unittest.TestCase):
 
     def test_fokus_geht_ins_blatt_und_zurueck(self):
         skript = lesen("app.js")
-        self.assertIn("blattVon = document.activeElement;", skript)
+        self.assertIn("blattVon = blattAusloeser();", skript)   # getippter Knopf oder fokussiertes Element (Funde 08.12.2026 Nr. 17)
+        self.assertIn("blattGeklickt?.isConnected ? blattGeklickt : document.activeElement", skript)
         self.assertIn("inh.focus({preventScroll: true});", skript)
         self.assertIn("if (blattVon?.isConnected) blattVon.focus({preventScroll: true});", skript)
 
@@ -1707,12 +1864,11 @@ class WeitergabeMitWebApp(unittest.TestCase):
             with zipfile.ZipFile(os.path.join(ordner, "docs", "pyodide", "python_stdlib.zip")) as bibliothek:   # bauen() kompiliert vor (web_bauen.vorkompilieren)
                 self.assertEqual([n for n in bibliothek.namelist() if n.endswith(".py")], [])
 
-    def test_app_repo_ohne_alte_github_anleitung(self):
-        """Auftrag 22.11.2026: Alle Anleitungen stehen nur im Wiki. Der Bau legt keine ANLEITUNG-GITHUB.md mehr an und entfernt eine alte."""
+    def test_app_repo_zweiter_bau_ersetzt_den_ersten(self):
+        """Ein zweiter Bau ersetzt den ersten; im App-Repo liegen nur .git, .gitattributes, LICENSE, README.md und docs."""
         from unittest import mock
         with tempfile.TemporaryDirectory() as ordner:
             os.makedirs(os.path.join(ordner, ".git"))
-            open(os.path.join(ordner, "ANLEITUNG-GITHUB.md"), "w").close()   # Stand bis 20261122 im App-Repo
             with mock.patch.object(self.wb, "web_app_bauen", return_value=True):
                 self.wb.app_repo_bauen(ordner)
                 self.wb.app_repo_bauen(ordner)                     # ein zweiter Bau ersetzt den ersten (LICENSE ist kein fremder Teil)
@@ -2135,7 +2291,7 @@ class JahrestabelleImWebDesignSchmal(unittest.TestCase):
     def test_marke_unter_400_einzeilig(self):
         """„Unter der 80-%-Grenze“ brach bei 375 px in zwei Zeilen um; mit 11 px passt die Marke in eine."""
         css = lesen("style.css")
-        self.assertIn("@media (max-width:430px){.hero .txt .chip{font-size:12px}}@media (max-width:399px){.hero .txt .chip{font-size:11px}}", css)
+        self.assertIn("@media (max-width:430px){.hero .txt .chip{font-size:var(--schrift-2)}}@media (max-width:399px){.hero .txt .chip{font-size:var(--schrift-1)}}", css)
 
     def test_vorschau_der_planung_buendig(self):
         """Die Vorschau-Zeilen der Urlaubsplanung standen am Handy 16 px weiter innen als alle anderen Zeilen (Rand der Vorschau plus Rand der Zeile)."""
@@ -2160,7 +2316,7 @@ class AbstandNachEingabe(unittest.TestCase):
         css = lesen("style.css")
         self.assertIn(":is(details.jp-auf,details.auf) summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;", css)
         self.assertNotIn("details.vb", css, "alter Aufklapper vb hat keine Nutzer mehr (Einheitlichkeit P4)")
-        self.assertIn("body[data-design=handy] .hilfe-pop button{min-height:44px}", css)
+        self.assertIn("body[data-design] .hilfe-pop button{min-height:44px}", css)   # beide Designs seit 08.12.2026
 
     def test_monat_ohne_export_knopf_in_beiden_designs(self):
         """Meldung vom 17.11.2026: „Export“ im Monat entfällt überall, nicht nur am Handy. Der Weg bleibt „Export“ im Menü."""
@@ -2267,16 +2423,16 @@ class ReviewAchtzehnterNovember(unittest.TestCase):
 
     def test_zurueckkehren(self):
         self.assertIn('api("POST", "/abgleich/jetzt", {automatik: true})', self.js)
-        self.assertIn('document.addEventListener("visibilitychange", beimZurueckkommen); beimZurueckkommen(); }', self.js)
-        rumpf = self.js.split("async function beimZurueckkommen()")[1].split("\n}\n")[0]
+        self.assertIn('document.addEventListener("visibilitychange", () => beimZurueckkommen()); beimZurueckkommen(s); }', self.js)   # Web-Fund 4 (08.12.2026): Start reicht seinen Stand durch
+        rumpf = self.js.split("async function beimZurueckkommen(stand = null)")[1].split("\n}\n")[0]
         self.assertNotIn("neuZeichnen", rumpf)
 
     def test_zurueckkehren_ohne_sync_in_der_demo(self):
         """Design-Prüfung 18.11.2026: In der Demo lehnt der Dienst die Synchronisierung ab (400). Beim Zurückkehren dann nicht synchronisieren, auch solange
         der Demo-Stand noch nicht geladen ist; die Seite hält sich trotzdem aktuell."""
-        rumpf = self.js.split("async function beimZurueckkommen()")[1].split("\n}\n")[0]
-        self.assertIn('if (s.auto && !s.fern && !(DEMO || await api("GET", "/demo")).aktiv) syncSymbol(', rumpf)
-        self.assertIn("seiteAktuellHalten();", rumpf)
+        rumpf = self.js.split("async function beimZurueckkommen(stand = null)")[1].split("\n}\n")[0]
+        self.assertIn('if (s.auto && !s.fern && !(DEMO || await api("GET", "/demo")).aktiv) { s = null; syncSymbol(', rumpf)
+        self.assertIn("seiteAktuellHalten(s);", rumpf)
 
     def test_zurueck_taste_ueber_rueckfrage(self):
         self.assertIn('window.addEventListener("hashchange", () => { if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); } blattZuOhneFrage(); seiteImVerlauf(); zeigen(); });', self.js)
@@ -2513,7 +2669,7 @@ class ZuTunKarte(unittest.TestCase):
         def karte(ziel):
             """Liefert das HTML der Zu-tun-Karte mit einem Update-Hinweis auf das Ziel."""
             eintrag = {"id": "update-da", "stufe": "info", "text": "Neu", "knopf": "Zum Download", "ziel": ziel}
-            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunVersteckt", "zutunSichtbar", "zutunKarte"],
+            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunVersteckt", "zutunSichtbar", "zutunErlaubnis", "zutunKarte"],
                                  'const speicher = {l: () => ""};', f"zutunKarte({{eintraege: [{json.dumps(eintrag)}]}})")
         self.assertIn(f'href="{update.RELEASE_SEITE}" target="_blank" rel="noopener noreferrer"', karte(update.RELEASE_SEITE))
         self.assertIn('href="#/hilfe">', karte("#/hilfe"))

@@ -6,7 +6,6 @@ Umstieg mit alten Cookies, Rechenkern liest Demo und Akzentfarbe aus dem gebaute
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,6 +15,7 @@ sys.path.insert(0, os.path.join(HIER, "..", "app"))
 sys.path.insert(0, HIER)
 from webtext import lesen  # noqa: E402
 from test_webupdate import funktion  # noqa: E402
+from tests.testhilfen import node_json as node  # noqa: E402
 
 MOBIL = os.path.join(HIER, "..", "mobil", "web")
 UMGEBUNG = ("HO_PLATTFORM", "HO_DATEN", "HO_SICHERUNG_ZIEL", "HO_SICHERUNG_ART")
@@ -29,11 +29,6 @@ let KEKS_TEXT = "";
 globalThis.document = {get cookie() { return KEKS_TEXT; }, set cookie(v) { GESETZT.push(v); }, body: {dataset: {}}};
 const aus = x => console.log(JSON.stringify(x));
 """
-
-
-def node(prog: str):
-    """Führt prog mit node aus und liefert, was es als JSON ausgibt."""
-    return json.loads(subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
 def zeile(js: str, name: str) -> str:

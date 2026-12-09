@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 
@@ -20,6 +19,7 @@ import anmeldedienst  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 from daten import protokoll, sync  # noqa: E402
 from daten import konfig  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 COMPOSE = (os.path.join(WURZEL, "compose.yaml"), os.path.join(WURZEL, "anmeldedienst", "compose-vorschlag.yaml"))
 # zusammengesetzt: sonst träfe die Sperrliste der Weitergabe die erfundenen Pfade (Laufwerk ab D:, Netzwerkpfad)
@@ -104,10 +104,7 @@ def node(programm: str, hash_: str = "#/start", gespeichert: str = None):
     prog = "\n".join([f"const WERTE = {json.dumps(vorher)}; const location = {{hash: {json.dumps(hash_)}}};",
                       "const speicher = {l: (k, v) => k in WERTE ? WERTE[k] : v, s: (k, v) => { WERTE[k] = v; }};",
                       "let APP_VERSION = '20261129.0537', GELADEN = '', PLATTFORM = 'server';", protokoll_js(), programm])
-    lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 def bereinigt(text: str) -> str:

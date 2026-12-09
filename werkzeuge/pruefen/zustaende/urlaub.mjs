@@ -194,8 +194,9 @@ export const DEMO_PLANUNG = [
     zeigen(); await __ruhig(); ${BRUECKEN_KARTE}
     const z = __karte.querySelector(":scope > .bruecke"); if (!z?.textContent.includes("mehr als dein Resturlaub") || z.tagName !== "BUTTON") throw new Error("Hinweis Resturlaub fehlt oder nicht antippbar");
     __karte.scrollIntoView({block: "start"});`],
-  // Beide Module aus (seit 29.11.2026 auch das Freizeitkonto, es hat eine Karte unter Sondertage): nur der Reiter Urlaub bleibt, darum keine Reiterleiste (aufbau.md 12)
-  ["urlaub/krank-und-sondertage-aus", "urlaub", `${URLAUB_START({aus: ["krank", "sonderurlaub", "kind_krank", "freizeit"]})}
+  // Beide Module aus (seit 29.11.2026 auch das Freizeitkonto, seit 09.12.2026 die Dienstbefreiung, beide haben eine Karte unter Sondertage): nur der Reiter Urlaub
+  // bleibt, darum keine Reiterleiste (aufbau.md 12)
+  ["urlaub/krank-und-sondertage-aus", "urlaub", `${URLAUB_START({aus: ["krank", "sonderurlaub", "kind_krank", "dienstbefreiung", "freizeit"]})}
     if (document.querySelector("#reiter [role=tab]")) throw new Error("Reiterleiste trotz nur einem Reiter");`],
   // Eintragen zeigt die Rückgängig-Leiste (#rueck, Runde 2.4); die Antwort von POST /planung ist vorgetäuscht, nichts wird gespeichert
   ["urlaub/planung-eingetragen-rueckgaengig", "urlaub", `${URLAUB_START()} ${PLAN_WAEHLEN}

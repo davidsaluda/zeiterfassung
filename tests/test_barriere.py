@@ -3,7 +3,6 @@
 
 Was sich nur im Browser zeigt (Kontrastmodus, Ansagen, Fokus), misst die Design-Prüfung; hier steht, dass die Bausteine dafür im Code sind."""
 import os
-import re
 import sys
 import unittest
 
@@ -109,6 +108,16 @@ class Formularfehler(unittest.TestCase):
         for teil in ('"aria-invalid", "true"', '"aria-describedby"', 'removeAttribute("aria-invalid")'):
             self.assertIn(teil, helfer)
         self.assertIn("formFehler(", funktion(self.js, "kartenFehler"))
+
+    def test_ohne_feld_fokus_auf_den_sendenden_knopf(self):
+        """Design-Lauf 09.12.2026 (tag/eintrag-laufende-uhr, 812 x 375 quer): Nennt die Meldung kein Feld und hat kein Knopf den Fokus (Safari fokussiert
+        Knöpfe beim Tippen nicht, Enter im Feld nimmt ihn weg), blieb er im Feld, das der Bildlauf zur Meldung aus dem Bild schob. Dann geht er auf den
+        Knopf, der gesendet hat (knopf), und der rollt zuletzt ins Bild; im Tag-Blatt Speichern bzw. Tag leeren."""
+        helfer = funktion(self.js, "formFehler")
+        self.assertIn('closest("button") || knopf', helfer)
+        self.assertIn("ziel.focus(", helfer)
+        self.assertIn('knopf = $("#e-ok")', self.js)
+        self.assertIn('"Tag geleert.", $("#e-leer"))', self.js)
 
     def test_formulare_nutzen_ihn(self):
         for kasten in ("#e-fehler", "#s-fehler", "#a-fehler", "#nk-fehler"):

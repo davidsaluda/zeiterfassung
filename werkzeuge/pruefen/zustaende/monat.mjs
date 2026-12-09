@@ -124,6 +124,17 @@ export const DEMO_RASTER = [
   ["monat/tag-krank-im-dienst", "monat", `if (await __api("PUT", "/tag", {datum: "${FEST}", ho: "", dst: "03:00", art: "krank_dienst", notiz: ""}) !== 200) throw new Error("Krank im Dienst lässt sich nicht speichern"); await zeigen(); await __ruhig(); ${OFFEN}
     const h = document.querySelector(zeitDaneben() ? "#tag-daneben #kd-hinweis" : "#blatt-inh #kd-hinweis");
     if (!h || h.hidden || !h.innerText.includes(KD_AUFGEFUELLT)) throw new Error("Hinweis „Krank im Dienst“ ohne Auffüllung");`],
+  // Dienstbefreiung (Entscheidung des Entwicklers 09.12.2026): stundenweise im Tag-Blatt als eigenes Feld, ganzer Tag im Raster mit Buchstabe und Legende
+  ["monat/tag-dienstbefreiung-stunden", "monat", `if (await __api("PUT", "/tag", {datum: "${FEST}", ho: "", dst: "04:00", art: "", notiz: "", befreit: "01:00"}) !== 200) throw new Error("Dienstbefreiung stundenweise lässt sich nicht speichern"); await zeigen(); await __ruhig(); ${OFFEN}
+    const f = document.querySelector(zeitDaneben() ? "#tag-daneben #e-befreit" : "#blatt-inh #e-befreit");
+    if (!f || !f.offsetParent || f.value !== "01:00") throw new Error("Feld Dienstbefreiung fehlt oder ohne Wert");`],
+  ["monat/raster-dienstbefreiung", "monat", `${RASTER}
+    const d = (window.monatDaten?.tage || []).find(z => z.soll)?.datum;   // ein Soll-Tag im gezeigten Monat (FEST liegt nicht immer darin)
+    if (!d) throw new Error("Monat ohne Soll-Tag");
+    if (await __api("PUT", "/tag", {datum: d, ho: "", dst: "", art: "dienstbefreiung_tag", notiz: ""}) !== 200) throw new Error("Dienstbefreiung lässt sich nicht speichern");
+    seitenCacheLeeren(); await zeigen(); await __ruhig();
+    const l = document.querySelector("#inhalt .legende"), z = (window.monatDaten?.tage || []).find(x => x.datum === d);
+    if (!l || !l.innerText.includes("Dienstbefreiung")) throw new Error(\`Legende ohne Dienstbefreiung (\${d}: \${z?.art}, \${l?.innerText})\`);`],
 ];
 export const DEMO_PROGNOSE = [
   // Prognose-Kasten des Monats (Runde 0c): „Bei diesem Tempo“ steht da (der Fall „nicht mehr ausgleichbar“ steht in der Rot-Phase)

@@ -14,7 +14,6 @@ from datetime import date, timedelta
 from unittest import mock
 
 from daten import konfig
-from daten.db import Db
 from kern import woche
 from kern.regeln import Abschnitt
 from routen import routen_bericht
@@ -24,11 +23,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from test_ui_zeit import STUBS, node  # noqa: E402
 from test_ui_abwesenheit import ZEIT_HELFER  # noqa: E402
-
-
-def frisch():
-    """Leere Wegwerf-Datenbank im Temp-Ordner (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "g.db"))
+from tests.vorlage import frisch, standard_db  # noqa: E402
 
 
 def zeitraum(db, von, bis, heute):
@@ -41,9 +36,7 @@ class VerlaufGrenzfaelle(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine frische Datenbank an."""
-        self.addCleanup(konfig.zuruecksetzen)
-        konfig.zuruecksetzen()
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def test_ostern_feiertage_ohne_soll(self):
         """Eintrag Mo 30.03.2026 HO 8:00; Karfreitag 03.04. und Ostermontag 06.04. ohne Soll: Stand bleibt dort stehen."""

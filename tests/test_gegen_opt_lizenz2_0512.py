@@ -56,6 +56,9 @@ def bytes_lesen(*teile) -> bytes:
         return f.read()
 
 
+ARCHIV = ("tasks", "archiv", "optimierung-bis-0612.md")         # erledigte Abschnitte aus OPTIMIERUNG.md
+
+
 def da(*teile) -> bool:
     """Ob die Datei im Projekt liegt (in der Weitergabe-Kopie fehlen manche)."""
     return os.path.isfile(os.path.join(WURZEL, *teile))
@@ -366,7 +369,7 @@ class RegelnUndStand(unittest.TestCase):
 
     def test_optimierung_umgesetzt_ohne_alte_mit_versionen(self):
         """„Geplant“ ist zu „Umgesetzt“ geworden, die Entscheidung vom 05.12. (keine alten MIT-Versionen) steht drin."""
-        text = lesen("OPTIMIERUNG.md")
+        text = lesen("OPTIMIERUNG.md") + (lesen(*ARCHIV) if da(*ARCHIV) else "")    # erledigte Abschnitte liegen seit 09.12.2026 im Archiv
         self.assertNotIn("## Geplant: Lizenz PolyForm", text)
         kopf = re.search(r"^## [^\n]*Lizenz PolyForm[^\n]*$", text, re.M)
         self.assertIsNotNone(kopf)

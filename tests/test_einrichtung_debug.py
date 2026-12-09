@@ -35,9 +35,6 @@ class Vorlagen(unittest.TestCase):
         """Setzt die Voreinstellungen zurück."""
         konfig.zuruecksetzen()
 
-    def test_genau_die_vier_vorlagen(self):
-        self.assertEqual(list(konfig.VORLAGEN), VORLAGEN_NAMEN)
-
     def test_stunden_und_tage(self):
         stunden = {n: v["wochenstunden"] for n, v in konfig.VORLAGEN.items()}
         self.assertEqual(stunden, {"Vollzeit 40 Std.": 40.0, "Vollzeit 40,5 Std.": 40.5, "Teilzeit 30 Std.": 30.0, "Teilzeit 20 Std.": 20.0})

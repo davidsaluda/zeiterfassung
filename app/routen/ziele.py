@@ -83,7 +83,7 @@ def _ablage_liste(ziel, namen) -> list:
     for n in namen:
         try:
             liste.append({"name": n, "summe": _ablage_summe(ziel, n)})
-        except FileNotFoundError:
+        except (FileNotFoundError, sicherung.SicherungFehler):     # OrdnerZiel.lesen meldet eine verschwundene Datei als SicherungFehler
             continue
     return liste
 
@@ -100,20 +100,17 @@ def _ablage_summe(ziel, name: str) -> str:
     return summe
 
 
-def schreiben_pruefen(daten: str, ziel, name: str, roh: bytes, nachweis, pflicht: bool = False):
+def schreiben_pruefen(daten: str, ziel, name: str, roh: bytes, nachweis):
     """Darf diese Datei unter diesem Namen in die Ablage (seit 21.11.2026, Befund klein 5)? Ja, wenn der Nachweis mit dem Schlüssel dieses Hosts
-    stimmt (der Schreiber kennt das Passwort). Ohne Passwort auf dem Host gibt es nichts zu prüfen (Stand vorher; 8793 öffnet dann nicht,
-    anschluesse.FREIGABE_OHNE_PASSWORT). Seit 22.11.2026 (Entscheidung) kein anderer Weg mehr, auch nicht für ältere Geräte ohne Feld „nachweis“: Gekoppelte kennen den Schlüssel des Hosts, alle anderen
+    stimmt (der Schreiber kennt das Passwort). Seit 22.11.2026 (Entscheidung) kein anderer Weg mehr, auch nicht für ältere Geräte ohne Feld „nachweis“: Gekoppelte kennen den Schlüssel des Hosts, alle anderen
     fragen nach dem Passwort. Fehler(ABLAGE_NACHWEIS, 403) sonst; dann bleibt alles, wie es war.
-    pflicht (Anschluss der Freigabe, 8793): ohne Schlüssel auf dem Host nimmt die Ablage nichts an (Entscheidung des Entwicklers 30.11.2026);
-    nur auf dem Server, hinter dem Anmeldedienst, gilt dann weiter „nichts zu prüfen“.
+    Ohne Schlüssel auf dem Host nimmt die Ablage nichts an: auf 8793 seit 30.11.2026, auf dem Server seit 09.12.2026 (Entscheidungen des Entwicklers,
+    Server-Fund 16), mit Text ABLAGE_OHNE_PASSWORT (die Web-App zeigt den Text des Servers; NetzZiel erkennt den Fall an der fehlenden Ankündigung).
     Rückgabe: der Nachweis, wenn er an „keine Datei“ gebunden ist (nach dem Ablegen mit erstes_ablegen_merken vermerken), sonst None.
     Ein schon so verbrauchter Nachweis gilt nicht noch einmal (Fehler 403 wie oben)."""
     g = sicherung.geraet_lesen(daten)
     if not g["schluessel"]:
-        if pflicht:
-            raise Fehler(sicherung.ABLAGE_NACHWEIS, 403, sicherung.NACHWEIS_KENNUNG)
-        return None
+        raise Fehler(sicherung.ABLAGE_OHNE_PASSWORT, 403, sicherung.NACHWEIS_KENNUNG)
     vorher = _vorhanden(ziel, name)
     summe = hashlib.sha256(vorher).hexdigest() if vorher is not None else ""
     erwartet = sicherung.schreib_nachweis(bytes.fromhex(g["schluessel"]), bytes.fromhex(g["salz"]), name, roh, summe)

@@ -29,6 +29,7 @@ GEMISCHT_ANTEIL = 0.1                    # Tag mit Homeoffice und Büro
 GRENZE_ABSTAND = 5                       # mit Grenze: die Monatsquote bleibt mindestens 5 Prozentpunkte darunter
 WOCHENENDE_MIN = (240, 300, 360)
 SELTEN_ANTEIL = 0.5                      # Wahrscheinlichkeit für je einen Tag Sonderurlaub, Kind krank und Krank im Dienst (R3, R5)
+BEFREIT_DEMO_MIN = (60, 90, 120, 180)    # stundenweise Dienstbefreiung (z. B. Arzttermin), statt Arbeitszeit desselben Tages
 KRANK_IM_DIENST_PROZENT = (50, 75)       # gearbeitet an einem Tag „Krank im Dienst“: Anteil am Tagessoll, abgerundet auf 6 Minuten
 # Bis 26.11.2026 zog die Demo hier einen Vermerk (Anteil, zwei Arten). Die Züge bleiben ohne Wirkung, damit derselbe Samen dieselben Tage baut
 # (Referenzbilder der Design-Prüfung und Exportbilder bleiben gleich)
@@ -220,9 +221,38 @@ def befuellen(db, heute: date, samen=None):
     if "urlaub" not in aus and ab.year == heute.year:  # zuletzt gezogen: der Zufall davor bleibt (Bilder der Design-Prüfung)
         db.uebertrag_setzen(heute.year, zufall.randint(*UEBERTRAG_DEMO))   # beginnt ab im Vorjahr, rechnet die App den Übertrag selbst
     db.tage_setzen([z for z in (_mit_uhrzeit(zufall, z) for z in zeilen.values() if _uhrzeit_moeglich(z)) if z])
+    if "dienstbefreiung" not in aus:
+        _dienstbefreiung(db, zufall)                   # zuletzt gezogen: der Zufall davor bleibt (Bilder der Design-Prüfung)
     if "monatsnachweis" not in aus:
         db.nachweis_kopf_setzen(NACHWEIS_KOPF)
     db.meta_setzen("demo_regeln", _fingerabdruck())
+
+
+def _dienstbefreiung(db, zufall) -> None:
+    """Je mit SELTEN_ANTEIL ein Arbeitstag als ganzer Tag Dienstbefreiung und einer mit stundenweiser Dienstbefreiung (BEFREIT_DEMO_MIN statt
+    Arbeitszeit, Summe bleibt). Nur Soll-Tage des Profils ohne Art und ohne Uhrzeit (sonst passten Kommen und Gehen nicht mehr); mit Homeoffice
+    wird der ganze Tag nur, wenn der gezogene Tag kein Büro hat."""
+    abschnitte, alle = db.abschnitte(), db.tage_alle()
+    # Stunden gehen vom Homeoffice ab: weniger Büro höbe die Quote über die Grenze der Demo; ohne Homeoffice (Modus „kein“) vom Büro
+    feld = "ho" if any(t.ho for t in alle) else "dst"
+    tage = [t for t in alle if not t.art and t.kommen < 0 and getattr(t, feld) > max(BEFREIT_DEMO_MIN) + SCHWANKUNG_MIN
+            and regeln.ist_soll_tag(t.datum, db.eigene_frei_tage(t.datum.year), abschnitte)]
+    zeilen = []
+    if zufall.random() < SELTEN_ANTEIL and tage:
+        i = zufall.randrange(len(tage))
+        if feld == "dst" or not tage[i].dst:            # wie bei den Stunden: ein Tag mit Büro höbe die Quote; gleicher Zufall (Bilder der Design-Prüfung)
+            t = tage.pop(i)
+            zeilen.append((t.datum, 0, 0, regeln.DIENSTBEFREIUNG, t.notiz, 0))
+    if zufall.random() < SELTEN_ANTEIL and tage:
+        t = tage.pop(zufall.randrange(len(tage)))
+        befreit = zufall.choice(BEFREIT_DEMO_MIN)
+        weg = t.ho + t.dst - min(t.ho + t.dst, regeln.tagessoll_min(t.datum, abschnitte)) + befreit   # gearbeitet + befreit höchstens das Tagessoll
+        if weg <= getattr(t, feld):                     # sonst (kurzer Tag, z. B. Faschingsdienstag) keine stundenweise Dienstbefreiung
+            ho, dst = (t.ho - weg, t.dst) if feld == "ho" else (t.ho, t.dst - weg)
+            freigabe = int(ho + dst > (regeln.tagesgrenze(t.datum) or regeln.TAG_MIN))   # wie arbeit(): weniger Arbeitszeit braucht oft keine Freigabe mehr
+            zeilen.append((t.datum, ho, dst, "", t.notiz, 0, "", freigabe, -1, -1, 0, befreit))
+    if zeilen:
+        db.tage_setzen(zeilen)
 
 
 def _uhrzeit_moeglich(zeile: tuple) -> bool:

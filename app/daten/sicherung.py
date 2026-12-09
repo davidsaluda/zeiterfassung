@@ -70,6 +70,7 @@ NEUER_VERSUCH = timedelta(minutes=15)                       # nach einem Fehler 
 GESAMT_WARTEN = 3                                           # eine Antwort darf so viele Wartezeiten dauern (urllib begrenzt nur jeden einzelnen Lesezugriff)
 LESE_STUECK = 64 * 1024
 GERAET_DATEI = "geraet.json"
+KAPUTT_ENDUNG = ".kaputt-"                      # eine unlesbare Gerätedatei bleibt als geraet.json.kaputt-<JJJJMMTT-hhmmss> liegen
 POSIX = os.name == "posix"                                  # Modus-Rechte gibt es nur dort; unter Windows schaltet chmod nur den Schreibschutz
 NUR_BESITZER = 0o600
 DB_ENDUNGEN = (".db", ".db-wal", ".db-shm")                 # Datenbank samt Begleitdateien von SQLite
@@ -99,6 +100,17 @@ class SicherungFehler(konfig.Meldung):
     """Fehler mit einem Text, den die Oberfläche unverändert zeigen darf (keine Pfade, keine Technik)."""
 
 
+NICHT_DA = "Diese Sicherung gibt es nicht."
+
+
+class DateiFehlt(SicherungFehler):
+    """Die Datei ist (nicht mehr) im Ziel, z. B. weil ein anderes Gerät sie zwischen Liste und Lesen entfernt hat. Das Synchronisieren überspringt sie."""
+
+    def __init__(self, text: str = NICHT_DA):
+        """Fehler mit dem Text NICHT_DA (oder text)."""
+        super().__init__(text)
+
+
 KEINE_SICHERUNG = "Die Datei ist keine verschlüsselte Sicherung dieser App (.zsich)."
 NUR_IP = "Die Gegenstelle nimmt diese Adresse nicht an. Bei einem Gerät als Speicherort die IP eintragen, so wie das Gerät sie anzeigt (http://<IP>:8793), keinen Gerätenamen."
 ZU_NEU = "Diese Sicherung stammt aus einer neueren Version der App. Bitte die App aktualisieren und es dann noch einmal versuchen."
@@ -123,6 +135,8 @@ NUR_HTTPS = "Mit Anmeldung nur über https. Bitte die Adresse des Servers mit ht
 ANMELDE_TEXTE = {"anmeldung": ANMELDUNG_NOETIG, "geraet-ungueltig": GERAET_UNGUELTIG, "gesperrt": ANMELDUNG_GESPERRT, "zertifikat": ZERTIFIKAT}
 ABLAGE_NACHWEIS = ("Der Speicherort nimmt die Datei dieses Geräts nur an, wenn es das Passwort kennt, das dort festgelegt ist. "
                    "Bitte hier einmal das Passwort eingeben (dasselbe wie dort).")       # seit 21.11.2026 (Befund klein 5): Status 403 der Ablage
+ABLAGE_OHNE_PASSWORT = ("Der Server nimmt Sync-Dateien erst an, wenn dort ein Sync-Passwort festgelegt ist. "
+                        "Bitte in der Zeiterfassung auf dem Server unter Synchronisieren das Passwort festlegen (dasselbe wie hier).")   # seit 09.12.2026 (Server-Fund 16): 403 ohne Ankündigung
 PLATZ_KENNUNG = "ablage_platz"                              # „kennung“ im 413/507 der Ablage: Obergrenze je Gerät oder für alle erreicht (seit 30.11.2026)
 ABLAGE_VOLL = ("Der Speicherort nimmt die Sync-Datei dieses Geräts nicht an: Dort ist der Platz für Sync-Dateien voll. "
                "Ein nicht mehr genutztes Gerät aus dem Sync nehmen oder einen anderen Speicherort wählen.")
@@ -278,6 +292,8 @@ class PlatzFehler(OSError):
 
 
 GITHUB_ZU_VIELE, GITHUB_SERVERFEHLER_AB = 429, 500                # Antworten von GitHub, die von selbst vergehen (voruebergehend)
+GITHUB_VERBOTEN, NICHT_GEFUNDEN = 403, 404
+RATENLIMIT_WARTEN, RATENLIMIT_REST = "Retry-After", "X-RateLimit-Remaining"   # Kopfzeilen, an denen GitHub ein (sekundäres) Ratenlimit bei 403 zeigt
 
 
 class OrdnerFehler(OSError):
@@ -352,7 +368,7 @@ class OrdnerZiel:
     def _pfad(self, name: str) -> str:
         """Voller Pfad zu einer Datei im Ordner. Nur eigene Dateinamen sind erlaubt, sonst SicherungFehler."""
         if not NAME.fullmatch(name) and not SYNC_NAME.fullmatch(name):      # nur eigene Dateinamen, nie ein Pfad
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
+            raise SicherungFehler(NICHT_DA)
         return os.path.join(self.ordner, name)
 
     def ablegen(self, name: str, daten: bytes) -> None:
@@ -399,7 +415,7 @@ class OrdnerZiel:
             with open(self._pfad(name), "rb") as f:
                 daten = f.read(MAX_DATEI + 1)                # wer in den geteilten Ordner schreiben darf, soll den Speicher nicht füllen können
         except FileNotFoundError:
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
+            raise DateiFehlt()
         if len(daten) > MAX_DATEI:
             raise SicherungFehler(BESCHAEDIGT)
         return daten
@@ -413,7 +429,7 @@ class NetzZiel:
     """Die Ablage auf dem eigenen Server (Web-App im Heimnetz, /api/ablage): dieselben verschlüsselten Sync-Dateien wie im Cloud-Ordner.
     Die einzige Stelle, an der die App selbst eine Verbindung öffnet, und nur zu der Adresse, die die Person eingetragen hat (Ablage und Geräte-Anmeldung).
     Fehler sind OSError; AnmeldeFehler, wenn der Anmeldedienst davor das Gerät nicht hereinlässt oder das Zertifikat nicht vertraut ist."""
-    art, merk, immer_ablegen = "server", "netz:", True       # merk: eigene Merkliste im Gerät; immer_ablegen: die Datei dort kann älter sein als die im Ordner
+    art, merk, summe_vergleichen = "server", "netz:", True   # merk: eigene Merkliste im Gerät; summe_vergleichen: die Datei dort kann ersetzt sein (sync._eigener_merkwert)
 
     def __init__(self, adresse: str, warten: float = 10.0, schluessel: str = ""):
         """Adresse des Servers (ohne Schrägstrich am Ende), Wartezeit in Sekunden und Geräte-Schlüssel des Anmeldedienstes (leer: ohne Anmeldung).
@@ -425,7 +441,7 @@ class NetzZiel:
 
     def _anfrage(self, adresse: str, daten: bytes = None, methode: str = "", schluessel: str = "") -> bytes:
         """Eine Anfrage an den eigenen Server: PUT, wenn daten gegeben sind, sonst GET (oder methode). Gibt die Antwort als Bytes zurück.
-        Mit schluessel geht „Authorization: Bearer“ mit, nie an eine Weiterleitung. 421 wird zu NurIpFehler; 401 des Anmeldedienstes, 429 und ein nicht
+        Mit schluessel geht „Authorization: Bearer“ mit. Einer Weiterleitung folgt sie nicht (_oeffnen), eine 3xx-Antwort bleibt HTTPError. 421 wird zu NurIpFehler; 401 des Anmeldedienstes, 429 und ein nicht
         vertrautes Zertifikat werden zu AnmeldeFehler; andere Fehler bleiben OSError (unterwegs nicht erreichbar)."""
         import ssl
         import urllib.error
@@ -436,7 +452,7 @@ class NetzZiel:
         if schluessel:                                        # urllib reicht sonst bei einer Weiterleitung alle Kopfzeilen weiter, auch an einen fremden Rechner
             anfrage.add_unredirected_header("Authorization", "Bearer " + schluessel)
         try:
-            with urllib.request.urlopen(anfrage, timeout=self.warten) as antwort:
+            with _oeffnen(anfrage, self.warten) as antwort:
                 return _lesen_mit_frist(antwort, self.warten)
         except urllib.error.HTTPError as e:
             with e:
@@ -448,8 +464,8 @@ class NetzZiel:
                 raise AnmeldeFehler(grund if grund in ANMELDUNG_RUHT else "anmeldung") from None
             if e.code == 429:
                 raise AnmeldeFehler("gesperrt") from None
-            if kennung == NACHWEIS_KENNUNG:
-                raise NachweisFehler(ABLAGE_NACHWEIS) from None
+            if kennung == NACHWEIS_KENNUNG:                   # ohne Ankündigung hat die Ablage kein Passwort: dort festlegen, nicht hier eingeben
+                raise NachweisFehler(ABLAGE_NACHWEIS if self.ankuendigung else ABLAGE_OHNE_PASSWORT) from None
             if kennung == PLATZ_KENNUNG:
                 raise PlatzFehler(ABLAGE_VOLL) from None
             raise
@@ -505,15 +521,20 @@ class NetzZiel:
         return schreib_nachweis(self.schreib_schluessel, self.ankuendigung["salz"], name, daten, self.summen.get(name, ""))
 
     def lesen(self, name: str) -> bytes:
-        """Lädt eine Sync-Datei vom Server. Nur gültige Sync-Namen sind erlaubt."""
+        """Lädt eine Sync-Datei vom Server. Nur gültige Sync-Namen sind erlaubt. DateiFehlt, wenn der Server sie nicht (mehr) hat (404)."""
         if not SYNC_NAME.fullmatch(name):
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
-        return self._holen("/" + name)
+            raise SicherungFehler(NICHT_DA)
+        try:
+            return self._holen("/" + name)
+        except OSError as e:
+            if getattr(e, "code", None) == NICHT_GEFUNDEN:
+                raise DateiFehlt() from None
+            raise
 
     def ablegen(self, name: str, daten: bytes) -> None:
         """Legt eine Sync-Datei auf dem Server ab (Inhalt als Base64 in JSON). Nur gültige Sync-Namen sind erlaubt."""
         if not SYNC_NAME.fullmatch(name):
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
+            raise SicherungFehler(NICHT_DA)
         self._holen("/" + name, json.dumps({"daten": base64.b64encode(daten).decode(), "nachweis": self.nachweis_holen(name, daten) or ""}).encode())
         self.summen[name] = hashlib.sha256(daten).hexdigest()   # jetzt der Vorgänger, falls ohne neue Liste noch einmal abgelegt wird
 
@@ -521,7 +542,7 @@ class NetzZiel:
         """Löscht die Sync-Datei eines anderen Geräts auf dem Server. Der Nachweis gilt für die Datei aus der Liste und einen leeren Inhalt
         (LOESCH_INHALT), damit taugt er nicht zum Ablegen. Fehler wie bei _anfrage (NachweisFehler, wenn der Schlüssel der Ablage fehlt)."""
         if not SYNC_NAME.fullmatch(name):
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
+            raise SicherungFehler(NICHT_DA)
         self._anfrage(f"{self.adresse}/{name}", json.dumps({"nachweis": self.nachweis_holen(name, LOESCH_INHALT) or ""}).encode(), "DELETE", self.schluessel)
         self.summen.pop(name, None)
 
@@ -549,19 +570,41 @@ def _lesen_mit_frist(antwort, warten: float) -> bytes:
     return b"".join(teile)
 
 
+def _oeffnen(anfrage, warten: float):
+    """Öffnet anfrage wie urlopen, folgt aber keiner Weiterleitung: Eine 3xx-Antwort kommt als urllib.error.HTTPError zurück.
+    Sonst ginge die Anfrage an einen fremden Rechner oder per ftp:// hinaus, an der Prüfung der eingetragenen Adresse vorbei. Fehler: OSError."""
+    import urllib.request
+
+    class _KeinWeiter(urllib.request.HTTPRedirectHandler):
+        """Folgt keiner Weiterleitung: urllib meldet die 3xx-Antwort dann als HTTPError."""
+        def redirect_request(self, *a, **k):
+            """Keine neue Anfrage an eine andere Adresse."""
+            return None
+    return urllib.request.build_opener(_KeinWeiter).open(anfrage, timeout=warten)
+
+
 def _netz_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float) -> tuple:
-    """Anfrage über urllib. Gibt (Status, Inhalt) zurück; HTTP-Fehler werden zu (Code, leer). Die Kopfzeile „Authorization“ geht nur an die erste Adresse, nie an eine Weiterleitung."""
+    """Anfrage über urllib ohne Weiterleitung (_oeffnen). Gibt (Status, Inhalt) zurück; HTTP-Fehler und 3xx werden zu (Code, leer)."""
     import urllib.error
     import urllib.request
     anfrage = urllib.request.Request(adresse, data=koerper, method=methode, headers={k: v for k, v in kopf.items() if k != "Authorization"})
     if "Authorization" in kopf:                              # urllib reicht sonst bei einer Weiterleitung alle Kopfzeilen weiter, auch an einen fremden Rechner
         anfrage.add_unredirected_header("Authorization", kopf["Authorization"])
     try:
-        with urllib.request.urlopen(anfrage, timeout=warten) as antwort:
+        with _oeffnen(anfrage, warten) as antwort:
             return antwort.status, _lesen_mit_frist(antwort, warten)
     except urllib.error.HTTPError as e:
         with e:
-            return e.code, b""
+            return _ratenlimit(e.code, e.headers.get if e.headers else lambda name: None), b""
+
+
+def _ratenlimit(status: int, kopf) -> int:
+    """GitHub meldet ein sekundäres Ratenlimit auch mit 403, dann mit Retry-After oder X-RateLimit-Remaining: 0 (kopf(name) -> Wert oder None).
+    Das vergeht von selbst: Rückgabe 429 (GITHUB_ZU_VIELE) statt 403, damit es nicht als abgelehntes Token gilt. Sonst der Status unverändert."""
+    # shortcut: der Wert von Retry-After wird nicht ausgewertet, die Automatik wiederholt nach sync.WIEDERHOLEN_NACH (1/5/15 min); auswerten, falls Limits länger dauern
+    if status == GITHUB_VERBOTEN and (kopf(RATENLIMIT_WARTEN) or kopf(RATENLIMIT_REST) == "0"):
+        return GITHUB_ZU_VIELE
+    return status
 
 
 MS_JE_SEKUNDE = 1000
@@ -578,7 +621,7 @@ def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: fl
         for name, wert in kopf.items():
             x.setRequestHeader(name, wert)
         x.send(koerper.decode() if koerper else None)
-        return int(x.status), str(x.responseText)
+        return _ratenlimit(int(x.status), lambda name: x.getResponseHeader(name)), str(x.responseText)
     except Exception:                                       # ohne Verbindung wirft der Browser einen eigenen Fehler
         raise OSError("keine Verbindung") from None
 
@@ -640,7 +683,7 @@ class GitHubZiel:
     def _name(self, name: str) -> str:
         """Prüft, dass der Name ein Sync-Name ist (sonst SicherungFehler), und gibt ihn zurück."""
         if not SYNC_NAME.fullmatch(name):
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
+            raise SicherungFehler(NICHT_DA)
         return name
 
     def lesen(self, name: str) -> bytes:
@@ -648,7 +691,7 @@ class GitHubZiel:
         if self._name(name) not in self._kennung:
             self.sync_namen()
         if name not in self._kennung:
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
+            raise SicherungFehler(NICHT_DA)
         try:                                                # über die Kennung statt über den Namen: so gehen auch Dateien über 1 MB
             return base64.b64decode(self._holen("/git/blobs/" + self._kennung[name])["content"])
         except (binascii.Error, KeyError, TypeError):
@@ -683,52 +726,6 @@ class GitHubZiel:
             self._holen("/contents/" + name, {"message": "Gerät entfernt", "sha": self._kennung.pop(name)}, "DELETE")
 
 
-class TestZiel:
-    """Ziel im Arbeitsspeicher für die Tests. „stoerung“: "weg" (nicht erreichbar), "voll" (kein Platz), "halb" (Datei kommt abgeschnitten an)."""
-
-    def __init__(self, art: str = "lokal"):
-        """Leeres Ziel im Speicher mit der gegebenen Art und ohne Störung."""
-        self.art, self.dateien, self.stoerung = art, {}, None
-
-    def _pruefen(self):
-        """Wirft einen OSError, wenn die Störung „weg“ eingestellt ist."""
-        if self.stoerung == "weg":
-            raise OSError(errno.ENOENT, "Ziel nicht erreichbar")
-
-    def ablegen(self, name: str, daten: bytes) -> None:
-        """Legt die Datei im Speicher ab; bei „voll“ OSError, bei „halb“ nur die erste Hälfte."""
-        self._pruefen()
-        if self.stoerung == "voll":
-            raise OSError(errno.ENOSPC, "kein Platz")
-        self.dateien[name] = daten[:len(daten) // 2] if self.stoerung == "halb" else daten
-
-    def namen(self) -> list:
-        """Namen der Sicherungs-Dateien."""
-        self._pruefen()
-        return [n for n in self.dateien if NAME.fullmatch(n)]
-
-    def sync_namen(self) -> list:
-        """Namen der Sync-Dateien."""
-        self._pruefen()
-        return [n for n in self.dateien if SYNC_NAME.fullmatch(n)]
-
-    def groesse(self, name: str) -> int:
-        """Größe der Datei in Byte."""
-        return len(self.dateien[name])
-
-    def lesen(self, name: str) -> bytes:
-        """Inhalt der Datei; SicherungFehler, wenn es sie nicht gibt."""
-        self._pruefen()
-        if name not in self.dateien:
-            raise SicherungFehler("Diese Sicherung gibt es nicht.")
-        return self.dateien[name]
-
-    def loeschen(self, name: str) -> None:
-        """Entfernt die Datei, falls vorhanden."""
-        self._pruefen()
-        self.dateien.pop(name, None)
-
-
 def ziel_aus_umgebung(daten_ordner: str = ""):
     """Das Ziel, das die App-Hülle beim Start nennt: HO_SICHERUNG_ZIEL (Ordner) und HO_SICHERUNG_ART (drive, lokal oder browser; Unbekanntes gilt als lokal).
     Fehlt die Angabe, gilt der Ordner, den die Person in der Desktop-Fassung gewählt hat (geraet.json). None = nicht eingerichtet."""
@@ -753,16 +750,20 @@ def _vorgabe() -> dict:
     """Die Standardwerte der Gerätedatei, mit neuer zufälliger Gerätekennung (16 Hex-Zeichen)."""
     return {"geraet": secrets.token_hex(8), "auto": False, "rhythmus": "taeglich", "behalten": 7, "salz": "", "schluessel": "", "runden": RUNDEN,
             "letzte": None, "geprueft": "", "inhalt": "", "fremde": {}, "abgleich": None, "sync_ziele": {}, "abgleich_aus": False, "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False, "abgleich_zaehlung": {}, "abgleich_weg": [], "abgleich_auto": False, "ziel_ordner": "", "ablage_adresse": "", "ablage_schluessel": "", "ablage_geraet": "", "ablage_fehler": "", "github_repo": "", "github_token": "", "github_privat": True, "freigabe": False, "oberflaeche": False, "oberflaeche_zugang": "", "browser": "",
-            "abgleich_inhalt": "", "abgleich_gelesen": {}, "abgleich_format": FORMAT_HMAC,   # abgleich_inhalt: nur noch für ältere Fassungen (seit 29.11.2026 je Ziel in abgleich_gelesen)
+            "abgleich_gelesen": {}, "abgleich_format": FORMAT_HMAC,
             "update_pruefen": True, "update_zuletzt": "", "update_versuch": "", "update_neueste": "",     # Update-Prüfung (update.py): ab Werk an
+            "update_auto": True, "update_bereit": None, "update_fehler": "", "update_installiert": "", "update_gemeldet": "", "update_abgelehnt": "",
+            "update_paket": None, "update_ladeversuch": "", "update_tauschversuch": "",    # Selbst-Update (update.py, Schnittstelle U): ab Werk an
             "sync_app_neueste": "",                     # höchste App-Version eines anderen Geräts im Sync (Zu tun update-anderes-geraet)
             "sync_uebersprungen": {},               # je Datei {"abdruck", "zahl"}: übersprungene Sätze, solange die Datei gleich bleibt (U1)
             "sync_geraete": {},                     # je Sync-Datei eines anderen Geräts {"erstellt", "app"} aus ihrem Kopf, dazu ihre Angaben (Liste der Geräte, 22.11.2026)
+            "geraet_kaputt": "",                    # Zeitpunkt, zu dem eine unlesbare Gerätedatei beiseitegelegt und neu angelegt wurde (Fund Sync 3, 08.12.2026)
             "geraet_name": ""}                      # eigener Name dieses Geräts in der Liste der anderen (01.12.2026); leer: Vorgabe „<Fassung> · <Gerät>“
 
 
 def geraet_lesen(daten_ordner: str) -> dict:
-    """Liest geraet.json im Datenordner und füllt fehlende Felder mit Vorgaben auf. Fehlt die Datei oder ist sie unbrauchbar, wird sie neu angelegt.
+    """Liest geraet.json im Datenordner und füllt fehlende Felder mit Vorgaben auf. Fehlt die Datei, wird sie neu angelegt; ist sie unbrauchbar,
+    bleibt sie als geraet.json.kaputt-<Zeit> liegen, die neue trägt den Zeitpunkt in geraet_kaputt (Zu tun meldet es).
     Andere Lesefehler werden weitergegeben, damit Kennung und Schlüssel nicht überschrieben werden."""
     pfad = os.path.join(daten_ordner, GERAET_DATEI)
     with _schloss:
@@ -771,8 +772,13 @@ def geraet_lesen(daten_ordner: str) -> dict:
                 g = json.load(f)
             if not isinstance(g, dict) or not re.fullmatch(r"[0-9a-f]{16}", str(g.get("geraet", ""))):
                 raise ValueError
-        except (FileNotFoundError, ValueError):             # erster Start oder unbrauchbare Datei; andere Lesefehler (gesperrt, kein Zugriff) werden gemeldet,
+        except FileNotFoundError:                           # erster Start; andere Lesefehler (gesperrt, kein Zugriff) werden gemeldet,
             g = _vorgabe()                                  # denn neue Vorgaben würden Kennung und Schlüssel des Geräts überschreiben
+            _schreiben(pfad, g)
+        except ValueError:                                  # unbrauchbar (z. B. halb geschrieben): behalten, damit Kennung, Schlüssel und Token zu retten sind
+            jetzt = datetime.now()
+            os.replace(pfad, f"{pfad}{KAPUTT_ENDUNG}{jetzt:%Y%m%d-%H%M%S}")
+            g = {**_vorgabe(), "geraet_kaputt": jetzt.isoformat(timespec="seconds")}     # Zu tun meldet es (zutun._geraet_kaputt)
             _schreiben(pfad, g)
         return {**_vorgabe(), **g}
 
@@ -782,6 +788,8 @@ def _schreiben(pfad: str, g: dict) -> None:
     fd = os.open(pfad + ".teil", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)      # enthält den Schlüssel: nur für die App lesbar
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(g, f)
+        f.flush()
+        os.fsync(f.fileno())                                # erst auf der Platte, dann ersetzen: sonst bleibt nach Stromausfall eine leere Datei
     nur_besitzer(pfad + ".teil")                            # O_CREAT setzt den Modus nur bei einer neuen Datei
     os.replace(pfad + ".teil", pfad)
 
@@ -832,13 +840,15 @@ def fremden_schluessel_merken(daten_ordner: str, salz: str, schluessel: str) -> 
 def sync_neu_lesen(daten_ordner: str) -> None:
     """Nach dem Wiederherstellen oder Zurücksetzen: Merklisten des Synchronisierens leeren. Das nächste Synchronisieren liest alle Dateien der anderen Geräte neu
     und legt die eigene neu ab; sonst liefe dieses Gerät still auseinander, bis ein anderes etwas ändert."""
-    geraet_aendern(daten_ordner, **{"abgleich_inhalt": "", "abgleich_gelesen": {}, "sync_uebersprungen": {}})
+    geraet_aendern(daten_ordner, **{"abgleich_gelesen": {}, "sync_uebersprungen": {}})
 
 
 def geraet_zuruecksetzen(daten_ordner: str) -> None:
     """Werkseinstellungen: alle Angaben der Gerätedatei auf die Vorgabe (Passwort-Schlüssel, gemerkte Schlüssel, Token, Server, Merklisten).
-    Nur die Gerätekennung bleibt, damit der Zähler dieses Geräts beim Synchronisieren weiter über allem liegt, was die anderen kennen."""
-    geraet_aendern(daten_ordner, **{k: v for k, v in _vorgabe().items() if k != "geraet"})
+    Nur die Gerätekennung bleibt, damit der Zähler dieses Geräts beim Synchronisieren weiter über allem liegt, was die anderen kennen.
+    Felder älterer Fassungen (etwa abgleich_inhalt bis 29.11.2026) fallen dabei weg."""
+    with _schloss:
+        _schreiben(os.path.join(daten_ordner, GERAET_DATEI), {**_vorgabe(), "geraet": geraet_lesen(daten_ordner)["geraet"]})
 
 
 def koppeln_pruefen(daten_ordner: str) -> None:
@@ -886,7 +896,7 @@ def passwort_setzen(daten_ordner: str, passwort) -> None:
     g = geraet_lesen(daten_ordner)
     gelesen = ohne_eigene_datei(g)                         # die eigene Datei gilt in jedem Ziel als veraltet
     # fremde leeren: Nach einem verlorenen Gerät öffnet dessen alter Schlüssel sonst weiter jede Datei; die anderen Geräte brauchen einmal das neue Passwort
-    geraet_aendern(daten_ordner, salz=salz.hex(), schluessel=schluessel_ableiten(passwort, salz, RUNDEN).hex(), runden=RUNDEN, inhalt="", **{"abgleich_inhalt": "", "abgleich_gelesen": gelesen}, fremde={})
+    geraet_aendern(daten_ordner, salz=salz.hex(), schluessel=schluessel_ableiten(passwort, salz, RUNDEN).hex(), runden=RUNDEN, inhalt="", **{"abgleich_gelesen": gelesen}, fremde={})
 
 
 def stand(daten_ordner: str, ziel) -> dict:
@@ -936,9 +946,7 @@ def sichern(db, daten_ordner: str, ziel, jetzt: datetime = None, nur_neues: bool
         except SicherungFehler:
             ziel.loeschen(name)
             raise SicherungFehler(PROBE_FEHLER)
-        eigene = sorted((n for n in ziel.namen() if NAME.fullmatch(n)[5] == g["geraet"][:6]), key=lambda n: (_zeit_aus_name(n), n))
-        for alt in eigene[:-g["behalten"]]:                 # nur Sicherungen dieses Geräts aufräumen, nie die eines anderen
-            ziel.loeschen(alt)
+        _aufraeumen(ziel, g, name, jetzt)
     except (OSError, SicherungFehler) as e:
         text = str(e) if isinstance(e, SicherungFehler) else ziel_fehler(e)
         geraet_aendern(daten_ordner, letzte={"zeit": zeit, "ok": False, "fehler": text, "datei": ""}, geprueft=zeit)
@@ -946,6 +954,16 @@ def sichern(db, daten_ordner: str, ziel, jetzt: datetime = None, nur_neues: bool
     letzte = {"zeit": zeit, "ok": True, "fehler": "", "datei": name}
     geraet_aendern(daten_ordner, letzte=letzte, geprueft=zeit, inhalt=abdruck)
     return {**letzte, "neu": True}
+
+
+def _aufraeumen(ziel, g: dict, neu: str, jetzt: datetime) -> None:
+    """Behält die jüngsten g["behalten"] eigenen Sicherungen, die eben geschriebene (neu) immer. Namen mit einer Zeit nach jetzt stammen von einer
+    falsch gehenden Uhr und zählen als die ältesten; sonst verdrängten sie jede neue Sicherung. Sicherungen anderer Geräte bleiben unberührt."""
+    grenze = jetzt.isoformat(timespec="seconds")
+    eigene = sorted((n for n in ziel.namen() if NAME.fullmatch(n)[5] == g["geraet"][:6]),
+                    key=lambda n: (n == neu, _zeit_aus_name(n) <= grenze, _zeit_aus_name(n), n))
+    for alt in eigene[:-g["behalten"]]:
+        ziel.loeschen(alt)
 
 
 def wiederherstellen(db, daten_ordner: str, roh: bytes, passwort: str = None) -> dict:
@@ -965,7 +983,7 @@ def wiederherstellen(db, daten_ordner: str, roh: bytes, passwort: str = None) ->
         quelle = os.path.join(t, "sicherung.db")
         with open(quelle, "wb") as f:
             f.write(inhalt)
-        r = db.wiederherstellen(quelle, os.path.join(daten_ordner, "sicherung"))
+        r = db.wiederherstellen(quelle, os.path.join(daten_ordner, "sicherung"), neuester_stand=True)
     geraet_aendern(daten_ordner, inhalt="")
     sync_neu_lesen(daten_ordner)
     return {**r, "erstellt": str(kopf.get("erstellt", ""))[:19]}

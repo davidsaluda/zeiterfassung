@@ -1,6 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Die Anleitungen der fertigen Apps stehen im Wiki des App-Repos (Entscheidung 18.11.2026).
 Geprüft wird: Jede README in fertige-apps/ verweist mit voller Adresse auf eine Wiki-Seite, die es im lokalen Wiki gibt."""
+import ast
 import os
 import re
 import unittest
@@ -79,6 +80,20 @@ class WikiSeitenGibtEs(unittest.TestCase):
         self.pruefe_verweise("hilfe.js", " ".join(fertige_apps.WIKI + z for z in ziele))
 
 
+@unittest.skipIf(fertige_apps is None, "nur im Quellprojekt")
+class ZipEinmal(unittest.TestCase):
+    """Werkzeug-Fund 10 (08.12.2026): Ein Zip im Speicher liest nur fertige_apps.zip_lesen; die Windows-Prüfung hat keine eigene Kopie."""
+
+    def test_windows_pruefung_nutzt_zip_lesen(self):
+        """pruef_windows_app.py definiert kein zip_inhalt und ruft fertige_apps.zip_lesen."""
+        pfad = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "werkzeuge", "pruefen", "pruef_windows_app.py")
+        with open(pfad, encoding="utf-8") as f:
+            quelltext = f.read()
+        namen = {k.name for k in ast.walk(ast.parse(quelltext)) if isinstance(k, ast.FunctionDef)}
+        self.assertNotIn("zip_inhalt", namen)
+        self.assertIn("fertige_apps.zip_lesen(", quelltext)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -102,6 +117,40 @@ class VersionLesen(unittest.TestCase):
                 f.write('PRUEFVERSION = "pruefversion"\nVERSION = "20261201.1742"               # Stempel\n')
             with mock.patch.object(fertige_apps, "QUELLE", quelle):
                 self.assertEqual("20261201.1742", fertige_apps.version())
+
+    def test_schliesst_die_datei(self):
+        """Verschlanken V8 (08.12.2026): kein offenes open(...).read() mehr."""
+        import gc
+        import warnings
+        with warnings.catch_warnings(record=True) as warnungen:
+            warnings.simplefilter("always", ResourceWarning)
+            fertige_apps.version()
+            gc.collect()
+        self.assertEqual([], [w for w in warnungen if issubclass(w.category, ResourceWarning)])
+
+    def test_eine_lesefunktion_fuer_bauwerkzeuge(self):
+        """Verschlanken V2 (08.12.2026): release und fertige_apps lesen die Version über version_setzen.version_lesen, nicht je mit eigenem Muster."""
+        from unittest import mock
+        import version_setzen
+        from werkzeuge.bauen import release
+        with mock.patch.object(version_setzen, "version_lesen", return_value="20991231.2359") as lesen:
+            self.assertEqual(("20991231.2359", "20991231.2359"), (fertige_apps.version(), release.version_lesen()))
+        self.assertEqual([mock.call(fertige_apps.QUELLE), mock.call(release.QUELLE)], lesen.call_args_list)
+
+    def test_eine_summenfunktion_fuer_bauwerkzeuge(self):
+        """Verschlanken V6 (08.12.2026): SHA-256 einer Datei steht einmal, neben web_bauen.lesen; release und fertige_apps nutzen sie."""
+        import hashlib
+        import tempfile
+        from unittest import mock
+        from werkzeuge.bauen import release, web_bauen
+        with tempfile.TemporaryDirectory() as ordner:
+            pfad = os.path.join(ordner, "a.zip")
+            with open(pfad, "wb") as f:
+                f.write(b"inhalt")
+            self.assertEqual(hashlib.sha256(b"inhalt").hexdigest(), web_bauen.summe(pfad))
+            self.assertIs(web_bauen.summe, fertige_apps.summe)
+            with mock.patch.object(web_bauen, "summe", return_value="ab12"):
+                self.assertEqual("ab12  a.zip\n", release.summen_zeile(pfad))
 
     def test_windows_pruefung_nutzt_dieselbe_funktion(self):
         """pruef_windows_app.py schneidet die Version nicht selbst aus (traf sonst PRUEFVERSION), sondern fragt fertige_apps.version()."""

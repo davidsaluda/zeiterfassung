@@ -8,13 +8,13 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from webtext import block, lesen  # noqa: E402
 from test_ui_abwesenheit import _helfer  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 P2_JS = ("seiten/start.js", "seiten/tag.js", "seiten/woche.js", "seiten/monat.js", "seiten/suche.js")
@@ -55,10 +55,7 @@ def node(seite: str, aufruf: str, api: dict = None, vorher: str = "", konfig: di
                       " if (typeof a === 'string' && a.startsWith('FEHLER:')) throw new Error(a.slice(7)); return a; }",
                       _helfer(), ATTRAPPE, ECHTE_HELFER, lesen("bausteine/dauer.js"), STUBS, vorher, lesen(seite),
                       f"(async () => console.log(JSON.stringify(await ({aufruf}))))();"])
-    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 TAGBLATT = lesen("bausteine/tagblatt.js")
@@ -309,42 +306,6 @@ class EinrichtungFelder(unittest.TestCase):
         self.assertEqual(r[0], {"wochenstunden": "32.5", "arbeitstage": "Di,Do"})
         self.assertIn('value="32.5"', r[1])
         self.assertEqual(re.findall(r'value="(\w\w)" checked', r[1]), ["Di", "Do"])
-
-
-JW_DOM = ('const feld = DOM["#jw-tage"] = new El("jw-tage", {value: WERT, max: 15}), box = DOM["#jw-fehler"] = new El("jw-fehler", {tag: "DIV"});'
-          'await jahreswechselAnsparen();'
-          'return {box: box.innerHTML, ungueltig: feld.getAttribute("aria-invalid"), beschrieben: feld.getAttribute("aria-describedby"),'
-          ' fokus: document.activeElement === feld, wert: feld.value, gesendet: GESENDET, gezeigt: GEZEIGT};')
-
-
-@MIT_NODE
-class JahreswechselFehlerAmFeld(unittest.TestCase):
-    """Ansparen: Fehler stehen als Alarm am Feld (aria-invalid, aria-describedby), der Fokus geht ins Feld, die Eingabe bleibt."""
-
-    def lauf(self, wert, antwort=None):
-        """Lässt das Ansparen mit dem Wert und der Antwort des Dienstes laufen und liefert das Ergebnis mit dem Meldungskasten."""
-        dom = JW_DOM.replace("WERT", json.dumps(wert))
-        r = node("seiten/start.js", f"(async () => {{ {dom} }})()", {"POST /jahreswechsel/ansparen": antwort} if antwort else {})
-        return {**r, "box": r["box"].replace(" ", " ")}       # festText hält Angaben mit festen Leerzeichen zusammen
-
-    def test_keine_zahl(self):
-        r = self.lauf("3,5")
-        self.assertIn('role="alert"', r["box"])
-        self.assertIn("ganze Zahl von 0 bis 15", r["box"])
-        self.assertEqual((r["ungueltig"], r["beschrieben"], r["fokus"], r["wert"]), ("true", "jw-fehler", True, "3,5"))
-        self.assertEqual(r["gesendet"], [])
-
-    def test_fehler_des_dienstes(self):
-        r = self.lauf("40", "FEHLER:Höchstens 15 Tage ansparen")
-        self.assertIn("Höchstens 15 Tage ansparen", r["box"])
-        self.assertEqual((r["ungueltig"], r["beschrieben"], r["fokus"], r["wert"]), ("true", "jw-fehler", True, "40"))
-        self.assertEqual(r["gezeigt"], 0)                          # Seite nicht neu gezeichnet: Eingabe und Meldung bleiben
-
-    def test_erfolg_ohne_fehler(self):
-        r = self.lauf("5", {"ok": True})
-        self.assertEqual(r["box"], "")
-        self.assertEqual(r["gesendet"][0][2], {"tage": 5})
-        self.assertEqual(r["gezeigt"], 1)
 
 
 @MIT_NODE

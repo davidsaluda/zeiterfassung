@@ -201,8 +201,9 @@ class Grenzfaelle(MitRegeln):
         self.assertEqual(rechnen(e("dst", "05:00", "07:00", 30), e("dst", "07:00", "14:30")), ([30, 450], {"vor": 60, "nach": 0, "ueber": 0}))
 
     def test_ueberlappung_ist_keine_luecke(self):
-        """Zwei Einträge übereinander (Stempeluhr über einen gebuchten Eintrag hinweg) ziehen nichts ab, was keine Pflichtpause ist."""
-        self.assertEqual(rechnen(e("dst", "08:00", "10:15"), e("ho", "08:00", "09:59")), ([135, 119], {"vor": 0, "nach": 0, "ueber": 0}))
+        """Zwei Einträge übereinander (Stempeluhr über einen gebuchten Eintrag hinweg) ziehen nichts ab, was keine Pflichtpause ist;
+        die gemeinsame Zeit zählt nur einmal (K4, vorher [135, 119] doppelt)."""
+        self.assertEqual(rechnen(e("dst", "08:00", "10:15"), e("ho", "08:00", "09:59")), ([135, 0], {"vor": 0, "nach": 0, "ueber": 0}))
 
     def test_nur_ho(self):
         self.assertEqual(rechnen(e("ho", "05:00", "17:00")), ([600], {"vor": 60, "nach": 0, "ueber": 30}))
@@ -447,6 +448,34 @@ class MitternachtUndRegelarbeitszeit(unittest.TestCase):
         self.assertEqual(self.js.count('data-wechsel="mitternachtKappHinweis"'), 3)       # „über Mitternacht“, „Regelarbeitszeit“ und ihr Ende
         self.assertIn("mitternachtKappHinweis", self.anlauf.split("const WECHSEL = {")[1].split("};")[0])
         self.assertIn("mitternachtKappHinweis();", self.block(self.js, "function regelnStandard("))   # Voreinstellung laden setzt die Schalter ohne Ereignis
+
+
+class UeberlappendeEintraege(MitRegeln):
+    """Funde K4 und K5 (Prüfung 08.12.2026): Überlappende Einträge (aus Synchronisierung oder alten Daten, die Eingabe lehnt sie ab) zählen ihre
+    gemeinsame Zeit nur einmal, wie die Lücken (_luecken); die Pause je Eintrag reicht nie über seine Zeit innerhalb der Regelarbeitszeit."""
+
+    def test_k4_ueberlappung_zaehlt_einmal(self):
+        # 08:00–15:00 und 10:00–16:40: Vereinigung 08:00–16:40 = 520, Pflichtpause 30 vom letzten Eintrag (vorher 820 vor der Tagesgrenze)
+        self.assertEqual(rechnen(e("ho", "08:00", "15:00"), e("dst", "10:00", "16:40")), ([420, 70], {"vor": 0, "nach": 0, "ueber": 0}))
+
+    def test_k4_eintrag_ganz_in_einem_anderen(self):
+        # 09:00–10:00 liegt ganz in 08:00–16:00: zählt 0, die Pflichtpause geht vom Eintrag davor ab
+        self.assertEqual(rechnen(e("ho", "08:00", "16:00"), e("dst", "09:00", "10:00")), ([450, 0], {"vor": 0, "nach": 0, "ueber": 0}))
+
+    def test_k4_ueberlappung_ausserhalb_kappt_einmal(self):
+        # 05:00–07:00 und 05:30–06:30: Kappzeit vor 06:00 = 60 (nicht 90), innerhalb 06:00–07:00 = 60
+        self.assertEqual(rechnen(e("ho", "05:00", "07:00"), e("dst", "05:30", "06:30")), ([60, 0], {"vor": 60, "nach": 0, "ueber": 0}))
+
+    def test_k4_pause_je_eintrag_bei_ueberlappung(self):
+        liste = [e("ho", "08:00", "15:00"), e("dst", "10:00", "16:40")]
+        self.assertEqual(regeln.pausen_je_eintrag(liste, TAG, False), [0, 30])
+
+    def test_k5_pause_von_hand_nur_bis_zur_zeit_innerhalb(self):
+        # 05:00–07:00 mit 90 Minuten Pause: 60 Kappzeit, innerhalb 60, also Pause 60 (vorher 90, zusammen 150 für 120 Minuten)
+        liste = [e("ho", "05:00", "07:00", 90)]
+        self.assertEqual(regeln.pausen_je_eintrag(liste, TAG, False), [60])
+        self.assertEqual(rechnen(*liste), ([0], {"vor": 60, "nach": 0, "ueber": 0}))
+        self.assertEqual(regeln.pausen_je_eintrag([e("ho", "05:00", "07:00", 40)], TAG, False), [40])     # kürzere Pause bleibt ganz
 
 
 class QuoteAmpelLaufendeUhr(MitRegeln):

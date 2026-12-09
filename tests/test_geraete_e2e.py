@@ -13,8 +13,6 @@ import threading
 import time
 import unittest
 import unittest.mock
-import urllib.error
-import urllib.request
 from datetime import date, timedelta
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +25,7 @@ from daten import sicherung  # noqa: E402
 from daten import sync  # noqa: E402
 from daten.db import Db  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.testhilfen import freier_anschluss as frei  # noqa: E402
 
 APP = os.path.join(WURZEL, "app", "server.py")
 TEST_RUNDEN = 1000                                         # schnelle Hashes nur im Test
@@ -38,14 +37,6 @@ SYNC_PW = "abgleich-passwort-1"
 GLEICH = {"Sec-Fetch-Site": "same-origin"}
 KOPF = "X-Zeiterfassung-Pfoertner"
 GROSS = 64 * 1024                                          # alte Körpergrenze des Anmeldedienstes ohne Sitzung
-
-
-def frei() -> int:
-    """Ein freier Anschluss auf 127.0.0.1."""
-    import socket
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def anfrage_an(port, methode, pfad, koerper=None, kopf=None, sitzung=None):
@@ -112,9 +103,13 @@ class GeraeteHinterAnmeldedienst(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Anmeldedienst mit anna starten, danach zwei Desktop-Geräte in diesem Prozess (HO_PLATTFORM erst jetzt: Der Dienst läuft als Server)."""
+        """Anmeldedienst mit anna starten, danach zwei Desktop-Geräte in diesem Prozess (HO_PLATTFORM erst jetzt: Der Dienst läuft als Server).
+        Vorher das Sync-Passwort im Datenordner ihres Dienstes setzen: Ohne nimmt die Ablage nichts an (Server-Fund 16, 09.12.2026)."""
         cls.tmp = tempfile.mkdtemp()
+        cls.runden, sicherung.RUNDEN = sicherung.RUNDEN, sicherung.RUNDEN_MIN
         daten, personen, profile, cls.kennung = aufbau(cls.tmp)
+        os.makedirs(os.path.join(cls.tmp, "daten-anna"), exist_ok=True)
+        sicherung.passwort_setzen(os.path.join(cls.tmp, "daten-anna"), SYNC_PW)
         cls.liste = os.path.join(daten, anmeldedienst.PERSONEN_DATEI)
         cls.pf = anmeldedienst_starten(daten, personen, profile)
         cls.port = cls.pf.httpd.server_address[1]
@@ -122,7 +117,6 @@ class GeraeteHinterAnmeldedienst(unittest.TestCase):
         cls.alt = {k: os.environ.get(k) for k in ("HO_PLATTFORM", "HO_SICHERUNG_ZIEL")}
         os.environ.pop("HO_SICHERUNG_ZIEL", None)
         os.environ["HO_PLATTFORM"] = "desktop"
-        cls.runden, sicherung.RUNDEN = sicherung.RUNDEN, sicherung.RUNDEN_MIN
         cls.antworten = []                                   # alle Antworten der Geräte (für die Prüfung auf den Schlüssel)
         cls.geraete = {}
         for name in ("eins", "zwei"):

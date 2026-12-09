@@ -21,8 +21,10 @@ except ImportError:                                           # in der Weitergab
     pruef_design = None
 try:
     from werkzeuge.bauen import release, weitergabe_bauen  # noqa: E402
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from test_release import signatur_schluessel_ablegen  # noqa: E402
 except ImportError:
-    release = weitergabe_bauen = None
+    release = weitergabe_bauen = signatur_schluessel_ablegen = None
 
 # ---- Namen, die der Bau festlegt (an den Bau anpassen) ----
 GATE_SCHALTER = "--gate"                                     # Schalter von pruef_design.py für das Release-Gate
@@ -384,8 +386,8 @@ class LaufAttrappe:
             aus = "List of devices attached\nemulator-5554\tdevice\n\n"
         elif "credential" in argv:
             aus = "protocol=https\nhost=github.com\nusername=x\npassword=nur-ein-test-wert\n"
-        elif argv[0] == "curl" and "-w" in argv:
-            aus = "200"
+        elif argv[0] == "curl" and release.PAGES_DIENST in text:   # Pages ist in der neuen Version live (release.pages_pruefen)
+            aus = f'const VERSION = "{release.version_lesen()}";'
         elif argv[0] == "curl":
             aus = '{"id": 7}'
         elif "status" in argv:
@@ -494,6 +496,7 @@ class ReleaseGateUndNeustart(unittest.TestCase):
         for pfad in (self.anhang, self.notiz, self.schluessel):
             with open(pfad, "w", encoding="utf-8") as f:
                 f.write("Neu: alles.")
+        signatur_schluessel_ablegen(self, os.path.join(o, "signatur.txt"))   # Update-Signaturschlüssel (Selbst-Update)
         with open(self.notiz, "w", encoding="utf-8") as f:       # Probelauf (29.11.2026): Format, das neuigkeiten.py fürs Wiki braucht
             f.write("## Neu\n- **Alles.** Neu.\n")
         kopie = mock.patch.object(release, "kopie_zusammenstellen", lambda ziel: None)   # Probe-Kopie nicht wirklich zusammenstellen

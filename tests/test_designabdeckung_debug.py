@@ -140,7 +140,7 @@ class GateReferenzRuhig(unittest.TestCase):
 
     def test_aufrufer_warten(self):
         """Beide Aufrufer warten auf referenzFehlt (sonst fehlt der Befund in der Zählung am Ende)."""
-        for aufrufer in ("messen", "wikiAusschnitt"):
+        for aufrufer in ("kachelMessen", "wikiAusschnitt"):
             self.assertIn("await referenzFehlt(", funktion(aufrufer), aufrufer)
 
 
@@ -180,7 +180,7 @@ def schwelle_fuer(name: str) -> dict:
 
 @unittest.skipIf(not os.path.exists(MJS) or not shutil.which("node"), "nur im Quellprojekt mit Node")
 class StrengerVergleichNurGateBreiten(unittest.TestCase):
-    """W4: Die strenge Schwelle gilt nur für Bilder der Gate-Breiten (deren Referenzen entstehen neu, ohne captureBeyondViewport);
+    """W4: Die strenge Schwelle gilt nur für Bilder der Gate-Breiten. Ohne captureBeyondViewport entstehen seit W0 alle Ganzseitenbilder;
     375 und 1280 px und Wiki-Ausschnitte behalten die gewöhnliche Schwelle, damit die gewollten Referenzen grün bleiben."""
 
     def test_gate_breite_streng(self):
@@ -195,10 +195,11 @@ class StrengerVergleichNurGateBreiten(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(schwelle_fuer(name), {"hell": 4, "farbe": 4})
 
-    def test_aufnahme_ohne_ueberhang_nur_gate(self):
-        """aufnehmen nimmt Ganzseitenbilder der Gate-Breiten mit dem Fenster auf Seitenhöhe auf (ganzeSeite), sonst wie bisher."""
+    def test_aufnahme_ohne_ueberhang(self):
+        """aufnehmen nimmt Ganzseitenbilder mit dem Fenster auf Seitenhöhe auf (ganzeSeite), seit W0 (08.12.2026) an allen Breiten, nicht mehr
+        nur an den Gate-Breiten; Einzelheiten tests/test_werkzeug_ganzseite_0812.py."""
         rumpf = funktion("aufnehmen")
-        self.assertIn("gateBreite(name)", rumpf)
+        self.assertNotIn("gateBreite(name)", rumpf)
         self.assertIn("ganzeSeite(", rumpf)
 
 

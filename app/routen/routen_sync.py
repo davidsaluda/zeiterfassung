@@ -5,8 +5,6 @@ behalten ihren Namen bis zur Umbenennung.
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
-import base64
-import binascii
 import os
 import re
 import secrets
@@ -20,8 +18,8 @@ from ausgabe import qr
 from daten import rueckgaengig
 from daten import sicherung
 from kern import zutun
-from routen.anschluesse import _oberflaeche, freigabe_an, freigabe_schalten, oberflaeche_schalten, oberflaeche_stand
-from routen.eingabe import Fehler, MIT_ADRESSE, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _text, plattform
+from routen.anschluesse import _freigabe, _oberflaeche, freigabe_an, freigabe_schalten, oberflaeche_schalten, oberflaeche_stand
+from routen.eingabe import Fehler, MIT_ADRESSE, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _text, base64_lesen, plattform
 from routen.kopplung import _KOPPEL_SCHLOSS, _kopplung, koppeln_annehmen, koppeln_starten
 from routen.ziele import ADRESSE, ANMELDE_MAX, ablage_einrichten, eigene_ablage, github_verbinden, github_ziel, netz_ziel
 
@@ -30,12 +28,17 @@ KURZ = 6                                                  # Kurzform der Geräte
 SYNC_IM_NAMEN = re.compile(r"abgleich-[0-9a-f]{16}")     # Gerätekennung im Namen einer hereingeholten Sync-Datei (Browser-Fassung)
 
 
-def _anschluss_schalten(port: int, schalten, *args, **kw) -> None:
+def _anschluss_fehler(port: int, schalten, *args, **kw) -> None:
     """Ruft „schalten“ (Freigabe oder Oberfläche) mit den übrigen Angaben auf; ist der Anschluss „port“ belegt (OSError), wird daraus ein Fehler für die Person."""
     try:
         schalten(*args, **kw)
     except OSError:
         raise Fehler(f"Der Anschluss {port} ist auf diesem Gerät belegt. Die Freigabe geht gerade nicht.")
+
+
+def _offen_an() -> dict:
+    """Wo 8793 („freigabe“) und 8794 („oberflaeche“) gerade lauschen: Adresse oder "" (zu)."""
+    return {name: d.server_address[0] if (d := stand["dienst"]) is not None else "" for name, stand in (("freigabe", _freigabe), ("oberflaeche", _oberflaeche))}
 
 
 WIEDERHOLEN_KENNUNG = "wiederholen"                     # Kennung der Antwort: Der Fehlschlag vergeht von selbst (auch bei „Jetzt synchronisieren“)
@@ -120,8 +123,49 @@ class SyncRouten:
 
     def _sync_einstellen(self, ordner: str, b: dict) -> None:
         """PUT /api/abgleich: eigener Name, Automatik, Ordner, Server, GitHub, Freigabe und Oberflächen-Freigabe dieses Geräts einstellen.
-        Prüft jede Angabe (Fehler bei ungültiger Angabe oder belegtem Anschluss) und speichert alle zusammen in geraet.json."""
-        neu = {}
+        Erst prüfen, dann schalten: Jede vorhersehbar ungültige Angabe (Typ, Plattform, Passwort, Netz) scheitert, bevor etwas wirkt. Scheitert danach
+        ein Schritt (GitHub, Server, belegter Anschluss), nimmt die Route alles zurück: Anschlüsse und geraet.json wie vorher, Fehler weiter.
+        Sonst stehen alle Angaben zusammen in geraet.json."""
+        neu, server = self._angaben_pruefen(b)
+        an = {k: b[k] is True for k in ("freigabe", "oberflaeche") if k in b}
+        ip = anschluesse.netz_adresse() if any(an.values()) else ""
+        self._schalter_pruefen(ordner, an, ip)
+        vorher, offen = sicherung.geraet_lesen(ordner), _offen_an()
+        try:
+            if "github" in b:                            # ein eigenes Repo bei GitHub als Speicherort (alle Fassungen); None trennt die Verbindung
+                neu.update(github_verbinden(b["github"]))
+            if server:                                   # zuletzt im Netz: Scheitert danach nichts mehr außer einem Anschluss, bleibt die Anmeldung gültig
+                neu.update(ablage_einrichten(ordner, *server))
+            if "freigabe" in an:                         # dieses Gerät als Speicherort für die anderen (ohne eigenen Server, ohne Cloud)
+                adresse = ip if an["freigabe"] else ""
+                _anschluss_fehler(anschluesse.FREIGABE_PORT, freigabe_schalten, self.__class__, an["freigabe"], ausdruecklich=True, adresse=adresse)
+                anschluesse.freigabe_merken(ordner, adresse)   # an in diesem Netz, sofort (siehe freigabe_merken)
+            if "oberflaeche" in an:                      # die Oberfläche dieses Rechners für das eigene Handy im selben Netz (iPhone: Safari)
+                neu["oberflaeche"] = self._oberflaeche_einstellen(ordner, an["oberflaeche"], ip if an["oberflaeche"] else "")
+            sicherung.geraet_aendern(ordner, **neu)
+        except BaseException:
+            self._einstellen_zuruecknehmen(ordner, vorher, offen, neu.keys() | an.keys() | {"oberflaeche_zugang"})
+            raise
+
+    def _einstellen_zuruecknehmen(self, ordner: str, vorher: dict, offen: dict, felder) -> None:
+        """Nach einem Fehler in _sync_einstellen: 8793 und 8794 wieder an die Adresse von vorher (offen: Adresse oder "") und die Felder von
+        geraet.json auf den Stand vorher. Ein Anschluss, der sich nicht zurückschalten lässt, bleibt still; die Automatik gleicht ihn später an.
+        War 8793 oder 8794 zu, aber ein Netz gemerkt (unterwegs), bekommt die Automatik den Handler zurück (anschluesse.handler_zurueckgeben)."""
+        for name, schalten in (("freigabe", lambda auf, adresse: freigabe_schalten(self.__class__, auf, ausdruecklich=True, adresse=adresse)),
+                               ("oberflaeche", lambda auf, adresse: oberflaeche_schalten(self.__class__, ordner, auf, adresse=adresse))):
+            if _offen_an()[name] != offen[name]:
+                try:
+                    schalten(bool(offen[name]), offen[name])
+                except OSError:
+                    pass
+        sicherung.geraet_aendern(ordner, **{k: vorher[k] for k in felder if k in vorher})
+        anschluesse.handler_zurueckgeben(self.__class__, ordner, {k: vorher.get(k) for k in offen if not offen[k]})
+
+    @staticmethod
+    def _angaben_pruefen(b: dict) -> tuple:
+        """Name, Automatik, Ordner und Server der Anfrage prüfen, ohne etwas zu ändern. -> (Felder für geraet.json, (Adresse, Benutzer, Passwort)
+        für ablage_einrichten oder None ohne „server“). Fehler bei ungültiger Angabe."""
+        neu, server = {}, None
         if "geraet_name" in b:                           # eigener Name dieses Geräts in der Liste der anderen (01.12.2026)
             neu["geraet_name"] = sync.geraet_name_pruefen(b["geraet_name"])
         if "auto" in b:
@@ -144,32 +188,30 @@ class SyncRouten:
             benutzer, passwort = _text(b.get("benutzer"), "Benutzername").strip(), _text(b.get("passwort"), "Passwort")
             if len(benutzer) > ANMELDE_MAX or len(passwort) > sicherung.PASSWORT_MAX:
                 raise Fehler(f"Benutzername und Passwort: höchstens {ANMELDE_MAX} Zeichen")
-            neu.update(ablage_einrichten(ordner, adresse, benutzer, passwort))
-        if "github" in b:                                # ein eigenes Repo bei GitHub als Speicherort (alle Fassungen); None trennt die Verbindung
-            neu.update(github_verbinden(b["github"]))
-        if "freigabe" in b:                              # dieses Gerät als Speicherort für die anderen (ohne eigenen Server, ohne Cloud)
+            server = (adresse, benutzer, passwort)
+        return neu, server
+
+    @staticmethod
+    def _schalter_pruefen(ordner: str, an: dict, ip: str) -> None:
+        """Freigabe (8793) und Oberflächen-Freigabe (8794) vor dem Schalten prüfen. an: {"freigabe"/"oberflaeche": einschalten?}, nur die
+        angefragten; ip: eigene Adresse im Netz (leer: kein Netz). Fehler bei falscher Plattform, ohne Sync-Passwort (8793) oder ohne Netz."""
+        if "freigabe" in an:
             if plattform() not in MIT_ADRESSE:
                 raise Fehler("Die Freigabe gibt es nur in der Windows-App und in den Handy-Apps")
-            an = b["freigabe"] is True
-            ip = anschluesse.netz_adresse() if an else ""
-            if an and not sicherung.geraet_lesen(ordner)["schluessel"]:
+            if an["freigabe"] and not sicherung.geraet_lesen(ordner)["schluessel"]:
                 raise Fehler(anschluesse.FREIGABE_OHNE_PASSWORT)
-            if an and not ip:                            # ohne Netz gäbe es kein Netz zu merken (siehe freigabe_schalten)
-                raise Fehler(anschluesse.KEIN_NETZ)
-            _anschluss_schalten(anschluesse.FREIGABE_PORT, freigabe_schalten, self.__class__, an, ausdruecklich=True, adresse=ip)
-            anschluesse.freigabe_merken(ordner, ip)      # an in diesem Netz, sofort (siehe freigabe_merken)
-        if "oberflaeche" in b:                           # die Oberfläche dieses Rechners für das eigene Handy im selben Netz (iPhone: Safari)
-            if plattform() != "desktop":
-                raise Fehler("Die Freigabe der Oberfläche gibt es nur in der Windows-App")
-            an = b["oberflaeche"] is True
-            ip = anschluesse.netz_adresse() if an else ""
-            if an and not ip:                            # wie bei 8793: 8794 merkt sich das Netz und öffnet nur dort
-                raise Fehler(anschluesse.KEIN_NETZ)
-            if an and _oberflaeche["dienst"] is None:    # jedes Einschalten gibt ein neues Geheimnis: Ein alter Code gilt nicht mehr
-                sicherung.geraet_aendern(ordner, oberflaeche_zugang=secrets.token_hex(16))
-            _anschluss_schalten(anschluesse.OBERFLAECHE_PORT, oberflaeche_schalten, self.__class__, ordner, an, adresse=ip)
-            neu["oberflaeche"] = ip or False
-        sicherung.geraet_aendern(ordner, **neu)
+        if "oberflaeche" in an and plattform() != "desktop":
+            raise Fehler("Die Freigabe der Oberfläche gibt es nur in der Windows-App")
+        if any(an.values()) and not ip:                  # beide merken sich das Netz und öffnen nur dort (siehe freigabe_schalten)
+            raise Fehler(anschluesse.KEIN_NETZ)
+
+    def _oberflaeche_einstellen(self, ordner: str, an: bool, ip: str):
+        """8794 schalten. Jedes Einschalten gibt ein neues Zugangsgeheimnis (ein alter Code gilt nicht mehr). -> Wert für geraet.json „oberflaeche“
+        (Adresse oder False). Fehler, wenn der Anschluss belegt ist."""
+        if an and _oberflaeche["dienst"] is None:
+            sicherung.geraet_aendern(ordner, oberflaeche_zugang=secrets.token_hex(16))
+        _anschluss_fehler(anschluesse.OBERFLAECHE_PORT, oberflaeche_schalten, self.__class__, ordner, an, adresse=ip)
+        return ip or False
 
     def _sync_koppeln(self, ordner: str, p: str, b: dict) -> None:
         """POST /api/abgleich/koppeln startet die Kopplung per Code; …/koppeln/annehmen nimmt den Code eines anderen Geräts an und synchronisiert gleich."""
@@ -203,16 +245,16 @@ class SyncRouten:
         ziele = self._sync_ziele(pruefen=automatik, melden=not automatik)
         if not ziele and not automatik:                  # ohne Ordner, Server, Freigabe und GitHub meldet der Sync, dass nichts eingerichtet ist
             sync.synchronisieren(self.db, ordner, None, passwort)
-        ergebnisse, fehler = [], None
+        fehler = None
         for ziel in ziele:                               # ein Ziel, das scheitert, hält die dahinter nicht auf; gemeldet wird der erste Fehler
             try:
-                ergebnisse.append(sync.synchronisieren(self.db, ordner, ziel, passwort))
+                sync.synchronisieren(self.db, ordner, ziel, passwort)
             except konfig.Meldung as e:
                 fehler = fehler or e
         if fehler:
             raise fehler
-        # Modul aus: Ging der letzte Sync an jedes Ziel hinaus, wissen die anderen Geräte jetzt Bescheid
-        sync.abmelden_nach(ordner, ergebnisse)
+        # Modul aus: Ging der letzte Sync an jedes eingerichtete Ziel hinaus, wissen die anderen Geräte jetzt Bescheid
+        sync.abmelden_nach(ordner, self._ziel())
         g = sicherung.geraet_lesen(ordner)
         return automatik and bool(g["github_repo"] and g["github_token"]) and not any(z.art == "github" for z in ziele)
 
@@ -227,10 +269,7 @@ class SyncRouten:
         name = treffer.group(0) + sicherung.ENDUNG
         if name == sicherung.sync_name(sicherung.geraet_lesen(ordner)["geraet"]):
             raise Fehler("Das ist die Sync-Datei dieses Geräts. Bitte die Datei des anderen Geräts wählen.")
-        try:
-            roh = base64.b64decode(_text(b.get("daten"), "daten"), validate=True)
-        except (binascii.Error, ValueError):
-            raise Fehler("daten: Datei als Base64 erwartet")
+        roh = base64_lesen(b.get("daten"), "daten")
         sicherung.kopf_lesen(roh)                         # passt die Datei überhaupt? (SicherungFehler)
         ziel.ablegen(name, roh)
         sync.synchronisieren(self.db, ordner, ziel, _text(b.get("passwort"), "Passwort") or None)

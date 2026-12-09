@@ -12,19 +12,17 @@ import http.client
 import json
 import os
 import re
-import tempfile
-import threading
 import unittest
 from datetime import date, datetime, timedelta
 from unittest import mock
 
-import server
 from daten import konfig, rueckgaengig, stempel
 from kern import planung, regeln
 from kern.regeln import Abschnitt
 from routen import routen_zeiten as rz
 from routen.eingabe import Fehler
-from tests.vorlage import SERVER_TAKT, frisch
+from tests.vorlage import standard_db
+from tests import vorlage
 
 KRANK = "krank"
 STAMM = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,9 +54,7 @@ class Basis(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Regeln zurück und legt eine leere Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def vorschau(self, von: date, bis: date, heute: date) -> dict:
         """Vorschau der Art Krank für den Zeitraum."""
@@ -244,9 +240,7 @@ class Route(unittest.TestCase):
     def setUpClass(cls):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss."""
         konfig.zuruecksetzen()
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

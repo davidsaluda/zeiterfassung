@@ -32,7 +32,7 @@ class NachweisAnmerkung(unittest.TestCase):
     def test_enge_darstellung_nach_tabellenbreite(self):
         self.assertIn("container-type:inline-size", "".join(bloecke(self.css, TABELLE_MIT_ZEITEN)))
         eng = "".join(bloecke(self.css, "@container(max-width:479px)"))
-        self.assertIn(".nachweis.mit-zeiten{font-size:13px}", eng)
+        self.assertIn(".nachweis.mit-zeiten{font-size:var(--schrift-3)}", eng)
         self.assertNotIn("@media(max-width:479px)", self.css)
 
 

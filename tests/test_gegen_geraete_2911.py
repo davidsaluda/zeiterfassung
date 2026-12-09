@@ -20,6 +20,7 @@ from daten import sicherung  # noqa: E402
 from routen import anschluesse  # noqa: E402
 import server  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 GEHEIM = {"schluessel": "9e" * 32, "salz": "4f" * 16, "ablage_schluessel": "gegen-ablage-schluessel-xyz",
           "github_token": "gegen-github-token-xyz", "oberflaeche_zugang": "gegen-zugang-4711"}
@@ -168,7 +169,7 @@ def node(ausdruck: str, vorab: str = ""):
              webtext.block(darstellung, "function syncGeraeteHtml(")]
     prog = "\n".join([PLATZHALTER, webtext.lesen("seiten/sync.js"), webtext.lesen("seiten/einstellungen_geraete.js"), *teile, vorab,
                       f"console.log(JSON.stringify({ausdruck}));"])
-    return json.loads(subprocess.run(["node"], input=prog, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    return node_json(prog)
 
 
 E = {"name": "abgleich-0123456789abcdef.zsich", "kurz": "012345"}

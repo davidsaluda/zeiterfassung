@@ -8,8 +8,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
-import threading
 import unittest
 from datetime import date, timedelta
 
@@ -19,8 +17,8 @@ from kern import regeln                                 # noqa: E402
 from kern.regeln import Abschnitt                       # noqa: E402
 from kern.zeit import parse_hhmm                        # noqa: E402
 from routen import routen_zeiten as rz                  # noqa: E402
-import server                                           # noqa: E402
-from tests.vorlage import SERVER_TAKT, frisch           # noqa: E402
+from tests.vorlage import frisch  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 NEU = date(2031, 3, 4)                                  # Dienstag, nach regeln.KAPPZEIT_AB
 ALT = date(2026, 11, 24)                                # Dienstag, zwei Tage vor regeln.KAPPZEIT_AB
@@ -203,7 +201,7 @@ class GegenGanzeTage(MitStand):
 
     def test_buendel_mit_tag_im_anderen_jahr_zaehlt_nicht(self):
         self.startwert(date(2039, 9, 1), 19)
-        buendel = []
+        buendel = rz.Vormerkung()
         self.speichern(date(2038, 12, 30), "gleittag", buendel)
         self.speichern(date(2039, 9, 1), "gleittag", buendel)
 
@@ -247,10 +245,7 @@ class GegenHttp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank in einem Wegwerf-Ordner."""
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

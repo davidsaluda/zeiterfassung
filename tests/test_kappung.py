@@ -6,21 +6,14 @@ Ab Werk an bei „Beamte Bayern“, sonst aus; ab Werk frühestens 2027 (nicht r
 import json
 import os
 import sys
-import tempfile
 import unittest
 from datetime import date, datetime, timedelta
 
 from daten import konfig
-from daten.db import Db
 from kern import bericht, woche, zutun
+from tests.vorlage import frisch  # noqa: E402
 
 GRENZE = 3000                                                # 50:00
-
-
-def frisch(geraet=None):
-    """Leere Wegwerf-Datenbank im Temp-Ordner (nie die echte)."""
-    pfad = os.path.join(tempfile.mkdtemp(), "k.db")
-    return Db(pfad, geraet) if geraet else Db(pfad)
 
 
 def gearbeitet(db, von: date, bis: date):
@@ -401,7 +394,7 @@ class Sync(Grundlage):
     def test_uebernahme_wandert_mit(self):
         from daten import sync
         self.an()
-        a, b = mit_plus(3450, db=frisch("a" * 16)), frisch("b" * 16)
+        a, b = mit_plus(3450, db=frisch(geraet="a" * 16)), frisch(geraet="b" * 16)
         a.kappung_uebernahme_setzen(2027, 5)
         sync.zusammenfuehren(b, sync.paket_lesen(sync.paket(a)))
         self.assertEqual(b.kappung_uebernahme(2027), 300)
@@ -409,7 +402,7 @@ class Sync(Grundlage):
 
     def test_ungueltige_uebernahme_in_der_datei(self):
         from daten import sync
-        a = frisch("a" * 16)
+        a = frisch(geraet="a" * 16)
         roh = json.loads(sync.paket(a))
         gut = {"art": "meta", "schluessel": "kappung_uebernahme_2027", "wert": {"v": "300"}, "zeit": "", "geraet": "a" * 16, "fassung": {"a" * 16: 1}}
         self.assertEqual(len(sync.paket_lesen(json.dumps({**roh, "saetze": [gut]}).encode())), 1)

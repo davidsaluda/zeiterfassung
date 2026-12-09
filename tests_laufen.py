@@ -35,9 +35,17 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 TESTORDNER = "tests"
 TEST_PRAEFIX = "test_"
 WEB_ORDNER = "app/web/"
-MODUL_ORDNER = ("app", "", "app/kern", "app/daten", "app/ausgabe", "app/routen", "werkzeuge", "werkzeuge/bauen", "werkzeuge/pruefen")                                          # dort liegen einbindbare Module (app/*.py und Skripte im Stammordner)
+MODUL_ORDNER = ("app", "", "tests", "app/kern", "app/daten", "app/ausgabe", "app/routen", "werkzeuge", "werkzeuge/bauen", "werkzeuge/pruefen")                                          # dort liegen einbindbare Module (app/*.py und Skripte im Stammordner)
 WEB_TESTS = {"test_webapp", "test_sicherheit", "test_waechter", "test_altstand"}   # Wächter und Altstand prüfen die Oberfläche, ohne eine Datei beim Namen zu nennen
 WEB_HELFER = "webtext"                                               # tests/webtext.py: wer die Oberfläche darüber liest, läuft bei jeder Änderung unter app/web mit
+WEB_FEST = "webtext:fest"                                            # Merker in den Modulen: liest über webtext nur fest benannte Dateien, läuft nur bei diesen mit
+WEB_NAMEN_FEST = {"lesen", "roh"}                                    # Funktionen von webtext, deren erstes Argument eine Datei unter app/web ist
+WEB_NAMEN_TEXT = {"block", "ohne_kommentare"}                        # Funktionen von webtext, die nur einen gelesenen Text zerlegen
+WEB_GESAMT = {"app.js", "style.css"}                                 # webtext.GESAMT_SKRIPT und GESAMT_STIL: die ganze Oberfläche
+WEB_ANDERE_MODULE = {"server", "buendel", "http"}                    # Dienst, Bündel, HTTP: erreichen jede Datei unter app/web, ohne sie zu nennen
+WEB_ANDERE_AUFRUFE = {"walk", "listdir", "scandir", "glob", "iglob"} # Ordner durchlaufen: findet jede Datei, ohne sie zu nennen
+WEB_ORDNER_TEXTE = {"web", "app/web", "app/web/"}                    # Pfad zum Ordner der Oberfläche (os.path.join(…, "web") oder "app/web")
+HELFER_IN_WERKZEUGEN = {"webtext": {"fertige_apps", "pruef_windows_app"}}   # Werkzeuge, die ein Hilfsmodul aus tests/ einbinden: ihre Tests hängen mit daran
 APP_MODUL_TESTS = {"test_bericht", "test_waechter"}                  # test_keine_verbindung_nach_aussen und der Wächter (Schichten) lesen jedes app/*.py
 ALTSTAND_TESTS = {"test_altstand"}
 ZUSTAENDE_ORDNER = "werkzeuge/pruefen/zustaende/"                                      # Zustände der Design-Prüfung je Seite (Team P)
@@ -101,7 +109,75 @@ def bezuege(modul):
             module |= {knoten.module.split(".")[0], knoten.module.split(".")[-1]} | {a.name for a in knoten.names}
         elif isinstance(knoten, ast.Constant) and isinstance(knoten.value, str):
             texte.add(knoten.value.replace("\\", "/"))
+    if webtext_fest(baum):
+        module.add(WEB_FEST)
     return module, set() if modul in NUR_IMPORTE else texte
+
+
+def webtext_namen(baum):
+    """Wie eine Datei tests/webtext.py einbindet: (Modulnamen aus „import webtext [as w]“, {lokaler Name: Name in webtext} aus „from … import“)."""
+    module, namen = set(), {}
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Import):
+            module |= {a.asname or a.name for a in knoten.names if a.name.split(".")[-1] == WEB_HELFER}   # „tests.webtext“ ohne Alias: nie ein Name, also nie fest
+        elif isinstance(knoten, ast.ImportFrom) and (knoten.module or "").split(".")[-1] == WEB_HELFER:
+            namen.update({a.asname or a.name: a.name for a in knoten.names})
+        elif isinstance(knoten, ast.ImportFrom):
+            module |= {a.asname or a.name for a in knoten.names if a.name == WEB_HELFER}
+    return module, dict(namen)
+
+
+def anderer_weg_zur_oberflaeche(baum):
+    """True, wenn die Datei die Oberfläche auch ohne webtext erreichen kann: Dienst, Bündel oder HTTP eingebunden, ein Ordner durchlaufen
+    (WEB_ANDERE_AUFRUFE) oder ein Text nennt den Ordner app/web."""
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Import) and {a.name.split(".")[0] for a in knoten.names} & WEB_ANDERE_MODULE:
+            return True
+        if isinstance(knoten, ast.ImportFrom) and ({(knoten.module or "").split(".")[0], (knoten.module or "").split(".")[-1]} | {a.name for a in knoten.names}) & WEB_ANDERE_MODULE:
+            return True
+        if isinstance(knoten, ast.Attribute) and knoten.attr in WEB_ANDERE_AUFRUFE:
+            return True
+        if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str) and knoten.value.replace("\\", "/") in WEB_ORDNER_TEXTE:
+            return True
+    return False
+
+
+def webtext_fest(baum):
+    """True, wenn die Datei webtext einbindet und darüber nur fest benannte Dateien liest: lesen/roh nur mit einem Text als erstem Argument
+    (nicht app.js oder style.css, die stehen für die ganze Oberfläche), sonst nur block und ohne_kommentare. Alles andere (skripte, stile,
+    GESAMT_*, WEB, berechnete Namen, lesen als Wert weitergereicht) gilt als „liest die ganze Oberfläche“; dann False, wie ohne webtext."""
+    module, namen = webtext_namen(baum)
+    if not module and not namen or anderer_weg_zur_oberflaeche(baum) or any("." in m for m in module):
+        return False
+    def webname(knoten):
+        """Name in webtext, auf den knoten zeigt (webtext.x oder ein aus webtext eingebundener Name), sonst None."""
+        if isinstance(knoten, ast.Attribute) and isinstance(knoten.value, ast.Name) and knoten.value.id in module:
+            return knoten.attr
+        return namen.get(knoten.id) if isinstance(knoten, ast.Name) else None
+    erlaubt = set()                                                  # Knoten, die als Aufruf mit festem Namen geprüft sind
+    for knoten in ast.walk(baum):
+        if isinstance(knoten, ast.Call) and webname(knoten.func) in WEB_NAMEN_FEST:
+            erstes = knoten.args[0] if knoten.args else None
+            if not (isinstance(erstes, ast.Constant) and isinstance(erstes.value, str) and erstes.value not in WEB_GESAMT):
+                return False
+            erlaubt.add(id(knoten.func))
+        elif isinstance(knoten, ast.Call) and webname(knoten.func) in WEB_NAMEN_TEXT:
+            erlaubt.add(id(knoten.func))
+    if any(n not in WEB_NAMEN_FEST | WEB_NAMEN_TEXT for n in namen.values()):
+        return False
+    return not any(webname(k) and id(k) not in erlaubt for k in ast.walk(baum) if isinstance(k, (ast.Attribute, ast.Name)))
+
+
+_BEZUEGE_GEMERKT = {}
+
+
+def bezuege_gemerkt(modul):
+    """bezuege je Testdatei einmal je Prozess: Schlüssel Funktion, Name und Änderungszeit (Tests ersetzen bezuege per mock.patch,
+    deren Ergebnisse dürfen nicht in den echten Aufruf wandern). Eine Datei mit Syntaxfehler wird nie gemerkt."""
+    schluessel = (bezuege, modul, os.stat(os.path.join(REPO, TESTORDNER, modul + ".py")).st_mtime_ns)
+    if schluessel not in _BEZUEGE_GEMERKT:
+        _BEZUEGE_GEMERKT[schluessel] = bezuege(modul)
+    return _BEZUEGE_GEMERKT[schluessel]
 
 
 def testklassen(modul):
@@ -111,9 +187,9 @@ def testklassen(modul):
         baum = ast.parse(f.read())
     klassen = [k for k in baum.body if isinstance(k, ast.ClassDef)]
     # Basisklassen aus anderen Testdateien (from tests.test_x import Basis) erben von TestCase; sonst fehlten ihre Erben beim Teilen
-    # auch ohne Paketnamen (from test_x import Basis), wie die meisten Testdateien importieren
+    # auch ohne Paketnamen (from test_x import Basis), wie die meisten Testdateien importieren; Hilfsmodule (tests.speicherziel) liefern keine Tests
     tests = {a.asname or a.name for k in baum.body if isinstance(k, ast.ImportFrom)
-             and ((k.module or "").startswith(TESTORDNER + ".") or (k.module or "").startswith("test_")) for a in k.names}
+             and (k.module or "").removeprefix(TESTORDNER + ".").startswith("test_") for a in k.names}
     # ebenso Basisklassen über ein eingebundenes Testmodul (import test_x as ts; class K(ts.Basis)), sonst fehlte K beim Teilen
     module = {a.asname or a.name for k in baum.body if isinstance(k, ast.Import) for a in k.names if a.name.startswith("test_")}
     fremd = lambda b: isinstance(b, ast.Attribute) and isinstance(b.value, ast.Name) and b.value.id in module
@@ -199,7 +275,9 @@ def treffer_fuer(pfad, bezug):
     stamm = os.path.basename(pfad)[:-3]
     treffer = {t for t, (module, texte) in bezug.items() if (ist_modul(pfad) and stamm in module) or liest_datei(texte, pfad)}
     if pfad.startswith(WEB_ORDNER):
-        treffer |= WEB_TESTS | {t for t, (module, _) in bezug.items() if WEB_HELFER in module}
+        treffer |= WEB_TESTS | {t for t, (module, _) in bezug.items() if WEB_HELFER in module and WEB_FEST not in module}
+    if os.path.dirname(pfad) == TESTORDNER:                           # Hilfsmodul in tests/: auch die Tests der Werkzeuge, die es einbinden
+        treffer |= {t for t, (module, _) in bezug.items() if module & HELFER_IN_WERKZEUGEN.get(stamm, set())}
     if pfad.startswith(ZUSTAENDE_ORDNER):
         treffer |= ZUSTAENDE_TESTS | {t for t, (module, texte) in bezug.items() if DESIGN_MODUL in module or liest_datei(texte, DESIGN_SKRIPT)}
     if ist_modul(pfad) and os.path.dirname(pfad).split("/")[0] == "app":
@@ -223,7 +301,7 @@ def betroffene_tests(geaendert, alle=None):
     bezug, kaputt = {}, set()
     for t in alle:
         try:
-            bezug[t] = bezuege(t)
+            bezug[t] = bezuege_gemerkt(t)
         except SyntaxError:                                          # gerade in Arbeit: läuft mit und meldet sich rot
             kaputt.add(t)
     wahl = set()
@@ -237,7 +315,7 @@ def betroffene_tests(geaendert, alle=None):
             if pfad.endswith(OHNE_TESTBEZUG) or pfad.startswith(REFERENZ_ORDNER):
                 continue
             return list(alle)
-        wahl |= treffer | IMMER_BEI_AENDERUNG | kaputt
+        wahl |= treffer | kaputt | (set() if pfad.endswith(OHNE_TESTBEZUG) else IMMER_BEI_AENDERUNG)   # Doku ist keine Änderung am Code
     return sorted(wahl & set(alle))
 
 

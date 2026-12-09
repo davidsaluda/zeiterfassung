@@ -12,7 +12,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import unittest
@@ -47,7 +46,7 @@ def abschnitt_arten() -> dict:
 def fest(texte: list) -> list:
     """festText aus darstellung.js (echter Code, mit allen Regeln davor) über node auf jeden Text angewandt."""
     quelle = datei("app", "web", "darstellung.js").splitlines()
-    teile = [z for z in quelle if re.match(r"const (ZAHL_VOR_PROZENT|ZAHL_VOR_EINHEIT|WERTPAAR|SPANNE|ORDNUNGSZAHL|festText) =", z)]
+    teile = [z for z in quelle if re.match(r"const (ZAHL_VOR_PROZENT|ZAHL_VOR_EINHEIT|WERTPAAR|SPANNE|ORDNUNGSZAHL|STUNDEN_GRENZE|festText) =", z)]
     skript = "\n".join(teile) + f"\nprocess.stdout.write(JSON.stringify({json.dumps(texte)}.map(festText)));"
     r = subprocess.run(["node", "-e", skript], capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(r.stdout)
@@ -88,6 +87,18 @@ class ArtFeldDerAbschnitte(unittest.TestCase):
                             text = f.read()
                         for a in alt:
                             self.assertNotIn(a, text, name)
+
+
+class NameDerTagesgrenzeFest(unittest.TestCase):
+    """festText: „10-Stunden-Grenze“ bricht nie an einem Bindestrich (Design-Befund Hilfe, 08.12.2026); nur die Anzeige, Export behält „-“."""
+
+    def test_bindestriche_werden_geschuetzt(self):
+        self.assertEqual(fest(["Die 10-Stunden-Grenze gilt", "9-Stunden-Grenze um 17:30"]),
+                         ["Die 10‑Stunden‑Grenze gilt", "9‑Stunden‑Grenze um 17:30"])
+
+    def test_andere_woerter_bleiben(self):
+        texte = ["Tagesgrenze 9:30 h", "Stunden-Grenze", "Nacht-Stunden-Grenze"]
+        self.assertEqual(fest(texte), texte)
 
 
 class StundenMitFestemLeerzeichen(unittest.TestCase):

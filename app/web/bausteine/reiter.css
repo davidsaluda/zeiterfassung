@@ -6,7 +6,7 @@
 header:has(>#reiter:not([hidden])){flex-wrap:wrap}   /* am Rechner steht der Kopf in einer Reihe: die Leiste bricht unter den Titel um */
 header:has(>#reiter:not([hidden])) #reiter{flex-basis:100%}   /* eigene Zeile unter dem Titel, höchstens Lesebreite */
 #reiter button{flex:1 1 auto;min-height:44px;white-space:nowrap}   /* Breite nach dem Text: „Monatsnachweis“ passt bei 360 px ohne Kürzung (A13) */
-#reiter [role=tab]{flex:1 1 auto;min-height:44px;padding:0 var(--a-4);border:0;border-radius:var(--r-pille);background:transparent;color:var(--tx-2);font-size:14px;font-weight:600;white-space:nowrap}
+#reiter [role=tab]{flex:1 1 auto;min-height:44px;padding:0 var(--a-4);border:0;border-radius:var(--r-pille);background:transparent;color:var(--tx-2);font-size:var(--schrift-4);font-weight:600;white-space:nowrap}
 @media (hover:hover){#reiter [role=tab]:hover{background:color-mix(in srgb,var(--tx) 8%,transparent)}}
 #reiter [role=tab][aria-selected=true]{background:var(--pille);color:var(--pille-tx);font-weight:700;box-shadow:var(--sh),var(--reiter-zeichen)}   /* hell: Strich unten in --acc-ui */
 body[data-design=handy] #reiter[role=tablist]{width:auto;margin:0 16px 14px}   /* der Kopf ist am Handy display:contents: Rand wie der Titel, volle Breite */

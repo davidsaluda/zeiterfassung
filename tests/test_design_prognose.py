@@ -101,7 +101,7 @@ class UmbruchSeiten(unittest.TestCase):
         """Texte nach dem Durchlauf von beschriften (zahlVorProzentFest) mit node, ohne Browser: ein Textknoten je Text."""
         vorab = ("const NodeFilter = {SHOW_TEXT: 4}; const knoten = " + json.dumps([{"data": t} for t in texte]) + ";"
                  " const document = {createTreeWalker: () => { let i = 0; return {nextNode: () => knoten[i++] || null}; }};")
-        return js_ausfuehren(("ZAHL_VOR_PROZENT", "ZAHL_VOR_EINHEIT", "WERTPAAR", "SPANNE", "ORDNUNGSZAHL", "festText", "zahlVorProzentFest"), vorab, "(zahlVorProzentFest(null), knoten.map(k => k.data))")
+        return js_ausfuehren(("ZAHL_VOR_PROZENT", "ZAHL_VOR_EINHEIT", "WERTPAAR", "SPANNE", "ORDNUNGSZAHL", "STUNDEN_GRENZE", "festText", "zahlVorProzentFest"), vorab, "(zahlVorProzentFest(null), knoten.map(k => k.data))")
 
     def test_zahl_und_einheit_fest_verbunden(self):
         """Jahres-Prognose „(69 Tage)“, „2,4 Tage“, Sync „alle 15 Minuten“, „08:00 Std.“: geschütztes Leerzeichen zwischen Zahl und Einheit."""

@@ -8,8 +8,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
-import threading
 import unittest
 from datetime import date, datetime
 
@@ -18,7 +16,8 @@ from daten import konfig, stempel  # noqa: E402
 from kern import regeln  # noqa: E402
 from kern.zeit import parse_hhmm  # noqa: E402
 from routen.routen_zeiten import tag_speichern  # noqa: E402
-from tests.vorlage import SERVER_TAKT, frisch  # noqa: E402
+from tests.vorlage import frisch  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 DI = date(2030, 3, 12)                      # Dienstag (nicht Faschingsdienstag 05.03.) nach regeln.KAPPZEIT_AB, Tagessoll 8:00 bei 40 Wochenstunden
 NULL = {"vor": 0, "nach": 0, "ueber": 0}
@@ -363,11 +362,7 @@ class RouteTag(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank in einem Wegwerf-Ordner."""
-        import server
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

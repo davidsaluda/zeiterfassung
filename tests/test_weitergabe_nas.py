@@ -196,7 +196,7 @@ class StammDateienInDerKopie(unittest.TestCase):
 
     def test_pruefwerkzeuge_der_oberflaeche_gehen_mit(self):
         """Die Design-Prüfung (Skript, Zustände, Messskript) kommt mit, ihre Tests laufen sonst in der Kopie ins Leere; test_namen bleibt draußen."""
-        self.assertLessEqual({"werkzeuge/pruefen/pruef_design.mjs", "doku/design_pruefung.js"}, set(weitergabe_bauen.STAMM_DATEIEN))
+        self.assertLessEqual({"werkzeuge/pruefen/pruef_design.mjs", "werkzeuge/pruefen/chrome_schalter.mjs", "doku/design_pruefung.js"}, set(weitergabe_bauen.STAMM_DATEIEN))
         self.assertIn("werkzeuge/pruefen/zustaende", weitergabe_bauen.STAMM_ORDNER)
         self.assertIn("test_namen.py", weitergabe_bauen.OHNE_TESTS)
         for name in weitergabe_bauen.STAMM_ORDNER:

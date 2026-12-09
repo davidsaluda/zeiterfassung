@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from datetime import date
 
 from kern import bericht
@@ -13,6 +14,7 @@ from kern.zeit import parse_hhmm
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.test_bericht“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
 from tests import apptext  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 
 class T(unittest.TestCase):
@@ -20,7 +22,7 @@ class T(unittest.TestCase):
     Verschlüsselung."""
     def setUp(self):
         """Legt eine Temp-Datenbank mit HO-, Büro- und gemischten Tagen im Januar 2027 an."""
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.frisch()
         d = self.db.tag_setzen
         d(date(2027, 1, 4), parse_hhmm("8:00"), 0, "", "")            # HO
         d(date(2027, 1, 5), parse_hhmm("8:00"), 0, "", "")            # HO
@@ -130,7 +132,7 @@ class T(unittest.TestCase):
         erlaubt = {"base64", "binascii", "calendar", "collections", "copy", "csv", "dataclasses", "datetime", "errno", "functools", "gzip", "hashlib", "hmac", "html", "io", "json", "mimetypes", "os", "re",
                    "random", "secrets", "struct", "msvcrt", "shutil", "subprocess", "webbrowser",     # letzte vier: nur der Desktop-Starter (Sperrdatei, Fenster öffnen)
                    "ctypes", "ctypes.util", "glob", "_hashlib",                                               # nur aes.py: ruft AES aus der OpenSSL-Bibliothek auf, die Python mitbringt (kein Netz)
-                   "sqlite3", "sys", "tempfile", "threading", "time", "traceback", "unicodedata", "zipfile", "zlib", "http.server", "xml.sax.saxutils",
+                   "sqlite3", "stat", "sys", "tempfile", "threading", "time", "traceback", "unicodedata", "zipfile", "zlib", "http.server", "xml.sax.saxutils",
                    "socket",                                                                                  # seit 20261117.0300, Auftrag (direkter Sync): nur server.eigene_adressen, zeigt die eigene Adresse an, sendet nichts
                    "ipaddress",                                                                               # nur server.koppel_lesen: prüft, dass ein Kopplungs-Code auf eine Adresse im eigenen Netz zeigt
                    "js",                                                                                      # der Browser in der Web-App (Pyodide)
@@ -139,7 +141,8 @@ class T(unittest.TestCase):
         # Netz-Bibliotheken nur in diesen Dateien, sonst nirgends (auch nicht in neuen Modulen)
         netz = {"daten/sicherung.py": {"urllib.request", "urllib.error",   # seit 20261116.2400, Freigabe: NetzZiel, nur zur selbst eingetragenen Adresse des eigenen Servers; seit 20261117 (Sync über GitHub) GitHubZiel, nur sicherung.GITHUB_API
                                        "ssl"},                            # seit 18.11.2026 (Sync hinter dem Anmeldedienst): nur NetzZiel, erkennt ein nicht vertrautes Zertifikat, öffnet nichts
-                "daten/update.py": {"urllib.request", "urllib.error"}}   # seit 18.11.2026 (Auftrag „Update-Prüfung“): nur _anfrage, nur GET an update.RELEASE_API
+                "daten/update.py": {"urllib.request", "urllib.error",    # seit 18.11.2026 (Auftrag „Update-Prüfung“): _anfrage, nur GET an update.RELEASE_API
+                                    "http.client", "urllib.parse"}}     # seit 08.12.2026 (Selbst-Update): http.client nur Fehlerarten in _holen, urllib.parse nur Prüfen der Adressen
         dateien = sorted((os.path.join(w, n), n[:-3]) for w, _, namen in os.walk(ordner) for n in namen if n.endswith(".py"))   # auch Unterordner (Schichten, Routen)
         pakete = {teil for p, _ in dateien for teil in os.path.relpath(os.path.dirname(p), ordner).split(os.sep) if teil != os.curdir}
         eigene = {name for _, name in dateien} | pakete
@@ -200,7 +203,17 @@ class T(unittest.TestCase):
         with open(os.path.join(ordner, "daten/update.py"), encoding="utf-8") as datei:
             baum = ast.parse(datei.read())
         importe = {a.name for k in ast.walk(baum) if isinstance(k, ast.Import) for a in k.names} | {k.module for k in ast.walk(baum) if isinstance(k, ast.ImportFrom)}
-        self.assertEqual(importe, {"json", "re", "datetime", "urllib.request", "urllib.error", "daten", "urheber"})
+        self.assertEqual(importe, {"base64", "hashlib", "json", "os", "re", "shutil", "stat", "sys", "tempfile", "time", "zipfile", "datetime", "urllib.parse",
+                                   "urllib.request", "urllib.error", "http.client", "daten", "urheber"})
+        # Selbst-Update (Entscheidung des Entwicklers 08.12.2026): genau diese Hosts, nur https; der Prüf-Spiegel nur lokal und nur in der Prüfversion
+        from daten import update
+        self.assertEqual(update.DOWNLOAD_HOSTS, {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"})
+        self.assertEqual(update.START_HOST, "github.com")
+        self.assertEqual(update.SPIEGEL_HOSTS, {"127.0.0.1"})
+        self.assertEqual(update.RELEASE_API, "https://api.github.com/repos/davidsaluda/zeiterfassung-app/releases/latest")
+        with unittest.mock.patch.object(update, "VERSION", "20261208.1200"), unittest.mock.patch.dict(os.environ, {"HO_UPDATE_SPIEGEL": "http://127.0.0.1:9"}):
+            self.assertEqual(update._quelle()["hosts"], update.DOWNLOAD_HOSTS)
+            self.assertEqual(update._quelle()["schemata"], {"https"})
         # Ausnahme seit 18.11.2026 (Auftrag): genau die Adresse des Wikis als Konstante WIKI, nur als angeklickter Link in der Hilfe (unten geprüft)
         # Ausnahme seit 18.11.2026 (Update-Prüfung): genau die Release-Seite als Konstante ZUTUN_RELEASE, nur als angeklickter Link der Karte Zu tun und in der Hilfe (Über diese App)
         verboten = re.compile(r"https?://(?!www\.w3\.org/|github\.com/davidsaluda/zeiterfassung-app/wiki\";|github\.com/davidsaluda/zeiterfassung-app/releases/latest\";|github\.com/davidsaluda/zeiterfassung-app/issues\";|github\.com/davidsaluda/zeiterfassung\";)|[\"'`(]//[a-z0-9]|\bWebSocket\b|\bEventSource\b|\bXMLHttpRequest\b|sendBeacon|importScripts|@import")
@@ -384,4 +397,5 @@ class GleitzeitKachel(unittest.TestCase):
         self.assertIn("function gleitzeitLaufend() {", js)
         self.assertIn("const stempelHeute = () => !!(stempelDaten && stempelDaten.laeuft) && !stempelFrueher();", js)
         self.assertIn("return wert + steigung * (i - von);", js)                    # seit 25.11.2026 aus den Stücken „live“ des Dienstes, wie „Gehen“ bucht (tests/test_tag_live.py)
-        self.assertRegex(js, r"setInterval\(\(\) => \{\s+gleitzeitLaufend\(\);")
+        self.assertIn("setInterval(sekundenTakt, 1000);", js)                        # Web-Fund 14 (08.12.2026): nur bei laufender Uhr (test_abfragen_0812)
+        self.assertIn("gleitzeitLaufend();", webtext.block(js, "function sekundenTakt("))

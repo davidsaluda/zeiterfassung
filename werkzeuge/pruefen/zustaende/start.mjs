@@ -2,7 +2,7 @@
 // Zustände der Seite start (Übersicht) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {AKZENT_FARBEN, EINGERICHTET, HINTERGRUND_SONDER, HINTERGRUND_ZUSTAENDE, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
+import {AKZENT_FARBEN, EINGERICHTET, HINTERGRUND_SONDER, HINTERGRUND_ZUSTAENDE, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
 import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
@@ -13,6 +13,7 @@ const SERVER_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip"
 // heller Ton nah am weißen Glas, dort trägt vor allem der Farbton); mehr Tönung drückte die blaue Schrift unter 4,5:1, Grenze 1,25.
 const PILLE_ABHEBUNG = {dunkel: 1.6, hell: 1.25};
 const ABSTAND_LEISTE = 12;                                      // px, F-SL1: Marke → Symbole und Symbole → erster Bereich
+const SYMBOL_ABSTAND = 8;                                       // px zwischen zwei Schnell-Symbolen (Tippziele, Sichtung 08.12.2026: vorher 3 px)
 const ZUTUN_GEMISCHT = [
   {id: "abgleich-fehler", stufe: "rot", text: "Das letzte Synchronisieren ist fehlgeschlagen (18.11.2026, 09:12 Uhr).", knopf: "Synchronisieren öffnen", ziel: "#/sync"},
   {id: "attest-fehlt", stufe: "rot", text: "4 Tage krank ohne Attest, länger als 3 Tage: Attest fehlt.", knopf: "Krankmeldungen", ziel: "#/krank"},
@@ -78,6 +79,19 @@ export const LEER_SICHERUNG = [
   ["start/sicherung-rot", "start", SICHERUNG_KARTE("rot"), {vorher: NIE_GESICHERT(181)}],
 ];
 export const LEER_LEISTE = [
+  // Sichtung 08.12.2026 Fund 1: Die Schnell-Symbole standen mit 3 px Lücke links gedrängt, rechts blieben 47 px frei. Jetzt mindestens SYMBOL_ABSTAND px
+  // zwischen zwei Symbolen, die Zeile füllt die Leiste (rechts höchstens eine Lücke frei), Breite der Leiste ganzzahlig; mit und ohne Abmelden. Fund 8: Logo an derselben linken Kante.
+  ["start/schnell-symbol-abstand", "start", `if (innerWidth < 700) return "entfaellt"; await __ruhig();
+    const pruefen = wann => { const r = [...document.querySelectorAll("#schnell > *")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()), z = document.querySelector("#schnell").getBoundingClientRect();
+      const luecken = r.slice(1).map((b, i) => b.left - r[i].right), rest = z.right - r.at(-1).right, breite = document.querySelector("#seite").getBoundingClientRect().width;
+      if (Math.min(...luecken) < ${SYMBOL_ABSTAND}) throw new Error(\`\${wann}: Schnell-Symbole nur \${Math.min(...luecken).toFixed(1)} px auseinander (mindestens ${SYMBOL_ABSTAND})\`);
+      if (rest > Math.max(...luecken) + 0.5) throw new Error(\`\${wann}: rechts neben den Schnell-Symbolen \${rest.toFixed(1)} px frei\`);
+      if (Math.abs(breite - Math.round(breite)) > 0.01) throw new Error(\`\${wann}: Seitenleiste \${breite} px breit\`); };
+    // Fund 8: Logo und Schnell-Symbole an derselben linken Kante
+    const logo = document.querySelector("#seite .marke").getBoundingClientRect(), erstes = [...document.querySelectorAll("#schnell > *")].find(e => e.offsetWidth).getBoundingClientRect();
+    if (Math.abs(logo.left - erstes.left) > 0.5) throw new Error(\`Logo bei \${logo.left} px, Schnell-Symbole bei \${erstes.left} px (eine linke Kante)\`);
+    pruefen("ohne Abmelden"); abmeldenKnopf("Anna%20Beispiel"); await __ruhig(); pruefen("mit Abmelden");`,
+    {leiste: true, nur: "web", vorher: EINGERICHTET}],
   // Seitenleiste am Rechner mit allen Einträgen (auch „Person“ hinter dem Anmeldedienst) passt ohne Rollen ins Fenster; Befund, wenn sie rollt oder die Schrift unter 12 px fällt
   ["leiste/passt", "start", `if (innerWidth < 700) return "entfaellt"; abmeldenKnopf("Anna%20Beispiel"); await __ruhig();
     const s = document.querySelector("#seite"), klein = [...s.querySelectorAll("a, .gruppe, button")].filter(e => e.offsetParent && parseFloat(getComputedStyle(e).fontSize) < 12);
@@ -152,6 +166,10 @@ export const DEMO_STEMPEL = [
   // Prüfung 3 (30.11.2026): gescheiterte Nachtsicherung sofort rot in „Zu tun“, Knopf zur Seite Sicherung
   ["start/zutun-nachtsicherung", "start", `${ZUTUN_ALS([{id: "sicherung-nacht", stufe: "rot", text: "Nachtsicherung am 18.11.2026 fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz).", knopf: "Zur Sicherung", ziel: "#/sicherung"}])}
     if (!document.querySelector('#zutun li.zt-rot[data-zutun="sicherung-nacht"] a[href="#/sicherung"]')) throw new Error("Zu tun ohne Eintrag zur Nachtsicherung");`],
+  // Plan 08.12.2026 A1: Tag neben der laufenden Stempeluhr (nach Synchronisieren), Text wie zutun.LAUFENDE_UHR_TEXT; die Uhr läuft wirklich (Karte Heute stimmig)
+  ["start/zutun-laufende-uhr", "start", `${STEMPEL_LAEUFT} ${ZUTUN_ALS([{id: "laufende-uhr", stufe: "rot", text: "Ein Eintrag am 18.11.2026 überschneidet sich mit der laufenden Stempeluhr. Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt.", knopf: "Tag ändern", ziel: "#/tag/2026-11-18/bearbeiten"}])}
+    if (!document.querySelector('#zutun li.zt-rot[data-zutun="laufende-uhr"] a[href="#/tag/2026-11-18/bearbeiten"]')) throw new Error("Zu tun ohne Eintrag zur laufenden Stempeluhr");
+    if (!document.querySelector("#inhalt .heute-karte #hk-gehen")) throw new Error("Karte Heute ohne laufende Stempeluhr");`],
   // Karte „Zu tun“ (18.11.2026): rot, gelb und Hinweis gemischt; rote ohne „Nicht mehr zeigen“. Ohne Einträge keine Karte.
   ["start/zutun", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} const k = document.querySelector("#zutun"); if (!k) throw new Error("Karte Zu tun fehlt");
     if (k.querySelector(".zt-rot [data-klick=zutunAus]")) throw new Error("Roter Eintrag mit „Nicht mehr zeigen“");`],
@@ -310,6 +328,9 @@ export const DEMO_STEMPEL = [
     if (!jetzt || jetzt.getAttribute("href") !== "${SERVER_DATEI}") throw new Error("Zu tun ohne „Jetzt aktualisieren“ zur Zip des Servers");`],
   ["start/zutun-anderes-geraet", "start", `${ZUTUN_ALS([{id: "update-anderes-geraet", stufe: "info", text: "Ein anderes Gerät nutzt schon Version 20261201.1200. Bitte auch hier aktualisieren.", knopf: "Aktualisieren", ziel: "#/hilfe", version: "20261201.1200"}])}
     if (!document.querySelector("#zutun")?.innerText.includes("Ein anderes Gerät nutzt schon")) throw new Error("Zu tun ohne Eintrag zur Version des anderen Geräts");`],
+  // Prüfung A6 Runde 2: Android ohne „Unbekannte Apps installieren“: der Erlaubnis-Hinweis steht einmal, auch bei zwei Einträgen mit Version
+  ["start/zutun-update-erlaubnis", "start", `PLATTFORM = "android"; window.ZeiterfassungHuelle = {updateErlaubt: () => false, updateErlaubnisOeffnen() {}}; ${ZUTUN_ALS([{id: "update-da", stufe: "info", text: "Version 20261201.1200 ist erschienen. Du hast 20261118.1200.", knopf: "Aktualisieren", ziel: "#/einstellungen/geraete", version: "20261201.1200"}, {id: "update-anderes-geraet", stufe: "info", text: "Ein anderes Gerät nutzt schon Version 20261201.1200. Bitte auch hier aktualisieren.", knopf: "Aktualisieren", ziel: "#/einstellungen/geraete", version: "20261201.1200"}])}
+    if (document.querySelectorAll("#zutun [data-klick=updateErlaubnisOeffnen]").length !== 1) throw new Error("Knopf „Einstellung öffnen“ fehlt oder steht doppelt");`],
   ["start/zutun-spaeter-fokus", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} document.querySelector("#zutun .zt-gelb .zt-mehr>summary").click(); await __ruhig(); const k = document.querySelector("#zutun .zt-gelb [data-klick=zutunSpaeter]");
     if (!k || !k.closest("li").querySelector("[data-klick=zutunAus]")) throw new Error("Gelber Eintrag ohne „Später“ und „Nicht mehr zeigen“"); k.focus();`, {fokus: true}],
   // Tastatur: der erste Tab zeigt „Zum Inhalt springen“ oben links
@@ -586,23 +607,19 @@ export const DEMO_PLUS = [
     const d = document.querySelector("#inhalt .dash"), hk = d.querySelector(".heute-karte");
     if (d.clientWidth >= 900 && (hk.offsetWidth < d.clientWidth - 2 || kachel("Heute").offsetTop !== kachel("Diese Woche").offsetTop)) throw new Error("Heute-Karte nicht ganz breit oder Heute | Woche getrennt: Karte " + hk.offsetWidth + " von " + d.clientWidth + " px, Heute oben " + kachel("Heute").offsetTop + ", Woche oben " + kachel("Diese Woche").offsetTop);`],
 ];
-// Jahreswechsel-Karte (funktionen.md 4): Am festen Prüftag (18.11.) gibt es sie nicht, die Antwort von GET /jahreswechsel ist deshalb vorgetäuscht;
-// „Ansparen“ lehnt die Attrappe mit dem Text des Dienstes ab. Gespeichert wird nichts.
+// Jahreswechsel-Karte (funktionen.md 4): Am festen Prüftag (18.11.) gibt es sie nicht, die Antwort von GET /jahreswechsel ist deshalb vorgetäuscht.
 const JW_SCHRITTE = [
-  {id: "ansparen", text: "Resturlaub 2025: 7 Tage. Wie viele davon ansparen? (höchstens 15)", erledigt: false, knopf: "Ansparen", ziel: "#/urlaub"},
   {id: "gleitzeit", text: "Gleitzeit-Konto am 31.12.2025: +12:30 Stunden. Es läuft im neuen Jahr weiter.", erledigt: false, knopf: "Stimmt", ziel: "#/einstellungen"},
   {id: "steuer", text: "Homeoffice-Übersicht 2025 für die Steuer herunterladen", erledigt: false, knopf: "Herunterladen", ziel: "api/steuer/2025.pdf"},
   {id: "sicherung", text: "Sicherung anlegen", erledigt: false, knopf: "Jetzt sichern", ziel: "#/sicherung"}];
-const JW_ALS = schritte => `const echt = api; api = (m, p, b) => m === "GET" && p === "/jahreswechsel" ? Promise.resolve(${JSON.stringify({jahr: 2025, rest_urlaub: 7, schritte})})
-    : p === "/jahreswechsel/ansparen" ? Promise.reject(Object.assign(new Error("Für 2025 ist schon ein Konto angelegt."), {status: 400})) : echt(m, p, b); await zeigen();
+const JW_ALS = schritte => `const echt = api; api = (m, p, b) => m === "GET" && p === "/jahreswechsel" ? Promise.resolve(${JSON.stringify({jahr: 2025, schritte})})
+    : echt(m, p, b); await zeigen();
     const k = document.querySelector("#jahreswechsel"); if (!k) throw new Error("Karte Jahreswechsel fehlt");
     if (!((document.querySelector("#zutun") || document.querySelector("#inhalt .heute-karte")).compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING)) throw new Error("Jahreswechsel steht nicht unter Zu tun");`;
 export const DEMO_JAHRESWECHSEL = [
   ["start/jahreswechsel", "start", JW_ALS(JW_SCHRITTE)],
   ["start/jahreswechsel-teilweise", "start", `${JW_ALS(JW_SCHRITTE.map((x, i) => ({...x, erledigt: i % 2 === 0})))}
     if (document.querySelectorAll("#jahreswechsel .jw-erledigt").length !== 2) throw new Error("Erledigte Schritte nicht abgehakt");`],
-  ["start/jahreswechsel-ansparen-fehler", "start", `${JW_ALS(JW_SCHRITTE)} __f("#jw-tage", "5"); __k("Ansparen"); await __ruhig();
-    if (!document.querySelector("#jw-fehler [role=alert]") || document.querySelector("#jw-tage").value !== "5") throw new Error("Fehler am Feld fehlt oder Eingabe weg");`, {fokus: true}],
   // Ziel „Gehen nachtragen“ aus „Zu tun“: #/start/stempel öffnet das Blatt der Stempeluhr, die Adresse wird wieder #/start
   ["start/stempel-aus-zutun", "start", `${STEMPEL_START} location.hash = "#/start/stempel"; await __ruhig();
     if (!document.querySelector("#blatt.auf #s-stop") || location.hash !== "#/start") throw new Error("Blatt der Stempeluhr nach #/start/stempel fehlt");`],
@@ -634,7 +651,7 @@ export const DEMO_FEHLER = [
     if (document.querySelector('#inhalt a[href="#/start"]')) throw new Error("„Zur Übersicht“ auf der Übersicht");`],
   ["start/fehler-anmeldung-abgelaufen", "start", `${LADEN_SCHEITERT("Bitte neu anmelden.", {status: 401, anmelden: true})} ${FEHLERSEITE_DA("neuLaden", "Anmelden")}
     if (document.querySelector("#inhalt [data-klick=zeigen]")) throw new Error("„Neu versuchen“ ohne Sitzung");`],
-  ["start/fehler-ohne-netz-letzter-stand", "start", `await zeigen(); await __ruhig(); ${LADEN_SCHEITERT("Keine Verbindung zur App. Deine Eingabe ist nicht gespeichert. Bitte die Verbindung prüfen und es noch einmal versuchen.", {ohneNetz: true})}
+  ["start/fehler-ohne-netz-letzter-stand", "start", `await zeigen(); await __ruhig(); ${LADEN_SCHEITERT("Keine Verbindung zur App. Die Seite lässt sich gerade nicht laden. Bitte die Verbindung prüfen und es noch einmal versuchen.", {ohneNetz: true})}
     await zeigen(); await __ruhig(); if (!document.querySelector("#inhalt .demo-band [data-klick=zeigen]")) throw new Error("Band „Keine Verbindung“ fehlt");
     if (!document.querySelector("#inhalt .card")) throw new Error("letzter Stand fehlt");`],
 ];

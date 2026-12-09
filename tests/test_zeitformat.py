@@ -2,18 +2,18 @@
 """Zeitformat (funktionen.md 0.8): Dauern als „07:30“ (hhmm) oder „7,50“ (dezimal), gerechnet in ganzen Minuten.
 Dezimal kaufmännisch auf zwei Stellen, Summen immer aus Minuten. Eingaben „7:30“, „07:30“ und „7,5“ ergeben dieselben Minuten. Nur erfundene Tage."""
 import os
-import tempfile
 import unittest
 from datetime import date
 
 from ausgabe import dokument, export
 from daten.db import Db
 from kern import bericht, zeit
+from tests import vorlage  # noqa: E402
 
 
 def neue_db() -> Db:
     """Leere Datenbank in einem eigenen Temp-Ordner (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+    return vorlage.frisch()
 
 
 class FmtDauer(unittest.TestCase):

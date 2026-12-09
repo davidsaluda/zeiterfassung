@@ -7,19 +7,17 @@ Nur erfundene Tage in Temp-Datenbanken, nie die echte Datenbank."""
 import http.client
 import json
 import shutil
-import tempfile
-import threading
 import unittest
 from datetime import date
 
-import server
 from daten import konfig, sync
 from kern import bericht, planung, regeln
 from kern import urlaub as ur
 from kern.regeln import Abschnitt
 from routen import routen_urlaub, routen_zeiten as rz
 from routen.eingabe import Fehler
-from tests.vorlage import SERVER_TAKT, frisch
+from tests.vorlage import frisch
+from tests import vorlage
 
 SCHALTER = "elternzeit_kuerzen"
 SPERRE = "In der Elternzeit wird kein Urlaub gebraucht."
@@ -208,10 +206,7 @@ class Routen(unittest.TestCase):
     def setUpClass(cls):
         """Setzt die Voreinstellungen zurück und startet einen Server mit Elternzeit April bis Juni 2027 in einem Wegwerf-Ordner."""
         konfig.zuruecksetzen()
-        cls.ordner = tempfile.mkdtemp()
-        cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
         cls.db.abschnitt_speichern(elternzeit(date(2027, 4, 1), date(2027, 6, 30)))
 
     @classmethod

@@ -4,7 +4,6 @@ von heute „<Ort> seit … · läuft“ mit der bisherigen Zeit wie die Seite T
 
 Grenzfälle: andere Tage derselben Woche, Büro statt HO, 0 Minuten, Wochenende, Feiertag am Jahreswechsel (KW 53), Schaltjahr,
 Uhr hält nach dem Zeichnen an, Bedienbarkeit (Knopf mit Screenreader-Text). Nur erfundene Tage, frische Datenbank."""
-import json
 import os
 import shutil
 import sys
@@ -104,13 +103,14 @@ class GegenWocheLaeuftHeute(unittest.TestCase):
         self.assertIn("Stempeluhr öffnen", lauf_zeilen(r)[0]["text"])
 
     def test_uhr_haelt_nach_dem_zeichnen_an(self):
-        """Gehen woanders (Stand der Uhr: läuft nicht mehr): der nächste Takt nimmt die Zeile „läuft“ unter heute weg."""
+        """Gehen woanders (neu geholter Stand der Uhr: läuft nicht mehr): stempelAnzeige nimmt die Zeile „läuft“ unter heute weg
+        (der Sekundentakt steht ohne laufende Uhr still, Web-Fund 4)."""
         lauf = uhr(HEUTE, "08:00", 2 * 3600)
         w = ROUTE(self.db, bericht.woche(self.db, 2026, 48, "hhmm", jetzt=JETZT))
         r = oberflaeche(f"""globalThis.getComputedStyle = () => __leer(); globalThis.scrollY = 0; globalThis.innerHeight = 800;
           El.prototype.remove = function () {{ const p = this.parentElement; if (p) p.kinder = p.kinder.filter(k => k !== this); }};
           await seiteZeichnen(seiteWoche); const vorher = BODY.querySelector("#inhalt #tag-laufend .laufend");
-          stempelDaten = {json.dumps(KEINE_UHR)}; takt(1);
+          await stempelAuffrischen();
           return {{vorher: vorher ? text(vorher) : "", nachher: BODY.querySelector("#inhalt #tag-laufend .laufend") ? "da" : ""}};""",
                         FEST, "#/woche/2026/48", lauf, {"GET /woche/2026/48": w, "GET /gleitzeit/verlauf/2026": verlauf(2026), "GET /stempel": KEINE_UHR})
         self.assertIn("läuft", r["vorher"])

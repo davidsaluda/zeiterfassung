@@ -37,7 +37,7 @@ class DesignKrank(unittest.TestCase):
         """Einheitlichkeit P3 (26.11.2026): Die Kennzahlen stehen im gemeinsamen Raster (grundlage.css), krank.css hat keine eigenen Kacheln mehr."""
         css = seite("krank")
         self.assertNotIn(".krank-kacheln", css)
-        self.assertIn("font-size:12px", regel(css, "body[data-seite=krank] .raster small"))   # nicht unter der Raster-Schrift (grundlage.css)
+        self.assertIn("font-size:var(--schrift-2)", regel(css, "body[data-seite=krank] .raster small"))   # nicht unter der Raster-Schrift (grundlage.css)
 
     def test_kennzahlen_ohne_verwaiste_reihe(self):
         """Nachbessern P3 (26.11.2026): vier oder fünf Kennzahlen im 3er-Raster ließen eine halbe zweite Reihe. Zwei Spalten, ein letztes

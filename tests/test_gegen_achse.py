@@ -6,7 +6,6 @@ Beschriftung in Stunden (Schritt passend zum Bereich, Text links am Rand), Grenz
 senkrechten Hilfslinien „KW n“ (ISO-Kalenderwoche, Abstand 4 bis 10 KW). Geprüft wird nur das fertige SVG aus gleitzeitVerlaufHtml
 (Node mit erfundenen Antworten, keine Datenbank). Die Namen oben sind an den Bau anzupassen, falls er andere wählt."""
 import datetime
-import glob
 import json
 import os
 import re

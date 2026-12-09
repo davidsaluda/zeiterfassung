@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 import unittest
 from datetime import date
 from unittest import mock
@@ -22,6 +21,7 @@ from daten import konfig  # noqa: E402
 from daten.db import Abschnitt, Db  # noqa: E402
 from kern import bericht  # noqa: E402
 from kern import urlaub as ur  # noqa: E402
+from tests import vorlage  # noqa: E402
 
 LEGENDE = "Feiertag oder freier Tag"
 AA_SCHRIFT = 4.5
@@ -40,7 +40,7 @@ def getoent_ueber(akzent: str, karte_rgb: str, karte_alpha: float, grund: str) -
 
 def neue_db() -> Db:
     """Leere Wegwerf-Datenbank (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "g.db"))
+    return vorlage.frisch()
 
 
 def monat_json(db, jahr: int, m: int) -> dict:

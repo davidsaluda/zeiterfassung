@@ -6,7 +6,6 @@ import http.client
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import threading
@@ -20,6 +19,7 @@ from daten import sicherung  # noqa: E402
 from routen import anschluesse, routen_sync  # noqa: E402
 import server  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 FASSUNGEN = ("server", "desktop", "android", "browser")
 DIESES_GERAET_ANGABEN = ("eigener_name", "fassung", "modell", "name_max")   # Liste der Geräte (01.12.2026): eigener Name, Fassung, Gerät grob, Grenze des Namens
@@ -42,7 +42,7 @@ def node(ausdruck: str, vorab: str = ""):
              webtext.block(darstellung, "function syncGeraeteHtml(")]
     prog = "\n".join([PLATZHALTER, webtext.lesen("seiten/sync.js"), webtext.lesen("seiten/einstellungen_geraete.js"), *teile, vorab,
                       f"console.log(JSON.stringify({ausdruck}));"])
-    return json.loads(subprocess.run(["node"], input=prog, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    return node_json(prog)
 
 
 class DiesesGeraetImDienst(unittest.TestCase):

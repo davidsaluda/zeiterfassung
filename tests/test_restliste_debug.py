@@ -20,8 +20,8 @@ from routen import routen_einstellungen as rein                             # no
 from tests.test_akzentfarben import (AKZENTE, SCHRIFT_DUNKEL, SCHRIFT_DUNKEL_AB, farbmix, knopf_farbe,  # noqa: E402
                                    kontrast, leuchtdichte)
 from tests.vorlage import frisch                                            # noqa: E402
+from tests.testhilfen import web_lesen as lesen  # noqa: E402
 
-WEB = os.path.join(HIER, "..", "app", "web")
 MONTAG = date(2027, 4, 12)
 TEILZEIT_NULL = "Teilzeit (0 Std.)"
 # Runde 2 (Entscheidung des Entwicklers): Auswahltext und „0 Std.“, wenn er es nicht schon nennt; in einer Klammer als „, 0 Std.“
@@ -29,12 +29,6 @@ NAME_NULL = {"normal": TEILZEIT_NULL, "teilzeit": TEILZEIT_NULL, "elternzeit": "
              "altersteilzeit": "Altersteilzeit (Arbeitsphase, 0 Std.)", "altersteilzeit_frei": "Altersteilzeit (frei, 0 Std.)",
              "pflegezeit": "Pflegezeit / Familienpflegezeit (0 Std.)", "sonderurlaub": "Unbezahlter Urlaub (0 Std.)", "mutterschutz": "Mutterschutz (0 Std.)"}
 AUFFORDERUNG = " Bitte ändern oder leeren."
-
-
-def lesen(*teile) -> str:
-    """Inhalt einer Datei unter app/web."""
-    with open(os.path.join(WEB, *teile), encoding="utf-8") as f:
-        return f.read()
 
 
 def js_abschnitt_art() -> dict:

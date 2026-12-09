@@ -10,7 +10,6 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from test_design import alle_stile, bloecke, norm, seiten_css  # noqa: E402
 
-HANDY = "body[data-design=handy]"
 WEB = "body[data-design=web]"
 
 
@@ -23,8 +22,9 @@ class HilfeKnopfAmHandy(unittest.TestCase):
     """Funde 3/4: Am Handy stand das „?“ ohne runden Chip 20 bis 60 px hinter dem Label, bei umbrochenem Label fast am Wert."""
 
     def test_chip_sichtbar_tippflaeche_44(self):
-        """Die Tippfläche bleibt 44 px; sichtbar ist nur der innere runde Chip (28 px), die negativen Ränder halten die Zeile so hoch wie am Web."""
-        knopf = regel(alle_stile(), HANDY + ".hilfe-knopf")
+        """Die Tippfläche bleibt 44 px; sichtbar ist nur der innere runde Chip (28 px), die negativen Ränder halten die Zeile so hoch wie am Web.
+        Seit Sichtung 08.12.2026 gilt die Regel in beiden Designs (body[data-design]), also auch am Handy."""
+        knopf = regel(alle_stile(), "body[data-design].hilfe-knopf")
         for teil in ("width:44px", "height:44px", "padding:8px", "background-clip:content-box", "margin:-8px-8px-8px-2px"):
             with self.subTest(teil=teil):
                 self.assertIn(teil, knopf)

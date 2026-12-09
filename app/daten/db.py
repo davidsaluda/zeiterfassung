@@ -3,6 +3,7 @@
 
 Für das Synchronisieren zwischen Geräten merkt sich die Tabelle „stand“ zu jedem Tag und jeder Einstellung, wann und auf welchem Gerät sie zuletzt
 geändert wurde, dazu die Fassung (je Gerät ein Zähler). Gelöschtes bleibt dort als Markierung stehen. Die Regeln des Zusammenführens stehen in sync.py."""
+import collections
 import contextlib
 import functools
 import json
@@ -14,7 +15,7 @@ import tempfile
 import threading
 from datetime import date, datetime, timezone
 
-from kern.regeln import ABSCHNITT_ARTEN, ARTEN, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, Tag, Abschnitt, gleittage_max, ist_werktag, kind_krank_max, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
+from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, Tag, Abschnitt, gleittage_max, ist_werktag, kind_krank_max, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
 from daten import konfig, stempel
 from daten.sicherung import MAX_KLAR
 from kern.urlaub import Konto, ERHOLUNG_VORGABE
@@ -39,6 +40,8 @@ ZAEHLER_AB = "abgleich_zaehler_ab"                        # nur auf diesem Gerä
 ZAEHLER_AB_FORM = re.compile(r"[0-9]{1,9}")                # nur ASCII-Ziffern („²“ besteht isdigit(), aber nicht int())
 ZAEHLER_AB_MAX = 10 ** 9 - 10 ** 6                         # höchste Untergrenze (= sync.FASSUNG_RAND): darüber gälte bald jede eigene Änderung beim Partner als ungültig
 OHNE_GERAET = "unbekannt"
+KOPIEN_BEHALTEN = 5                                        # so viele Kopien je Art (vor Wiederherstellen, Startwerten, Sync) bleiben im Ordner „sicherung“
+VOR_WIEDERHERSTELLUNG = "vor-wiederherstellung-"
 ABSCHNITTE = ("abschnitte", "alle")                       # die Abschnitte synchronisiert die App als ein Ganzes (ihre Nummern gelten nur je Gerät)
 # Kopf des Monatsnachweises (funktionen.md 3): je Feld ein Meta-Schlüssel „nachweis_<Feld>“, Text ohne Steuerzeichen, höchstens NACHWEIS_MAX Zeichen
 # dazu die Unterschrift: Ort, Datumswahl (NACHWEIS_DATUM_WAHL), zweite Unterschrift an ("1") und Name der/des Vorgesetzten
@@ -51,13 +54,13 @@ NACHWEIS_MAX = 80
 NACHWEIS_META = re.compile(NACHWEIS_VORSILBE + "(?:" + "|".join(NACHWEIS_FELDER) + ")")
 # Jahreswechsel-Helfer (funktionen.md 4): je abgehaktem Schritt „jahreswechsel_<Vorjahr>_<Schritt>“ = "1". Ein Schlüssel je Schritt, weil der Sync
 # keine Listen zusammenführt: Zwei Geräte, die offline verschiedene Schritte abhaken, ergeben so keinen Konflikt.
-ANSPAREN = "ansparen"                                         # Schritt, den Db.jahreswechsel_ansparen abhakt
+ANSPAREN = "ansparen"                                         # Schritt des früheren Ansparens von Hand: bleibt, damit alte Merker gültig sind
 JAHRESWECHSEL_SCHRITTE = (ANSPAREN, "gleitzeit", "steuer", "sicherung", "aus")
 JAHRESWECHSEL_VORSILBE = "jahreswechsel_"
 JAHRESWECHSEL_META = re.compile(JAHRESWECHSEL_VORSILBE + "[0-9]{4}_(?:" + "|".join(JAHRESWECHSEL_SCHRITTE) + ")")
 ERLEDIGT = "1"
-# automatischer Übertrag beim Ansparen „ansparen_auto_<Vorjahr>“, im Sync seit Format 5 (Geräte bis Format 4 lesen solche Dateien gar nicht);
-# zutun meldet „uebertrag-pruefen“ nur, wenn der automatische Übertrag seitdem anders ist, nicht nach einer bewussten Änderung von Hand
+# automatischer Übertrag beim früheren Ansparen von Hand „ansparen_auto_<Vorjahr>“, im Sync seit Format 5 (Geräte bis Format 4 lesen solche
+# Dateien gar nicht); die App schreibt ihn nicht mehr (Frist statt Ansparen), alte Sicherungen und Sync-Dateien mit ihm bleiben lesbar
 ANSPAREN_AUTO = "ansparen_auto_{}"
 ANSPAREN_AUTO_META = re.compile(re.escape(ANSPAREN_AUTO.format("")) + "[0-9]{4}")
 # „Resturlaub behalten“ je Urlaubsjahr (Angestellte: der Übertrag verfällt dann nicht am 31.03.), "1" oder "0"; im Sync seit Format 7
@@ -82,11 +85,16 @@ SYNC_META = re.compile(r"buero_pro_woche(?:_monat)?|familientage_\d{4}|" + KAPPU
 PROFILE_ALT = "profile"                                   # alle eigenen Profile in einem Satz (nur die Fassung vom 18.11.2026): wird beim Start umgestellt
 PROFILE_UNLESBAR = "profile_unlesbar"                     # ein unlesbarer Sammelsatz bleibt hier liegen (nur auf diesem Gerät)
 STAND_ARTEN = ("tag", "jahr", "konto", "meta", "abschnitte")
-TAG_FELDER = ("ho", "dst", "art", "notiz", "konto", "attest", "freigabe", "kommen", "gehen", "pause")   # Reihenfolge wie _tag_schreiben
+TAG_FELDER = ("ho", "dst", "art", "notiz", "konto", "attest", "freigabe", "kommen", "gehen", "pause", "befreit")   # Reihenfolge wie _tag_schreiben
 # Spalten vermerk und geprueft alter Versionen (bis 26.11.2026) bleiben in der Datei, werden aber nicht mehr gelesen noch geschrieben
 UHR_SPALTEN = (("kommen", "INTEGER NOT NULL DEFAULT -1"), ("gehen", "INTEGER NOT NULL DEFAULT -1"), ("pause", "INTEGER NOT NULL DEFAULT 0"))
 ABSCHNITT_FELDER = ("von", "bis", "wochenstunden", "art", "arbeitstage", "tagesminuten")
 TAGESMINUTEN_SPALTE = ("tagesminuten", "TEXT NOT NULL DEFAULT ''")
+BEFREIT_SPALTE = ("befreit", "INTEGER NOT NULL DEFAULT 0")     # Minuten stundenweise Dienstbefreiung (seit 09.12.2026)
+# Spalten, die spätere Versionen alten Dateien anfügen; Kommen, Gehen, Pause seit 20261116 (alte Tage bleiben „ohne Uhrzeit“)
+NEUE_SPALTEN = (("jahr", "uebertrag", "REAL"), ("tag", "konto", "INTEGER NOT NULL DEFAULT 0"), ("tag", "attest", "TEXT NOT NULL DEFAULT ''"),
+                ("tag", "freigabe", "INTEGER NOT NULL DEFAULT 0"), *(("tag", name, typ) for name, typ in UHR_SPALTEN),
+                ("tag", *BEFREIT_SPALTE))
 LEERER_TAG = {"ho": 0, "dst": 0, "art": "", "notiz": ""}      # so geschrieben, wird ein Tag gelöscht
 # Startstände der Konten (R6): mit „Erfassung gültig ab“ im JSON der Startwerte, sonst im eigenen Meta-Schlüssel wie bisher
 KONTEN = {"gleitzeit": ("gleitzeit_min", "gleitzeit_start_min"), "freizeit": ("freizeit_min", "freizeit_start_min")}
@@ -129,7 +137,7 @@ class Db:
                 unsauber = [(r[0], notiz_bereinigen(r[1])[:NOTIZ_MAX]) for r in c.execute("SELECT datum, notiz FROM tag WHERE notiz != ''")
                             if STEUERZEICHEN.search(r[1]) or len(r[1]) > NOTIZ_MAX] if mit_tagen else []
                 profile_alt = "meta" in tabellen and c.execute("SELECT 1 FROM meta WHERE k=?", (PROFILE_ALT,)).fetchone() is not None
-                umstellen = sichern and ((mit_tagen and ("stand" not in tabellen or any(n not in spalten for n, _ in UHR_SPALTEN) or bool(unsauber))) or profile_alt)
+                umstellen = sichern and ((mit_tagen and ("stand" not in tabellen or any(n not in spalten for n, _ in (*UHR_SPALTEN, BEFREIT_SPALTE)) or bool(unsauber))) or profile_alt)
                 umstellen = umstellen or (sichern and (_abschnitte_ohne_tagesminuten(c, tabellen) or ("jahr" in tabellen and bool(_frei_als_text(c)))))
                 umstellen = umstellen or (sichern and mit_tagen and "papierkorb" not in tabellen)     # Papierkorb für Tage (A7, 25.11.2026)
             if umstellen:
@@ -138,18 +146,8 @@ class Db:
                 self._kopieren(self.pfad, os.path.join(ordner, f"vor-umstellung-{datetime.now():%Y-%m-%d_%H%M%S}.db"))
             with self._c() as c:
                 c.executescript(SCHEMA)
-                if "uebertrag" not in [r[1] for r in c.execute("PRAGMA table_info(jahr)")]:
-                    c.execute("ALTER TABLE jahr ADD COLUMN uebertrag REAL")
-                if "konto" not in [r[1] for r in c.execute("PRAGMA table_info(tag)")]:
-                    c.execute("ALTER TABLE tag ADD COLUMN konto INTEGER NOT NULL DEFAULT 0")
-                if "attest" not in [r[1] for r in c.execute("PRAGMA table_info(tag)")]:
-                    c.execute("ALTER TABLE tag ADD COLUMN attest TEXT NOT NULL DEFAULT ''")
-                if "freigabe" not in [r[1] for r in c.execute("PRAGMA table_info(tag)")]:
-                    c.execute("ALTER TABLE tag ADD COLUMN freigabe INTEGER NOT NULL DEFAULT 0")
-                vorhanden = [r[1] for r in c.execute("PRAGMA table_info(tag)")]
-                for name, typ in UHR_SPALTEN:                    # Kommen, Gehen, Pause (seit 20261116): alte Tage bleiben „ohne Uhrzeit“
-                    if name not in vorhanden:
-                        c.execute(f"ALTER TABLE tag ADD COLUMN {name} {typ}")
+                for tabelle, name, typ in NEUE_SPALTEN:
+                    _spalte_ergaenzen(c, tabelle, name, typ)
                 weg1 = _abschnitte_weg1(c)                       # vor dem Anlegen der Spalte: so kommt die Meldung genau einmal
                 if _spalte_ergaenzen(c, "abschnitt", *TAGESMINUTEN_SPALTE) and weg1:
                     print(WEG1_MELDUNG.format(weg1), flush=True)
@@ -230,7 +228,7 @@ class Db:
         except (sqlite3.DatabaseError, ValueError, AttributeError):    # ein kaputter Stand darf das Wiederherstellen nicht verhindern
             return 0
 
-    def _tag_schreiben(self, c, datum: date, ho, dst, art, notiz, konto=0, attest="", freigabe=0, kommen=-1, gehen=-1, pause=0) -> None:
+    def _tag_schreiben(self, c, datum: date, ho, dst, art, notiz, konto=0, attest="", freigabe=0, kommen=-1, gehen=-1, pause=0, befreit=0) -> None:
         """Tag in der Transaktion „c“ schreiben; ein ganz leerer Tag (keine Zeit, Art, Anmerkung und kein Kommen) wird gelöscht. Vermerkt die Änderung im Protokoll
         und, während aufnahme() läuft, den Stand vor dem ersten und nach dem letzten Schreiben des Tages."""
         iso = datum.isoformat()
@@ -238,12 +236,12 @@ class Db:
         vorher = _tag_zeile(c, iso) if auf is not None and iso not in auf else None
         vorhanden = c.execute("SELECT 1 FROM tag WHERE datum=?", (iso,)).fetchone() is not None
         # Mit Uhrzeit bleibt der Tag auch mit 0 Minuten: ganz gekappte Arbeit (regeln.tag_rechnen) behält Kommen, Gehen und Kappzeit
-        leer = not ho and not dst and not art and not notiz and kommen < 0
+        leer = not ho and not dst and not art and not notiz and kommen < 0 and not befreit
         if leer:
             c.execute("DELETE FROM tag WHERE datum=?", (iso,))
         else:
-            c.execute("INSERT OR REPLACE INTO tag (datum,ho,dst,art,notiz,konto,attest,freigabe,kommen,gehen,pause) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                      (iso, ho or 0, dst or 0, art or "", notiz or "", konto or 0, attest or "", 1 if freigabe else 0, kommen, gehen, pause or 0))
+            c.execute("INSERT OR REPLACE INTO tag (datum,ho,dst,art,notiz,konto,attest,freigabe,kommen,gehen,pause,befreit) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (iso, ho or 0, dst or 0, art or "", notiz or "", konto or 0, attest or "", 1 if freigabe else 0, kommen, gehen, pause or 0, befreit or 0))
         self._stempeln(c, "tag", iso, vorhanden, leer)
         if auf is not None:
             auf[iso] = (auf[iso][0] if iso in auf else vorher, _tag_zeile(c, iso))
@@ -275,12 +273,13 @@ class Db:
 
     # Tage
     def tag_setzen(self, datum: date, ho: int, dst: int, art: str, notiz: str, konto: int = 0, attest: str = "", freigabe: int = 0,
-                   kommen: int = -1, gehen: int = -1, pause: int = 0, meta: tuple = None):
-        """Einen Tag speichern (ho/dst in Minuten, Art, Anmerkung, Konto, Attest, Freigabe, Kommen/Gehen in Minuten ab Mitternacht, Pause);
+                   kommen: int = -1, gehen: int = -1, pause: int = 0, meta: tuple = None, befreit: int = 0):
+        """Einen Tag speichern (ho/dst in Minuten, Art, Anmerkung, Konto, Attest, Freigabe, Kommen/Gehen in Minuten ab Mitternacht, Pause,
+        Minuten stundenweise Dienstbefreiung);
         ein leerer Tag wird gelöscht.
         meta: (Schlüssel, Text) einer Einstellung, die in derselben Transaktion mitgeschrieben (Text None: gelöscht) wird (Einträge der Stempeluhr), sonst None."""
         with self._c() as c:
-            self._tag_schreiben(c, datum, ho, dst, art, notiz, konto, attest, freigabe, kommen, gehen, pause)
+            self._tag_schreiben(c, datum, ho, dst, art, notiz, konto, attest, freigabe, kommen, gehen, pause, befreit)
             if meta:
                 self._meta_schreiben(c, *meta)
         self._geaendert(datum)
@@ -288,7 +287,7 @@ class Db:
     def tage_setzen(self, zeilen):
         """Mehrere Tage in einer Transaktion schreiben (leere Tage werden gelöscht)."""
         with self._c() as c:
-            for zeile in zeilen:                          # (datum, ho, dst, art, notiz, konto[, attest, freigabe, kommen, gehen, pause])
+            for zeile in zeilen:                          # (datum, ho, dst, art, notiz, konto[, attest, freigabe, kommen, gehen, pause, befreit])
                 self._tag_schreiben(c, *zeile)
         self._geaendert(min((z[0] for z in zeilen), default=KEIN_TAG))
 
@@ -434,14 +433,16 @@ class Db:
     def abschnitt_speichern(self, a: Abschnitt) -> int:
         """Abschnitt neu anlegen (id 0) oder ändern; gibt die Nummer (id) zurück. Die Abschnitte zählen beim Synchronisieren als ein Ganzes.
         Ohne Stunden je Tag (tagesminuten "") gilt Weg 1 oder 2. Fehler: ValueError, wenn die Stunden je Tag nicht zu den Arbeitstagen passen
-        (konfig.tagesminuten_pruefen) oder ein Arbeitstag doppelt steht; dann ist nichts gespeichert."""
+        (konfig.tagesminuten_pruefen) oder ein Arbeitstag doppelt steht; InzwischenGeaendert, wenn es die Nummer nicht (mehr) gibt
+        (das Synchronisieren legt die Abschnitte mit neuen Nummern an); dann ist nichts gespeichert."""
         konfig.tagesminuten_pruefen(a.tagesminuten, a.arbeitstage)
         konfig.arbeitstage_lesen(a.arbeitstage)            # KonfigFehler (ValueError) bei „Mo,Mo“: halbierte das Tagessoll (Wochenstunden geteilt durch die Zahl der Tage)
         with self._c() as c:
             self._stempeln(c, *ABSCHNITTE, c.execute("SELECT 1 FROM abschnitt LIMIT 1").fetchone() is not None)
             if a.id:
-                c.execute("UPDATE abschnitt SET von=?,bis=?,wochenstunden=?,art=?,arbeitstage=?,tagesminuten=? WHERE id=?",
-                          (a.von.isoformat(), a.bis.isoformat(), a.wochenstunden, a.art, a.arbeitstage, a.tagesminuten, a.id))
+                if not c.execute("UPDATE abschnitt SET von=?,bis=?,wochenstunden=?,art=?,arbeitstage=?,tagesminuten=? WHERE id=?",
+                                 (a.von.isoformat(), a.bis.isoformat(), a.wochenstunden, a.art, a.arbeitstage, a.tagesminuten, a.id)).rowcount:
+                    raise InzwischenGeaendert(ABSCHNITTE[0])   # rollt auch den Stempel zurück: keine Scheinänderung für andere Geräte
                 aid = a.id
             else:
                 aid = c.execute("INSERT INTO abschnitt (von,bis,wochenstunden,art,arbeitstage,tagesminuten) VALUES (?,?,?,?,?,?)",
@@ -450,10 +451,11 @@ class Db:
         return aid
 
     def abschnitt_loeschen(self, aid: int):
-        """Löscht den Abschnitt mit der Nummer „aid“."""
+        """Löscht den Abschnitt mit der Nummer „aid“. Fehler: InzwischenGeaendert, wenn es ihn nicht (mehr) gibt (z. B. nach dem Synchronisieren); dann bleibt alles, wie es war."""
         with self._c() as c:
-            self._stempeln(c, *ABSCHNITTE, c.execute("SELECT 1 FROM abschnitt LIMIT 1").fetchone() is not None)
-            c.execute("DELETE FROM abschnitt WHERE id=?", (aid,))
+            self._stempeln(c, *ABSCHNITTE, True)
+            if not c.execute("DELETE FROM abschnitt WHERE id=?", (aid,)).rowcount:
+                raise InzwischenGeaendert(ABSCHNITTE[0])
         self._geaendert()
 
     # Konten (angesparter Urlaub)
@@ -610,26 +612,6 @@ class Db:
         self._meta_schreiben(c, k, ERLEDIGT)
         return True
 
-    def jahreswechsel_ansparen(self, vorjahr: int, tage: int, uebertrag: float, auto: float) -> None:
-        """„Ansparen“ in einer SQLite-Transaktion: Übertrag des Folgejahrs auf „uebertrag“, Konto „vorjahr“ mit „tage“, der automatische Übertrag
-        „auto“ unter ANSPAREN_AUTO (wandert im Sync mit) und der Merker „ansparen“.
-        Bricht ein Schritt ab, ist nichts geschrieben (sonst gingen angesparte Tage still verloren, die Karte zeigte aber „erledigt“). tage 0: nur abhaken.
-        Die Grenzen (ganze Tage, höchstens ANSPAR_MAX und Rest) prüft der Aufrufer (zutun.jahreswechsel_ansparen). Fehler: KonfigFehler bei ungültigem Jahr."""
-        with self._c() as c:
-            if tage:
-                self._uebertrag_schreiben(c, vorjahr + 1, uebertrag)
-                self._konto_schreiben(c, vorjahr, tage)
-                self._meta_schreiben(c, ANSPAREN_AUTO.format(vorjahr), format(auto, "g"))
-            self._abhaken_schreiben(c, vorjahr, ANSPAREN)
-        self._geaendert()
-
-    def ansparen_auto(self, vorjahr: int):
-        """Der automatische Übertrag, der beim Ansparen für „vorjahr“ galt (Zahl), oder None: nicht angespart, mit einer älteren Fassung oder unlesbar."""
-        try:
-            return float(self.meta_lesen(ANSPAREN_AUTO.format(vorjahr)))
-        except (TypeError, ValueError):
-            return None
-
     def einrichtung_stand(self) -> str:
         """Stand der Einrichtung beim ersten Start auf diesem Gerät: "fertig", "uebersprungen" oder "" (offen; auch bei einem unbekannten Wert)."""
         v = self.meta_lesen(EINRICHTUNG, "")
@@ -664,7 +646,7 @@ class Db:
         die Werktage vor ab (regeln.ist_werktag mit den eigenen freien Tagen), Gleittage und Kind krank höchstens die Grenze des Jahres. Ohne heute
         (Synchronisieren, Rechnung) nur die Prüfung von konfig. uebertrag: (Jahr, Tage), als Übertrag von Hand festschreiben. konten: {gleitzeit_start_min,
         freizeit_start_min} in ganzen Minuten, z. B. beim Löschen der Stand der Konten ohne ab. Die Werte der Konten rechnet der Aufrufer (woche), db rechnet nicht.
-        Vorher eine Kopie vor-startwerte-<Zeit>.db im Ordner „sicherung“ (sichern), dann alles in einer Transaktion. Fehler: KonfigFehler, nichts geschrieben."""
+        Vorher eine Kopie vor-startwerte-<Zeit>.db im Ordner „sicherung“ (sichern, die letzten KOPIEN_BEHALTEN bleiben), dann alles in einer Transaktion. Fehler: KonfigFehler, nichts geschrieben."""
         sw = None if werte is None else konfig.startwerte_pruefen(werte)
         if sw and heute is not None:
             self._startwerte_plausibel(sw, heute)
@@ -712,11 +694,13 @@ class Db:
             self.meta_setzen(schluessel, wert)
 
     def _kopie(self, vorsilbe: str) -> str:
-        """Kopie der Datenbank als <vorsilbe>-<Zeit>.db im Ordner „sicherung“ neben der Datei (nie eine vorhandene überschrieben). Gibt den Pfad zurück."""
+        """Kopie der Datenbank als <vorsilbe>-<Zeit>.db im Ordner „sicherung“ neben der Datei (nie eine vorhandene überschrieben); von dieser Art bleiben
+        die letzten KOPIEN_BEHALTEN (alte_kopien_loeschen). Gibt den Pfad zurück."""
         ordner = os.path.join(os.path.dirname(os.path.abspath(self.pfad)), "sicherung")
         os.makedirs(ordner, exist_ok=True)
         ziel = _neue_datei(ordner, f"{vorsilbe}-{datetime.now():%Y-%m-%d_%H%M%S}")
         self._kopieren(self.pfad, ziel)
+        alte_kopien_loeschen(ordner, f"{vorsilbe}-", ziel)
         return ziel
 
     def ist_neu(self) -> bool:
@@ -734,25 +718,32 @@ class Db:
             with open(ziel, "rb") as f:
                 return f.read()
 
-    def wiederherstellen(self, quelle: str, ordner: str) -> dict:
+    def wiederherstellen(self, quelle: str, ordner: str, neuester_stand: bool = False) -> dict:
         """Den ganzen Datenbestand durch die Sicherung „quelle“ ersetzen. Vorher wird die Sicherung geprüft und der aktuelle Stand gesichert
-        (Datei vor-wiederherstellung-…db im Sicherungsordner, wird nicht automatisch gelöscht)."""
+        (Datei vor-wiederherstellung-…db im Sicherungsordner, die letzten KOPIEN_BEHALTEN bleiben). neuester_stand: Jeder Eintrag (auch einer, den es
+        nur vorher gab, als gelöscht) bekommt eine neue eigene Fassung über allem Bekannten, damit das Synchronisieren ihn an die anderen Geräte gibt,
+        statt ihren älteren Stand zurückzuholen. Nicht für Werkseinstellungen: sonst gingen Löschmarken für alles hinaus.
+        Rückgabe {"tage", "davor", "uhr_beendet"}: Beginn einer Uhr, die vor dem Ersetzen lief (ISO, sonst ""; _laufende_uhr)."""
         with tempfile.TemporaryDirectory() as t:              # geprüft und eingespielt wird dieselbe Kopie: die Quelle kann sich dazwischen nicht ändern
             kopie = os.path.join(t, "pruefung.db")
             _wegwerf_kopie(quelle, kopie)
             pruefe_sicherung(kopie)
-            return self._einspielen(kopie, ordner)
+            return self._einspielen(kopie, ordner, neuester_stand)
 
-    def _einspielen(self, quelle: str, ordner: str) -> dict:
+    def _einspielen(self, quelle: str, ordner: str, neuester_stand: bool = False) -> dict:
         """Die geprüfte Datei „quelle“ als Datenbestand übernehmen (siehe wiederherstellen); der Stand davor kommt nach „ordner“."""
         os.makedirs(ordner, exist_ok=True)
-        davor = _neue_datei(ordner, f"vor-wiederherstellung-{datetime.now():%Y-%m-%d_%H%M%S}")
+        davor = _neue_datei(ordner, f"{VOR_WIEDERHERSTELLUNG}{datetime.now():%Y-%m-%d_%H%M%S}")
         with self.lock:
             zaehler, soll = self._hoechster_zaehler(), _heutige_spalten()
+            vorher = self._fassungen() if neuester_stand else None
+            uhr = self._laufende_uhr()
             self._kopieren(self.pfad, davor)
             self._kopieren(quelle, self.pfad)
             try:
                 n = self._eingespielt_umstellen(zaehler, soll)
+                if vorher is not None:
+                    self._neu_stempeln(vorher)
             except Exception as e:                           # Umstellung gescheitert (z. B. Spaltenname mit gekipptem Bit): sonst bliebe die kaputte Datei der Bestand
                 print(f"Wiederherstellen abgelehnt: {e!r}", flush=True)
                 self._kopieren(davor, self.pfad)
@@ -761,7 +752,35 @@ class Db:
                 self._geaendert()
                 raise konfig.Meldung(SICHERUNG_FREMD)
             self._geaendert()
-        return {"tage": n, "davor": os.path.basename(davor)}
+        alte_kopien_loeschen(ordner, VOR_WIEDERHERSTELLUNG, davor)
+        return {"tage": n, "davor": os.path.basename(davor), "uhr_beendet": uhr}
+
+    def _laufende_uhr(self) -> str:
+        """Beginn der laufenden Uhr vor dem Ersetzen (ISO, ohne Sekunden) oder "": Das Ersetzen beendet sie ohne zu buchen, die Antwort nennt sie,
+        damit die Person die Zeit nachträgt. Ein unlesbarer Bestand darf das Wiederherstellen nicht verhindern (wie _fassungen)."""
+        try:
+            uhr = self.stempel_lesen()
+        except (sqlite3.DatabaseError, ValueError, TypeError):
+            return ""
+        return uhr["start"].isoformat(timespec="seconds") if uhr else ""
+
+    def _fassungen(self) -> dict:
+        """{(art, schluessel): Fassung} des Bestands vor dem Ersetzen; leer, wenn er unlesbar ist (das darf das Wiederherstellen nicht verhindern)."""
+        try:
+            return {k: s["fassung"] for k, s in self.saetze().items()}
+        except (sqlite3.DatabaseError, ValueError, AttributeError, KeyError):
+            return {}
+
+    def _neu_stempeln(self, vorher: dict) -> None:
+        """Alle Einträge des eingespielten Bestands und alle aus „vorher“ ({(art, schluessel): Fassung}) mit einer neuen eigenen Fassung
+        über beidem vermerken; was nur vorher da war, als gelöscht."""
+        jetzt, zeit = self.saetze(), self.uhr().isoformat(timespec="seconds")
+        with self._c() as c:
+            for (art, schluessel) in set(vorher) | set(jetzt):
+                s = jetzt.get((art, schluessel))
+                fassung = self.fassung_weiter(vereinen(vorher.get((art, schluessel), {}), s["fassung"] if s else {}), c)
+                c.execute("INSERT OR REPLACE INTO stand (art,schluessel,zeit,geraet,fassung,geloescht) VALUES (?,?,?,?,?,?)",
+                          (art, schluessel, zeit, self.geraet, json.dumps(fassung, sort_keys=True), int(s is None or s["geloescht"])))
 
     def _spalten(self) -> set:
         """{(Tabelle, Spalte)} aller Tabellen aus SCHEMA in der Datenbank."""
@@ -816,7 +835,7 @@ class Db:
                 if art == "tag":
                     c.execute("DELETE FROM tag WHERE datum=?", (schluessel,))
                     if w is not None:
-                        c.execute(f"INSERT INTO tag (datum,{','.join(TAG_FELDER)}) VALUES (?{',?' * len(TAG_FELDER)})", (schluessel, *(w[f] for f in TAG_FELDER)))
+                        c.execute(f"INSERT INTO tag (datum,{','.join(TAG_FELDER)}) VALUES (?{',?' * len(TAG_FELDER)})", (schluessel, *(w.get(f, 0) if f == BEFREIT_SPALTE[0] else w[f] for f in TAG_FELDER)))   # Konflikte vor Format 12 ohne befreit
                 elif art == "jahr":
                     c.execute("DELETE FROM jahr WHERE jahr=?", (int(schluessel),))
                     if w is not None:
@@ -831,10 +850,7 @@ class Db:
                     if w is not None:
                         c.execute("INSERT INTO meta (k,v) VALUES (?,?)", (schluessel, w["v"]))
                 elif (art, schluessel) == ABSCHNITTE:
-                    c.execute("DELETE FROM abschnitt")
-                    for a in (w or {"liste": []})["liste"]:
-                        a = {"tagesminuten": "", **a}
-                        c.execute(f"INSERT INTO abschnitt ({','.join(ABSCHNITT_FELDER)}) VALUES (?{',?' * (len(ABSCHNITT_FELDER) - 1)})", tuple(a[f] for f in ABSCHNITT_FELDER))
+                    _abschnitte_uebernehmen(c, (w or {"liste": []})["liste"])
                 else:
                     raise ValueError(f"unbekannte Art {art}")
                 c.execute("INSERT OR REPLACE INTO stand (art,schluessel,zeit,geraet,fassung,geloescht) VALUES (?,?,?,?,?,?)",
@@ -864,11 +880,17 @@ class Db:
 
     def sicherung(self, ordner: str, behalten: int = 7):
         """Tagessicherung zeiterfassung-JJJJ-MM-TT.db im Ordner anlegen und ältere löschen, sodass nur die jüngsten „behalten“ übrig bleiben. Räumt vorher den
-        Papierkorb auf (papierkorb_aufraeumen) und verdichtet danach die Datei (verdichten). Gibt den Pfad zurück."""
+        Papierkorb auf (papierkorb_aufraeumen) und verdichtet danach die Datei (verdichten). Kopiert erst nach „<name>.teil“ und benennt danach um.
+        Gibt den Pfad zurück."""
         self.papierkorb_aufraeumen()
         os.makedirs(ordner, exist_ok=True)
         ziel = os.path.join(ordner, f"zeiterfassung-{datetime.now():%Y-%m-%d}.db")
-        self._kopieren(self.pfad, ziel)
+        teil = ziel + SICHERUNG_TEIL                         # erst vollständig, dann umbenannt: Endet der Prozess beim Kopieren, fehlt die Sicherung von heute und wird nachgeholt
+        for rest in (teil, teil + "-journal"):               # Reste eines abgebrochenen Versuchs
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(rest)
+        self._kopieren(self.pfad, teil)
+        os.replace(teil, ziel)
         for f in nachtsicherungen(ordner)[:-behalten]:
             os.remove(os.path.join(ordner, f))
         self.verdichten()                                    # erst nach der gelungenen Kopie: scheitert sie, bleibt die Datei, wie sie war
@@ -894,13 +916,47 @@ class Db:
                 return False
 
 
+class Vormerkung(list):
+    """Vorgemerkte Tage (Sammel-Import, Planen, Prüfung vor dem Papierkorb, routen_zeiten.tag_speichern) in der Form von Db.tage_setzen. Merkt dazu je Jahr {Datum: Art}
+    der vorgemerkten Tage, damit die Prüfung je Tag nicht die ganze Liste durchläuft (der Sammel-Import wuchs sonst quadratisch, Funde 08.12.2026)."""
+
+    def __init__(self):
+        """Leere Vormerkung."""
+        super().__init__()
+        self.arten = {}
+
+    def append(self, x: tuple) -> None:
+        """Merkt den Tag x (Datum an Stelle 0, Art an Stelle 3); ein späterer Eintrag für dasselbe Datum ersetzt die Art."""
+        super().append(x)
+        self.arten.setdefault(x[0].year, {})[x[0]] = x[3]
+
+
+def vereinen(a: dict, b: dict) -> dict:
+    """Fassung, die alles kennt, was a oder b kennt (je Gerät der höhere Zähler)."""
+    return {g: max(a.get(g, 0), b.get(g, 0)) for g in set(a) | set(b)}
+
+
 def _stempel_zeile(uhr: dict) -> tuple:
     """Die Stempeluhr {art, start} so, wie sie in der Tabelle stempel steht: (art, Beginn in der Minute; Sekunden fallen weg, Zählregel K4)."""
     return uhr["art"], uhr["start"].replace(second=0, microsecond=0).isoformat(timespec="seconds")
 
 
+def _abschnitte_uebernehmen(c, liste: list) -> None:
+    """Setzt in der Transaktion „c“ die Abschnitte auf „liste“ (Abschnitte aus dem Synchronisieren, Felder ABSCHNITT_FELDER, tagesminuten darf fehlen).
+    Unveränderte Abschnitte behalten ihre Nummer, damit ein offenes Formular gültig bleibt; nur die übrigen werden gelöscht bzw. neu angelegt."""
+    rest = collections.Counter(tuple({"tagesminuten": "", **a}[f] for f in ABSCHNITT_FELDER) for a in liste)
+    for r in c.execute(f"SELECT id,{','.join(ABSCHNITT_FELDER)} FROM abschnitt").fetchall():
+        zeile = tuple(r[f] for f in ABSCHNITT_FELDER)
+        if rest[zeile]:
+            rest[zeile] -= 1
+        else:
+            c.execute("DELETE FROM abschnitt WHERE id=?", (r["id"],))
+    for zeile in rest.elements():
+        c.execute(f"INSERT INTO abschnitt ({','.join(ABSCHNITT_FELDER)}) VALUES (?{',?' * (len(ABSCHNITT_FELDER) - 1)})", zeile)
+
+
 class InzwischenGeaendert(ValueError):
-    """Rückgängig geht nicht: Ein betroffener Tag oder die Stempeluhr wurde nach der Aktion geändert (z. B. durch das Synchronisieren)."""
+    """Rückgängig oder Ändern geht nicht: Ein betroffener Tag, die Stempeluhr oder ein Abschnitt wurde inzwischen geändert (z. B. durch das Synchronisieren)."""
 
 
 def _tag_zeile(c, iso: str):
@@ -915,6 +971,23 @@ def _konten_pruefen(konten: dict) -> dict:
     if not set(konten) <= erlaubt or any(isinstance(v, bool) or not isinstance(v, int) for v in konten.values()):
         raise konfig.KonfigFehler("Startstand der Konten: ganze Minuten")
     return konten
+
+
+def alte_kopien_loeschen(ordner: str, vorsilbe: str, neu: str, behalten: int = KOPIEN_BEHALTEN) -> None:
+    """Von den Kopien <vorsilbe>…db im Ordner bleiben die jüngsten „behalten“ (mit „neu“, der eben angelegten), ältere werden gelöscht.
+    Sortiert nach Alter, nicht nach Namen: Stand die Uhr einmal in der Zukunft, bliebe sonst die neue nie. „neu“ wird nie gelöscht."""
+    alter = {}
+    for f in os.listdir(ordner):
+        p = os.path.join(ordner, f)
+        if f.startswith(vorsilbe) and f.endswith(".db") and os.path.abspath(p) != os.path.abspath(neu):
+            with contextlib.suppress(FileNotFoundError):   # gleichzeitig gelöscht: nichts mehr aufzuräumen, das Einspielen davor gilt
+                alter[p] = os.path.getmtime(p)
+    alte = sorted(alter, key=lambda p: (alter[p], p))
+    for alt in alte[:max(len(alte) - behalten + 1, 0)]:
+        try:
+            os.remove(alt)
+        except OSError:                                     # gerade offen (Windows) oder schon weg: die neue Kopie gilt trotzdem, nächstes Mal wieder
+            pass
 
 
 def _neue_datei(ordner: str, stamm: str) -> str:
@@ -989,7 +1062,7 @@ def _tag_gueltig(r: dict) -> bool:
         return False
     if isinstance(konto, bool) or not isinstance(konto, int) or not (konto == 0 or JAHR_MIN <= konto <= JAHR_MAX):
         return False
-    if r.get("freigabe", 0) not in (0, 1) or not isinstance(attest, str):
+    if r.get("freigabe", 0) not in (0, 1) or not isinstance(attest, str) or not befreit_gueltig(r.get("befreit", 0)):
         return False
     if not uhrzeiten_gueltig(r.get("kommen", -1), r.get("gehen", -1), r.get("pause", 0)):
         return False
@@ -1364,13 +1437,17 @@ def sicherung_liste(ordner: str) -> list:
         return []
     r = []
     for f in namen:
-        st = os.stat(os.path.join(ordner, f))
-        r.append({"name": f, "zeit": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="minutes"), "bytes": st.st_size})
-    return sorted(r, key=lambda x: x["zeit"], reverse=True)
+        try:
+            st = os.stat(os.path.join(ordner, f))
+        except FileNotFoundError:                           # eben gelöscht (Aufräumen der Nachtsicherung oder vor dem Sync): fehlt nur selbst
+            continue
+        r.append((st.st_mtime_ns, {"name": f, "zeit": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="minutes"), "bytes": st.st_size}))
+    return [x for _, x in sorted(r, key=lambda e: e[0], reverse=True)]      # genau nach Alter: „zeit“ ist nur minutengenau, die neueste zuerst
 
 
 VERDICHTEN_AB_SEITEN = 256                                 # so viele freie Seiten (rund 1 MB) lohnen ein VACUUM nach der Nachtsicherung
 VERDICHTEN_WARTEN_S = 1                                    # so lange wartet VACUUM auf eine fremde Sperre, sonst fällt es für diese Nacht aus
+SICHERUNG_TEIL = ".teil"                                     # Tagessicherung im Entstehen (NACHTSICHERUNG passt nicht darauf)
 NACHTSICHERUNG = re.compile(r"(?:zeiterfassung|homeoffice)-(\d{4}-\d{2}-\d{2})\.db")      # „homeoffice-“: Name der App bis 15.11.2026
 
 
@@ -1386,10 +1463,13 @@ def sicherung_stand(ordner: str):
         alt = nachtsicherungen(ordner)
     except OSError:
         return None
-    if not alt:
-        return None
-    st = os.stat(os.path.join(ordner, alt[-1]))
-    return {"datei": alt[-1], "zeit": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="minutes"), "anzahl": len(alt), "bytes": st.st_size}
+    for datei in reversed(alt):
+        try:
+            st = os.stat(os.path.join(ordner, datei))
+        except FileNotFoundError:                           # eben gelöscht (Aufräumen): die nächstjüngere gilt
+            continue
+        return {"datei": datei, "zeit": datetime.fromtimestamp(st.st_mtime).isoformat(timespec="minutes"), "anzahl": len(alt), "bytes": st.st_size}
+    return None
 
 
 _NACHT_VERSUCHE: dict = {}                                   # letzter Versuch je Sicherungsordner; nur im Speicher, weil jeder Start sofort neu versucht (tagessicherung)

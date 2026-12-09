@@ -1,16 +1,8 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Debugging 29.11.2026, Hilfe gegen die Oberfläche geprüft: Namen in der Hilfe heißen wie auf dem Bildschirm."""
-import os
 import re
 import unittest
-
-WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def lesen(*teile: str) -> str:
-    """Inhalt einer Datei im Repo als Text."""
-    with open(os.path.join(WURZEL, *teile), encoding="utf-8") as f:
-        return f.read()
+from tests.testhilfen import quelle_lesen as lesen  # noqa: E402
 
 
 def hilfe_text(schluessel: str) -> str:

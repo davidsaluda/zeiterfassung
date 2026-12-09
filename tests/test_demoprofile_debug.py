@@ -6,7 +6,7 @@ import os
 import random
 import sys
 import unittest
-from datetime import date, timedelta
+from datetime import date
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 from daten import demo, konfig, stempel
@@ -18,6 +18,7 @@ PROFILE = 500                                   # zufällige Profile je Lauf (je
 SAMEN_PROFILE = 2911                            # fester Zufall der Profile: ein roter Lauf lässt sich nachstellen
 WOCHENSTUNDEN = (8.0, 19.5, 20.0, 24.0, 30.0, 32.0, 38.5, 40.0, 41.0)
 HO_GRENZEN = (1, 50, 80)                        # 0 nimmt die Regel nicht an (1 bis 100)
+TAGESGRENZEN = (480, 540, 570, 600, 615)        # Tagesgrenze in Minuten, ganze und andere Stunden (A2, 08.12.2026)
 MODULE_WAHL = ("gleitzeit", "gleittage", "familientage", "freizeit", "urlaub", "krank", "sonderurlaub", "kind_krank", "monatsnachweis", "horest", "angespart")
 ART_MODUL = {"urlaub": ("urlaub",), "angespart": ("urlaub", "angespart"), "familientag": ("urlaub", "familientage"), "gleittag": ("urlaub", "gleittage"), "freizeit": ("freizeit",), "krank": ("krank",),
              regeln.KRANK_IM_DIENST: ("krank",), regeln.SONDERURLAUB: ("sonderurlaub",), regeln.KIND_KRANK: ("kind_krank",)}
@@ -46,10 +47,12 @@ class DemoFolgtJedemProfil(unittest.TestCase):
     def setUpClass(cls):
         """Baut alle Demos einmal (schnell genug für jeden Lauf) und merkt sie für die einzelnen Prüfungen."""
         z = random.Random(SAMEN_PROFILE)
+        grenzen = random.Random(SAMEN_PROFILE + 1)          # eigener Zufall: die übrigen Profile bleiben wie vorher
         cls.laeufe = []
         try:
             for n in range(PROFILE):
                 werte, heute = zufallsprofil(z), z.choice(STICHTAGE)
+                werte["tagesgrenze_min"] = grenzen.choice(TAGESGRENZEN)
                 konfig.zuruecksetzen()                        # jedes Profil für sich, nichts vom vorigen bleibt stehen
                 konfig.aendern(werte, "rueckwirkend")
                 db = frisch()

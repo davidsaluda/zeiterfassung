@@ -112,11 +112,11 @@ def angespart_genommen(db, ohne: date | None = None) -> dict:
 
 def _fmt(s: dict, zeitformat: str = "hhmm") -> dict:
     """Minuten und Anteile in Anzeigetexte umwandeln (Dauern im Zeitformat, zeit.fmt_dauer). „ist“ ist das Ist neben dem Soll (mit Auffüllung
-    bei „Krank im Dienst“), „ist_quote“ die Basis der Quote (HO + Büro), „aufgefuellt“ die aufgefüllte Zeit."""
+    bei „Krank im Dienst“ und Dienstbefreiung), „ist_quote“ die Basis der Quote (HO + Büro), „aufgefuellt“ die aufgefüllte Zeit, „befreit“ die stundenweise Dienstbefreiung."""
     dauer = partial(fmt_dauer, zeitformat=zeitformat)
     return {
         "ho": dauer(s["ho_min"]), "dst": dauer(s["dst_min"]), "ist": dauer(s["ist_soll_min"]), "ist_quote": dauer(s["ist_min"]),
-        "aufgefuellt": dauer(s["aufgefuellt_min"]), "quote": fmt_prozent(s["quote"]),
+        "aufgefuellt": dauer(s["aufgefuellt_min"]), "befreit": dauer(s["befreit_min"]), "quote": fmt_prozent(s["quote"]),
         "soll": dauer(s["soll_min"]), "grenze80": dauer(s["grenze_min"]), "rest": dauer(s["ho_rest"]),
         "ueberschritten": dauer(s["ueberschritten"]),
     }
@@ -162,7 +162,9 @@ def zeilen_der_tage(db, tage: list) -> list:
 def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hhmm") -> dict:
     """Eine Tageszeile für Monat und Woche: Datum, Feiertag, Soll, HO, Büro, Art und Notiz (Dauern im Zeitformat),
     Kommen/Gehen/Pause (Uhrzeiten, immer hh:mm),
-    dazu ist_min (HO + Büro), aufgefuellt (Text, leer bei 0) und aufgefuellt_min, ist_soll_min (Ist mit Auffüllung), soll_konto_min
+    dazu ist_min (HO + Büro), aufgefuellt (Text, leer bei 0) und aufgefuellt_min, befreit und befreit_min (stundenweise Dienstbefreiung, gezählt, also
+    höchstens bis zum Tagessoll), befreit_eingetragen (gespeicherte Minuten, zum Vorbelegen der Eingabe),
+    ist_soll_min (Ist mit Auffüllung und Dienstbefreiung), soll_konto_min
     (Soll fürs Gleitzeit-Konto wie woche.soll_tag) und saldo_konto_min (Gleitzeit-Saldo wie woche.saldo_tag, an freien Tagen 0, weil die Arbeit
     dort zum Freizeitkonto zählt), damit die Oberfläche nur summiert und nicht selbst zählt oder filtert.
     Ein Tag vor ab (R6) zeigt seine Einträge, hat aber vor_beginn True, keine Auffüllung, kein Soll (auch nicht in soll, soll_zeit) und keinen Saldo fürs Konto.
@@ -174,6 +176,7 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
     soll = not vor and regeln.ist_soll_tag(d, eigene, abschnitte)
     ist = (t.ho + t.dst) if t else 0
     auf = regeln.aufgefuellt_min(d, t, eigene, abschnitte, ab)
+    bef = regeln.befreit_min(d, t, eigene, abschnitte, ab)
     return {
         "datum": d.isoformat(), "tag": d.day, "wt": WT[d.weekday()],
         "feiertag": namen.get(d, "") or (f"Faschingsdienstag · Soll {format(konfig.fuer(d)['fasching_std'], 'g').replace('.', ',')} Std." if feiertage.ist_faschingsdienstag(d) and soll else ""),
@@ -181,7 +184,8 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
         "soll_zeit": fmt_dauer(regeln.tagessoll_min(d, abschnitte), zeitformat) if soll else "",
         "ho": fmt_dauer(t.ho, zeitformat) if t and t.ho else "", "dst": fmt_dauer(t.dst, zeitformat) if t and t.dst else "",
         "art": t.art if t else "", "notiz": t.notiz if t else "", "konto": t.konto if t else 0, "attest": t.attest if t else "", "freigabe": t.freigabe if t else 0,
-        "ist_min": ist, "aufgefuellt": fmt_dauer(auf, zeitformat) if auf else "", "aufgefuellt_min": auf, "ist_soll_min": ist + auf,
+        "ist_min": ist, "aufgefuellt": fmt_dauer(auf, zeitformat) if auf else "", "aufgefuellt_min": auf, "ist_soll_min": ist + auf + bef,
+        "befreit": fmt_dauer(bef, zeitformat) if bef else "", "befreit_min": bef, "befreit_eingetragen": t.befreit if t else 0,
         "soll_konto_min": 0 if vor else wo.soll_tag(d, t, eigene, abschnitte), "saldo_konto_min": 0 if vor else wo.saldo_tag(d, t, eigene, abschnitte),
         "vor_beginn": vor, "kein_werktag": regeln.kein_werktag_eintrag(d, t.art if t else "", eigene),
         "ohne_stunden_urlaub": regeln.ohne_stunden_eintrag(d, t.art if t else "", eigene, abschnitte),
@@ -283,7 +287,7 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
         return None
     anfang = max(von, ab) if ab else von
     gesamt = ist + g
-    gr = regeln.ho_grenze(min(bis, heute))
+    gr = regeln.ho_grenze_zeitraum(von, bis, heute)
     grenze = regeln.grenze_min(gesamt, gr)
     tag = tag_min(s, anfang, bis, eigene, abschnitte)
     wochen = _rest_wochen(tage, eigene, abschnitte, anfang, bis, heute)
@@ -314,7 +318,7 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
             "status": "ueber" if reserve < 0 else ("knapp" if reserve < tag else "sicher"),
             "reserve": dauer(abs(reserve)), "reserve_tage": abs(reserve) // tag, "reserve_min": reserve,
             "noetig": dauer(noetig), "noetig_tage": noetig_tage, "noetig_je_woche": runden(noetig_tage / len(wochen), 1),
-            "tag_laenge": dauer(tag), "geplant": dauer(g), "gesamt": dauer(gesamt), "grenze80": dauer(grenze), "varianten": varianten}
+            "tag_laenge": dauer(tag), "geplant": dauer(g), "gesamt": dauer(gesamt), "grenze80": dauer(grenze), "grenze": gr, "varianten": varianten}
 
 
 def prognose(db, j: int, m=None, heute=None, zeitformat: str = "hhmm"):
@@ -406,7 +410,7 @@ def _ampel(tage, eigene, abschnitte, heute: date, ab, zeitformat: str, von: date
     if bis < heute:
         return {"stufe": ""}
     s = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab, start=start)
-    h, ist, g, gr = s["ho_min"], s["ist_min"], s["geplant_min"], regeln.ho_grenze(max(von, heute))
+    h, ist, g, gr = s["ho_min"], s["ist_min"], s["geplant_min"], regeln.ho_grenze_zeitraum(von, bis, heute)
     noetig = regeln.buero_noetig(h, ist, g, gr)
     dauer = partial(fmt_dauer, zeitformat=zeitformat)
     return {"stufe": regeln.quote_ampel(h, ist, g, gr), "noetig_min": noetig, "noetig": dauer(noetig), "geplant_min": g, "geplant": dauer(g),
@@ -558,7 +562,7 @@ def familientage_aktiv(db, j: int) -> bool:
 def urlaub_stand(db, j: int) -> dict:
     """Stand des Urlaubs eines Jahres: Anspruch (inkl. Zusatzurlaub; erholung = gespeicherter Erholungsurlaub, zusatzurlaub = davon Zusatz, elternzeit_kuerzung = Kürzung wegen Elternzeit, schon abgezogen), Übertrag, genommen, Rest (nach der Frist ohne den weggefallenen Übertrag; heute = date.today()), Frist des Übertrags
     (frist ISO oder "", frist_vorbei, frist_offen, frist_angespart, frist_verfallen, frist_sicher, frist_ansparen, resturlaub_behalten, behalten_moeglich; Regeln dienstverhaeltnis, resturlaub_frist, resturlaub_ansparen am 01.01.), Gleittage, Familientage, angesparte Konten und Monatsverlauf,
-    dazu die Zähler Sonderurlaub und Kind krank mit Jahreslimit, Rest und Dienstverhältnis des Jahres (R5, N5; beide ziehen nichts vom Urlaub ab). Mit Startwerten (R6) zählen
+    dazu die Zähler Sonderurlaub, Dienstbefreiung (ganze Tage, stundenweise Minuten und Tage; ohne Limit) und Kind krank mit Jahreslimit, Rest und Dienstverhältnis des Jahres (R5, N5; beide ziehen nichts vom Urlaub ab). Mit Startwerten (R6) zählen
     Start-Urlaub, -Gleittage und -Kind krank im Jahr von ab mit (Felder *_start); im Verlauf zieht der Monat von ab den Start-Urlaub ab."""
     ein = db.jahr_einstellung(j)
     uebertrag, uebertrag_auto, uebertrag_hand = _uebertrag(db, j)
@@ -594,7 +598,8 @@ def urlaub_stand(db, j: int) -> dict:
             "gleittage": s["gleittage"], "gleittage_max": regeln.gleittage_max(j), "gleittage_rest": max(0, regeln.gleittage_max(j) - s["gleittage"]),
             "familientage_aktiv": familientage_aktiv(db, j), "familientage": s["familientage"], "familientage_max": regeln.familientage_max(j),
             "familientage_rest": max(0, regeln.familientage_max(j) - s["familientage"]),
-            "sonderurlaub": s["sonderurlaub"], "kind_krank": s["kind_krank"], "kind_krank_max": regeln.kind_krank_max(j), "kind_krank_dienst": konfig.fuer_jahr(j)["kind_krank_dienst"], **{k: konfig.fuer(date(j, 1, 1))[k] for k in ("dienstverhaeltnis", *konfig.RESTURLAUB_FRIST_EIGEN)},
+            "sonderurlaub": s["sonderurlaub"], "dienstbefreiung": s["dienstbefreiung"], "befreit_min": s["befreit_min"], "befreit_tage": s["befreit_tage"],
+            "kind_krank": s["kind_krank"], "kind_krank_max": regeln.kind_krank_max(j), "kind_krank_dienst": konfig.fuer_jahr(j)["kind_krank_dienst"], **{k: konfig.fuer(date(j, 1, 1))[k] for k in ("dienstverhaeltnis", *konfig.RESTURLAUB_FRIST_EIGEN)},
             "kind_krank_rest": max(0, regeln.kind_krank_max(j) - s["kind_krank"]),
             "urlaub_start": sw.urlaub if sw else 0, "gleittage_start": sw.gleittage if sw else 0, "kind_krank_start": sw.kind_krank if sw else 0,
             "angespart_genommen_jahr": s["angespart"], "konten": liste,
@@ -757,18 +762,20 @@ def _krank_phase(phase: list, jahr: int = None, laeuft: bool = True) -> dict:
     """Eine Krankphase (Einträge der Liste in Folge) mit Status und Tagen. Ohne Attest sind bis zu 3 Kranktage in Folge erlaubt; ab dem 4. gezählten Tag
     ohne Attest bekommt der Eintrag den Hinweis „Attest fehlt“, nur solange die Phase noch läuft (laeuft; vergangene: ein nötiges Attest war da).
     Eingaben: Einträge der Krank-Liste (mit zaehlt, attest, art, notiz). Rückgabe: Angaben der Phase (Von, Bis, gezählte Tage, Status aus
-    KRANK_STATUS: attest, ohne oder fehlt mit gezählten Tagen; ohne gezählten Tag dienst, wenn „Krank im Dienst“ dabei ist, sonst frei).
+    KRANK_STATUS: attest (Abgabedatum oder Art „Krank mit Attest“), ohne oder fehlt mit gezählten Tagen; ohne gezählten Tag dienst, wenn „Krank im Dienst“ dabei ist, sonst frei).
     Mit jahr: Attest und Status aus der ganzen Phase (auch über den Jahreswechsel), Von, Bis, Tage und Liste nur aus den Einträgen dieses Jahres
     (gekappt wie die Zeiträume der Übersicht, damit die Summe der Phasen die Kranktage des Jahres ist). Setzt „hinweis“ in den Einträgen. Keine Fehler."""
     zaehl = [e for e in phase if e["zaehlt"]]
     attest = next((e["attest"] for e in phase if e["attest"]), "")
-    fehlt = laeuft and len(zaehl) > ATTEST_AB_TAG - 1 and not attest
+    # Das Abgabedatum ist freiwillig: die Art „Krank mit Attest“ allein belegt das Attest (wie _attest in der Übersicht)
+    mit_attest = bool(attest) or any(e["art"] == ARTEN[regeln.KRANK_ATTEST] for e in phase)
+    fehlt = laeuft and len(zaehl) > ATTEST_AB_TAG - 1 and not mit_attest
     if fehlt:
         for e in zaehl[ATTEST_AB_TAG - 1:]:
             e["hinweis"] = ATTEST_FEHLT
     dienst = ARTEN[regeln.KRANK_IM_DIENST]
     ohne_tag = "dienst" if any(e["art"] == dienst for e in phase) else "frei"
-    status = ohne_tag if not zaehl else ("attest" if attest else ("fehlt" if fehlt else "ohne"))
+    status = ohne_tag if not zaehl else ("attest" if mit_attest else ("fehlt" if fehlt else "ohne"))
     phase = [e for e in phase if jahr is None or e["iso"][:4] == str(jahr)]
     noten = []
     for e in phase:
@@ -787,7 +794,8 @@ def steuer(db, j: int, zeitformat: str = "hhmm") -> dict:
     ab = _ab(db)
     start = s["start"] and {k: s["start"][k] for k in ("ab",) + regeln.START_FELDER}      # ohne Gleitzeit- und Freizeitkonto: die Übersicht kann an Dritte gehen
     return {"jahr": j, "start": start, "stand_bis": de(ab - timedelta(days=1)) if start else "", "urlaub": s["urlaub"], "angespart": s["angespart"], "gleittage": s["gleittage"], "krank": s["krank"], "krank_attest": s["krank_attest"],
-            "krank_dienst": s["krank_dienst"], "familientage": s["familientage"], "sonderurlaub": s["sonderurlaub"], "kind_krank": s["kind_krank"], "ho_tage": s["ho_tage"], "dst_tage": s["dst_tage"], "elternzeit_tage": s["elternzeit_tage"],
+            "krank_dienst": s["krank_dienst"], "familientage": s["familientage"], "sonderurlaub": s["sonderurlaub"], "kind_krank": s["kind_krank"],
+            "dienstbefreiung": s["dienstbefreiung"], "befreit_tage": s["befreit_tage"], "befreit_stunden": fmt_dauer(s["befreit_min"], zeitformat), "befreit_min": s["befreit_min"], "ho_tage": s["ho_tage"], "dst_tage": s["dst_tage"], "elternzeit_tage": s["elternzeit_tage"],
             "ho_stunden": fmt_dauer(s["ho_min"], zeitformat), "dst_stunden": fmt_dauer(s["dst_min"], zeitformat), "quote": fmt_prozent(s["quote"]),
             **_zeitraeume(db, j)}
 
@@ -841,16 +849,18 @@ def _attest(im, tage) -> dict:
     return {"attest_tage": len(mit), "attest_text": text, "attest_datum": ", ".join(de(date.fromisoformat(x)) for x in daten)}
 
 
+BEFREIT_TAGE_ZEILE, BEFREIT_STUNDEN_ZEILE = "Dienstbefreiung stundenweise (Tage)", "Dienstbefreiung stundenweise (Stunden)"
 _ZEILEN = [("Erholungsurlaub (Tage)", "urlaub"), ("Angesparter Urlaub (Tage)", "angespart"), ("Gleittage", "gleittage"),
            ("Kranktage (ohne „Krank im Dienst“)", "krank"), ("davon mit Attest", "krank_attest"),
            ("Tage im Homeoffice (nur HO, ohne Büro)", "ho_tage"), ("Tage im Büro (auch mit HO am selben Tag)", "dst_tage"),
            ("Tage in Elternzeit", "elternzeit_tage"), ("Krank im Dienst (kein Kranktag, Fehlzeit aufgefüllt)", "krank_dienst"),
-           ("Sonderurlaub (Tage)", "sonderurlaub"), ("Kind krank (Tage)", "kind_krank")]
+           ("Sonderurlaub (Tage)", "sonderurlaub"), ("Kind krank (Tage)", "kind_krank"), ("Dienstbefreiung (Tage)", "dienstbefreiung"),
+           (BEFREIT_TAGE_ZEILE, "befreit_tage")]
 # Auftrag 29.11.2026: Auswertungen zeigen nur, was zutrifft. Pflichtzeilen der Übersicht stehen immer da (auch bei 0), alle anderen nur mit Wert über 0
 # und eingeschaltetem Modul. Das Modul einer Zeile heißt wie ihr Feld, außer bei ZEILE_MODUL; Felder ohne Modul (Elternzeit) prüft nur der Wert.
 UEBERSICHT_PFLICHT = ("ho_tage", "dst_tage", "ho_min", "dst_min")
-MODUL_KRANK = "krank"
-ZEILE_MODUL = {"krank_attest": MODUL_KRANK, "krank_dienst": MODUL_KRANK}
+MODUL_KRANK, MODUL_BEFREIT = "krank", "dienstbefreiung"
+ZEILE_MODUL = {"krank_attest": MODUL_KRANK, "krank_dienst": MODUL_KRANK, "befreit_tage": MODUL_BEFREIT, "befreit": MODUL_BEFREIT}
 STAND_BIS = "Stand bis {datum} (Startwerte)"                # Block der Startwerte in der Übersicht (R8, nur im Jahr von „ab“)
 KRANK_VOR_BEGINN = "davon " + VOR_BEGINN
 
@@ -866,6 +876,8 @@ def uebersicht_zeilen(s: dict, zeitformat: str = "hhmm") -> list:
         z.append([text, s[k]])
         if k == "krank" and s["start"] and s["start"]["krank"]:     # 0 vor Beginn: keine Zeile (Fehler 23.11.2026)
             z.append([KRANK_VOR_BEGINN, s["start"]["krank"]])
+    if zutreffend("befreit", s["befreit_min"]):
+        z.append([BEFREIT_STUNDEN_ZEILE, s["befreit_stunden"]])
     z += [["HO-Stunden", s["ho_stunden"]], ["Büro-Stunden", s["dst_stunden"]], ["HO-Quote", s["quote"]]]
     return z + _start_zeilen(s, zeitformat)
 
@@ -938,7 +950,7 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
     for y in jahre:
         for t in db.tage(y):
             tage[t.datum] = t
-    zeilen, ist_soll_s, ist_s, soll_s, soll_woche, soll_konto, fz_s = [], 0, 0, 0, 0, 0, 0
+    zeilen, ist_soll_s, ist_s, soll_s, soll_woche, soll_konto, fz_s, bef_s = [], 0, 0, 0, 0, 0, 0, 0
     soll_bis_heute, heute_zeile = 0, None                    # für das Wochenziel: Montag bis einschließlich heute
     for n in range(7):
         d = montag + timedelta(days=n)
@@ -968,14 +980,16 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
         if d <= heute_ or ist:
             ist_s += ist
             ist_soll_s += ist_soll if d <= heute_ else ist
+            bef_s += z["befreit_min"] if d <= heute_ else 0
             soll_s += soll if d <= heute_ else 0
     ende = min(sonntag, heute_)
+    konto = wo.konto(db, ende)
     vor, nach = montag - timedelta(days=7), montag + timedelta(days=7)
     return {"jahr": j, "kw": kw, "von": montag.isoformat(), "bis": sonntag.isoformat(), "tage": zeilen,
-            "ist": fmt_dauer(ist_soll_s, zeitformat), "ist_min": ist_s, "ist_soll_min": ist_soll_s, "aufgefuellt_min": ist_soll_s - ist_s, "soll": fmt_dauer(soll_s, zeitformat), "soll_woche": fmt_dauer(soll_woche, zeitformat), "soll_woche_min": soll_woche,
+            "ist": fmt_dauer(ist_soll_s, zeitformat), "ist_min": ist_s, "ist_soll_min": ist_soll_s, "aufgefuellt_min": ist_soll_s - ist_s - bef_s, "befreit_min": bef_s, "soll": fmt_dauer(soll_s, zeitformat), "soll_woche": fmt_dauer(soll_woche, zeitformat), "soll_woche_min": soll_woche,
             "saldo_woche_min": ist_soll_s - soll_konto,   # Ist minus Soll der ganzen Woche wie im Konto (negativ: es fehlt noch Zeit)
             "saldo": wo.fmt_saldo(ist_soll_s - soll_s, zeitformat), "saldo_min": ist_soll_s - soll_s,
-            "konto": wo.fmt_saldo(wo.konto(db, ende), zeitformat), "konto_min": wo.konto(db, ende), "konto_anfang": wo.fmt_saldo(wo.konto(db, montag - timedelta(days=1)), zeitformat),
+            "konto": wo.fmt_saldo(konto, zeitformat), "konto_min": konto, "konto_anfang": wo.fmt_saldo(wo.konto(db, montag - timedelta(days=1)), zeitformat),
             "freizeit_woche_min": fz_s,   # Stand des Freizeitkontos seit 26.11.2026 nur in GET /api/gleitzeit (Seite Woche ohne Konten-Karten)
             "wochenziel": wo.wochenziel_balken(soll_woche, ist_soll_s, soll_bis_heute, zeitformat),
             "tagesziel": _tagesziel(db, *heute_zeile, jetzt, zeitformat) if heute_zeile else dict(TAGESZIEL_LEER),
@@ -1002,9 +1016,10 @@ def gleitzeit(db, zeitformat: str = "hhmm") -> dict:
     kappung: Hinweis auf die letzte Kappung (kappung_hinweis) oder None."""
     k = wo.konto(db, date.today())
     f = wo.freizeit_konto(db, date.today())
+    start, f_start = wo.startsaldo(db), wo.freizeit_start(db)
     saldo = partial(wo.fmt_saldo, zeitformat=zeitformat)
-    return {"konto": saldo(k), "konto_min": k, "start": saldo(wo.startsaldo(db)), "start_min": wo.startsaldo(db),
-            "freizeit": saldo(f), "freizeit_min": f, "freizeit_start": saldo(wo.freizeit_start(db)), "freizeit_start_min": wo.freizeit_start(db),
+    return {"konto": saldo(k), "konto_min": k, "start": saldo(start), "start_min": start,
+            "freizeit": saldo(f), "freizeit_min": f, "freizeit_start": saldo(f_start), "freizeit_start_min": f_start,
             "kappung": kappung_hinweis(db, date.today(), zeitformat)}
 
 
@@ -1100,7 +1115,7 @@ def heute(db, d: date) -> dict:
     eigene = db.eigene_frei_tage(d.year)
     t = next((x for x in db.tage(d.year) if x.datum == d), None)
     soll = regeln.ist_soll_tag(d, eigene, abschnitte)
-    eingetragen = bool(t and (t.ho or t.dst or t.art))
+    eingetragen = bool(t and (t.ho or t.dst or t.art or t.befreit))
     laeuft = db.stempel_lesen() is not None
     return {"datum": d.isoformat(), "soll_tag": soll, "eingetragen": eingetragen, "stempel_laeuft": laeuft,
             "erinnern": bool(soll and not eingetragen and not laeuft)}

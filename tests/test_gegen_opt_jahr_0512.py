@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 from datetime import date, datetime
@@ -20,6 +19,7 @@ from webtext import block, lesen, ohne_kommentare  # noqa: E402
 from kern import zutun  # noqa: E402
 from daten import konfig  # noqa: E402
 from tests.vorlage import frisch  # noqa: E402
+from tests.testhilfen import node_json as node  # noqa: E402
 
 JAHR = 2026                                                                   # laufendes Jahr der Fälle
 FOLGEJAHR = JAHR + 1
@@ -54,11 +54,6 @@ def js_teil(js: str, name: str) -> str | None:
         return None
     a = js.index(kopf) + 1
     return js[a:js.index("\n", a)]
-
-
-def node(prog: str):
-    """Führt prog mit node aus und liefert das JSON der letzten Ausgabe."""
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
 def jahr_nach_zeigen(faelle: list) -> list:

@@ -170,7 +170,8 @@ let planZeiten = [];
 const planenKnopf = j => modulAn("planung") && j >= +planHeute().slice(0, 4) ? `<div class="knoepfe"><button type="button" class="prim pl-neu">Urlaub planen</button></div>` : "";
 // Abschnitt „Urlaubsplanung“ der Urlaub-Seite: die geplanten Zeiträume mit Kalenderdatei; der Knopf zum Blatt steht in der Karte Erholungsurlaub (planenKnopf).
 async function seitePlanung() {
-  const [u, p] = await Promise.all([api("GET", `/urlaub/${planHeute().slice(0, 4)}`), api("GET", "/planung")]);
+  const j = +planHeute().slice(0, 4), u0 = window.urlaubDaten?.jahr === j ? window.urlaubDaten : null;   // eben von urlaubKarten geholt: nicht noch einmal
+  const [u, p] = await Promise.all([u0 || api("GET", `/urlaub/${j}`), api("GET", "/planung")]);
   planZeiten = p.zeitraeume; planFamilie = u.familientage_aktiv;
   window.nachher = planKalenderLink;
   return karteMitTitel("ur-plan-t", "Geplant", planListe());

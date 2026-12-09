@@ -143,6 +143,18 @@ class ZehnUndVierundzwanzigStunden(MitDb):
         self.assertIn("das wären 24:30", self.fehler(stempel.stop, self.db, um(19, 40)))
         self.assertEqual((self.tag().ho, self.tag().dst), (800, 0))
 
+    def test_meldung_ueber_der_grenze_nennt_die_eingestellte_grenze(self):
+        """A2: Stunden ohne Uhrzeit plus Stempeluhr über der Tagesgrenze (nicht kappbar) nennen Grenze und Haken nach der Einstellung."""
+        for grenze_min, text in ((540, "9"), (570, "9:30")):
+            with self.subTest(grenze=text):
+                konfig.setzen({"tagesgrenze_min": grenze_min})
+                self.db = frisch()
+                self.db.tag_setzen(TAG, 600, 0, "", "")
+                stempel.start(self.db, "ho", um(8))
+                meldung = self.fehler(stempel.stop, self.db, um(9), pause_min=0)
+                self.assertTrue(meldung.startswith(f"Mehr als {text} Stunden an einem Tag gehen nur mit Freigabe („Über {text} Stunden freigegeben“"), meldung)
+                self.assertNotIn("10", meldung.split("Eingetragen")[0])
+
     def test_erstes_gehen_ohne_freigabe_nicht_freigegeben(self):
         stempel.start(self.db, "ho", um(8))
         stempel.stop(self.db, um(12))

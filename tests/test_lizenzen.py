@@ -13,6 +13,7 @@ import unittest
 import urllib.request
 import zipfile
 from unittest import mock
+from tests.testhilfen import quelle_lesen as lesen  # noqa: E402
 
 WURZEL = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, WURZEL)
@@ -30,12 +31,6 @@ PYODIDE_PAKET = re.compile(r"Pyodide-Paket `([\w-]+)`[^|]*\| ([^ |]+) \|")
 QUELLPROJEKT = os.path.isfile(os.path.join(WURZEL, "werkzeuge", "bauen", "fertige_apps.py"))    # fehlt in der Weitergabe-Kopie
 # Python-Pakete -> Distribution, fest statt aus dem Rechner: Die Tests sollen ohne pywebview und Co. gleich laufen
 VERTEILUNGEN = {"webview": ["pywebview"], "clr": ["pythonnet"], "bottle": ["bottle"], "_cffi_backend": ["cffi"], "requests": ["requests"]}
-
-
-def lesen(*teile) -> str:
-    """Inhalt einer Datei im Projekt als Text."""
-    with open(os.path.join(WURZEL, *teile), encoding="utf-8") as f:
-        return f.read()
 
 
 def uebersicht() -> str:

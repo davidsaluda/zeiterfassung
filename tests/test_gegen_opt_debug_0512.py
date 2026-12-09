@@ -7,8 +7,6 @@ import http.client
 import json
 import os
 import sys
-import tempfile
-import threading
 import unittest
 from datetime import date, timedelta
 
@@ -17,7 +15,7 @@ import server                                                               # no
 from daten import konfig                                                    # noqa: E402
 from kern import regeln                                                     # noqa: E402
 from kern.regeln import OHNE_UHRZEIT, PAUSE_AUS, Abschnitt, tag_rechnen    # noqa: E402
-from tests.vorlage import SERVER_TAKT                                       # noqa: E402
+from tests import vorlage  # noqa: E402
 
 TAG = date(2027, 3, 3)                          # Mittwoch, nach KAPPZEIT_AB, kein Feiertag
 VOR_KAPPZEIT = regeln.KAPPZEIT_AB - timedelta(days=1)
@@ -218,9 +216,7 @@ class SchutzAllerSchreibrouten(unittest.TestCase):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss."""
         cls._stand = konfig.eigener_stand()
         cls._stand.__enter__()
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

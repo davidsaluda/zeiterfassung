@@ -123,7 +123,7 @@ class Doppelt(Grundlage):
 
 
 class Feiertag(Grundlage):
-    """Prüfung „zeit-an-feiertag“: Arbeitszeit, Urlaub oder Gleittag an freien Tagen (ohne Wochenende)."""
+    """Prüfung „zeit-an-feiertag“: Arbeitszeit, Urlaub, Gleittag oder Familientag an freien Tagen (ohne Wochenende) und in Abschnitten ohne Stunden."""
 
     def test_arbeitszeit_am_feiertag(self):
         """Arbeitszeit am 1. Mai ist ein Fund mit Namen des Feiertags."""
@@ -136,6 +136,21 @@ class Feiertag(Grundlage):
         self.tag("2026-05-14", art="gleittag")                                        # Christi Himmelfahrt
         self.assertEqual([f[2] for f in self.funde()], ["01.05.2026 (Tag der Arbeit): Erholungsurlaub zählt an freien Tagen nicht.",
                                                         "14.05.2026 (Christi Himmelfahrt): Gleittag zählt an freien Tagen nicht."])
+
+    def test_familientag_am_feiertag(self):
+        """Der Familientag zählt an freien Tagen so wenig wie Urlaub (regeln.WERKTAG_ARTEN): ein Fund, am Werktag danach nicht."""
+        self.tag("2026-12-25", art="familientag")                                     # 1. Weihnachtstag
+        self.tag("2026-12-28", art="familientag")
+        self.assertEqual([f[2] for f in self.funde()], ["25.12.2026 (1. Weihnachtstag): Familientag zählt an freien Tagen nicht."])
+
+    def test_urlaub_in_elternzeit_ohne_stunden(self):
+        """Urlaub in Elternzeit mit 0 Stunden zählt nicht (regeln.zaehlt_werktag_art): ein Hinweis mit Grund; am Tag nach dem Abschnitt
+        und am Wochenende im Abschnitt kein Fund."""
+        self.db.abschnitt_speichern(Abschnitt(date(2026, 6, 1), date(2026, 6, 30), 0.0, "elternzeit", "Mo,Di,Mi,Do,Fr"))
+        self.tag("2026-06-10", art="urlaub")
+        self.tag("2026-06-13", art="urlaub")                                          # Samstag: kein Werktag, kein Doppel-Fund
+        self.tag("2026-07-01", art="gleittag")
+        self.assertEqual([f[1:3] for f in self.funde()], [("2026-06-10", "10.06.2026: Erholungsurlaub zählt in Elternzeit (0 Std.) nicht.")])
 
     def test_krank_und_notiz_am_feiertag_kein_fund(self):
         """Krank oder nur eine Notiz am Feiertag ist kein Fund."""

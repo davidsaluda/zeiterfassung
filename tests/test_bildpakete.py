@@ -52,6 +52,12 @@ class Pakete(unittest.TestCase):
     def test_zustand_mit_unterordner_im_namen(self):
         self.assertEqual(bildpakete.zustand("handy-375-dunkel--leer-sync-blatt.jpg"), "leer-sync-blatt")
 
+    def test_kacheln_gehoeren_zum_zustand(self):
+        """Kacheln einer hohen Seite (<Name>--teil<N>.jpg, 09.12.2026) zählen zu ihrem Zustand und bleiben im selben Paket."""
+        self.assertEqual(bildpakete.zustand("handy-390-hell--hilfe-aufgeklappt--teil2.jpg"), "hilfe-aufgeklappt")
+        namen = [f"k--hilfe-aufgeklappt--teil{i}.jpg" for i in (1, 2, 3)] + self.namen("start", 20)
+        self.assertEqual(sum(any("--teil" in n for n in p) for p in bildpakete.pakete(namen)), 1)
+
 
 class Ablage(unittest.TestCase):
     """Erfundene Läufe r1 (Bezug) und r2 unter build/design-runde, Aufruf von main mit HIER auf dem Testordner."""

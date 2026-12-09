@@ -3,7 +3,7 @@
 body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;height:auto;min-height:44px;padding:10px 12px;white-space:normal;--zh:1.35;line-height:round(up,calc(var(--zh) * 1em),1px);overflow-wrap:anywhere}
 .konflikt small{opacity:.8}
 /* Kopplungs-Code: groß und gut abzulesen */
-.koppel-code{font:700 26px ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;margin:12px 0 4px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
+.koppel-code{font:700 var(--schrift-12) ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;margin:12px 0 4px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .koppel-qr svg{display:block;width:220px;max-width:70%;height:auto;margin:10px auto 0;border-radius:10px}
 .koppel-video{display:block;width:100%;max-height:50vh;margin-top:10px;border-radius:12px;background:#000}.koppel-video[hidden]{display:none}
 /* Luft nach der Liste der Wege, vor der Zeile „Web-App fürs Handy“ und nach dem Aufklapper: der Absatz nach der Liste hat margin-top:0, die Zeile keinen Außenrand */

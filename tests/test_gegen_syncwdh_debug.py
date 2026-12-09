@@ -9,7 +9,6 @@ import http.client
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -23,6 +22,8 @@ import server  # noqa: E402
 from daten import sicherung, sync  # noqa: E402
 from daten.db import Db  # noqa: E402
 from webtext import block, lesen  # noqa: E402
+from tests.speicherziel import TestZiel  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 PW = "Gegen-Testpasswort-2034"
 MIN = timedelta(minutes=1)
@@ -107,7 +108,7 @@ class AutomatikSchritt(unittest.TestCase):
         self.db = Db(os.path.join(self.t, "zeiterfassung.db"))
         sicherung.passwort_setzen(self.t, PW)
         sicherung.geraet_aendern(self.t, abgleich_auto=True)
-        self.ziel = sicherung.TestZiel()
+        self.ziel = TestZiel()
 
     def tearDown(self):
         """Stellt die Schlüsselrunden wieder her und räumt den Temp-Ordner weg."""
@@ -328,10 +329,7 @@ def node(programm: str) -> object:
         "let ZEITGEBER = [], GELOESCHT = 0, LAUF = [];",
         "function setTimeout(f, ms) { ZEITGEBER.push(ms); LAUF.push(f); return ZEITGEBER.length; } function clearTimeout(id) { if (id) GELOESCHT++; }",
         block(js, "function wiederholer("), programm])
-    lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 @MIT_NODE

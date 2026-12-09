@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
@@ -82,6 +83,14 @@ class Ignorieren(Grundlage):
         funde = ep.pruefen(self.db)["funde"]
         self.assertEqual(len(funde), 2)
         self.assertEqual(len({f["schluessel"] for f in funde}), 2)
+
+    def test_rechnet_die_funde_nur_einmal(self):
+        """Ein Klick auf Ignorieren rechnet die Funde einmal, nicht zweimal (bei vielen Jahren über 150 ms je Lauf)."""
+        s = self.schluessel()
+        with mock.patch.object(ep, "funde", wraps=ep.funde) as gezaehlt:
+            ep.ignorieren(self.db, s, True)
+            ep.ignorieren(self.db, s, False)
+        self.assertEqual(gezaehlt.call_count, 2)
 
     def test_nur_schluessel_eines_heutigen_befunds(self):
         """Ignorieren nimmt nur Schlüssel heutiger Befunde an (sonst wüchse die Liste der Einstellungen ohne Grenze)."""

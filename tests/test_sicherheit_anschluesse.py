@@ -22,6 +22,7 @@ from routen import kopplung
 from routen import routen_sync
 import server
 from daten import sicherung
+from daten.db import Db
 from tests.vorlage import SERVER_TAKT
 from tests.webtext import WEB
 
@@ -214,6 +215,24 @@ class FreigabeFolgtDemNetz(MitNetz):
         anschluesse.freigabe_schalten(server.handler_erstellen(self.ordner, "")[0], True, ausdruecklich=True, adresse=FREMD)
         self.assertTrue(self.angleichen([FREMD]))
 
+    def test_gescheitertes_einschalten_unterwegs_oeffnet_zu_hause_wieder(self):
+        """Gemerkt HIER, unterwegs (FREMD) eingeschaltet, 8794 belegt: Die Route nimmt alles zurück (Server-Fund 20), geraet.json wieder HIER.
+        Zu Hause öffnet die Automatik 8793 wieder, ohne Neustart der App (Nachbesser-Runde 1)."""
+        self.gestartet(HIER, [FREMD])
+        os.environ["HO_PLATTFORM"] = "desktop"
+        with unittest.mock.patch.object(anschluesse, "eigene_adressen", return_value=[FREMD]), \
+                unittest.mock.patch.object(anschluesse, "netz_adresse", return_value=FREMD), \
+                unittest.mock.patch.object(routen_sync, "oberflaeche_schalten", side_effect=OSError):
+            httpd = self.starten()
+            threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+            self.addCleanup(httpd.server_close)
+            self.addCleanup(httpd.shutdown)
+            status, _ = FreigabeNurImEigenenNetz.anfrage(httpd, "PUT", "/api/abgleich", {"freigabe": True, "oberflaeche": True})
+        self.assertEqual(status, 400)
+        self.assertEqual(sicherung.geraet_lesen(self.ordner)["freigabe"], HIER)
+        self.assertFalse(self.angleichen([FREMD]))
+        self.assertTrue(self.angleichen([HIER]))
+
     def test_ausgeschaltet_bleibt_zu_und_schliesst(self):
         """Freigabe aus: Die Automatik öffnet nie; ein noch offener Anschluss (Wettlauf mit dem Ausschalten) schließt im nächsten Durchgang."""
         self.gestartet(HIER, [HIER])
@@ -233,7 +252,7 @@ class FreigabeFolgtDemNetz(MitNetz):
 
     def test_belegter_anschluss_haelt_die_automatik_nicht_an(self):
         self.gestartet(HIER, [])
-        with unittest.mock.patch.object(anschluesse, "Dienst", side_effect=OSError):
+        with unittest.mock.patch.object(anschluesse, "AblageDienst", side_effect=OSError):    # 8793 (seit 08.12.2026 mit begrenzten Plätzen)
             self.assertFalse(self.angleichen([HIER]))
         self.assertTrue(self.angleichen([HIER]))                                  # nächster Durchgang
 
@@ -418,6 +437,47 @@ class OberflaecheNurImEigenenNetz(MitNetz):
         self.assertIsNone(anschluesse._oberflaeche["dienst"])
 
 
+    def im_netz_bedient(self, gemerkt, adressen):
+        """Startet die App wie im_netz_gestartet und beantwortet Anfragen bis zum Testende -> Dienst."""
+        httpd = self.im_netz_gestartet(gemerkt, adressen)
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        return httpd
+
+    def test_gescheiterte_werkseinstellungen_lassen_die_automatik_wieder_oeffnen(self):
+        """Die Werkseinstellungen schließen 8793 und 8794 vor dem Leeren der Datenbank. Scheitert das Leeren, bekommt die Automatik beide
+        Handler zurück (Server-Fund 08.12.2026 Nr. 19, Nachbesser-Runde 2): Sonst öffneten sie im gemerkten Netz erst nach einem Neustart."""
+        sicherung.geraet_aendern(self.ordner, freigabe=HIER)
+        httpd = self.im_netz_bedient(HIER, [HIER])
+        self.assertIsNotNone(anschluesse._freigabe["dienst"])
+        with unittest.mock.patch.object(anschluesse, "eigene_adressen", return_value=[FREMD]),                 unittest.mock.patch.object(Db, "wiederherstellen", side_effect=OSError):
+            status, _ = FreigabeNurImEigenenNetz.anfrage(httpd, "POST", "/api/werkseinstellungen", {"bestaetigt": True})
+        self.assertNotEqual(status, 200)
+        g = sicherung.geraet_lesen(self.ordner)
+        self.assertEqual((g["freigabe"], g["oberflaeche"]), (HIER, HIER))
+        self.assertEqual((anschluesse._freigabe["dienst"], anschluesse._oberflaeche["dienst"]), (None, None))   # unterwegs bleiben beide zu
+        self.assertTrue(self.angleichen([HIER]))
+        self.assertTrue(self.oberflaeche_angleichen([HIER]))
+
+    def test_gescheitertes_ausschalten_unterwegs_oeffnet_zu_hause_wieder(self):
+        """Gemerkt HIER, unterwegs ausgeschaltet, geraet.json nicht schreibbar: Die Route nimmt alles zurück (Server-Fund 20) und gibt der
+        Automatik den Handler von 8794 zurück (Nachbesser-Runde 2). Zu Hause öffnet 8794 dann wieder, ohne Neustart der App."""
+        httpd = self.im_netz_bedient(HIER, [FREMD])
+        echt = sicherung.geraet_aendern
+
+        def aus_scheitert(ordner, **felder):
+            """Das Schreiben von „aus“ scheitert, das Zurücknehmen nicht."""
+            if felder.get("oberflaeche") is False:
+                raise OSError("Speicher voll")
+            return echt(ordner, **felder)
+        with unittest.mock.patch.object(anschluesse, "eigene_adressen", return_value=[FREMD]),                 unittest.mock.patch.object(sicherung, "geraet_aendern", side_effect=aus_scheitert):
+            status, _ = FreigabeNurImEigenenNetz.anfrage(httpd, "PUT", "/api/abgleich", {"oberflaeche": False})
+        self.assertEqual(status, 503)
+        self.assertEqual(sicherung.geraet_lesen(self.ordner)["oberflaeche"], HIER)
+        self.assertFalse(self.oberflaeche_angleichen([FREMD]))
+        self.assertTrue(self.oberflaeche_angleichen([HIER]))
+
 class AltwertTrue(MitNetz):
     """Geräte, die vor dem Netz-Merken gekoppelt oder freigegeben wurden, haben in geraet.json nur True (Entscheidung der Leitung, 19.11.2026):
     True heißt „Netz unbekannt“ und gilt als pausiert. 8793 bleibt beim Start und bei laufender App zu, bis die Person die Freigabe ausdrücklich
@@ -489,15 +549,15 @@ class AltwertTrue(MitNetz):
             self.addCleanup(httpd.shutdown)
             return FreigabeNurImEigenenNetz.anfrage(httpd, "PUT", "/api/abgleich", daten)
 
-    def test_spaeter_scheitern_merkt_das_netz_trotzdem(self):
-        """Scheitert nach dem Öffnen ein späterer Teil derselben Anfrage (8794 belegt), ist das Netz schon gemerkt: Sonst bliebe 8793 bei True
-        offen und folgte dem Netz nicht mehr (freigabe_angleichen kehrt bei True sofort zurück)."""
+    def test_spaeter_scheitern_nimmt_das_einschalten_zurueck(self):
+        """Scheitert nach dem Öffnen ein späterer Teil derselben Anfrage (8794 belegt), nimmt die Route alles zurück (Server-Fund 08.12.2026
+        Nr. 20): 8793 wieder zu, geraet.json wieder True (pausiert). Nie bleibt 8793 bei True offen (freigabe_angleichen folgte dann dem Netz nicht)."""
         self.gestartet(True, [HIER])
         os.environ["HO_PLATTFORM"] = "desktop"
         with unittest.mock.patch.object(routen_sync, "oberflaeche_schalten", side_effect=OSError):
             status, _ = self.einschalten({"freigabe": True, "oberflaeche": True})
         self.assertEqual(status, 400)
-        self.assertEqual(sicherung.geraet_lesen(self.ordner)["freigabe"], HIER)
+        self.assertPausiert([HIER])
         self.assertFalse(self.angleichen([FREMD]))
 
     def test_schreibfehler_beim_einschalten_schliesst_wieder(self):
@@ -771,6 +831,77 @@ class KopplungUnterSchloss(MitOrdner):
         self.assertEqual(status, 200)
         self.assertEqual(kopplung._kopplung, {})
 
+
+
+class AblageGleichzeitig(unittest.TestCase):
+    """Fund 12 (Debugging 08.12.2026): Anschluss 8793 hat kein Zugangsgeheimnis, jede Anfrage liest bis 8 MB vor der Prüfung des Ablage-Schlüssels.
+    Höchstens anschluesse.ABLAGE_GLEICHZEITIG Verbindungen zugleich; jede weitere wartet bis ABLAGE_WARTEN auf einen Platz und wird sonst ohne Lesen
+    geschlossen, der Speicher bleibt begrenzt (viele gleichzeitige Rateversuche in test_ablage bekommen so weiter alle eine Antwort)."""
+
+    def test_weitere_verbindung_wartet_dann_zu(self):
+        import http.server
+        gestartet, frei = threading.Semaphore(0), threading.Event()
+
+        class Langsam(http.server.BaseHTTPRequestHandler):
+            """Hält jede Verbindung, bis der Test sie freigibt."""
+            def handle(self):
+                """Hält die Verbindung bis zur Freigabe."""
+                gestartet.release()
+                frei.wait(10)
+
+        warten = unittest.mock.patch.object(anschluesse, "ABLAGE_WARTEN", 0.3)
+        warten.start()
+        self.addCleanup(warten.stop)
+        dienst = anschluesse.AblageDienst(("127.0.0.1", 0), Langsam)
+        threading.Thread(target=dienst.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(dienst.server_close)
+        self.addCleanup(dienst.shutdown)
+        self.addCleanup(frei.set)
+        adresse = dienst.server_address
+        offen = [socket.create_connection(adresse, timeout=5) for _ in range(anschluesse.ABLAGE_GLEICHZEITIG)]
+        for v in offen:
+            self.addCleanup(v.close)
+        for _ in offen:
+            self.assertTrue(gestartet.acquire(timeout=5))
+        zuviel = socket.create_connection(adresse, timeout=5)
+        self.addCleanup(zuviel.close)
+        try:
+            self.assertEqual(zuviel.recv(1), b"")                        # nach ABLAGE_WARTEN geschlossen, kein Faden, kein Lesen
+        except ConnectionResetError:                                     # Windows meldet das Schließen auch als Zurücksetzen
+            pass
+        frei.set()
+        for v in offen:
+            v.close()
+        for _ in range(50):                                              # Plätze kommen zurück
+            if dienst.plaetze._value == anschluesse.ABLAGE_GLEICHZEITIG:
+                break
+            time.sleep(0.05)
+        self.assertEqual(dienst.plaetze._value, anschluesse.ABLAGE_GLEICHZEITIG)
+
+    def test_stumme_verbindungen_sperren_nicht_dauerhaft(self):
+        """ABLAGE_GLEICHZEITIG offene, stumme Verbindungen geben ihren Platz nach ABLAGE_ZEITLIMIT frei (Socket-Zeitlimit des Handlers),
+        auch wenn das Gerät sie nie schließt."""
+        import server
+        klasse = anschluesse._ablage_klasse(server.Handler)
+        self.assertLessEqual(klasse.timeout, 30)
+        zeitlimit = unittest.mock.patch.object(klasse, "timeout", 0.3)
+        zeitlimit.start()
+        self.addCleanup(zeitlimit.stop)
+        dienst = anschluesse.AblageDienst(("127.0.0.1", 0), klasse)
+        threading.Thread(target=dienst.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(dienst.server_close)
+        self.addCleanup(dienst.shutdown)
+        stumm = [socket.create_connection(dienst.server_address, timeout=5) for _ in range(anschluesse.ABLAGE_GLEICHZEITIG)]
+        for v in stumm:
+            self.addCleanup(v.close)
+        for _ in range(100):
+            if dienst.plaetze._value == anschluesse.ABLAGE_GLEICHZEITIG:
+                break
+            time.sleep(0.05)
+        self.assertEqual(dienst.plaetze._value, anschluesse.ABLAGE_GLEICHZEITIG)
+
+    def test_freigabe_nutzt_den_begrenzten_dienst(self):
+        self.assertIn("AblageDienst((adresse, FREIGABE_PORT)", inspect.getsource(anschluesse._dienst_schalten))
 
 if __name__ == "__main__":
     unittest.main()

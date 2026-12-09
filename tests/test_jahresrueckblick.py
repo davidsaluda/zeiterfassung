@@ -4,7 +4,6 @@ Alle Werte kommen aus dem Rechenkern; die Tests vergleichen mit dessen Antwort u
 (Voreinstellungen: 40 h Mo–Fr = 480 je Tag, Bayern)."""
 import http.client
 import json
-import os
 import tempfile
 import threading
 import unittest
@@ -13,15 +12,10 @@ from unittest import mock
 
 from ausgabe import dokument
 from daten import konfig
-from daten.db import Db
 from kern import bericht, woche
 from kern.regeln import Abschnitt
 import server
-
-
-def frisch():
-    """Leere Wegwerf-Datenbank im Temp-Ordner (nie die echte)."""
-    return Db(os.path.join(tempfile.mkdtemp(), "j.db"))
+from tests.vorlage import standard_db  # noqa: E402
 
 
 def tabelle(bl, kopf0):
@@ -39,9 +33,7 @@ class JahrDokument(unittest.TestCase):
     aus und PDF."""
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine frische Datenbank an."""
-        self.addCleanup(konfig.zuruecksetzen)
-        konfig.zuruecksetzen()
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def doc(self, j, heute, zf="hhmm"):
         """Liefert das Jahres-Dokument für das Jahr j am Tag heute im Zeitformat zf."""

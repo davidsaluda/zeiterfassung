@@ -3,7 +3,6 @@
 import importlib.util
 import io
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -48,24 +47,7 @@ class InhaltPruefen(unittest.TestCase):
 
     def test_selbsttest_gehoert_ins_paket(self):
         """Seit Runde 2.7 ruft POST /api/selbsttest pruefdaten auch am Desktop auf: fehlt es im Paket, ist das ein Befund."""
-        self.assertEqual((), self.bau.NUR_MOBIL)
         self.assertTrue(self.bau.inhalt_befunde(self.module - {"pruefdaten"}, self.module))
-
-    def test_noch_ohne_route_nennt_nur_vorhandene_module(self):
-        """Zieht ein Modul um (Phase 2: nach kern/), muss der Eintrag mit; ein alter Name bliebe sonst still stehen."""
-        self.assertLessEqual(set(self.bau.NOCH_OHNE_ROUTE), self.module)
-
-    def test_noch_ohne_route_hat_keinen_aufrufer_in_der_app(self):
-        """Bekommt ein Modul aus NOCH_OHNE_ROUTE einen Aufrufer in app/, nimmt PyInstaller es von selbst auf: dann den Eintrag streichen."""
-        for name in self.bau.NOCH_OHNE_ROUTE:
-            kurz = name.rsplit(".", 1)[-1]
-            muster = re.compile(rf"^\s*(import|from)\s+[\w.]*\b{kurz}\b|^\s*from\s+[\w.]+\s+import\s+.*\b{kurz}\b", re.M)
-            for ordner, _, dateien in os.walk(self.bau.APP):
-                for datei in dateien:
-                    if datei.endswith(".py") and datei[:-3] != kurz:
-                        with open(os.path.join(ordner, datei), encoding="utf-8") as f:
-                            with self.subTest(datei=datei):
-                                self.assertNotRegex(f.read(), muster)
 
     def test_ausgeschlossenes_modul_ist_ein_befund(self):
         """Ein ausgeschlossenes Modul, ein Teil davon oder seine .pyd (als Name ohne Endung) im Paket ist ein Befund."""

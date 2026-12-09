@@ -11,11 +11,9 @@
 @supports (field-sizing:content){@media (max-width:399px){.zeile .eingabe .stepper{min-width:124px}}}
 .zeile .eingabe button{min-width:56px;height:var(--h);padding:0 12px}
 .plan-zeile{align-items:center;gap:10px}
-.plan-wahl{display:flex;align-items:center;gap:12px;margin:0;flex:1;min-width:0;cursor:pointer;color:var(--tx);font-size:15px}
+.plan-wahl{display:flex;align-items:center;gap:12px;margin:0;flex:1;min-width:0;cursor:pointer;color:var(--tx);font-size:var(--schrift-5)}
 .plan-wahl input{width:22px!important;height:22px!important;margin:0;flex:none;accent-color:var(--acc-ui)}
 .btn.aus{opacity:.45;pointer-events:none}
-/* Urlaubsplanung: Datumsfelder am iPhone mittig, Knopfreihen einheitlich */
-#pl-von,#pl-bis{line-height:calc(var(--h) - 2px);padding-top:0;padding-bottom:0;display:block}
 /* Hinweis unter den Karten gehört zu ihnen: dicht darunter, zur Planung darunter der Kartenabstand */
 .hinweis.nach-karten{margin-top:-4px;margin-bottom:14px}
 /* Brückentage: Vorschlag als ganze Zeile zum Antippen (mind. 44 px), Text links und umbrechend */
@@ -24,7 +22,7 @@
 .zeile.bruecke+.zeile.bruecke{margin-top:6px}   /* Vorschläge stießen bündig aneinander (Design-Prüfung, Zustand urlaub/resturlaub-frist) */
 .br-kopf{display:flex;align-items:baseline;gap:8px;width:100%}
 .br-sterne{margin-left:auto;white-space:nowrap;letter-spacing:1px}
-.br-zeit,.br-ertrag{font-size:14px}
-.br-status{font-size:13px;font-weight:600}
+.br-zeit,.br-ertrag{font-size:var(--schrift-4)}
+.br-status{font-size:var(--schrift-3);font-weight:600}
 .br-status.ueber_rest{color:var(--rot-t,var(--rot))}
 details.br-alle>.br-monat{margin:12px 0 6px}   /* Monats-Überschrift über den Vorschlägen des Monats (Entscheidung des Entwicklers 06.12.2026) */

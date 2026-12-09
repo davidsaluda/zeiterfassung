@@ -5,35 +5,25 @@ Rechenkern woche.freizeit_verlauf (aus freizeit_tag, seit Beginn der Konten bis 
 Vollzeit 40 Stunden Mo–Fr = 480 Minuten Tagessoll, Bayern."""
 import http.client
 import json
-import os
 import re
 import shutil
-import tempfile
-import threading
 import unittest
 from datetime import date
 from unittest import mock
 
-import server
 from daten import demo
 from daten import konfig
 from kern import woche
 from kern.regeln import Abschnitt
 from tests import webtext
 from tests.test_ui_abwesenheit import node, urlaub_antwort
-from tests.vorlage import SERVER_TAKT, frisch
+from tests.vorlage import standard_db as _db
+from tests import vorlage
 
 HEUTE = date(2025, 6, 30)
 SAMSTAG = date(2025, 3, 8)
 TAG_DER_ARBEIT = date(2025, 5, 1)                       # Donnerstag, Feiertag in Bayern
 FREITAG = date(2025, 3, 14)
-
-
-def _db(test):
-    """Leere Datenbank mit Standardregeln, danach wieder Standard."""
-    konfig.zuruecksetzen()
-    test.addCleanup(konfig.zuruecksetzen)
-    return frisch()
 
 
 class FreizeitVerlauf(unittest.TestCase):
@@ -146,9 +136,7 @@ class FreizeitVerlaufRoute(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank auf einem freien Port."""
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):
@@ -266,8 +254,8 @@ class FreizeitKarte(unittest.TestCase):
         self.assertIn("&lt;img src=x&gt;", html)
 
     def test_nur_freizeit_an(self):
-        """Sonderurlaub und Kind krank aus: nur die Karte Freizeitkonto, kein leeres Raster."""
-        html = self.seite(freizeit_antwort(), ["sonderurlaub", "kind_krank"])
+        """Sonderurlaub, Kind krank und Dienstbefreiung aus: nur die Karte Freizeitkonto, kein leeres Raster."""
+        html = self.seite(freizeit_antwort(), ["sonderurlaub", "kind_krank", "dienstbefreiung"])
         self.assertIn(">Freizeitkonto</h2>", html)
         self.assertNotIn("Sonderurlaub 2026", html)
         self.assertNotIn("gitter paar", html)

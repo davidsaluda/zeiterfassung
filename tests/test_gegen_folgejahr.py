@@ -15,7 +15,6 @@ Spezifikation kurz:
 Uhr: Der echte Tag (24.11.2026) liegt selbst im November-Fenster. Deshalb frieren die Tests „heute“ in anderen Jahren ein (heute_ist), damit
 eine Fassung, die die echte Uhr statt des übergebenen Tags nimmt, auffällt."""
 import json
-import os
 import pathlib
 import re
 import shutil
@@ -30,7 +29,6 @@ from importlib import import_module
 
 import server
 from daten import konfig
-from kern import bericht
 from kern import zutun
 from tests.test_gegen_resturlaub import heute_ist
 from tests.vorlage import SERVER_TAKT, frisch

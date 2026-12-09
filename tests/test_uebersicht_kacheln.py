@@ -9,7 +9,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import unittest
 
@@ -18,6 +17,7 @@ sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
 from test_ui_abwesenheit import _helfer  # noqa: E402
 from test_design import alle_stile, bloecke  # noqa: E402
+from tests.testhilfen import node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 # Tag aus GET /woche: Mittwoch mit Soll 8:00, gebucht 5:12, Saldo −2:48
@@ -55,10 +55,7 @@ def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int =
         f"laufendeMinuten = () => {int(lauf_min)};" if stempel else "",
         f"console.log(JSON.stringify({aufruf}));"])
     prog = prog.replace("function laufendeMinuten(", "let laufendeMinuten = function (")   # zum Ersetzen im Test; sonst unverändert
-    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
-    if lauf.returncode:
-        raise AssertionError(lauf.stderr)
-    return json.loads(lauf.stdout)
+    return node_json(prog)
 
 
 def laeuft(beginn: str = "07:30", datum: str = "2026-11-18", sekunden: int = 4 * 3600 + 30 * 60) -> dict:

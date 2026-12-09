@@ -5,20 +5,16 @@ Grenzfälle (Jahreswechsel, Schaltjahr, Feiertage, Teilzeit/Elternzeit, 0 Stunde
 import json
 import os
 import random
-import tempfile
-import threading
 import unittest
 import urllib.error
 import urllib.request
 from datetime import date, timedelta
 
-import server
 from daten import konfig
-from daten.db import Db
 from kern import bericht, regeln
 from kern import urlaub as ur
 from kern.regeln import Abschnitt
-from tests.vorlage import SERVER_TAKT
+from tests import vorlage  # noqa: E402
 
 ZUFALL_SAMEN = 2611          # fester Samen: die Zufallsmuster sind in jedem Lauf gleich
 ZUFALL_MUSTER = 400          # so viele zufällige Tagesmuster vergleicht der Kern-Test
@@ -112,9 +108,7 @@ class BerichtEigenschaften(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine Temp-Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def pruefe(self, j: int, heute: date):
         """Prüft alle Vorschläge des Jahres j: Urlaubstage im Jahr, ab heute, Mo–Fr, Soll-Tage; alle anderen Tage im Zeitraum frei; an beiden
@@ -160,9 +154,7 @@ class BerichtGrenzfaelle(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen vor und nach dem Test zurück und legt eine Temp-Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.standard_db(self)
 
     def kurz(self, j, heute):
         """Vorschläge als (erster Urlaubstag, letzter Urlaubstag, Urlaubstage, von, bis, frei)."""
@@ -242,9 +234,7 @@ class RouteUrlaubJahr(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Startet einen Server mit leerer Datenbank auf einem freien Port."""
-        cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
-        cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        vorlage.server_klasse_starten(cls)
 
     @classmethod
     def tearDownClass(cls):

@@ -19,6 +19,7 @@ import server
 from daten import db as dbmod
 from kern import zutun
 from daten import konfig
+from daten import sicherung
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tests.vorlage import SERVER_TAKT, frisch  # noqa: E402
 from test_hilfe import hilfe, abschnitt  # noqa: E402
@@ -54,6 +55,21 @@ class Versuch(unittest.TestCase):
             server.tagessicherung(self.db, self.daten)
         server.tagessicherung(self.db, self.daten)
         self.assertTrue(dbmod.nacht_versuch(self.ordner)["ok"])
+
+    def test_abbruch_beim_kopieren_laesst_keine_halbe_sicherung(self):
+        """Endet der Prozess mitten im Kopieren (Fenster gleich nach dem Start zu, Fund 14), steht unter dem Namen von heute keine halbe Datei;
+        der nächste Start holt die Sicherung nach."""
+        def abbruch(selbst, von, nach):
+            """Schreibt den Anfang der Datei und bricht ab wie ein beendeter Prozess."""
+            with open(nach, "wb") as f:
+                f.write(b"SQLite format 3")
+            raise KeyboardInterrupt
+        with mock.patch.object(dbmod.Db, "_kopieren", abbruch), self.assertRaises(KeyboardInterrupt):
+            self.db.sicherung(self.ordner)
+        self.assertEqual(dbmod.nachtsicherungen(self.ordner), [])
+        server.tagessicherung(self.db, self.daten)
+        [datei] = dbmod.nachtsicherungen(self.ordner)
+        dbmod.pruefe_sicherung(os.path.join(self.ordner, datei))
 
     def test_web_app_ohne_server_merkt_nichts(self):
         with mock.patch.dict(os.environ, {"HO_PLATTFORM": "browser"}), mock.patch.object(dbmod.Db, "sicherung", side_effect=OSError("x")), \
@@ -113,6 +129,13 @@ class Anzeige(unittest.TestCase):
         eintrag = next(e for e in self._get("/api/zutun")["eintraege"] if e["id"] == "sicherung-nacht")
         self.assertEqual(eintrag["stufe"], "rot")
         self.assertEqual(eintrag["ziel"], "#/sicherung")
+
+    def test_zutun_meldet_kaputte_geraetedatei(self):
+        """Fund Sync 3: Eine unlesbare geraet.json kommt über GET /api/zutun als rote Meldung an."""
+        with open(os.path.join(self.daten, sicherung.GERAET_DATEI), "w", encoding="utf-8") as f:
+            f.write('{"geraet": "0123')
+        eintrag = next(e for e in self._get("/api/zutun")["eintraege"] if e["id"] == "geraet-kaputt")
+        self.assertEqual((eintrag["stufe"], eintrag["ziel"]), ("rot", "#/sync"))
 
     def test_demo_zeigt_nichts(self):
         self._scheitern()

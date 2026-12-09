@@ -19,7 +19,7 @@ if IM_QUELLPROJEKT:                                            # in der Kopie fe
     sys.path.insert(0, WURZEL)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from werkzeuge.bauen import release, weitergabe_bauen
-    from test_release import NETZ, Attrappe
+    from test_release import NETZ, Attrappe, signatur_schluessel_ablegen
 
 HINWEISE = "# Zeiterfassung 20261129.0900\n\n## Neu\n- **Probelauf.** Fehler fallen vor der Version auf.\n"
 OHNE_ABSCHNITT = "Neu: alles."
@@ -62,6 +62,7 @@ class Probelauf(unittest.TestCase):
         self.anhang, self.notiz, self.schluessel = (os.path.join(o, n) for n in ("App.exe", "notiz.md", "keystore.properties"))
         for pfad in (self.anhang, self.schluessel):
             open(pfad, "w").close()
+        signatur_schluessel_ablegen(self, os.path.join(o, "signatur.txt"))   # Update-Signaturschlüssel (Selbst-Update)
         self.hinweise(HINWEISE)
         self.kopiert = []
         p = mock.patch.object(weitergabe_bauen, "quelltext_kopieren", self.kopieren)

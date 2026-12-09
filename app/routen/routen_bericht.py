@@ -25,6 +25,8 @@ ISO_DATUM = re.compile(r"\d{4}-\d{2}-\d{2}")
 VERLAUF_DATUM_FEHLER = "„{}“: Datum JJJJ-MM-TT"
 VERLAUF_REIHENFOLGE_FEHLER = "„von“ liegt nach „bis“"
 VERLAUF_LAENGE_FEHLER = f"Höchstens {woche.VERLAUF_TAEGLICH_TAGE} Tage"
+BUERO_METHODEN = ("GET", "PUT")             # /api/buero: lesen und setzen; andere Methoden 405 statt still den Stand zu liefern
+METHODE_NICHT_ERLAUBT = "Methode nicht erlaubt"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -51,6 +53,8 @@ class BerichtRouten:
                 return None
             return stempel.mit_eintraegen(db, bericht.monat(db, j, mo, konfig.CFG["zeitformat"]), konfig.CFG["zeitformat"], jetzt=stempel.jetzt())
         if p == "/api/buero":
+            if m not in BUERO_METHODEN:
+                raise Fehler(METHODE_NICHT_ERLAUBT, 405)
             zeitraum = "jahr"
             if m == "PUT":
                 body = self._body()
@@ -157,7 +161,7 @@ class BerichtRouten:
     def _zutun_stand(self) -> dict:
         """Stand für zutun.eintraege: Sync-Stand plus Datum der letzten Sicherung. Das neuere zählt: die Web-App ohne Server schickt ihres mit
         (liegt nur im Browser, ?letzte_sicherung=ISO, nur ein gültiges Datum zählt), sonst die geprüfte Sync-Sicherung und die Nachtsicherung.
-        Dazu aus geraet.json die neuere Version laut Update-Prüfung (nur wenn eingeschaltet und für diese Anfrage erlaubt, _update_erlaubt) und die höchste eines anderen Geräts im Sync;
+        Dazu aus geraet.json, wann sie unlesbar war und neu angelegt wurde, „Updates automatisch installieren“ (update_auto), die neuere Version laut Update-Prüfung (nur wenn eingeschaltet und für diese Anfrage erlaubt, _update_erlaubt) und die höchste eines anderen Geräts im Sync;
         beide prüft zutun selbst, weil die Werte von außen kommen."""
         stand = self._sync_stand()
         daten = [self._datum_aus_anfrage()]
@@ -166,9 +170,11 @@ class BerichtRouten:
             letzte = g["letzte"]
             daten.append(g["geprueft"] if letzte and letzte.get("ok") else "")
             stand["update_neueste"], stand["sync_app_neueste"] = update.hinweis(g) if self._update_erlaubt() else None, g["sync_app_neueste"]
+            stand["update_auto"] = g["update_auto"]
             nacht = sicherung_stand(os.path.join(self.daten_ordner, "sicherung"))
             daten.append(nacht["zeit"] if nacht else "")
             stand["nachtsicherung_fehler"] = nacht_fehler(os.path.join(self.daten_ordner, "sicherung"))
+            stand["geraet_kaputt"] = g["geraet_kaputt"]
         stand["letzte_sicherung"] = max((d[:10] for d in daten if d), default="")
         return stand
 

@@ -147,8 +147,9 @@ bisGleich(async () => folge[Math.min(n++, folge.length - 1)], 4).then(bild => co
         self.assertEqual(self.lauf(["a", "b", "c", "d", "e", "f"]), {"bild": "d", "aufnahmen": 4})
 
     def test_nur_der_wiki_ausschnitt_wartet(self):
-        """Nur ein Ausschnitt (clip) wartet auf zwei gleiche Bilder; weitere Ganzseitenbilder verschoben hohe Seiten (monat/aufgeklappt, 1280 px)."""
-        self.assertIn("return clip ? await bisGleich(bild, RASTER_VERSUCHE, name) : await bild();", mjs_funktion("async function aufnehmen("))
+        """Nur ein Ausschnitt (clip) wartet auf zwei gleiche Bilder; weitere Ganzseitenbilder verschoben hohe Seiten (monat/aufgeklappt, 1280 px).
+        Seit W0 (08.12.2026) nimmt ganzeSeite das eine Ganzseitenbild auf (tests/test_werkzeug_ganzseite_0812.py)."""
+        self.assertIn("return clip ? await bisGleich(bild, RASTER_VERSUCHE, name) : await ganzeSeite(bild, name);", mjs_funktion("async function aufnehmen("))
 
     def warnungen(self, folge: list) -> list:
         """Warnungen (console.warn) von bisGleich über folge mit dem Namen „sicherung/app“; -> Liste der Texte."""
@@ -166,7 +167,7 @@ bisGleich(async () => folge[Math.min(n++, folge.length - 1)], 4, "sicherung/app"
         """ruhigAufnehmen ist eine eigene Funktion: name muss Parameter sein, sonst bricht --erneuern mit ReferenceError ab."""
         kopf = mjs_funktion("async function ruhigAufnehmen(").splitlines()[0]
         self.assertRegex(kopf, r"\(bild, text, ausschnitt = null, name = \"\"\)")
-        self.assertIn("ruhigAufnehmen(neu, textBild, ausschnitt, name)", mjs_funktion("async function messen("))
+        self.assertIn("ruhigAufnehmen(neu, textBild, ausschnitt, name)", mjs_funktion("async function kachelMessen("))
 
     def test_ruhig_ohne_warnung(self):
         self.assertEqual(self.warnungen(["a", "b", "b"]), [])

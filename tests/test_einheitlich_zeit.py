@@ -5,7 +5,6 @@ Knopfreihen als .knoepfe (nicht .schnell), Kartentitel als h2, Unterzeilen als w
 Einrichtung mit h2, Schrittzahl als Hinweis, Weiter zuerst und Zahlenfeldern mit − und +. Die HTML-Bauer laufen in Node (nur Anzeige, keine Datenbank)."""
 import json
 import os
-import re
 import shutil
 import sys
 import unittest
@@ -146,11 +145,6 @@ class EinrichtungEinheitlich(unittest.TestCase):
 
     def test_fehler_der_vorlage_ueber_formfehler(self):
         self.assertIn('formFehler($("#ei-fehler"), e.message)', block(lesen("seiten/start.js"), "async function profilWaehlen("))
-
-    def test_ansparen_fehler_am_feld(self):
-        f = block(lesen("seiten/start.js"), "async function jahreswechselAnsparen(")
-        self.assertNotIn("meldung(", f)
-        self.assertEqual(len(re.findall(r"formFehler\(box, [^)]*\{feld\}\)", f)), 2)
 
 
 if __name__ == "__main__":

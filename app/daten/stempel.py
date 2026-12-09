@@ -37,6 +37,7 @@ UEBERSCHNEIDUNG = "Der Beginn überschneidet sich mit schon gebuchter Zeit ({von
 GEHEN_UEBERSCHNEIDUNG = ("Die laufende Zeit überschneidet sich mit schon gebuchter Zeit ({von} bis {bis} Uhr). Bitte Beginn oder Ende korrigieren "
                          "oder den Eintrag auf der Seite Tag ändern. Die Uhr läuft weiter.")
 LAUFENDE_UHR = "Der Eintrag {von}–{bis} überschneidet sich mit der laufenden Stempeluhr (seit {beginn} Uhr). Bitte die Zeiten ändern oder erst „Gehen“ buchen."
+LAUFENDE_UHR_ID = "laufende-uhr"                           # Kennung des Funds in Zu tun und Daten prüfen (Tag nach Synchronisieren oder Wiederherstellen)
 BLOECKE_LISTE = f"Blöcke: Liste mit 1 bis {EINTRAEGE_MAX} Einträgen erwartet"
 BLOCK_ORT = "Block {n}: Ort Homeoffice oder Büro"
 BLOCK_FEHLER = "Block {n}: {text}"
@@ -44,7 +45,7 @@ BLOCK_UEBERSCHNEIDUNG = "Die Blöcke {a}–{b} und {c}–{d} überschneiden sich
 GEHEN_NACH_MITTERNACHT = "Gehen spätestens um 23:59 am Tag des Kommens. Über Mitternacht unter Einstellungen → Arbeitszeit und Regeln erlauben."
 BLOCK_NACH_MITTERNACHT = "Block {n}: " + GEHEN_NACH_MITTERNACHT
 PAUSE_ZU_LANG = "Die Pause ist länger als die Zeit"
-UEBER_ZEHN = "Das wären {ist} Stunden an diesem Tag, erlaubt sind höchstens 10. Ende oder Pause korrigieren oder „Über 10 Stunden freigegeben“ ankreuzen."
+UEBER_GRENZE = "Mehr als {grenze} Stunden an einem Tag gehen nur mit Freigabe („Über {grenze} Stunden freigegeben“ ankreuzen). Eingetragen wären {ist}."
 
 
 class StempelFehler(konfig.Meldung):
@@ -445,14 +446,49 @@ def neben_der_uhr(db, tag: date, spannen: list, jetzt: datetime) -> None:
     """Für jeden Weg, der einen Tag schreibt (Speichern, Sammel-Import, Papierkorb, Rückgängig): StempelFehler (LAUFENDE_UHR), wenn eine Spanne
     [(kommen, gehen)] des Tages tag die laufende Uhr von ihrem Beginn bis jetzt schneidet (sonst zählte „Gehen“ die Zeit doppelt); Berühren ist
     erlaubt. jetzt mit oder ohne Versatz. Ohne laufende Uhr nichts."""
+    treffer = uhr_schnitt(db, tag, spannen, jetzt)
+    if treffer:
+        raise StempelFehler(LAUFENDE_UHR.format(**treffer))
+
+
+def uhr_schnitt(db, tag: date, spannen: list, jetzt: datetime) -> dict:
+    """Gemeinsame Prüfung aller Wege (Speichern, Import, Papierkorb, Rückgängig, Daten prüfen, Zu tun): die erste Spanne [(kommen, gehen)] des
+    Tages tag, die die laufende Uhr von ihrem Beginn bis jetzt schneidet, als {"von", "bis", "beginn"} (hh:mm der Wanduhr, Platzhalter von
+    LAUFENDE_UHR); leer ohne Uhr oder ohne Schnitt (Berühren ist erlaubt). jetzt mit oder ohne Versatz."""
     s = db.stempel_lesen()
     if not s:
-        return
+        return {}
     beginn = _angleichen(s["start"], jetzt)
     von, bis = _am_tag(tag, beginn, _angleichen(jetzt, beginn))   # jetzt kann in Weltzeit kommen (Rückgängig): die Achse zählt den Zeitpunkt
     treffer = _schnitt(spannen, von, bis)
-    if treffer:
-        raise StempelFehler(LAUFENDE_UHR.format(von=_uhr_text(tag, treffer[0]), bis=_uhr_text(tag, treffer[1]), beginn=beginn.strftime("%H:%M")))
+    if not treffer:
+        return {}
+    return {"von": _uhr_text(tag, treffer[0]), "bis": _uhr_text(tag, treffer[1]), "beginn": beginn.strftime("%H:%M")}
+
+
+def _ortstag(t: datetime) -> date:
+    """Kalendertag von t in Ortszeit (mit Versatz umgerechnet, ohne Versatz wie er ist)."""
+    return (t.astimezone() if t.tzinfo else t).date()
+
+
+def tage_an_der_uhr(db, jetzt: datetime) -> list:
+    """Gespeicherte Tage, deren Einträge die laufende Uhr bis jetzt schneiden (Synchronisieren übernimmt sie, Entscheidung des Entwicklers
+    08.12.2026): [(Datum, Treffer aus uhr_schnitt)] nach Datum. Geprüft werden der Tag vor dem Beginn (Gehen nach Mitternacht) bis zum Tag von jetzt
+    in Ortszeit (Db.uhr liefert Weltzeit). Ohne laufende Uhr leer."""
+    s = db.stempel_lesen()
+    if not s:
+        return []
+    jetzt = jetzt.astimezone() if jetzt.tzinfo else jetzt
+    erster = _ortstag(s["start"]) - timedelta(days=1)
+    letzter = max(erster, _ortstag(jetzt))
+    tage = {t.datum: t for j in range(erster.year, letzter.year + 1) for t in db.tage(j)}
+    r = []
+    for n in range((letzter - erster).days + 1):
+        t = tage.get(erster + timedelta(days=n))
+        treffer = t and uhr_schnitt(db, t.datum, spannen(eintraege(db, t), t.kommen, t.gehen, t.datum), jetzt)
+        if treffer:
+            r.append((t.datum, treffer))
+    return r
 
 
 def _am_tag(tag: date, beginn: datetime, ende: datetime) -> tuple:
@@ -510,7 +546,15 @@ def tag_pruefen(tag: date, minuten: int, freigabe) -> None:
     if minuten > regeln.TAG_MIN:
         raise StempelFehler(f"{regeln.TAG_VOLL}; das wären {fmt_hhmm(minuten)}. Ende oder Pause korrigieren.")
     if regeln.zehn_stunden_fehler(tag, minuten, freigabe):
-        raise StempelFehler(UEBER_ZEHN.format(ist=fmt_hhmm(minuten)))
+        raise StempelFehler(ueber_grenze_text(tag, minuten))
+
+
+def ueber_grenze_text(tag: date, minuten: int) -> str:
+    """Meldung für minuten über der Tagesgrenze am Tag tag ohne Freigabe; Grenze und Haken wie die Einstellung des Tages
+    (ganze Stunden „9“, sonst „9:30“, wie der Haken der Freigabe)."""
+    grenze = regeln.tagesgrenze(tag)
+    stunden = f"{grenze // 60}:{grenze % 60:02d}" if grenze % 60 else str(grenze // 60)
+    return UEBER_GRENZE.format(grenze=stunden, ist=fmt_hhmm(minuten))
 
 
 def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", freigabe: bool = False, ende_min=None) -> dict:
@@ -563,7 +607,7 @@ def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", fre
     tag_pruefen(tag, ho + dst, frei)
     kommen, gehen, pause = tageszeiten(liste, kapp, spanne_beides(alt), tag)
     db.tag_setzen(tag, ho, dst, alt.art if alt else "", alt.notiz if alt else "", alt.konto if alt else 0, alt.attest if alt else "", 1 if frei else 0,
-                  kommen, gehen, pause, meta=(EINTRAEGE_META.format(tag.isoformat()), liste_text(tag, liste)))
+                  kommen, gehen, pause, meta=(EINTRAEGE_META.format(tag.isoformat()), liste_text(tag, liste)), befreit=alt.befreit if alt else 0)
     db.stempel_loeschen()
     r = status(db, jetzt)
     zuwachs = ho + dst - (alt.ho + alt.dst if alt else 0)

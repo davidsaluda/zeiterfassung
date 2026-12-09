@@ -545,6 +545,37 @@ class ZurueckSchliesstBlatt(unittest.TestCase):
         self.assertNotIn("history.length", anlauf)
 
 
+class FokusZurueckZumAusloeser(unittest.TestCase):
+    """Funde 08.12.2026 Nr. 17: Safari (iPhone, Mac) fokussiert beim Tippen auf einen Knopf nicht. „Urlaub planen“ öffnete das Blatt, nach Esc
+    stand der Fokus auf dem vorher fokussierten Element (#inhalt, nach Seitenwechsel #titel) statt auf dem Knopf (WebKit nachgestellt)."""
+
+    KNOPF = ('const knopf = {isConnected: true, closest: () => knopf, focus() { document.activeElement = this; }};'
+             ' const vorher = {isConnected: true, focus() { document.activeElement = this; }}; vorher.focus();')
+
+    def test_getippter_knopf_ohne_fokus_bekommt_ihn_zurueck(self):
+        self.assertTrue(blatt_rechnen(f'{self.KNOPF} blattKlickMerken({{target: knopf}}); blatt("<h3>Urlaub planen</h3>"); blattZu();'
+                                      ' return document.activeElement === knopf;'))
+
+    def test_fokuswechsel_nach_dem_tipp_gilt(self):
+        """Ein Fokuswechsel nach dem Tipp (etwa neuAnbieten auf #titel) zählt: der alte Tipp ist vergessen."""
+        self.assertTrue(blatt_rechnen(f'{self.KNOPF} blattKlickMerken({{target: knopf}}); vorher.focus(); blattFokusGewechselt();'
+                                      ' blatt("<h3>Neu</h3>"); blattZu(); return document.activeElement === vorher;'))
+
+    def test_tipp_daneben_merkt_nichts(self):
+        self.assertTrue(blatt_rechnen(f'{self.KNOPF} blattKlickMerken({{target: {{closest: () => null}}}}); blatt("<h3>x</h3>"); blattZu();'
+                                      ' return document.activeElement === vorher;'))
+
+    def test_tipp_im_blatt_gilt_nicht_fuers_naechste(self):
+        """Ein Tipp im Blatt (etwa „Eintragen“) wird gemerkt; nach dem Schließen öffnet ein Blatt ohne Tipp vom fokussierten Element aus."""
+        self.assertTrue(blatt_rechnen(f'{self.KNOPF} blatt("<h3>a</h3>"); blattKlickMerken({{target: knopf}}); blattZu(); vorher.focus();'
+                                      ' blatt("<h3>b</h3>"); blattZu(); return document.activeElement === vorher;'))
+
+    def test_anlauf_meldet_tipp_und_fokus(self):
+        anlauf = webtext.lesen("anlauf.js")
+        self.assertIn('document.addEventListener("click", blattKlickMerken, true);', anlauf)
+        self.assertIn('document.addEventListener("focusin", blattFokusGewechselt);', anlauf)
+
+
 class RueckwegAusDerHilfe(unittest.TestCase):
     """Hilferunde 23.11.2026: Das „?“ neben dem Seitentitel merkt im Eintrag der Seite die Scrollposition; „Zurück zu <Seite>“ und die Zurück-Taste
     führen dorthin zurück, die Tiefe des Eintrags bleibt."""

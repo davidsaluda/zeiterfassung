@@ -50,7 +50,7 @@ class AndroidKurzbefehle(unittest.TestCase):
         xml = _lesen(HAUPT, "res", "xml", "shortcuts.xml")
         self.assertEqual(re.findall(r'android:shortcutId="([^"]+)"', xml), list(KURZBEFEHLE))
         self.assertEqual(xml.count(f'android:action="{AKTION}"'), 3)
-        self.assertEqual(xml.count('android:targetClass="de.zeiterfassung.app.MainActivity"'), 3)
+        self.assertEqual(xml.count('android:targetClass="de.zeiterfassung.app.Kurzbefehl"'), 3)   # nicht exportierter Alias (Fund 1, 08.12.2026)
         self.assertEqual(xml.count('android:targetPackage="de.zeiterfassung.app"'), 3)
         self.assertEqual(re.findall(r'<extra android:name="kurzbefehl" android:value="([^"]+)"', xml), list(KURZBEFEHLE))
         self.assertNotRegex(xml, r'Label="[^@]')                               # Texte nur aus strings.xml

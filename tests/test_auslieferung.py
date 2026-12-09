@@ -140,8 +140,8 @@ class DateienDerOberflaeche(unittest.TestCase):
         web_bauen.oberflaeche_pruefen({n: t.encode() for n, t in MINI_DATEIEN.items()})
 
     def test_heutiger_stand_hat_jede_datei_aus_index_html(self):
-        web_bauen.oberflaeche_pruefen(web_bauen.oberflaeche_sammeln(WEB))
         seite = web_bauen.oberflaeche_sammeln(WEB)
+        web_bauen.oberflaeche_pruefen(seite)
         quelle = lesen("index.html")
         for name in web_bauen.SKRIPT.findall(quelle) + web_bauen.STIL.findall(quelle):
             self.assertIn(name, seite)

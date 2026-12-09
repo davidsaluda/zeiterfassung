@@ -9,6 +9,7 @@ von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
 import json
 import os
 import re
+import threading
 from datetime import date, timedelta
 
 from daten import sync
@@ -18,7 +19,7 @@ from daten import konfig
 from kern import regeln
 from daten import sicherung
 from daten import update
-from daten.db import Db, UEBERNAHME_FEHLER
+from daten.db import Db, InzwischenGeaendert, UEBERNAHME_FEHLER
 from routen.eingabe import ADMIN_KOPF, ANMELDEDIENST, SERVER_ADMIN, Fehler, MIT_UPDATE_PRUEFUNG, NICHT_ADMIN, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _datum, _ganze_zahl, _text, _zahl, plattform
 from kern.feiertage import eigene_pruefen
 from kern.regeln import ABSCHNITT_ARTEN, Abschnitt, WT
@@ -30,6 +31,7 @@ SYNC_LAEUFT = "Synchronisieren läuft gerade. Bitte gleich noch einmal speichern
 ABSCHNITT_ID = "id"
 ABSCHNITT_ID_MAX = 2 ** 63 - 1                             # größte Zahl, die SQLite als INTEGER speichert (darüber OverflowError, also 500)
 ABSCHNITT_ID_BEREICH = f"{ABSCHNITT_ID}: 0 bis {ABSCHNITT_ID_MAX}"
+ABSCHNITT_INZWISCHEN = "Abschnitt wurde inzwischen geändert, bitte neu laden."  # z. B. durch das Synchronisieren (neue Nummern); Eingabe bleibt im Formular
 STUNDEN_JE_TAG = "Stunden je Tag: je Arbeitstag (Mo bis Fr) eine Dauer von 0:01 bis 10:00, zum Beispiel 6:30 oder 6,5"
 STUNDEN_NICHT_GEWAEHLT = "Stunden je Tag: {tag} ist kein gewählter Arbeitstag. Erst bei den Arbeitstagen wählen oder das Feld leeren."
 STUNDEN_NULL = "Stunden je Tag: {tag} hat 0 Stunden. Tag abwählen, wenn an dem Tag keine Arbeit ist."
@@ -119,7 +121,18 @@ def abschnitt_speichern(db: Db, p: dict) -> dict:
         aid = db.abschnitt_speichern(Abschnitt(von, bis, stunden, art, ",".join(tage), aid, tagesminuten))
     except konfig.Meldung as e:                              # Netz für alle Wege (auch Synchronisieren und Sicherung): Stunden je Tag passen nicht, Tag doppelt
         raise Fehler(str(e))
+    except InzwischenGeaendert:
+        raise Fehler(ABSCHNITT_INZWISCHEN, 409)
     return {"ok": True, "id": aid}
+
+
+def abschnitt_loeschen(db: Db, aid: int):
+    """Löscht den Abschnitt „aid“; Fehler 409 (ABSCHNITT_INZWISCHEN), wenn es ihn nicht mehr gibt, dann bleibt alles, wie es war."""
+    try:
+        db.abschnitt_loeschen(aid)
+    except InzwischenGeaendert:
+        raise Fehler(ABSCHNITT_INZWISCHEN, 409)
+    return {"ok": True}
 
 
 def abschnitte_json(db: Db):
@@ -198,8 +211,13 @@ def startwerte_eingabe(p: dict) -> dict:
     return werte
 
 
+UPDATE_FELDER = "Erwartet genau eins: an, auto oder gemeldet"
+KEIN_PAKET = "Es liegt keine geprüfte neue Version bereit."
+
+
 class EinstellungenRouten:
     """Routen für Abschnitte, Regeln (Konfig), Profile und die Update-Prüfung; Teil der Klasse Handler (Mixin)."""
+    installieren = None                                     # Desktop: setzt desktop.lauf (App beenden, dann tauscht das Hilfsprogramm)
 
     def _routen_einstellungen(self, m, p, db, demo_an):
         """Bedient Methode „m“ und Pfad „p“, wenn er zu diesem Bereich gehört; sonst NICHT_ZUSTAENDIG."""
@@ -209,10 +227,11 @@ class EinstellungenRouten:
             return abschnitt_speichern(db, self._body())
         g = re.fullmatch(r"/api/abschnitt/(\d{1,9})", p)
         if m == "DELETE" and g:
-            db.abschnitt_loeschen(int(g[1]))
-            return {"ok": True}
+            return abschnitt_loeschen(db, int(g[1]))
         if p == "/api/update" and m in ("GET", "PUT") and self.daten_ordner:
             return self._update(m)
+        if p == "/api/update/installieren" and m == "POST" and self.daten_ordner:
+            return self._update_installieren()
         g = re.fullmatch(r"/api/feiertage/(\d{4})", p)
         if m == "GET" and g:
             return feiertage_json(db, int(g[1]))
@@ -291,19 +310,40 @@ class EinstellungenRouten:
         return NICHT_ZUSTAENDIG
 
     def _update(self, m: str) -> dict:
-        """GET und PUT /api/update (funktionen.md 8.1): Stand der Update-Prüfung lesen, mit {"an": true|false} schalten (je Gerät, geraet.json).
-        Rückgabe: update.stand, nie geraet.json selbst (dort stehen Schlüssel und Token). Fehler: 400, wenn „an“ kein Wahrheitswert ist;
+        """GET und PUT /api/update (funktionen.md 8.1, Schnittstelle U): Stand lesen; PUT mit genau einem Feld: {"an": bool} (Prüfung),
+        {"auto": bool} (Updates automatisch installieren) oder {"gemeldet": "JJJJMMTT.HHMM"} (Hinweis „Neue Version installiert“ gesehen), je Gerät.
+        Rückgabe: update.stand, nie geraet.json selbst (dort stehen Schlüssel und Token). Fehler: 400 bei anderem Körper;
         403 über die freigegebene Oberfläche (8794), dort wird nichts eingestellt, und auf dem Server für alle außer Admins."""
         if m == "PUT":
             if self.fern:
                 raise Fehler(NUR_AM_RECHNER, 403)
             if plattform() == "server" and not self._update_erlaubt():
                 raise Fehler(NICHT_ADMIN, 403)
+            b = self._body()
+            schalter = {"an": update.schalten, "auto": update.schalten_auto, "gemeldet": update.gemeldet}
+            if len(b) != 1 or next(iter(b)) not in schalter:
+                raise Fehler(UPDATE_FELDER)
+            feld = next(iter(b))
             try:
-                update.schalten(self.daten_ordner, self._body().get("an"))
+                schalter[feld](self.daten_ordner, b[feld])
             except konfig.Meldung as e:
                 raise Fehler(str(e))
         return update.stand(self.daten_ordner, self._update_erlaubt())
+
+    def _update_installieren(self) -> dict:
+        """POST /api/update/installieren (Schnittstelle U): nur Windows- und Android-App, nicht über den Fern-Anschluss (403), sonst 404.
+        Ohne geprüftes Paket 409. Windows: Antwort {"ok": true}, danach beendet sich die App und das Hilfsprogramm tauscht; Android: {"ok": true,
+        "huelle": true}, die Oberfläche ruft die Brücke der Hülle."""
+        if plattform() not in update.SELBST:
+            raise Fehler("Nicht gefunden", 404)
+        if self.fern:
+            raise Fehler(NUR_AM_RECHNER, 403)
+        if not update.bereit(self.daten_ordner) or (plattform() == "desktop" and self.installieren is None):
+            raise Fehler(KEIN_PAKET, 409)
+        if plattform() == "android":
+            return {"ok": True, "huelle": True}
+        threading.Timer(0.4, self.installieren).start()     # erst die Antwort senden, dann beenden
+        return {"ok": True}
 
     def _update_erlaubt(self) -> bool:
         """Darf diese Anfrage die Update-Prüfung sehen und schalten? Windows- und Android-App (nicht über den Fern-Anschluss) immer; Server (Docker)

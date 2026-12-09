@@ -134,7 +134,7 @@ class ZuTunKompakt(unittest.TestCase):
         start = lesen("seiten/start.js")
         konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG"))]
         konst += [z for z in lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
-        teile = [block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(")]
+        teile = [block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
 
     def test_ein_hauptknopf_rest_im_menue(self):

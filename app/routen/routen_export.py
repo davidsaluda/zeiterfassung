@@ -28,6 +28,19 @@ NACHWEIS_ABFRAGE_TEXT = ("name", "ort", "vorgesetzt")
 NACHWEIS_ABFRAGE_FEHLER = "Unterschrift: ungültige Angabe"
 
 
+def _frei_pruefer(db):
+    """Prüffunktion Tag -> bool für die Kalender (.ics): True, wenn der Tag frei ist (Wochenende, Feiertag oder eigener freier Tag);
+    die eigenen freien Tage liest sie je Jahr nur einmal."""
+    eigene = {}
+
+    def frei(d):
+        """True, wenn der Tag d frei ist."""
+        if d.year not in eigene:
+            eigene[d.year] = set(db.jahr_einstellung(d.year)["eigene_frei"])
+        return ist_frei(d, eigene[d.year])
+    return frei
+
+
 class ExportRouten:
     """Routen für Zeiträume, Kalender (.ics) und Export; Teil der Klasse Handler (Mixin)."""
 
@@ -41,28 +54,14 @@ class ExportRouten:
                 tage = planung.auswahl_tage(db, g[1])
             except planung.PlanFehler as e:
                 raise Fehler(str(e))
-            eigene = {}
-
-            def frei_p(d):
-                """True, wenn der Tag frei ist (Wochenende, Feiertag oder eigener freier Tag)."""
-                if d.year not in eigene:
-                    eigene[d.year] = set(db.jahr_einstellung(d.year)["eigene_frei"])
-                return ist_frei(d, eigene[d.year])
-            self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), frei_p), "text/calendar; charset=utf-8", self._kalender_kopf("zeiterfassung-planung.ics"))
+            self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), _frei_pruefer(db)), "text/calendar; charset=utf-8", self._kalender_kopf("zeiterfassung-planung.ics"))
             return None
         g = re.fullmatch(r"/api/kalender(?:/(\d{4}))?\.ics", p)
         if m == "GET" and g:                                  # Abwesenheiten als Ganztagstermine (alle Jahre oder ein Jahr; ?arten=urlaub,krank)
             arten = self._kalender_arten()
             tage = [t for t in db.tage_alle() if t.art in arten and (not g[1] or t.datum.year == int(g[1]))]
-            eigene = {}
-
-            def frei(d):
-                """True, wenn der Tag frei ist (Wochenende, Feiertag oder eigener freier Tag)."""
-                if d.year not in eigene:
-                    eigene[d.year] = set(db.jahr_einstellung(d.year)["eigene_frei"])
-                return ist_frei(d, eigene[d.year])
             name = f"zeiterfassung-kalender-{g[1] or 'alle'}.ics"
-            self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), frei), "text/calendar; charset=utf-8", self._kalender_kopf(name))
+            self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), _frei_pruefer(db)), "text/calendar; charset=utf-8", self._kalender_kopf(name))
             return None
         g = NACHWEIS_PFAD.fullmatch(p)
         if m == "GET" and g:

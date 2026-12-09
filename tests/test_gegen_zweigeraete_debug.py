@@ -15,6 +15,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_zweigeraete_debug import PASSWORT, App, freier_anschluss  # noqa: E402
+from daten import sicherung  # noqa: E402
 
 SILVESTER, NEUJAHR = "2032-12-31", "2033-01-01"
 SCHALTTAG = "2032-02-29"
@@ -170,11 +171,13 @@ class GegenZweiProzesseUeberAnmeldedienst(unittest.TestCase):
     Unterprozess). test_geraete_e2e lässt beide Geräte in einem Prozess laufen; dort teilen sie die Regeln (konfig.CFG)."""
 
     def setUp(self):
-        """Anmeldedienst mit einer Person, danach A und B mit Benutzer und Passwort angemeldet und mit demselben Sync-Passwort."""
+        """Sync-Passwort im Datenordner der Person, Anmeldedienst mit ihr, danach A und B mit Benutzer und Passwort angemeldet und mit demselben Sync-Passwort."""
         import test_geraete_e2e as e2e
         self.t = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.t, True)
         daten, personen, profile, _ = e2e.aufbau(self.t)
+        os.makedirs(os.path.join(self.t, "daten-anna"), exist_ok=True)       # Server-Fund 16: ohne Sync-Passwort am Server keine Ablage
+        sicherung.passwort_setzen(os.path.join(self.t, "daten-anna"), PASSWORT)
         pf = e2e.anmeldedienst_starten(daten, personen, profile)
         self.addCleanup(e2e.anmeldedienst_beenden, pf)
         server = f"http://127.0.0.1:{pf.httpd.server_address[1]}"

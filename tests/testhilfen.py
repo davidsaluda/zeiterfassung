@@ -1,0 +1,87 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""Kleine Hilfen, die viele Tests brauchen (vorher je Datei kopiert): Dateien des Repos lesen, JavaScript in Node ausführen, freien Anschluss holen."""
+import http.client
+import json
+import os
+import socket
+import subprocess
+import urllib.error
+import urllib.request
+
+WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WEB = ("app", "web")
+
+
+def quelle_lesen(*teile: str) -> str:
+    """Text (UTF-8) einer Datei; teile relativ zum Stammordner des Repos (auch „ordner/datei“ in einem Teil)."""
+    with open(os.path.join(WURZEL, *teile), encoding="utf-8") as f:
+        return f.read()
+
+
+def web_lesen(*teile: str) -> str:
+    """Text (UTF-8) einer Datei unter app/web, ohne das Zusammenfassen von webtext.lesen („app.js“ ist hier nur die eine Datei)."""
+    return quelle_lesen(*WEB, *teile)
+
+
+def node_json(programm: str, letzte_zeile: bool = False):
+    """Führt programm in Node aus (über stdin: Windows begrenzt die Befehlszeile auf 32767 Zeichen) und liest die Ausgabe als JSON.
+    letzte_zeile: nur die letzte Zeile lesen (davor darf das Programm anderes ausgeben); sonst muss die ganze Ausgabe ein JSON-Wert sein.
+    AssertionError mit der Fehlerausgabe von Node, wenn Node scheitert."""
+    lauf = subprocess.run(["node", "-"], input=programm, capture_output=True, text=True, encoding="utf-8")
+    if lauf.returncode:
+        raise AssertionError(lauf.stderr)
+    return json.loads(lauf.stdout.strip().splitlines()[-1] if letzte_zeile else lauf.stdout)
+
+
+def freier_anschluss() -> int:
+    """Ein gerade freier Anschluss auf 127.0.0.1, nur ein Vorschlag: Bis zum Binden kann ihn ein anderer Prozess nehmen."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+JSON_KOPF = {"Content-Type": "application/json"}
+ROH_LESEN = 64 * 1024
+
+
+def json_anfrage(port: int, methode: str, pfad: str, daten=None, kopf: dict = None, timeout: int = 30) -> tuple:
+    """Anfrage mit JSON-Kopf (kopf ergänzt Kopfzeilen) an 127.0.0.1:port; Rückgabe (Status, Antwort als Objekt)."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        c.request(methode, pfad, body=json.dumps(daten).encode() if daten is not None else None, headers={**JSON_KOPF, **(kopf or {})})
+        r = c.getresponse()
+        return r.status, json.loads(r.read())
+    finally:
+        c.close()
+
+
+def json_aufruf(port: int, methode: str, pfad: str, daten=None) -> tuple:
+    """Anfrage mit JSON-Kopf an 127.0.0.1:port; Rückgabe (Status, Kopfzeilen, Körper), auch bei HTTP-Fehlern."""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{pfad}", method=methode,
+                                 data=json.dumps(daten).encode() if daten is not None else None, headers=JSON_KOPF)
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.headers, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers, e.read()
+
+
+def roh_senden(port: int, anfrage: bytes) -> bytes:
+    """Schickt eine rohe Anfrage an 127.0.0.1:port und liest alles bis zum Schließen der Verbindung."""
+    with socket.create_connection(("127.0.0.1", port), timeout=30) as s:
+        s.sendall(anfrage)
+        teile = []
+        while chunk := s.recv(ROH_LESEN):
+            teile.append(chunk)
+    return b"".join(teile)
+
+
+def geraet_anlegen(basis: str, name: str, passwort: str, dateiname: str) -> tuple:
+    """Legt unter basis/name den Datenordner eines Geräts mit Datenbank dateiname und Sync-Passwort an; Rückgabe (Datenbank, Ordner)."""
+    from daten import sicherung
+    from daten.db import Db
+    ordner = os.path.join(basis, name)
+    os.makedirs(ordner)
+    db = Db(os.path.join(ordner, dateiname), sicherung.geraet_lesen(ordner)["geraet"])
+    sicherung.passwort_setzen(ordner, passwort)
+    return db, ordner

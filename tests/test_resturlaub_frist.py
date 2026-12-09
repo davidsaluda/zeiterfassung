@@ -4,13 +4,12 @@ danach automatisch angespart (höchstens die Hälfte des Vorjahresanspruchs, hö
 bis 31.03., danach verfällt er voraussichtlich, außer „Resturlaub behalten“. Alle Werte von Hand gerechnet."""
 import json
 import os
-import tempfile
 import unittest
 from datetime import date, timedelta
 from unittest import mock
 
 from daten import konfig, sync
-from daten.db import Db, SYNC_META, meta_eintrag_gueltig
+from daten.db import SYNC_META, meta_eintrag_gueltig
 from kern import bericht, planung, zutun
 from kern import urlaub as ur
 from kern.regeln import Abschnitt
@@ -18,6 +17,7 @@ from routen.eingabe import Fehler
 from routen.routen_zeiten import tag_speichern
 from tests.test_gegen_eigenfrist import EigenBasis, hinweise
 from tests.test_gegen_resturlaub import heute_ist
+from tests import vorlage  # noqa: E402
 
 BEAMTE = {"dienstverhaeltnis": "beamte_by"}
 ANGESTELLT = {"dienstverhaeltnis": "angestellt"}
@@ -50,7 +50,7 @@ class Grundlage(unittest.TestCase):
     def setUp(self):
         """Legt eine Datenbank mit 10 Urlaubstagen im Januar 2025 und Urlaub vom 29.06. bis 01.07.2026 an."""
         self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.frisch()
         for d in _werktage(date(2025, 1, 13), 10):
             self.db.tag_setzen(d, 0, 0, "urlaub", "")
         for d in (date(2026, 6, 29), date(2026, 6, 30), date(2026, 7, 1)):
@@ -222,8 +222,6 @@ class BeamteBayern(Grundlage):
             self.db.tag_setzen(d, 0, 0, "urlaub", "")
         jw = zutun.jahreswechsel(self.db, date(2027, 1, 5), {})
         self.assertNotIn("ansparen", [s["id"] for s in (jw or {}).get("schritte", [])])
-        with self.assertRaises(zutun.AnsparFehler):
-            zutun.jahreswechsel_ansparen(self.db, date(2027, 1, 5), 3)
 
 
 class Angestellte(Grundlage):
@@ -282,10 +280,6 @@ class Angestellte(Grundlage):
             u = self.stand()
         self.assertEqual((u["frist_offen"], u["rest"]), (6, 30))
 
-    def test_ansparen_von_hand_nicht_mehr(self):
-        with self.assertRaises(zutun.AnsparFehler):
-            zutun.jahreswechsel_ansparen(self.db, date(2026, 1, 20), 3)
-
 
 class Demo(unittest.TestCase):
     """Dauerregel Demo: Mit Modul Urlaub zeigt die Demo einen Resturlaub aus dem Vorjahr mit Frist, ohne Modul keinen."""
@@ -298,7 +292,7 @@ class Demo(unittest.TestCase):
         """Liefert den Urlaubsstand einer mit Demo-Tagen befüllten Datenbank nach den übergebenen Regeln."""
         from daten import demo
         konfig.aendern(werte, "rueckwirkend")
-        db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        db = vorlage.frisch()
         demo.befuellen(db, heute, 1)
         return bericht.urlaub_stand(db, heute.year)
 
@@ -319,7 +313,7 @@ class Dienstverhaeltnis(unittest.TestCase):
     def setUp(self):
         """Legt eine Datenbank mit 10 Tagen Übertrag aus 2026 an."""
         self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = vorlage.frisch()
         self.db.uebertrag_setzen(2026, 10)
 
     def test_ab_werk_angestellt(self):
@@ -494,7 +488,7 @@ class EigeneFrist(Grundlage):
         """Schwerbehinderung (30 + 5), 2025 nur 3 Tage genommen (Grundlage: 10, hier eigene Datenbank): Rest 32 = Zusatz 2 + Erholung 30.
         Frist 30.06., ansparen: angespart nur aus Erholung, höchstens 15; 2026 vor der Frist 2 Tage → offen 30, angespart 15, verfallen 15
         (davon 2 Zusatz). Gleiche Zahlen wie Beamte Bayern."""
-        db = Db(os.path.join(tempfile.mkdtemp(), "z.db"))
+        db = vorlage.frisch()
         for d in _werktage(date(2025, 7, 1), 3):
             db.tag_setzen(d, 0, 0, "urlaub", "")
         for d in (date(2026, 6, 29), date(2026, 6, 30)):

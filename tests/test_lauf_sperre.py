@@ -155,6 +155,78 @@ class LaufSperre(unittest.TestCase):
     def test_unittest_ist_testlauf(self):
         self.assertTrue(ECHT_IM_TESTLAUF())                              # dieser Test läuft selbst unter python -m unittest
 
+    def anstellen(self, pid: int, name: str = "frueher", vor_s: float = 60):
+        """Legt einen Wartenden wie ein anderer Lauf an, der seit vor_s Sekunden wartet."""
+        start = time.time() - vor_s
+        datei = f"{lauf_sperre.WARTE_PRAEFIX}{int(start * 1e9):020d}-{pid}.txt"
+        with open(os.path.join(self.ordner, datei), "w", encoding="utf-8") as f:
+            f.write(f"{pid}\n{start}\n{name}\n")
+        return datei
+
+    def test_frueher_wartender_geht_vor(self):
+        """Befund 08.12.2026: Bei vielen Teams griff, wer zufällig beim Freiwerden nachsah; ein Lauf wartete 600 s ohne Test. Jetzt in der Reihe."""
+        self.belegen(1, os.getppid(), "pruef_design")
+        self.anstellen(os.getppid())
+        meldungen = []
+        with self.assertRaises(Warten):
+            with lauf_sperre.platz("x", warten=lambda s: (_ for _ in ()).throw(Warten(s)), melden=meldungen.append):
+                self.fail("Platz vor einem früher Wartenden")
+        self.assertIn("1 vor diesem Lauf in der Reihe", meldungen[0])
+
+    def test_toter_wartender_haelt_niemanden_auf(self):
+        tot = subprocess.Popen([sys.executable, "-c", "pass"])
+        tot.wait()
+        datei = self.anstellen(tot.pid)
+        with lauf_sperre.platz("x", warten=lambda _s: self.fail("gewartet hinter totem Wartenden"), melden=lambda _t: None):
+            self.assertEqual(self.dateien(), ["platz-1.txt"])
+        self.assertNotIn(datei, self.dateien())
+
+    def test_liegengebliebener_wartender_haelt_niemanden_auf(self):
+        """Ein hart beendeter Wartender (Zeitlimit des Werkzeugs) lässt seine Datei liegen; vergibt Windows die PID neu, sähe er lebend aus.
+        Zählt darum nur, wer seine Datei frisch hält (WARTE_FRIST_S)."""
+        datei = self.anstellen(os.getppid())
+        alt = time.time() - lauf_sperre.WARTE_FRIST_S - 5
+        os.utime(os.path.join(self.ordner, datei), (alt, alt))
+        with lauf_sperre.platz("x", warten=lambda _s: self.fail("gewartet hinter liegengebliebenem Wartenden"), melden=lambda _t: None):
+            pass
+        self.assertEqual([], self.dateien())
+
+    def test_wartender_haelt_seine_datei_frisch(self):
+        self.belegen(1, os.getppid())
+        self.belegen(2, os.getppid())
+        frisch = []
+
+        def warten(_sekunden):
+            """Ersatz für das Warten: merkt die Änderungszeit der eigenen Wartedatei, die erst alt gemacht wird; beim zweiten Mal Abbruch."""
+            pfad = next(os.path.join(self.ordner, d) for d in self.dateien() if d.startswith(lauf_sperre.WARTE_PRAEFIX))
+            frisch.append(time.time() - os.path.getmtime(pfad) < lauf_sperre.WARTE_FRIST_S)
+            os.utime(pfad, (0, 0))
+            if len(frisch) == 2:
+                raise Warten(_sekunden)
+
+        with self.assertRaises(Warten):
+            with lauf_sperre.platz("x", warten=warten, melden=lambda _t: None):
+                pass
+        self.assertEqual([True, True], frisch)
+
+    def test_wartender_meldet_jede_minute(self):
+        """Damit ein Agent sieht, dass der Lauf wartet und nicht hängt: Die Meldung nennt die Wartezeit und kommt je Minute neu."""
+        self.belegen(1, os.getppid())
+        self.belegen(2, os.getppid())
+        uhr, meldungen = [1000.0], []
+
+        def warten(sekunden):
+            """Ersatz für das Warten: stellt die Uhr vor; nach drei Minuten Abbruch."""
+            uhr[0] += sekunden
+            if uhr[0] > 1000 + 3 * 60:
+                raise Warten(sekunden)
+
+        with mock.patch.object(lauf_sperre, "UHR", lambda: uhr[0]), self.assertRaises(Warten):
+            with lauf_sperre.platz("x", warten=warten, melden=meldungen.append):
+                pass
+        self.assertEqual([m.rsplit("gewartet ", 1)[1] for m in meldungen], ["0 min)", "1 min)", "2 min)", "3 min)"])
+        self.assertEqual([], [d for d in self.dateien() if d.startswith(lauf_sperre.WARTE_PRAEFIX)])   # Wartender abgemeldet
+
 
 class Einbau(unittest.TestCase):
     """Die schweren Läufe nehmen einen Platz (Quelltext), keine eigene Kopie der Lebend-Prüfung."""

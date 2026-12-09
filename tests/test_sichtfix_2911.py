@@ -76,8 +76,8 @@ class GeraeteTexte(unittest.TestCase):
 
     def test_leer_text_nach_hinweis_so_gross_wie_der_hinweis(self):
         css = norm(lesen("grundlage.css"))
-        self.assertIn("font-size:13px", "".join(bloecke(css, ".hinweis+.leer:not(.card)")))
-        self.assertRegex(css, r"body\[data-design=web\]\.hinweis,[^{]*body\[data-design=web\]\.hinweis\+\.leer:not\(\.card\)[^{]*\{font-size:14px\}")
+        self.assertIn("font-size:var(--schrift-3)", "".join(bloecke(css, ".hinweis+.leer:not(.card)")))
+        self.assertRegex(css, r"body\[data-design=web\]\.hinweis,[^{]*body\[data-design=web\]\.hinweis\+\.leer:not\(\.card\)[^{]*\{font-size:var\(--schrift-4\)\}")
 
 
 class FreizeitNullSaldo(unittest.TestCase):

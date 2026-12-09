@@ -10,7 +10,7 @@ from daten import konfig, papierkorb, stempel
 from daten.db import TAG_FELDER
 from kern import regeln
 from kern.regeln import Tag
-from tests.vorlage import frisch
+from tests.vorlage import frisch, standard_db
 
 TAG = date(2030, 3, 12)                                  # Dienstag nach regeln.KAPPZEIT_AB, kein Feiertag
 STICHTAG = date(2026, 11, 26)                            # regeln.KAPPZEIT_AB als Zahl
@@ -31,9 +31,7 @@ class MitRegelnAbWerk(unittest.TestCase):
 
     def setUp(self):
         """Leere Datenbank und Regeln ab Werk, danach wieder zurückgesetzt."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
     def buchen(self, art: str, beginn: datetime, ende: datetime, **kw) -> dict:
         """Startet die Uhr um beginn und bucht „Gehen“ um ende."""
@@ -385,11 +383,11 @@ class RegelnRaender(unittest.TestCase):
         self.assertEqual([e[4] for e in liste], [360])
 
     def test_ueberlappende_eintraege_ab_dem_fruehesten_kommen(self):
-        """Reine Rechnung mit überlappenden Einträgen 08:00–15:00 und darin 10:00–11:40: Pflichtpause über 08:00–15:00 (30 Minuten),
-        abgezogen vom zuletzt begonnenen Eintrag. Seit der Endprüfung vom 26.11.2026 entsteht so ein Tag nicht mehr: Kommen, Gehen und Speichern
+        """Reine Rechnung mit überlappenden Einträgen 08:00–15:00 und darin 10:00–11:40: die gemeinsame Zeit zählt einmal (K4, vorher [420, 70]),
+        die Pflichtpause über 08:00–15:00 (30 Minuten) geht vom Eintrag davor ab, weil der darin liegende nichts mehr zählt. Seit der Endprüfung vom 26.11.2026 entsteht so ein Tag nicht mehr: Kommen, Gehen und Speichern
         lehnen die Überschneidung ab (tests/test_stempel_grenzen.py, UeberschneidungMitDerUhr); die Rechnung bleibt für ältere Daten bestimmt."""
         liste, _ = regeln.tag_rechnen([["ho", 480, 900, 0, 0], ["dst", 600, 700, 0, 0]], TAG, False)
-        self.assertEqual([e[4] for e in liste], [420, 70])
+        self.assertEqual([e[4] for e in liste], [390, 0])
 
 
 def _vorher(ho: int = 480) -> dict:

@@ -1,17 +1,9 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Funde der Fach-Abnahme Runde 2.7, Team A: Stempel-Leiste im Raster, Symbole der mittleren Taste, Kontrast der Zahl am Symbol,
 Breite der unteren Leiste, Wortwahl „Speicherort“ und die Karte „App prüfen“. Prüft den Quelltext; das Aussehen belegt die Design-Prüfung."""
-import os
 import re
 import unittest
-
-WEB = os.path.join(os.path.dirname(__file__), "..", "app", "web")
-
-
-def lesen(*teile) -> str:
-    """Inhalt einer Datei unter app/web als Text."""
-    with open(os.path.join(WEB, *teile), encoding="utf-8") as f:
-        return f.read()
+from tests.testhilfen import web_lesen as lesen  # noqa: E402
 
 
 def regeln(css: str) -> list:

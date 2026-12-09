@@ -2,7 +2,8 @@
 """Maschinenweite Lauf-Sperre: höchstens PLAETZE schwere Läufe gleichzeitig (Testsuite, Design-Prüfung, Android-Bau), egal aus welcher Arbeitskopie.
 
 Je Platz eine Datei platz-<n>.txt im Ordner LAUF_SPERRE_ORDNER (Vorgabe: <Temp>/zeiterfassung-laeufe) mit PID, Startzeit und Name, exklusiv angelegt.
-Ein Platz, dessen Prozess nicht mehr läuft oder der älter als PLATZ_FRIST_S ist, ist verwaist und wird frei. Wer keinen Platz bekommt, wartet.
+Ein Platz, dessen Prozess nicht mehr läuft oder der älter als PLATZ_FRIST_S ist, ist verwaist und wird frei. Wer keinen Platz bekommt, wartet in der
+Reihe (Datei warte-<Ankunft>-<PID>.txt): wer früher kam, greift zuerst.
 Abschalten: LAUF_SPERRE=aus. Plätze nehmen nur die Blätter (tests_laufen.main, pruef_design.pruefen, Android-Bau in alles_bauen), nie ein Lauf,
 der selbst einen dieser Läufe startet; sonst warteten zwei Bauten gegenseitig auf ihre eigenen Tests."""
 import atexit
@@ -18,6 +19,9 @@ ORDNER_NAME = "zeiterfassung-laeufe"
 SCHALTER = "LAUF_SPERRE"
 AUS = "aus"
 WARTEN_S = 5
+WARTE_PRAEFIX = "warte-"                                             # Datei je wartendem Lauf (_anstellen): die Reihe nach Ankunft
+WARTE_FRIST_S = 60                                                   # ein Wartender erneuert seine Datei alle WARTEN_S; älter ist sie liegengeblieben
+UHR = time.monotonic                                                 # misst die Wartezeit der Meldung; in Tests ersetzbar
 PLATZ_FRIST_S = 6 * 60 * 60                                          # länger läuft kein Lauf; ein älterer Platz ist verwaist (Windows vergibt PIDs neu)
 LOESCH_SPERRE = ".loesch"                                             # Endung der Lösch-Sperre je Platz (_verwaist_freigeben)
 LOESCH_SPERRE_FRIST_S = 30                                           # so lange dauert kein Freigeben; eine ältere Lösch-Sperre ist verwaist
@@ -130,30 +134,91 @@ def _freigeben(pfad: str) -> None:
             os.remove(pfad)
 
 
+def _anstellen(name: str) -> str:
+    """Stellt diesen Lauf in die Warte-Reihe: Datei WARTE_PRAEFIX<Startzeit in ns>-<PID>.txt (der Name sortiert nach Ankunft), Inhalt wie ein Platz.
+    -> Pfad der Datei."""
+    pfad = os.path.join(ordner(), f"{WARTE_PRAEFIX}{time.time_ns():020d}-{os.getpid()}.txt")
+    with open(pfad, "w", encoding="utf-8") as f:
+        f.write(f"{os.getpid()}\n{time.time()}\n{name}\n")
+    return pfad
+
+
+def _wartet(pfad: str, inhalt: str) -> bool:
+    """Ob der Wartende dieser Datei noch wartet: Er hält sie frisch (jünger als WARTE_FRIST_S) und sein Prozess läuft. Eine frische leere Datei
+    wird gerade geschrieben. Ein hart beendeter Wartender (Zeitlimit) fällt so nach WARTE_FRIST_S heraus, auch wenn seine PID neu vergeben ist."""
+    try:
+        if time.time() - os.path.getmtime(pfad) >= WARTE_FRIST_S:
+            return False
+    except OSError:
+        return False
+    try:
+        return not inhalt or laeuft(int(inhalt.split("\n")[0]))
+    except ValueError:
+        return False
+
+
+def _vor_mir(eigene: str) -> int:
+    """Zahl der Wartenden (_wartet), die vor eigene (Pfad aus _anstellen) angekommen sind. Die anderen Wartedateien werden entfernt, damit ein
+    abgestürzter Lauf niemanden aufhält."""
+    vor = 0
+    for datei in sorted(os.listdir(ordner())):
+        pfad = os.path.join(ordner(), datei)
+        if not datei.startswith(WARTE_PRAEFIX) or datei >= os.path.basename(eigene):
+            continue
+        inhalt = _lesen(pfad)
+        if inhalt is not None and _wartet(pfad, inhalt):
+            vor += 1
+        elif inhalt is not None:
+            with contextlib.suppress(OSError):
+                os.remove(pfad)
+    return vor
+
+
+def _belegte() -> list:
+    """Wer die Plätze hält (je „name PID n seit hh:mm“); verwaiste Plätze werden dabei freigegeben (_verwaist_freigeben)."""
+    belegt = []
+    for nr in range(1, PLAETZE + 1):
+        pfad = os.path.join(ordner(), f"platz-{nr}.txt")
+        inhalt = _lesen(pfad)
+        wer = "" if inhalt is None else _belegt_von(inhalt, pfad)
+        if wer:
+            belegt.append(wer)
+        elif inhalt is not None:
+            _verwaist_freigeben(pfad, inhalt)
+    return belegt
+
+
+def _greifen(name: str):
+    """Versucht, einen freien Platz exklusiv anzulegen. -> Pfad oder None."""
+    for nr in range(1, PLAETZE + 1):
+        pfad = os.path.join(ordner(), f"platz-{nr}.txt")
+        if _anlegen(pfad, name):
+            return pfad
+    return None
+
+
 def _belegen(name: str, warten, melden) -> str:
-    """Wartet, bis ein Platz frei ist, und belegt ihn. -> Pfad der Platz-Datei."""
+    """Wartet in der Reihe (wer früher kam, greift zuerst), bis ein Platz frei ist, und belegt ihn. Solange gewartet wird, kommt die Meldung bei
+    jeder Änderung und mindestens je Minute (die Wartezeit steht darin), damit ein Wartender nicht wie ein Hänger aussieht. -> Pfad der Platz-Datei."""
     os.makedirs(ordner(), exist_ok=True)
-    letzte = ""
-    while True:
-        belegt = []
-        for nr in range(1, PLAETZE + 1):
-            pfad = os.path.join(ordner(), f"platz-{nr}.txt")
-            if _anlegen(pfad, name):
+    reihe, beginn, letzte = _anstellen(name), UHR(), ""
+    try:
+        while True:
+            belegt, vor = _belegte(), _vor_mir(reihe)
+            pfad = _greifen(name) if vor < PLAETZE - len(belegt) else None
+            if pfad:
                 return pfad
-            inhalt = _lesen(pfad)
-            wer = "" if inhalt is None else _belegt_von(inhalt, pfad)
-            if wer:
-                belegt.append(wer)
-                continue
-            if inhalt is not None:
-                _verwaist_freigeben(pfad, inhalt)
-            if _anlegen(pfad, name):
-                return pfad
-        meldung = f"warte auf Lauf-Platz ({len(belegt)} belegt: {', '.join(belegt)})"
-        if meldung != letzte:                                        # nicht alle WARTEN_S dieselbe Zeile
-            melden(meldung)
-            letzte = meldung
-        warten(WARTEN_S)
+            meldung = (f"warte auf Lauf-Platz ({len(belegt)} belegt: {', '.join(belegt)}; {vor} vor diesem Lauf in der Reihe, "
+                       f"gewartet {int(UHR() - beginn) // 60} min)")
+            if meldung != letzte:                                    # nicht alle WARTEN_S dieselbe Zeile, aber je Minute eine
+                melden(meldung)
+                letzte = meldung
+            with contextlib.suppress(OSError):
+                os.utime(reihe)                                      # frisch halten (_wartet), sonst gälte dieser Lauf als liegengeblieben
+            warten(WARTEN_S)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(reihe)
 
 
 @contextlib.contextmanager

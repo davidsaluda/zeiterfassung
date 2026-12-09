@@ -6,7 +6,6 @@ die Knöpfe der Fehlerseite und die Antwort der Web-App, wenn der Browser-Speich
 import json
 import os
 import shutil
-import subprocess
 import sys
 import unittest
 
@@ -14,16 +13,12 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from test_webapp import js_auszug  # noqa: E402
 from webtext import lesen  # noqa: E402
+from tests.testhilfen import node_json as node  # noqa: E402
 
 KERN = lesen("mobil/web/kern.js", os.path.join(HIER, ".."))
 GRUNDLAGE = lesen("grundlage.js")
 KOPF_NEU, KOPF_ALT = "X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner"   # neuer Anmeldedienst schickt beide, ein alter nur KOPF_ALT
 NICHT_BEREIT_STATUS = 503
-
-
-def node(prog: str) -> dict:
-    """Führt das JavaScript prog mit node aus und liefert die eine JSON-Zeile, die es ausgibt."""
-    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
 
 def api_fehler(status: int, kopf: dict | None = None, koerper: str = "{}", ohne_netz: bool = False) -> dict:
@@ -33,9 +28,9 @@ def api_fehler(status: int, kopf: dict | None = None, koerper: str = "{}", ohne_
              f'async () => new Response({json.dumps(koerper)}, {{status: {status}, headers: {json.dumps(kopf or {})}}})')
     prog = "\n".join([
         'let ADMIN = false, BENUTZER = "", GELADEN = "", NEUE_VERSION = false, SCHREIBEN_OFFEN = 0;',
-        'const abmeldenKnopf = () => {}, neueVersionMelden = () => {}, syncBald = () => {}, fehlerMerken = () => {};   // fehlerMerken: Fehlerprotokoll (eigene Tests)',
+        'const abmeldenKnopf = () => {}, neueVersionMelden = () => {}, syncBald = () => {}, fehlerMerken = () => {}, eingabeGespeichert = () => {};   // fehlerMerken: Fehlerprotokoll, eingabeGespeichert: Merker (eigene Tests)',
         f'globalThis.fetch = {holen};',
-        *(js_auszug(GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KOPF_DIENST", "FEHLER_SPEICHER", "NICHT_BEREIT_STATUS", "api")),
+        *(js_auszug(GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KOPF_DIENST", "FEHLER_SPEICHER", "NICHT_BEREIT_STATUS", "RUECKGAENGIG_ENDE", "api")),
         'api("PUT", "/tag", {a: 1}).then(() => console.log(JSON.stringify({ok: true})), e => console.log(JSON.stringify('
         '{meldung: e.message, status: e.status ?? null, anmelden: !!e.anmelden, ohneNetz: !!e.ohneNetz, offen: SCHREIBEN_OFFEN})));'])
     return node(prog)

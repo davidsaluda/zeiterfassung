@@ -5,19 +5,20 @@ const meldung = t => `<div class="fehler" role="alert">${esc(festText(t))}</div>
 // Formularfehler (WCAG 3.3.1): zeigt text im Kasten box (role=alert, braucht eine id) und verbindet ihn über aria-describedby mit dem Feld, um das es geht;
 // das Feld gilt bis zur nächsten Eingabe als fehlerhaft (aria-invalid) und bekommt den Fokus, damit man gleich verbessern kann. Der Dienst nennt das Feld
 // nur im Text („Wochenstunden: …“): felder ordnet Textanfänge Feldern zu. Ohne Feld hängt der Kasten am Knopf, der gesendet hat (er behält den Fokus),
-// damit der Fehler beim Zurückgehen dorthin wieder hörbar ist. zeitfelder (CSS-Auswahl): lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen
-// (ZEIT_UNGUELTIG_ANFANG), gilt das erste Zeitfeld daraus, dessen Zeit sich nicht lesen lässt, und die Meldung bekommt seinen Namen davor (UX-Prüfung 05.12.2026).
-function formFehler(box, text, {feld = null, felder = [], zeitfelder = ""} = {}) {
+// damit der Fehler beim Zurückgehen dorthin wieder hörbar ist; hat kein Knopf den Fokus (Safari fokussiert Knöpfe beim Tippen nicht, Enter im Feld nimmt
+// ihn weg), bekommt ihn knopf, sonst bliebe er in einem Feld, das der Bildlauf zur Meldung aus dem Bild schiebt (Design-Lauf 09.12.2026).
+// zeitfelder (CSS-Auswahl): lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen (ZEIT_UNGUELTIG_ANFANG), gilt das erste Zeitfeld daraus, dessen Zeit sich nicht lesen lässt, und die Meldung bekommt seinen Namen davor (UX-Prüfung 05.12.2026).
+function formFehler(box, text, {feld = null, felder = [], zeitfelder = "", knopf = null} = {}) {
   const treffer = (felder.find(([anfang]) => text.startsWith(anfang)) || [])[1], zeitfeld = !feld && !treffer && zeitfelder && text.startsWith(ZEIT_UNGUELTIG_ANFANG) ? zeitFeldFalsch(document, zeitfelder) : null;
   if (zeitfeld) text = mitFeldName(zeitfeld, text);
   box.innerHTML = meldung(text); zahlVorProzentFest(box); box.scrollIntoView({block: "nearest"});   // Zeitspanne der Meldung („00:00 bis 23:59“) bleibt eine Zeile
-  const f = feld || (treffer && $(treffer)) || zeitfeld, ziel = f || document.activeElement?.closest("button");
+  const f = feld || (treffer && $(treffer)) || zeitfeld, ziel = f || document.activeElement?.closest("button") || knopf;
   if (!ziel) return;
   ziel.setAttribute("aria-describedby", box.id);
   if (f) {
     f.closest("details")?.setAttribute("open", "");                // sonst bekäme ein Feld im zugeklappten Teil keinen Fokus
     f.setAttribute("aria-invalid", "true"); f.addEventListener("input", () => f.removeAttribute("aria-invalid"), {once: true}); f.focus(); f.scrollIntoView({block: "nearest"});   // hatte f den Fokus schon, rollt focus() nicht
-  }
+  } else if (document.activeElement !== ziel) { ziel.focus({preventScroll: true}); ziel.scrollIntoView({block: "nearest"}); }
 }
 // Name eines Feldes für Meldungen: der Text seiner Beschriftung (<label for>) ohne Zusätze in Elementen („Ende <small>(jetzt vorbelegt)</small>“ heißt „Ende“)
 // oder aria-label, in der Blockliste des Tages (#e-liste) mit dem Namen des Blocks davor
@@ -85,8 +86,10 @@ const WERTPAAR = /(?<=\d) (von|bis|aus) (?=[+−]?\d)/g;
 const SPANNE = /(?<=\d)–(?=\d)/g;
 // Ordnungszahl und Wort („1. Weihnachtstag“, „3. Oktober“) bleiben zusammen; ein Datum davor („31.03. Danach“) nicht, darum keine Ziffer oder Punkt vor der Zahl.
 const ORDNUNGSZAHL = /(?<=(?<![\d.])\d{1,2}\.) (?=\p{L})/gu;
+// Name der Tagesgrenze („10-Stunden-Grenze“, stempeluhr.grenzeName) bricht an keinem Bindestrich: geschützte Bindestriche U+2011, nur in der Anzeige.
+const STUNDEN_GRENZE = /(\d)-(Stunden)-(Grenze)/g;
 // Text mit festen Angaben (nur die Anzeige, gespeicherte Werte bleiben): Zahl und % bzw. Einheit und Wertpaare mit geschütztem Leerzeichen, Zeitspanne mit Wortverbinder.
-const festText = t => String(t).replace(ZAHL_VOR_PROZENT, "$1\u00a0%").replace(ZAHL_VOR_EINHEIT, "\u00a0").replace(WERTPAAR, "\u00a0$1\u00a0").replace(SPANNE, "–\u2060").replace(ORDNUNGSZAHL, "\u00a0");
+const festText = t => String(t).replace(ZAHL_VOR_PROZENT, "$1\u00a0%").replace(ZAHL_VOR_EINHEIT, "\u00a0").replace(WERTPAAR, "\u00a0$1\u00a0").replace(SPANNE, "–\u2060").replace(ORDNUNGSZAHL, "\u00a0").replace(STUNDEN_GRENZE, "$1\u2011$2\u2011$3");
 // Wendet festText auf alle Texte unter wurzel an.
 function zahlVorProzentFest(wurzel) {
   const gang = document.createTreeWalker(wurzel, NodeFilter.SHOW_TEXT);
@@ -578,6 +581,30 @@ function lokalesNetzHinweis() {
 function lokalesNetzHinweiseWeg() { document.querySelectorAll(".lokales-netz").forEach(e => e.remove()); }
 // Zurück in der App (etwa aus den Einstellungen): Ist das Recht jetzt da, verschwinden die Hinweise.
 function lokalesNetzPruefen() { if (!document.hidden && !lokalesNetzFehlt()) lokalesNetzHinweiseWeg(); }
+
+// ---- Selbst-Update der Android-App (Schnittstelle U, A6): Ohne „Unbekannte Apps installieren“ installiert die Hülle nie, darum ein Hinweis mit Weg dorthin.
+const UPDATE_ERLAUBNIS_FEHLT = "Für automatische Updates einmal „Unbekannte Apps installieren“ für die Zeiterfassung erlauben.";
+const UPDATE_GERAETE_SEITE = "#/einstellungen/geraete";   // dort steht die Karte „Neue Version“ mit dem Fehler des letzten Versuchs
+const UPDATE_NICHT_INSTALLIERT = "Update nicht installiert. Mehr unter";   // danach weg() zur Geräte-Seite
+// Fehlt der Android-App die Erlaubnis? Nur die Hülle kennt updateErlaubt; Windows, Server und Browser haben sie nicht (dann nie ein Hinweis).
+function updateErlaubnisFehlt() { return window.ZeiterfassungHuelle?.updateErlaubt?.() === false; }
+// Hinweis mit Knopf „Einstellung öffnen“, solange die Erlaubnis fehlt; u: Antwort von GET /api/update. Bei art "link" oder mit
+// „Updates automatisch installieren“ aus installiert die App nie selbst, dann kein Hinweis.
+function updateErlaubnisHinweis(u) {
+  if (u?.art === "link" || u?.auto === false || !updateErlaubnisFehlt()) return "";
+  // ohne Hülle um die Knöpfe: als direktes Kind der Karte bekommen sie den Abstand zum Kartenrand (.card>.knoepfe)
+  return `<p class="hinweis update-erlaubnis">${UPDATE_ERLAUBNIS_FEHLT}</p><div class="knoepfe update-erlaubnis"><button type="button" ${kl("updateErlaubnisOeffnen")}>Einstellung öffnen</button></div>`;
+}
+// Öffnet die Systemeinstellung „Unbekannte Apps installieren“ für die eigene App (Brücke der Hülle).
+function updateErlaubnisOeffnen() { window.ZeiterfassungHuelle?.updateErlaubnisOeffnen?.(); }
+// Zurück in der App (etwa aus der Systemeinstellung): Ist die Erlaubnis jetzt da, verschwinden die Hinweise, ohne die Seite neu zu zeichnen.
+function updateErlaubnisPruefen() { if (!document.hidden && !updateErlaubnisFehlt()) document.querySelectorAll(".update-erlaubnis").forEach(e => e.remove()); }
+// Rückruf der Hülle nach jedem Installationsergebnis (nur ein Wahrheitswert, nie ein Text von Android): Auf der Geräte-Seite neu zeichnen
+// (lädt GET /api/update und zeigt dessen Feld fehler), sonst bei einem Fehlschlag ein kurzer Hinweis dorthin.
+function updateAntwort(ok) {
+  if (location.hash.startsWith(UPDATE_GERAETE_SEITE)) zeigen();
+  else if (ok !== true) toast(`${UPDATE_NICHT_INSTALLIERT} ${weg("einstellungen", "geraete")}.`);
+}
 // Öffnet die Einstellungen dieser App; Android fragt nach zweimal Ablehnen nicht mehr selbst.
 function lokalesNetzEinstellungen() { window.ZeiterfassungHuelle?.einstellungenOeffnen?.(); }
 // Knopf „Erlauben“: fragt nach dem Recht; erteilt verschwinden nur die Hinweise (getippte Eingaben bleiben stehen), sonst öffnen die Einstellungen der App.
@@ -771,7 +798,7 @@ function neuSchalten(an) { speicher.s(NEU_ZEIGEN, an ? "" : NEU_AUS); }
 // Karte „Neu in dieser Version“ (Einstellungen, Aussehen): Schalter für dieses Gerät und Link auf die Neuigkeiten im Wiki.
 function neuKarte() {
   const an = speicher.l(NEU_ZEIGEN, "") !== NEU_AUS;
-  return `<div class="card"><h2>Neu in dieser Version</h2><div class="zeile"><span>Nach einem Update zeigen<br><small>kurzer Hinweis auf die Neuigkeiten, gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="neuSchalten" aria-label="Neu in dieser Version nach einem Update zeigen"></div><p>${wikiLink("Neuigkeiten im Wiki", NEU_WIKI)}</p></div>`;
+  return `<div class="card"><h2>Neu in dieser Version</h2><div class="zeile"><span>Nach einem Update zeigen<br><small>kurzer Hinweis auf die Neuigkeiten, gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="neuSchalten" data-nur-geraet aria-label="Neu in dieser Version nach einem Update zeigen"></div><p>${wikiLink("Neuigkeiten im Wiki", NEU_WIKI)}</p></div>`;
 }
 // ---- Hilfen: Art-Wahl (Homeoffice ist vorausgewählt), Toast
 function artWahl(id, wert, frage) {
@@ -787,6 +814,13 @@ const artWert = id => (document.querySelector(`#${id} button.on`) || {dataset: {
 const TOAST_MIN_MS = 3200, TOAST_MS_JE_ZEICHEN = 60;
 // Das Meldungsfeld unten (role=status); wird bei Bedarf angelegt.
 function toastFeld() { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); } return t; }
+// Beim Start der Windows- und Android-App, einmal nach einem Selbst-Update: „Neue Version installiert“ (GET /api/update installiert), danach gemerkt (PUT gemeldet).
+async function updateInstalliertMelden() {
+  const u = await api("GET", "/update").catch(() => null);
+  if (!u?.installiert) return;
+  toast(`Neue Version installiert: ${versionText(u.installiert)}.`, 8000);
+  api("PUT", "/update", {gemeldet: u.installiert}).catch(() => {});
+}
 // Meldung oben am Bildschirm (gut sichtbar über der Leiste), sonst wie toast().
 function meldungOben(text) { toast(text, undefined, true); }
 // Anzeigedauer einer Meldung nach der Länge des Textes.
@@ -806,9 +840,9 @@ function jahresPrognoseHtml(p) {
   if (!p) return "";
   let satz;
   if (p.status === "ueber") satz = `<b class="rot">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
-    ? `Auch mit Büro an allen restlichen Tagen bleibt es über ${KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
+    ? `Auch mit Büro an allen restlichen Tagen bleibt es über ${p.grenze ?? KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
     : `Es fehlen noch mindestens ${tage(p.noetig_tage)} Büro (etwa ${komma(p.noetig_je_woche)} pro Woche).`}`;
-  else satz = `<b>${p.quote_ende}</b> am Jahresende. Noch <b>${p.reserve} Std.</b> (${tage(p.reserve_tage)}) HO-Luft bis ${KONFIG.ho_grenze} %.`;
+  else satz = `<b>${p.quote_ende}</b> am Jahresende. Noch <b>${p.reserve} Std.</b> (${tage(p.reserve_tage)}) HO-Luft bis ${p.grenze ?? KONFIG.ho_grenze} %.`;
   // Markiert ist die Kachel, die genau die angezeigte Rechnung ist: von Hand gewählt oder Automatisch mit ganzer Zahl (gleiche Rechnung, gleiche Quote).
   const kacheln = p.varianten.map(v => `<button type="button" class="${v.rot ? "rot" : ""} ${v.rate === p.rate ? "gew" : ""}" ${kl("bueroSetzen", String(v.rate))} aria-label="${tage(v.rate)} Büro pro Woche annehmen, Quote ${v.quote}${v.rot ? ", über der Grenze" : ""}"><b>${v.quote}</b><small>${tage(v.rate)}</small></button>`).join("");
   return `<div class="prognose ${p.status}"><span>Jahr ${p.jahr}</span><div>${satz}<br><small>Annahme: ${anzahl(p.restwochen, "Woche", "Wochen")} Rest, ${tage(p.rate)} Büro pro Woche${p.rate_hand ? "" : " (automatisch)"}, Rest Homeoffice.</small>
@@ -818,11 +852,11 @@ function jahresPrognoseHtml(p) {
 // Wählt die Annahme „Büro pro Woche“ der Jahres-Prognose (leer = automatisch).
 async function bueroSetzen(w) { try { await api("PUT", "/buero", {rate: w}); zeigen(); } catch (e) { toastFehler(e.message); } }
 
-// ---- Quote-Ring: Anteil 0–1, Marke bei der HO-Grenze (Einstellung, Voreinstellung 80 %)
-function ring(q, text, rot) {
+// ---- Quote-Ring: Anteil 0–1, Marke bei der HO-Grenze (aus der Antwort für den Zeitraum, sonst die heutige Einstellung, Voreinstellung 80 %)
+function ring(q, text, rot, grenze = KONFIG.ho_grenze) {
   // 80-%-Marke: kleiner Dreieckspfeil außen am Ring (Spitze zeigt auf die Bahn) mit der Beschriftung „80 %“.
   const R = 52, U = 2 * Math.PI * R, p = q === null ? 0 : Math.min(1, q);
-  const phi = (KONFIG.ho_grenze / 100) * 2 * Math.PI, sx = Math.sin(phi), sy = -Math.cos(phi), nx = -sy, ny = sx;       // Richtung nach außen (sx, sy), quer dazu (nx, ny)
+  const phi = (grenze / 100) * 2 * Math.PI, sx = Math.sin(phi), sy = -Math.cos(phi), nx = -sy, ny = sx;       // Richtung nach außen (sx, sy), quer dazu (nx, ny)
   // Punkt der Zeichnung in Richtung der HO-Grenze, im Abstand r und seitlich um q2 verschoben.
   const pt = (r, q2 = 0) => `${(64 + r * sx + q2 * nx).toFixed(1)},${(64 + r * sy + q2 * ny).toFixed(1)}`;
   const spitze = R + 7.5, basis = R + 15.5;
@@ -838,8 +872,8 @@ function ring(q, text, rot) {
   }
   return `<div class="ring ${rot ? "rot" : ""}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle class="bahn" cx="64" cy="64" r="${R}"/>
     ${p > 0 ? `<circle class="fort" cx="64" cy="64" r="${R}" stroke-dasharray="${(U * p).toFixed(1)} ${U.toFixed(1)}"/>` : ""}</svg>
-    ${mitGrenze() ? `<svg class="m80" viewBox="0 0 128 128" aria-hidden="true"><polygon points="${pt(spitze)} ${pt(basis, 5)} ${pt(basis, -5)}"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}">${KONFIG.ho_grenze} %</text></svg>` : ""}
-    <div class="mitte"><b>${text}</b><small>HO-Quote</small>${mitGrenze() ? `<span class="sr">, Grenze ${KONFIG.ho_grenze} %</span>` : ""}</div></div>`;
+    ${mitGrenze() ? `<svg class="m80" viewBox="0 0 128 128" aria-hidden="true"><polygon points="${pt(spitze)} ${pt(basis, 5)} ${pt(basis, -5)}"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}">${grenze} %</text></svg>` : ""}
+    <div class="mitte"><b>${text}</b><small>HO-Quote</small>${mitGrenze() ? `<span class="sr">, Grenze ${grenze} %</span>` : ""}</div></div>`;
 }
 // Öffnet das Eintragen für heute (springt vorher in den aktuellen Monat).
 function heuteEintragen() {

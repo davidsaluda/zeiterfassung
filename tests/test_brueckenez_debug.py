@@ -13,14 +13,13 @@ import unittest
 from datetime import date, timedelta
 
 from daten import demo, konfig, sync
-from daten.db import Db
 from kern import bericht, planung, regeln
 from kern import urlaub as ur
 from kern.regeln import Abschnitt
 from routen import routen_einstellungen as re_einst
 from routen import routen_zeiten as rz
 from routen.eingabe import Fehler
-from tests.vorlage import frisch
+from tests.vorlage import frisch, standard_db
 
 HEUTE = date(2026, 11, 26)
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "web")
@@ -78,9 +77,7 @@ class BerichtOhneStunden(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen zurück und legt eine Temp-Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = Db(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.db = standard_db(self)
 
     def vorschlaege(self, j: int) -> list:
         """Vorschläge des Jahres j und Prüfung: kein Urlaubstag und kein freier Tag (von bis bis) im Abschnitt ohne Stunden."""
@@ -148,9 +145,7 @@ class Basis(unittest.TestCase):
 
     def setUp(self):
         """Setzt die Voreinstellungen zurück und legt eine frische Datenbank an."""
-        konfig.zuruecksetzen()
-        self.addCleanup(konfig.zuruecksetzen)
-        self.db = frisch()
+        self.db = standard_db(self)
 
 
 class SperreAlleOhneStunden(Basis):

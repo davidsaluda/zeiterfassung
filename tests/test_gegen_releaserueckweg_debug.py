@@ -330,6 +330,14 @@ class GegenRueckweg(unittest.TestCase):
         self.starten()
         self.assertEqual(["app"], [os.path.basename(b[2]) for b in self.befehle if b[0] == "robocopy"])
 
+    def test_spiegeln_laesst_lokale_reste_stehen(self):
+        """Fund 18 (08.12.2026): Der Rückweg kopiert ausrollen.OHNE nicht mit, also löscht /MIR beim Zurückspiegeln solche Dateien am Ziel
+        nicht; dieselben Ausschlüsse wie beim Ausrollen."""
+        befehle = []
+        with mock.patch.object(zurueck, "starten", lambda argv, name: befehle.append(argv) or subprocess.CompletedProcess(argv, 1, "", "")):
+            zurueck.spiegeln("q", "z")
+        self.assertEqual(list(zurueck.ausrollen.ROBOCOPY_AUSSCHLUSS), befehle[0][-len(zurueck.ausrollen.ROBOCOPY_AUSSCHLUSS):])
+
     def test_kein_heimnetz_im_skript(self):
         """Skript nennt keine IP-Adresse und keinen festen Server-Pfad."""
         with open(zurueck.__file__, encoding="utf-8") as f:

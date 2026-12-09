@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Nur damit die Erinnerung „Gehen vergessen?“ nach einem Neustart des Geräts wieder geplant ist (Erinnerung.neuPlanen); kein Netz, keine Daten. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Selbst-Update (Auftrag 08.12.2026): Die App übergibt die geprüfte APK des neuesten Release an Android (Update.java). Einmal muss die Person
+         „Unbekannte Apps installieren“ erlauben. Ab Android 12 ohne Rückfrage nur mit dem zweiten Recht (Beleg doku/update-beleg-0812), darunter fragt Android jedes Mal. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:label="@string/app_name"
@@ -29,7 +33,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|fontScale|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -38,6 +42,12 @@
             <!-- Kurzbefehle am App-Symbol: Kommen Homeoffice, Kommen Büro, Gehen -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Ziel der Kurzbefehle und Widget-Knöpfe (Fund 1, 08.12.2026): nicht exportiert, nur die App selbst und der Launcher (für ihre Kurzbefehle) starten ihn.
+             Die exportierte Activity nimmt keinen Kurzbefehl an, sonst könnte jede App Kommen oder Gehen buchen. -->
+        <activity-alias
+            android:name=".Kurzbefehl"
+            android:targetActivity=".MainActivity"
+            android:exported="false" />
         <!-- „In Kalender übernehmen“: reicht nur die eine Kalenderdatei an die Kalender-App weiter (Leseerlaubnis je Aufruf). -->
         <provider
             android:name=".Kalender"
@@ -63,5 +73,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Ergebnis der Update-Installation: nicht exportiert, nur der eigene PendingIntent des PackageInstallers erreicht ihn. -->
+        <receiver
+            android:name=".Update$Ergebnis"
+            android:exported="false" />
     </application>
 </manifest>

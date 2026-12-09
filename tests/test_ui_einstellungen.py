@@ -302,7 +302,7 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
         gruppen = json.loads(datei("module").split("const MODUL_GRUPPEN = ")[1].split(";")[0])
         self.assertEqual([g for g, _ in gruppen], ["Übersicht", "Zeit", "Homeoffice", "Abwesenheit", "Auswertung", "Daten", "Hilfe"])
         self.assertEqual(gruppen[1][1][:2], ["woche", "monat"])
-        self.assertEqual(gruppen[3][1], ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank"])
+        self.assertEqual(gruppen[3][1], ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank", "dienstbefreiung"])
         alle = [m for _, l in gruppen for m in l]
         self.assertEqual(sorted(alle), sorted(m for m in konfig.MODULE if m not in konfig.MODULE_OHNE_SCHALTER))   # jedes Modul genau einmal
         self.assertIn("Jeder Reiter ist ein Modul, nur Übersicht, Tag und Einstellungen bleiben immer.", datei("module"))
@@ -326,9 +326,19 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
         g = datei("geraete")
         k = funktion(g, "updateKarte")
         self.assertIn("u.verfuegbar", k)
-        self.assertIn("Alle 30 Tage nach einer neuen Version fragen", k)
+        self.assertIn("Nach einer neuen Version fragen", k)
+        self.assertNotIn("Alle 30 Tage nach einer neuen Version fragen", k)        # ab Werk (automatisch installieren) fragt die App täglich
+        self.assertIn("täglich, solange Updates automatisch installiert werden, sonst alle 30 Tage", k)
         self.assertIn('api("PUT", "/update", {an})', funktion(g, "updateSchalten"))
+        self.assertIn("zeigen()", funktion(g, "updateSchalten"))                 # aus verwirft ein geladenes Paket: Karte neu zeichnen
         self.assertNotIn("github.com", g)                                       # die Oberfläche fragt GitHub nie selbst
+
+    def test_update_texte_hilfe(self):
+        """Datenschutz-Satz zum Update ohne Holpern, Grenze wie im Code (update.MAX_PAKET), für Nutzer einheitlich „64 MB“ wie README und Anleitungen."""
+        h = lesen("seiten/hilfe.js")
+        self.assertIn("Der Server (Docker) und die Web-App laden nichts herunter und installieren nichts.", h)
+        self.assertIn("höchstens 64&nbsp;MB.", h)
+        self.assertNotIn("MiB", h)
 
     def test_verwaltung_hinweis_und_einmal_code(self):
         g = datei("geraete")

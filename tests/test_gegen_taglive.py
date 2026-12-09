@@ -26,7 +26,7 @@ from datetime import datetime
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
-from webtext import lesen, skripte  # noqa: E402
+from webtext import block, lesen, skripte  # noqa: E402
 from tests.vorlage import frisch  # noqa: E402
 from daten import konfig, stempel  # noqa: E402
 
@@ -135,13 +135,13 @@ globalThis.fetch = () => new Promise(() => {}); globalThis.navigator = __leer();
 
 
 def sekundentakt() -> str:
-    """Alle Anweisungen setInterval(…) in Spalte 0 von anlauf.js (darunter der Sekundentakt der Uhr), ohne den Rest des App-Starts.
-    Grenze: ein Takt, der nur über setTimeout-Ketten oder innerhalb einer Funktion von anlauf.js entsteht, wird nicht ausgeführt."""
+    """Alle Anweisungen setInterval(…) in Spalte 0 von anlauf.js (darunter der Sekundentakt der Uhr) samt der Funktion sekundenTakt, ohne den Rest
+    des App-Starts. Grenze: ein Takt, der nur über setTimeout-Ketten oder innerhalb einer anderen Funktion von anlauf.js entsteht, wird nicht ausgeführt."""
     js = lesen("anlauf.js")
     takte = [m.group(0) for m in re.finditer(r"\nsetInterval\([^\n]*\);(?=\n)|\nsetInterval\([^\n]*\n(?:[ \t][^\n]*\n)*?\}[^\n]*\);(?=\n)", js)]
-    if not any(f"}}, {ZEIT_TAKT_MS});" in t for t in takte):
+    if not any(f"setInterval(sekundenTakt, {ZEIT_TAKT_MS});" in t for t in takte):
         raise AssertionError("Sekundentakt in anlauf.js nicht gefunden")
-    return "\n".join(takte)
+    return "\n".join([block(js, "function sekundenTakt("), *takte])
 
 
 def oberflaeche(aufruf: str, fest: str, hash_: str, stempel_: dict, antworten: dict, konfig_: dict = None) -> dict:

@@ -32,7 +32,6 @@ export const BRUECKEN_ZU = `speicher.s("ho_bruecken_alle", "");`;
 // Urlaub-Seite: Module (nur im Browser, die Demo sperrt Regel-Änderungen), Ansicht, Zeitraum der Planung, oben
 export const URLAUB_START = ({aus = [], ansicht = "einfach"} = {}) => `${PLAN_ZEITRAUM} KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), ...${JSON.stringify(aus)}]}; seitenCacheLeeren(); navAnpassen();
   speicher.s("ho_urlaub_ansicht", "${ansicht}"); ${BRUECKEN_ZU} await zeigen(); await __ruhig();
-  if (document.querySelector("#pl-von")) { __f("#pl-von", __plan.von); __f("#pl-bis", __plan.von); await __ruhig(); }
   document.querySelectorAll("#inhalt details").forEach(x => x.open = false); scrollTo(0, 0);`;
 // Antwort von GET /urlaub/<Jahr> ergänzt (nur angezeigt, nichts gespeichert)
 export const URLAUB_ALS = mehr => `const echt = api; api = async (m, p, b) => m === "GET" && String(p).startsWith("/urlaub/") ? {...await echt(m, p, b), ...${JSON.stringify(mehr)}} : echt(m, p, b); await zeigen();`;
@@ -99,9 +98,9 @@ export const HINTERGRUENDE = ["aurora", "verlauf", "uni"];
 // Arten, die der Hintergrund-Zwilling meldet: Farben (Schrift, Bedienelemente) und Kanten (KANTEN_MESSEN, einmal je Zwilling); übriges Layout misst der Zustand
 // selbst schon, sonst stünde es 18-mal da.
 export const HINTERGRUND_ARTEN = ["kontrast", "rand3", "kante"];
-// Kanten auf ganzen Pixeln zur Laufzeit (Regel des Entwicklers 02.12.2026, statisch: tests/test_design_ganze_pixel.py): Kopf, Leisten, Glas-Flächen, Karten, Dialoge.
-const KANTEN_TEILE = ["#huelle > header", "#seite", "#nav", ".kopfleiste", "#zu-heute", "#menue", "#schnell", ".jahr", "#fab", "#inhalt .card", "#blatt", "dialog[open]", "[role=dialog]", "[role=alertdialog]"];   // Blatt und Rückfrage: Rolle in blatt.js
-const KANTEN_SEITEN = ["left", "right", "top", "width"];              // wie KANTEN in test_design_ganze_pixel.py
+// Kanten auf ganzen Pixeln zur Laufzeit (Regel des Entwicklers 02.12.2026, statisch: tests/test_design_ganze_pixel.py): Kopf, Leisten, Glas-Flächen, Karten, Fußzeile, Dialoge.
+const KANTEN_TEILE = ["#huelle > header", "#seite", "#nav", ".kopfleiste", "#zu-heute", "#menue", "#schnell", ".jahr", "#fab", "#inhalt .card", ".fuss", "#blatt", "dialog[open]", "[role=dialog]", "[role=alertdialog]"];   // Blatt und Rückfrage: Rolle in blatt.js
+const KANTEN_SEITEN = ["left", "right", "top", "bottom", "width", "height"];              // wie KANTEN in test_design_ganze_pixel.py
 const KANTEN_TOLERANZ = 0.01;                                         // px: Rauschen der Layout-Einheiten
 // Mess-Skript: meldet je Teil mit einer Kante abseits ganzer Pixel einen Fund „kante“ (Zahl und erstes Beispiel). Geometrie hängt nicht an Akzent und
 // Hintergrund, darum einmal je Zwilling.

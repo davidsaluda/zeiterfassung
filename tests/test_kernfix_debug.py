@@ -159,7 +159,7 @@ class GanzeTageSpeichern(MitStand):
         """Sammel-Import: die Tage davor im selben Zug zählen auf das Limit (buendel)."""
         self.db.startwerte_setzen({"ab": "2037-09-01", "ho_min": 0, "dst_min": 0, "urlaub": 0, "gleittage": 19, "krank": 0, "kind_krank": 0,
                                    "gleitzeit_min": 0, "freizeit_min": 0}, sichern=False)
-        buendel = []
+        buendel = rz.Vormerkung()
         rz.tag_speichern(self.db, {"datum": "2037-09-02", "art": "gleittag", "ho": "", "dst": ""}, buendel)
         with self.assertRaises(rz.Fehler):
             rz.tag_speichern(self.db, {"datum": "2037-09-03", "art": "gleittag", "ho": "", "dst": ""}, buendel)

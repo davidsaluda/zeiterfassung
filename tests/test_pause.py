@@ -255,7 +255,7 @@ class Daten(unittest.TestCase):
         for falsch in ({**neu, "gehen": 400}, {**neu, "pause": -1}, {**neu, "kommen": "7:30"}):
             with self.assertRaises(ValueError):
                 sync._wert_tag("2030-03-05", falsch)
-        self.assertEqual(TAG_FELDER[-3:], ("kommen", "gehen", "pause"))                         # Reihenfolge wie die Parameter von Db._tag_schreiben
+        self.assertEqual(TAG_FELDER[-4:], ("kommen", "gehen", "pause", "befreit"))   # befreit seit 09.12.2026 (Dienstbefreiung)                         # Reihenfolge wie die Parameter von Db._tag_schreiben
 
     def test_sicherung_prueft_die_zeiten(self):
         gut = {"ho": 480, "dst": 0, "art": "", "notiz": "", "kommen": 450, "gehen": 960, "pause": 30}
