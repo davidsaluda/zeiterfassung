@@ -269,7 +269,7 @@ export const DEMO_AUFGEKLAPPT = [
     const oben = Math.min(innerHeight, ...fest.map(e => e.getBoundingClientRect().top)); console.log("minus-abstand", JSON.stringify({letzte, oben, innerHeight}));
     if (letzte > oben + 1) throw new Error(\`Seitenende unter der festen Leiste: \${letzte} > \${oben}\`); h.scrollIntoView({block: "center"});`]),
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("urlaub"),
   ["urlaub/planen-alter-tag/kombi", "urlaub", `await (async () => { ${PLAN_ALTER_TAG} })();
 ${SONDER_LAUF}`, {sonder: true, vorher: ALTER_TAG_ANLEGEN}],

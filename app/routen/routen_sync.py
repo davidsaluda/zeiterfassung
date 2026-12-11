@@ -7,7 +7,6 @@ Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit ei
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
 import os
 import re
-import secrets
 import time
 
 from daten import demo
@@ -21,8 +20,9 @@ from kern import zutun
 from routen.anschluesse import _freigabe, _oberflaeche, freigabe_an, freigabe_schalten, oberflaeche_schalten, oberflaeche_stand
 from routen.eingabe import Fehler, MIT_ADRESSE, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _text, base64_lesen, plattform
 from routen.kopplung import _KOPPEL_SCHLOSS, _kopplung, koppeln_annehmen, koppeln_starten
-from routen.ziele import ADRESSE, ANMELDE_MAX, ablage_einrichten, eigene_ablage, github_verbinden, github_ziel, netz_ziel
+from routen.ziele import ABLAGE_GERAETE, ADRESSE, ANMELDE_MAX, ablage_einrichten, eigene_ablage, github_verbinden, github_ziel, netz_ziel
 
+BELEGE_FALSCH = f"Belege: Liste mit höchstens {sicherung.KURZ_PRUEFEN_MAX} Dateien erwartet"
 KEINE_SYNCDATEI = "Noch keine Sync-Datei. Erst „Jetzt synchronisieren“ wählen."
 KURZ = 6                                                  # Kurzform der Gerätekennung auf der Karte, wie sync.andere_geraete „kurz“
 SYNC_IM_NAMEN = re.compile(r"abgleich-[0-9a-f]{16}")     # Gerätekennung im Namen einer hereingeholten Sync-Datei (Browser-Fassung)
@@ -33,7 +33,7 @@ def _anschluss_fehler(port: int, schalten, *args, **kw) -> None:
     try:
         schalten(*args, **kw)
     except OSError:
-        raise Fehler(f"Der Anschluss {port} ist auf diesem Gerät belegt. Die Freigabe geht gerade nicht.")
+        raise Fehler(f"Der Port {port} ist auf diesem Gerät belegt. Die Freigabe geht gerade nicht.")
 
 
 def _offen_an() -> dict:
@@ -62,6 +62,20 @@ class SyncRouten:
         ziele = (self._ziel(), frei, netz_ziel(ordner, warten=warten, melden=melden), github_ziel(ordner, pruefen=pruefen, warten=warten))
         return [z for z in ziele if z is not None]
 
+    def _passwort_setzen(self, b: dict) -> None:
+        """POST …/passwort (Sync und Handysicherung): Passwort festlegen. Ein kürzeres, älteres gilt nur, wenn es eine vorhandene Sync-Datei öffnet:
+        an den Speicherorten dieses Geräts (erst gefragt, wenn es kurz ist) oder in „belege“ (Liste mit höchstens KURZ_PRUEFEN_MAX Dateien als Base64,
+        die Web-App vom eigenen Server holt sie selbst; sonst 400). Belege nimmt nur die Web-App: Die anderen Fassungen lesen ihre Speicherorte selbst,
+        dort bewiese eine mitgeschickte Datei nichts."""
+        def ziele():
+            """Die Ziele erst beim ersten Zugriff: Ein langes Passwort fragt keinen Speicherort."""
+            yield from self._sync_ziele()
+        belege = b.get("belege") or []
+        if not isinstance(belege, list) or len(belege) > sicherung.KURZ_PRUEFEN_MAX:
+            raise Fehler(BELEGE_FALSCH)
+        belege = [base64_lesen(beleg, "Beleg") for beleg in belege]
+        sicherung.passwort_setzen(self.daten_ordner, b.get("passwort"), ziele=ziele(), belege=belege if plattform() == "browser" else [])
+
     def _sync(self, m: str, p: str, demo_an: bool, db=None) -> dict:
         """Synchronisierung der lokalen Fassungen (Desktop, Handy) über den Cloud-Ordner. Auf einem Server gibt es diese Adressen nicht.
         db: die Datenbank der Anfrage (im Demo-Modus die Demo); daraus entstehen dort die Beispielgeräte der Liste."""
@@ -72,8 +86,7 @@ class SyncRouten:
             stand = self._sync_stand()
             if not demo_an or db is None:
                 return stand
-            andere = demo.geraete_fuer(db, plattform())
-            return {**stand, "andere_geraete": andere, "geraete_aktiv": len(andere) + 1}
+            return demo.sync_stand(stand, demo.geraete_fuer(db, plattform()))
         if sync.aus(ordner):                                 # Modul „Sync“ aus: nichts senden, lesen, koppeln oder einstellen
             raise Fehler(sync.ABGESCHALTET, 403)
         if m == "POST" and p == "/api/abgleich/abmelden" and plattform() == "browser" and not demo_an and not self.fern:   # Web-App: Der letzte Sync (über Dateien) ist durch
@@ -86,20 +99,26 @@ class SyncRouten:
         b = self._body()
         if self.fern and p not in ("/api/abgleich/jetzt", "/api/abgleich/entscheiden"):
             raise Fehler(NUR_AM_RECHNER, 403)
-        unerreicht = False
+        unerreicht, hinweis = False, ""
         try:
             if m == "PUT" and p == "/api/abgleich":
                 self._sync_einstellen(ordner, b)
             elif m == "POST" and p in ("/api/abgleich/koppeln", "/api/abgleich/koppeln/annehmen"):
-                self._sync_koppeln(ordner, p, b)
+                hinweis = self._sync_koppeln(ordner, p, b)
             elif m == "POST" and p == "/api/abgleich/server-abmelden" and plattform() in MIT_ADRESSE:
                 sicherung.geraet_aendern(ordner, ablage_schluessel="", ablage_geraet="", ablage_fehler="")    # nur hier: Am Server entfernt das Gerät die Person selbst
             elif m == "POST" and p == "/api/abgleich/passwort":
-                sicherung.passwort_setzen(ordner, b.get("passwort"))
+                self._passwort_setzen(b)
             elif m == "POST" and p == "/api/abgleich/jetzt":
                 unerreicht = self._sync_jetzt(ordner, b)
             elif m == "POST" and p == "/api/abgleich/einlesen" and plattform() == "browser":
                 self._sync_einlesen(ordner, b)
+            elif m == "POST" and p == "/api/abgleich/netz-bestaetigen" and plattform() in MIT_ADRESSE:   # „Ist das dein Heimnetz?“ – Ja
+                anschluesse.netz_bestaetigen(ordner)
+                anschluesse.freigabe_angleichen(ordner)
+            elif m == "POST" and p == "/api/abgleich/handy-entfernen" and plattform() == "desktop":   # S5: ein Handy an 8794 abmelden (nur am Rechner)
+                if not anschluesse.handy_entfernen(ordner, b.get("id")):
+                    raise Fehler(anschluesse.HANDY_UNBEKANNT)
             elif m == "POST" and p == "/api/abgleich/entfernen":     # ein anderes Gerät aus der Synchronisierung nehmen (nur seine Sync-Datei)
                 sync.entfernen(ordner, self._sync_ziele(), b.get("name"), _text(b.get("passwort"), "Passwort") or None)
             elif m == "POST" and p == "/api/abgleich/nachweis" and plattform() == "browser":
@@ -119,7 +138,7 @@ class SyncRouten:
             raise Fehler(str(e), NICHT_ERREICHBAR if von_selbst else 400, WIEDERHOLEN_KENNUNG if wiederholen else "")   # die Web-App versucht es nach der Staffel wieder
         self.antworten.clear()
         self.gepackt.clear()
-        return {"ok": True, **self._sync_stand(), **({"unerreicht": True} if unerreicht else {})}
+        return {"ok": True, **self._sync_stand(), **({"unerreicht": True} if unerreicht else {}), **({"hinweis": hinweis} if hinweis else {})}
 
     def _sync_einstellen(self, ordner: str, b: dict) -> None:
         """PUT /api/abgleich: eigener Name, Automatik, Ordner, Server, GitHub, Freigabe und Oberflächen-Freigabe dieses Geräts einstellen.
@@ -142,9 +161,11 @@ class SyncRouten:
                 anschluesse.freigabe_merken(ordner, adresse)   # an in diesem Netz, sofort (siehe freigabe_merken)
             if "oberflaeche" in an:                      # die Oberfläche dieses Rechners für das eigene Handy im selben Netz (iPhone: Safari)
                 neu["oberflaeche"] = self._oberflaeche_einstellen(ordner, an["oberflaeche"], ip if an["oberflaeche"] else "")
+                if an["oberflaeche"]:
+                    anschluesse.netz_bestaetigen(ordner, ip)   # ausdrücklich eingeschaltet: dieses Netz gilt als bestätigt
             sicherung.geraet_aendern(ordner, **neu)
         except BaseException:
-            self._einstellen_zuruecknehmen(ordner, vorher, offen, neu.keys() | an.keys() | {"oberflaeche_zugang"})
+            self._einstellen_zuruecknehmen(ordner, vorher, offen, neu.keys() | an.keys() | {"oberflaeche_zugang", "oberflaeche_code_bis", "oberflaeche_handys"})
             raise
 
     def _einstellen_zuruecknehmen(self, ordner: str, vorher: dict, offen: dict, felder) -> None:
@@ -206,23 +227,25 @@ class SyncRouten:
             raise Fehler(anschluesse.KEIN_NETZ)
 
     def _oberflaeche_einstellen(self, ordner: str, an: bool, ip: str):
-        """8794 schalten. Jedes Einschalten gibt ein neues Zugangsgeheimnis (ein alter Code gilt nicht mehr). -> Wert für geraet.json „oberflaeche“
-        (Adresse oder False). Fehler, wenn der Anschluss belegt ist."""
+        """8794 schalten. Jedes Einschalten vergisst Code und verbundene Handys (ein alter QR-Code oder ein altes Cookie gilt nicht mehr). -> Wert für
+        geraet.json „oberflaeche“ (Adresse oder False). Fehler, wenn der Anschluss belegt ist."""
         if an and _oberflaeche["dienst"] is None:
-            sicherung.geraet_aendern(ordner, oberflaeche_zugang=secrets.token_hex(16))
+            anschluesse.handys_vergessen(ordner)
         _anschluss_fehler(anschluesse.OBERFLAECHE_PORT, oberflaeche_schalten, self.__class__, ordner, an, adresse=ip)
         return ip or False
 
-    def _sync_koppeln(self, ordner: str, p: str, b: dict) -> None:
-        """POST /api/abgleich/koppeln startet die Kopplung per Code; …/koppeln/annehmen nimmt den Code eines anderen Geräts an und synchronisiert gleich."""
+    def _sync_koppeln(self, ordner: str, p: str, b: dict) -> str:
+        """POST /api/abgleich/koppeln startet die Kopplung per Code; …/koppeln/annehmen nimmt den Code eines anderen Geräts an und synchronisiert gleich.
+        -> Hinweis für die Antwort (GitHub-Verbindung des anderen Geräts nicht übernommen, koppeln_annehmen), sonst ""."""
         if plattform() not in MIT_ADRESSE:
             raise Fehler("Die Kopplung per Code gibt es nur in der Windows-App und in den Handy-Apps")
         if p.endswith("/koppeln"):
             koppeln_starten(self.__class__, ordner)
             self._ablage_synchronisieren(ordner)              # sonst fände das neue Gerät beim ersten Sync noch keine Datei dieses Geräts (0 Tage)
-        else:
-            koppeln_annehmen(ordner, b.get("code"), ersetzen=b.get("bestaetigt") is True)
-            sync.synchronisieren(self.db, ordner, netz_ziel(ordner, melden=True))
+            return ""
+        hinweis = koppeln_annehmen(ordner, b.get("code"), ersetzen=b.get("bestaetigt") is True)
+        sync.synchronisieren(self.db, ordner, netz_ziel(ordner, melden=True))
+        return hinweis
 
     def _ablage_synchronisieren(self, ordner: str) -> None:
         """Rund ums Koppeln: mit der eigenen Ablage synchronisieren (eigene Datei ablegen, die des neuen Geräts lesen). Ein Fehler bleibt still:
@@ -280,6 +303,8 @@ class SyncRouten:
         (leer: nur gemerkte Schlüssel). Rückgabe {"nachweis": Hex}, leer ohne passenden Schlüssel. Fehler 400, wenn „vorher“ keine Summe ist.
         Mit „loeschen“ (seit 22.11.2026, Gerät entfernen) gilt der Nachweis dem Löschen der Datei eines anderen Geräts wie bei NetzZiel.loeschen
         (leerer Inhalt LOESCH_INHALT, „vorher“ Pflicht); nie für die eigene Datei. Der Schlüssel bleibt in der App; die Oberfläche reicht nur den Nachweis weiter."""
+        if "lesen" in b:
+            return self._lese_nachweise(ordner, b)
         vorher = _text(b.get("vorher"), "vorher")
         if vorher and not sicherung.SUMME.fullmatch(vorher):
             raise Fehler("vorher: Prüfsumme aus der Liste des Speicherorts erwartet")
@@ -293,6 +318,21 @@ class SyncRouten:
         sync.schreib_schluessel_setzen(ordner, halter, _text(b.get("passwort"), "Passwort") or None)
         inhalt = sicherung.LOESCH_INHALT if name != eigene else self._eigene_syncdatei(name, False)
         return {"nachweis": halter.nachweis_holen(name, inhalt) or ""}
+
+    def _lese_nachweise(self, ordner: str, b: dict) -> dict:
+        """POST /api/abgleich/nachweis mit „lesen“ (seit 10.12.2026, S2): Lese-Nachweise für die Dateien der Ablage in einer Anfrage (sonst je Datei
+        einmal PBKDF2). Eingabe: „ablage“ (Ankündigung mit Zufallszahl), „lesen“ (höchstens ziele.ABLAGE_GERAETE Sync-Namen), „passwort“ (leer: nur
+        gemerkte Schlüssel). Rückgabe {"nachweise": {Name: Hex}}, leer ohne passenden Schlüssel. Fehler 400 bei falschen Namen."""
+        namen = b.get("lesen")
+        if not (isinstance(namen, list) and len(namen) <= ABLAGE_GERAETE and all(isinstance(n, str) and sicherung.SYNC_NAME.fullmatch(n) for n in namen)):
+            raise Fehler("lesen: Liste von Sync-Dateien aus der Liste des Speicherorts erwartet")
+        halter = sicherung.NetzZiel("")                      # trägt nur Ankündigung und Schlüssel, öffnet nie eine Verbindung
+        halter.ankuendigung = sicherung.ankuendigung_lesen(b.get("ablage"))
+        sync.schreib_schluessel_setzen(ordner, halter, _text(b.get("passwort"), "Passwort") or None)
+        a = halter.ankuendigung
+        if not (a and a["zufall"] and halter.schreib_schluessel):
+            return {"nachweise": {}}
+        return {"nachweise": {n: sicherung.lese_nachweis(halter.schreib_schluessel, a["salz"], a["zufall"], n) for n in namen}}
 
     def _eigene_syncdatei(self, name: str, demo_an: bool) -> bytes:
         """Die eigene Synchronisierungsdatei aus dem Ziel. Fehler 404, wenn es (noch) keine gibt oder kein Ziel; OSError, wenn das Ziel nicht erreichbar ist."""
@@ -312,6 +352,7 @@ class SyncRouten:
     def _sync_stand(self) -> dict:
         """Der Stand der Synchronisierung für die Oberfläche. Am Handy der freigegebenen Oberfläche nur die Grundangaben; sonst mit GitHub-Repo (nie das Token), am Desktop auch Ordner, Server und Oberflächen-Freigabe."""
         d = {"plattform": plattform(), "fern": self.fern, "stand": self.db.gen, **sync.stand(self.db, self.daten_ordner, self._ziel())}   # stand: ändert sich mit jedem Schreiben, auch durch den Sync im Hintergrund
+        d["alt_tage"] = zutun.SYNC_ALT_TAGE                    # ab da nennt die Statuszeile „Länger nicht synchronisiert“, dieselbe Grenze wie „Zu tun“
         if d.get("fehler_ziele"):                             # Wolke und Seite nennen fehlgeschlagene Ziele mit dem Text von „Zu tun“ (nur Namen, nie Repo oder Pfad)
             d["fehler_text"] = zutun.sync_fehler_text(d, None)
         if self.fern:                                         # das Handy an der freigegebenen Oberfläche: Eingerichtet wird am Rechner
@@ -329,6 +370,8 @@ class SyncRouten:
             d["server"] = sicherung.geraet_lesen(self.daten_ordner)["ablage_adresse"]
         if plattform() in MIT_ADRESSE:
             d["freigabe"] = freigabe_an(self.daten_ordner)
+            if anschluesse.netz_frage(self.daten_ordner):    # nur dann: die Form der Antwort ohne Frage hält der Golden Master fest
+                d["netz_frage"] = True
             if g.get("freigabe") and not d["freigabe"]:      # eingeschaltet, hier aber zu: anderes Netz, ohne Netz oder Wert einer älteren Fassung
                 d["freigabe_pausiert"] = True                # nur dann: Die Form der Antwort ohne Freigabe hält der Golden Master (tests/altstand/routen.json) fest
             d["server_anmeldung"] = {"angemeldet": bool(g["ablage_schluessel"]), "geraet": g["ablage_geraet"] if g["ablage_schluessel"] else "", "fehler": g["ablage_fehler"]}   # nie den Schlüssel

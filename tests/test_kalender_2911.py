@@ -158,18 +158,17 @@ class FeiertagImPlanenBlatt(unittest.TestCase):
 
 
 class FeiertagFarbe(unittest.TestCase):
-    """P10: eigenes Token --c-feiertag in Hell und beiden Dunkel-Sätzen, Kontrast AA auf dem Kartengrund, Regeln für beide Raster."""
+    """P10: eigenes Token --c-feiertag in Hell und Dunkel (ein Dunkel-Satz seit Plan 09.12.2026 D7), Kontrast AA auf dem Kartengrund, Regeln für beide Raster."""
 
     def werte(self) -> list:
-        """Werte von --c-feiertag in grundlage.css in Reihenfolge der Sätze (hell, dunkel gewählt, dunkel vom Gerät)."""
+        """Werte von --c-feiertag in grundlage.css in Reihenfolge der Sätze (hell, dunkel)."""
         return re.findall(r"--c-feiertag:(#[0-9a-fA-F]{6})", lesen("grundlage.css"))
 
     def test_token_in_allen_saetzen(self):
-        self.assertEqual(len(self.werte()), 3)
-        self.assertEqual(self.werte()[1], self.werte()[2])
+        self.assertEqual(len(self.werte()), 2)
 
     def test_kontrast_aa(self):
-        hell, dunkel, _ = self.werte()
+        hell, dunkel = self.werte()
         self.assertGreaterEqual(kontrast(hell, KARTE_HELL), AA_SCHRIFT)
         self.assertGreaterEqual(kontrast(dunkel, KARTE_DUNKEL), AA_SCHRIFT)
 

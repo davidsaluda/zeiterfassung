@@ -4,6 +4,10 @@
 const SYNC_KONFLIKT = 409, SYNC_GEKOPPELT = "Gekoppelt. Die Geräte synchronisieren jetzt miteinander.";
 // Feste Hinweise der Karte (U24, Sammlung 6.4): Der Dienst nennt den Grund der Pause nicht, der Text passt deshalb auf alle Fälle.
 const SYNC_PAUSIERT = "Pausiert: Der Speicherort ist gerade zu. Im Netz, in dem du ihn eingeschaltet hast, öffnet er meist von selbst wieder. Bist du schon dort (zum Beispiel nach einem Update der App oder wenn das Gerät eine neue Adresse bekommen hat), schalte ihn hier einmal neu ein. Dann gilt ab jetzt dieses Netz.";
+// „Ist das dein Heimnetz?“ (seit 10.12.2026): Die Freigaben öffnen von selbst nur in einem Netz, das du einmal bestätigt hast
+const SYNC_NETZ_FRAGE = "Die Freigabe ist für die Adresse eingeschaltet, die dieses Gerät gerade hat, aber dieses Netz hast du noch nicht bestätigt. Ein fremdes WLAN kann dieselbe Adresse vergeben. Nur wenn du gerade zu Hause (oder in deinem VPN) bist: bestätigen. Sonst bleibt die Freigabe hier zu.";
+// Web-App vom eigenen Server mit schon verbundenem GitHub (seit 10.12.2026): Dort geht GitHub nicht mehr (server.WORKER_CSP).
+const SYNC_GITHUB_NUR_SERVER = "Diese Web-App vom eigenen Server synchronisiert nur mit diesem Server, nicht mehr über GitHub. Bitte die Verbindung trennen.";
 const SYNC_SERVER_WEG = "Der Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.";
 const SYNC_IM_NETZ = "Nach dem Koppeln bleibt dieses Gerät Speicherort, aber nur in diesem Netz und ohne Anmeldung. In einem anderen Netz schließt er, zu Hause öffnet er wieder.";
 // Hinweis auf Änderungen eines anderen Geräts, die der letzte Lauf nicht übernommen hat (U1); verspricht mit Absicht keine Abhilfe.
@@ -67,7 +71,9 @@ function seiteSync() {
 // Speichern geht; ein Fehler steht dann daran und das Feld bekommt den Fokus (formFehler).
 async function syncSenden(methode, pfad, werte, hinweis, feld, eingabe) {
   try {
-    await syncKarte(await api(methode, pfad, werte), feld ? "" : hinweis);
+    const antwort = await api(methode, pfad, werte);
+    hinweis = antwort?.hinweis || hinweis;                             // der Dienst nennt einen eigenen (z. B. GitHub beim Koppeln nicht übernommen)
+    await syncKarte(antwort, feld ? "" : hinweis);
     const box = feld && syncBox(feld);
     if (box) { box.innerHTML = `<p class="hinweis">${esc(hinweis)}</p>`; box.scrollIntoView({block: "nearest"}); }
     seitenCacheLeeren(); return true;
@@ -114,6 +120,13 @@ async function syncServer() {
 async function syncServerAbmelden() {
   try { await api("POST", "/abgleich/server-abmelden", {}); await syncKarte(null, "Abgemeldet. Zum Synchronisieren mit dem Server neu anmelden."); }
   catch (e) { syncBox("#sync-srv-meldung").innerHTML = meldung(e.message); }
+}
+// Antwort „Ja“ auf „Ist das dein Heimnetz?“: Das aktuelle Netz gilt ab jetzt als zu Hause, die Freigaben öffnen hier.
+function syncNetzBestaetigen() { return syncSenden("POST", "/abgleich/netz-bestaetigen", {}, "Bestätigt. In diesem Netz ist die Freigabe jetzt offen.", "#sync-netz-meldung"); }
+// Meldet ein Handy an der Oberflächen-Freigabe nach Rückfrage ab (seit 10.12.2026); sein Zugang gilt sofort nicht mehr. id und name aus der Liste.
+async function syncHandyEntfernen(id, name) {
+  if (!(await frage(`„${name}“ abmelden?\n\nDas Handy kommt erst mit einem neuen QR-Code wieder herein.`, "Handy abmelden", true))) return;
+  return syncSenden("POST", "/abgleich/handy-entfernen", {id}, `„${name}“ abgemeldet.`, "#sync-netz-meldung");
 }
 // Verbindet mit einem GitHub-Repo; Repo und Token gehen nur an die App dieses Geräts.
 function syncGithub() {
@@ -194,25 +207,27 @@ async function syncKoppeln() {
   syncSenden("POST", "/abgleich/koppeln", {}, "Code angezeigt. Jetzt am anderen Gerät eingeben.", "#sync-kp-meldung");
 }
 // Koppelt mit dem Code vom anderen Gerät (16 Zeichen). Synchronisiert das Gerät schon mit dem eigenen Server, antwortet der Dienst mit 409 und
-// seinem Text als Frage; erst nach „Trotzdem koppeln“ geht dieselbe Anfrage mit bestaetigt: true noch einmal (der Code bleibt im Feld stehen).
+// seinem Text als Frage; erst nach „Gerät trotzdem koppeln“ geht dieselbe Anfrage mit bestaetigt: true noch einmal (der Code bleibt im Feld stehen).
 async function syncKoppelnAnnehmen() {
   const code = $("#sync-code").value.trim();
   if (code.replace(/[^A-Za-z0-9]/g, "").length !== 16) { formFehler(syncBox("#sync-kp-meldung"), "Der Code hat 16 Zeichen.", {feld: $("#sync-code")}); return; }
   if (!(await lokalesNetzOderHinweis("#sync-kp-meldung"))) return;
-  try { await api("POST", "/abgleich/koppeln/annehmen", {code}); }
+  let antwort;
+  try { antwort = await api("POST", "/abgleich/koppeln/annehmen", {code}); }
   catch (e) {
-    if (e.status !== SYNC_KONFLIKT || !(await frage(e.message, "Trotzdem koppeln", true))) { formFehler(syncBox("#sync-kp-meldung"), e.message, {feld: $("#sync-code")}); return; }
+    if (e.status !== SYNC_KONFLIKT || !(await frage(e.message, "Gerät trotzdem koppeln", true))) { formFehler(syncBox("#sync-kp-meldung"), e.message, {feld: $("#sync-code")}); return; }
     return syncSchrittNach(SYNC_ERSTER_LAUF, () => syncSenden("POST", "/abgleich/koppeln/annehmen", {code, bestaetigt: true}, SYNC_GEKOPPELT, "#sync-kp-meldung"));
   }
   if (SYNC_SCHRITT) SYNC_SCHRITT = SYNC_ERSTER_LAUF;                    // geführt: Gekoppelt bringt Speicherort und Passwort mit
-  await syncKarte(null, SYNC_GEKOPPELT); seitenCacheLeeren();
+  await syncKarte(null, antwort?.hinweis || SYNC_GEKOPPELT); seitenCacheLeeren();   // GitHub nicht mitgenommen: der Grund statt „gekoppelt“
 }
-// Legt das Passwort für Sync und Sicherung fest (mindestens 8 Zeichen, beide Eingaben gleich).
-function syncPasswort() {
+// Legt das Passwort für Sync und Sicherung fest (beide Eingaben gleich). Unter SYNC_PASSWORT_ALT_MIN Zeichen weist die Seite selbst ab; ob ein kürzeres
+// als SYNC_PASSWORT_MIN gilt (passt es zu vorhandenen Sync-Dateien?), entscheidet der Kern.
+async function syncPasswort() {
   const a = $("#sync-pw1").value, b = $("#sync-pw2").value;
-  if (a.length < 8) { formFehler($("#sync-meldung"), "Das Passwort braucht mindestens 8 Zeichen.", {feld: $("#sync-pw1")}); return; }
+  if (a.length < SYNC_PASSWORT_ALT_MIN) { formFehler($("#sync-meldung"), `Das Passwort braucht mindestens ${SYNC_PASSWORT_MIN} Zeichen.`, {feld: $("#sync-pw1")}); return; }
   if (a !== b) { formFehler($("#sync-meldung"), "Die beiden Eingaben sind verschieden.", {feld: $("#sync-pw2")}); return; }
-  return syncSenden("POST", "/abgleich/passwort", {passwort: a}, "Passwort gespeichert. Bitte jetzt an einem sicheren Ort notieren.");
+  return syncSenden("POST", "/abgleich/passwort", {passwort: a, belege: await netzBelege(a)}, "Passwort gespeichert. Bitte jetzt an einem sicheren Ort notieren.");
 }
 // Entscheidet einen Konflikt: „hier“ behält den Eintrag dieses Geräts, „dort“ übernimmt den des anderen.
 function syncWahl(art, schluessel, wahl) { syncSenden("POST", "/abgleich/entscheiden", {art, schluessel, wahl}, "", "#sync-k-meldung"); }
@@ -265,7 +280,7 @@ function syncSchrittInhalt(s) {
   if (SYNC_SCHRITT === 1) return ["Wo sollen die Daten liegen?", `<div class="profil-wahl">${wege.map(([k, name, satz]) => `<button type="button" ${kl("syncWegWaehlen", k)}><b>${name}</b><small>${satz}</small></button>`).join("")}</div>`, ""];
   if (SYNC_SCHRITT === 2) return [SYNC_WEGE.find(([k]) => k === SYNC_WEG)[1], syncAngabenHtml(s),
     SYNC_WEG === "koppeln" ? `<button class="prim" ${kl("syncKoppelnAnnehmen")}>Koppeln</button>${s.plattform === "android" ? `<button type="button" ${kl("syncScannen")}>QR-Code scannen</button>` : ""}` : `<button class="prim" ${kl("syncWeiter")}>Weiter</button>`];
-  if (SYNC_SCHRITT === SYNC_PASSWORT_SCHRITT) return ["Sync-Passwort festlegen", `<label for="sync-pw1">Sync-Passwort (mindestens 8 Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">
+  if (SYNC_SCHRITT === SYNC_PASSWORT_SCHRITT) return ["Sync-Passwort festlegen", `<label for="sync-pw1">Sync-Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">
     <label for="sync-pw2">Sync-Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">
     <p class="hinweis"><b>Ohne dieses Passwort sind die Sync-Dateien nicht lesbar.</b> Es wird nirgends gespeichert. Bewahre es getrennt vom Gerät auf.</p>`, `<button class="prim" ${kl("syncWeiter")}>Weiter</button>`];
   const l = s.letzter;

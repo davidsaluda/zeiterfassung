@@ -40,12 +40,16 @@
   // Gespeicherte Wahl Hell oder Dunkel gilt schon vor dem ersten Zeichnen: darstellung() läuft erst am Ende des body, bis dahin zeichnete die Seite
   // nach dem System und spränge dann um. Der Schlüssel trägt den Unterordner davor wie EIGEN in grundlage.js (das Bündel ist hier noch nicht geladen).
   var FARBE_THEMA = {hell: "light", dunkel: "dark"};
-  // Setzt data-theme aus der gespeicherten Wahl (ho_farbe); Automatisch, nichts oder Unbekanntes lässt das Attribut weg.
+  // Setzt data-theme aus der gespeicherten Wahl (ho_farbe); Automatisch, nichts, Unbekanntes oder ein gesperrter Speicher nehmen die Farbe des Systems
+  // (der Dunkel-Satz in grundlage.css steht nur unter data-theme, Plan 09.12.2026 D7). Ohne matchMedia bleibt das Attribut offen (hell).
   function farbeVorab() {
+    var f = null;
     try {
-      var ort = location.pathname.replace(/[^\/]*$/, ""), f = localStorage.getItem((ort === "/" ? "" : ort) + "ho_farbe");
-      if (FARBE_THEMA.hasOwnProperty(f)) document.documentElement.setAttribute("data-theme", FARBE_THEMA[f]);
+      var ort = location.pathname.replace(/[^\/]*$/, "");
+      f = localStorage.getItem((ort === "/" ? "" : ort) + "ho_farbe");
     } catch (e) { /* Speicher gesperrt: dann gilt das System, darstellung() setzt die Wahl später */ }
+    if (FARBE_THEMA.hasOwnProperty(f)) document.documentElement.setAttribute("data-theme", FARBE_THEMA[f]);
+    else if (window.matchMedia) document.documentElement.setAttribute("data-theme", window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   }
   farbeVorab();
   if (kannAlles()) return;

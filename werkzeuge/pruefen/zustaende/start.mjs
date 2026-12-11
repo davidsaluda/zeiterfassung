@@ -2,7 +2,7 @@
 // Zustände der Seite start (Übersicht) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {AKZENT_FARBEN, EINGERICHTET, HINTERGRUND_SONDER, HINTERGRUND_ZUSTAENDE, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
+import {EINGERICHTET, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
 import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
@@ -12,8 +12,20 @@ const SERVER_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip"
 // sättigt den Verlauf zusätzlich, mit 1,39 war die Pille im Bild kaum zu sehen; gemessen jetzt mindestens 1,78, Grenze 1,6. Hell mindestens 1,28 (Orange:
 // heller Ton nah am weißen Glas, dort trägt vor allem der Farbton); mehr Tönung drückte die blaue Schrift unter 4,5:1, Grenze 1,25.
 const PILLE_ABHEBUNG = {dunkel: 1.6, hell: 1.25};
-const ABSTAND_LEISTE = 12;                                      // px, F-SL1: Marke → Symbole und Symbole → erster Bereich
-const SYMBOL_ABSTAND = 8;                                       // px zwischen zwei Schnell-Symbolen (Tippziele, Sichtung 08.12.2026: vorher 3 px)
+const ABSTAND_LEISTE = 12;                                      // px, F-SL1: Marke → erster Bereich der Navigation
+const ERSTE_KARTE_MAX = 140;                                    // px, D12 (Skizze „erste Karte bei ca. 120 px“): Oberkante der ersten Karte am Handy, gemessen vor den Bändern dieses Zustands
+const SYMBOL_ABSTAND = 8;                                       // px zwischen zwei Kopf-Symbolen (Tippziele, Sichtung 08.12.2026: vorher 3 px)
+// Plan 09.12.2026 (D12, D15, Skizzen Handy und Main): sichtbare Kopf-Symbole je Design, von links nach rechts; das Übrige steht im Menü bzw. in der Navigation
+const KOPF_SYMBOLE = {handy: ["suche-knopf", "sync-symbol", "menue"], web: ["suche-knopf", "sync-symbol", "farb-knopf", "zu-heute"]};
+// Kopf in einer Zeile: Symbole je Design (KOPF_SYMBOLE) sichtbar, mindestens 44 px, SYMBOL_ABSTAND px auseinander, auf der Höhe des Titels und rechts von ihm
+const KOPF_EINE_ZEILE = `const soll = ${JSON.stringify(KOPF_SYMBOLE)}[document.body.dataset.design], t = document.querySelector("#titel").getBoundingClientRect();
+    const r = soll.map(i => document.getElementById(i)).map(e => e.offsetWidth ? e.getBoundingClientRect() : null);
+    if (r.some(b => !b)) throw new Error("Kopf-Symbol fehlt: " + soll.filter((i, n) => !r[n]));
+    const sichtbar = [...document.querySelectorAll(".kopfleiste > button")].filter(e => e.offsetWidth).map(e => e.id);
+    if (sichtbar.join() !== soll.join()) throw new Error("Kopf zeigt " + sichtbar.join(", ") + " statt " + soll.join(", "));
+    for (const [n, b] of r.entries()) { if (Math.min(b.width, b.height) < 44) throw new Error(soll[n] + " kleiner als 44 px");
+      if (b.left < t.right || Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) > 3) throw new Error(soll[n] + " nicht rechts neben dem Titel");
+      if (n && b.left - r[n - 1].right < ${SYMBOL_ABSTAND}) throw new Error(soll[n] + " nur " + (b.left - r[n - 1].right) + " px neben dem Nachbarn"); }`;
 const ZUTUN_GEMISCHT = [
   {id: "abgleich-fehler", stufe: "rot", text: "Das letzte Synchronisieren ist fehlgeschlagen (18.11.2026, 09:12 Uhr).", knopf: "Synchronisieren öffnen", ziel: "#/sync"},
   {id: "attest-fehlt", stufe: "rot", text: "4 Tage krank ohne Attest, länger als 3 Tage: Attest fehlt.", knopf: "Krankmeldungen", ziel: "#/krank"},
@@ -26,41 +38,56 @@ const MONAT_UEBER_AMPEL = `if ([...document.querySelectorAll("#inhalt .warn")].s
     const amp = document.querySelector("#inhalt .dash .quote-ampel"); if (!amp?.offsetParent) throw new Error("Quote-Ampel fehlt bei Monat über der Grenze");
     if (!amp.matches(".ampel-gelb, .ampel-rot")) throw new Error("Quote-Ampel nicht gelb oder rot: " + amp.className);
     if (document.querySelector("#inhalt .warnungen")) throw new Error("Warnkarte auf der Übersicht");`;
-// Quote-Gruppe (Entscheidung des Entwicklers 02.12.2026): ab dieser Breite der Übersicht (px, wie @container uebersicht in start.css) zwei Spalten
+// Ring einer Quote-Karte (Plan 09.12.2026, D3): Farbe der Bahn = Farbe der Ampel (Token je Stufe), Grenzmarke außerhalb der Zahl, die Zahl ganz in der
+// Innenfläche des Rings (nicht am Rand der Bahn), der Ring ganz in der Karte. k: Name der Variablen mit der Karte im Klick-Skript.
+const RING_AMPEL = k => `{ const __a = ${k}.querySelector(".quote-ampel"), __f = ${k}.querySelector(".ring .fort"), __m = ${k}.querySelector(".ring .m80 polygon"), __z = ${k}.querySelector(".ring .mitte b"), __r = ${k}.querySelector(".ring");
+    if (!__r || !__z) throw new Error("Quote-Karte ohne Ring");
+    const __stufe = __a && ["gruen", "gelb", "rot"].find(s => __a.matches(".ampel-" + s));
+    if (__a && __f) { const p = document.createElement("i"); p.style.color = "var(" + {gruen: "--ok", gelb: "--gelb", rot: "--rot"}[__stufe] + ")"; ${k}.append(p); const soll = getComputedStyle(p).color; p.remove();
+      if (getComputedStyle(__f).stroke !== soll) throw new Error("Ring nicht in der Farbe der Ampel " + __stufe + ": " + getComputedStyle(__f).stroke + " statt " + soll); }
+    const rr = __r.getBoundingClientRect(), zr = __z.getBoundingClientRect(), mx = rr.left + rr.width / 2, my = rr.top + rr.height / 2, innen = rr.width / 2 * 43 / 64;
+    if (Math.hypot(zr.width, zr.height) / 2 > innen || Math.abs(zr.left + zr.width / 2 - mx) > 1) throw new Error("Zahl im Ring zu groß oder nicht mittig: " + __z.textContent);
+    if (__m) { const mr = __m.getBoundingClientRect(); if (mr.right > zr.left && mr.left < zr.right && mr.bottom > zr.top && mr.top < zr.bottom) throw new Error("Grenzmarke ragt in die Zahl");
+      if (mr.left < rr.left - 0.5 || mr.right > rr.right + 0.5 || mr.top < rr.top - 0.5 || mr.bottom > rr.bottom + 0.5) throw new Error("Grenzmarke außerhalb des Rings"); }
+    const kr = ${k}.getBoundingClientRect(); if (rr.left < kr.left || rr.right > kr.right) throw new Error("Ring ragt aus der Karte"); }`;
+// Quote-Karten (Plan 09.12.2026, D2): ab dieser Breite der Übersicht (px, wie @container uebersicht in start.css) Monat | Jahr nebeneinander
 const QUOTE_SPALTEN_AB = 860;
-// Prüft die Quote-Gruppe nach dem Bild. erwartet: je Spalte die Kacheln von oben nach unten als Auswahl (z. B. '.quote-ampel[data-ampel="monat"]').
-// Schmal: alle in der Folge der Anordnung (DOM) untereinander über die volle Breite. Breit: je Spalte gleiche linke Kante, untereinander; erste Reihe gemeinsam; eine einzelne
-// Spalte über die volle Breite, zwei je etwa halb. Immer: linke und rechte Kante ganze Pixel von der Übersicht entfernt (die Lage der Übersicht selbst ist
-// Sache der Grundlage, die Höhe folgt dem Text), nichts abgeschnitten (Ring und Text in der halben Breite). Eigener Block: die Zustände davor legen d schon an.
-const QUOTE_SPALTEN_PRUEFEN = erwartet => `{ const d = document.querySelector("#inhalt .dash"), g = d.querySelector(".quote-gruppe"), dr = d.getBoundingClientRect();
+// Prüft die Quote-Gruppe nach dem Bild. erwartet: Auswahl der Karten in der Folge der Anordnung (z. B. [".quote.q-jahr", ".quote.q-monat"]).
+// Schmal (oder nur eine Karte): untereinander in dieser Folge über die volle Breite, ab 1600 px neben den Konten über die Breite ihrer Hülle (D21); breit: nebeneinander, Monat links (start.css: --start-quote-monat-folge), je etwa halb, gleiche
+// Oberkante. Immer: Kanten ganze Pixel von der Übersicht entfernt, nichts abgeschnitten, in jeder Karte Ring und Ampel nach RING_AMPEL.
+const QUOTE_SPALTEN_PRUEFEN = erwartet => `{ const d = document.querySelector("#inhalt .dash"), g = d.querySelector(".kachelreihe-quote"), dr = d.getBoundingClientRect();
     if (!g) throw new Error("Quote-Gruppe fehlt");
-    const spalten = ${JSON.stringify(erwartet)}.map(sp => sp.map(a => { const e = g.querySelector(a); if (!e?.offsetParent) throw new Error("Kachel fehlt: " + a); return e; }));
-    const alle = spalten.flat(), r = e => e.getBoundingClientRect();
-    if (g.querySelectorAll(".kachel").length !== alle.length) throw new Error("Ausgeblendete Kachel in der Quote-Gruppe sichtbar");
-    for (const k of alle) { const b = r(k);
-      if ([b.left - dr.left, b.right - dr.left].some(x => Math.abs(x - Math.round(x)) > 0.01)) throw new Error("Halbe Pixel an einer Quote-Kachel: " + (b.left - dr.left) + " " + (b.right - dr.left));
-      if (k.scrollWidth > k.clientWidth + 1 || [...k.querySelectorAll(".hero, .txt, svg, small")].some(e => r(e).right > b.right + 1 || r(e).left < b.left - 1)) throw new Error("Inhalt einer Quote-Kachel abgeschnitten"); }
-    if (parseFloat(getComputedStyle(d).width) < ${QUOTE_SPALTEN_AB}) {
-      [...g.children].reduce((a, b) => { if (r(b).top <= r(a).top) throw new Error("Schmal nicht in der Folge der Anordnung untereinander"); return b; });
-      if (alle.some(k => Math.abs(r(k).width - dr.width) > 1)) throw new Error("Schmal nicht über die volle Breite");
+    const karten = ${JSON.stringify(erwartet)}.map(a => { const e = g.querySelector(a); if (!e?.offsetParent) throw new Error("Karte fehlt: " + a); return e; }), r = e => e.getBoundingClientRect();
+    if (g.children.length !== karten.length) throw new Error("Ausgeblendete Karte in der Quote-Gruppe sichtbar");
+    for (const k of karten) { const b = r(k);
+      if ([b.left - dr.left, b.right - dr.left].some(x => Math.abs(x - Math.round(x)) > 0.01)) throw new Error("Halbe Pixel an einer Quote-Karte: " + (b.left - dr.left) + " " + (b.right - dr.left));
+      if (k.scrollWidth > k.clientWidth + 1 || [...k.querySelectorAll(".hero, .txt, svg, small")].some(e => r(e).right > b.right + 1 || r(e).left < b.left - 1)) throw new Error("Inhalt einer Quote-Karte abgeschnitten"); }
+    // ab 1600 px (D21) folgen die Konten in derselben Reihe: dann endet die Reihe an ihrem Rand, die Quote an ihrer Hülle
+    const n = g.nextElementSibling, neben = !!n?.matches(".kachelreihe-konten") && Math.abs(r(n).top - r(g).top) < 0.5;
+    if (parseFloat(getComputedStyle(d).width) < ${QUOTE_SPALTEN_AB} || karten.length < 2) {
+      karten.reduce((a, b) => { if (r(b).top <= r(a).top) throw new Error("Schmal nicht in der Folge der Anordnung untereinander"); return b; });
+      if (karten.some(k => Math.abs(r(k).width - (neben ? r(g) : dr).width) > 1) || neben && Math.abs(r(n).right - dr.right) > 0.5) throw new Error("Schmal nicht über die volle Breite");
     } else {
-      for (const sp of spalten) sp.reduce((a, b) => { if (Math.abs(r(a).left - r(b).left) > 0.5 || r(b).top <= r(a).bottom) throw new Error("Spalte nicht untereinander"); return b; });
-      if (spalten.length === 2 && (Math.abs(r(spalten[0][0]).top - r(spalten[1][0]).top) > 0.5 || r(spalten[1][0]).left <= r(spalten[0][0]).right)) throw new Error("Spalten nicht nebeneinander");
-      const soll = spalten.length === 2 ? (dr.width - parseFloat(getComputedStyle(g).columnGap)) / 2 : dr.width;
-      if (alle.some(k => Math.abs(r(k).width - soll) > 1)) throw new Error("Spaltenbreite nicht " + soll);
+      const [links, rechts] = [g.querySelector(".q-monat"), g.querySelector(".q-jahr")];
+      if (Math.abs(r(links).top - r(rechts).top) > 0.5 || r(rechts).left <= r(links).right) throw new Error("Breit nicht Monat links, Jahr rechts nebeneinander");
+      if (Math.abs(r(links).left - dr.left) > 0.5 || Math.abs(r(rechts).right - r(g).right) > 0.5 || Math.abs((neben ? r(n) : r(g)).right - dr.right) > 0.5) throw new Error("Quote-Reihe endet nicht an den Rändern");
+      if (karten.some(k => Math.abs(r(k).width - r(g).width / 2) > parseFloat(getComputedStyle(g).columnGap))) throw new Error("Quote-Karten nicht je etwa halb");
     }
+    for (const k of karten) { ${RING_AMPEL("k")} }
     g.scrollIntoView({block: "start"}); await __ruhig(); }`;
-const KLEIN_MIN_EM = 8;                                         // Mindestbreite kleiner Kacheln in em, wie .dash>.klein in start.css
-// Lücke der Übersicht: rowGap ist --karte-luecke in px; columnGap liefert getComputedStyle als calc(… + mod(…)) ohne Zahl (start.css legt dort ein übriges
-// Pixel dazu, höchstens 1 px), parseFloat ergäbe NaN.
-// Reihen der Übersicht nach dem Bild (Karten mit gleicher Oberkante); prüft Lesereihenfolge = Bild, gleiche Höhe je Reihe und keine Lücke am Rand.
-const KACHEL_REIHEN = `const d = document.querySelector("#inhalt .dash"), dr = d.getBoundingClientRect(), karten = [...d.children].filter(k => k.offsetParent), reihen = [];
+// Reihen der Übersicht nach dem Bild (Karten mit gleicher Oberkante; Kacheln einer Gruppe einzeln, Plan 09.12.2026): prüft Lesereihenfolge = Bild, gleiche
+// Höhe je Reihe und keine Lücke am Rand.
+const KACHEL_REIHEN = `const d = document.querySelector("#inhalt .dash"), dr = d.getBoundingClientRect(), reihen = [];
+    const karten = [...d.children].flatMap(k => k.matches(".kachelreihe") ? [...k.children] : [k]).filter(k => k.offsetParent);
     for (const k of karten) { const r = k.getBoundingClientRect(), letzte = reihen.at(-1);
       if (letzte && Math.abs(letzte[0].getBoundingClientRect().top - r.top) < 1) { if (r.left < letzte.at(-1).getBoundingClientRect().right) throw new Error("Lesereihenfolge nicht wie im Bild"); letzte.push(k); }
       else { if (letzte && r.top < letzte[0].getBoundingClientRect().bottom) throw new Error("Lesereihenfolge nicht wie im Bild"); reihen.push([k]); } }
     for (const r of reihen) { const a = r[0].getBoundingClientRect(), z = r.at(-1).getBoundingClientRect(), name = (r[0].querySelector(".kachel-link, h2, b")?.textContent || "").trim().slice(0, 20);
       if (r.some(k => Math.abs(k.offsetHeight - r[0].offsetHeight) > 1)) throw new Error("Karten einer Reihe verschieden hoch: " + name);
       if (Math.abs(a.left - dr.left) > 1 || Math.abs(z.right - dr.right) > 1) throw new Error("Lücke in der Reihe ab „" + name + "“"); }`;
+// Kachel einer Gruppe ist nie schmaler als ihre Mindestbreite (--min in em, start.css), außer sie füllt die Reihe: sonst ragte Text heraus (große Schrift)
+const MINDESTBREITE = `for (const k of d.querySelectorAll(".kachelreihe>.kachel")) { const g = k.parentElement.getBoundingClientRect().width, mw = parseFloat(getComputedStyle(k).getPropertyValue("--min")) * parseFloat(getComputedStyle(k).fontSize);
+      if (k.getBoundingClientRect().width + 1 < Math.min(g - 2, mw)) throw new Error("Kachel schmaler als ihre Mindestbreite: " + (k.querySelector(".kachel-link")?.textContent || "")); }`;
 // Kachel der Übersicht nach ihrem Titel (Link im Kopf), z. B. „Heute“
 const KACHEL_TITEL = `const kachel = t => [...document.querySelectorAll("#inhalt .kachel-link")].find(a => a.textContent === t)?.closest(".kachel");`;
 // Antwort von GET /woche für heute geändert (nur angezeigt, nichts gespeichert): mehr ersetzt Felder des heutigen Tages, ziel das Feld „tagesziel“
@@ -79,18 +106,15 @@ export const LEER_SICHERUNG = [
   ["start/sicherung-rot", "start", SICHERUNG_KARTE("rot"), {vorher: NIE_GESICHERT(181)}],
 ];
 export const LEER_LEISTE = [
-  // Sichtung 08.12.2026 Fund 1: Die Schnell-Symbole standen mit 3 px Lücke links gedrängt, rechts blieben 47 px frei. Jetzt mindestens SYMBOL_ABSTAND px
-  // zwischen zwei Symbolen, die Zeile füllt die Leiste (rechts höchstens eine Lücke frei), Breite der Leiste ganzzahlig; mit und ohne Abmelden. Fund 8: Logo an derselben linken Kante.
-  ["start/schnell-symbol-abstand", "start", `if (innerWidth < 700) return "entfaellt"; await __ruhig();
-    const pruefen = wann => { const r = [...document.querySelectorAll("#schnell > *")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()), z = document.querySelector("#schnell").getBoundingClientRect();
-      const luecken = r.slice(1).map((b, i) => b.left - r[i].right), rest = z.right - r.at(-1).right, breite = document.querySelector("#seite").getBoundingClientRect().width;
-      if (Math.min(...luecken) < ${SYMBOL_ABSTAND}) throw new Error(\`\${wann}: Schnell-Symbole nur \${Math.min(...luecken).toFixed(1)} px auseinander (mindestens ${SYMBOL_ABSTAND})\`);
-      if (rest > Math.max(...luecken) + 0.5) throw new Error(\`\${wann}: rechts neben den Schnell-Symbolen \${rest.toFixed(1)} px frei\`);
-      if (Math.abs(breite - Math.round(breite)) > 0.01) throw new Error(\`\${wann}: Seitenleiste \${breite} px breit\`); };
-    // Fund 8: Logo und Schnell-Symbole an derselben linken Kante
-    const logo = document.querySelector("#seite .marke").getBoundingClientRect(), erstes = [...document.querySelectorAll("#schnell > *")].find(e => e.offsetWidth).getBoundingClientRect();
-    if (Math.abs(logo.left - erstes.left) > 0.5) throw new Error(\`Logo bei \${logo.left} px, Schnell-Symbole bei \${erstes.left} px (eine linke Kante)\`);
-    pruefen("ohne Abmelden"); abmeldenKnopf("Anna%20Beispiel"); await __ruhig(); pruefen("mit Abmelden");`,
+  // Plan 09.12.2026 (D15, Skizze Main): Seitenleiste so breit wie das Token --leiste-breite (ganze Pixel), Logo in einer Flucht mit den Symbolen der
+  // Navigation (Fund 8), Linie über „Daten“ (Untergruppe Daten, Einstellungen, Hilfe), mit Abmelden kein zweites Symbol
+  ["start/seitenleiste-gruppen", "start", `if (innerWidth < 700) return "entfaellt"; abmeldenKnopf("Anna%20Beispiel"); await __ruhig();
+    const s = document.querySelector("#seite"), soll = parseFloat(getComputedStyle(document.body).getPropertyValue("--leiste-breite")), b = s.getBoundingClientRect().width;
+    if (b !== soll || b !== Math.round(b)) throw new Error(\`Seitenleiste \${b} px statt \${soll}\`);
+    const logo = s.querySelector(".marke img").getBoundingClientRect(), nav = s.querySelector("#seitennav a svg").getBoundingClientRect();
+    if (Math.abs(logo.left - nav.left) > 0.5) throw new Error(\`Logo bei \${logo.left} px, Navigation bei \${nav.left} px (eine linke Kante)\`);
+    if (getComputedStyle(s.querySelector('[data-t="daten"]'), "::before").height !== "1px") throw new Error("Keine Linie über „Daten“");
+    if (document.querySelector("#abmelden-knopf").offsetWidth) throw new Error("Abmelden doppelt: Symbol im Kopf und Eintrag in der Leiste");`,
     {leiste: true, nur: "web", vorher: EINGERICHTET}],
   // Seitenleiste am Rechner mit allen Einträgen (auch „Person“ hinter dem Anmeldedienst) passt ohne Rollen ins Fenster; Befund, wenn sie rollt oder die Schrift unter 12 px fällt
   ["leiste/passt", "start", `if (innerWidth < 700) return "entfaellt"; abmeldenKnopf("Anna%20Beispiel"); await __ruhig();
@@ -98,39 +122,60 @@ export const LEER_LEISTE = [
     if (s.scrollHeight > s.clientHeight + 1) throw new Error(\`Seitenleiste rollt: \${s.scrollHeight} px Inhalt bei \${s.clientHeight} px Fenster\`);
     if (klein.length) throw new Error("Schrift unter 12 px in der Seitenleiste: " + klein[0].textContent.trim().slice(0, 24));`,
     {leiste: true, nur: "web", vorher: EINGERICHTET}],
-  // Auftrag 26.11.2026: Mit Abmelden (Server hinter dem Anmeldedienst) stehen alle sechs Schnell-Symbole, auch Wolke und Lupe, in einer Zeile
-  ["start/leiste-symbole", "start", `abmeldenKnopf("Anna%20Beispiel"); document.querySelector("#sync-symbol").hidden = false; await __ruhig();
-    const r = [...document.querySelectorAll("#schnell > *")].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
-    if (r.length < 6 || new Set(r.map(b => Math.round(b.top))).size > 1) throw new Error(\`\${r.length} Schnell-Symbole in \${new Set(r.map(b => Math.round(b.top))).size} Zeilen (erwartet 6 in einer)\`);`,
-    {leiste: true, nur: "web", vorher: EINGERICHTET}],
-  // Runde 2.8 (design.md 5, F-SL1): Marke, Schnell-Symbole und Seitenleiste haben mindestens ABSTAND_LEISTE px Luft; gemessen in allen Web-Kombinationen und Höhen
+  // Plan 09.12.2026 (D12, D15): Titel und Kopf-Symbole in einer Zeile, auch hinter dem Anmeldedienst (Abmelden steht im Menü bzw. in der Navigation)
+  ["start/kopf-symbole", "start", `abmeldenKnopf("Anna%20Beispiel"); document.querySelector("#sync-symbol").hidden = false; await __ruhig(); ${KOPF_EINE_ZEILE}`,
+    {leiste: true, vorher: EINGERICHTET}],
+  // D12: Am Handy steht ein langer Titel mit Zurück-Pfeil in einer eigenen Zeile unter den Symbolen, ohne über den Rand zu ragen; die Symbole bleiben an ihrem Platz
+  ["start/kopf-lange-titel", "start", `const lage = () => KOPF.map(i => { const b = document.getElementById(i).getBoundingClientRect(); return Math.round(b.left) + ":" + Math.round(b.top); }).join();
+    const KOPF = ${JSON.stringify(KOPF_SYMBOLE.handy)}, start = lage();
+    try { for (const ziel of ["#/einstellungen", "#/einstellungen/arbeitszeit", "#/monatsnachweis", "#/urlaub", "#/sicherung"]) { location.hash = ziel; await __ruhig();
+      const t = document.querySelector("#titel").getBoundingClientRect(), k = document.querySelector(".kopfleiste").getBoundingClientRect();
+      if (t.right > k.right + 0.5 || t.left < k.left - 0.5 || document.querySelector("#titel").scrollWidth > Math.ceil(t.width)) throw new Error(ziel + ": Titel ragt aus dem Kopf");
+      if (lage() !== start) throw new Error(ziel + ": Kopf-Symbole verrutscht (" + lage() + " statt " + start + ")"); } }
+    finally { location.hash = "#/start"; await __ruhig(); }`, {nur: "handy"}],
+  // D12: Banner am Handy einzeilig (Kern fett, Rest nur für Screenreader), der Knopf als Text rechts in derselben Zeile
+  ["start/banner-einzeilig", "start", `const karteOben = Math.round(document.querySelector("#inhalt .card").getBoundingClientRect().top);
+    if (karteOben > ${ERSTE_KARTE_MAX}) throw new Error("Erste Karte bei " + karteOben + " px (höchstens ${ERSTE_KARTE_MAX})");
+    document.querySelector("#inhalt").insertAdjacentHTML("afterbegin", OHNE_NETZ_BAND + NEUER_STAND_BAND); await __ruhig();
+    for (const b of document.querySelectorAll("#inhalt .demo-band")) { const r = b.getBoundingClientRect(), k = b.querySelector("button, .btn")?.getBoundingClientRect();
+      if (!k) continue; if (r.height > 50) throw new Error("Banner " + r.height + " px hoch: " + b.textContent.trim().slice(0, 30));
+      if (k.height < 44 || Math.abs((k.top + k.bottom) / 2 - (r.top + r.bottom) / 2) > 1) throw new Error("Knopf nicht rechts in der Zeile: " + b.textContent.trim().slice(0, 30));
+      if (!b.querySelector(".band-lang")?.textContent) throw new Error("Langtext für Screenreader fehlt"); }`, {nur: "handy"}],
+  // Runde 2.8 (design.md 5, F-SL1): Marke und Navigation haben mindestens ABSTAND_LEISTE px Luft; gemessen in allen Web-Kombinationen und Höhen
   ["leiste/abstand", "start", `abmeldenKnopf("Anna%20Beispiel"); await __ruhig();
-    const m = document.querySelector(".marke").getBoundingClientRect(), s = document.querySelector("#schnell").getBoundingClientRect(), n = document.querySelector("#seitennav").getBoundingClientRect();
-    if (s.top - m.bottom < ${ABSTAND_LEISTE}) throw new Error(\`Schnell-Symbole \${Math.round(s.top - m.bottom)} px unter der Marke (mindestens ${ABSTAND_LEISTE})\`);
-    if (n.top - s.bottom < ${ABSTAND_LEISTE}) throw new Error(\`Seitenleiste \${Math.round(n.top - s.bottom)} px unter den Schnell-Symbolen (mindestens ${ABSTAND_LEISTE})\`);`,
+    const m = document.querySelector(".marke").getBoundingClientRect(), n = document.querySelector("#seitennav").getBoundingClientRect();
+    if (n.top - m.bottom < ${ABSTAND_LEISTE}) throw new Error(\`Navigation \${Math.round(n.top - m.bottom)} px unter der Marke (mindestens ${ABSTAND_LEISTE})\`);`,
     {leiste: true, nur: "web", vorher: EINGERICHTET}],
 ];
 // Erster Start (funktionen.md 6.1): Karte „Erster Start“ auf der leeren App, Schritt für Schritt per Klick; die Vorlage „Mit Homeoffice-Grenze“
-// hat alle fünf Schritte mit Zahl. Befund, wenn ein Schritt fehlt oder ein Knopf der Vorlagen unter 44 px hoch ist.
+// hat alle sechs Schritte mit Zahl. Befund, wenn ein Schritt fehlt oder ein Knopf der Vorlagen unter 44 px hoch ist.
 const EINRICHTUNG_BIS = n => [`if (!document.querySelector("#einrichtung")) throw new Error("Karte Erster Start fehlt");`,
   `__k("Nein, neu beginnen"); await __ruhig(); const v = [...document.querySelectorAll("#einrichtung [data-klick=profilWaehlen]")];
     if (v.length < 2 || v.some(b => b.offsetHeight < 44)) throw new Error("Vorlagen fehlen oder Knopf unter 44 px");`,
   `v.find(b => b.textContent.startsWith("Mit Homeoffice-Grenze")).click(); await __ruhig(); if (!document.querySelector("#ei-bl")) throw new Error("Schritt Bundesland fehlt");`,
   `__k("Weiter"); await __ruhig(); if (!document.querySelector("#ei-ws")) throw new Error("Schritt Arbeitszeit fehlt");`,
   `__k("Weiter"); await __ruhig(); if (!document.querySelector("#ei-grenze")) throw new Error("Schritt Homeoffice-Grenze fehlt");`,
-  `__k("Weiter"); await __ruhig(); if (!document.querySelector("#ei-ut")) throw new Error("Schritt Urlaubstage fehlt");`].slice(0, n + 1).join("\n    ");
+  `__k("Weiter"); await __ruhig(); if (!document.querySelector("#ei-ut")) throw new Error("Schritt Urlaubstage fehlt");`,
+  `__k("Weiter"); await __ruhig(); if (!document.querySelector("#ei-seit")) throw new Error("Schritt „Seit wann erfasst du hier?“ fehlt");`].slice(0, n + 1).join("\n    ");
 // Rundgang bis Seite n (Blatt); läuft auf jeder App, steht hier bei der leeren. Leerzeichen vereinheitlicht, weil „1 von 5“ als Wertpaar
 // geschützte Leerzeichen bekommt (zahlVorProzentFest in darstellung.js)
 const RUNDGANG_BIS = n => `rundgangStart(); for (let i = 1; i < ${n}; i++) __k("Weiter"); await __ruhig();
     if (!document.querySelector("#blatt.auf h3") || !document.querySelector("#blatt-inh").innerText.replace(/\\s/g, " ").includes("Seite ${n} von 5")) throw new Error("Seite ${n} des Rundgangs fehlt");`;
 export const LEER_EINRICHTUNG = [
-  ...[0, 1, 2, 3, 4, 5].map(n => [`leer/start-einrichtung-${n}`, "start", EINRICHTUNG_BIS(n), {fokus: n > 0}]),
+  ...[0, 1, 2, 3, 4, 5, 6].map(n => [`leer/start-einrichtung-${n}`, "start", EINRICHTUNG_BIS(n), {fokus: n > 0}]),
   // UX-Prüfung 05.12.2026, Punkt 7: neben „Erster Start“ nur die Karte Heute; keine Kacheln mit Saldo, keine Ampel, kein „Zu tun“, keine Zahl am Symbol
   ["leer/start-erststart-ruhig", "start", `${EINRICHTUNG_BIS(0)}
     if (document.querySelector("#inhalt .dash .kachel:not(.einrichtung):not(.heute-karte):not(.demo-angebot), #zutun, #inhalt .quote-ampel")) throw new Error("Kacheln, Ampel oder Zu tun neben der Einrichtung");
     if (!document.querySelector("#inhalt .heute-karte")) throw new Error("Karte Heute fehlt neben der Einrichtung");
     if (document.querySelector("#nav a[data-t=start] .zahl, #seitennav a[data-t=start] .zahl")) throw new Error("Zahl am Symbol während der Einrichtung");`],
-  ["leer/start-einrichtung-fehler", "start", `${EINRICHTUNG_BIS(3)} __f("#ei-ws", "99"); __k("Weiter"); await __ruhig(); __k("Weiter"); await __ruhig(); __k("Fertig"); await __ruhig();
+  // Usability 09.12.2026, U5: letzter Schritt „Seit wann erfasst du hier?“, ab Werk „Ab heute“ (ändert nichts), Weg zu den Startwerten; Wahl 44 px
+  ["leer/start-einrichtung-seit", "start", `${EINRICHTUNG_BIS(6)} const wahl = [...document.querySelectorAll("#ei-seit label")];
+    if (wahl.length !== 2 || wahl.some(l => l.getBoundingClientRect().height < 44)) throw new Error("Wahl fehlt oder unter 44 px");
+    if (document.querySelector("#ei-seit input:checked")?.value !== "heute") throw new Error("Vorgabe ist nicht „Ab heute“");
+    if (document.querySelector('#einrichtung a[href^="#/einstellungen"]')) throw new Error("Link verlässt die Einrichtung vor dem Speichern");
+    if (!document.querySelector('#einrichtung [data-klick=einrichtungFertig][data-arg]')) throw new Error("„Fertig, dann zu den Startwerten“ fehlt");
+    if (!document.querySelector("#einrichtung [data-klick=einrichtungFertig]")) throw new Error("„Fertig“ fehlt im letzten Schritt");`, {fokus: true}],
+  ["leer/start-einrichtung-fehler", "start", `${EINRICHTUNG_BIS(3)} __f("#ei-ws", "99"); __k("Weiter"); await __ruhig(); __k("Weiter"); await __ruhig(); __k("Weiter"); await __ruhig(); __k("Fertig"); await __ruhig();
     if (!document.querySelector("#ei-fehler [role=alert]")) throw new Error("Fehler der Regeln fehlt in der Karte");`],
   // Debugging 29.11. einrichtung: nach Wahl und „Zurück“ hat Schritt 1 „Weiter“ (vorher Sackgasse); Vorlage in Schritt 3 füllt die Felder;
   // „Ja, Daten holen“ öffnet das Blatt zum Umzug mit Synchronisieren und Sicherung
@@ -150,6 +195,9 @@ export const LEER_EINRICHTUNG = [
   ["leer/start-umzug-fern", "start", `FERN = true; KONFIG.module_aus = ["sicherung"]; umzugBlatt(); await __ruhig();
     if (!document.querySelector("#blatt.auf")?.textContent.includes("lässt sich hier nicht einrichten")) throw new Error("Hinweis an der freigegebenen Oberfläche fehlt");`, {fokus: true}],
   ...[1, 2, 3, 4, 5].map(n => [`leer/start-rundgang-${n}`, "start", RUNDGANG_BIS(n), {fokus: true}]),
+  // Angebot nach der Einrichtung (U23, 09.12.2026): Knopf nennt Verb und Gegenstand „Rundgang starten“ statt „Ja“
+  ["leer/start-rundgang-angebot", "start", `rundgangAngebot(); await __ruhig();
+    if (![...document.querySelectorAll("#blatt.auf button")].some(b => b.textContent === "Rundgang starten")) throw new Error("Knopf Rundgang starten fehlt im Angebot");`, {fokus: true}],
   // Mit eingerichteter Synchronisierung: keine Einrichtung, keine Demo-Karte (die Daten kommen vom anderen Gerät)
   // Wiki (23.11.2026): Einrichtung übersprungen, die leere App bietet die Demo an (Karte „Erst einmal ausprobieren?“)
   ["leer/start-demo-angebot", "start", `__k("Überspringen"); await __ruhig();
@@ -194,6 +242,14 @@ export const DEMO_STEMPEL = [
     if (links.some(a => !a.getClientRects().length) || links.length !== 22) throw new Error("Nicht alle Tage aufgeklappt");
     if (document.querySelector("#zutun .zt-alle")) throw new Error("Knopf „Alle Tage“ bleibt stehen");
     if (document.activeElement !== links[0]) throw new Error("Fokus nicht auf dem ältesten Tag");`],
+  // Plan 09.12.2026 U3: „Nachtragen“ und ein Tag der Zu-tun-Karte öffnen das Tagesblatt mit „Speichern und nächster fehlender Tag (noch 2)“ (echte Klicks)
+  ["start/zutun-nachtragen", "start", `${ZUTUN_ALS([{...ZUTUN_GEMISCHT[2], text: "3 Arbeitstage ohne Eintrag (seit 02.11.)", knopf: "Nachtragen", ziel: "#/tag/2026-11-02/bearbeiten", fehlend: ["2026-11-02", "2026-11-03", "2026-11-04"]}])}
+    const weiter = () => document.querySelector(zeitDaneben() ? "#tag-daneben #e-weiter" : "#blatt.auf #e-weiter");
+    document.querySelector("#zutun .knoepfe>.prim").click(); await __ruhig(); await __ruhig();
+    if (!weiter()?.textContent.endsWith("(noch 2)")) throw new Error("„Nachtragen“ merkt die fehlenden Tage nicht: " + weiter()?.textContent);
+    blattZuOhneFrage(); location.hash = "#/"; await __ruhig(); await __ruhig();
+    document.querySelector('#zutun .zt-tage a[data-tag="2026-11-03"]').click(); await __ruhig(); await __ruhig();
+    if (!weiter()?.textContent.endsWith("(noch 2)")) throw new Error("Tag der Karte merkt die fehlenden Tage nicht: " + weiter()?.textContent);`],
   // UX-Prüfung 05.12.2026, Punkt 8: je Eintrag ein Hauptknopf, „Später“ und „Nicht mehr zeigen“ nur im Menü „Ausblenden“ (44 px). Quote-Hinweise fehlen nur,
   // wenn ihre Ampel-Kachel warnt: Ampel Monat gelb (Hinweis weg), Ampel Jahr grün (Hinweis bleibt); Antworten nur im Browser gesetzt
   ["start/zutun-kompakt", "start", `${QUOTE_ZWEI} ${ZUTUN_ALS([...ZUTUN_GEMISCHT, {id: "quote-monat", stufe: "gelb", text: "Homeoffice im Monat droht über 80 %.", knopf: "Ansehen", ziel: "#/horest"},
@@ -202,14 +258,14 @@ export const DEMO_STEMPEL = [
     if (li.some(x => [...x.querySelectorAll(":scope>.knoepfe>button, :scope>.knoepfe>a")].length > 2)) throw new Error("Mehr als ein Hauptknopf je Eintrag");
     if (li.some(x => x.querySelector("[data-klick=zutunSpaeter]")?.checkVisibility())) throw new Error("„Später“ ohne Menü sichtbar");
     if ([...document.querySelectorAll("#zutun .zt-mehr>summary")].some(s => s.getBoundingClientRect().height < 44)) throw new Error("Menü „Ausblenden“ unter 44 px");
-    if (!document.querySelector('.kachel.quote-ampel.ampel-gelb[data-ampel="monat"]') || !document.querySelector('.kachel.quote-ampel.ampel-gruen[data-ampel="jahr"]')) throw new Error("Ampeln nicht Monat gelb und Jahr grün");
+    if (!document.querySelector('.quote .quote-ampel.ampel-gelb[data-ampel="monat"]') || !document.querySelector('.quote .quote-ampel.ampel-gruen[data-ampel="jahr"]')) throw new Error("Ampeln nicht Monat gelb und Jahr grün");
     if (document.querySelector('#zutun [data-zutun="quote-monat"]')) throw new Error("Quote-Hinweis zum Monat neben gelber Ampel");
     if (!document.querySelector('#zutun [data-zutun="quote-grenze"]')) throw new Error("Quote-Hinweis zum Jahr fehlt neben grüner Ampel");`],
   ["start/zutun-ausblenden-offen", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} const s = document.querySelector("#zutun .zt-gelb .zt-mehr>summary"); s.click(); await __ruhig();
     if (!document.querySelector("#zutun .zt-gelb [data-klick=zutunAus]")?.checkVisibility()) throw new Error("Menü „Ausblenden“ öffnet nicht"); s.focus();`, {fokus: true}],
   ["start/zutun-leer", "start", `${ZUTUN_ALS([])} if (document.querySelector("#zutun")) throw new Error("Karte Zu tun ohne Einträge");`],
   // Reihenfolge der Übersicht ab Werk (Entscheidung des Entwicklers 24.11.2026): Heute-Karte, Heute, Diese Woche, Gleitzeit, Zu tun, Quote im Monat, Urlaub;
-  // Befund bei anderer Folge. Am Rechner rückt Gleitzeit nur im Bild neben die Heute-Karte (start.css, order).
+  // Befund bei anderer Folge.
   ["start/reihenfolge", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} ${KACHEL_TITEL}
     const folge = [document.querySelector("#inhalt .heute-karte"), kachel("Heute"), kachel("Diese Woche"), kachel("Gleitzeit"), document.querySelector("#zutun"), document.querySelector("#inhalt .quote"), kachel("Urlaub")];
     if (folge.some(e => !e)) throw new Error("Karte der Übersicht fehlt: Nr. " + (folge.findIndex(e => !e) + 1));
@@ -262,32 +318,23 @@ export const DEMO_STEMPEL = [
     const q = [...document.querySelectorAll("#inhalt .dash .quote")], zwei = parseFloat(getComputedStyle(document.querySelector("#inhalt .dash")).width) >= ${QUOTE_SPALTEN_AB};
     if (q.length === 2 && (zwei ? q[0].offsetTop !== q[1].offsetTop || q[1].offsetLeft <= q[0].offsetLeft : q[0].offsetLeft !== q[1].offsetLeft || q[1].offsetTop <= q[0].offsetTop)) throw new Error("Ringe nicht " + (zwei ? "nebeneinander" : "untereinander"));
     q[0]?.scrollIntoView({block: "start"});`],
-  // Kacheln paarweise (Auswahl vom 23.11.2026, nach Breite der Spalte, in jeder Fassung; seit 24.11.2026 in jeder Breite zu zweit): Anordnung mit
-  // kleinen hintereinander (Heute kommt vor Diese Woche), einer breiten (Gleitzeit) und einer einzelnen kleinen dahinter. Befund, wenn die Lesereihenfolge
-  // nicht die des Bildes ist, eine Reihe eine Lücke lässt (erste Karte am linken, letzte am rechten Rand), Karten einer Reihe verschieden hoch sind,
-  // kleine nicht zu zweit nebeneinander stehen oder ein Verlauf nicht die volle Breite seiner Karte nutzt.
+  // Kacheln in Gruppen (Plan 09.12.2026, D1; Name von früher „paarweise“): eigene Anordnung mit getrennten Gruppen. Befund, wenn die Lesereihenfolge nicht die
+  // des Bildes ist, eine Reihe eine Lücke lässt, Karten einer Reihe verschieden hoch sind, eine Gruppe mehr Kacheln je Reihe zeigt als ihre Spalten
+  // (schmal Heute | Woche, breit zu dritt; Konten zu dritt) oder eine Kachel schmaler als ihre Mindestbreite ist.
   ["start/kacheln-paarweise", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: ["woche", "urlaub", "krank", "gleitzeit", "freizeit", "monat", "jahr"], aus: ["zutun", "jahreswechsel"]}));
-    seitenCacheLeeren(); await zeigen(); await __ruhig(); ${KACHEL_REIHEN}
-    const klein = [...d.querySelectorAll(":scope>.klein")]; if (klein.length < 3) return "entfaellt";
-    const erste = reihen.find(r => r.includes(klein[0]));   // ab 900 px sind auch breite Karten halb: gezählt wird die ganze Reihe
-    const n = d.clientWidth >= 900 ? erste.length : erste.filter(k => k.matches(".klein")).length, mw = ${KLEIN_MIN_EM} * parseFloat(getComputedStyle(klein[0]).fontSize), luecke = parseFloat(getComputedStyle(d).rowGap);
-    const erwartet = Math.min(2, Math.floor((d.clientWidth + luecke) / (mw + luecke)));   // zu schmal für zwei (Web-Design 360 px): eine
-    if (n !== erwartet) throw new Error(\`\${n} kleine Kacheln nebeneinander, erwartet \${erwartet} bei \${d.clientWidth} px Spalte\`);
-    for (const v of d.querySelectorAll(".kachel .mv > svg")) { const k = v.closest(".kachel"), innen = k.clientWidth - parseFloat(getComputedStyle(k).paddingLeft) - parseFloat(getComputedStyle(k).paddingRight);
-      if (v.getBoundingClientRect().width + parseFloat(getComputedStyle(v).marginLeft) < innen * .9) throw new Error("Verlauf nutzt nicht die volle Breite der Karte: " + k.querySelector(".kachel-link").textContent); }
-    klein[0].scrollIntoView({block: "start"});`],
-  // Dasselbe mit doppelter Schrift in den kleinen Kacheln: sie stehen wieder untereinander, wenn zwei nicht mehr passen; nichts ragt aus seiner Kachel
+    seitenCacheLeeren(); await zeigen(); await __ruhig(); ${KACHEL_REIHEN} ${MINDESTBREITE}
+    for (const g of d.querySelectorAll(".kachelreihe")) { const sp = +getComputedStyle(g).getPropertyValue("--spalten"), n = new Set([...g.children].map(k => Math.round(k.getBoundingClientRect().top)));
+      if (Math.ceil(g.children.length / sp) > n.size && getComputedStyle(g.firstElementChild).fontSize === getComputedStyle(d).fontSize) throw new Error("Gruppe " + g.className + " mit mehr als " + sp + " Kacheln je Reihe"); }
+    d.querySelector(".kachelreihe")?.scrollIntoView({block: "start"});`],
+  // Dasselbe mit doppelter Schrift in den Kacheln der Gruppen: wer nicht mehr passt, steht allein in seiner Reihe; nichts ragt aus seiner Kachel
   ["start/kacheln-grosse-schrift", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: ["woche", "urlaub", "krank", "gleitzeit", "freizeit"], aus: ["zutun", "jahreswechsel"]}));
     seitenCacheLeeren(); await zeigen(); await __ruhig();
-    // nur die kleinen Kacheln doppelt (wie __schrift, aber ohne Leiste und Heute: die prüft die Kombination schrift200 selbst)
-    // ohne die Verläufe: deren Achsentexte haben feste Pixel (gleitzeit_verlauf.css) und wachsen nur mit dem Zoom, dann mit dem ganzen Bild
-    [...document.querySelectorAll("#inhalt .dash>.klein, #inhalt .dash>.klein :not(svg, svg *)")].map(e => [e, parseFloat(getComputedStyle(e).fontSize)]).forEach(([e, g]) => { e.style.fontSize = g * 2 + "px"; e.__gr = 1; });
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); ${KACHEL_REIHEN}
-    const klein = [...d.querySelectorAll(":scope>.klein")]; if (!klein.length) return "entfaellt";
+    // nur die Kacheln der Gruppen doppelt (wie __schrift, aber ohne Leiste und Heute: die prüft die Kombination schrift200 selbst); ohne die Linie der Gleitzeit
+    [...document.querySelectorAll("#inhalt .dash .kachelreihe>.kachel, #inhalt .dash .kachelreihe>.kachel :not(svg, svg *)")].map(e => [e, parseFloat(getComputedStyle(e).fontSize)]).forEach(([e, g]) => { e.style.fontSize = g * 2 + "px"; e.__gr = 1; });
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); ${KACHEL_REIHEN} ${MINDESTBREITE}
+    const klein = [...d.querySelectorAll(".kachelreihe>.kachel")]; if (!klein.length) return "entfaellt";
     for (const k of klein) { const r = k.getBoundingClientRect();
       for (const t of k.querySelectorAll("b, small, .kachel-link")) if (t.getBoundingClientRect().right > r.right + 1 || t.scrollWidth > t.clientWidth + 1) throw new Error("Text ragt aus der Kachel: " + t.textContent.trim().slice(0, 30)); }
-    const mw = ${KLEIN_MIN_EM} * parseFloat(getComputedStyle(klein[0]).fontSize), luecke = parseFloat(getComputedStyle(d).rowGap);
-    if (2 * mw + luecke > d.clientWidth && reihen.some(r => r.filter(k => k.matches(".klein")).length > 1)) throw new Error("Kleine Kacheln passen nicht zu zweit, stehen aber nebeneinander");
     klein[0].scrollIntoView({block: "start"});`],
   // Band der laufenden Stempeluhr: nicht auf der Übersicht (Karte „Heute“ zeigt dasselbe), auf anderen Seiten schon
   ["start/stempel-ohne-band", "start", `${STEMPEL_START} await __ruhig(); const b = () => document.querySelector("#stempel-banner");
@@ -349,6 +396,33 @@ export const DEMO_STEMPEL = [
     await zeigen(); await __ruhig();
     if (![...document.querySelectorAll(".demo-band")].some(b => b.innerText.includes("Als App ablegen"))) throw new Error("Band „Als App ablegen“ fehlt");`, {nur: "handy"}],
   ["start/menue", "start", `document.querySelector("#menue").click();`, {nur: "handy"}],
+  // Usability 09.12.2026, U13: Menü in „Oft“ (Monatsnachweis, Sicherung, Synchronisieren) und „Mehr“; ein Bereich, dessen Seiten alle unter „Oft“ stehen, fehlt in „Mehr“
+  ["start/menue-oft", "start", `PLATTFORM = "browser"; speicher.s("ho_gesichert", new Date(Date.now() - 3 * 864e5).toISOString()); document.querySelector("#menue").click(); await __ruhig();
+    const titel = [...document.querySelectorAll("#blatt-inh .menue-gruppe")].map(h => h.textContent);
+    if (titel.join("|") !== "Oft|Mehr|Ansicht und Hilfe") throw new Error("Gruppen fehlen: " + titel);
+    const ansicht = [...document.querySelectorAll("#blatt-inh .menue")][2].querySelectorAll("button");
+    if ([...ansicht].map(k => k.dataset.klick || k.id).join() !== "farbeUmschalten,zumHeutigenTag,menue-hilfe") throw new Error("„Ansicht und Hilfe“ falsch");
+    if (document.querySelector('#blatt-inh a[href="#/hilfe"]')) throw new Error("Hilfe doppelt im Menü");
+    if ([...ansicht].some(k => k.getBoundingClientRect().height < 44)) throw new Error("Eintrag unter 44 px");
+    const [oft, mehr] = [...document.querySelectorAll("#blatt-inh .menue")].map(g => [...g.querySelectorAll("a")].map(a => a.getAttribute("href")));
+    if (!oft.includes("#/monatsnachweis") || !oft.includes("#/sicherung") || oft.some(h => !["#/monatsnachweis", "#/sicherung", "#/sync"].includes(h))) throw new Error("„Oft“ falsch: " + oft);
+    if (mehr.includes("#/daten") && oft.includes("#/sync")) throw new Error("Bereich Daten doppelt unter „Mehr“");
+    if (mehr.includes("#/auswertung")) throw new Error("„Auswertung“ unter „Mehr“ öffnet wieder den Monatsnachweis");
+    const unter = document.querySelector('#blatt-inh a[href="#/sicherung"] small');
+    if (!unter || !/vor\\s3\\sTagen/.test(unter.textContent)) throw new Error("Sicherung ohne „zuletzt gesichert“: " + unter?.textContent);
+    if ([...document.querySelectorAll("#blatt-inh .menue a")].some(a => a.getBoundingClientRect().height < 44)) throw new Error("Eintrag unter 44 px");`, {nur: "handy"}],
+  // D12: „Ansicht und Hilfe“ im Menü wirkt wie die Kopf-Symbole vorher: Hell/Dunkel schaltet um (und schließt das Menü), „Zum heutigen Tag“ öffnet den Tag
+  ["start/menue-ansicht", "start", `const tippen = async a => { document.querySelector("#menue").click(); await __ruhig(); document.querySelector(\`#blatt-inh button[data-klick="\${a}"]\`).click(); await __ruhig(); };
+    const vorher = document.documentElement.dataset.theme; await tippen("farbeUmschalten");
+    if (document.documentElement.dataset.theme === vorher || document.querySelector("#blatt.auf")) throw new Error("Hell/Dunkel im Menü schaltet nicht um oder Menü bleibt offen");
+    await tippen("farbeUmschalten"); if (document.documentElement.dataset.theme !== vorher) throw new Error("Hell/Dunkel zurück fehlt");
+    await tippen("zumHeutigenTag"); if (location.hash !== "#/tag/" + zeitHeuteIso()) throw new Error("„Zum heutigen Tag“ öffnet " + location.hash);
+    location.hash = "#/start"; await __ruhig(); document.querySelector("#menue").click();`, {nur: "handy"}],
+  // U13 in der Android-App: „Zuletzt gesichert“ aus der letzten verschlüsselten Sicherung (GET /handysicherung), nachgetragen ins offene Menü
+  ["start/menue-oft-android", "start", `PLATTFORM = "android"; const echtH = api; api = (m, p, b) => p === "/handysicherung" ? Promise.resolve({letzte: {ok: true, zeit: new Date(Date.now() - 2 * 864e5).toISOString()}}) : echtH(m, p, b);
+    document.querySelector("#menue").click(); await __ruhig();
+    const unter = document.querySelector('#blatt-inh a[href="#/sicherung"] small');
+    if (!unter || !/vor\\s2\\sTagen/.test(unter.textContent)) throw new Error("Android ohne „zuletzt gesichert“: " + unter?.textContent);`, {nur: "handy"}],
   // Hinter dem Anmeldedienst (18.11.2026): „Abmelden“ in der Leiste, in der Seitenleiste und im Menü; der Name kommt sonst im Kopf X-Zeiterfassung-Person
   ["start/abmelden", "start", `abmeldenKnopf("Anna%20Beispiel");`],
   ["start/abmelden-menue", "start", `abmeldenKnopf("Anna%20Beispiel"); document.querySelector("#menue").click();`, {nur: "handy"}],
@@ -376,7 +450,7 @@ export const DEMO_GEHEN = [
     if (!/Homeoffice seit 08:00/.test(document.querySelector("#inhalt .heute-karte").textContent.replace(/ /g, " "))) throw new Error("„Homeoffice seit 08:00“ fehlt in der Karte");`],
   // P16 neu (Entscheidung des Entwicklers 30.11.2026, vorher Kreis bzw. weiße Pille): aktiver Eintrag der Tableiste (Handy) und der Seitenleiste (Rechner)
   // als getönte Pille um Symbol und Text, beide in --acc-fg; kein Kreis, kein Fett. Jeder Eintrag der Tableiste einmal aktiv: kein Eintrag und nicht die
-  // Stempel-Taste verrückt sich. Fokus-Ring am Eintrag. Kontrast von Schrift (4,5:1) und Symbol (3:1) auf der Pille in 6 Akzenten × 3 Hintergründen × Glas an/aus.
+  // Stempel-Taste verrückt sich. Fokus-Ring am Eintrag. Kontrast von Schrift (4,5:1) und Symbol (3:1) auf der Pille (seit 10.12.2026 nur Standard-Akzent und -Hintergrund) × Glas an/aus.
   ["start/leiste-aktiv-pille", "start", `await __ruhig(); const handy = document.body.dataset.design === "handy", wahl = handy ? "#nav a" : "#seitennav a";
     const F = designFarbe, ueber = (o, u) => [0, 1, 2].map(i => o[i] * o[3] + u[i] * (1 - o[3])).concat(1);
     const hell = c => { const g = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * g(c[0]) + 0.7152 * g(c[1]) + 0.0722 * g(c[2]); };
@@ -403,30 +477,28 @@ export const DEMO_GEHEN = [
     if (handy) { for (const t of ["zeit", "homeoffice", "abwesenheit", "start"]) { const l = document.querySelector(\`#nav a[data-t=\${t}]\`); if (!l?.offsetParent) continue;
       l.click(); await __ruhig(); if (!l.matches(".on")) throw new Error("Eintrag nicht aktiv nach Klick: " + t); pruefe(t);
       if (lage() !== vorher) throw new Error(\`Tableiste springt beim Wechsel auf \${t}: \${vorher} -> \${lage()}\`); } }
-    const alt = {a: speicher.l("ho_akzent", "blau"), h: speicher.l("ho_hintergrund", HINTERGRUND_VORGABE), g: speicher.l("ho_glas", "an")};
-    try { for (const g of ["an", "aus"]) for (const h of ["verlauf", "aurora", "uni"]) for (const f of ${JSON.stringify(AKZENT_FARBEN)}) {
-      speicher.s("ho_glas", g); speicher.s("ho_hintergrund", h); speicher.s("ho_akzent", f); darstellung(); await __ruhig(); pruefe(\`\${f}, \${h}, Glas \${g}\`); } }
-    finally { speicher.s("ho_akzent", alt.a); speicher.s("ho_hintergrund", alt.h); speicher.s("ho_glas", alt.g); darstellung(); await __ruhig(); }
+    // Seit 10.12.2026 nur Standard-Hintergrund und Standard-Akzent (Entscheidung des Entwicklers), Glas an und aus
+    const alt = speicher.l("ho_glas", "an");
+    try { for (const g of ["an", "aus"]) { speicher.s("ho_glas", g); darstellung(); await __ruhig(); pruefe(\`Glas \${g}\`); } }
+    finally { speicher.s("ho_glas", alt); darstellung(); await __ruhig(); }
     const f = document.querySelector(wahl + ".on"); f.focus({focusVisible: true}); await __ruhig();
     if (f.matches(":focus-visible") && getComputedStyle(f).outlineStyle !== "solid") throw new Error("Kein Fokus-Ring am aktiven Eintrag"); f.blur();`],
-  // Auftrag 29.11. leiste: P17/P18 Reihenfolge der Symbole Hilfe, Suche, Sync, Hell/Dunkel, Heute (am Handy danach das Menü); „Heute“ öffnet die Seite Tag mit heute
-  ["start/kopfleiste-reihenfolge", "start", `document.querySelector("#sync-symbol").hidden = document.querySelector("#titel-hilfe").hidden = false; await __ruhig();
-    const soll = ["titel-hilfe", "suche-knopf", "sync-symbol", "farb-knopf", "zu-heute", "menue"], handy = document.body.dataset.design === "handy";
-    const ist = [...(handy ? document.querySelectorAll(".kopfleiste > button") : document.querySelectorAll("#schnell > button"))].filter(e => e.offsetWidth && soll.includes(e.id))
-      .sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(e => e.id);
-    if (ist.join() !== soll.filter(i => ist.includes(i)).join() || ist.length < (handy ? 6 : 5)) throw new Error("Reihenfolge: " + ist.join(", "));
-    const h = document.querySelector("#zu-heute"); if (h.getAttribute("aria-label") !== "Zum heutigen Tag" || h.title !== "Heute") throw new Error("Name von Heute: " + h.getAttribute("aria-label"));
-    h.click(); await __ruhig(); if (location.hash !== "#/tag/" + zeitHeuteIso()) throw new Error("Heute öffnet nicht den Tag: " + location.hash);
+  // Auftrag 29.11. leiste: P17/P18 Reihenfolge der Symbole; seit Plan 09.12.2026 (D12, D15) sichtbar je Design nach KOPF_SYMBOLE. „Heute“ (am Handy im Menü,
+  // am Rechner im Kopf) öffnet die Seite Tag mit heute
+  ["start/kopfleiste-reihenfolge", "start", `document.querySelector("#sync-symbol").hidden = false; await __ruhig();
+    const soll = ${JSON.stringify(KOPF_SYMBOLE)}[document.body.dataset.design];
+    const ist = [...document.querySelectorAll(".kopfleiste > button")].filter(e => e.offsetWidth).sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left).map(e => e.id);
+    if (ist.join() !== soll.join()) throw new Error("Reihenfolge: " + ist.join(", "));
+    zumHeutigenTag(); await __ruhig(); if (location.hash !== "#/tag/" + zeitHeuteIso()) throw new Error("Heute öffnet nicht den Tag: " + location.hash);
     if (seitenName() !== "tag" || zeitDatum !== zeitHeuteIso()) throw new Error("Seite Tag zeigt nicht heute: " + seitenName() + " " + zeitDatum);
     location.hash = "#/start"; await __ruhig();`],
-  // UX-Prüfung 05.12.2026 Punkt 12: feste Plätze der Kopf-Symbole. Auf einer Unterseite mit Zurück-Pfeil und auf der Hilfe stehen Lupe, Sync,
-  // Hell/Dunkel, Heute und Menü an derselben Stelle wie auf der Übersicht (nichts fällt weg); auf der Hilfe bleibt der Platz des „?“ leer
-  ["start/kopfleiste-feste-plaetze", "start", `const ids = ["titel-hilfe", "suche-knopf", "sync-symbol", "farb-knopf", "zu-heute", "menue"];
+  // UX-Prüfung 05.12.2026 Punkt 12: feste Plätze der Kopf-Symbole. Auf einer Unterseite mit Zurück-Pfeil und auf der Hilfe stehen die sichtbaren
+  // Kopf-Symbole an derselben Stelle wie auf der Übersicht (nichts fällt weg)
+  ["start/kopfleiste-feste-plaetze", "start", `const ids = ["suche-knopf", "sync-symbol", "farb-knopf", "zu-heute", "menue"];
     const lage = () => Object.fromEntries(ids.map(i => [i, document.getElementById(i)]).filter(([, e]) => e.offsetWidth).map(([i, e]) => [i, Math.round(e.getBoundingClientRect().left)]));
     const start = lage(); if (!start["suche-knopf"]) throw new Error("Lupe fehlt auf der Übersicht");
     try { for (const ziel of ["#/einstellungen/aussehen", "#/hilfe"]) { location.hash = ziel; await __ruhig(); const hier = lage();
-      for (const [i, x] of Object.entries(start)) if (hier[i] !== x && !(i === "titel-hilfe" && ziel === "#/hilfe")) throw new Error(\`\${i} auf \${ziel} bei \${hier[i]} statt \${x}\`);
-      if (ziel === "#/hilfe" && getComputedStyle(document.getElementById("titel-hilfe")).visibility !== "hidden") throw new Error("Platz des „?“ auf der Hilfe nicht frei"); } }
+      for (const [i, x] of Object.entries(start)) if (hier[i] !== x) throw new Error(\`\${i} auf \${ziel} bei \${hier[i]} statt \${x}\`); } }
     finally { location.hash = "#/start"; await __ruhig(); }`],
   ["start/stempel-gehen-blatt", "start", `${STEMPEL_START} stempelBlatt();`],
   ["start/stempel-gehen-fehler", "start", `${STEMPEL_START} stempelBlatt(); __f("#s-ende", "07:00"); __f("#s-pause", "99:99"); document.querySelector("#s-stop").click();`],
@@ -480,6 +552,11 @@ export const DEMO_GEHEN = [
   ["start/beginn-korrigieren-fehler", "start", `${STEMPEL_START} await __ruhig(); beginnKorrigieren(); await __ruhig(); __f("#bk-beginn", "23:59"); document.querySelector("#bk-ok").click(); await __ruhig();
     if (!document.querySelector("#blatt.auf #s-fehler [role=alert]")) throw new Error("Fehler steht nicht im Blatt");
     if (document.querySelector("#bk-beginn").value !== "23:59") throw new Error("Eingabe nach dem Fehler weg");`],
+  // Nacharbeit Runde 3 (Tagesblatt bedienen): eine unlesbare Zeit beim Beginn bekommt Feldname und Kurzform wie die anderen Zeitfelder, der Fokus bleibt im Feld
+  ["start/beginn-korrigieren-kurzform", "start", `${STEMPEL_START} await __ruhig(); beginnKorrigieren(); await __ruhig(); __f("#bk-beginn", "25:99"); document.querySelector("#bk-ok").click(); await __ruhig();
+    const __t = document.querySelector("#blatt.auf #s-fehler [role=alert]")?.textContent || "";
+    if (!__t.startsWith("Beginn") || !__t.includes("Kurz geht auch")) throw new Error("Meldung ohne Feldname oder Kurzform: " + __t);
+    if (document.activeElement?.id !== "bk-beginn") throw new Error("Fokus nicht im Feld Beginn");`],
   // Korrigiert: Rückgängig-Leiste mit dem neuen Beginn, Karte Heute nach dem Neuzeichnen mit 07:30 (echter Dienst, Uhr der Leiste angehalten;
   // vorher vorgetäuscht: dann holte das Neuzeichnen den alten Beginn und Karte und Leiste widersprachen sich, Prüfbefund 24.11.2026)
   ["start/beginn-korrigiert", "start", `${STEMPEL_START} await __ruhig();
@@ -532,6 +609,11 @@ export const DEMO_PAUSE = [
     speicher.s(KUERZEL, KUERZEL_AN); document.dispatchEvent(new KeyboardEvent("keydown", {key: "?", shiftKey: true, bubbles: true, cancelable: true})); await __ruhig();
     const b = document.querySelector("#blatt.auf #blatt-inh"); if (b?.querySelector("h3")?.textContent !== "Tastenkürzel") throw new Error("? zeigt die Übersicht der Tastenkürzel nicht");
     const z = [...b.querySelectorAll(".zeile b")].map(x => x.textContent).join(" "); if (z !== "K G P N T Esc Strg+Z ?") throw new Error("Kürzel der Übersicht: " + z);`, {nur: "web"}],
+  // U14 (09.12.2026): Link „Tastenkürzel“ (title „Tastenkürzel (?)“) in der Fußzeile nur am Rechner, öffnet die Übersicht; am Handy unsichtbar
+  ["start/kuerzel-fusszeile", "start", `await __ruhig(); const k = document.querySelector("footer.fuss .fuss-kuerzel button");
+    if (!k) throw new Error("Link „Tastenkürzel“ fehlt in der Fußzeile");
+    if (document.body.dataset.design === "handy") { if (k.offsetParent) throw new Error("Tastenkürzel am Handy sichtbar"); }
+    else { k.click(); await __ruhig(); if (document.querySelector("#blatt.auf #blatt-inh h3")?.textContent !== "Tastenkürzel") throw new Error("Link öffnet die Übersicht nicht"); }`],
 ];
 export const DEMO_PLUS = [
   // Plus-Taste bucht bei laufender Uhr mit einem Tipp aus, Meldung oben (Wunsch vom 18.11.2026)
@@ -663,32 +745,50 @@ export const DEMO_FREIZEIT = [
     if (!l) throw new Error("Kachel Freizeitkonto fehlt"); if (l.getAttribute("href") !== "#/sondertage") throw new Error("Kachel Freizeitkonto zeigt auf " + l.getAttribute("href"));
     l.closest(".kachel").scrollIntoView({block: "center"});`],
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
-// Kachel Quote-Ampel (A6): Stufe gelb (jetzt über der Grenze, noch auszugleichen); grün und rot zeigt die Seite Monat
-export const DEMO_QUOTE_AMPEL = [["start/quote-ampel-gelb", "start", QUOTE_ALS("gelb", ".kachel.quote-ampel", "Büro-Zeit nötig")],
-  // Auftrag 29.11. ampel: zwei Ampeln (Monat gelb, Jahr grün, Antwort nur fürs Bild), Folge Ampel Monat, Quote im Monat, Ampel Jahr, Quote im Jahr,
-  // schmal alle vier untereinander, ab 860 px Spalte links Monat, rechts Jahr (Entscheidung des Entwicklers 02.12.2026); die Warnkarte zur Jahres-Prognose gibt es nicht mehr
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Quote-Karte (Plan 09.12.2026, D2, D3): Ampel und Ring je Zeitraum in einer Karte; gelb (jetzt über der Grenze, noch auszugleichen), grün und rot zeigt die Seite Monat
+export const DEMO_QUOTE_AMPEL = [["start/quote-ampel-gelb", "start", `${QUOTE_ALS("gelb", ".quote .quote-ampel", "Büro-Zeit nötig")}
+    const k = document.querySelector("#inhalt .quote.q-monat"); ${RING_AMPEL("k")} k.scrollIntoView({block: "center"});`],
+  // Monat gelb, Jahr grün (Antwort nur fürs Bild): je Karte Ring links, Ampel-Wort mit Zeichen, Satz und Zahlen; Ring in der Farbe der Ampel; die Warnkarte
+  // zur Jahres-Prognose gibt es nicht mehr. Schmal untereinander, ab 860 px Monat | Jahr.
   ["start/quote-ampeln", "start", `${QUOTE_ZWEI}
-    const d = document.querySelector("#inhalt .dash"), am = d.querySelector('.quote-ampel[data-ampel="monat"]'), aj = d.querySelector('.quote-ampel[data-ampel="jahr"]');
-    if (!am?.matches(".ampel-gelb") || !aj?.matches(".ampel-gruen")) throw new Error("Ampeln Monat und Jahr fehlen oder mit falschem Wert");
-    const folge = [am, am.nextElementSibling, aj, aj.nextElementSibling];
-    if (!folge[1]?.matches(".quote") || !folge[3]?.matches(".quote") || !(folge[1].compareDocumentPosition(aj) & Node.DOCUMENT_POSITION_FOLLOWING)) throw new Error("Folge nicht Ampel Monat, Quote, Ampel Jahr, Quote");
+    const d = document.querySelector("#inhalt .dash"), km = d.querySelector(".quote.q-monat"), kj = d.querySelector(".quote.q-jahr");
+    if (!km?.querySelector('.hero .txt .quote-ampel.ampel-gelb[data-ampel="monat"]') || !kj?.querySelector('.hero .txt .quote-ampel.ampel-gruen[data-ampel="jahr"]')) throw new Error("Ampel nicht im Kopf ihrer Quote-Karte");
+    if (km.querySelector(".hero").firstElementChild !== km.querySelector(".ring")) throw new Error("Ring nicht links in der Karte");
     if (document.querySelector("#inhalt .warnungen, #inhalt .warn")) throw new Error("Warnkarte zur Jahres-Prognose noch da");
-    ${QUOTE_SPALTEN_PRUEFEN([['.quote-ampel[data-ampel="monat"]', ".quote.q-monat"], ['.quote-ampel[data-ampel="jahr"]', ".quote.q-jahr"]])}`],
-  // Quote-Gruppe mit ausgeblendeter Ampel Jahr: der Ring Jahr rückt in seiner Spalte nach oben (neben die Ampel Monat)
+    ${QUOTE_SPALTEN_PRUEFEN([".quote.q-monat", ".quote.q-jahr"])}`],
+  // Gemerkte Wahl alter Geräte (Ampel Jahr aus, Ring sichtbar): die Karte bleibt, nichts geht verloren
   ["start/quote-spalten-ohne-ampel-jahr", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: [], aus: ["quote_jahr"]})); ${QUOTE_ZWEI}
-    ${QUOTE_SPALTEN_PRUEFEN([['.quote-ampel[data-ampel="monat"]', ".quote.q-monat"], [".quote.q-jahr"]])}`],
-  // Quote-Gruppe mit ausgeblendetem Ring Monat: die Ampel Monat steht allein links, rechts Ampel Jahr über Ring Jahr
-  ["start/quote-spalten-ohne-ring-monat", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: [], aus: ["monat"]})); ${QUOTE_ZWEI}
-    ${QUOTE_SPALTEN_PRUEFEN([['.quote-ampel[data-ampel="monat"]'], ['.quote-ampel[data-ampel="jahr"]', ".quote.q-jahr"]])}`],
-  // Eigene Anordnung, Jahr vorn und Zeiträume gemischt (Prüfbefund 02.12.2026): schmal bleibt die Folge, breit trotzdem links Monat, rechts Jahr
+    ${QUOTE_SPALTEN_PRUEFEN([".quote.q-monat", ".quote.q-jahr"])}`],
+  // Gemerkte Wahl alter Geräte (Ampel und Ring Monat aus): nur die Karte des Jahres, über die volle Breite
+  ["start/quote-spalten-ohne-ring-monat", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: [], aus: ["monat", "quote_monat"]})); ${QUOTE_ZWEI}
+    ${QUOTE_SPALTEN_PRUEFEN([".quote.q-jahr"])}`],
+  // Eigene Anordnung, Jahr vorn (alte Namen): schmal bleibt die Folge, breit trotzdem links Monat, rechts Jahr
   ["start/quote-spalten-eigene-folge", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: ["quote_jahr", "quote_monat", "jahr", "monat"], aus: []})); ${QUOTE_ZWEI}
-    ${QUOTE_SPALTEN_PRUEFEN([['.quote-ampel[data-ampel="monat"]', ".quote.q-monat"], ['.quote-ampel[data-ampel="jahr"]', ".quote.q-jahr"]])}`]];
-export const SONDER = [SONDER_ZUSTAND("start"), ...HINTERGRUND_SONDER("start")];
-// Auftrag 29.11. hintergrund: Vorgabe Aurora ausdrücklich gewählt (ab Werk ohne data-hintergrund), damit alle drei Hintergründe als Bild nebeneinander liegen
-const HINTERGRUND_AURORA = ["start/hintergrund-aurora", "start", `speicher.s("ho_hintergrund", "aurora"); darstellung(); await __ruhig();
-  if (document.documentElement.dataset.hintergrund) throw new Error("Aurora nicht gesetzt");`];
-export const DEMO_HINTERGRUND = [HINTERGRUND_AURORA, ...HINTERGRUND_ZUSTAENDE("start")];   // Hintergründe zur Wahl (26.11.2026)
+    ${QUOTE_SPALTEN_PRUEFEN([".quote.q-jahr", ".quote.q-monat"])}`],
+  // D16: doppelte Schrift wie am Gerät (__schrift der Prüfung, Schrift 200 %): der Ring wächst mit (Größe in em), die Zahl bleibt in seiner Innenfläche,
+  // nichts ragt aus der Karte
+  ["start/quote-grosse-schrift", "start", `${QUOTE_ZWEI} const k = document.querySelector("#inhalt .quote.q-monat"), vor = k.querySelector(".ring").getBoundingClientRect().width;
+    __schrift(2); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const nach = k.querySelector(".ring").getBoundingClientRect().width;
+    if (nach < 1.9 * vor && nach < k.clientWidth - 2) throw new Error("Ring wächst nicht mit der Schrift: " + vor + " → " + nach + " px");
+    if (nach % 1) throw new Error("Ring auf halben Pixeln: " + nach);
+    ${RING_AMPEL("k")}
+    if (k.scrollWidth > k.clientWidth + 1) throw new Error("Inhalt der Quote-Karte ragt heraus"); k.scrollIntoView({block: "start"});`]];
+// Hauptkarte Heute (Plan 09.12.2026, D1): ein Hauptknopf (Gehen), Pause, Beginn korrigieren und Heute eintragen als Textknöpfe (44 px); schmal steht der
+// Hauptknopf über die volle Breite vorn, breit rechts außen neben dem Text. Dazu die Balken in Heute und Woche (nur Bild, die Werte stehen als Text).
+export const DEMO_HAUPTKARTE = [["start/hauptkarte", "start", `${STEMPEL_START} await __ruhig(); const k = document.querySelector("#inhalt .heute-karte"), kn = k.querySelector(".knoepfe");
+    const prim = [...kn.querySelectorAll(".prim")], leise = [...kn.querySelectorAll("button.leise")];
+    if (prim.length !== 1 || prim[0].id !== "hk-gehen") throw new Error("Nicht genau ein Hauptknopf (Gehen)");
+    if (leise.map(b => b.textContent).join() !== "Pause,Beginn korrigieren,Heute eintragen") throw new Error("Textknöpfe: " + leise.map(b => b.textContent).join());
+    if ([prim[0], ...leise].some(b => b.offsetHeight < 44)) throw new Error("Knopf der Hauptkarte unter 44 px");
+    const breit = parseFloat(getComputedStyle(document.querySelector("#inhalt .dash")).width) >= ${QUOTE_SPALTEN_AB}, p = prim[0].getBoundingClientRect(), t = k.querySelector(".gross").getBoundingClientRect();
+    if (breit ? leise.some(b => b.getBoundingClientRect().left > p.left) || p.left < t.right : Math.abs(p.width - kn.getBoundingClientRect().width) > 1 || leise.some(b => b.getBoundingClientRect().top < p.bottom))
+      throw new Error("Hauptknopf nicht " + (breit ? "rechts außen neben dem Text" : "vorn über die volle Breite"));
+    for (const b of k.parentElement.querySelectorAll(".k-balken")) { const bb = b.getBoundingClientRect(), f = b.firstElementChild.getBoundingClientRect();
+      if (b.getAttribute("aria-hidden") !== "true" || f.width > bb.width + 0.5 || f.width % 1) throw new Error("Balken: nicht aria-hidden, zu lang oder auf halben Pixeln"); }
+    if (document.querySelectorAll("#inhalt .k-tag .k-balken, #inhalt .k-woche .k-balken").length !== 2) throw new Error("Balken in Heute und Woche fehlen");`]];
+export const SONDER = [SONDER_ZUSTAND("start")];
 // Pausen sichtbar (05.12.2026): Hinweis zur Pflichtpause in der Karte Heute bei laufender Uhr, vor und nach der Schwelle. Die Uhr beginnt
 // so viele Minuten vor jetzt, dass die Schwelle von PFLICHT_AB Minuten in sek Sekunden erreicht ist (42 Minuten: Beginn 3:18 Std. vor jetzt),
 // damit Laufzeit und „Noch …“ zusammenpassen. Die Stufe (sonst aus GET /api/stempel, stempel._pflicht_stufen) ist vorgetäuscht: Bei der festen

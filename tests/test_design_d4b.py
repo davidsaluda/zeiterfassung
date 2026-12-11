@@ -20,7 +20,7 @@ class StartZahlUndEinheit(unittest.TestCase):
     def setUp(self):
         """Liest seiten/start.js und daraus den Rumpf von seiteStart."""
         self.js = lesen("seiten/start.js")
-        self.rumpf = block(self.js, "async function seiteStart(")
+        self.rumpf = "".join(block(self.js, k) for k in ("async function seiteStart(", "function quoteZahlenMonat(", "function quoteZahlenJahr("))   # Zahlen der Quote-Karten seit Plan 09.12.2026 in eigenen Funktionen
 
     def test_hilfe_ersetzt_leerzeichen(self):
         self.assertIn('const einheitFest = s => String(s).replace(/ /g, "\\u00a0");', self.js)

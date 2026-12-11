@@ -4,13 +4,32 @@
 const SUCHE_ARBEITSTAG = "arbeitstag";                                  // wie suche.ARBEITSTAG im Kern: die Art „" (gewöhnlicher Arbeitstag)
 const SUCHE_TEXT_MAX = 100;                                             // wie suche.TEXT_MAX
 const SUCHE_ORTE = [["", "Alle"], ["ho", "Homeoffice"], ["dst", "Büro"]];
-const SUCHE_START = "Suchtext eingeben oder Filter wählen, dann „Suchen“ tippen.";
+const SUCHE_START = "Suchtext eingeben oder Filter wählen, die Suche startet von selbst. Hast du Von oder Bis selbst geändert, tippe „Suchen“.";
 const SUCHE_LEER = "Keine Tage gefunden. Ändere den Suchtext, die Filter oder den Zeitraum.";
+// Zeitraum als Spanne ohne Leerzeichen: festText hält sie am Stück (eine Trennung am Strich gilt als Umbruch zwischen Zahlen), „von … bis“ wäre
+// als Wertpaar 4 Zeichen länger und ragte bei 200 % Schrift am Handy aus der Karte
+const SUCHE_LEER_ZEITRAUM = "Keine Tage im Zeitraum {von}–{bis}. Ändere den Suchtext oder die Filter oder such in allen Jahren.";
+const SUCHE_ALLE_JAHRE = "In allen Jahren suchen";
+// Schnellwahl des Zeitraums (Usability 09.12.2026, U8: im Januar fand die Vorgabe „laufendes Jahr“ keine Dezember-Anmerkung, ohne den Grund zu nennen)
+const SUCHE_ZEITRAEUME = [["jahr", "Dieses Jahr"], ["zwoelf", "Letzte 12 Monate"], ["alle", "Alle Jahre"]];
+const SUCHE_ZEITRAUM_VORGABE = "zwoelf", SUCHE_ALLE = "alle";
+const SUCHE_TIPP_MS = 400;                                              // Pause beim Tippen, nach der die Suche von selbst startet
 const SUCHE_ISO = /^\d{4}-\d{2}-\d{2}$/;                                // nur so wird ein Datum Teil von data-d und der Adresse des Tages
 // Kriterien und letzte Antwort, solange die App offen ist: Zurück vom Tag zeigt dieselbe Liste wieder. suchAdresse: zuletzt übernommener Text der Adresse.
 let suchWahl = null, suchErgebnis = null, suchAdresse = "";
-// Vorgabe: alles im laufenden Jahr.
-const sucheVorgabe = () => ({text: "", art: "", ort: "", von: `${heute.getFullYear()}-01-01`, bis: `${heute.getFullYear()}-12-31`});
+// suchTimer: wartende Suche nach dem Tippen; suchNr: Nummer der neuesten Anfrage, ältere Antworten (langsamer als die neue) werden verworfen.
+let suchTimer = 0, suchNr = 0;
+// Von und Bis einer Schnellwahl, lokal gerechnet (toISOString läge um Mitternacht einen Tag daneben). „Letzte 12 Monate“: ab dem Tag nach demselben
+// Datum im Vorjahr (am 29.02. ab dem 01.03.) bis Jahresende, damit geplante Tage des laufenden Jahres wie bisher gefunden werden.
+function sucheZeitraum(k) {
+  const j = heute.getFullYear(), m = heute.getMonth(), jahresende = `${j}-12-31`;
+  if (k === SUCHE_ALLE) return {von: `${ZEIT_JAHR_MIN}-01-01`, bis: `${ZEIT_JAHR_MAX}-12-31`};
+  if (k !== SUCHE_ZEITRAUM_VORGABE) return {von: `${j}-01-01`, bis: jahresende};
+  const von = new Date(j - 1, m, Math.min(heute.getDate(), new Date(j - 1, m + 1, 0).getDate()) + 1);
+  return {von: `${von.getFullYear()}-${pad(von.getMonth() + 1)}-${pad(von.getDate())}`, bis: jahresende};
+}
+// Vorgabe: Letzte 12 Monate, alle Arten und Orte.
+const sucheVorgabe = () => ({text: "", art: "", ort: "", zeitraum: SUCHE_ZEITRAUM_VORGABE, ...sucheZeitraum(SUCHE_ZEITRAUM_VORGABE)});
 
 // Auswahl aus [Wert, Text]-Paaren mit dem gewählten Wert.
 const sucheAuswahl = (id, paare, gewaehlt) => `<select id="${id}">${paare.map(([w, t]) => `<option value="${w}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
@@ -37,12 +56,18 @@ function sucheZeilen(treffer) {
 }
 // Ergebnis als Karte: Titel mit der Anzahl, Tageszeilen und Hinweis, wenn nicht alle gezeigt sind; ohne Treffer der Leerzustand mit Symbol.
 function sucheErgebnisHtml(e) {
-  if (!e.anzahl) return sucheLeerHtml(SUCHE_LEER);
+  if (!e.anzahl) return sucheLeerHtml(...sucheLeerText(suchWahl));
   const mehr = e.mehr ? `<p class="hinweis">Gezeigt sind die neuesten ${e.treffer.length}. Grenze den Zeitraum ein, um die übrigen zu sehen.</p>` : "";
   return `<section class="card" aria-labelledby="s-zahl"><h2 id="s-zahl">${e.anzahl === 1 ? "1 Tag" : `${e.anzahl} Tage`} gefunden</h2>${sucheZeilen(e.treffer)}${mehr}</section>`;
 }
-// Leerzustand (vor der ersten Suche, ohne Treffer): Karte mit Lupe und Satz wie die Zeit-Seiten; der Knopf „Suchen“ steht schon darüber.
-const sucheLeerHtml = text => `<div class="card leer">${sym("suche")}<p>${text}</p></div>`;
+// Leerzustand (vor der ersten Suche, ohne Treffer): Karte mit Lupe und Satz wie die Zeit-Seiten; knopf: „In allen Jahren suchen“ dazu.
+const sucheLeerHtml = (text, knopf = false) => `<div class="card leer">${sym("suche")}<p>${text}</p>${knopf ? `<button type="button" id="s-alle">${SUCHE_ALLE_JAHRE}</button>` : ""}</div>`;
+// Satz und Knopf ohne Treffer: nennt den durchsuchten Zeitraum, außer bei „Alle Jahre“ (dann bringt der Knopf nichts mehr) und bei
+// leerem Von oder Bis (die Abfrage lässt es weg, der Zeitraum ist dann offen).
+function sucheLeerText(w) {
+  if (!w || w.zeitraum === SUCHE_ALLE || !w.von || !w.bis) return [SUCHE_LEER, !!w && w.zeitraum !== SUCHE_ALLE];
+  return [SUCHE_LEER_ZEITRAUM.replace("{von}", esc(de(w.von))).replace("{bis}", esc(de(w.bis))), true];
+}
 // Inhalt des Ergebnisses als Karte: Laden oder Fehler.
 const sucheKarte = inhalt => `<div class="card">${inhalt}</div>`;
 // Text der Adresse #/suche/<Text> (Verweise, Fehlerprotokoll): dekodiert, höchstens SUCHE_TEXT_MAX Zeichen; eine kaputte Kodierung gilt als kein Text.
@@ -59,7 +84,13 @@ async function seiteSuche() {
   const w = suchWahl;
   window.nachher = () => {
     $("#s-text")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); sucheStarten(); } });
-    if ($("#s-ort")) artBinden("s-ort");
+    $("#s-text")?.addEventListener("input", sucheNachPause);
+    $("#s-art")?.addEventListener("change", sucheStarten);
+    for (const id of ["s-von", "s-bis"]) $("#" + id)?.addEventListener("change", () => sucheZeitraumMarkieren(""));
+    if ($("#s-ort")) { artBinden("s-ort"); $("#s-ort").addEventListener("click", e => { if (e.target.closest("button")) sucheStarten(); }); }
+    $("#s-zeitraum")?.addEventListener("click", e => { const b = e.target.closest("button"); if (b) sucheZeitraumWaehlen(b.dataset.v); });
+    // am Ergebnis, nicht am Knopf: Das gemerkte Ergebnis zeichnet seiteSuche selbst (Zurück vom Tag), sucheZeigen läuft dann nicht
+    $("#s-ergebnis")?.addEventListener("click", e => { if (e.target.closest("#s-alle")) sucheZeitraumWaehlen(SUCHE_ALLE); });
     zeitTagSprung();
     if (neu) { suchAdresse = adresse; sucheStarten(); }       // erst hier merken: Eine überholte Seite (zeigen) kommt nie bis nachher
   };
@@ -67,6 +98,7 @@ async function seiteSuche() {
     <label for="s-text">Text in der Anmerkung</label><input id="s-text" type="search" maxlength="${SUCHE_TEXT_MAX}" value="${esc(w.text)}" autocomplete="off">
     <label for="s-art">Art</label>${sucheAuswahl("s-art", sucheArten(), w.art)}
     ${einOrt() ? "" : `<label id="s-ort-titel">Ort</label>${segHtml(SUCHE_ORTE, w.ort, {id: "s-ort", beschriftet: "s-ort-titel"})}`}
+    <label id="s-zeitraum-titel">Zeitraum</label>${segHtml(SUCHE_ZEITRAEUME, w.zeitraum, {id: "s-zeitraum", beschriftet: "s-zeitraum-titel"})}
     <div class="reihe"><div><label for="s-von">Von</label><input id="s-von" type="date" ${ZEIT_KAL_GRENZEN} value="${esc(w.von)}"></div>
       <div><label for="s-bis">Bis</label><input id="s-bis" type="date" ${ZEIT_KAL_GRENZEN} value="${esc(w.bis)}"></div></div>
     <div class="knoepfe"><button type="button" class="prim" ${kl("sucheStarten")}>Suchen</button></div></div>
@@ -77,16 +109,36 @@ function sucheZeigen(html) {
   const ziel = $("#s-ergebnis");
   ziel.innerHTML = html; beschriften(ziel); zeitTagSprung();
 }
+// Markiert eine Schnellwahl als gewählt ("" = eigener Zeitraum, nach einer Änderung von Von oder Bis).
+function sucheZeitraumMarkieren(k) {
+  document.querySelectorAll("#s-zeitraum button").forEach(b => { b.classList.toggle("on", b.dataset.v === k); b.setAttribute("aria-pressed", b.dataset.v === k); });
+}
+// Schnellwahl (oder „In allen Jahren suchen“): setzt Von und Bis und sucht.
+function sucheZeitraumWaehlen(k) {
+  const z = sucheZeitraum(k);
+  $("#s-von").value = z.von; $("#s-bis").value = z.bis; sucheZeitraumMarkieren(k);
+  sucheStarten();
+}
+// Tippen im Suchfeld: sucht nach SUCHE_TIPP_MS ohne weitere Eingabe (nur, solange die Seite Suche noch da ist).
+function sucheNachPause() {
+  clearTimeout(suchTimer);
+  suchTimer = setTimeout(() => { if ($("#s-text")) sucheStarten(); }, SUCHE_TIPP_MS);
+}
 // Liest die Kriterien aus dem Formular, fragt den Dienst und zeigt Laden, Ergebnis oder Fehler; die Eingaben bleiben stehen.
+// Eine Antwort, die eine neuere Suche überholt hat, wird verworfen.
 async function sucheStarten() {
-  const feld = id => $("#" + id).value;
-  suchWahl = {text: feld("s-text").trim(), art: feld("s-art"), ort: einOrt() ? "" : $("#s-ort button.on")?.dataset.v ?? "", von: feld("s-von"), bis: feld("s-bis")};
-  const abfrage = new URLSearchParams(Object.entries(suchWahl).filter(([, v]) => v));
+  clearTimeout(suchTimer);
+  const feld = id => $("#" + id).value, nr = ++suchNr;
+  suchWahl = {text: feld("s-text").trim(), art: feld("s-art"), ort: einOrt() ? "" : $("#s-ort button.on")?.dataset.v ?? "", von: feld("s-von"), bis: feld("s-bis"),
+    zeitraum: $("#s-zeitraum button.on")?.dataset.v ?? ""};
+  const abfrage = new URLSearchParams(Object.entries(suchWahl).filter(([k, v]) => v && k !== "zeitraum"));
   sucheZeigen(sucheKarte(`<div class="lade klein" role="status" aria-busy="true" aria-label="Sucht …"></div>`));
   try {
-    suchErgebnis = await api("GET", "/suche?" + abfrage);
-    sucheZeigen(sucheErgebnisHtml(suchErgebnis));
+    const antwort = await api("GET", "/suche?" + abfrage);
+    if (nr !== suchNr || !$("#s-ergebnis")) return;
+    suchErgebnis = antwort; sucheZeigen(sucheErgebnisHtml(suchErgebnis));
   } catch (e) {
+    if (nr !== suchNr || !$("#s-ergebnis")) return;
     suchErgebnis = null;
     sucheZeigen(sucheKarte(meldung(e.message)));
   }

@@ -204,9 +204,14 @@ class Stundenachse(Grundlage):
         self.assertGreaterEqual(max(werte), 40)
 
     def test_grenze_vergroessert_den_bereich_der_achse(self):
-        # Konto nur 0 … 3 h, Grenze bei +40 h: die Grenze steht im Bild, die Achse reicht bis mindestens 20 h
+        # Konto 0 … 20 h, Grenze bei +40 h (nah genug, gzAchse): die Grenze steht im Bild, die Achse reicht bis mindestens 40 h
+        teile = self.karte([("2026-01-09", 0), ("2026-11-20", 20 * H)], plus=40 * H)
+        self.assertGreaterEqual(max(self.pruefe_stundenachse(teile)), 40)
+
+    def test_ferne_grenze_folgt_den_daten(self):
+        # D4 (Plan 09.12.2026): Konto nur 0 … 3 h, Grenze bei +40 h: die Achse folgt den Daten, die Grenze steht als Pfeil am Rand
         teile = self.karte([("2026-01-09", 0), ("2026-11-20", 3 * H)], plus=40 * H)
-        self.assertGreaterEqual(max(self.pruefe_stundenachse(teile)), 20)
+        self.assertLess(max(self.pruefe_stundenachse(teile)), 20)
 
     def test_alles_null_ohne_grenzen_bricht_nicht(self):
         teile = self.karte([("2026-01-09", 0), ("2026-11-20", 0)])

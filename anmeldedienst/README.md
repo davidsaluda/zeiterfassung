@@ -19,7 +19,7 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
     zusammengesetzte Umlaute), weil die Anmeldeseite ihn zur Auswahl zeigt. Ohne Angabe ist es der ganze Benutzername bzw. die ganze E-Mail-Adresse.
   - Datenordner, Anschluss des Dienstes, auf Wunsch ein interner Anschluss ohne Anmeldung (`intern`),
   - Passwort als PBKDF2-SHA256 (600 000 Runden, eigenes Salz), kein Klartext. Oder `passwort_offen`: Das Passwort legt die Person beim ersten Anmelden fest.
-    Nach Zurücksetzen oder Wiederherstellen steht dazu `einmal_hash`, der sha256 des Einmal-Codes (nie der Code selbst).
+    Nach Zurücksetzen oder Wiederherstellen steht dazu `einmal_hash`, der sha256 des Einmal-Codes (nie der Code selbst), und `einmal_bis`, das Ende seiner Frist (72 Stunden, `CODE_DAUER`).
   - `admin: true` für Admins, `gesperrt: true` für gesperrte Personen (ihr Dienst läuft nicht).
 - Höchstens 20 Personen.
 
@@ -31,9 +31,10 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   Die zuerst angelegte Person wird Admin, egal ob über die Seite oder per Befehl.
   Ohne Personen ist „Neu anlegen“ immer offen, danach gilt der Schalter der Admins. Seit 21.11.2026 setzt die erste Person einer neuen Liste den Schalter auf zu;
   ältere Listen ohne Schalter bleiben offen. Die Ratenbegrenzung gilt immer.
-- Person ohne Passwort (per Befehl mit `--passwort-beim-ersten-login` angelegt, zurückgesetzt oder wiederhergestellt): Sie hat immer einen Einmal-Code
-  (der Befehl gibt ihn aus, beim Zurücksetzen und Wiederherstellen steht er im Kopf der Antwort an den Admin; offene Konten älterer Fassungen ohne Code
-  bekommen beim Start einen, die Zeile im Protokoll nennt Benutzer und Code). Seit 30.11.2026 sieht die Anmeldeseite für alle Konten gleich aus: Die Person gibt
+- Person ohne Passwort (per Befehl mit `--passwort-beim-ersten-login` angelegt, zurückgesetzt, wiederhergestellt oder übernommen): Das Passwort legt sie
+  mit einem Einmal-Code fest (`person-anlegen` gibt ihn aus, beim Zurücksetzen und Wiederherstellen steht er im Kopf der Antwort an den Admin; für übernommene
+  Konten und offene Konten älterer Fassungen nennt das Protokoll nur den Befehl `einmal-code <id>`, nie den Code). Ein Code gilt 72 Stunden; danach gibt
+  ein Admin mit „Passwort zurücksetzen“ oder der Befehl `einmal-code` einen neuen. Seit 30.11.2026 sieht die Anmeldeseite für alle Konten gleich aus: Die Person gibt
   den Einmal-Code ins Feld „Passwort“ ein (Hinweis darüber), erst dann kommt „Passwort festlegen“ (zweimal, mindestens 8 Zeichen; der Code geht verdeckt mit),
   danach normal. Ohne gültigen Code antwortet ein offenes Konto wie jedes Konto auf ein falsches Passwort (401 „Das Passwort stimmt nicht.“, gleiche Rechenzeit,
   Fehlversuch für die Sperre). Den gültigen Code hält keine Sperre auf (er lässt sich nicht erraten), so kann niemand das erste Anmelden verzögern. Per JSON:
@@ -46,6 +47,7 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   Neue Personen bekommen von der App das Voreinstellungs-Profil („Büro + Homeoffice“; beim ersten Start fragt die App „Wie arbeitest du?“). Fehler kommen als deutsche Meldung, die Eingaben bleiben stehen, außer den Passwörtern.
 - Sperre nach Fehlversuchen, drei Zähler: 5 Fehlversuche je Person und Adresse, 30 je Adresse, 50 je Person über alle Adressen. Ab der Grenze Sperre ab 30 s,
   jede weitere doppelt so lang, höchstens 1 h. Nach 24 h ohne Versuch beginnt ein Zähler neu.
+  seit 10.12.2026 (S16): Die Sperren mit Zähler und Zeitpunkt stehen beim Ändern in einer kleinen JSON-Datei neben `sitzungen.json` und werden beim Start geladen (Wanduhr statt `monotonic`); ein Neustart des Containers setzt sie nicht mehr zurück.
   Die Grenze je Person über alle Adressen gilt nicht an Adressen, von denen sich die Person in den letzten 30 Tagen angemeldet hat (nur im Speicher,
   nach einem Neustart vergessen), und nicht für einen Browser mit ihrer Marke `ho_bekannt` (siehe Cookies). So sperren Fremde mit falschen Passwörtern
   eine Person nicht an ihren eigenen Geräten aus. Die Grenzen je Person und Adresse und je Adresse gelten auch mit Marke.
@@ -61,6 +63,7 @@ Stand 19.11.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   von dieser Adresse, gilt der letzte Eintrag von `X-Forwarded-For` über alle Kopfzeilen (den setzt der eigene Proxy; frühere Einträge kann jeder fälschen).
   Trägt eine Anfrage `X-Forwarded-For`, ist `PFOERTNER_PROXY` aber leer, steht einmal je Lauf ein Hinweis im Protokoll.
   `X-Forwarded-Proto: https` (Secure für Cookies, Marke `ho_bekannt`) gilt ebenso nur von `PFOERTNER_PROXY`; sonst nur `PFOERTNER_SICHER=1`.
+  Unter HTTPS trägt jede Antwort `Strict-Transport-Security: max-age=31536000`, ohne `includeSubDomains`, weil unter demselben Namen andere Dienste laufen können. Über http fehlt der Kopf.
 - Anmelden, Neu anlegen und Abmelden nur von der eigenen Seite (`Sec-Fetch-Site` bzw. `Origin`).
 - Cookies nach der Anmeldung (30 Tage, SameSite=Strict, über HTTPS mit Secure):
   - `ho_sitzung`: die Sitzung, HttpOnly. Höchstens 20 je Person, die älteste dieser Person fällt weg.
@@ -151,7 +154,7 @@ andere Wege 404 (bis 18.11.2026 ging jeder Lesezugriff durch, auch Exporte). Hos
 ohne Liste lässt der Anmeldedienst nur IP-Adressen und `localhost` durch (sonst 421).
 Er lauscht auf `PFOERTNER_INTERN_HOST` (Vorgabe `127.0.0.1`).
 Im Container steht im Vorschlag `0.0.0.0`, nach außen nur `127.0.0.1:8099:8099`: Docker leitet Anschlüsse an die Netzadresse des Containers, nicht an sein 127.0.0.1.
-Das ist vertretbar, weil im Compose-Projekt der Zeiterfassung nur dieser eine Container läuft und er sein Netz mit niemandem teilt.
+Das ist vertretbar, weil im Compose-Projekt der Zeiterfassung nur dieser eine Container läuft und er sein Netz mit niemandem teilt. Es darf kein weiterer Container in dieses Netz (Kommentar in `compose.yaml`). Wer es genauer will, setzt `PFOERTNER_INTERN_TOKEN` (seit 10.12.2026): Dann nimmt jeder interne Anschluss nur Anfragen mit `Authorization: Bearer <Token>`, auch von Containern im selben Netz.
 
 ## Befehle
 
@@ -160,12 +163,14 @@ Im laufenden Container (`-it` nur, wenn ein Passwort abgefragt wird):
 ```
 docker exec -it zeiterfassung python /anmeldedienst/anmeldedienst.py person-anlegen <benutzer> [--anzeige "<Name>"] <datenordner> [--passwort-beim-ersten-login] [--intern <anschluss>] [--admin]
 docker exec -it zeiterfassung python /anmeldedienst/anmeldedienst.py passwort-setzen <id>
+docker exec zeiterfassung python /anmeldedienst/anmeldedienst.py einmal-code <id>
 docker exec -it zeiterfassung python /anmeldedienst/anmeldedienst.py person-loeschen <id>
 docker exec zeiterfassung python /anmeldedienst/anmeldedienst.py liste
 docker exec zeiterfassung python /anmeldedienst/anmeldedienst.py admin-setzen <id|benutzer>
 ```
 
 - `person-anlegen` gibt die ID und den Anschluss aus; der Anschluss kann sich beim Start der Person ändern (siehe Aufbau), die Ausgabe veraltet dann. Mit `--passwort-beim-ersten-login` fragt es kein Passwort ab und läuft ohne Terminal.
+- `einmal-code` gibt einem Konto ohne Passwort einen neuen Einmal-Code (gilt 72 Stunden, der alte gilt danach nicht mehr) und zeigt ihn nur auf der Konsole des Befehls. Beim Start meldet das Protokoll den Befehl (seit 10.12.2026, Rest a aus T5) auch für Konten, deren Frist (`einmal_bis`) schon abgelaufen ist.
 - `liste` zeigt ID, Benutzername, Anzeigename, Datenordner und internen Anschluss.
 - Ein Datenordner und ein Anschluss gehören nur einer Person. Neues Passwort gilt sofort und beendet die offenen Sitzungen dieser Person.
 - Per Befehl Angelegte und Gelöschte wirken nach einem Neustart des Containers (auf der Seite Angelegte sofort). `person-loeschen` entfernt nur den Eintrag, nie die Daten.
@@ -191,6 +196,7 @@ docker exec zeiterfassung python /anmeldedienst/anmeldedienst.py admin-setzen <i
 | `PFOERTNER_PROXY` | – | Adresse des eigenen Proxys (siehe Sperre nach Fehlversuchen) |
 | `PFOERTNER_SICHER` | – | `1`: Cookies immer mit Secure |
 | `PFOERTNER_INTERN_HOST` | `127.0.0.1` | Adresse der internen Anschlüsse |
+| `PFOERTNER_INTERN_TOKEN` | – | optional (seit 10.12.2026): Die internen Anschlüsse verlangen dann den Kopf `Authorization: Bearer <Token>`; ohne Wert wie bisher |
 | `HOST`, `PORT`, `HO_HOSTS` | `0.0.0.0`, `8000`, – | wie bei der App. `HO_HOSTS` leer: nur IP-Adressen und `localhost`, andere Namen bekommen 421 „Unbekannte Adresse …“; beim Start steht dazu eine Zeile im Protokoll. |
 
 Jede Variable `PFOERTNER_<Endung>` gilt auch als `ANMELDEDIENST_<Endung>`. Ist diese gesetzt und nicht leer, gewinnt sie; sind beide verschieden gesetzt,

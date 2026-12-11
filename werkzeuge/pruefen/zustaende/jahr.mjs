@@ -74,10 +74,10 @@ export const DEMO = [
     if (!document.querySelector('#inhalt .knoepfe a.btn.prim[href$=".pdf"][href*="api/jahr/"]')) throw new Error("Knopf Jahres-PDF fehlt");
     if (modulAn("gleitzeit") && !document.querySelector("#inhalt svg.gz-verlauf")) throw new Error("Gleitzeit-Verlauf fehlt");
     document.querySelector('#inhalt .knoepfe a.btn.prim[href*="api/jahr/"]').scrollIntoView({block: "center"}); await __ruhig();`],
-  // Auftrag 29.11. ampel: Karte „Jahr … – Ist“ mit der Ampel des Jahres direkt über dem Ring (Antwort nur fürs Bild); ein vergangenes Jahr ohne Ampel
+  // Auftrag 29.11. ampel: Karte „Jahr … – Ist“ mit der Ampel des Jahres (seit Plan 09.12.2026 neben dem Ring; Antwort nur fürs Bild); ein vergangenes Jahr ohne Ampel
   ["jahr/quote-ampel", "jahr", `${QUOTE_ZWEI}
-    const a = document.querySelector('#inhalt .jahr-karte div.quote-ampel[data-ampel="jahr"]');
-    if (!a?.matches(".ampel-gruen") || !a.nextElementSibling?.matches(".hero")) throw new Error("Ampel Jahr fehlt oder steht nicht direkt über dem Ring");
+    const a = document.querySelector('#inhalt .jahr-karte .hero .txt div.quote-ampel[data-ampel="jahr"]');   // Plan 09.12.2026: im Kopf neben dem Ring
+    if (!a?.matches(".ampel-gruen")) throw new Error("Ampel Jahr fehlt oder steht nicht neben dem Ring");
     const h = document.querySelector("#inhalt .jahr-karte h2"), t = h?.textContent.trim();
     if (t !== "Jahr " + jahr + " – Ist" || !h.offsetParent || !h.offsetHeight) throw new Error("Titel der Jahreskarte fehlt oder unsichtbar: " + t);`],
   // Debugging 29.11. istzeit: unter „Ist-Zeit“ die bei „Krank im Dienst“ aufgefüllte Zeit wie auf Monat (Antwort nur im Browser ergänzt);
@@ -95,5 +95,5 @@ export const DEMO = [
     // Debugging 29.11. istzeit: leerer Ring ohne Bogen (sonst zeigt die runde Kappe einen Punkt auf 12 Uhr)
     if (document.querySelector("#inhalt .jahr-karte .ring")?.innerText.includes("–") && document.querySelector("#inhalt .jahr-karte .ring .fort")) throw new Error("Bogen auf leerem Ring");`],
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("jahr")];

@@ -186,7 +186,7 @@ class Pruefversion(unittest.TestCase):
         with open(os.path.join(WURZEL, "app", "web", "grundlage.js"), encoding="utf-8") as f:
             js = f.read()
         self.assertIn(f'const PRUEFVERSION = "{urheber.PRUEFVERSION}", PRUEFVERSION_TEXT = "{urheber.PRUEFVERSION_TEXT}";', js)
-        for datei in ("anlauf.js", "seiten/einstellungen_ueber.js", "seiten/einstellungen_geraete.js", "seiten/hilfe.js", "darstellung.js"):
+        for datei in ("anlauf.js", "seiten/einstellungen_ueber.js", "seiten/hilfe.js", "darstellung.js"):   # Karte „Neue Version“ seit 09.12.2026 unter „Über die App“
             with open(os.path.join(WURZEL, "app", "web", *datei.split("/")), encoding="utf-8") as f:
                 self.assertIn("versionText(", f.read(), datei)
 

@@ -40,7 +40,7 @@ export const PASSWORT = `if (await __api("POST", "/abgleich/passwort", {passwort
 export const ABGEGLICHEN = `${PASSWORT} if (await __api("POST", "/abgleich/jetzt", {passwort: ""}) !== 200) throw new Error("Abgleich geht nicht");`;
 export const EINGERICHTET = `${ABGEGLICHEN} if (await __api("PUT", "/abgleich", {auto: true}) !== 200) throw new Error("Automatik lässt sich nicht einschalten");`;
 export const ROT_DATEN = `for (let t = 2; t <= 18; t++) { if (new Date(2026, 10, t).getDay() % 6 === 0) continue; if (await __api("PUT", "/tag", {datum: "2026-11-" + String(t).padStart(2, "0"), ho: "08:00", dst: "", art: "", notiz: ""}) !== 200) throw new Error("Rot-Daten: Tag " + t + " lässt sich nicht speichern"); }`;   // ein still verlorener Tag ergäbe falsche Bilder (so am 19.11.2026 unter Last)
-// ---- Sonder-Kombinationen der Design-Prüfung (Runde 2.8, design.md 7.2): Akzentfarben, Glas aus, Bewegung, Druck. Nur Messung, keine Bilder.
+// ---- Sonder-Kombinationen der Design-Prüfung (Runde 2.8, design.md 7.2): Glas aus, Bewegung, Druck, Kontrast. Nur Messung, keine Bilder.
 // Hauptseiten, die diese Kombinationen je einmal laden (heute; nach dem Umbau der Reiter kommen deren Seiten dazu).
 export const HAUPTSEITEN = ["start", "woche", "monat", "horest", "jahr", "urlaub", "krank", "export", "einstellungen", "hilfe"];
 // Die 6 Akzentfarben (AKZENTE in darstellung.js, seit 25.11.2026; keine eigenen Farben mehr).
@@ -61,12 +61,10 @@ export const SONDER_LAUF = `const k = window.__kombi || {}, frames = () => new P
     await frames(); await new Promise(r => setTimeout(r, ${GLAS_UEBERGANG_MS}));   // Übergang der Karten (bei reduzierter Bewegung .01 ms, sonst bis ~200 ms) abwarten
     const weich = [...document.querySelectorAll("*")].filter(e => [getComputedStyle(e).backdropFilter, getComputedStyle(e).webkitBackdropFilter].some(w => w && w !== "none"));   // R1: auch Leisten, Kopfleiste, Blatt
     if (weich.length) funde.push(["Glas aus", "glas", "weiter weich: " + weich.slice(0, 5).map(e => e.id || e.className || e.tagName).join(", ")]);
-    const durchsichtig = [...document.querySelectorAll("#inhalt .card")].filter(c => designFarbe(getComputedStyle(c).backgroundColor)[3] < 1);
+    // Karten in einer Karte (Konten der Übersicht in ihrer Hülle) liegen auf deren deckendem Grund und haben gewollt keinen eigenen
+    const durchsichtig = [...document.querySelectorAll("#inhalt .card")].filter(c => !c.parentElement.closest(".card") && designFarbe(getComputedStyle(c).backgroundColor)[3] < 1);
     if (durchsichtig.length) funde.push(["Glas aus", "glas", durchsichtig.length + " Karten sind nicht deckend (" + getComputedStyle(durchsichtig[0]).backgroundColor + ")"]);
     ringFokus(); messe("Glas aus"); speicher.s("ho_glas", altGlas); darstellung(); }
-  if (k.akzente) { const alt = speicher.l("ho_akzent", "blau");
-    for (const f of ${JSON.stringify(AKZENT_FARBEN)}) { speicher.s("ho_akzent", f); darstellung(); seitenCacheLeeren(); await zeigen(); await __ruhig(); ringFokus(); messe("Akzent " + f); }
-    speicher.s("ho_akzent", alt); }
   if (k.bewegung) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches !== (k.bewegung === "reduziert")) funde.push(["Bewegung", "bewegung", "das Gerät meldet nicht " + k.bewegung]);
     const l = document.querySelector(".kachel.klickbar .kachel-link");
@@ -82,28 +80,67 @@ export const SONDER_LAUF = `const k = window.__kombi || {}, frames = () => new P
     for (const e of document.querySelectorAll("body *")) if (["fixed", "sticky"].includes(getComputedStyle(e).position) && sichtbar(e) && !e.matches("#blatt, [role=dialog]"))   // offener Dialog: wer dabei druckt, will ihn sehen
       funde.push(["Druck", "druckbild", "steht auf jeder Seite über dem Inhalt: " + (e.id ? "#" + e.id : e.className || e.tagName)]);
     for (const e of document.querySelectorAll("#inhalt .seg")) if (sichtbar(e)) funde.push(["Druck", "druckbild", "Umschalter auf dem Papier: " + e.className]); }
+  if (k.hochkontrast) {   // D17: Bedeutungsträger bleiben im Windows-Kontrastmodus sichtbar und unterscheidbar; „Mehr Kontrast“ hebt die Token
+    const fund = t => funde.push(["Hochkontrast", "hochkontrast", t]), sichtbar = e => e.getClientRects().length > 0;
+    for (const m of ["(forced-colors: active)", "(prefers-contrast: more)"]) if (!matchMedia(m).matches) fund("das Gerät meldet nicht " + m);
+    const wurzel = getComputedStyle(document.documentElement);
+    if (wurzel.getPropertyValue("--tx-3").trim() !== wurzel.getPropertyValue("--tx-2").trim()) fund("--tx-3 bei mehr Kontrast nicht angehoben");
+    const SYSTEMFARBEN = ["CanvasText", "Highlight", "GrayText"], IN_SYSTEMFARBE = [[".ring .fort", "stroke"], [".gz-verlauf .linie", "stroke"], [".gz-verlauf .grenze", "stroke"],
+      [".balken i:not(.nix)", "backgroundColor"], [".balken .linie", "borderTopColor"], [".k-balken>i", "backgroundColor"]];
+    // Probe über ein konstruiertes Stilblatt: Inline-Stile verbietet die CSP der App, und ohne forced-color-adjust:none wäre jede Farbe CanvasText
+    const blatt = new CSSStyleSheet(); blatt.replaceSync(".__sf{forced-color-adjust:none}" + ["Canvas", ...SYSTEMFARBEN].map(n => ".__sf-" + n + "{color:" + n + "}").join(""));
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, blatt];
+    const farbe = name => { const e = document.body.appendChild(document.createElement("i")); e.className = "__sf __sf-" + name; const w = getComputedStyle(e).color; e.remove(); return w; };
+    const leinwand = farbe("Canvas"), systemfarben = SYSTEMFARBEN.map(farbe); document.adoptedStyleSheets = document.adoptedStyleSheets.filter(b => b !== blatt);
+    const werte = (sel, eig) => [...document.querySelectorAll(sel)].filter(sichtbar).map(e => getComputedStyle(e)[eig]);
+    // Nicht verschwinden reicht nicht: eine Autorfarbe (grüne Säule, Linie in der Bedienfarbe) überstünde die Prüfung sonst unbemerkt
+    for (const [sel, eig] of IN_SYSTEMFARBE) for (const w of werte(sel, eig)) if (!systemfarben.includes(w)) fund(sel + " nicht in Systemfarbe (" + w + ")");
+    for (const [sel, eig] of [[".ring .fort", "stroke"], [".gz-verlauf .linie", "stroke"], [".gz-verlauf .grenze", "stroke"], [".balken i:not(.nix)", "backgroundColor"], [".k-balken>i", "backgroundColor"]])
+      for (const w of werte(sel, eig)) if (w === "none" || w === leinwand || /^rgba\\(.*,\\s*0\\)$/.test(w)) fund(sel + " verschwindet (" + w + ")");
+    // Bahn des Rings: darf Canvas sein wie die Bahn der Fortschrittsbalken, braucht dann einen Rand (sonst ist ein leerer Ring ohne .fort nicht zu sehen)
+    for (const e of [...document.querySelectorAll(".ring .bahn")].filter(sichtbar)) { const { stroke, filter } = getComputedStyle(e);
+      if (stroke === "none" || /^rgba\\(.*,\\s*0\\)$/.test(stroke)) fund(".ring .bahn verschwindet (" + stroke + ")");
+      if (!/drop-shadow/.test(filter)) fund("Ring: Bahn ohne Rand (leer nicht zu sehen)"); }
+    const [fort] = werte(".ring .fort", "stroke"), [bahn] = werte(".ring .bahn", "stroke");
+    if (fort && fort === bahn) fund("Ring: Fortschritt und Bahn in derselben Farbe (" + fort + ")");
+    // Fortschritt gegen seine Bahn mindestens 3:1 (WCAG 1.4.11), bei Ring und Fortschrittsbalken; sonst sieht man den Stand nicht
+    const leuchte = w => { const [r, g, b] = w.match(/[\\d.]+/g).slice(0, 3).map(x => { const c = x / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const kontrast = (a, b) => { const [l1, l2] = [a, b].map(leuchte); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+    for (const b of [...document.querySelectorAll(".k-balken")].filter(sichtbar)) { const i = b.querySelector("i"); if (!i) continue;
+      const wert = kontrast(getComputedStyle(i).backgroundColor, getComputedStyle(b).backgroundColor);
+      if (wert < 3) fund("Fortschrittsbalken: Füllung gegen Bahn nur " + wert.toFixed(2) + ":1");
+      if (getComputedStyle(b).boxShadow === "none") fund("Fortschrittsbalken: Bahn ohne Rand (leer nicht zu sehen)"); }
+    const ring = document.querySelector(".ring"), bogen = ring?.querySelector(".fort");   // Ampel einmal umschalten: über der Grenze (rot) muss anders aussehen
+    // erst nach zwei Frames lesen: .ring .fort hat einen Übergang auf stroke, sofort gelesen stünde noch die alte Farbe da
+    if (bogen) { const vorher = getComputedStyle(bogen).stroke; ring.classList.toggle("rot"); await frames(); const nachher = getComputedStyle(bogen).stroke; ring.classList.toggle("rot"); await frames();
+      if (vorher === nachher) fund("Ring: über der Grenze und im Rahmen in derselben Farbe (" + vorher + ")");
+      const bahnRing = getComputedStyle(ring.querySelector(".bahn")).stroke, rot = ring.classList.contains("rot");
+      for (const [w, lage] of [[vorher, rot ? "über der Grenze" : "im Rahmen"], [nachher, rot ? "im Rahmen" : "über der Grenze"]]) {
+        if (!/\\d/.test(w) || !/\\d/.test(bahnRing)) { fund("Ring " + lage + ": Farbe nicht messbar (" + w + " gegen " + bahnRing + ")"); continue; }
+        const wert = kontrast(w, bahnRing); if (wert < 3) fund("Ring " + lage + ": Fortschritt gegen Bahn nur " + wert.toFixed(2) + ":1"); } }
+    for (const sel of ['.kz[class*=" t-"]', ".prognose", ".demo-band"]) for (const e of document.querySelectorAll(sel))
+      if (sichtbar(e) && getComputedStyle(e).borderTopStyle !== "solid") fund(sel + " ohne Rand (Fläche fällt im Kontrastmodus weg)"); }
+  if (k.mehrKontrast) {   // D17: „Mehr Kontrast“ allein hebt Linien, Knopfrand und dritte Schrift; Vergleich mit denselben Token bei abgeschaltetem Block
+    const fund = t => funde.push(["Mehr Kontrast", "mehr-kontrast", t]), MEHR_KONTRAST_TOKEN = ["--line", "--knopf-rand", "--tx-3"];
+    if (!matchMedia("(prefers-contrast: more)").matches || matchMedia("(forced-colors: active)").matches) fund("das Gerät meldet nicht nur prefers-contrast: more");
+    const regelnVon = b => { try { return [...b.cssRules]; } catch (_) { return []; } };   // fremde Stilblätter geben ihre Regeln nicht heraus
+    const bloecke = [...document.styleSheets].flatMap(regelnVon).filter(r => r.media && r.conditionText.replaceAll(" ", "").includes("prefers-contrast:more"));
+    const lesen = () => { const w = getComputedStyle(document.documentElement); return MEHR_KONTRAST_TOKEN.map(t => w.getPropertyValue(t).trim()); };
+    if (!bloecke.length) fund("kein Block für prefers-contrast: more");
+    const mit = lesen(), vorher = bloecke.map(r => r.media.mediaText); bloecke.forEach(r => { r.media.mediaText = "not all"; });
+    const ohne = lesen(); bloecke.forEach((r, i) => { r.media.mediaText = vorher[i]; });
+    MEHR_KONTRAST_TOKEN.forEach((t, i) => { if (mit[i] === ohne[i]) fund(t + " bei mehr Kontrast nicht angehoben (" + mit[i] + ")"); }); }
   await __ruhig(); return {funde};`;
 // Zustand einer Hauptseite für die Sonder-Kombinationen; läuft nur dort (Schalter sonder), nie in den gewöhnlichen Kombinationen.
 export const SONDER_ZUSTAND = seite => [`${seite}/kombi`, seite, SONDER_LAUF, {sonder: true}];
-// Klick-Skript: wählt den Hintergrund h auf dem Gerät (ho_hintergrund) und bricht ab, wenn data-hintergrund danach nicht stimmt.
-const HINTERGRUND_SETZEN = h => `speicher.s("ho_hintergrund", "${h}"); darstellung(); await __ruhig();
-  if (document.documentElement.dataset.hintergrund !== "${h}") throw new Error("Hintergrund ${h} nicht gesetzt");`;
-// Hintergründe außer der Vorgabe Aurora (26.11.2026, Einstellungen › Aussehen) auf einer Seite: je Hintergrund ein Zustand mit Bild und Kontrast-Messung.
-export const HINTERGRUND_ZUSTAENDE = seite => ["verlauf", "uni"].map(h => [`${seite}/hintergrund-${h}`, seite, HINTERGRUND_SETZEN(h)]);
-// Dieselben Hintergründe in den Sonder-Kombinationen (nur Messung, Grund der Kontrast-Messung bleibt --bg-schlimm): 6 Akzente, Glas aus, Bewegung, Druck.
-export const HINTERGRUND_SONDER = seite => HINTERGRUND_ZUSTAENDE(seite).map(([name, s, skript]) => [`${name}/kombi`, s, `${skript}
-${SONDER_LAUF}`, {sonder: true}]);
-// Hintergründe der App (HINTERGRUENDE in darstellung.js), die Vorgabe zuerst (Aurora seit 03.12.2026).
+// Hintergründe der App (HINTERGRUENDE in darstellung.js), die Vorgabe zuerst (Aurora seit 03.12.2026). Geprüft wird seit 10.12.2026 nur die Vorgabe.
 export const HINTERGRUENDE = ["aurora", "verlauf", "uni"];
-// Arten, die der Hintergrund-Zwilling meldet: Farben (Schrift, Bedienelemente) und Kanten (KANTEN_MESSEN, einmal je Zwilling); übriges Layout misst der Zustand
-// selbst schon, sonst stünde es 18-mal da.
-export const HINTERGRUND_ARTEN = ["kontrast", "rand3", "kante"];
 // Kanten auf ganzen Pixeln zur Laufzeit (Regel des Entwicklers 02.12.2026, statisch: tests/test_design_ganze_pixel.py): Kopf, Leisten, Glas-Flächen, Karten, Fußzeile, Dialoge.
-const KANTEN_TEILE = ["#huelle > header", "#seite", "#nav", ".kopfleiste", "#zu-heute", "#menue", "#schnell", ".jahr", "#fab", "#inhalt .card", ".fuss", "#blatt", "dialog[open]", "[role=dialog]", "[role=alertdialog]"];   // Blatt und Rückfrage: Rolle in blatt.js
+const KANTEN_TEILE = ["#huelle > header", "#seite", "#nav", ".kopfleiste", "#zu-heute", "#menue", ".jahr", "#fab", "#inhalt .card", ".fuss", "#blatt", "dialog[open]", "[role=dialog]", "[role=alertdialog]"];   // Blatt und Rückfrage: Rolle in blatt.js
 const KANTEN_SEITEN = ["left", "right", "top", "bottom", "width", "height"];              // wie KANTEN in test_design_ganze_pixel.py
 const KANTEN_TOLERANZ = 0.01;                                         // px: Rauschen der Layout-Einheiten
-// Mess-Skript: meldet je Teil mit einer Kante abseits ganzer Pixel einen Fund „kante“ (Zahl und erstes Beispiel). Geometrie hängt nicht an Akzent und
-// Hintergrund, darum einmal je Zwilling.
+// Mess-Skript: meldet je Teil mit einer Kante abseits ganzer Pixel einen Fund „kante“ (Zahl und erstes Beispiel).
 const KANTEN_MESSEN = `for (const teil of ${JSON.stringify(KANTEN_TEILE)}) {
     const halb = [...document.querySelectorAll(teil)].map(e => e.getBoundingClientRect()).filter(b => b.width > 0 && b.height > 0)
       .map(b => ${JSON.stringify(KANTEN_SEITEN)}.filter(s => Math.abs(b[s] - Math.round(b[s])) > ${KANTEN_TOLERANZ}).map(s => s + " " + b[s].toFixed(2))).filter(x => x.length);
@@ -114,38 +151,22 @@ const GLAS_AUS_SETZEN = `const glasAus = !!window.__kombi?.glasAus, glasAlt = sp
   if (glasAus) { speicher.s("ho_glas", "aus"); darstellung(); await __ruhig(); await new Promise(r => setTimeout(r, ${GLAS_UEBERGANG_MS}));
     if (document.documentElement.dataset.glas !== "aus") throw new Error("Glas aus nicht gesetzt"); }
 `;
-// Mess-Skript der Zwillinge: je Hintergrund (null: der eingestellte bleibt) und Akzentfarbe nur darstellung() und messen, ohne Neuzeichnen
-// (die Farben sind CSS-Variablen; zeigen() schlösse einen Dialog). arten: nur diese Fund-Arten melden (null: alle).
-// Fokus bleibt, wo der Zustand ihn ließ (ringFokus setzte ihn hinter das Blatt und schlösse es); bricht ab, wenn ein Dialog beim Umfärben zugeht.
-// mitGlasUndKanten: Glas aus nach der Kombination (GLAS_AUS_SETZEN) und Kanten einmal messen (KANTEN_MESSEN), danach Glas zurück.
-// Am Ende neu zeichnen: die anschließende volle Messung (messen in pruef_design.mjs) sieht so den Ausgangszustand, nicht den letzten Hintergrund und Akzent.
-const akzentMessen = (hintergruende = [null], arten = null, mitGlasUndKanten = false) => `${MESS_ANFANG}  ${mitGlasUndKanten ? GLAS_AUS_SETZEN + KANTEN_MESSEN : ""}const alt = speicher.l("ho_akzent", "blau"), altGrund = speicher.l("ho_hintergrund", "${HINTERGRUENDE[0]}");
-  const dialoge = () => document.querySelectorAll("dialog[open], [role=dialog], [aria-modal=true]").length, offen = dialoge(), arten = ${JSON.stringify(arten)};
-  for (const h of ${JSON.stringify(hintergruende)}) {
-    if (h) speicher.s("ho_hintergrund", h);
-    for (const f of ${JSON.stringify(AKZENT_FARBEN)}) { speicher.s("ho_akzent", f); darstellung(); await __ruhig();
-      if (h && (document.documentElement.dataset.hintergrund || "${HINTERGRUENDE[0]}") !== h) throw new Error("Hintergrund " + h + " nicht gesetzt");
-      messe((h ? h + " " : "") + "Akzent " + f);
-      if (dialoge() !== offen) throw new Error("Dialog beim Umfärben zu (" + f + ")"); } }
-  speicher.s("ho_akzent", alt);${hintergruende[0] ? ' speicher.s("ho_hintergrund", altGrund);' : ""}${mitGlasUndKanten ? ' if (glasAus) speicher.s("ho_glas", glasAlt);' : ""}
-  darstellung(); await __ruhig();${mitGlasUndKanten ? ` if (glasAus) await new Promise(r => setTimeout(r, ${GLAS_UEBERGANG_MS}));` : ""}
-  return {funde: arten ? funde.filter(x => arten.includes(x[1])) : funde};`;
-// Zwilling eines Zustands für die Akzente-Kombinationen (name: Zusatz im Namen; kombi: Muster der Kombinationen): stellt den Zustand her (Dialog offen,
+// Mess-Skript des Kanten-Zwillings: Glas aus nach der Kombination (GLAS_AUS_SETZEN), Kanten messen, Glas zurück. Fokus bleibt, wo der Zustand ihn ließ.
+const KANTEN_SKRIPT = `const funde = [];
+  ${GLAS_AUS_SETZEN}${KANTEN_MESSEN}  if (glasAus) { speicher.s("ho_glas", glasAlt); darstellung(); await __ruhig(); await new Promise(r => setTimeout(r, ${GLAS_UEBERGANG_MS})); }
+  return {funde};`;
+// Zwilling eines Zustands für Sonder-Kombinationen (name: Zusatz im Namen; kombi: Muster der Kombinationen): stellt den Zustand her (Dialog offen,
 // Band sichtbar) und misst ihn mit messen.
 // Das Skript des Zustands läuft in einer eigenen Funktion, seine Namen stoßen nicht mit den Mess-Namen zusammen; gibt es etwas zurück („entfaellt“), endet der Zwilling damit.
-const zwilling = (zusatz, messen, kombi = /-akzente-/) => ([name, seite, skript, schalter = {}]) => [`${name}/${zusatz}`, seite,
+const zwilling = (zusatz, messen, kombi) => ([name, seite, skript, schalter = {}]) => [`${name}/${zusatz}`, seite,
   `const __zustand = await (async () => {
 ${skript}
 })(); if (__zustand) return __zustand;
 ${messen}`, {...schalter, sonder: true, kombi}];
-// Debugging 29.11. designabdeckung: Zwilling „<Zustand>/akzente“, misst in allen 6 Akzentfarben auf dem eingestellten Hintergrund.
-export const AKZENT_ZWILLING = zwilling("akzente", akzentMessen());
-// Auftrag 05.12.2026: Zwilling „<Zustand>/hintergruende“, misst jede Akzentfarbe auf jedem Hintergrund (Hell/Dunkel und Breite geben die Akzente-Kombinationen)
-// und einmal die Kanten. Ein Mess-Skript für beide Hintergrund-Zwillinge.
-export const HINTERGRUND_MESSEN = akzentMessen(HINTERGRUENDE, HINTERGRUND_ARTEN, true);
-export const HINTERGRUND_ZWILLING = zwilling("hintergruende", HINTERGRUND_MESSEN);
-// Nacharbeit 06.12.2026: derselbe Zwilling auch in den Glas-aus-Kombinationen (Glas aus ändert die Flächenfarben); nur für wenige Vertreter (Laufzeit).
-export const HINTERGRUND_ZWILLING_GLAS = zwilling("hintergruende", HINTERGRUND_MESSEN, /-(akzente|glas-aus)-/);
+// Kombinationen der Kanten-Zwillinge: je Design mit Glas (bewegung-reduziert ist sonst die gewöhnliche Darstellung) und mit Glas aus.
+export const KANTEN_KOMBIS = /-(glas-aus|bewegung-reduziert)-/;
+// Zwilling „<Zustand>/kanten“ (vorher Teil der Hintergrund-Zwillinge, seit 10.12.2026 ohne Hintergründe und Akzente): Kanten auf ganzen Pixeln.
+export const KANTEN_ZWILLING = zwilling("kanten", KANTEN_SKRIPT, KANTEN_KOMBIS);
 // ---- Messwert „Hintergrund im ersten Bildschirm erkennbar“ (Auftrag 05.12.2026): größter Farbabstand zweier von 9 Punkten des ersten Bildschirms,
 // Inhalt unsichtbar (pruef_design.mjs, erkennbarMessen). Grenzwert 8 (Entscheidung der Leitung 06.12.2026) nach der Messung des Teams Verlauf
 // (doku/verlauf-0512-nachher.md): Graphit hell ΔE 8 bis 10, alle anderen Akzente ab 14; darunter wirkt der Hintergrund flach. Gemessen wird wie
@@ -155,8 +176,10 @@ export const ERKENNBAR_GRENZE = 8;                               // ΔE (CIE76) 
 export const ERKENNBAR_BEWERTET = ["aurora", "verlauf"];         // Uni ist mit Absicht flach und wird nur gemessen
 export const ERKENNBAR_PUNKTE = [0.03, 0.5, 0.97];               // Anteile der Breite und Höhe: 9 Punkte wie beim Team Verlauf
 export const ERKENNBAR_FLECK = 0.02;                             // Anteil der Breite und Höhe je Messfleck um den Punkt (gemittelt gegen JPEG-Rauschen)
-// Zustand der Messung auf einer Seite: nur in den Akzente-Kombinationen (Hell/Dunkel, Handy und Rechner), Schalter erkennbar.
-export const ERKENNBAR_ZUSTAND = seite => [`${seite}/hintergrund-erkennbar`, seite, "", {sonder: true, kombi: /-akzente-/, erkennbar: true}];
+// Kombinationen der Messung: je Design in der gewöhnlichen Darstellung (Bewegung reduziert stellt die Prüfung ohnehin ein), seit 10.12.2026 nur Standard.
+export const ERKENNBAR_KOMBI = /-bewegung-reduziert-/;
+// Zustand der Messung auf einer Seite: nur in ERKENNBAR_KOMBI, Schalter erkennbar.
+export const ERKENNBAR_ZUSTAND = seite => [`${seite}/hintergrund-erkennbar`, seite, "", {sonder: true, kombi: ERKENNBAR_KOMBI, erkennbar: true}];
 // Farbabstand ΔE (CIE76) zweier sRGB-Farben [r, g, b] (0–255), über CIE-Lab mit Weißpunkt D65. Läuft auch in der Seite (als Text eingesetzt).
 export function farbAbstand(a, b) {
   const lab = ([r, g, bl]) => {

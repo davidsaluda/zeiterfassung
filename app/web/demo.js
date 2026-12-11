@@ -10,5 +10,5 @@ async function demoStart() {
 function demoEnde() { demoCookie(false); location.hash = "#/start"; location.reload(); }
 // Band „Demo-Modus“ mit Knopf zum Beenden (nur in der Demo).
 function demoBanner() {
-  return DEMO && DEMO.aktiv ? `<div class="demo-band"><span><b>Demo-Modus</b> · Beispieldaten, deine echten Daten bleiben unberührt</span><button ${kl("demoEnde")}>Demo beenden</button></div>` : "";
+  return DEMO && DEMO.aktiv ? `<div class="demo-band"><span><b>Demo-Modus</b><span class="band-lang"> · Beispieldaten, deine echten Daten bleiben unberührt</span></span><button ${kl("demoEnde")}>Demo beenden</button></div>` : "";
 }

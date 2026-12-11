@@ -78,7 +78,7 @@ def letzter_lauf(passwort: bool, netz: str = "null") -> list:
     js = lesen("grundlage.js")
     zeilen = [z for z in js.splitlines() if z.startswith(("const syncOk", "const syncErlaubt"))]
     prog = "\n".join([
-        "const PLATTFORM = 'browser', EIGEN = '/mobil/', document = {hidden: false}; let KEINE_ABLAGE = false, LETZTER_OFFEN = false; const AUFRUFE = [];",
+        "const PLATTFORM = 'browser', EIGEN = '/mobil/', document = {hidden: false}; let KEINE_ABLAGE = false, LETZTER_OFFEN = false, NETZ = false; const AUFRUFE = [];",
         "const modulAn = () => false, autoLokal = () => true, ohneNetz = () => false, syncSymbol = () => {}, neuZeichnen = () => {};",
         f"async function api(m, p) {{ AUFRUFE.push(p); if (p === '/abgleich') return {{github: false, passwort: {json.dumps(passwort)}}}; return {{}}; }}",
         f"async function netzSync() {{ return {netz}; }}",
@@ -108,7 +108,7 @@ def nachholen_lauf(offen: bool, modul_an: bool = False, aufruf: str = "netzZurue
     js = lesen("grundlage.js")
     zeilen = [z for z in js.splitlines() if z.startswith(("const syncOk", "const syncErlaubt"))]
     prog = "\n".join([
-        "const PLATTFORM = 'browser', EIGEN = '/mobil/', document = {hidden: false, addEventListener() {}}; let KEINE_ABLAGE = false, LETZTER_OFFEN = false, STAND, KONFLIKTE = 0, ZURUECK_ZULETZT = 0; const AUFRUFE = [];",
+        "const PLATTFORM = 'browser', EIGEN = '/mobil/', document = {hidden: false, addEventListener() {}}; let KEINE_ABLAGE = false, LETZTER_OFFEN = false, NETZ = false, STAND, KONFLIKTE = 0, ZURUECK_ZULETZT = 0; const AUFRUFE = [];",
         f"const rueckId = {json.dumps('a' * 16 if rueck else None)}, aufPages = () => {json.dumps(pages)};",
         f"const modulAn = () => {json.dumps(modul_an)}, autoLokal = () => true, ohneNetz = () => false, syncSymbol = () => {{}}, neuZeichnen = () => {{}}, seitenName = () => '', zeigen = () => {{}};",
         f"async function api(m, p) {{ AUFRUFE.push(p); if (p === '/abgleich') return {{github: false, passwort: false, konflikte: [], letzter_offen: {json.dumps(offen)}}}; return {{}}; }}",

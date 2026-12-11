@@ -19,9 +19,9 @@ Das Zip der Fassung „Server (Docker)“ und der Server enthalten nur den eigen
 
 | Teil | Version | Lizenz | Wofür | Quelle | Text |
 |------|---------|--------|---------|--------|------|
-| Python | 3.15.2 | PSF-2.0 (dazu Teile unter eigenen Lizenzen) | Führt die App aus (Rechenkern, Datenbank, Server) | python.org, Windows-Installer | `Python-LICENSE.txt`, `Python-Anerkennungen.txt` |
+| Python | 3.15.3 | PSF-2.0 (dazu Teile unter eigenen Lizenzen) | Führt die App aus (Rechenkern, Datenbank, Server) | python.org, Windows-Installer | `Python-LICENSE.txt`, `Python-Anerkennungen.txt` |
 | OpenSSL (libcrypto-3, libssl-3) | 3.5.10 | Apache-2.0 | Verschlüsselung für Synchronisieren und Sicherung | DLLs aus github.com/python/cpython-bin-deps (Bau des CPython-Projekts, statt der von Python), beim Bau mit Prüfsumme geprüft | `Apache-2.0.txt` |
-| SQLite (sqlite3.dll) | 3.54.1 | gemeinfrei | Datenbank der Zeiten | DLL von sqlite.org (statt der von Python), beim Bau mit Prüfsumme geprüft | – |
+| SQLite (sqlite3.dll) | 3.55.0 | gemeinfrei | Datenbank der Zeiten | DLL von sqlite.org (statt der von Python), beim Bau mit Prüfsumme geprüft | – |
 | libffi (libffi-8.dll) | 8 (Dateiname) | MIT | Ruft Systemfunktionen aus Python auf | mit Python für Windows | `Python-LICENSE.txt` |
 | Microsoft-Laufzeit (VCRUNTIME140.dll) | – | Microsoft Distributable Code | Grundlage, die Python unter Windows braucht | mit Python für Windows | Bedingungen in `Python-LICENSE.txt` („Additional Conditions for this Windows binary build“) |
 | PyInstaller-Bootloader | 6.22.3 | GPL-2.0-or-later mit Bootloader-Ausnahme | Startet die App als ein Programm | pyinstaller.org | `PyInstaller-COPYING.txt` |
@@ -63,12 +63,12 @@ Keines der Java-Pakete (ZXing, Kotlin, Annotations, Chaquopy) enthält eine NOTI
 | Pyodide | 314.0.8 | MPL-2.0 | Führt Python im Browser aus | github.com/pyodide/pyodide (Quelltext dort); Kern mit anderer SQLite selbst gebaut, Bauanleitung in ENTWICKLER.md | `MPL-2.0.txt` |
 | Python (Pyodide) | 3.14.2 | PSF-2.0 (dazu Teile unter eigenen Lizenzen) | Führt die App aus (Rechenkern, Datenbank) | in Pyodide | `Python-LICENSE.txt`, `Python-Anerkennungen.txt` |
 | Emscripten-Laufzeit (in `pyodide.asm.mjs`) | – | MIT und NCSA | Grundlage für Pyodide im Browser | in Pyodide | `Emscripten-LICENSE.txt` |
-| SQLite (im Kern von Pyodide, eigener Bau) | 3.54.1 | gemeinfrei | Datenbank der Zeiten | sqlite.org; Kern aus den Quellen von Pyodide 314.0.8 selbst gebaut, nur SQLite geändert (`werkzeuge/bauen/pyodide_sqlite_bauen.sh`) | – |
+| SQLite (im Kern von Pyodide, eigener Bau) | 3.55.0 | gemeinfrei | Datenbank der Zeiten | sqlite.org; Kern aus den Quellen von Pyodide 314.0.8 selbst gebaut, nur SQLite geändert (`werkzeuge/bauen/pyodide_sqlite_bauen.sh`) | – |
 | Pyodide-Paket `pycryptodome` (AES-GCM und PBKDF2, ohne OpenSSL) | 3.23.0 | BSD-2-Clause und gemeinfrei (Unlicense) | Verschlüsselung für Synchronisieren und Sicherung | Pyodide-Pakete (pycryptodome.org) | `pycryptodome-LICENSE.txt` |
 
 ## Herkunft der Texte
 
-- `Python-LICENSE.txt`: Datei LICENSE.txt der Python-Installation 3.15.2 für Windows (enthält PSF-2.0, bzip2, libffi, Zstandard, Apache-2.0, Tcl/Tk und die Bedingungen für die Microsoft-Laufzeit).
+- `Python-LICENSE.txt`: Datei LICENSE.txt der Python-Installation 3.15.3 für Windows (enthält PSF-2.0, bzip2, libffi, Zstandard, Apache-2.0, Tcl/Tk und die Bedingungen für die Microsoft-Laufzeit).
 - `Python-Anerkennungen.txt`: Abschnitt „Licenses and Acknowledgements for Incorporated Software“ aus `Doc/html/license.html` derselben Installation, von HTML in Text umgewandelt, mit zwei Kopfzeilen zur Herkunft (OpenSSL, expat, libffi, zlib, libmpdec, mimalloc und weitere).
 - `Apache-2.0.txt`: Lizenztext von OpenSSL 3, entnommen aus Git für Windows (`usr/share/licenses/libopenssl/LICENSE.txt`); das ist die Apache License 2.0.
 - `MPL-2.0.txt`: Mozilla Public License 2.0, aus einem installierten Python-Paket (pikepdf), wortgleich.

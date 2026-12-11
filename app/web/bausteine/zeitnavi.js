@@ -101,9 +101,20 @@ function zeitAnkommen() {
 // Die Adresse verliert danach „/bearbeiten“, damit das Neuzeichnen nach dem Speichern das Blatt nicht wieder öffnet.
 async function zeitBearbeitenOeffnen(d) {
   history.replaceState(history.state, "", zeitAdresse("tag", d));
-  await tagBearbeiten(d);
-  const h3 = document.querySelector(zeitDaneben() ? "#tag-daneben h3" : "#blatt-inh h3");
-  if (h3) { h3.tabIndex = -1; ueberschriftFokus(h3, {preventScroll: true}); }
+  await tagBearbeiten(d, false, nachtragNehmen(d));
+  formularFokus();
+}
+// Bringt das eben geöffnete Formular des Tages (Spalte oder Blatt) ins Bild und setzt den Fokus auf seine Überschrift.
+// Gerollt wird nur, wenn die Überschrift nicht ganz im Fenster steht: zwischen 900 und 1179 px liegt die Spalte unter der Ansicht (grundlage.css),
+// ohne Rollen öffnete „Für diesen Tag eintragen“ unsichtbar (Fehler 09.12.2026). Ohne „smooth“: springt sofort, auch bei „Bewegung reduzieren“.
+// Steht der Fokus schon auf einem Feld im Formular (neuer Block nach „+ neuer Eintrag“, der Browser hat dorthin gerollt), bleibt er dort.
+function formularFokus() {
+  const wurzel = document.querySelector(zeitDaneben() ? "#tag-daneben" : "#blatt-inh"), h3 = wurzel?.querySelector("h3");
+  if (!h3 || wurzel !== document.activeElement && wurzel.contains(document.activeElement)) return;
+  if (wurzel.id === "blatt-inh") wurzel.scrollTop = 0;   // ein ersetztes Blatt behält seinen Bildlauf; die klebende Überschrift ist immer sichtbar, rollt also nie
+  const r = h3.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight) (h3.closest(".card") || h3).scrollIntoView({block: "start"});   // die ganze Karte, nicht die Überschrift am Fensterrand
+  h3.tabIndex = -1; ueberschriftFokus(h3, {preventScroll: true});
 }
 
 // ---- Blättern, Heute, Kalender

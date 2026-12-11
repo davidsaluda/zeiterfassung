@@ -58,3 +58,11 @@ body[data-design=web] .jahr-karte .hero:not(:has(.ring)){justify-content:flex-st
 .card>.tbl.jahr-tbl{padding-bottom:0}.jahr-tbl>.hinweis{margin-top:14px}   /* Erklärung im Container der Tabelle (Spalten und Satz fallen zusammen weg); Abstände wie vorher als Kind der Karte (4 px Polster + 10 px) */
 body[data-design=handy] .jahr-tbl>.hinweis{margin:14px 4px}   /* seitlich 16 px wie die Kinder der Karte (Tabelle hat 12 px Rand) */
 @container jahrtab (max-width:18.5em){body .jahr-tbl .hinweis .t,body .jahr-tbl .jahr-tab .t,body .jahr-tbl .jahr-tab:has(.t) .u{display:none}body .jahr-tbl table.jahr-tab{table-layout:auto;--jt1:19%;--jt2:22%;--jt3:21%;--jt4:21%;--jt8:17%}}
+/* Jahr bei 1920 px (Plan 09.12.2026, D20): Ring mit Text links, die Zähler rechts daneben, Säulen darunter über die ganze Breite; vorher stand der Ring mittig
+   in einem 1120 px breiten Streifen. Die Monatstabelle höchstens --jahr-tab-breite breit: das Auge springt nicht mehr 200 px zwischen den Spalten */
+@media (min-width:1600px){
+  body[data-design=web] .jahr-karte{display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);grid-auto-flow:row dense;column-gap:var(--a-6);align-items:center}   /* dense: ein Hinweis über die ganze Breite zwischen Ring und Zählern schiebt die Zähler nicht unter den Ring */
+  body[data-design=web] .jahr-karte>:not(.hero,.raster){grid-column:1/-1}
+  body[data-design=web] .jahr-karte>.hero{justify-content:flex-start}
+.jahr-tbl{--jahr-tab-breite:720px;max-width:var(--jahr-tab-breite)}   /* schmaler nur hier: bei 1280 px endete sie sonst 150 px vor dem Kartenrand (Sichtung 10.12.2026) */
+}

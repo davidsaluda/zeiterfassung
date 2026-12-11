@@ -78,12 +78,14 @@ class EinstellungenUnterseiten(unittest.TestCase):
                 "person": ["startwerteKarte(", "nachweisKopfKarte(", "kontenKarten("],
                 "aussehen": ['id="aussehen"', "seiteDarstellung()", "browserWahlHtml(false)", "zeitformatKarte("],
                 "module": ["moduleKarte(", "profilKarte(", "werkKarte("],
-                "geraete": ["personKarte()", "await geraeteKarte()", "await adminKarte()", "updateKarte("]}
+                "geraete": ["personKarte()", "await geraeteKarte()", "await adminKarte()"],
+                "ueber": ["updateKarte(", "fehlerKarte("]}                     # U11 (09.12.2026): „Neue Version“ unter „Über die App“
         for unter, karten in orte.items():
             f = funktion(datei(unter), FUNKTIONEN[unter])
             for k in karten:
                 self.assertIn(k, f, (unter, k))
         self.assertLess(funktion(datei("module"), "einstModule").index("moduleKarte("), funktion(datei("module"), "einstModule").index("werkKarte("))   # A9: ganz unten
+        self.assertNotIn("updateKarte", datei("geraete"))                     # U11: keine Spur mehr unter „Geräte und Anmeldung“
 
     def test_jede_unterseite_laedt_nur_ihre_daten(self):
         aussehen = funktion(datei("aussehen"), "einstAussehen")
@@ -94,12 +96,18 @@ class EinstellungenUnterseiten(unittest.TestCase):
         self.assertNotIn("/abschnitte", funktion(datei("person"), "einstPerson"))
         self.assertNotIn("api(", funktion(datei(), "einstListe"))              # die Liste lädt nichts (Demo steht schon in DEMO)
 
-    def test_sonderregeln_offen(self):
+    def test_regeln_in_gruppen_kind_krank_offen(self):
+        """U7 (Plan 09.12.2026): Die Felder der Karte „Regeln“ stehen in eingeklappten Gruppen (vorher offen, nicht aufklappbar); die Karten
+        Dienstverhältnis und Kind krank bleiben offen."""
         az = datei("arbeitszeit")
-        self.assertNotIn("<details", az)
+        self.assertIn('<details class="einst-gruppe"', az)
+        self.assertIn("r-gt", funktion(az, "urlaubGruppe"))
+        self.assertIn("r-ft", funktion(az, "urlaubGruppe"))
+        self.assertIn("r-fa", funktion(az, "arbeitszeitGruppe"))
         regeln = funktion(az, "regelnKarte")
-        for feld in ("r-gt", "r-ft", "r-fa", "kk-max", "kk-dienst"):          # Gleittage, Familientage, Fasching, Kind krank
+        for feld in ("kk-max", "kk-dienst"):                                     # Kind krank
             self.assertIn(feld, regeln, feld)
+        self.assertEqual(az.count("<details"), 1)                                # nur die Gruppen, keine weitere Aufklappung
 
     def test_demo_karte_nur_wenn_angeboten(self):
         self.assertIn("const demoAngeboten = d => !!d && (d.aktiv || d.angebot);", datei())
@@ -244,23 +252,23 @@ class EinstellungenArbeitszeit(unittest.TestCase):
         self.assertIn('sonderurlaub: "Unbezahlter Urlaub (0 Std.)"', self.az)
 
     def test_gleitzeit_grenzen_plus_und_minus(self):
-        r = funktion(self.az, "regelnKarte")
+        r = funktion(self.az, "hinweiseGruppe")                                        # U7: Gruppe „Hinweise“ der Karte Regeln
         self.assertIn("Hinweis ab Plus (Stunden)", r)
         self.assertIn("Hinweis ab Minus (Stunden)", r)
         self.assertIn('stepper("r-zm", zutunSaldoMinus(k), 1, 0', r)
         self.assertIn('stepper("r-zg", zutunSaldoGrenze(k), 1, 0', r)                 # 0 = kein Hinweis (23.11.2026)
         self.assertIn("0 = kein Hinweis", r)
         self.assertNotIn("wie Plus", r)
-        self.assertIn('zutun_saldo_minus: +$("#r-zm").value', funktion(self.az, "regelnSpeichern"))
+        self.assertIn('zutun_saldo_minus: +$("#r-zm").value', funktion(self.az, "regelnFormWerte"))
         self.assertIn("const zutunSaldoMinus = k => k.zutun_saldo_minus ?? zutunSaldoGrenze(k);", lesen("grundlage.js"))   # Regeln und Hilfe
 
     def test_stempeluhr_ueber_mitternacht(self):
         """Schalter „Stempeluhr über Mitternacht erlauben“ (Entscheidung des Entwicklers vom 24.11.2026): nur mit Modul Stempeluhr, mit Beschriftung,
         gespeichert mit den Regeln, die Voreinstellung trägt ihn ein."""
-        r = funktion(self.az, "regelnKarte")
+        r = funktion(self.az, "pauseGruppe")                                          # U7: Gruppe „Pause und Kappzeit“ der Karte Regeln
         teil = r[r.index('md("stempel")'):]
         self.assertIn('id="r-sm" aria-label="Stempeluhr über Mitternacht erlauben"${k.stempel_mitternacht ? " checked" : ""}', teil)
-        self.assertIn('stempel_mitternacht: $("#r-sm").checked', funktion(self.az, "regelnSpeichern"))
+        self.assertIn('stempel_mitternacht: $("#r-sm").checked', funktion(self.az, "regelnFormWerte"))
         self.assertIn('$("#r-sm").checked = s.stempel_mitternacht', funktion(self.az, "regelnStandard"))
         # Prüfbefund 24.11.2026: die Zeile steht direkt in der Karte wie „24.12. ist frei“ (in einer Hülle rückte sie am Handy 16 px ein), kurzer Untertitel
         self.assertIn('<div class="zeile"${md("stempel")}><span>Stempeluhr über Mitternacht erlauben<br><small>Aus: Ende spätestens 23:59 am Starttag</small>', r)
@@ -300,8 +308,9 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
 
     def test_modul_gruppen_nach_bereichen(self):
         gruppen = json.loads(datei("module").split("const MODUL_GRUPPEN = ")[1].split(";")[0])
-        self.assertEqual([g for g, _ in gruppen], ["Übersicht", "Zeit", "Homeoffice", "Abwesenheit", "Auswertung", "Daten", "Hilfe"])
+        self.assertEqual([g for g, _ in gruppen], ["Übersicht", "Zeit", "Homeoffice", "Abwesenheit", "Auswertung", "Dateiformate", "Daten", "Hilfe"])   # U9: Dateiformate eigene Gruppe
         self.assertEqual(gruppen[1][1][:2], ["woche", "monat"])
+        self.assertEqual(dict(gruppen)["Auswertung"], ["monatsnachweis", "export", "nachweis"])   # Homeoffice-Übersicht ist eine Seite, kein Dateiformat
         self.assertEqual(gruppen[3][1], ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank", "dienstbefreiung"])
         alle = [m for _, l in gruppen for m in l]
         self.assertEqual(sorted(alle), sorted(m for m in konfig.MODULE if m not in konfig.MODULE_OHNE_SCHALTER))   # jedes Modul genau einmal
@@ -311,7 +320,7 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
         """Wege in Meldungen und Hinweisen kommen aus weg() (bausteine/bereiche.js), damit sie Bereich, Reiter und am Handy „Menü“ kennen."""
         self.assertIn('unter ${weg("sicherung")} → Wiederherstellen herunterladen', funktion(datei("module"), "werkseinstellungen"))
         self.assertNotIn("Daten → Sicherung", datei("module"))
-        self.assertIn('„${weg("urlaub")} → Erweitert“', funktion(datei("arbeitszeit"), "regelnKarte"))
+        self.assertIn('„${weg("urlaub")} → Erweitert“', funktion(datei("arbeitszeit"), "urlaubGruppe"))
 
     def test_werkseinstellungen_mit_ladezeile(self):
         m = datei("module")
@@ -323,7 +332,7 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
         self.assertLess(f.index("Bitte warten …"), f.index('"/werkseinstellungen"'))
 
     def test_update_schalter(self):
-        g = datei("geraete")
+        g = datei("ueber")
         k = funktion(g, "updateKarte")
         self.assertIn("u.verfuegbar", k)
         self.assertIn("Nach einer neuen Version fragen", k)
@@ -349,6 +358,8 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
         self.assertIn(">Kopieren</button>", blatt)
         self.assertIn(">Fertig</button>", blatt)
         self.assertIn("textContent = code", blatt)                              # nie als HTML
+        self.assertIn("Sie braucht ihn beim nächsten Anmelden, spätestens in 72 Stunden. Danach hier noch einmal „Passwort zurücksetzen“. "
+                      "Nach dem Schließen zeigt die App den Einmal-Code nicht noch einmal.", blatt)   # S6: Frist wie anmeldedienst.CODE_DAUER
 
     def test_geraete_leer_mit_hinweis(self):
         g = datei("geraete")

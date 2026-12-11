@@ -228,6 +228,10 @@ GESENDET_ERWARTET = {
     "kappungSpeichern": [["PUT", "/kappung/2026", {"uebernahme": "5:30"}]]}
 
 
+# U15 (Plan 09.12.2026): Ein Datum in der Vergangenheit holt vor dem Speichern die Vorschau mit genau denselben Werten und fragt immer nach.
+GESENDET_ERWARTET["regelnSpeichern"].insert(0, ["POST", "/konfig/vorschau", GESENDET_ERWARTET["regelnSpeichern"][0][2]])
+
+
 def speichern_gesendet(name: str) -> list:
     """Ruft die Speicher-Funktion name der Unterseite „Arbeitszeit und Regeln“ mit den Feldern REGEL_FELDER auf und liefert, was sie an die App schickt."""
     from test_ui_abwesenheit import node
@@ -236,9 +240,9 @@ def speichern_gesendet(name: str) -> list:
     vorher = "\n".join([f"const FELD = {json.dumps(felder)};", "const $ = s => FELD[s] || null;",
                         "const document = {querySelector: s => s === 'input[name=r-modus]:checked' ? {value: 'ab_datum'} : null,",
                         "  querySelectorAll: s => s === '#r-tage input:checked' ? [{value: 'Mo'}, {value: 'Di'}, {value: 'Mi'}] : []};",
-                        "const toast = () => {}, zeigen = () => {}, seitenCacheLeeren = () => {}, formFehler = (b, t) => { throw new Error(t); };",
-                        *[z for z in darst.splitlines() if z.startswith(("const minuten =", "const zweistellig ="))], block(darst, "function zeitNorm(")])
-    antwort = {"PUT /konfig": {"werte": {}}, "PUT /kappung/2026": {}}
+                        "const toast = () => {}, zeigen = () => {}, seitenCacheLeeren = () => {}, formFehler = (b, t) => { throw new Error(t); }, frage = async () => true;",
+                        *[z for z in darst.splitlines() if z.startswith("const minuten =")]])
+    antwort = {"PUT /konfig": {"werte": {}}, "PUT /kappung/2026": {}, "POST /konfig/vorschau": {"tage": 0, "gleitzeit_min": 0, "gleitzeit": "+00:00"}}
     return node("seiten/einstellungen_arbeitszeit.js", f"{name}().then(() => GESENDET)", api=antwort, vorher=vorher)
 
 
@@ -293,6 +297,7 @@ let KONFLIKTE = 0, PLATTFORM = "", EIGEN = "", DEMO = null;"""
 SYNC_GRUND = {"ziel": {"eingerichtet": True, "art": "lokal"}, "passwort": True, "letzter": {"ok": True, "zeit": "2026-11-01T10:00:00", "geraete": 1, "uebernommen": 0},
               "konflikte": [], "geraete_aktiv": 2, "andere_geraete": [{"name": "abgleich-a1.zsich", "kurz": "a1", "erstellt": "2026-11-01T09:00:00"}],
               "github": None, "freigabe": False, "freigabe_adressen": [], "server": "", "ordner": "C:/Sync", "server_anmeldung": {}}
+GRUNDLAGE_FUER_SYNC = ("const SYNC_PASSWORT_MIN ",)   # Konstanten aus grundlage.js, die darstellung.js und seiten/sync.js nutzen
 # Fassungen: [Name, Stand der App, PERSON, NETZ]
 DIESES_GERAET = {"name": "abgleich-0123456789abcdef.zsich", "kurz": "012345", "eigener_name": "", "fassung": "desktop", "modell": "Windows", "name_max": 40}
 SYNC_FASSUNGEN = [["desktop", {"plattform": "desktop", "dieses_geraet": DIESES_GERAET}, "", False], ["android", {"plattform": "android"}, "", False], ["server", {"plattform": "server"}, "", False],
@@ -311,8 +316,7 @@ SYNC_BEDIENUNG = {
                 "syncGeraetEntfernen", "syncGithub", "syncJetzt", "syncKoppeln", "syncKoppelnAnnehmen", "syncScannen", "syncServer"],
     "server": ["sync-gh-repo", "sync-gh-token", "sync-pw", "sync-pw1", "sync-pw2", "syncAuto", "syncGeraetEntfernen", "syncGithub", "syncJetzt", "syncPasswort"],
     "browser": ["sync-datei", "sync-gh-repo", "sync-gh-token", "sync-pw", "syncAuto", "syncDateiWaehlen", "syncEinlesen", "syncGeraetEntfernen", "syncGithub", "syncJetzt"],
-    "browser-netz": ["sync-datei", "sync-gh-repo", "sync-gh-token", "sync-pw", "syncAuto", "syncDateiWaehlen", "syncEinlesen", "syncGeraetEntfernen", "syncGithub",
-                     "syncJetzt"],
+    "browser-netz": ["sync-datei", "sync-pw", "syncAuto", "syncDateiWaehlen", "syncEinlesen", "syncGeraetEntfernen", "syncJetzt"],   # seit 10.12.2026 ohne GitHub (CSP)
     "fern": ["syncJetzt"],
     "anmeldedienst": ["sync-gh-repo", "sync-gh-token", "sync-pw", "sync-pw1", "sync-pw2", "syncAuto", "syncGeraetEntfernen", "syncGithub", "syncJetzt", "syncPasswort"],
     "desktop-voll": ["sync-code", "sync-ordner", "sync-pw", "sync-pw1", "sync-pw2", "sync-s-benutzer", "sync-s-passwort", "sync-server", "sync-video", "syncAlle",
@@ -320,10 +324,16 @@ SYNC_BEDIENUNG = {
                      "syncOberflaeche", "syncOrdner", "syncPasswort", "syncServer", "syncServerAbmelden", "syncWahl", "syncWahl"]}
 
 
+def grundlage_konstanten() -> list:
+    """Die Zeilen der Konstanten aus grundlage.js, die die Seite Synchronisieren braucht (aus der Quelle, nicht gedoppelt)."""
+    return [z for z in lesen("grundlage.js").splitlines() if z.startswith(GRUNDLAGE_FUER_SYNC)]
+
+
 def sync_html(stand: dict, person: str = "", netz: bool = False) -> str:
     """HTML der Seite Synchronisieren für den Stand stand (GET /api/abgleich) in Node."""
     s = {**SYNC_GRUND, **stand}
-    prog = "\n".join([SYNC_STUBS, f"const PERSON = {json.dumps(person)}, NETZ = {json.dumps(netz)};", lesen("darstellung.js"), lesen("seiten/sync.js"),
+    prog = "\n".join([SYNC_STUBS, *grundlage_konstanten(), f"const PERSON = {json.dumps(person)}, NETZ = {json.dumps(netz)};", lesen("darstellung.js"),
+                      lesen("seiten/sync.js"),
                       f"(async () => {{ await syncKarte({json.dumps(s)}); console.log(JSON.stringify(BOX.innerHTML)); }})();"])
     lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
     if lauf.returncode:
@@ -357,8 +367,9 @@ class SynchronisierenInKarten(unittest.TestCase):
     """Statt einer Karte mit rund sechs Themen: je Thema eine Karte mit Titel und höchstens einem Hauptknopf; Meldungen in der Karte des Themas."""
 
     def test_karten_je_thema(self):
-        titel = {"desktop-voll": ["Mit anderen Geräten synchronisieren", "Konflikte (1)", "Cloud-Ordner", "Eigener Server als Speicherort", "Im selben Netz",
-                                  "GitHub als Speicherort", "Geräte koppeln"],
+        # U10: eingerichtete Speicherorte (Ordner, Im selben Netz, GitHub) gleich unter der Hauptkarte, die übrigen danach im Aufklapper
+        titel = {"desktop-voll": ["Mit anderen Geräten synchronisieren", "Cloud-Ordner", "Im selben Netz", "GitHub als Speicherort", "Konflikte (1)",
+                                  "Eigener Server als Speicherort", "Geräte koppeln"],
                  "android": ["Mit anderen Geräten synchronisieren", "Konflikte", "Eigener Server als Speicherort", "Im selben Netz", "GitHub als Speicherort",
                              "Geräte koppeln"],
                  "server": ["Mit anderen Geräten synchronisieren", "Konflikte", "GitHub als Speicherort"],

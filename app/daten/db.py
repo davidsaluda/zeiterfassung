@@ -16,7 +16,7 @@ import threading
 from datetime import date, datetime, timezone
 
 from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, Tag, Abschnitt, gleittage_max, ist_werktag, kind_krank_max, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
-from daten import konfig, stempel
+from daten import konfig, protokoll, stempel
 from daten.sicherung import MAX_KLAR
 from kern.urlaub import Konto, ERHOLUNG_VORGABE
 
@@ -69,6 +69,9 @@ RESTURLAUB_BEHALTEN_META = re.compile(re.escape(RESTURLAUB_BEHALTEN.format("")) 
 # Geführte Einrichtung beim ersten Start (funktionen.md 6.1): nur dieses Gerät, deshalb nicht in SYNC_META; fehlt = offen
 EINRICHTUNG = "einrichtung"
 EINRICHTUNG_STAENDE = ("fertig", "uebersprungen")
+# Tag der Einrichtung „ab heute“ (U5, ISO-Datum, nur dieses Gerät): nur dann weist Zu tun im selben Jahr auf die Startwerte hin; „Seit Jahresbeginn“ merkt keinen
+EINRICHTUNG_AB = "einrichtung_ab"
+EINRICHTUNG_SEIT = ("heute", "jahresbeginn")
 # genehmigte Übernahme bei der Kappung der Gleitzeit je Jahr, ganze Minuten 0 bis 999:59; im Sync seit Format 7
 KAPPUNG_UEBERNAHME = "kappung_uebernahme_{}"
 KAPPUNG_UEBERNAHME_META = re.compile(re.escape(KAPPUNG_UEBERNAHME.format("")) + "[0-9]{4}")
@@ -617,11 +620,26 @@ class Db:
         v = self.meta_lesen(EINRICHTUNG, "")
         return v if v in EINRICHTUNG_STAENDE else ""
 
-    def einrichtung_setzen(self, stand) -> None:
-        """Einrichtung als „fertig“ oder „uebersprungen“ merken (nur dieses Gerät). KonfigFehler bei jedem anderen Wert."""
+    def einrichtung_setzen(self, stand, seit=None, heute: date = None) -> None:
+        """Einrichtung als „fertig“ oder „uebersprungen“ merken (nur dieses Gerät), dazu seit „heute“ den Tag heute (ohne Angabe: date.today())
+        als EINRICHTUNG_AB, seit „jahresbeginn“ oder ohne Antwort (None, etwa beim Überspringen) keinen. KonfigFehler bei jedem anderen Wert;
+        dann ist nichts geschrieben."""
         if not isinstance(stand, str) or stand not in EINRICHTUNG_STAENDE:
             raise konfig.KonfigFehler("Einrichtung: fertig oder übersprungen")
+        if seit is not None and (not isinstance(seit, str) or seit not in EINRICHTUNG_SEIT):
+            raise konfig.KonfigFehler("Einrichtung: seit heute oder seit Jahresbeginn")
         self.meta_setzen(EINRICHTUNG, stand)
+        if seit == EINRICHTUNG_SEIT[0]:
+            self.meta_setzen(EINRICHTUNG_AB, (heute or date.today()).isoformat())
+        else:
+            self.meta_loeschen(EINRICHTUNG_AB)
+
+    def einrichtung_ab(self):
+        """Tag der Einrichtung „ab heute“ (date) oder None: ohne Merker, seit Jahresbeginn oder bei unlesbarem Wert."""
+        try:
+            return date.fromisoformat(self.meta_lesen(EINRICHTUNG_AB, ""))
+        except ValueError:
+            return None
 
     # Startwerte „Erfassung gültig ab“ (R6)
     def startwerte_lesen(self):
@@ -745,7 +763,7 @@ class Db:
                 if vorher is not None:
                     self._neu_stempeln(vorher)
             except Exception as e:                           # Umstellung gescheitert (z. B. Spaltenname mit gekipptem Bit): sonst bliebe die kaputte Datei der Bestand
-                print(f"Wiederherstellen abgelehnt: {e!r}", flush=True)
+                print(f"Wiederherstellen abgelehnt: {protokoll.fehler_text(e)}", flush=True)
                 self._kopieren(davor, self.pfad)
                 os.remove(davor)                             # gleich dem Bestand: ein abgelehntes Einspielen hinterlässt keinen Stand davor
                 self._schema(sichern=False)

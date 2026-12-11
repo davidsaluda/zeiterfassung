@@ -190,11 +190,11 @@ class Oberflaeche(unittest.TestCase):
             self.assertNotIn(rest, start, rest)
 
     def test_ampel_steht_ueber_dem_ring_auf_monat_und_jahr(self):
-        """Seiten Monat und Jahr: die Ampel kommt im HTML vor dem Ring (quoteKopfHtml)."""
+        """Seiten Monat und Jahr: seit Plan 09.12.2026 (D2) steht die Ampel im Kopf neben dem Ring (Titel-Teil von quoteKopfHtml)."""
         monat = block(lesen("seiten/monat.js"), "async function seiteMonat(")
-        self.assertLess(monat.index("quoteAmpelHtml("), monat.index("quoteKopfHtml("))
+        self.assertLess(monat.index("quoteKopfHtml("), monat.index("quoteAmpelHtml("))
         jahr = block(lesen("seiten/jahr.js"), "async function seiteJahr(")
-        self.assertLess(jahr.index("quoteAmpelHtml("), jahr.index("quoteKopfHtml("))
+        self.assertLess(jahr.index("quoteKopfHtml("), jahr.index("quoteAmpelHtml("))
 
     def test_jede_ampel_bekommt_ihren_wert(self):
         """quoteAmpelLaufend setzt nicht mehr alle Ampeln auf den Monat: jede Ampel trägt Art und Zeitraum (data-ampel, data-zeitraum)."""
@@ -208,22 +208,22 @@ class Oberflaeche(unittest.TestCase):
 class UebersichtFolge(unittest.TestCase):
     """P2/P23: neue Standardfolge mit Ampel Monat, Quote Monat, Ampel Jahr, Quote Jahr; alte gemerkte ID „quote“ wird ohne Fehler umgestellt."""
 
-    NEU = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quote_monat", "monat", "quote_jahr", "jahr", "urlaub", "krank", "freizeit"]
+    NEU = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quotekarte_monat", "quotekarte_jahr", "urlaub", "krank", "freizeit"]   # seit Plan 09.12.2026 Ampel und Ring je eine Karte
 
     def test_standardfolge(self):
         self.assertEqual(node("uebersichtLesen()")["r"], {"folge": self.NEU, "aus": []})
 
     def test_alte_id_quote_wird_umgestellt(self):
-        """Gemerkte Folge von früher (Ampel hinter den Quoten): die Ampeln stehen danach über ihren Ringen, „quote“ fällt weg."""
+        """Gemerkte Folge von früher (Ampel hinter den Quoten): je Zeitraum eine Karte am Platz ihres Rings, „quote“ fällt weg."""
         alt = json.dumps({"folge": ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "monat", "jahr", "quote", "urlaub", "krank", "freizeit"], "aus": []})
         self.assertEqual(node("uebersichtLesen()", alt)["r"], {"folge": self.NEU, "aus": []})
 
     def test_ausgeblendete_alte_ampel_bleibt_aus(self):
-        """„quote“ war ausgeblendet: beide Ampeln bleiben aus, die Ringe sichtbar."""
+        """„quote“ war ausgeblendet, die Ringe sichtbar: die Karten bleiben (ein sichtbarer Teil geht nie verloren, Plan 09.12.2026)."""
         alt = json.dumps({"folge": ["krank", "monat", "jahr", "quote"], "aus": ["quote", "woche"]})
         r = node("uebersichtLesen()", alt)["r"]
-        self.assertEqual(r["folge"][:5], ["krank", "quote_monat", "monat", "quote_jahr", "jahr"])
-        self.assertEqual(sorted(r["aus"]), ["quote_jahr", "quote_monat", "woche"])
+        self.assertEqual(r["folge"][:3], ["krank", "quotekarte_monat", "quotekarte_jahr"])
+        self.assertEqual(r["aus"], ["woche"])
 
     def test_alte_warnung_jahr_ohne_luecke(self):
         """Eine gemerkte Folge mit „warnung_jahr“ (kein Fehler, keine Lücke): der Name fällt still weg."""
@@ -232,8 +232,8 @@ class UebersichtFolge(unittest.TestCase):
 
     def test_kacheln_anpassen_zeigt_beide(self):
         namen = node("uebersichtListe().map(k => k.name)")["r"]
-        self.assertIn("Quote-Ampel Monat", namen)
-        self.assertIn("Quote-Ampel Jahr", namen)
+        self.assertIn("Quote Monat", namen)
+        self.assertIn("Quote Jahr", namen)
 
     def test_reihe_ohne_warnungen(self):
         teile = "Object.fromEntries(UEBERSICHT_KACHELN.map(k => k.id).map(id => [id, `<${id}>`]))"

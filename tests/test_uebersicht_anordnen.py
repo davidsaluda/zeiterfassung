@@ -16,7 +16,7 @@ from tests.testhilfen import node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 PRUEFEN = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen")
-STANDARD = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quote_monat", "monat", "quote_jahr", "jahr", "urlaub", "krank", "freizeit"]   # Entscheidung des Entwicklers 24.11.2026: Heute | Woche direkt unter der Heute-Karte; Auftrag 29.11.2026: jede Quote-Ampel über ihrem Ring
+STANDARD = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quotekarte_monat", "quotekarte_jahr", "urlaub", "krank", "freizeit"]   # Entscheidung des Entwicklers 24.11.2026: Heute | Woche direkt unter der Heute-Karte; Plan 09.12.2026 (D2): Ampel und Ring je Zeitraum eine Karte
 SCHLUESSEL = "ho_uebersicht"
 
 
@@ -24,16 +24,16 @@ def node(aufruf: str, gespeichert=None, module_aus=(), ho_modus: str = "grenze")
     """Führt aufruf mit „Übersicht anordnen“ (bereiche.js, Reihe in start.js) und der Karte „Zu tun“ aus; speicher liefert gespeichert
     (Wert unter ho_uebersicht, None = nichts). Rückgabe: {"r": Ergebnis, "werte": Speicher danach}."""
     start, bereiche, grundlage = lesen("seiten/start.js"), lesen("bausteine/bereiche.js"), lesen("grundlage.js")
-    konst = [z for z in (start + "\n" + grundlage).splitlines() if z.startswith(("const esc =", "const kl =", "const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const QUOTE_KACHELN"))]
-    konst += [z for z in bereiche.splitlines() if z.startswith(("const ZUTUN_STUFEN", "const zutunGemerkt", "const zutunSichtbar", "const UEBERSICHT_SPEICHER", "const UEBERSICHT_VOR", "const UEBERSICHT_ALT"))]
+    konst = [z for z in (start + "\n" + grundlage).splitlines() if z.startswith(("const esc =", "const kl =", "const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const QUOTE_KACHELN", "const UEBERSICHT_GRUPPEN", "const GRUPPE_KARTE", "const gruppeVon", "const kachelDa"))]
+    konst += [z for z in bereiche.splitlines() if z.startswith(("const ZUTUN_STUFEN", "const zutunGemerkt", "const zutunSichtbar", "const UEBERSICHT_SPEICHER", "const UEBERSICHT_VOR", "const UEBERSICHT_ALT", "const UEBERSICHT_TEILE"))]
     werte = {} if gespeichert is None else {SCHLUESSEL: gespeichert}
     prog = "\n".join([f"const WERTE = {json.dumps(werte)}; const KONFIG = {json.dumps({'module_aus': list(module_aus), 'ho_modus': ho_modus})};",
                       "const speicher = {l: (k, v) => k in WERTE ? WERTE[k] : v, s: (k, v) => { WERTE[k] = v; }};",
                       "const modulAn = n => !KONFIG.module_aus.includes(n); const einOrt = () => ({kein: 'dst', nur: 'ho'})[KONFIG.ho_modus] || '';",
                       "const mitGrenze = () => (KONFIG.ho_modus || 'grenze') === 'grenze';",
                       *konst, block(bereiche, "const UEBERSICHT_KACHELN = ["), block(bereiche, "function zutunVersteckt("),
-                      *(block(bereiche, k) for k in ("function uebersichtLesen(", "function uebersichtListe(", "function uebersichtSchieben(")),
-                      *(block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function zutunErlaubnis(", "function quoteGruppe(", "function uebersichtReihe(")),
+                      *(block(bereiche, k) for k in ("function uebersichtLesen(", "function uebersichtListe(", "function uebersichtSchieben(", "function uebersichtFolgeSetzen(")),
+                      *(block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function zutunErlaubnis(", "function uebersichtReihe(")),
                       f"console.log(JSON.stringify({{r: (() => {aufruf})(), werte: WERTE}}));"])
     return node_json(prog)
 
@@ -41,14 +41,15 @@ def node(aufruf: str, gespeichert=None, module_aus=(), ho_modus: str = "grenze")
 TEILE = "Object.fromEntries(UEBERSICHT_KACHELN.map(k => k.id).map(id => [id, `<${id}>`]))"
 
 
-def gruppe(*ids) -> str:
-    """Erwartete Hülle der Quote-Kacheln (Entscheidung des Entwicklers 02.12.2026): die Kacheln in der Folge der Anordnung; die Spalte je Zeitraum
-    setzt start.css über die Klasse der Kachel (q-monat, q-jahr), darum bleibt die Folge schmal und am Handy wie angeordnet."""
-    return '<div class="quote-gruppe">' + "".join(f"<{i}>" for i in ids) + "</div>"
+def gruppe(name: str, *ids) -> str:
+    """Erwartete Hülle einer Gruppe (Plan 09.12.2026, D1): Kennzahlen, Quote, Konten (diese als eine Karte) mit der Anzahl ihrer Kacheln; die Kacheln in
+    der Folge der Anordnung, Spalten je Reihe setzt start.css."""
+    karte = "card kachel " if name == "konten" else ""
+    return f'<div class="{karte}kachelreihe kachelreihe-{name}" data-stil="--anzahl:{len(ids)}">' + "".join(f"<{i}>" for i in ids) + "</div>"
 
 
-STANDARD_REIHE = "<tag><woche><gleitzeit><zutun><jahreswechsel>" + gruppe("quote_monat", "monat", "quote_jahr", "jahr") + "<urlaub><krank><freizeit>"
-KLEIN = {"tag", "woche", "urlaub", "krank", "freizeit"}   # kleine Kacheln, paarweise (23.11.2026, 20:18; seit 24.11.2026 auch „Heute“)
+STANDARD_REIHE = (gruppe("kennzahlen", "tag", "woche", "gleitzeit") + "<zutun><jahreswechsel>" + gruppe("quote", "quotekarte_monat", "quotekarte_jahr")
+                  + gruppe("konten", "urlaub", "krank", "freizeit"))
 
 
 @MIT_NODE
@@ -103,7 +104,7 @@ class Schieben(unittest.TestCase):
     def test_modul_aus_wird_uebersprungen(self):
         e = node("uebersichtSchieben('krank', -1)", module_aus=["urlaub"])
         folge = json.loads(e["werte"][SCHLUESSEL])["folge"]
-        self.assertEqual(folge[-4:], ["krank", "urlaub", "jahr", "freizeit"])   # jahr und krank getauscht, urlaub (Modul aus) bleibt an seinem Platz
+        self.assertEqual(folge[-4:], ["krank", "urlaub", "quotekarte_jahr", "freizeit"])   # Quote Jahr und krank getauscht, urlaub (Modul aus) bleibt an seinem Platz
 
     def test_ausblenden_bleibt_beim_schieben(self):
         e = node("uebersichtSchieben('krank', -1)", json.dumps({"folge": STANDARD, "aus": ["woche"]}))
@@ -125,8 +126,8 @@ class Liste(unittest.TestCase):
         self.assertEqual(self.ids(module_aus=["gleitzeit", "zutun"]), [x for x in STANDARD if x not in ("gleitzeit", "zutun")])
 
     def test_ein_ort_ohne_quote(self):
-        self.assertNotIn("monat", self.ids(ho_modus="nur"))
-        self.assertNotIn("jahr", self.ids(ho_modus="kein"))
+        self.assertNotIn("quotekarte_monat", self.ids(ho_modus="nur"))   # ein Ort und ohne Grenze: weder Ring noch Ampel
+        self.assertNotIn("quotekarte_jahr", self.ids(ho_modus="kein"))
 
     def test_namen_nur_aus_konstanten(self):
         namen = node("UEBERSICHT_KACHELN.map(k => k.name)")["r"]
@@ -137,52 +138,39 @@ class Liste(unittest.TestCase):
 @MIT_NODE
 class Reihe(unittest.TestCase):
     """Die Übersicht setzt die Karten in der gemerkten Folge, ohne ausgeblendete. Seit Auftrag 29.11.2026 gibt es keine Warnkarte mehr (die Jahres-Ampel
-    sagt es). Seit 23.11.2026 (Kacheln paarweise) ohne Hülle: jede Karte steht direkt im Raster, das Raster bildet die Paare
-    in der Folge der Anordnung (zwei kleine Kacheln hintereinander), darum stimmt die Lesereihenfolge des Screenreaders mit dem Bild überein."""
+    sagt es). Seit Plan 09.12.2026 (D1) stehen benachbarte Kacheln einer Gruppe in einer Hülle (Kennzahlen, Quote, Konten); umsortiert wird nicht, darum
+    stimmt die Lesereihenfolge des Screenreaders mit dem Bild überein."""
 
-    def reihe(self, gespeichert=None, teile=TEILE):
+    def reihe(self, gespeichert=None, teile=TEILE, **kw):
         """Liefert die Reihenfolge der Teile nach der gespeicherten Anordnung."""
-        return node(f"uebersichtReihe({teile}, uebersichtLesen())", gespeichert)["r"]
+        return node(f"uebersichtReihe({teile}, uebersichtLesen())", gespeichert, **kw)["r"]
 
     def test_standard(self):
         self.assertEqual(self.reihe(), STANDARD_REIHE)
 
     def test_ausblenden_und_verschieben(self):
-        """Nicht benachbarte Quote-Kacheln bilden je eine eigene Gruppe: am Computer stehen sie wie vorher über die volle Breite."""
-        r = self.reihe(json.dumps({"folge": ["krank", "monat", "urlaub", "jahr"], "aus": ["gleitzeit", "monat"]}))
-        self.assertEqual(r, "<krank>" + gruppe("quote_monat") + "<urlaub>" + gruppe("quote_jahr", "jahr") + "<tag><woche><zutun><jahreswechsel><freizeit>")
+        """Nicht benachbarte Kacheln einer Gruppe bilden je eine eigene Hülle."""
+        r = self.reihe(json.dumps({"folge": ["krank", "quotekarte_monat", "urlaub", "quotekarte_jahr"], "aus": ["gleitzeit", "woche"]}))
+        self.assertEqual(r, gruppe("konten", "krank") + gruppe("quote", "quotekarte_monat") + gruppe("konten", "urlaub") + gruppe("quote", "quotekarte_jahr")
+                         + gruppe("kennzahlen", "tag") + "<zutun><jahreswechsel>" + gruppe("konten", "freizeit"))
 
-    def test_ampel_jahr_aus_ring_jahr_rueckt_hoch(self):
-        r = self.reihe(json.dumps({"folge": STANDARD, "aus": ["quote_jahr"]}))
-        self.assertIn(gruppe("quote_monat", "monat", "jahr"), r)
-
-    def test_ring_monat_aus_ampel_monat_allein_links(self):
-        r = self.reihe(json.dumps({"folge": STANDARD, "aus": ["monat"]}))
-        self.assertIn(gruppe("quote_monat", "quote_jahr", "jahr"), r)
-
-    def test_leere_spalte_fehlt(self):
-        """Ganze Spalte Monat aus: nur die Kacheln Jahr, sie nehmen die volle Breite (start.css: einzige Spalte über :has)."""
-        r = self.reihe(json.dumps({"folge": STANDARD, "aus": ["quote_monat", "monat"]}))
-        self.assertIn(gruppe("quote_jahr", "jahr"), r)
+    def test_modul_aus_nicht_in_der_huelle(self):
+        """Modul aus: die Kachel fehlt ganz, sonst zählte die Hülle eine Spalte zu viel (--anzahl)."""
+        self.assertIn(gruppe("kennzahlen", "tag", "gleitzeit"), self.reihe(module_aus=["woche"]))
 
     def test_ohne_quote_keine_gruppe(self):
-        """Ein Arbeitsort und keine Grenze: alle vier Teile leer, dann keine leere Hülle (sonst eine Lücke im Raster)."""
-        ohne = TEILE.replace("`<${id}>`", "['quote_monat', 'monat', 'quote_jahr', 'jahr'].includes(id) ? '' : `<${id}>`")
-        self.assertNotIn("quote-gruppe", self.reihe(teile=ohne))
+        """Ein Arbeitsort und keine Grenze: beide Quote-Karten leer, dann keine leere Hülle (sonst eine Lücke)."""
+        ohne = TEILE.replace("`<${id}>`", "id.startsWith('quotekarte_') ? '' : `<${id}>`")
+        self.assertNotIn("kachelreihe-quote", self.reihe(teile=ohne))
 
     def test_eigene_folge_bleibt(self):
-        """Prüfbefund 02.12.2026: Die Gruppe sortiert nicht nach Spalten um, sonst wirkte „Kacheln anpassen“ schmal und am Handy nicht mehr.
-        Die Spalte (links Monat, rechts Jahr) setzt am Computer start.css, auch wenn das Jahr in der Anordnung vorn steht."""
-        for folge in (["quote_monat", "quote_jahr", "monat", "jahr"], ["quote_jahr", "jahr", "quote_monat", "monat"]):
-            with self.subTest(folge=folge):
-                self.assertIn(gruppe(*folge), self.reihe(json.dumps({"folge": folge, "aus": []})))
+        """Prüfbefund 02.12.2026: Die Gruppe sortiert nicht um, sonst wirkte „Kacheln anpassen“ schmal und am Handy nicht mehr."""
+        folge = ["quotekarte_jahr", "quotekarte_monat"]
+        self.assertIn(gruppe("quote", *folge), self.reihe(json.dumps({"folge": folge, "aus": []})))
 
     def test_kachel_traegt_ihren_zeitraum(self):
-        """Klasse je Zeitraum an jeder Quote-Kachel (Ring in start.js, Ampel in quoteKachel); daran hängt die Spalte in start.css."""
-        start = lesen("seiten/start.js")
-        self.assertRegex(start, r'\n    monat: [^\n]*class="card kachel klickbar quote q-monat"')
-        self.assertRegex(start, r'\n    jahr: [^\n]*class="card kachel klickbar quote q-jahr"')
-        self.assertIn("quote-ampel q-${art} ", block(lesen("bausteine/quote_ampel.js"), "function quoteKachel("))
+        """Klasse je Zeitraum an jeder Quote-Karte (quoteKarte in start.js)."""
+        self.assertIn('class="card kachel klickbar quote q-${art}"', block(lesen("seiten/start.js"), "function quoteKarte("))
 
     def test_alte_anordnung_mit_monatswarnung(self):
         """Bis 26.11.2026 gab es die Warnkarte zum Monat (warnung_monat). Steht der Name in einer gemerkten Anordnung, fällt er still weg: kein Fehler, keine Lücke."""
@@ -190,15 +178,15 @@ class Reihe(unittest.TestCase):
         self.assertEqual(node("uebersichtLesen()", alt)["r"], {"folge": STANDARD, "aus": []})
         self.assertEqual(self.reihe(alt), self.reihe())
 
-    def test_keine_huelle_um_kacheln(self):
-        """Paare bildet das Raster, nicht eine Hülle: sonst stünden zwei Kacheln je nach Anordnung in einer Box und eine dritte daneben allein."""
+    def test_alte_paar_huelle_weg(self):
+        """Die Hülle „kachel-paar“ (bis 23.11.2026) kommt nicht wieder."""
         self.assertNotIn("kachel-paar", self.reihe(json.dumps({"folge": ["woche", "gleitzeit", "urlaub", "krank"], "aus": []})))
         self.assertNotIn("KACHEL_PAAR", lesen("seiten/start.js"))
 
     def test_leere_karte_fehlt(self):
-        """Ohne Antwort (z. B. vergangener Zeitraum, keine Grenze) ist eine Ampel leer und fehlt ohne Lücke."""
-        ohne = TEILE.replace("`<${id}>`", "id.startsWith('quote_') ? '' : `<${id}>`")
-        self.assertNotIn("quote_", self.reihe(teile=ohne))
+        """Ohne Ring und ohne Ampel ist eine Quote-Karte leer und fehlt ohne Lücke."""
+        ohne = TEILE.replace("`<${id}>`", "id === 'quotekarte_jahr' ? '' : `<${id}>`")
+        self.assertIn(gruppe("quote", "quotekarte_monat"), self.reihe(teile=ohne))
 
 
 class KleinOderBreit(unittest.TestCase):
@@ -212,15 +200,16 @@ class KleinOderBreit(unittest.TestCase):
         rumpf = rumpf[:rumpf.index("\n  };")]
         return {z.strip().split(":")[0]: z for z in rumpf.splitlines()[1:] if z.startswith("    ") and not z.startswith("     ")}
 
-    def test_klein_nur_die_zahl_kacheln(self):
-        """Steht in der Zeile ein eigener Bauer (z. B. heuteKachel), zählt dessen Quelltext."""
+    def test_keine_klasse_klein(self):
+        """Seit Welle 3 (10.12.2026) bilden Reihen in start.css die Breiten, die Klasse klein hat keine Regel mehr. Steht in der Zeile
+        ein eigener Bauer (z. B. heuteKachel), zählt dessen Quelltext."""
         teile, start = self.teile(), lesen("seiten/start.js")
         self.assertTrue(set(STANDARD) <= set(teile), sorted(teile))
         for id_, zeile in teile.items():
             bauer = re.search(r"\b(\w+Kachel)\(", zeile)
             quelle = block(start, f"function {bauer[1]}(") if bauer and f"function {bauer[1]}(" in start else zeile
             with self.subTest(id=id_):
-                self.assertEqual('"klein' in quelle, id_ in KLEIN, zeile[:90])   # "klein" oder "klein k-tag" (Kennklasse für start.css)
+                self.assertNotIn('"klein', quelle, zeile[:90])
 
     def test_heute_breit_und_alte_klasse_weg(self):
         self.assertIn('class="card kachel heute-karte"', block(lesen("seiten/start.js"), "function heuteKarte("))
@@ -228,9 +217,9 @@ class KleinOderBreit(unittest.TestCase):
 
 
 class KachelnNachBreite(unittest.TestCase):
-    """Raster der Übersicht nach der Breite der Inhaltsspalte (Container), nicht nach Gerät: dieselbe Oberfläche in Web-App, Android, Server (Docker)
-    und Windows. Kleine Kacheln stehen in jeder Breite zu zweit (Entscheidung des Entwicklers 24.11.2026: Heute | Woche, Urlaub | Krank), eine übrige
-    füllt die Reihe; ab 900 px Spalte auch die breiten Karten je halbe Breite (Heute-Karte | Gleitzeit, Monat | Jahr). Flex mit Umbruch statt festem Raster: die letzte Reihe füllt sich immer (keine Lücke), und die Reihenfolge bleibt die der Anordnung."""
+    """Layout der Übersicht nach der Breite der Inhaltsspalte (Container), nicht nach Gerät: dieselbe Oberfläche in Web-App, Android, Server (Docker)
+    und Windows. Seit Plan 09.12.2026 (D1, Skizzen): Hauptkarte Heute über die volle Breite, Kennzahlen schmal Heute | Woche und Gleitzeit darunter, ab 860 px
+    zu dritt; Quote je Zeitraum eine Karte, ab 860 px Monat | Jahr; Konten als eine Karte mit drei Spalten. Alles über Token in einem Block von start.css."""
 
     @classmethod
     def setUpClass(cls):
@@ -242,34 +231,25 @@ class KachelnNachBreite(unittest.TestCase):
     def test_raster_ist_flex_mit_container(self):
         self.assertIn(".dash{display:flex;flex-wrap:wrap;", self.css)
         self.assertIn("container:uebersicht/inline-size", self.css)
-        self.assertNotRegex(self.start, r"\.dash\{[^}]*dense")   # dense nur in der Quote-Gruppe (Spalten je Zeitraum)
+        self.assertNotRegex(self.start, r"\.dash\{[^}]*dense")
 
-    def test_handy_paarweise_uebrige_volle_breite(self):
-        self.assertIn(".dash>*{flex:11100%", self.css)                                    # breit: eigene Reihe
-        self.assertIn(".dash>.klein{flex-basis:calc(50%-var(--karte-luecke))", self.css)  # zwei je Reihe; Wachsen füllt die Reihe einer übrigen
+    def test_karten_untereinander_gruppen_als_reihe(self):
+        self.assertIn(".dash>*{flex:11100%", self.css)                                    # Karten und Gruppen je eine Reihe
+        self.assertIn(".dash>.kachelreihe{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--luecke)}", self.start)
 
-    def test_tablet_und_rechner_nach_spaltenbreite(self):
-        self.assertNotIn("calc(100%/3-var(--karte-luecke))", self.start)                 # nie drei oder vier kleine nebeneinander
-        self.assertNotIn("calc(25%-var(--karte-luecke))", self.start)
-        self.assertIn("@containeruebersicht(min-width:860px){.dash>:not(#einrichtung,.breit,.anordnen-link,.quote-gruppe){flex-basis:calc(50%-var(--karte-luecke))}", self.css)   # Quoten und Ampeln als eine Gruppe über die volle Breite (02.12.2026)
+    def test_spalten_ueber_token(self):
+        schmal = re.search(r"\.dash>\*\{(--start-hero-spalten:[^}]*)\}", self.start)[1]
+        breit = re.search(r"@containeruebersicht\(min-width:860px\)\{\.dash>\*\{([^}]*)\}\}", self.start)[1]
+        for token, wert_schmal, wert_breit in (("--start-kennzahlen", "2", "3"), ("--start-quote", "1", "2"), ("--start-konten", "3", None)):
+            self.assertIn(f"{token}:{wert_schmal}", schmal)
+            if wert_breit:
+                self.assertIn(f"{token}:{wert_breit}", breit)
 
-    def test_quote_gruppe_zwei_spalten_auf_ganzen_pixeln(self):
-        """Entscheidung des Entwicklers 02.12.2026: schmal alle Quote-Kacheln untereinander in der Folge der Anordnung; ab 860 px Spalte fest links Monat,
-        rechts Jahr (Klasse der Kachel), das Raster füllt jede Spalte von oben (dense), Reihen gemeinsam. Fehlt ein Zeitraum ganz, nimmt der andere die volle
-        Breite. Die linke Spalte ist auf ganze Pixel abgerundet, die rechte nimmt den Rest (keine halben Pixel)."""
-        self.assertIn(".quote-gruppe{display:grid;gap:var(--karte-luecke)}", self.start)
-        breit = re.search(r"@containeruebersicht\(min-width:860px\)\{(\.quote-gruppe\{.*?\}\})", self.start)
-        self.assertTrue(breit, "Regel ab 860 px für die Quote-Gruppe fehlt")
-        self.assertIn("grid-template-columns:round(down,(100%-var(--karte-luecke))/2,1px)1fr;grid-auto-flow:rowdense", breit[1])
-        self.assertIn(".q-monat{grid-column:1}.q-jahr{grid-column:2}", breit[1])
-        self.assertIn(".quote-gruppe:not(:has(>.q-jahr))>*,.quote-gruppe:not(:has(>.q-monat))>*{grid-column:1/-1}", breit[1])
-
-    def test_grosse_schrift_wieder_untereinander(self):
-        """Mindestbreite in em: wächst die Schrift (130 %, 200 %), passt keine zweite Kachel mehr daneben, statt dass Text überläuft."""
-        self.assertRegex(self.css, r"\.dash>\.klein\{[^}]*min-width:min\(100%,\d+(\.\d+)?em\)")
-        # die Zahl bricht nie mitten im Wort („24 Tag|e“, Prüfbefund 24.11.2026; die alte Regel .klein>b verlor gegen die spätere .kachel>b), sie wird kleiner
-        self.assertRegex(self.css, r"\.dash\.kachel>b\{font-size:round\(down,min\(34px,\d+cqi\),1px\)[^}]*overflow-wrap:normal\}")
-        self.assertNotRegex(self.css, r"\.kachel>b\{[^}]*overflow-wrap:anywhere")
+    def test_ganze_pixel_und_rest_am_rand(self):
+        """Jede Kachel abgerundet auf ganze Pixel, die letzte nimmt den Rest; große Schrift: allein in der Reihe statt Lücke."""
+        self.assertIn("--breite:round(down,calc((100%-(var(--k)-1)*var(--luecke))/var(--k)),1px)", self.start)
+        self.assertIn("flex:00max(var(--breite),min(100%,(var(--min)-var(--breite))*9999))", self.start)
+        self.assertIn(".dash>.kachelreihe>:last-child{flex-grow:1}", self.start)
 
     def test_alte_raster_regeln_weg(self):
         for alt in ("kachel-paar", "krank-breit", "grid-template-columns:repeat(4,1fr)"):
@@ -345,7 +325,7 @@ class ZuTunAus(unittest.TestCase):
         """Die Karte selbst fällt wie jede andere über uebersichtReihe weg."""
         teile = {"zutun": "<zutun>", "krank": "<krank>"}
         r = node(f"uebersichtReihe({json.dumps(teile)}, {{folge: ['zutun', 'krank'], aus: ['zutun']}})")["r"]
-        self.assertEqual(r, "<krank>")
+        self.assertEqual(r, gruppe("konten", "krank"))
 
 
 @MIT_NODE
@@ -441,21 +421,11 @@ class Quelltext(unittest.TestCase):
                 with open(os.path.join(WEB, "..", name), encoding="utf-8") as f:
                     self.assertNotIn(SCHLUESSEL, f.read(), name)
 
-    def test_rechner_gleitzeit_neben_heute_karte(self):
-        """Rechner (Inhaltsspalte ab 860 px): Heute-Karte | Gleitzeit, darunter Heute | Woche (Entscheidung des Entwicklers 24.11.2026). Nur wenn Heute, Woche und
-        Gleitzeit wie im Standard direkt hintereinander stehen, rückt Gleitzeit per order nach vorn; eine eigene Anordnung bleibt unberührt."""
+    def test_hauptkarte_ganz_oben_ueber_die_volle_breite(self):
+        """Plan 09.12.2026 (D1): die Heute-Karte steht vor allen Gruppen und hat keinen Partner mehr (die alte Regel Heute-Karte | Gleitzeit ist weg)."""
         css = lesen("seiten/start.css")
-        regel = re.search(r"@container uebersicht \(min-width:860px\)\{(.*)\}\s*$", css, re.M)
-        self.assertTrue(regel, "Regel ab 860 px fehlt")
-        self.assertIn(".heute-karte+.k-tag+.k-woche+.k-gleitzeit{order:-1}", regel.group(1))
-        self.assertRegex(regel.group(1), r"\.dash>:is\([^)]*\.heute-karte[^)]*\)\{order:-2\}")
-        self.assertIn(":not(#einrichtung,.breit,.anordnen-link,.quote-gruppe)", regel.group(1))   # Karten mit Knöpfen (Zu tun), Quoten und Ampeln (Gruppe) ganz breit, die Paare dahinter bleiben
-        # ohne diese Folge (Gleitzeit aus, eigene Anordnung) ist die Heute-Karte ganz breit, sonst verschöben sich alle Paare (Prüfbefund 24.11.2026)
-        self.assertIn('.dash:not(:has(.heute-karte+.k-tag+.k-woche+.k-gleitzeit))>.heute-karte:not(#einrichtung),body[data-ohne~="gleitzeit"] .dash>.heute-karte:not(#einrichtung){flex-basis:100%}', css)
-        start = lesen("seiten/start.js")
-        for k in ("k-tag", "k-woche", "k-gleitzeit"):
-            with self.subTest(klasse=k):
-                self.assertIn(f'{k}"', start)
+        self.assertNotIn(".heute-karte+.k-tag+.k-woche+.k-gleitzeit", css)
+        self.assertIn("grid-template-columns:var(--start-hero-spalten)", css)
 
     def test_zustaende(self):
         with open(os.path.join(PRUEFEN, "zustaende", "start.mjs"), encoding="utf-8") as f:
@@ -500,6 +470,108 @@ class HeuteKarteGleicheHoehe(unittest.TestCase):
         css = lesen("seiten/start.css")
         self.assertNotRegex(css, r"\.heute-karte\{[^}]*align-self:flex-start")     # sonst kürzer als die Gleitzeit-Kachel
         self.assertNotRegex(css, r"\.heute-karte \.knoepfe\{[^}]*margin-top:auto")  # sonst Leerraum zwischen Text und Knöpfen
+
+@MIT_NODE
+class Ziehen(unittest.TestCase):
+    """D9 (Plan 09.12.2026): Am Rechner zieht man die Karte am Griff; danach gilt die Folge der Liste. Karten, deren Modul aus ist, behalten ihren Platz."""
+
+    def test_folge_der_liste_gilt(self):
+        e = node("uebersichtFolgeSetzen(['woche', 'gleitzeit', 'tag', ...uebersichtListe().map(k => k.id).slice(3)])")
+        self.assertTrue(e["r"])
+        self.assertEqual(json.loads(e["werte"][SCHLUESSEL])["folge"][:4], ["woche", "gleitzeit", "tag", "zutun"])
+
+    def test_modul_aus_bleibt_an_seinem_platz(self):
+        e = node("uebersichtFolgeSetzen((ids => [ids.at(-1), ...ids.slice(0, -1)])(uebersichtListe().map(k => k.id)))", module_aus=["urlaub"])
+        folge = json.loads(e["werte"][SCHLUESSEL])["folge"]
+        self.assertEqual(folge[0], "freizeit")
+        self.assertEqual(folge.index("urlaub"), STANDARD.index("urlaub"))
+
+    def test_fremde_oder_fehlende_karte_nichts(self):
+        self.assertEqual(node("uebersichtFolgeSetzen(['tag', 'woche'])")["werte"], {})
+        self.assertEqual(node("uebersichtFolgeSetzen([...uebersichtListe().map(k => k.id).slice(1), 'gibtsnicht'])")["werte"], {})
+
+
+# Attrappe für uebersichtZiehen: Liste mit drei Zeilen (je 52 px hoch), Griff der ersten Zeile; Ereignisse werden von Hand ausgelöst.
+ZIEH_ATTRAPPE = """
+const AUFRUFE = {gesetzt: [], neu: 0}, HOERER = {griff: {}, dokument: {}};
+const uebersichtFolgeSetzen = ids => { AUFRUFE.gesetzt.push(ids); return false; }, uebersichtNeu = () => { AUFRUFE.neu++; };
+const hoerer = ziel => ({addEventListener: (t, f) => { ziel[t] = f; }, removeEventListener: (t, f) => { if (ziel[t] === f) delete ziel[t]; }});
+const document = hoerer(HOERER.dokument);
+const liste = {children: [], insertBefore(z, vor) { this.children.splice(this.children.indexOf(z), 1); this.children.splice(vor ? this.children.indexOf(vor) : this.children.length, 0, z); }};
+for (const id of ["tag", "woche", "gleitzeit"]) liste.children.push({dataset: {kachel: id}, parentElement: liste, classList: {add() {}, remove() {}},
+  get nextSibling() { return liste.children[liste.children.indexOf(this) + 1] || null; }, getBoundingClientRect() { const i = liste.children.indexOf(this); return {top: i * 52, bottom: i * 52 + 52}; }});
+const griff = {...hoerer(HOERER.griff), closest: () => liste.children[0], setPointerCapture() {}};
+const folge = () => liste.children.map(z => z.dataset.kachel);
+"""
+
+
+@MIT_NODE
+class ZiehenAmGriff(unittest.TestCase):
+    """D9, Nacharbeit: Nach dem Ziehen stimmt die Anzeige immer mit dem Gespeicherten; Escape bricht ab, Loslassen ohne Bewegung speichert nichts."""
+
+    def ziehen(self, schritte: str) -> dict:
+        """Startet uebersichtZiehen am Griff der ersten Zeile, führt schritte aus; Rückgabe: Aufrufe, Folge der Liste, übrige Hörer."""
+        prog = "\n".join([ZIEH_ATTRAPPE, block(lesen("seiten/einstellungen_aussehen.js"), "function uebersichtZiehen("),
+                          "uebersichtZiehen({preventDefault() {}, pointerId: 1}, griff);", schritte,
+                          "console.log(JSON.stringify({...AUFRUFE, folge: folge(), hoerer: [...Object.keys(HOERER.griff), ...Object.keys(HOERER.dokument)]}));"])
+        return node_json(prog)
+
+    def test_loslassen_zeichnet_neu_auch_wenn_nicht_gespeichert(self):
+        """Nach dem Loslassen mit geänderter Folge: speichern versucht, Karte neu gezeichnet (auch wenn nichts gespeichert wurde), keine Hörer übrig."""
+        e = self.ziehen("HOERER.griff.pointermove({clientY: 120}); HOERER.griff.pointerup({type: 'pointerup'});")
+        self.assertEqual(e["gesetzt"], [["woche", "gleitzeit", "tag"]])
+        self.assertEqual(e["neu"], 1)
+        self.assertEqual(e["hoerer"], [])
+
+    def test_ohne_bewegung_nichts_gespeichert(self):
+        """Loslassen ohne Bewegung speichert nichts."""
+        e = self.ziehen("HOERER.griff.pointerup({type: 'pointerup'});")
+        self.assertEqual(e["gesetzt"], [])
+        self.assertEqual(e["hoerer"], [])
+
+    def test_escape_bricht_ab(self):
+        """Escape bricht ab: nichts gespeichert, Karte aus dem Gespeicherten neu gezeichnet, keine Hörer übrig."""
+        e = self.ziehen("HOERER.griff.pointermove({clientY: 120}); HOERER.dokument.keydown({key: 'Escape', type: 'keydown'});")
+        self.assertEqual(e["gesetzt"], [])
+        self.assertEqual(e["neu"], 1)
+        self.assertEqual(e["hoerer"], [])
+
+    def test_andere_taste_zieht_weiter(self):
+        """Eine andere Taste bricht nicht ab; die Folge nach dem Ziehen wird gespeichert."""
+        e = self.ziehen("HOERER.dokument.keydown({key: 'a', type: 'keydown'}); HOERER.griff.pointermove({clientY: 60}); HOERER.griff.pointerup({type: 'pointerup'});")
+        self.assertEqual(e["gesetzt"], [["woche", "tag", "gleitzeit"]])
+
+
+class Dichte(unittest.TestCase):
+    """D9: Zeilen der Liste 52 px hoch (Tippfläche 44 px bleibt), am Rechner Griff zum Ziehen, Pfeile nur bei Zeiger darüber oder Fokus (Tastatur), am Handy immer."""
+
+    def test_zeile_52_px(self):
+        """Zeilenhöhe 52 px als Token im :root-Block (Maße nur über Token)."""
+        css = re.sub(r"\s+", "", lesen("seiten/einstellungen.css"))
+        self.assertIn("body[data-design].anordnen>.zeile{min-height:var(--liste-zeile);", css)
+        self.assertRegex(re.sub(r"\s+", "", lesen("grundlage.css")), r":root\{[^}]*--liste-zeile:52px;")
+
+    def test_zeile_und_griff_ohne_literale(self):
+        """Zeile und Griff der Liste nehmen ihre Maße nur aus Token, kein px-Wert in der Regel."""
+        css = re.sub(r"\s+", "", lesen("seiten/einstellungen.css"))
+        for kopf in ("body[data-design].anordnen>.zeile{", ".anordnen.griff{"):
+            with self.subTest(regel=kopf):
+                inhalt = css.split(kopf, 1)[1].split("}", 1)[0]
+                self.assertNotRegex(inhalt, r"\d+px")
+
+    def test_hilfe_erklaert_pfeile_und_ziehen(self):
+        """Die Hilfe „Kann ich die Kacheln anpassen?“ sagt, wie man die Folge ändert: Pfeile, am Rechner auch Ziehen am Griff (höchstens 4 Sätze, test_hilfe)."""
+        text = block(lesen("seiten/hilfe.js"), "  uebersicht_anordnen: {")
+        self.assertIn("in welcher Folge: mit den Pfeilen, am Rechner auch durch Ziehen am Griff links; das gilt nur auf diesem Gerät", text)
+
+    def test_griff_nur_am_rechner(self):
+        css = re.sub(r"\s+", "", lesen("seiten/einstellungen.css"))
+        self.assertIn("body[data-design=handy].anordnen.griff{display:none}", css)
+        self.assertIn("body[data-design=web].anordnen>li:not(:hover,:focus-within).pfeile{opacity:0}", css)
+        js = lesen("seiten/einstellungen_aussehen.js")
+        self.assertIn('<span class="griff" data-ziehen="uebersichtZiehen" aria-hidden="true">', js)
+        self.assertIn('data-kachel="${k.id}">${GRIFF}<span>', js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -315,5 +315,16 @@ class LaufendeZeileOhneDoppelteZeit(unittest.TestCase):
         self.assertEqual(json.loads(lauf.stdout), ["06:00–12:30 · Pause 00:00 (Uhr läuft)", "06:00–12:30 · Pause 00:00"])
 
 
+class EinsatzMitten(unittest.TestCase):
+    """Einsatz mitten am Arbeitstag (Hilfe „Was ist Dienstbefreiung?“, Plan 09.12.2026, U20): die Lücke zwischen den Einträgen zählt als Pause."""
+
+    def test_luecke_deckt_pflichtpause_und_befreiung_nur_bis_zum_soll(self):
+        """08:00–10:30 und 13:30–17:00: 6:00 gearbeitet, keine Pflichtpause (Lücke 3:00); Dienstbefreiung höchstens 2:00 bis zum Tagessoll 8:00."""
+        netto, pause = rechnen([("08:00", "10:30", 0), ("13:30", "17:00", 0)])
+        self.assertEqual((netto, pause), ([150, 210], [0, 0]))
+        d = date(2026, 12, 2)
+        self.assertEqual(regeln.befreit_min(d, regeln.Tag(d, ho=sum(netto), befreit=180), [], []), 120)
+
+
 if __name__ == "__main__":
     unittest.main()

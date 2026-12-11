@@ -203,19 +203,22 @@ class DruckansichtZeigtNurDenTitel(unittest.TestCase):
         cls.druck = css[css.index("@media print{"):]
 
     def test_genau_ein_h1_und_es_liegt_direkt_in_der_titel_huelle(self):
+        """Seit D12 (Plan 09.12.2026) steht die Titel-Hülle in der Kopfleiste (Titel und Symbole in einer Zeile): header > .kopfleiste > .titel-allein > h1."""
         self.assertEqual(self.kopf.h1_zahl, 1)
         (tag, klasse, _), tiefe, h1_id = self.kopf.h1_in
-        self.assertEqual((klasse.split(), tiefe, h1_id), (["titel-allein"], 2, "titel"))
+        self.assertEqual((klasse.split(), tiefe, h1_id), (["kopfleiste"], 3, "titel"))
+        self.assertIn('<div class="titel-allein"><h1 id="titel"', datei("app", "web", "index.html"))
 
     def test_nur_die_titel_huelle_bleibt_alle_anderen_kopfteile_haben_keine_ausnahme(self):
-        """Genau ein direktes Kind des Kopfs trägt titel-allein; Knöpfe (Kopfleiste) und Reiter werden ausgeblendet."""
-        mit = [k for k in self.kopf.kinder if "titel-allein" in k[1].split()]
+        """Genau ein direktes Kind des Kopfs trägt die Titel-Hülle (die Kopfleiste); ihre übrigen Teile und die Reiter werden ausgeblendet."""
+        mit = [k for k in self.kopf.kinder if "kopfleiste" in k[1].split()]
         self.assertEqual(len(mit), 1)
         self.assertGreaterEqual(len(self.kopf.kinder), 2)
 
     def test_druckregel_blendet_titel_nicht_aus(self):
         ausblenden = [s.strip() for regel in re.findall(r"([^{}]+)\{display:none!important\}", self.druck) for s in regel.split(",")]
-        self.assertIn("header>:not(.titel-allein)", ausblenden)
+        self.assertIn("header>:not(.kopfleiste)", ausblenden)
+        self.assertIn(".kopfleiste>:not(.titel-allein)", ausblenden)
         for s in ausblenden:
             self.assertNotIn(s, ("header", "h1", "#titel", ".titel-allein", "header *"))
         self.assertNotRegex(self.druck, r"\.titel-allein\s*\{\s*display\s*:\s*none")
@@ -233,14 +236,15 @@ class WikiAusschnittArbeitszeit(unittest.TestCase):
                 return ast.literal_eval(k.value)["einstellungen-arbeitszeit"]
         self.fail("WIKI_AUSSCHNITT fehlt")
 
-    def test_beide_elemente_gibt_es_und_bundesland_steht_vor_homeoffice(self):
+    def test_bereich_sind_die_gruppen_der_karte_regeln(self):
+        """Seit U7 stehen Bundesland und Homeoffice in eingeklappten Gruppen der Karte „Regeln“; das Bild zeigt deren Kopfzeilen."""
         e = self.eintrag()
         self.assertEqual((e["zustand"], e["geraet"]), ("einstellungen/arbeitszeit", "handy"))
         js = datei("app", "web", "seiten", "einstellungen_arbeitszeit.js")
-        bl, hm = js.find('<label for="r-bl">'), js.find('id="r-hm"')
-        self.assertTrue(0 <= bl < hm, (bl, hm))
-        for teil in ("label[for=r-bl]", "#r-hm"):
-            self.assertIn(teil, e["element"])
+        karte, gruppe = js.find('id="regeln-karte"'), js.find("einst-gruppe")
+        self.assertTrue(0 <= karte, karte)
+        self.assertGreaterEqual(gruppe, 0)
+        self.assertEqual("#regeln-karte > details.einst-gruppe", e["element"])
 
     def test_bereich_ohne_kartenueberschrift(self):
         """Die Überschrift der Karte machte das Bild 931 px hoch (Grenze 900)."""

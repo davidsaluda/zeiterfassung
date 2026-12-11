@@ -1,9 +1,11 @@
-/* Dateiauswahl als normaler Knopf, Dateiname daneben; bleiben dort keine 10 em, steht er darunter (bei 360 px stand er sonst Silbe für Silbe untereinander) */
+/* Dateiauswahl als normaler Knopf, Dateiname daneben; passt er dort nicht ganz, steht er darunter (bei 360 px stand er sonst Silbe für Silbe untereinander).
+   Seit U4 auch .zsich (länger): umbrochen wird erst, wenn selbst die ganze Zeile nicht reicht (Schrift 200 %), abgeschnitten nie */
 .knoepfe.dateiwahl{align-items:center;flex-wrap:wrap}
 .knoepfe.dateiwahl button{flex:none}
-.knoepfe.dateiwahl span{flex:1 1 10em;min-width:0;font-size:var(--schrift-4);color:var(--mut,inherit);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* Dateiname „…2026-11-18…“ nie mitten im Datum umbrechen */
+.knoepfe.dateiwahl span{flex:1 0 auto;max-width:100%;font-size:var(--schrift-4);color:var(--mut,inherit);opacity:.85;overflow-wrap:break-word}
+/* Wiederherstellen (U4): Passwort und Hinweis zur .zsich erst, wenn sie gilt; label{display:block} schlüge sonst das hidden */
+.wh-pw[hidden],#wh-zsich[hidden]{display:none}
 /* Daten prüfen: Liste der Funde, Schwere als Zeichen vor dem Text (nie nur Farbe); jede Zeile mindestens 44 px hoch zum Antippen */
-#pruefen-karte{margin-bottom:14px}
 body[data-design=web] .knoepfe+#app-pruefen-ergebnis>.fehler{margin-top:16px}   /* wie in Sync: Ergebnis nicht am Knopf */
 .pruef-liste{list-style:none;margin:12px 0 0;padding:0}
 .pruef-liste li{display:flex;align-items:center;gap:0 10px;min-height:44px;border-top:1px solid var(--line)}

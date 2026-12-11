@@ -365,15 +365,16 @@ class UebersichtReihenfolge(unittest.TestCase):
         cls.start, cls.dash = start, start[start.index("const teile = {"):]
 
     def test_uebersicht_reihenfolge(self):
-        teile = ["monat: ", 'class="card kachel klickbar quote', "jahr: ", "zutun: zutunKarte(ztSicht)", "jahreswechsel: ",
+        teile = ["quotekarte_monat: ", "quotekarte_jahr: ", "zutun: zutunKarte(ztSicht)", "jahreswechsel: ",
                  "tag: heuteKachel(", "woche: wocheKachel(", "gleitzeit: gleitzeitKachel(", "urlaub: urlaubKachel(", 'kachel("Freizeitkonto"', 'kachel("Krank "', 'return `<div class="dash">']
         fest = ["${angebot}", "${heuteOben}", "${uebersichtReihe(teile, stand)}"]
         self.assertIn('return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`', self.start)   # Erster Start: Einrichtung, Demo-Angebot, Heute
         for folge in (teile, fest):
             orte = [self.dash.index(t, self.dash.index('return `<div class="dash">') if folge is fest else 0) for t in folge]
             self.assertEqual(orte, sorted(orte), folge)
-        self.assertEqual(self.start.count("quoteKopfHtml(mo."), 1)                                         # die Quote steht genau einmal je Zeitraum (Quote-Kopf seit 25.11.2026)
-        self.assertEqual(self.start.count("quoteKopfHtml(ja."), 1)
+        self.assertEqual(webtext.lesen("seiten/start.js").count("quoteKopfHtml("), 1)                                        # eine Quote-Karte je Zeitraum (quoteKarte, Plan 09.12.2026)
+        self.assertEqual(self.start.count("[mo.summe.quote, mo.text.quote, mo.rot]"), 1)
+        self.assertEqual(self.start.count("[ja.gesamt.quote, ja.text.quote, ja.rot, jp?.grenze]"), 1)
 
     def test_keine_warnkarte_zum_monat(self):
         """Entscheidung des Entwicklers 26.11.2026: Seit es die Quote-Ampel gibt, sagt sie, ob der Monat über der Grenze liegt; die alte Warnkarte „Diesen Monat über …“
@@ -388,15 +389,18 @@ class UebersichtReihenfolge(unittest.TestCase):
         start = webtext.lesen("seiten/start.js")
         self.assertNotIn('<a class="card kachel', start)
         self.assertNotIn("const k = (", start)
-        for zeitraum in ("q-monat", "q-jahr"):                                                           # Spalte je Zeitraum per Klasse (start.css, 02.12.2026)
-            self.assertEqual(self.dash.count(f'class="card kachel klickbar quote {zeitraum}"'), 1)
-        self.assertIn('kachelKopf(MONATE[m - 1], mitGrenze() ? "horest" : "monat", ', self.dash)   # mit Namen „HO-Quote …“ (Screenreader 05.12.2026)
-        self.assertIn("kachelKopf(`Jahr ${j}`, \"jahr\", ", self.dash)
+        self.assertIn('class="card kachel klickbar quote q-${art}"', start)                                # Spalte je Zeitraum per Klasse (quoteKarte)
+        self.assertIn('quoteKarte("monat", [`Quote ${MONATE[m - 1]}`, mitGrenze() ? "horest" : "monat", ', self.dash)   # mit Namen „HO-Quote …“ (Screenreader 05.12.2026)
+        self.assertIn("quoteKarte(\"jahr\", [`Quote ${j}`, \"jahr\", ", self.dash)
 
     def test_ziele_und_namen(self):
         start = webtext.lesen("seiten/start.js")                                                         # Gleitzeit und Urlaub haben eigene Bauer
-        for teil in ('kachel("Gleitzeit", ', 'WOCHE_GLEITZEIT, "k-gleitzeit", "gleitzeit", verlauf)', 'kachel("Urlaub", ', '"urlaub", "klein", "urlaub")', '"krank", "klein", "krank")'):
+        for teil in ('kachel("Gleitzeit", ', 'WOCHE_GLEITZEIT, "k-gleitzeit", "gleitzeit", verlauf)', 'kachel("Urlaub", ', '"urlaub", "", "urlaub")', '"krank", "", "krank")'):
             self.assertIn(teil, start, teil)
+        self.assertNotRegex(start, r'"klein[ "]')   # .dash>.klein gibt es seit Welle 3 nicht mehr (Reihen in start.css), die Klasse wäre ein toter Rest
+        bereiche = webtext.lesen("bausteine/bereiche.js")
+        for id_ in ("quotekarte_monat", "quotekarte_jahr"):   # mitGrenze() setzt zwei Orte voraus (grundlage.js), also genügt !einOrt()
+            self.assertRegex(bereiche, r'id: "%s", name: "[^"]+", da: \(\) => !einOrt\(\)\}' % id_)
         self.assertNotIn("Gleitzeit-Konto", self.dash)
         self.assertNotIn("Urlaub verfügbar", self.dash)
         self.assertIn('href="#/einstellungen/arbeitszeit"', webtext.block(webtext.lesen("seiten/start.js"), "async function seiteStart("))

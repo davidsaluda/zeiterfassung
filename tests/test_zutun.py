@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 from daten import konfig
 from kern import urlaub
 from kern import zutun
-from tests.vorlage import SERVER_TAKT, frisch
+from tests.vorlage import SERVER_TAKT, frisch, standard_db
 from kern.regeln import Abschnitt
 
 
@@ -223,6 +223,13 @@ class Sync(unittest.TestCase):
         self.assertEqual(self._r(passwort=False, modul_aus=True), [])
         konfig.aendern({"module_aus": ["abgleich"]}, "rueckwirkend")
         self.assertEqual(self._r(passwort=False, konflikte=[{}]), [])
+    def test_netz_frage_auch_ohne_eingerichteten_sync(self):
+        """Nach dem Update ist kein Netz bestätigt: Die Freigaben bleiben zu, bis die Person das Netz bestätigt. Die Frage steht auf der Sync-Karte,
+        „Zu tun“ weist darauf hin, auch wenn nur die Oberfläche (8794) freigegeben ist und kein Sync eingerichtet."""
+        e = zutun.eintraege(self.db, self.HEUTE, {"ziel": {"eingerichtet": False}, "netz_frage": True})
+        self.assertEqual([(x["id"], x["stufe"], x["ziel"], x["text"]) for x in e], [("netz-bestaetigen", "gelb", "#/sync", zutun.NETZ_FRAGE_TEXT)])
+        self.assertNotIn("netz-bestaetigen", ids(self._r()))
+        self.assertEqual(self._r(netz_frage=True, modul_aus=True), [])
 
 
 class TageFehlen(unittest.TestCase):
@@ -857,6 +864,109 @@ class QuoteRotNurWennNichtZuHalten(unittest.TestCase):
         db = frisch()
         db.tag_setzen(date(2032, 2, 29), 480, 0, "", "")                    # Sonntag im Schaltjahr, eingetragen: Quote 100 %, Jahr zu halten
         self.assertEqual(self.stufen(db, date(2032, 3, 1)), [("quote-grenze", "gelb")])
+
+
+class Monatsnachweis(unittest.TestCase):
+    """Zu tun ab dem ersten Soll-Tag eines Monats: „Monatsnachweis für <Vormonat> erstellen“ (info, Kennung mit Jahr und Monat, damit
+    „Nicht mehr zeigen“ nur diesen Monat abhakt). Nur mit Modul monatsnachweis, Name oder Arbeitgeber im Kopf und Einträgen im Vormonat."""
+
+    def setUp(self):
+        """Frische Testdatenbank mit Kopf (Arbeitgeber) und Einträgen im November und Dezember 2030."""
+        self.db = standard_db(self)
+        self.db.nachweis_kopf_setzen({"arbeitgeber": "Musterfirma"})
+        arbeit(self.db, date(2030, 11, 1), date(2030, 12, 31))
+
+    def nachweis(self, tag):
+        """Einträge „monatsnachweis-…“ am Tag."""
+        return [e for e in zutun.eintraege(self.db, tag, {}) if e["id"].startswith("monatsnachweis")]
+
+    def test_ab_erstem_soll_tag_mit_ziel_des_vormonats(self):
+        erwartet = [{"id": "monatsnachweis-2030-11", "stufe": "info", "text": "Monatsnachweis für November 2030 erstellen",
+                     "knopf": "Zum Nachweis", "ziel": "#/monatsnachweis/2030/11"}]
+        self.assertEqual(self.nachweis(date(2030, 12, 2)), erwartet)      # Montag, erster Soll-Tag
+        self.assertEqual(self.nachweis(date(2030, 12, 31)), erwartet)     # bleibt bis Monatsende („Später“ und „Nicht mehr zeigen“ blenden aus)
+
+    def test_wochenende_am_monatsanfang_wartet(self):
+        self.assertEqual(self.nachweis(date(2030, 12, 1)), [])            # Sonntag: noch kein Soll-Tag
+
+    def test_jahreswechsel_neujahr_feiertag(self):
+        self.assertEqual(self.nachweis(date(2031, 1, 1)), [])             # Neujahr ist Feiertag
+        self.assertEqual(ids(self.nachweis(date(2031, 1, 2))), ["monatsnachweis-2030-12"])
+
+    def test_feiertag_mitten_in_der_woche_am_ersten(self):
+        arbeit(self.db, date(2031, 4, 1), date(2031, 4, 30))
+        self.assertEqual(self.nachweis(date(2031, 5, 1)), [])             # 1. Mai, Donnerstag
+        self.assertEqual(ids(self.nachweis(datetime(2031, 5, 2, 0, 0))), ["monatsnachweis-2031-04"])   # Mitternacht des ersten Soll-Tags
+
+    def test_schaltjahr_februar(self):
+        arbeit(self.db, date(2032, 2, 2), date(2032, 2, 29))
+        self.assertEqual(self.nachweis(date(2032, 3, 1))[0]["text"], "Monatsnachweis für Februar 2032 erstellen")
+
+    def test_ohne_soll_tag_im_monat_kein_eintrag(self):
+        self.db.abschnitt_speichern(Abschnitt(date(2031, 1, 1), date(2031, 1, 31), 0.0, "elternzeit", ""))
+        self.assertEqual(self.nachweis(date(2031, 1, 31)), [])
+
+    def test_teilzeit_nur_freitags(self):
+        self.db.abschnitt_speichern(Abschnitt(date(2031, 1, 1), date(2031, 12, 31), 8.0, "teilzeit", "Fr"))
+        self.assertEqual(self.nachweis(date(2031, 1, 2)), [])             # Donnerstag: kein Soll-Tag der Teilzeit
+        self.assertEqual(ids(self.nachweis(date(2031, 1, 3))), ["monatsnachweis-2030-12"])
+
+    def test_ohne_eintrag_im_vormonat_kein_eintrag(self):
+        self.assertEqual(self.nachweis(date(2030, 11, 3)), [])            # Oktober leer (Beginn im November)
+
+    def test_ohne_kopf_kein_eintrag(self):
+        self.db.nachweis_kopf_setzen({"arbeitgeber": ""})
+        self.assertEqual(self.nachweis(date(2030, 12, 2)), [])
+        self.db.nachweis_kopf_setzen({"name": "Muster"})
+        self.assertEqual(len(self.nachweis(date(2030, 12, 2))), 1)
+
+    def test_modul_aus_kein_eintrag(self):
+        konfig.aendern({"module_aus": ["monatsnachweis"]}, "rueckwirkend")
+        self.assertEqual(self.nachweis(date(2030, 12, 2)), [])
+
+
+class StartwerteHinweis(unittest.TestCase):
+    """Zu tun nach der Einrichtung „ab heute“ (U5): „Startwerte eintragen“ (info, eine Kennung je Jahr, also einmalig), nur im Jahr der Einrichtung,
+    nicht bei einer Einrichtung am 1.1., nicht mehr, sobald Startwerte gespeichert sind; ohne gemerkten Tag (ältere Stände, „Seit Jahresbeginn“) nie."""
+
+    def setUp(self):
+        """Frische Testdatenbank, eingerichtet am 18.06.2031 „ab heute“."""
+        self.db = standard_db(self)
+        self.db.einrichtung_setzen("fertig", "heute", heute=date(2031, 6, 18))
+
+    def hinweis(self, tag):
+        """Einträge „startwerte-…“ am Tag."""
+        return [e for e in zutun.eintraege(self.db, tag, {}) if e["id"].startswith("startwerte")]
+
+    def test_im_einrichtungsjahr(self):
+        erwartet = [{"id": "startwerte-2031", "stufe": "info", "text": "Hast du dieses Jahr schon Zeiten außerhalb der App? Dann trag sie als Startwerte ein.",
+                     "knopf": "Startwerte eintragen", "ziel": "#/einstellungen/person"}]
+        self.assertEqual(self.hinweis(date(2031, 6, 18)), erwartet)
+        self.assertEqual(self.hinweis(datetime(2031, 12, 31, 23, 59)), erwartet)
+
+    def test_nicht_im_folgejahr(self):
+        self.assertEqual(self.hinweis(date(2032, 1, 1)), [])
+
+    def test_nicht_bei_einrichtung_am_neujahrstag(self):
+        self.db.einrichtung_setzen("fertig", "heute", heute=date(2032, 1, 1))
+        self.assertEqual(self.hinweis(date(2032, 1, 2)), [])
+
+    def test_schaltjahr(self):
+        self.db.einrichtung_setzen("fertig", "heute", heute=date(2032, 2, 29))
+        self.assertEqual(ids(self.hinweis(date(2032, 3, 1))), ["startwerte-2032"])
+
+    def test_nicht_seit_jahresbeginn(self):
+        self.db.einrichtung_setzen("fertig", "jahresbeginn", heute=date(2031, 6, 18))
+        self.assertEqual(self.hinweis(date(2031, 6, 18)), [])
+
+    def test_weg_mit_startwerten(self):
+        self.db.startwerte_setzen({"ab": "2031-06-18", "ho_min": 600, "dst_min": 100, "urlaub": 0, "gleittage": 0, "krank": 0, "kind_krank": 0,
+                                  "gleitzeit_min": 0, "freizeit_min": 0}, sichern=False)
+        self.assertIsNotNone(self.db.startwerte_lesen())
+        self.assertEqual(self.hinweis(date(2031, 6, 19)), [])
+
+    def test_ohne_gemerkten_tag_nie(self):
+        self.assertEqual([e for e in zutun.eintraege(frisch(), date(2031, 6, 18), {}) if e["id"].startswith("startwerte")], [])
 
 
 if __name__ == "__main__":

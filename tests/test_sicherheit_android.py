@@ -140,6 +140,28 @@ class AndroidFundeSicherheitspruefung(unittest.TestCase):
         self.assertIn('android:fullBackupContent="@xml/backup_rules"', manifest)
         self.assertIn('android:dataExtractionRules="@xml/data_extraction_rules"', manifest)
 
+    def test_bruecke_prueft_in_jeder_methode_die_eigene_seite(self):
+        """Sicherheit Nr. 17: Jede Methode der JavaScript-Brücke prüft zuerst eigeneSeite(), und die vergleicht die geladene Seite des WebView
+        mit der eigenen Adresse (nicht nur, ob der Dienst läuft); fremder Inhalt im WebView erreicht die Brücke so nicht."""
+        bruecke = self.java.split('}, "ZeiterfassungHuelle")')[0].split("addJavascriptInterface(")[1]
+        methoden = bruecke.split("@android.webkit.JavascriptInterface")[1:]
+        self.assertGreaterEqual(len(methoden), 9)
+        for methode in methoden:
+            kopf, rumpf = methode.split("{", 1)
+            self.assertIn("eigeneSeite()", rumpf.split(";")[0], kopf.strip())
+        pruefung = _rumpf(self.java, "private boolean eigeneSeite(")
+        self.assertIn("geladeneAdresse.startsWith(eigeneAdresse)", pruefung)
+        self.assertIn("geladeneAdresse = adresse", _rumpf(self.java, "public void onPageStarted(").replace("    ", ""))
+
+    def test_android_7_und_8_ohne_sicherung(self):
+        """Sicherheit Nr. 19: Android 7 und 8 kennen requireFlags nicht und sicherten die Datenbank sonst unverschlüsselt ins Google-Konto.
+        allowBackup kommt deshalb aus einer Ressource: bis API 27 false, ab API 28 (values-v28) true mit den Regeln samt requireFlags."""
+        manifest = _lesen(HAUPT, "AndroidManifest.xml")
+        self.assertIn('android:allowBackup="@bool/sicherung_erlaubt"', manifest)
+        self.assertNotIn('android:allowBackup="true"', manifest)
+        self.assertRegex(_lesen(HAUPT, "res", "values", "sicherung.xml"), r'<bool name="sicherung_erlaubt">false</bool>')
+        self.assertRegex(_lesen(HAUPT, "res", "values-v28", "sicherung.xml"), r'<bool name="sicherung_erlaubt">true</bool>')
+
     def test_ordnerwahl_nach_neuaufbau_ohne_absturz(self):
         """Nach einem Neuaufbau der Activity kommt die Antwort der Ordnerwahl, bevor der Start-Faden Python geladen hat: start ist dann noch null."""
         zweig = self.java.split("anfrage == ORDNER_WAEHLEN")[1].split("\n        }")[0]

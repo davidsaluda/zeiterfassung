@@ -142,7 +142,7 @@ class GrenzenTexte(unittest.TestCase):
         v = {"jahr": 2026, "punkte": [{"datum": "2026-06-01", "saldo_min": 0}, {"datum": "2026-11-29", "saldo_min": minus_saldo}],
              "plus_min": 2400, "minus_min": 2400}
         bild, schrift = node_zeit("bausteine/gleitzeit_verlauf.js", f"[gzBildSvg({json.dumps(v)}, 480), GZ_SCHRIFT]", vorher=STUBS + ZEIT_HELFER)
-        return [float(y) for y in re.findall(r'<text class="grenze-text" x="[\d.]+" y="([\d.]+)"', bild)], schrift
+        return [float(y) for y in re.findall(r'<text class="grenze-(?:text|pfeil)" x="[\d.]+" y="([\d.]+)"', bild)], schrift
 
     def test_dicht_beieinander_ohne_ueberdecken(self):
         (oben, unten), schrift = self.text_ys(-60000)          # −1000 Stunden

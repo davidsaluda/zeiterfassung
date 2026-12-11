@@ -166,8 +166,8 @@ class Aufbau(unittest.TestCase):
     """Aufbau der Hintergründe in grundlage.css, unabhängig nachgemessen."""
 
     def test_dunkel_saetze_ueberschreiben_keinen_hintergrund(self):
-        """Beide Dunkel-Sätze setzen keinen eigenen --bg-verlauf, --bg-aurora oder --bg-uni (ein Wert für alle Modi)."""
-        for anfang in ("@mediascreen{:root[data-theme=dark]{", "@mediascreenand(prefers-color-scheme:dark){"):
+        """Der Dunkel-Satz setzt keinen eigenen --bg-verlauf, --bg-aurora oder --bg-uni (ein Wert für alle Modi)."""
+        for anfang in ("@mediascreen{:root[data-theme=dark]{",):
             block = satz(anfang)
             for name in NAMEN:
                 with self.subTest(satz=anfang, hintergrund=name):

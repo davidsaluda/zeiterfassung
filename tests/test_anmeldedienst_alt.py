@@ -448,7 +448,7 @@ class UmgebungUndWegeTest(AltVertragTest):
         cls.passwort = {n: f"pw-{n}-12345" for n in ("erik", "olaf") + cls.OPFER}
         cls.erik_id = kennung_aus_liste(cls.werte, "erik")
         cls.erik = Browser(cls.dienst)
-        code = re.search(r"„erik“ übernommen\. Einmal-Code[^:]*: (\S+)", cls.dienst.protokoll())    # seit Audit-Rest: Übernahme nur mit Code
+        code = re.search(r"Einmal-Code[^:]*: (\S+)", befehl(cls.werte, "einmal-code", cls.erik_id))   # Übernahme nur mit Code, seit Sicherheit Nr. 6 vom Befehl, nie im Protokoll
         status, cls.erik_kopf, _ = cls.erik.anfrage("POST", "/anmelden", {"kennung": cls.erik_id, "passwort": cls.passwort["erik"],
                                                                           "passwort2": cls.passwort["erik"], "code": code[1] if code else ""})
         if status != 200:

@@ -2,8 +2,6 @@
 """Kern des Dienstes (Sicherheits- und Code-Prüfung 19.11.2026, Bereich „server“): Reihenfolge der Schlösser, Host-Prüfung ohne HO_HOSTS,
 Prüfungen vor dem Lesen des Körpers, Abschalten der Freigaben wirkt auch auf offene Verbindungen, CSP ohne fremde Adressen.
 Nur Temp-Ordner und 127.0.0.1, keine echte Datenbank."""
-import hashlib
-import hmac
 import http.client
 import json
 import os
@@ -364,8 +362,14 @@ class AbschaltenSchliesstOffeneVerbindungen(unittest.TestCase):
         anschluesse.oberflaeche_schalten(self.h, self.daten, True, adresse="127.0.0.1")
         port = anschluesse._oberflaeche["dienst"].server_address[1]
         host = f"127.0.0.1:{port}"
-        keks = hmac.new(sicherung.geraet_lesen(self.daten)["oberflaeche_zugang"].encode(), host.encode(), hashlib.sha256).hexdigest()
-        anfrage = f"GET /api/version HTTP/1.1\r\nHost: {host}\r\nCookie: {server.ZUGANG_COOKIE}={keks}\r\n\r\n".encode()
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)      # Code aus dem QR einlösen wie das Handy (seit 10.12.2026)
+        c.request("GET", "/?z=" + anschluesse.handy_code(self.daten))
+        r = c.getresponse()
+        r.read()
+        c.close()
+        self.assertEqual(r.status, 303)
+        keks = (r.getheader("Set-Cookie") or "").split(";")[0]
+        anfrage = f"GET /api/version HTTP/1.1\r\nHost: {host}\r\nCookie: {keks}\r\n\r\n".encode()
         erste, zweite = self.zweimal(port, anfrage, lambda: anschluesse.oberflaeche_schalten(self.h, self.daten, False))
         self.assertTrue(erste.startswith(b"HTTP/1.1 200"))
         self.assertEqual(zweite, b"")

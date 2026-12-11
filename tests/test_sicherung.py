@@ -821,7 +821,8 @@ class Schnittstelle(unittest.TestCase):
 
     def test_5_oberflaeche_und_hilfe(self):
         text = webtext.lesen("app.js")
-        self.assertIn('if (["android", "browser"].includes(i.plattform)) handySicherung();', text)   # nur in der Handy-Fassung
+        self.assertIn('const ZSICH_FASSUNGEN = ["android", "browser"];', text)   # nur in der Handy-Fassung
+        self.assertIn('if (ZSICH_FASSUNGEN.includes(i.plattform)) handySicherung();', text)
         for stueck in ("Jetzt sichern", "Aus Sicherung wiederherstellen", "Ohne dieses Passwort ist die Sicherung nicht lesbar", 'handy_sicherung: () => ["android", "browser"].includes(PLATTFORM)'):
             self.assertIn(stueck, text)
 

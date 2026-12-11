@@ -60,14 +60,23 @@ async function seiteMonat() {
   const ansicht = speicher.l("ho_monat_ansicht", "kalender");
   const umschalter = segHtml([["kalender", "Raster"], ["liste", "Liste"]], ansicht, {klasse: "segmitte keindruck", label: "Ansicht", klick: "monatAnsicht"});
   const bewertung = monatBewertung(s, rot), pdf = `api/monat/${jahr}/${monat}.pdf`;
+  const prognose = mitGrenze() ? prognoseHtml(m.monat_prognose) + jahresPrognoseAufklapp(m.jahr_prognose) : "";
   return `${kopfHtml("monat", `${m.name} ${m.jahr}`, "m-kal", d)}
     <div class="monat-grid"><div class="rechts">${umschalter}<div class="card">${ansicht === "kalender" ? rasterHtml(m, heuteIso) : html}</div></div>
-    <div class="links"><div class="card"><h2>Monatsübersicht</h2>${quoteAmpelHtml(qa)}${quoteKopfHtml(q, t.quote, rot, `<b>${m.name}</b>`, `<span>${einOrt() ? "" : `${t.ho}\u00a0HO · ${t.dst}\u00a0Büro<br>`}Ist-Zeit ${t.ist}${auffuellZeile(m)}</span>`,
-      mitGrenze() ? `<span class="chip ${rot ? "rot" : ""}">${letztesWortAmStueck(bewertung)}</span>` : "", !einOrt(), m.monat_prognose?.grenze)}${mitGrenze() ? prognoseHtml(m.monat_prognose) + jahresPrognoseAufklapp(m.jahr_prognose) : ""}
-    <div class="raster">${einOrt() ? "" : `<div class="ho"><b>${s.ho_tage}</b><span>Tage HO</span></div><div class="ds"><b>${s.dst_tage}</b><span>Tage Büro</span></div>`}<div><b>${s.soll_tage}</b><span>Arbeitstage (Soll)</span></div>
-    <div><b>${s.urlaub}</b><span>Erholungsurlaub</span></div><div${md("krank")}><b>${s.krank}</b><span>Krank</span></div><div${md("gleittage")}><b>${s.gleittage}</b><span>Gleittage</span></div></div>
-    <div class="knoepfe monat-schnell">${linkAn(pdf) ? `<a class="btn prim pdf" href="${pdf}">Monats-PDF</a>` : ""}<button${md("stempel")} ${kl("stempelBlatt")}>Stempeluhr</button></div></div></div>${verlauf}</div>`;
+    <div class="links"><div class="card"><h2>Monatsübersicht</h2>${quoteKopfHtml(q, t.quote, rot, `<b>${m.name}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${t.ho}\u00a0HO · ${t.dst}\u00a0Büro<br>`}Ist-Zeit ${t.ist}${auffuellZeile(m)}</span>`,
+      mitGrenze() ? `<span class="chip ${rot ? "rot" : ""}">${letztesWortAmStueck(bewertung)}</span>` : "", !einOrt(), m.monat_prognose?.grenze)}</div>${prognose ? `<div class="card monat-prognose">${prognose}</div>` : ""}
+    <section class="card monat-zaehler" aria-labelledby="monat-zaehler-t"><div class="karte-kopf"><h2 id="monat-zaehler-t">${MONAT_ZAEHLER}</h2>${linkAn(pdf) ? `<a class="leise pdf" href="${pdf}">Monats-PDF</a>` : ""}</div>${monatZaehlerHtml(s)}
+    <div class="knoepfe monat-schnell">${nachweisKnopf(jahr, monat)}<button${md("stempel")} ${kl("stempelBlatt")}>Stempeluhr</button></div></section></div>${verlauf}</div>`;
 }
+const MONAT_ZAEHLER = "Im Monat";
+// Karte der Zähler (Plan 09.12.2026, D5): schlichte Reihen statt sechs Kacheln; Krank und Gleittage nur mit ihrem Modul. Abgeschaltete Reihen
+// fehlen ganz statt per CSS versteckt: sonst wäre :last-child die versteckte Reihe, und die letzte sichtbare behielte ihren Trennstrich.
+function monatZaehlerHtml(s) {
+  const reihe = (name, wert, modul = "") => modul && !modulAn(modul) ? "" : wertZeile(name, wert, "", "zeile");
+  return `<div class="zaehler">${einOrt() ? "" : reihe("Tage Homeoffice", s.ho_tage) + reihe("Tage Büro", s.dst_tage)}${reihe("Arbeitstage (Soll)", s.soll_tage)}${reihe("Erholungsurlaub", s.urlaub)}${reihe("Krank", s.krank, "krank")}${reihe("Gleittage", s.gleittage, "gleittage")}</div>`;
+}
+// Knopf „Monatsnachweis“ desselben Monats (Usability 09.12.2026, U2: der Nachweis lag nur hinter Menü › Auswertung); fehlt, wenn die Seite abgeschaltet ist.
+const nachweisKnopf = (j, m) => navWeg("monatsnachweis") ? "" : `<a class="btn nachweis" href="#/monatsnachweis/${+j}/${+m}">Monatsnachweis</a>`;
 // Letztes Wort am Stück: „80-%-Grenze“ brach sonst am Bindestrich um (375 px, große Schrift).
 const letztesWortAmStueck = s => s.replace(/ (\S+)$/, ' <span class="am-stueck">$1</span>');
 // Bewertung der Quote im Monat (nur aus Feldern des Kerns): genau auf der Grenze „An der …-%-Grenze“ (summe.an_grenze, U10), sonst darüber oder darunter.
@@ -95,7 +104,7 @@ function rasterHtml(m, heuteIso) {
   const vorne = (new Date(m.jahr, m.monat - 1, 1).getDay() + 6) % 7;
   const zellen = m.tage.map(z => {
     const a = rasterArt(z), k = z.ho && z.dst ? "H/B" : ART_K[a] || "", istHeute = z.datum === heuteIso;
-    const klasse = ["kz", a ? "t-" + a : (z.frei ? "frei" : ""), istHeute ? "heute" : "", istFeiertag(z) ? "feiertag" : "", alterTagHinweis(z) ? "kein-werktag" : ""].filter(Boolean).join(" ");
+    const klasse = ["kz", a ? "t-" + a : (z.frei ? "frei" : ""), istHeute ? "heute" : "", !a && !z.frei && z.datum > heuteIso ? "zukunft" : "", istFeiertag(z) ? "feiertag" : "", alterTagHinweis(z) ? "kein-werktag" : ""].filter(Boolean).join(" ");
     const name = `${z.wt} ${z.tag}. ${MONATE[m.monat - 1]}${istHeute ? ", heute" : ""}${z.frei ? ", frei" : ""}: ${rasterWas(z)}`;
     return `<div class="${klasse}" data-d="${z.datum}"${istFeiertag(z) ? ` title="${esc(z.feiertag)}"` : ""} aria-label="${esc(name)}"><b>${z.tag}</b>${k ? `<small class="art-k" aria-hidden="true">${k}${alterTagHinweis(z) ? ALTER_TAG_ZEICHEN : ""}</small>` : ""}${z.ist_soll_min ? `<small>${zeitText(z.ist_soll_min)}</small>` : ""}</div>`;
   });

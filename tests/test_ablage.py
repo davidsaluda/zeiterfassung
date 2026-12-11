@@ -114,7 +114,7 @@ class Ablage(unittest.TestCase):
             self.assertEqual(self.anfrage("PUT", "/api/ablage/" + name, {"daten": ""})[0], 404, name)
         self.assertEqual(self.anfrage("PUT", "/api/ablage/" + gut, {"daten": base64.b64encode(b"kein Inhalt").decode()})[0], 400)     # beginnt nicht wie eine Sync-Datei
         self.assertEqual(self.anfrage("PUT", "/api/ablage/" + gut, {"daten": "kein base64!"})[0], 400)
-        self.assertEqual(self.anfrage("GET", "/api/ablage/" + gut)[0], 404)
+        self.assertEqual(self.anfrage("GET", "/api/ablage/" + gut)[0], 403)           # seit 10.12.2026 (S2): ohne Lese-Nachweis nie, auch nicht ob es sie gibt
         self.assertEqual(os.listdir(os.path.join(self.daten, "abgleich")), [])
 
     def test_1b_datei_verschwindet_beim_holen(self):
@@ -129,7 +129,8 @@ class Ablage(unittest.TestCase):
         def weg(_ziel, _name):
             """Wie OrdnerZiel.lesen bei einer eben gelöschten Datei."""
             raise sicherung.SicherungFehler("Diese Sicherung gibt es nicht.")
-        with unittest.mock.patch.object(sicherung.OrdnerZiel, "lesen", weg):
+        from routen import routen_ablage                       # Lese-Nachweis (S2) prüft LesenNurMitNachweis; hier geht es nur ums Verschwinden
+        with unittest.mock.patch.object(sicherung.OrdnerZiel, "lesen", weg), unittest.mock.patch.object(routen_ablage, "lesen_pruefen", lambda *a: None):
             self.assertEqual(self.anfrage("GET", "/api/ablage/" + name)[0], 404)
 
     def test_2_nur_auf_dem_server(self):
@@ -215,7 +216,7 @@ class Ablage(unittest.TestCase):
     def test_5_web_app_unter_mobil(self):
         s, kopf, inhalt = self.anfrage("GET", "/mobil/")
         self.assertEqual((s, inhalt[:15]), (200, b"<!doctype html>"))
-        self.assertNotIn("Content-Security-Policy", kopf)                               # die Web-App bringt ihre eigene Richtlinie mit (WebAssembly)
+        self.assertEqual(kopf["Content-Security-Policy"], server.WEBAPP_CSP)             # ihre eigene Richtlinie (WebAssembly), seit 10.12.2026 auch als Kopf (S10)
         self.assertEqual(kopf["X-Content-Type-Options"], "nosniff")
         for pfad in ("/mobil/../server.py", "/mobil/%2e%2e/server.py", "/mobil/gibt-es-nicht.js"):
             self.assertEqual(self.anfrage("GET", pfad)[0], 404, pfad)
@@ -423,9 +424,10 @@ class Ablage(unittest.TestCase):
                                                                               schluessel, b"k" * 16, sicherung.RUNDEN_MIN)).decode()}).encode()
             falsch = json.dumps({"daten": base64.b64encode(b"falsch").decode()}).encode()
             for fehlversuche, letzter, erwartet in ((server.KOPPEL_VERSUCHE - 1, richtig, 200), (server.KOPPEL_VERSUCHE, falsch, 404)):
-                server._kopplung.update(paket=b"paket", schluessel=schluessel, bis=time.monotonic() + 60, versuche={})
-                for _ in range(server.KOPPEL_VERSUCHE + 2):
-                    self.assertEqual(abruf(f"127.0.0.1:{port}", pfad="/api/ablage/koppeln"), 200)    # Abrufe zählen nicht als Versuch
+                server._kopplung.update(paket=b"paket", schluessel=schluessel, bis=time.monotonic() + 60, versuche={}, abrufe=0)
+                for i in range(server.KOPPEL_ABRUFE + 1):         # Sicherheit Nr. 11: das Paket höchstens KOPPEL_ABRUFE Mal (Raten offline)
+                    self.assertEqual(abruf(f"127.0.0.1:{port}", pfad="/api/ablage/koppeln"), 200 if i < server.KOPPEL_ABRUFE else 404)
+                self.assertEqual(server.KOPPEL_ABRUFE, 3)          # Abrufe zählen nicht als Versuch: der Code koppelt danach noch
                 for _ in range(fehlversuche):
                     self.assertEqual(abruf(f"127.0.0.1:{port}", "PUT", "/api/ablage/koppeln", falsch), 400)
                 self.assertEqual(abruf(f"127.0.0.1:{port}", "PUT", "/api/ablage/koppeln", letzter), erwartet)   # nach vier falschen koppelt der richtige Code noch, nach fünf ist Schluss
@@ -550,7 +552,7 @@ class Ablage(unittest.TestCase):
             self.assertEqual(roh("/?z=" + geheim, f"192.0.2.10:{port}")[0], 421)              # nicht die Adresse, die die Anfrage erreicht hat
             s, keks = roh("/?z=" + geheim, f"127.0.0.1:{port}")
             self.assertEqual(s, 303)
-            self.assertIn("Max-Age=2592000", keks)                                              # 30 Tage, dann neu per QR-Code
+            self.assertIn("Max-Age=604800", keks)                                               # 7 Tage nach der letzten Nutzung (seit 10.12.2026, S5), dann neu per QR-Code
             wert = keks.split(";")[0]
             self.assertNotIn(geheim, wert)                                                      # das Geheimnis selbst geht nie als Cookie hinaus
             self.assertEqual(roh("/api/version", f"127.0.0.1:{port}", wert)[0], 200)

@@ -173,7 +173,7 @@ class VorlageBisFertig(unittest.TestCase):
     def test_fertig_sendet_die_vorlage_rueckwirkend(self):
         gesendet = self.fertig({}, "Teilzeit 20 Std.")
         self.assertEqual(gesendet[0], ["PUT", "/konfig", {"werte": konfig.VORLAGEN["Teilzeit 20 Std."], "modus": "rueckwirkend"}])
-        self.assertEqual(gesendet[1], ["PUT", "/einrichtung", {"stand": "fertig"}])
+        self.assertEqual(gesendet[1], ["PUT", "/einrichtung", {"stand": "fertig", "seit": "heute"}])        # ohne Wahl in Schritt 6: ab heute (U5)
 
     def test_bundesland_und_grenze_bleiben(self):
         werte = self.fertig({"bundesland": "BE", "ho_grenze": 40, "dienstverhaeltnis": "beamte_by"}, "Vollzeit 40,5 Std.")[0][2]["werte"]

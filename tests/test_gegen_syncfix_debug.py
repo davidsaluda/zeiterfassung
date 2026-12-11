@@ -396,7 +396,7 @@ def web_lauf(github_stand, netz: str, ablage_unbekannt_404: bool = False) -> lis
     js = lesen("grundlage.js")
     zeilen = [z for z in js.splitlines() if z.startswith(("const syncOk", "const syncErlaubt"))]
     prog = "\n".join([
-        "const PLATTFORM = 'browser', EIGEN = '/mobil/', document = {hidden: false}; let KEINE_ABLAGE = false, LETZTER_OFFEN = false; const AUFRUFE = [];",
+        "const PLATTFORM = 'browser', EIGEN = '/mobil/', document = {hidden: false}; let KEINE_ABLAGE = false, LETZTER_OFFEN = false, NETZ = false; const AUFRUFE = [];",
         "const modulAn = () => false, autoLokal = () => true, ohneNetz = () => false, syncSymbol = () => {}, neuZeichnen = () => {};",
         f"const GH = {json.dumps(github_stand)};",
         "async function api(m, p) { AUFRUFE.push(p); if (p === '/abgleich') return {github: GH !== null, passwort: true};"

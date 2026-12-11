@@ -38,12 +38,12 @@ class TitelStehtAllein(unittest.TestCase):
         Rinne von 15 px legte ihre Kanten auf halbe Pixel (test_design_ganze_pixel)."""
         css = alle_stile()
         self.assertNotRegex(css, r"kopfleiste\{gap:[^}]*100vw")
-        self.assertRegex(css, r"body\[data-design=handy\]\.kopfleiste\{gap:clamp\(2px,round\(down,\(100%-309px\)/6,1px\),8px\)")
+        self.assertRegex(css, r"body\[data-design=handy\]\.kopfleiste\{gap:var\(--a-2\)\}")   # seit D12 (Plan 09.12.2026) nur noch drei Symbole: feste 8 px
         self.assertRegex(css, r"@media\(max-width:560px\)\{html:has\(>body\[data-design=handy\]\)\{scrollbar-gutter:stable\}\}")
 
     def test_am_handy_links_vor_der_wolke(self):
-        """Gleiche Ordnung wie die Wolke; die Folge im DOM (schnellSymbole) setzt es davor."""
-        self.assertRegex(alle_stile(), r"body\[data-design=handy\]\.kopfleiste#titel-hilfe[,{][^{}]*\{order:2")
+        """Gleiche Ordnung wie die Wolke; seit D12 füllt sich die Zeile von rechts (order 6 = links neben der Lupe)."""
+        self.assertRegex(alle_stile(), r"body\[data-design=handy\]\.kopfleiste#titel-hilfe\{order:6\}")   # seit D12 füllt sich die Zeile von rechts: 6 = links neben der Lupe (5)
 
 
 class SpalteRechnetMitDemKopf(unittest.TestCase):

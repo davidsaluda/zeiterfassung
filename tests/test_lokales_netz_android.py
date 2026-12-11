@@ -142,7 +142,7 @@ class SeiteFragtVorDemNetz(unittest.TestCase):
 
     def test_zurueck_aus_den_einstellungen_nimmt_den_hinweis_weg(self):
         """Erteilt die Person das Recht in den Einstellungen, verschwindet der Hinweis beim Zurückkehren (am Emulator API 37 blieb er stehen)."""
-        self.assertRegex(webtext.lesen("anlauf.js"), r'document\.addEventListener\("visibilitychange", lokalesNetzPruefen\)')
+        self.assertRegex(webtext.lesen("anlauf.js"), r'beimSichtwechsel\(lokalesNetzPruefen\)')
         js = webtext.ohne_kommentare(webtext.lesen("darstellung.js"))
         rumpf = re.search(r"^function lokalesNetzPruefen\(.*$", js, re.M).group(0)
         self.assertIn("document.hidden", rumpf)

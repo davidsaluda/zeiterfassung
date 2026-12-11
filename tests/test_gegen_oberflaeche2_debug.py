@@ -136,7 +136,7 @@ class GrenzTexteVerlauf(unittest.TestCase):
 
     def ys(self, svg):
         """Liefert die y-Werte der Grenz-Texte im SVG."""
-        return [float(y) for y in re.findall(r'<text class="grenze-text" x="[\d.]+" y="(-?[\d.]+)"', svg)]
+        return [float(y) for y in re.findall(r'<text class="grenze-(?:text|pfeil)" x="[\d.]+" y="(-?[\d.]+)"', svg)]
 
     def test_viele_kontostaende_ohne_ueberdecken(self):
         for saldo in (0, -600, -2400, -6000, -12000, -30000, -60000, -600000, 600000, 60000):

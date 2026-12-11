@@ -71,13 +71,13 @@
 <button id="sprung" class="sprung" type="button">Zum Inhalt springen</button>
 <aside id="seite" aria-label="Seitenleiste">
   <a class="marke" href="#/start"><img src="icon.svg" alt="" width="34" height="34"><span>Zeiterfassung</span></a>
-  <div id="schnell" class="schnell-leiste" role="toolbar" aria-label="Schnellzugriff"></div>
   <nav id="seitennav" aria-label="Seiten"></nav>
 </aside>
 <div id="huelle">
   <header>
     <div class="kopfleiste">
       <button id="zurueck" class="rund" aria-label="Zurück">‹</button>
+      <div class="titel-allein"><h1 id="titel" tabindex="-1">Zeiterfassung</h1></div>
       <div class="jahr"><button id="j-zurueck" aria-label="Jahr zurück">‹</button><b id="j-anzeige"></b><button id="j-vor" aria-label="Jahr vor">›</button><button id="j-heute" class="heute-knopf" type="button">Heute</button></div>
       <button id="titel-hilfe" class="rund leiste" type="button" data-klick="hilfeZuSeite" aria-label="Hilfe" title="Hilfe" hidden>?</button>
       <button id="suche-knopf" class="rund leiste" type="button" aria-label="Tage suchen" title="Tage suchen"></button>
@@ -86,12 +86,11 @@
       <button id="zu-heute" class="rund leiste" type="button" aria-label="Zum heutigen Tag" title="Heute"></button>
       <button id="menue" class="rund" aria-label="Menü" aria-haspopup="dialog">☰</button>
     </div>
-    <div class="titel-allein"><h1 id="titel" tabindex="-1">Zeiterfassung</h1></div>
     <div id="reiter" class="seg" role="tablist" aria-label="" hidden></div>
   </header>
   <main id="inhalt" tabindex="-1"><div class="lade" role="status" aria-busy="true" aria-label="Lädt …"></div></main>
   <aside id="tag-daneben" aria-label="Tag bearbeiten" hidden></aside>
-  <footer class="fuss"><span id="fuss-version" hidden>Version <span id="app-version"></span><br></span><span class="fuss-zwei"><a href="#/hilfe">Über die App</a><span class="fuss-strich"> · </span><a id="datenschutz-link" href="#/hilfe/datenschutz">Datenschutz</a></span></footer>
+  <footer class="fuss"><span id="fuss-version" hidden>Version <span id="app-version"></span><br></span><span class="fuss-zwei"><a href="#/hilfe">Über die App</a><span class="fuss-strich"> · </span><a id="datenschutz-link" href="#/hilfe/datenschutz">Datenschutz</a></span><span class="fuss-kuerzel keindruck"><span class="fuss-strich"> · </span><button type="button" class="link" data-klick="kuerzelUebersicht">Tastenkürzel</button></span></footer>
 </div>
 <nav id="nav" aria-label="Hauptbereiche"></nav>
 <div id="blatt"><div class="inh" id="blatt-inh" role="dialog" aria-modal="true" tabindex="-1"></div></div>

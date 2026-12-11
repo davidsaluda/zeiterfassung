@@ -1,10 +1,10 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Zustände der Seiten des Anmeldedienstes (Prüfwerkzeug, gehört nicht zur App): Anmelden, Abmelden und „Neu anlegen“ geschlossen (ab Werk mit einem Admin). Eigene Phase „anmeldedienst“ mit eigenem Dienst
-// (pruef_design.py --anmeldedienst, zwei Personen, Passwort PW aus gemeinsam.mjs), nur in den Kombinationen mit Bildern: 375 und 1280 px, hell und dunkel.
+// (pruef_design.py --anmeldedienst, zwei Personen, Passwort PW aus gemeinsam.mjs), nur in den Kombinationen mit Bildern: 375 und 1280 px, dunkel (seit 10.12.2026 nur Dunkel).
 // Schalter: pfad (Adresse der Seite), kombi (Namen der Kombinationen, in denen der Zustand läuft), angemeldet (vorher mit PW anmelden),
 // fehler (die Seite zeigt die Antwort auf ein falsches Passwort). Der Anmeldedienst erlaubt der Seite keine Skript-Anfragen (CSP), beides macht pruef_design.mjs von außen.
 
-const KOMBI = /^(handy-375|web-1280)-(dunkel|hell)$/;
+const KOMBI = /^(handy-375|web-1280)-dunkel$/;
 // Fokus auf ein Feld; Pflicht: Der Fokusrahmen ist wirklich zu sehen (bei Haken und Auswahlpunkten sitzt er am Etikett).
 const fokus = sel => `const e = document.querySelector("${sel}"); e.focus(); const g = e.closest("label.person") || e;
   if (!e.matches(":focus-visible") || getComputedStyle(g).outlineStyle === "none") throw new Error("Fokus nicht sichtbar: ${sel} ");`;

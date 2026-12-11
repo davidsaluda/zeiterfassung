@@ -633,13 +633,13 @@ class KonfigNeueRegeln(Basis):
                 with self.assertRaises(konfig.KonfigFehler):
                     konfig.pruefen({"kind_krank_max": schlecht})
 
-    def test_kind_krank_gesetz_je_jahr(self):
+    def test_kind_krank_vorgabe_gesetzlich_je_jahr(self):
         # Belegt (Stand 19.11.2026): § 45 Abs. 2 SGB V 10 Tage je Kind und Elternteil; Abs. 2a befristet 15 für 2026, laut BMG auch 2024 und 2025.
         # 2027 ist keine Verlängerung beschlossen: wieder 10. Jahre außerhalb der Tabelle (2023, 2028) = Grundregel, kein belegter Rechtsstand.
         # Schaltjahr 2024 und Jahreswechsel 2026/2027 als Grenzen.
         erwartet = {2023: 10, 2024: 15, 2025: 15, 2026: 15, 2027: 10, 2028: 10}
-        self.assertEqual({j: konfig.kind_krank_gesetz(j) for j in erwartet}, erwartet)
-        self.assertTrue(all(0 <= konfig.kind_krank_gesetz(j) <= konfig.GRENZEN["kind_krank_max"][1] for j in range(1970, 2201)))   # immer innerhalb der Regel
+        self.assertEqual({j: konfig.kind_krank_vorgabe(j, "gesetzlich") for j in erwartet}, erwartet)
+        self.assertTrue(all(0 <= konfig.kind_krank_vorgabe(j, "gesetzlich") <= konfig.GRENZEN["kind_krank_max"][1] for j in range(1970, 2201)))   # immer innerhalb der Regel
 
     def test_kind_krank_max_je_jahr(self):
         # 2026 gilt die befristete Erhöhung (15), ab 2027 wieder 10: über Regel-Versionen ab dem 01.01.
@@ -1671,6 +1671,38 @@ class EinrichtungMerker(Basis):
         self.assertIsNone(dbmod.SYNC_META.fullmatch("einrichtung"))
         self.assertNotIn(("meta", "einrichtung"), self.db.saetze())
 
+    def test_beginn_ab_heute_gemerkt(self):
+        """U5: „ab heute“ merkt den Tag der Einrichtung für den Hinweis auf die Startwerte, auch am 29.02."""
+        self.db.einrichtung_setzen("fertig", "heute", heute=date(2031, 6, 18))
+        self.assertEqual(self.db.einrichtung_ab(), date(2031, 6, 18))
+        self.db.einrichtung_setzen("fertig", "heute", heute=date(2032, 2, 29))
+        self.assertEqual(self.db.einrichtung_ab(), date(2032, 2, 29))
+
+    def test_ueberspringen_ohne_antwort_merkt_keinen_tag(self):
+        self.db.einrichtung_setzen("uebersprungen", heute=date(2031, 6, 18))
+        self.assertIsNone(self.db.einrichtung_ab())
+
+    def test_seit_jahresbeginn_merkt_keinen_tag(self):
+        self.db.einrichtung_setzen("fertig", "heute", heute=date(2031, 6, 18))
+        self.db.einrichtung_setzen("fertig", "jahresbeginn", heute=date(2031, 6, 18))
+        self.assertIsNone(self.db.einrichtung_ab())
+
+    def test_beginn_falsche_werte(self):
+        for falsch in ("", "Heute", 1, ["heute"]):
+            with self.subTest(falsch=falsch):
+                with self.assertRaises(konfig.KonfigFehler):
+                    self.db.einrichtung_setzen("fertig", falsch)
+        self.assertEqual((self.db.einrichtung_stand(), self.db.einrichtung_ab()), ("", None))
+
+    def test_beginn_unlesbar_gilt_als_keiner(self):
+        self.db.meta_setzen("einrichtung_ab", "2031-02-30")
+        self.assertIsNone(self.db.einrichtung_ab())
+
+    def test_beginn_nicht_im_sync(self):
+        self.db.einrichtung_setzen("fertig", heute=date(2031, 6, 18))
+        self.assertIsNone(dbmod.SYNC_META.fullmatch("einrichtung_ab"))
+        self.assertNotIn(("meta", "einrichtung_ab"), self.db.saetze())
+
     def test_werkseinstellungen_loeschen_es(self):
         self.db.einrichtung_setzen("fertig")
         leer = self.pfad("leer.db")
@@ -1938,6 +1970,17 @@ class FehlertexteOhneSchluessel(unittest.TestCase):
         with self.assertRaises(konfig.KonfigFehler) as f:
             konfig.pruefen({"zutun_saldo_minus": 1000})
         self.assertEqual(str(f.exception), "Hinweis ab Minus (Stunden): zwischen 0 und 999")
+
+
+class FeldPruefungenVollstaendig(unittest.TestCase):
+    """konfig.pruefen prüft je Feld über FELD_PRUEFUNGEN, alle anderen Felder sind ganze Zahlen mit Grenzen: Eine neue Regel ohne beides fiele mit KeyError durch."""
+
+    def test_jede_regel_hat_eine_pruefung(self):
+        ohne = [k for k in konfig.STANDARD if k not in konfig.FELD_PRUEFUNGEN and k not in konfig.GRENZEN]
+        self.assertEqual(ohne, [])
+
+    def test_gespeichert_ungueltig_wird_uebersprungen_statt_als_wert_gemerkt(self):
+        self.assertEqual(konfig.pruefen({"zeitformat": "neu", "regelzeit": "x", "stempel_mitternacht": 1, "urlaub_tage": 5}, gespeichert=True), {"urlaub_tage": 5})
 
 
 class EinstellungNamenInDerOberflaeche(unittest.TestCase):

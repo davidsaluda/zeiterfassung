@@ -34,9 +34,9 @@ PYINSTALLER = "6.22.3"           # feste Fassung des Bauwerkzeugs: Ein Bau soll 
 OPTIMIEREN = 2                   # W4: Bytecode ohne Docstrings und assert; die App liest keine Docstrings, Tracebacks behalten Datei und Zeile
 # SQLite: Python für Windows bringt eine ältere sqlite3.dll mit. Seit 23.11.2026 kommt die DLL in fester Fassung von sqlite.org ins Paket
 # (_sqlite3.pyd bindet sie dynamisch ein). Angenommen wird das Archiv nur mit der SHA3-256-Summe von sqlite.org/download.html.
-SQLITE = "3.54.1"
-SQLITE_ARCHIV = "https://sqlite.org/2026/sqlite-dll-win-x64-3540100.zip"
-SQLITE_SHA3 = "c2d09c8babb9399277055c057c97a53f1ffd7c5f11d0c1f2118ffdfa39f2daa4"
+SQLITE = "3.55.0"
+SQLITE_ARCHIV = "https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip"
+SQLITE_SHA3 = "5f7a30b2c16df8173222e9f2d32713ee894c0b8bc71e378d5880043ed3820a14"
 SQLITE_DLL = "sqlite3.dll"
 # OpenSSL: Python 3.15.2 für Windows bringt 3.5.9 mit, 3.5.10 schließt Sicherheitslücken. Seit 06.12.2026 (Entscheidung des Entwicklers) kommen
 # libssl-3.dll und libcrypto-3.dll aus cpython-bin-deps, dem Bau des CPython-Projekts, aus dem auch Python für Windows seine DLLs nimmt:

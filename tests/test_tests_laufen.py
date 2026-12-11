@@ -790,3 +790,63 @@ class Aufruf(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ROT = "import unittest\nclass R(unittest.TestCase):\n    def test_rot(self):\n        self.fail('rot')\n"
+LANG = "import time, unittest\nclass L(unittest.TestCase):\n    def test_lang(self):\n        time.sleep(60)\n"
+
+
+class Abbrechen(unittest.TestCase):
+    """Plan 09.12. A2: --abbrechen beendet den Lauf beim ersten Teil, der auch einzeln rot ist (Kopie-Tests des Releases: Rot in Sekunden
+    statt nach dem ganzen Lauf); ein Teil, der nur unter Last rot ist, bricht nichts ab."""
+
+    def test_echter_lauf_endet_beim_ersten_rot(self):
+        """Ein roter und ein langer Teil: Der lange wird beendet, der Lauf endet in Sekunden; rot ist der rote Teil."""
+        repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, repo, True)
+        os.makedirs(os.path.join(repo, tests_laufen.TESTORDNER))
+        for name, text in (("test_rot", ROT), ("test_lang", LANG)):
+            with open(os.path.join(repo, tests_laufen.TESTORDNER, name + ".py"), "w", encoding="utf-8") as f:
+                f.write(text)
+        start = time.perf_counter()
+        with mock.patch.multiple(tests_laufen, REPO=repo, GLEICHZEITIG=2):
+            ergebnisse, rot, flackernd = tests_laufen.abbrechend(["test_lang", "test_rot"])
+        self.assertLess(time.perf_counter() - start, 40)
+        self.assertEqual(["test_rot"], [e.modul for e in rot])
+        self.assertEqual([], flackernd)
+        self.assertNotIn("test_lang", [e.modul for e in ergebnisse])
+
+    def test_flackern_bricht_nicht_ab(self):
+        """Unter Last rot, einzeln grün: kein Abbruch, alle Teile laufen, der Teil steht als flackernd."""
+        aufrufe = []
+
+        def lauf(modul, ordner=None, laufend=None):
+            """Attrappe: test_b ist beim ersten Mal rot, danach grün."""
+            aufrufe.append(modul)
+            return tests_laufen.Ergebnis(modul, not (modul == "test_b" and aufrufe.count("test_b") == 1), 1, "")
+        with mock.patch.object(tests_laufen, "lauf", lauf):
+            ergebnisse, rot, flackernd = tests_laufen.abbrechend(["test_a", "test_b", "test_c"])
+        self.assertEqual([], rot)
+        self.assertEqual(["test_b"], [e.modul for e in flackernd])
+        self.assertEqual({"test_a", "test_b", "test_c"}, {e.modul for e in ergebnisse})
+
+    def test_schalter_bekannt(self):
+        """--abbrechen ist ein bekannter Schalter: der Lauf startet (keine Rückgabe 2) und nimmt den abbrechenden Weg."""
+        with mock.patch.object(tests_laufen, "testdateien", return_value=["test_a"]), \
+                mock.patch.object(tests_laufen, "abbrechend", return_value=([tests_laufen.Ergebnis("test_a", True, 1, "")], [], [])) as weg, \
+                mock.patch.object(tests_laufen.lauf_sperre, "platz", lambda name: contextlib.nullcontext()), \
+                mock.patch.object(tests_laufen, "dauer_merken"), contextlib.redirect_stdout(io.StringIO()) as aus:
+            self.assertEqual(0, tests_laufen.main(["--abbrechen"]))
+        weg.assert_called_once()
+        self.assertIn("rot: 0,", aus.getvalue())
+
+    def test_dauern_nur_nach_abbruch_nicht_gemerkt(self):
+        """Ohne --abbrechen merkt auch ein roter Lauf die Dauern (alle Teile liefen); nach einem Abbruch nicht (Teile fehlen)."""
+        rot = tests_laufen.Ergebnis("test_a", False, 1, "rot")
+        for argumente, gemerkt in (([], True), (["--abbrechen"], False)):
+            with self.subTest(argumente), mock.patch.object(tests_laufen, "testdateien", return_value=["test_a"]), \
+                    mock.patch.object(tests_laufen, "lauf", lambda *a, **k: rot), \
+                    mock.patch.object(tests_laufen.lauf_sperre, "platz", lambda name: contextlib.nullcontext()), \
+                    mock.patch.object(tests_laufen, "dauer_merken") as merken, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(1, tests_laufen.main(argumente))
+            self.assertEqual(gemerkt, merken.called, argumente)

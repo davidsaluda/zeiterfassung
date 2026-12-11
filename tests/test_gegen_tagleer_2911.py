@@ -244,7 +244,7 @@ class WocheLeer(unittest.TestCase):
     def test_vergangene_woche(self):
         r = woche_seite(self.db, "2026-11-02")
         self.ohne_hinweis(r)
-        self.assertEqual(sorted(r["zeilen"]), [f"2026-11-0{i}" for i in range(2, 9)])   # alle 7 Tage bleiben, erkennbar ohne Zeit
+        self.assertEqual(sorted(r["zeilen"]), [f"2026-11-0{i}" for i in range(2, 8)])   # alle Werktage bleiben, erkennbar ohne Zeit; Sa und So leer als eine Zeile (D19, ab Samstag)
 
     def test_vorwoche(self):
         self.ohne_hinweis(woche_seite(self.db, "2026-11-16"))
@@ -309,10 +309,10 @@ class TagZeileNurLaufendeWoche(unittest.TestCase):
         # Auftrag 29.11. sichtfix: am leeren Tag sagt es die Leerkarte; die Zeile darunter wiederholt den Satz nicht mehr (stand sonst doppelt da)
         r = tag_seite(self.db, "2026-11-23")
         self.assertEqual(len(r["leerkarten"]), 1, r["seite"])
-        self.assertNotIn(LEER_SATZ, " ".join(r["zeilen"]["2026-11-23"]))
+        self.assertNotIn(LEER_SATZ, " ".join(r["zeilen"].get("2026-11-23", [])))   # D18 (Plan 09.12.2026): ohne Eintrag gar keine Tageszeile
 
     def test_vorwoche(self):
-        self.assertNotIn(LEER_SATZ, " ".join(tag_seite(self.db, "2026-11-20")["zeilen"]["2026-11-20"]))
+        self.assertNotIn(LEER_SATZ, " ".join(tag_seite(self.db, "2026-11-20")["zeilen"].get("2026-11-20", [])))
 
 
 # ---- P9 Seite Monat ----------------------------------------------------------------------------------------------------------------

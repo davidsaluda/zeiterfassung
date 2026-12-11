@@ -10,6 +10,7 @@ Befehle (im Container per `docker exec -it`):
   python anmeldedienst.py                                         Dienst starten
   python anmeldedienst.py person-anlegen <benutzer> [--anzeige "<Name>"] <datenordner> [--passwort-beim-ersten-login] [--intern <anschluss>] [--admin]
   python anmeldedienst.py passwort-setzen <id>
+  python anmeldedienst.py einmal-code <id>                        neuer Einmal-Code (gilt 72 Stunden) für ein Konto ohne Passwort, nur hier angezeigt
   python anmeldedienst.py person-loeschen <id>                    löscht nur den Eintrag, nie Daten
   python anmeldedienst.py liste                                   ID, Benutzer, Anzeigename, Datenordner, interner Anschluss
   python anmeldedienst.py admin-setzen <id|benutzer>              Notausgang: macht zum Admin und hebt die Sperre auf
@@ -20,6 +21,7 @@ Umgebung: PFOERTNER_DATEN (Ordner der Personenliste, Vorgabe /data), PFOERTNER_A
 PFOERTNER_PERSONEN (Datenordner neuer Personen, Vorgabe /ablage/personen), PFOERTNER_PROFILE (Ordner mit Profilen *.json für neue Personen),
 HOST, PORT, HO_HOSTS (erlaubte Host-Angaben wie bei der App; leer: nur IP-Adressen und localhost), PFOERTNER_SICHER=1 (Cookie immer mit Secure),
 PFOERTNER_INTERN_HOST (Adresse der internen Anschlüsse, Vorgabe 127.0.0.1),
+PFOERTNER_INTERN_TOKEN (optional: die internen Anschlüsse nehmen dann nur Anfragen mit „Authorization: Bearer <Token>“),
 PFOERTNER_UEBERNAHME (beim Start anlegen: „benutzer=ordner[@anschluss][!admin],…“, Ordner unter /uebernahme oder PFOERTNER_PERSONEN),
 PFOERTNER_PAPIERKORB (Daten gelöschter Personen, Vorgabe /ablage/papierkorb; auf demselben Mount wie PFOERTNER_PERSONEN),
 PFOERTNER_PROXY (Adresse des eigenen Proxys: von ihm gilt der letzte Eintrag von X-Forwarded-For für Sperren).
@@ -112,6 +114,7 @@ ADMIN_KOPF = "X-Zeiterfassung-Admin"                       # "1", wenn die angem
 CODE_KOPF = "X-Zeiterfassung-Code"
 CODE_FELD = "code"
 CODE_BYTES = 12                                            # secrets.token_urlsafe: 16 Zeichen
+CODE_DAUER = 72 * 3600                                     # so lange gilt ein Einmal-Code; danach gibt ein Admin oder der Befehl einmal-code einen neuen
 # Auf jeder 401 des Dienstes beide mit demselben Wert: die App unterscheidet so Anmeldung und abgemeldetes Gerät; installierte Apps lesen nur den alten
 KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst"
 KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner"
@@ -120,6 +123,7 @@ NICHT_WEITERGEBEN = EIGENE_KOEPFE | {"server"}                 # Server nennt so
 SITZUNG_DAUER = 30 * 24 * 3600
 SITZUNGEN_JE_PERSON = 20                                   # mehr Geräte hat niemand; die älteste Sitzung der Person fällt weg
 SITZUNGEN_DATEI = "sitzungen.json"                         # neben der Liste: Anmeldungen überleben einen Neustart (nur sha256 der Cookie-Werte)
+SPERREN_DATEI = "sperren.json"                             # daneben (seit 10.12.2026, S16): gesetzte Sperren gegen Raten überleben einen Neustart
 SITZUNG_SCHLUESSEL = re.compile(r"[0-9a-f]{64}")           # sha256-hex eines Cookie-Werts
 VERLAENGERN_NACH = 24 * 3600                               # gleitende Verlängerung höchstens einmal am Tag (so oft wird die Datei geschrieben)
 SITZUNG_HOECHSTENS = 90 * 24 * 3600                        # auch mit Verlängerung nie länger als so lange nach der Anmeldung
@@ -180,6 +184,7 @@ HOP_KOPF = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-a
 SCHUTZ_KOPF = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
                "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin", "Cache-Control": "no-store",
                "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), midi=(), display-capture=()"}   # die Anmeldeseiten brauchen keine Gerätefunktion
+HSTS = "max-age=31536000"                                  # ohne includeSubDomains: unter demselben Namen laufen auch andere Dienste
 CSP = "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 CSS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "anmeldedienst.css")
 
@@ -238,14 +243,19 @@ TEXT_ZU_GROSS = "Anfrage zu groß (höchstens 8 MB)"
 TEXT_NICHT_ERREICHBAR = "Der Dienst startet gerade. Bitte gleich noch einmal versuchen."
 TEXT_BESCHAEFTIGT = "Gerade viel zu tun. Bitte gleich noch einmal versuchen."
 TEXT_NUR_LESEN = "Hier geht nur Lesen."
+TEXT_INTERN_TOKEN = "Für diesen Anschluss fehlt das Token (Authorization: Bearer, siehe PFOERTNER_INTERN_TOKEN)."
 TEXT_INTERN = "Interner Fehler"
 TEXT_PROXY_LEER = ("Anmeldedienst: PFOERTNER_PROXY ist nicht gesetzt. Steht ein Proxy davor, seine Adresse eintragen: sonst zählen Sperren "
                    "für alle zusammen und /health nennt auch von innen nur Status und Version.")
 TEXT_PROXY_FEHLT = ("Anmeldedienst: Anfragen kommen über einen Proxy, PFOERTNER_PROXY ist aber nicht gesetzt. "
                     "Sperren zählen dann für alle zusammen.")
 TEXT_UEBERNAHME = "Erwartet: benutzer=ordner[@anschluss], Ordner absolut, ohne .., unter {wurzeln}."
-TEXT_UEBERNAHME_CODE = "Anmeldedienst: „{benutzer}“ übernommen. Einmal-Code zum ersten Festlegen des Passworts: {code}"
-TEXT_CODE_NACHGETRAGEN = "Anmeldedienst: „{benutzer}“ hat noch kein Passwort. Einmal-Code zum ersten Festlegen des Passworts: {code}"
+# Der Code selbst steht nie im Protokoll des Dienstes (Docker-Log, lange lesbar): nur der Befehl, der ihn auf seiner eigenen Konsole zeigt
+TEXT_UEBERNOMMEN = "Anmeldedienst: „{benutzer}“ übernommen."            # den Befehl einmal-code nennt danach codes_nachtragen, einmal je Person
+TEXT_CODE_NACHGETRAGEN = ("Anmeldedienst: „{benutzer}“ hat noch kein Passwort. Einmal-Code zum ersten Festlegen des Passworts: "
+                          "docker exec <Container> python /anmeldedienst/anmeldedienst.py einmal-code {kennung}")
+TEXT_EINMAL_CODE = "Einmal-Code für „{benutzer}“ (gilt {stunden} Stunden, nur beim ersten Festlegen des Passworts): {code}"
+TEXT_HAT_PASSWORT = "Diese Person hat schon ein Passwort. Ein neues setzt der Befehl passwort-setzen oder ein Admin mit „Passwort zurücksetzen“."
 TEXT_UEBERNAHME_GELOESCHT = ("Anmeldedienst: Übernahme „{eintrag}“ übersprungen: Der Ordner gehörte einer gelöschten Person. "
                              "Wieder freigeben: anmeldedienst.py uebernahme-freigeben {ordner}")
 TEXT_NICHT_GELOESCHT = "Dieser Ordner gehört zu keiner gelöschten Person."
@@ -263,6 +273,7 @@ TEXT_UMZUG_LISTE = "Personenliste mit den neuen Ordnern schreiben: {liste} (die 
 TEXT_UMZUG_ZIEL = f"Der neue Datenordner muss ein anderer sein als der jetzige (neben {PERSONEN_DATEI_ALT} darf keine {PERSONEN_DATEI} liegen)."
 TEXT_UMZUG_LAEUFT = "Der Anmeldedienst läuft noch (Anschluss {ports} belegt). Erst den Container stoppen."
 LOG_INTERN_BELEGT = "Anmeldedienst: interner Anschluss {anschluss} von {kennung} nicht frei ({fehler}), interner Zugang aus"
+LOG_SPERREN_NICHT_GESCHRIEBEN = "Anmeldedienst: Sperren nicht gespeichert ({fehler}); sie gelten bis zum nächsten Neustart"
 LOG_ANTWORT_ABGEBROCHEN = "Anmeldedienst: Antwort der App abgebrochen ({fehler})"
 LOG_SITZUNG_NICHT_GESCHRIEBEN = "Anmeldedienst: Sitzungsdatei nicht geschrieben ({fehler}), Verlängerung später"
 TEXT_UMZUG_ID = "Eine ID in der Personenliste hat nicht die Form einer ID. Kein Umzug."
@@ -573,7 +584,7 @@ def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str
         passwort_gueltig(passwort)
     geheim = passwort_hash(passwort, runden) if passwort is not None else {"passwort_offen": True}   # rechnen vor der Sperre: sie hält nur kurz
     if passwort is None and einmal_hash:
-        geheim["einmal_hash"] = einmal_hash
+        geheim.update(code_felder(einmal_hash))
 
     def anlegen(liste):
         """Unter der Sperrdatei: prüft Grenzen, Namen, Ordner und Anschlüsse auf der frisch gelesenen Liste und hängt die Person an. -> die neue Person; Ungueltig bei Regelverstoß."""
@@ -633,8 +644,8 @@ def uebernehmen(pfad: str, eintraege: str, wurzeln: list, profile: str = "") -> 
     (Anzeigename = Benutzername). Vorhandene bleiben unverändert, auch Ordner und interner Anschluss; nur wenn es keinen nicht gesperrten Admin gibt,
     macht „!admin“ auch einen vorhandenen mit genau diesem Ordner zum Admin und hebt seine Sperre auf. Nennt kein Eintrag „!admin“, wird wie überall die erste Person Admin.
     Ordner gelöschter Personen („geloescht_ordner“) legt sie nicht wieder an, sonst käme eine gelöschte Person mit jedem Neustart zurück.
-    Jede neue Person bekommt einen Einmal-Code (nur sein sha256 in der Liste), sonst gehörte das Konto dem, der die Anmeldeseite zuerst erreicht.
-    -> Meldungen fürs Protokoll: abgelehnte und übersprungene Einträge, Einmal-Codes der neuen Personen."""
+    Jede neue Person ist offen ohne Code; das Protokoll nennt den Befehl einmal-code (über codes_nachtragen), nie einen Code.
+    -> Meldungen fürs Protokoll: abgelehnte, übersprungene und übernommene Einträge."""
     meldungen, liste = [], [e.strip() for e in (eintraege or "").split(",") if e.strip()]
     admin_genannt = any(e.endswith(ADMIN_ZUSATZ) for e in liste)
     for eintrag in liste:
@@ -650,10 +661,9 @@ def uebernehmen(pfad: str, eintraege: str, wurzeln: list, profile: str = "") -> 
             if ordner in daten["geloescht_ordner"]:
                 meldungen.append(TEXT_UEBERNAHME_GELOESCHT.format(eintrag=eintrag, ordner=ordner))
                 continue
-            code, einmal_hash = einmal_code()
-            person_anlegen(pfad, benutzer, ordner, None, intern=intern, admin=admin or (False if admin_genannt else None), einmal_hash=einmal_hash)
+            person_anlegen(pfad, benutzer, ordner, None, intern=intern, admin=admin or (False if admin_genannt else None))
             profile_kopieren(profile, ordner)
-            meldungen.append(TEXT_UEBERNAHME_CODE.format(benutzer=benutzer, code=code))
+            meldungen.append(TEXT_UEBERNOMMEN.format(benutzer=benutzer))
         except ValueError as e:
             meldungen.append(f"Anmeldedienst: Übernahme „{eintrag}“ abgelehnt: {e}")
     return meldungen
@@ -707,15 +717,15 @@ def passwort_eintragen(pfad: str, kennung: str, neu: dict, nur_offen: bool = Fal
             code_pruefen(person, code)
         person.pop("passwort_offen", None)
         person.pop("einmal_hash", None)
+        person.pop("einmal_bis", None)
         person.update(neu)
     return _aendern(pfad, kennung, aendern)
 
 
 def code_passt(person: dict, code) -> bool:
-    """Passt code zum Einmal-Code der Person (einmal_hash, sha256, zeitkonstant verglichen)? Ohne einmal_hash nie (seit 30.11.2026: offene
-    Konten älterer Fassungen bekommen ihn beim Start, codes_nachtragen), sonst gehörte das Konto dem, der die Anmeldeseite zuerst erreicht.
-    Billig: läuft vor jedem Passwort-Hash."""
-    return (isinstance(code, str) and "einmal_hash" in person
+    """Passt code zum Einmal-Code der Person (einmal_hash, sha256, zeitkonstant verglichen) und gilt er noch (einmal_bis)? Ohne einmal_hash nie
+    (sonst gehörte das Konto dem, der die Anmeldeseite zuerst erreicht), ohne Frist oder nach ihr auch nicht. Billig: läuft vor jedem Passwort-Hash."""
+    return (isinstance(code, str) and "einmal_hash" in person and person.get("einmal_bis", 0) > time.time()
             and hmac.compare_digest(person["einmal_hash"], schluessel_hash(code.strip())))
 
 
@@ -726,15 +736,42 @@ def code_pruefen(person: dict, code: str) -> None:
 
 
 def codes_nachtragen(pfad: str) -> list:
-    """Beim Start: Jedes offene Konto ohne Einmal-Code (aus älteren Fassungen) bekommt einen (nur sein sha256 in der Liste). Ohne ihn ließe
-    sich das Passwort nie mehr festlegen (code_passt). -> Meldungen fürs Protokoll mit Benutzer und Code, wie bei der Übernahme."""
+    """Beim Start: Ein Einmal-Code älterer Fassungen ohne Frist verfällt (er kann in alten Logs stehen; ein Admin setzt neu zurück). Für jedes
+    offene Konto ohne gültigen Code eine Meldung mit dem Befehl einmal-code, nie mit einem Code (das Protokoll des Dienstes lesen mehr als die
+    Admins). -> Meldungen fürs Protokoll."""
     meldungen = []
     for person in personen_lesen(pfad):
-        if person.get("passwort_offen") and "einmal_hash" not in person:
-            code, einmal_hash = einmal_code()
-            _aendern(pfad, person["kennung"], lambda p, _personen, h=einmal_hash: p.setdefault("einmal_hash", h))
-            meldungen.append(TEXT_CODE_NACHGETRAGEN.format(benutzer=person["benutzer"], code=code))
+        if not person.get("passwort_offen"):
+            continue
+        if "einmal_hash" in person and "einmal_bis" not in person:
+            _aendern(pfad, person["kennung"], _alten_code_verwerfen)
+        elif person.get("einmal_bis", 0) > time.time():     # gültiger Code; ein abgelaufener sperrt sonst ohne Hinweis
+            continue
+        meldungen.append(TEXT_CODE_NACHGETRAGEN.format(benutzer=person["benutzer"], kennung=person["kennung"]))
     return meldungen
+
+
+def _alten_code_verwerfen(person: dict, _personen) -> None:
+    """Unter der Sperrdatei: einen Einmal-Code ohne Frist (ältere Fassung) löschen; einer mit Frist bleibt."""
+    if "einmal_bis" not in person:
+        person.pop("einmal_hash", None)
+
+
+def code_felder(einmal_hash: str) -> dict:
+    """Felder eines neuen Einmal-Codes in der Liste: sein sha256 und die Frist (jetzt plus CODE_DAUER, Sekunden seit 1970)."""
+    return {"einmal_hash": einmal_hash, "einmal_bis": int(time.time()) + CODE_DAUER}
+
+
+def einmal_code_geben(pfad: str, kennung: str) -> tuple:
+    """Befehl einmal-code: neuer Einmal-Code für ein Konto ohne Passwort (der alte gilt nicht mehr). -> (Code, Person); Ungueltig mit Passwort."""
+    code, einmal_hash = einmal_code()
+
+    def setzen(person, _personen):
+        """Unter der Sperrdatei: nur ein offenes Konto bekommt den Code."""
+        if not person.get("passwort_offen"):
+            raise Ungueltig(TEXT_HAT_PASSWORT)
+        person.update(code_felder(einmal_hash))
+    return code, _aendern(pfad, kennung, setzen)
 
 
 def einmal_code() -> tuple:
@@ -973,7 +1010,7 @@ def passwort_oeffnen(pfad: str, kennung: str, einmal_hash: str) -> dict:
         """Löscht Hash, Salz und Runden und merkt den Einmal-Code für das neue Passwort."""
         for feld in ("salz", "hash", "runden"):
             person.pop(feld, None)
-        person.update(passwort_offen=True, einmal_hash=einmal_hash)
+        person.update(passwort_offen=True, **code_felder(einmal_hash))
     return _aendern(pfad, kennung, aendern)
 
 
@@ -1067,21 +1104,25 @@ class Sperre:
     VERGESSEN = 24 * 3600.0                                # so lange ohne Versuch: Zähler beginnt neu
     MAX_EINTRAEGE = 10000
 
-    def __init__(self, grenze: int = GRENZE, basis: float = BASIS, hoechstens: float = HOECHSTENS):
-        """Leere Liste; uhr ist austauschbar für Tests."""
-        self.grenze, self.basis, self.hoechstens = grenze, basis, hoechstens
-        self.eintraege, self.lock, self.uhr = {}, threading.Lock(), time.monotonic
+    def __init__(self, grenze: int = GRENZE, basis: float = BASIS, hoechstens: float = HOECHSTENS, gemerkt=None):
+        """Leere Liste; uhr ist austauschbar für Tests. gemerkt: Aufruf ohne Argumente, wenn eine Sperre neu gesetzt oder aufgehoben wurde (der
+        Anmeldedienst schreibt dann SPERREN_DATEI); mit ihm gilt die Wanduhr, damit die Zeitpunkte einen Neustart überleben."""
+        self.grenze, self.basis, self.hoechstens, self.gemerkt = grenze, basis, hoechstens, gemerkt
+        self.eintraege, self.lock, self.uhr = {}, threading.Lock(), time.time if gemerkt else time.monotonic
 
     def fehlversuch(self, schluessel: str) -> None:
-        """Zählt einen Versuch und setzt ab der Grenze die Sperre."""
+        """Zählt einen Versuch und setzt ab der Grenze die Sperre. gemerkt nur, wenn eine Sperre neu beginnt: Versuche während einer laufenden
+        (Gesamt-Sperre mit Ausnahme für bekannte Adressen) schrieben sonst jedes Mal die ganze Datei; ihre Verlängerung vergisst erst ein Neustart."""
         jetzt = self.uhr()
         with self.lock:
-            anzahl, _, letzter = self.eintraege.get(schluessel, (0, 0.0, jetzt))
+            anzahl, alt_bis, letzter = self.eintraege.get(schluessel, (0, 0.0, jetzt))
             anzahl = 1 if jetzt - letzter > self.VERGESSEN else anzahl + 1
             bis = jetzt + min(self.basis * 2 ** min(anzahl - self.grenze, 20), self.hoechstens) if anzahl >= self.grenze else 0.0
             if len(self.eintraege) >= self.MAX_EINTRAEGE:
                 self._aufraeumen(jetzt)
             self.eintraege[schluessel] = (anzahl, bis, jetzt)
+        if bis and alt_bis <= jetzt and self.gemerkt:     # nur neu gesetzte Sperren: ein Zähler darunter darf nach einem Neustart neu beginnen
+            self.gemerkt()
 
     def _aufraeumen(self, jetzt: float) -> None:
         """Unter lock bei voller Liste: Vergessenes fällt weg; ist sie dann noch voll, bleibt die Hälfte, gesperrte und Zähler mit den meisten
@@ -1103,7 +1144,26 @@ class Sperre:
     def erfolg(self, schluessel: str) -> None:
         """Erfolgreiche Anmeldung: Zähler zurücksetzen."""
         with self.lock:
-            self.eintraege.pop(schluessel, None)
+            alt = self.eintraege.pop(schluessel, None)
+        if alt and alt[1] and self.gemerkt:
+            self.gemerkt()
+
+    def gesetzte(self) -> dict:
+        """Die gesetzten Sperren zum Speichern: {Schlüssel: [Anzahl, bis, letzter Versuch]} (Wanduhr), abgelaufene nicht."""
+        jetzt = self.uhr()
+        with self.lock:
+            return {k: list(e) for k, e in self.eintraege.items() if e[1] > jetzt}
+
+    def laden(self, gespeichert) -> None:
+        """Übernimmt gespeicherte Sperren (gesetzte, siehe dort). Unpassende Einträge fallen weg; keine gilt länger als hoechstens ab jetzt
+        (eine bearbeitete Datei sperrt niemanden für immer)."""
+        jetzt = self.uhr()
+        if not isinstance(gespeichert, dict):
+            return
+        for k, e in list(gespeichert.items())[:self.MAX_EINTRAEGE]:
+            if (isinstance(k, str) and isinstance(e, list) and len(e) == 3 and type(e[0]) is int
+                    and all(isinstance(w, (int, float)) and not isinstance(w, bool) for w in e[1:]) and e[1] > jetzt):
+                self.eintraege[k] = (e[0], min(float(e[1]), jetzt + self.hoechstens), min(float(e[2]), jetzt))
 
 
 # --- Dienst --------------------------------------------------------------------------------------------------------------------
@@ -1166,10 +1226,11 @@ class Anmeldedienst:
 
     def __init__(self, daten: str, host: str = "0.0.0.0", port: int = 8000, hosts: str = "", app: str = APP_VORGABE, sicher: bool = False,
                  intern_host: str = INTERN_HOST, personen_ordner: str = PERSONEN_VORGABE, profile: str = "", proxy: str = "",
-                 papierkorb: str = PAPIERKORB_VORGABE):
+                 papierkorb: str = PAPIERKORB_VORGABE, intern_token: str = ""):
         """Liest die Personenliste und belegt den Anschluss; Unterprozesse und interne Anschlüsse startet erst starten().
         proxy: Adresse des eigenen Proxys; nur von ihm gilt X-Forwarded-For für Sperren und Ratenbegrenzung.
-        papierkorb: Ordner für die Daten gelöschter Personen. self.personen: Personen, deren Dienst läuft (gesperrte nicht)."""
+        papierkorb: Ordner für die Daten gelöschter Personen. self.personen: Personen, deren Dienst läuft (gesperrte nicht).
+        intern_token: leer oder das Token, das die internen Anschlüsse verlangen (PFOERTNER_INTERN_TOKEN, S14)."""
         self.liste = personen_datei(daten)
         # per Befehl Angelegte und Gelöschte wirken nach einem Neustart
         self.personen = [p for p in personen_lesen(self.liste) if not p.get("gesperrt")]
@@ -1181,8 +1242,10 @@ class Anmeldedienst:
         self.liste_merker, self.liste_merker_lock = (None, None), threading.Lock()   # (Stand, Liste) für die Lesewege, siehe liste_gelesen
         self.geraete_index = (None, {})                     # (gelesene Liste, {sha256: kennung}): falsche Schlüssel lesen die Datei nicht
         self.gesund_merker = (0.0, None)                    # (Zeit, Werte) des letzten guten /health, siehe gesundheit
-        self.sperre_person, self.sperre_adresse = Sperre(), Sperre(ADRESSE_GRENZE)
-        self.sperre_gesamt, self.bekannt, self.proxy_gemeldet = Sperre(GESAMT_GRENZE), {}, False
+        self.sperren_datei, self.sperren_lock, self.intern_token = os.path.join(daten, SPERREN_DATEI), threading.Lock(), intern_token
+        self.sperre_person, self.sperre_adresse = Sperre(gemerkt=self._sperren_speichern), Sperre(ADRESSE_GRENZE, gemerkt=self._sperren_speichern)
+        self.sperre_gesamt, self.bekannt, self.proxy_gemeldet = Sperre(GESAMT_GRENZE, gemerkt=self._sperren_speichern), {}, False
+        self._sperren_laden()
         self.sperre_anlage = Sperre(ANLAGE_GRENZE, ANLAGE_BASIS, ANLAGE_HOECHSTENS)
         self.sperre_neu_fehler = Sperre(ADRESSE_GRENZE)                # Fehlanfragen beim Neu anlegen je Adresse, wie Anmeldeversuche
         self.rechnen = threading.BoundedSemaphore(GLEICHZEITIG_RECHNEN)
@@ -1191,6 +1254,30 @@ class Anmeldedienst:
         self.httpd = Server((host, port), type("H", (Handler,), {"pf": self}), proxy)
         self.hosts_roh = hosts
         self.hosts = frozenset(_hosts(hosts, self.httpd.server_address[1]))
+
+    def _gemerkte_sperren(self) -> dict:
+        """Die Sperren, die einen Neustart überleben: Name in SPERREN_DATEI -> Sperre."""
+        return {"person": self.sperre_person, "adresse": self.sperre_adresse, "gesamt": self.sperre_gesamt}
+
+    def _sperren_laden(self) -> None:
+        """Liest SPERREN_DATEI beim Start; fehlt sie oder ist sie kaputt, beginnt jede Sperre leer (kein Absturz)."""
+        try:
+            with open(self.sperren_datei, encoding="utf-8") as f:
+                daten = json.load(f)
+        except (OSError, ValueError):
+            return
+        if isinstance(daten, dict):
+            for name, sperre in self._gemerkte_sperren().items():
+                sperre.laden(daten.get(name))
+
+    def _sperren_speichern(self) -> None:
+        """Schreibt alle gesetzten Sperren atomar nach SPERREN_DATEI (nur für den Besitzer lesbar). Ein Schreibfehler hält keine Anmeldung auf:
+        die Sperre gilt im Speicher weiter, nur ein Neustart vergäße sie."""
+        with self.sperren_lock:
+            try:
+                liste_schreiben(self.sperren_datei, {name: s.gesetzte() for name, s in self._gemerkte_sperren().items()})
+            except OSError as e:
+                print(LOG_SPERREN_NICHT_GESCHRIEBEN.format(fehler=type(e).__name__), flush=True)
 
     def starten(self) -> None:
         """Startet die Dienste aller Personen aus der Liste."""
@@ -1848,6 +1935,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         """Schreibt kein Zugriffsprotokoll."""
+
+    def end_headers(self):
+        """Wie üblich; unter HTTPS trägt jede Antwort (eigene, weitergeleitete, Fehler) HSTS gegen SSL-Stripping beim ersten Aufruf über http."""
+        if getattr(self, "headers", None) is not None and self._https():
+            self.send_header("Strict-Transport-Security", HSTS)
+        super().end_headers()
 
     def send_error(self, code, message=None, explain=None):
         """Fehler, die http.server selbst meldet (fremde Methode, kaputte Anfragezeile, zu lange Zeile, zu viele Kopfzeilen): wie die App kurzes
@@ -2622,11 +2715,13 @@ class InternHandler(Handler):
     person: dict = None
 
     def _ablauf(self):
-        """Host prüfen, nur GET und HEAD (sonst 405), nur INTERN_WEGE (sonst 404), dann unverändert weiterleiten. Mit HO_HOSTS prüft der
+        """Host prüfen, mit PFOERTNER_INTERN_TOKEN das Token (sonst 401), nur GET und HEAD (sonst 405), nur INTERN_WEGE (sonst 404), dann unverändert weiterleiten. Mit HO_HOSTS prüft der
         Dienst der App den Host (dort steht 127.0.0.1:<intern>, siehe umgebung); ohne Liste prüft sie nichts, dann prüft der Anmeldedienst."""
         self._koerper = self._lesen(self._laenge(OHNE_SITZUNG_MAX))
         if not self.pf.hosts:
             self._host_pruefen()
+        if self.pf.intern_token and not hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {self.pf.intern_token}".encode()):
+            raise Eingabefehler(TEXT_INTERN_TOKEN, 401)               # S14: andere Container im selben Netz lesen ohne Token nichts
         if self.command not in LESEN:
             raise Eingabefehler(TEXT_NUR_LESEN, 405)
         if self.path.split("?")[0] not in INTERN_WEGE:
@@ -2914,7 +3009,7 @@ def dienst(daten: str) -> None:
     pf = Anmeldedienst(daten, os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8000")), os.environ.get("HO_HOSTS", ""),
                    umgebung_wert("APP", APP_VORGABE), umgebung_wert("SICHER", "") == "1",
                    umgebung_wert("INTERN_HOST", INTERN_HOST), personen_ordner, profile, umgebung_wert("PROXY", ""),
-                   umgebung_wert("PAPIERKORB", PAPIERKORB_VORGABE))
+                   umgebung_wert("PAPIERKORB", PAPIERKORB_VORGABE), intern_token=umgebung_wert("INTERN_TOKEN", ""))
     pf.starten()
     if not pf.hosts:
         print(TEXT_HOSTS_LEER, flush=True)
@@ -2930,7 +3025,7 @@ def dienst(daten: str) -> None:
 
 
 def main(argv=None, daten: str = None) -> int:
-    """Befehlszeile: ohne Befehl der Dienst, sonst person-anlegen, passwort-setzen, person-loeschen, liste, admin-setzen, uebernahme-freigeben, umziehen.
+    """Befehlszeile: ohne Befehl der Dienst, sonst person-anlegen, passwort-setzen, einmal-code, person-loeschen, liste, admin-setzen, uebernahme-freigeben, umziehen.
     -> Rückgabewert für exit (0 gut, 1 Regelverstoß, auch wenn beide Personenlisten da sind, 2 unbekannter Befehl)."""
     argv = sys.argv[1:] if argv is None else argv
     daten = daten or umgebung_wert("DATEN", DATEN_VORGABE)
@@ -2946,10 +3041,14 @@ def main(argv=None, daten: str = None) -> int:
                                admin=a["admin"], einmal_hash=einmal_hash)
             profile_kopieren(umgebung_wert("PROFILE", ""), a["ordner"])
             print(f"Angelegt: ID {p['kennung']}, Benutzer {p['benutzer']} (Anschluss {p['port']}). Wirksam nach Neustart des Containers."
-                  + (f" Das Passwort legt die Person beim ersten Anmelden fest, nur mit diesem Einmal-Code: {code}" if a["offen"] else ""))
+                  + (f" Das Passwort legt die Person beim ersten Anmelden fest, nur mit diesem Einmal-Code (gilt {CODE_DAUER // 3600} Stunden): {code}"
+                     if a["offen"] else ""))
         elif befehl == "passwort-setzen" and len(args) == 1:
             passwort_setzen(pfad, args[0], _passwort_abfragen())
             print("Passwort gesetzt. Gilt sofort; offene Sitzungen dieser Person sind beendet.")
+        elif befehl == "einmal-code" and len(args) == 1:
+            code, p = einmal_code_geben(pfad, args[0])
+            print(TEXT_EINMAL_CODE.format(benutzer=p["benutzer"], stunden=CODE_DAUER // 3600, code=code))
         elif befehl == "person-loeschen" and len(args) == 1:
             person_loeschen(pfad, args[0])
             print("Eintrag gelöscht, Daten bleiben. Der Dienst der Person endet mit dem nächsten Neustart des Containers.")

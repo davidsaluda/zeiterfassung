@@ -353,8 +353,8 @@ class SyncNachDemZeichnen(unittest.TestCase):
         return "\n".join(funktion(self.js, n) if f"function {n}(" in self.js else zeile(self.js, n) for n in namen)
 
     def test_anlauf_startet_automatiken_erst_nach_erster_seite(self):
-        self.assertIn("nachErsterSeite(() => { netzAutomatik(); githubAutomatik(); versionBeobachten(); });", self.anlauf)
-        for n in ("netzAutomatik();", "githubAutomatik();", "versionBeobachten();"):
+        self.assertIn("nachErsterSeite(() => { netzAutomatik().finally(githubAutomatik); versionBeobachten(); });", self.anlauf)   # GitHub erst, wenn NETZ bekannt ist
+        for n in ("netzAutomatik()", "githubAutomatik", "versionBeobachten();"):
             self.assertEqual(self.anlauf.count(n), 1, n)
         self.assertIn("try { await zeigen(); } finally { ersteSeiteGezeichnet(); }", self.anlauf)   # auch wenn das Zeichnen scheitert
 
@@ -373,7 +373,7 @@ const ruhe = ms => new Promise(ok => setTimeout(ok, ms));
         """zurueckGedrosselt mit Attrappen; schritte stellen Uhr und Netz und lösen visibilitychange aus. Liefert die Aufrufe."""
         return node(f"""{ZURUECK_UMGEBUNG}
 const spur = [];
-{self.teile("ZURUECK_ABSTAND_MS", "ohneNetz", "zurueckGedrosselt")}
+{self.teile("ZURUECK_ABSTAND_MS", "ohneNetz", "SICHT_AUFGABEN", "beimSichtwechsel", "zurueckGedrosselt")}
 zurueckGedrosselt(() => spur.push(JETZT));
 {schritte}
 console.log(JSON.stringify(spur));""")
@@ -391,12 +391,17 @@ console.log(JSON.stringify(spur));""")
         """githubSync mit Attrappen; liefert die Aufrufe an den Rechenkern."""
         return node(f"""{ZURUECK_UMGEBUNG}
 const PLATTFORM = "browser", LETZTER_OFFEN = false, syncErlaubt = () => true, autoLokal = () => true, neuZeichnen = () => {{}}, syncSymbol = () => {{}};
+let NETZ = false;
 const SPUR = [], api = async (m, p, b) => {{ SPUR.push([m, p]); return m === "GET" ? {{github: true, passwort: true}} : {{letzter: null}}; }};
 {self.teile("ohneNetz", "githubSync")}
 (async () => {{ {schluss}; console.log(JSON.stringify(SPUR)); }})();""")
 
     def test_github_automatik_ohne_netz_nichts(self):
         self.assertEqual(self.github("ONLINE = false; await githubSync()"), [])
+
+    def test_github_vom_eigenen_server_nie(self):
+        """Web-App vom eigenen Server (NETZ): Ihr Rechenkern erreicht GitHub nicht (server.WORKER_CSP), auch von Hand kein Versuch."""
+        self.assertEqual(self.github("NETZ = true; await githubSync(true); await githubSync()"), [])
 
     def test_github_von_hand_auch_ohne_netz(self):
         self.assertEqual(self.github("ONLINE = false; await githubSync(true)"), [["GET", "/abgleich"], ["POST", "/abgleich/jetzt"]])   # die Meldung erklärt dann den Fehler
@@ -413,9 +418,31 @@ netzSync("pw").then(s => aus([s, SPUR]));""")
         p = node(f"""{ZURUECK_UMGEBUNG}
 const PLATTFORM = "server", spur = []; let NEUE_VERSION = false; ONLINE = false;
 const api = async (m, p) => spur.push(p);
-{self.teile("ohneNetz", "versionPruefen")}
+{self.teile("ohneNetz", "versionPruefen", "versionJetzt")}
 (async () => {{ await versionPruefen(); ONLINE = true; await versionPruefen(); console.log(JSON.stringify(spur)); }})();""")
         self.assertEqual(p, ["/version"])
+
+    def sichtwechsel(self, schritte: str) -> list:
+        """beimSichtwechsel mit Attrappen; schritte melden Aufgaben an und lösen visibilitychange aus. Liefert die Spur."""
+        return node(f"""{ZURUECK_UMGEBUNG}
+const spur = [], setTimeout = f => {{ try {{ f(); }} catch (e) {{ spur.push("gemeldet " + e.message); }} }};
+{self.teile("SICHT_AUFGABEN", "beimSichtwechsel")}
+{schritte}
+console.log(JSON.stringify([spur, HOERER.length]));""")
+
+    def test_ein_zuhoerer_fuer_den_sichtwechsel(self):
+        """Code-Gesundheit 09.12.2026: ein visibilitychange-Zuhörer (vorher fünf); die Teile melden sich mit beimSichtwechsel an."""
+        alle = lesen("app.js")
+        self.assertEqual(alle.count('addEventListener("visibilitychange"'), 1)
+        self.assertIn('addEventListener("visibilitychange"', funktion(self.js, "beimSichtwechsel"))
+
+    def test_sichtwechsel_in_der_reihenfolge_der_anmeldung(self):
+        spur, hoerer = self.sichtwechsel('beimSichtwechsel(() => spur.push("a")); beimSichtwechsel(ev => spur.push("b " + ev.type)); zurueck();')
+        self.assertEqual((spur, hoerer), (["a", "b visibilitychange"], 1))
+
+    def test_sichtwechsel_fehler_haelt_die_folgenden_nicht_auf(self):
+        spur, _ = self.sichtwechsel('beimSichtwechsel(() => { throw new Error("x"); }); beimSichtwechsel(() => spur.push("b")); zurueck();')
+        self.assertEqual(spur, ["gemeldet x", "b"])
 
     def test_zurueckkehren_nutzt_drossel(self):
         for n in ("githubAutomatik", "netzAutomatik", "versionBeobachten"):

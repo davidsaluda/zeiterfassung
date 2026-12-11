@@ -148,7 +148,7 @@ class LeistePille(unittest.TestCase):
     def test_toenung_aus_dem_akzent(self):
         self.assertIn(":root{--nav-aktiv:color-mix(in srgb,var(--acc) var(--nav-toenung),var(--nav-hebung))}", self.css)
         self.assertIn("--nav-toenung:34%;--nav-hebung:transparent;", self.css)                       # hell: nur Akzent
-        self.assertEqual(self.css.count("--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08)}}"), 2)  # beide Dunkel-Sätze: leicht aufgehellt
+        self.assertEqual(self.css.count("--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08)}}"), 1)  # Dunkel-Satz (einer seit Plan 09.12.2026 D7): leicht aufgehellt
 
     def test_symbol_in_akzentschrift(self):
         for sel in ("body[data-design] #nav a.on svg", "body[data-design=web] #seitennav :is(a,button).on svg"):
@@ -184,16 +184,12 @@ class KopfHeute(unittest.TestCase):
 
 
 class Reihenfolge(unittest.TestCase):
-    """P18: Hilfe, Suche, Sync, Hell/Dunkel, Heute, Menü in index.html und in schnellSymbole() (Web und Handy)."""
+    """P18: Hilfe, Suche, Sync, Hell/Dunkel, Heute, Menü in index.html (welche sichtbar sind, regeln die Token --kopf-* in grundlage.css)."""
 
     def test_index(self):
         html = lesen("index.html")
         stellen = [html.index(f'id="{i}"') for i in REIHENFOLGE + ["menue"]]
         self.assertEqual(stellen, sorted(stellen))
-
-    def test_schnell_symbole(self):
-        s = block(lesen("darstellung.js"), "function schnellSymbole(")
-        self.assertIn(json.dumps(REIHENFOLGE + ["abmelden-knopf"]).replace('","', '", "'), s)
 
 
 if __name__ == "__main__":

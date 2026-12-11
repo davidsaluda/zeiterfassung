@@ -49,7 +49,7 @@ class HinweisInDerOberflaeche(unittest.TestCase):
     def lauf(self, plattform: str, vorab: str, ablauf: str) -> dict:
         """Führt die Erkennung mit Attrappen aus (vorab: Registrierung oder fetch) und liefert das Protokoll samt NEUE_VERSION."""
         konstanten = [z for z in self.js.splitlines() if z.startswith(("const NEU_LADEN_WARTEN_MS = ", "const NEU_LADEN_HOECHSTENS_MS = ", "const NEUE_VERSION_MELDUNG = ", "const ohneNetz = ", "const FEHLER_SPEICHER = "))] + ["function fehlerMerken() {}", "function eingabeGespeichert() {}", 'const RUECKGAENGIG_ENDE = "/rueckgaengig/ende";']   # api() merkt Serverfehler (Debugging 29.11.2026)
-        teile = "\n".join([*konstanten, *(funktion(self.js, n) for n in ("api", "neueVersionMelden", "versionPruefen", "wartendeBeobachten", "neuLaden"))])
+        teile = "\n".join([*konstanten, *(funktion(self.js, n) for n in ("api", "neueVersionMelden", "versionPruefen", "versionJetzt", "wartendeBeobachten", "neuLaden"))])
         return node(f"""{OBERFLAECHE}
 let PLATTFORM = "{plattform}";
 {vorab}

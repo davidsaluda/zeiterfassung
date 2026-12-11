@@ -54,7 +54,7 @@ class TageszeileOhneDoppelterSatz(unittest.TestCase):
     def test_seite_tag_nimmt_den_satz_bei_leerkarte_weg(self):
         b = block(lesen("seiten/tag.js"), "async function seiteTag(")
         self.assertIn("const leer = zeitLeerHtml([t], d, heuteIso, stempel)", b)
-        self.assertIn('tagZeileHtml(leer ? {...t, soll: ""} : t, heuteIso, saldoKlasse, true)', b)
+        self.assertIn('tagHatEintrag(t) ? tagZeileHtml(t, heuteIso, saldoKlasse, true) : ""', b)   # D18: ohne Eintrag gar keine Zeile
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_zeile_mit_kappzeit_ohne_satz(self):

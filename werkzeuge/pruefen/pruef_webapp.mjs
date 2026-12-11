@@ -150,7 +150,7 @@ async function leer() {
   await laden("start");
   pruefe("Band „Seit 61 Tagen nicht gesichert“", (await text()).includes("Seit 61\u00a0Tagen nicht gesichert"));
   await laden("sicherung");
-  await warteAuf("#handy-sich .card");
+  await warteAuf("#hs-meldung");
   const exp = await text();
   pruefe("Sicherung: Karte „Verschlüsselte Sicherung“", /Verschlüsselte Sicherung/i.test(exp));
   pruefe("Sicherung: kein Sicherungs-Band auf der Sicherungsseite", !exp.includes("Seit 8\u00a0Tagen nicht gesichert"));
@@ -185,7 +185,7 @@ async function leer() {
 
   pruefe("Synchronisierung: eigene Datei erstellt und verschlüsselt abholbar", rund.sync === "200 true" && rund.abDatei === "ZEITSICH", `${rund.sync} ${rund.abDatei}`);
   await laden("sync");
-  pruefe("Synchronisierung: Karte mit Datei-Knöpfen und Gerätezahl", (await text()).includes("Geräte beim Synchronisieren"));
+  pruefe("Synchronisierung: Karte mit Gerätezahl", /\b\d+ Geräte?\b|Geräte beim Synchronisieren/.test(await js(`document.querySelector("#sync-karte")?.innerText || ""`)));   // eingerichtet in der Statuszeile
   pruefe("Synchronisierung: Karte mit Datei-Knöpfen", (await text()).includes("Meine Sync-Datei speichern") && (await text()).includes("Datei eines anderen Geräts einlesen"));
   await laden("start");                                       // Neustart: Daten bleiben im Gerät
   pruefe("Daten nach Neustart noch da", (await js(`${HOLEN} holen("GET", "api/monat/2027/2").then(a => a[1].tage[0].ho)`)) === "08:00");

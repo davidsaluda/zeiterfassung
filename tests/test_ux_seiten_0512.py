@@ -106,7 +106,7 @@ class ZahlAmSymbolWieUebersicht(unittest.TestCase):
         self.assertEqual(zahl_laden({"/zutun": self.ZUTUN, "/einrichtung": {"zeigen": False}, self.AMPEL: {"stufe": "gruen"}})[0], 2)
 
     def test_ausgeblendete_ampel_zaehlt_den_hinweis(self):
-        aus = 'gespeichert.ho_uebersicht = JSON.stringify({folge: [], aus: ["quote_monat"]});'
+        aus = 'gespeichert.ho_uebersicht = JSON.stringify({folge: [], aus: ["quotekarte_monat"]});'   # Quote-Karte (Ampel und Ring) aus
         self.assertEqual(zahl_laden({"/zutun": self.ZUTUN, "/einrichtung": {"zeigen": False}, self.AMPEL: {"stufe": "rot"}}, aus)[0], 2)
 
     def test_ohne_quote_hinweis_keine_ampel_anfrage(self):
@@ -174,7 +174,8 @@ class HilfeKenntDieNeueBedienung(unittest.TestCase):
     def test_zutun_nennt_knopf_und_ausblenden(self):
         """Je Eintrag ein Knopf zum Ziel; „Später“ und „Nicht mehr zeigen“ liegen unter „Ausblenden“; die Quote-Warnung steht nur einmal."""
         hilfe = lesen("seiten/hilfe.js")
-        self.assertIn("Je Eintrag führt ein Knopf zum Ziel; unter „Ausblenden“", hilfe)
+        self.assertIn("Je Eintrag führt ein Knopf zum Ziel", hilfe)                 # T12: dazwischen Monatsnachweis und Startwerte
+        self.assertIn("unter „Ausblenden“ blendet „Später“ einen Eintrag 7 Tage aus, „Nicht mehr zeigen“ für immer", hilfe)
         self.assertIn("fehlt derselbe Hinweis hier", hilfe)
 
 
@@ -219,7 +220,7 @@ class ZuTunOhneDoppelteAmpel(unittest.TestCase):
         from test_ui_abwesenheit import node
         qa = {"stufe": "gruen", "jahr": {"stufe": "gelb"}}
         self.assertEqual(node("bausteine/bereiche.js", f"ampelnWarnend({json.dumps(qa)}, [])"), ["jahr"])
-        self.assertEqual(node("bausteine/bereiche.js", f"ampelnWarnend({json.dumps({**qa, 'stufe': 'rot'})}, ['quote_jahr'])"), ["monat"])
+        self.assertEqual(node("bausteine/bereiche.js", f"ampelnWarnend({json.dumps({**qa, 'stufe': 'rot'})}, ['quotekarte_jahr'])"), ["monat"])
         self.assertEqual(node("bausteine/bereiche.js", "ampelnWarnend(null, [])"), [])
 
     def test_uebersicht_zaehlt_dieselben(self):
@@ -384,28 +385,30 @@ class SyncEinrichtungZuerst(unittest.TestCase):
         self.assertEqual(sperr_grund({"server": "x", "passwort": True}), "")
 
     def test_knopf_verweist_auf_den_grund(self):
-        karte = block(lesen("darstellung.js"), "async function syncKarte(")
-        self.assertIn('aria-describedby="sync-grund"', karte)
+        js = lesen("darstellung.js")
+        karte = block(js, "async function syncKarte(")
+        self.assertIn('aria-describedby="sync-grund"', next(z for z in js.splitlines() if z.startswith("const syncJetztKnopf")))   # U10: ein Knopf für Status und Karte
         self.assertIn('id="sync-grund"', karte)
 
     def test_geraete_nach_der_einrichtung_wenn_nicht_bereit(self):
         karte = block(lesen("darstellung.js"), "async function syncKarte(")
         self.assertIn("${bereit ? geraete : \"\"}", karte)
         self.assertIn("${bereit ? \"\" : geraete}", karte)
-        self.assertLess(karte.index("${bereit ? geraete"), karte.index("Jetzt synchronisieren</button>"))
-        self.assertLess(karte.index("Jetzt synchronisieren</button>"), karte.index("${bereit ? \"\" : geraete}"))
+        self.assertLess(karte.index("${bereit ? geraete"), karte.index("syncJetztKnopf(bereit)}"))       # U10: der Knopf kommt aus syncJetztKnopf
+        self.assertLess(karte.index("syncJetztKnopf(bereit)}"), karte.index("${bereit ? \"\" : geraete}"))
 
     def test_speicherorte_vor_der_hauptkarte_ohne_einrichtung(self):
-        """Ohne Speicherort stehen die Karten Cloud-Ordner, Server, Im selben Netz und GitHub vor der Hauptkarte, eingerichtet darunter;
-        Konflikte und Koppeln bleiben unter der Hauptkarte."""
-        karte = block(lesen("darstellung.js"), "async function syncKarte(")
+        """Ohne Speicherort stehen die Karten Cloud-Ordner, Server, Im selben Netz und GitHub vor der Hauptkarte, eingerichtet darunter
+        (seit U10 die eingerichteten gleich unter der Hauptkarte, die übrigen im Aufklapper); Konflikte und Koppeln bleiben unter der Hauptkarte."""
+        js = lesen("darstellung.js")
+        karte = block(js, "async function syncKarte(")
         html = karte[karte.index('$("#sync-karte").innerHTML'):]
         haupt = html.index("Mit anderen Geräten synchronisieren")
-        self.assertLess(html.index("${vorn ? orte : \"\"}"), haupt)
-        self.assertLess(haupt, html.index("${vorn ? \"\" : orte}"))
+        self.assertLess(html.index("${vorn ? aktiv + andere : \"\"}"), haupt)
+        self.assertLess(haupt, html.index("${vorn ? \"\" : aktiv}"))
         self.assertLess(haupt, html.index("syncKonflikteKarte(s)"))
         self.assertLess(haupt, html.index("syncKoppelnKarte(s)"))
-        orte = karte[karte.index("const orte"):karte.index('$("#sync-karte").innerHTML')]
+        orte = block(js, "function syncOrte(")
         for k in ("syncOrdnerKarte(s)", "syncServerKarte(s)", "syncNetzKarte(s, desktop)", "syncGithubKarte(s)"):
             self.assertIn(k, orte)
             self.assertEqual(html.count(k), 0, k)

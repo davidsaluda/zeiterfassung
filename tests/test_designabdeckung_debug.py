@@ -60,51 +60,27 @@ class GrosseSchriftGeprueft(unittest.TestCase):
             self.assertNotIn("beobacht", f.read())
 
 
-# Dialoge und Zustände vom 29.11.2026, die bisher nur in Blau liefen (Urlaubsantrag Aufteilung, Elternzeit-Kürzung, Vorlagen,
-# Über die App/Fehlerprotokoll, Umzug, Tastenkürzel, Sicherungs-Band)
-AKZENT_ZUSTAENDE = ["urlaub/planen-aufteilung", "urlaub/elternzeit-gekuerzt", "tag/elternzeit-urlaub", "einstellungen/arbeitszeit-vorlage",
-                    "leer/start-einrichtung-vorlage", "einstellungen/ueber-fehler", "einstellungen/ueber-leeren-rueckfrage", "leer/start-umzug",
-                    "start/kuerzel-uebersicht", "woche/sichern-band", "woche/sichern-band-sync"]
-
-
-@unittest.skipIf(not os.path.exists(MJS) or not shutil.which("node"), "nur im Quellprojekt mit Node")
-class AkzenteInDialogen(unittest.TestCase):
-    """Kontrast WCAG AA je Akzentfarbe auch in den neuen Dialogen: je Zustand ein Zwilling „<Zustand>/akzente“ in derselben Phase."""
-
-    def test_zwilling_in_derselben_phase(self):
-        """Jeder Zwilling steht in der Phase seines Zustands."""
-        phasen = liste()["phasen"]
-        for z in AKZENT_ZUSTAENDE:
-            with self.subTest(z):
-                phase = next(p for p, namen in phasen.items() if z in namen)
-                self.assertIn(z + "/akzente", phasen[phase])
-
-    def test_nur_in_den_akzente_kombinationen(self):
-        """Der Zwilling läuft in den Akzente-Kombinationen (hell, dunkel, Handy, Web), nie in Glas aus oder den gewöhnlichen."""
-        muster = "^[^ ]+ urlaub/planen-aufteilung/akzente$"
-        gewaehlt = {k["name"]: k["gewaehlt"] for k in liste("--nur", muster)["kombis"] if k["gewaehlt"]}
-        self.assertEqual(sorted(gewaehlt), ["handy-375-akzente-dunkel", "handy-375-akzente-hell", "web-1280-akzente-dunkel", "web-1280-akzente-hell"])
+# Akzent-Zwillinge der Dialoge vom 29.11.2026 entfielen am 10.12.2026 (Entscheidung des Entwicklers: nur Standard-Akzent; tests/test_design_nur_dunkel_1012.py).
 
 
 @unittest.skipIf(pruef_design is None or not shutil.which("node"), "nur im Quellprojekt mit Node")
 class GateBilder(unittest.TestCase):
-    """Zusätzliche Bilder bei 390, 430, 768 und 1920 px (hell und dunkel) nur im Release-Gate, eigener Schalter."""
+    """Zusätzliche Bilder bei 390, 430, 768 und 1920 px (dunkel, seit 10.12.2026 nur Dunkel) nur im Release-Gate, eigener Schalter."""
 
     def bilder(self, *argumente) -> dict:
         """Kombination -> ob sie Bilder aufnimmt (Standard-Kombinationen ohne Zusatz)."""
-        return {k["name"]: k["bilder"] for k in liste(*argumente)["kombis"] if re.fullmatch(r"(handy|web)-\d+-(dunkel|hell)", k["name"])}
+        return {k["name"]: k["bilder"] for k in liste(*argumente)["kombis"] if re.fullmatch(r"(handy|web)-\d+-dunkel", k["name"])}
 
     def test_ohne_schalter_nur_375_und_1280(self):
         """Gewöhnliche Läufe bleiben bei 375 und 1280 px."""
         mit = sorted(n for n, b in self.bilder().items() if b)
-        self.assertEqual(mit, ["handy-375-dunkel", "handy-375-hell", "web-1280-dunkel", "web-1280-hell"])
+        self.assertEqual(mit, ["handy-375-dunkel", "web-1280-dunkel"])
 
     def test_mit_schalter_auch_die_gate_breiten(self):
-        """Mit dem Schalter nehmen auch 390, 430, 768 und 1920 px hell und dunkel Bilder auf, 360 px nicht."""
+        """Mit dem Schalter nehmen auch 390, 430, 768 und 1920 px Bilder auf, 360 px nicht."""
         b = self.bilder(pruef_design.GATE_BILDER)
         for breite in GATE_BREITEN + ["handy-375", "web-1280"]:
-            for farbe in ("hell", "dunkel"):
-                self.assertTrue(b[f"{breite}-{farbe}"], f"{breite}-{farbe}")
+            self.assertTrue(b[f"{breite}-dunkel"], breite)
         self.assertFalse(b["handy-360-dunkel"])
 
     def test_schalter_ist_bekannt(self):

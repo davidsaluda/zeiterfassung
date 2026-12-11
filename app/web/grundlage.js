@@ -201,14 +201,22 @@ const nachErsterSeite = aufgabe => ERSTE_SEITE.then(() => setTimeout(aufgabe, NA
 // Web-App und Server-Oberfläche: Führt aufgabe beim Zurückkehren in die App aus, höchstens einmal je ZURUECK_ABSTAND_MS (auch seit dem Start) und nie ohne Netz.
 function zurueckGedrosselt(aufgabe) {
   let zuletzt = Date.now();
-  document.addEventListener("visibilitychange", () => {
+  beimSichtwechsel(() => {
     if (document.hidden || ohneNetz() || Date.now() - zuletzt < ZURUECK_ABSTAND_MS) return;
     zuletzt = Date.now();
     aufgabe();
   });
 }
+// Aufgaben beim Wechsel der Sichtbarkeit der App, in der Reihenfolge der Anmeldung (wie vorher je ein eigener Zuhörer).
+const SICHT_AUFGABEN = [];
+// Meldet aufgabe(ereignis) für visibilitychange an; jede Aufgabe prüft document.hidden selbst. Ein Zuhörer für alle, angelegt bei der ersten Anmeldung.
+// Ein Fehler einer Aufgabe hält die folgenden nicht auf und erscheint trotzdem in der Konsole (wie bei getrennten Zuhörern).
+function beimSichtwechsel(aufgabe) {
+  if (!SICHT_AUFGABEN.length) document.addEventListener("visibilitychange", ev => SICHT_AUFGABEN.forEach(f => { try { f(ev); } catch (e) { setTimeout(() => { throw e; }); } }));
+  SICHT_AUFGABEN.push(aufgabe);
+}
 let STAND = null;
-const NEUER_STAND_BAND = `<div class="demo-band neuer-stand" role="status"><span><b>Neuer Stand</b> · Erst speichern, was noch offen ist, dann neu laden</span><button ${kl("zeigen")}>Neu laden</button></div>`;
+const NEUER_STAND_BAND = `<div class="demo-band neuer-stand" role="status"><span><b>Neuer Stand</b><span class="band-lang"> · Erst speichern, was noch offen ist, dann neu laden</span></span><button ${kl("zeigen")}>Neu laden</button></div>`;
 // Ist gerade etwas in Arbeit: offenes Blatt, Fokus in einem Feld oder eine ungespeicherte Eingabe auf der Seite (Merker „geaendert“, anlauf.js)?
 function eingabeOffen() {
   return blattOffen() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") || !!$("#inhalt").dataset.geaendert;
@@ -257,7 +265,7 @@ function syncSymbol(s, laeuft) {
   const b = $("#sync-symbol"); if (!b || !s) return;
   const l = s.letzter, anmeldung = s.server_anmeldung?.fehler, da = modulAn("abgleich") && !s.fern && (syncEingerichtet(s) || (PLATTFORM === "browser" && NETZ));
   b.hidden = !da; if (!da) return;
-  AB_ROT = !!(l && (!l.ok || l.gesperrt)) || s.konflikte.length > 0 || !!anmeldung || !!s.fehler_ziele?.length;   // ein anderes Ziel schlug fehl (Text fehler_text vom Dienst)
+  AB_ROT = syncRot(s);                                            // ein anderes Ziel schlug fehl (Text fehler_text vom Dienst): auch rot
   b.innerHTML = sym("wolke");
   b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l); b.classList.toggle("sync-laeuft", !!laeuft);
   b.title = laeuft ? "Synchronisieren läuft" : anmeldung ? `Synchronisieren: ${SERVER_ANMELDUNG_FEHLER[anmeldung] || SERVER_ANMELDUNG_FEHLER.anmeldung}` : s.konflikte.length ? `Synchronisieren: ${anzahl(s.konflikte.length, "Konflikt", "Konflikte")}, antippen zum Entscheiden`
@@ -332,7 +340,8 @@ const autoLokal = () => speicher.l("ho_abgleich_auto", "1") !== "0";
 // manuell (nur true zählt): „Jetzt synchronisieren“ geht auch mit Automatik aus und schließt ein offenes Rückgängig; sonst wartet der Dienst wie die Automatik.
 async function githubSync(manuell) {
   manuell = manuell === true;
-  if ((document.hidden && !LETZTER_OFFEN) || !syncErlaubt() || (!manuell && (!autoLokal() || ohneNetz()))) return;
+  // NETZ: Web-App vom eigenen Server; ihr Rechenkern erreicht GitHub nicht (server.WORKER_CSP), ein Versuch hinge in der Staffel fest
+  if ((document.hidden && !LETZTER_OFFEN) || NETZ || !syncErlaubt() || (!manuell && (!autoLokal() || ohneNetz()))) return;
   try {
     const s = await api("GET", "/abgleich");
     if (!s.github || !s.passwort) return;
@@ -368,6 +377,11 @@ function githubAutomatik() {
 // ---- Web-App ohne Server, ausgeliefert vom eigenen Server (…/mobil/): synchronisiert selbst mit dessen Ablage (../api/ablage liegt außerhalb der App,
 // das Dienst-Skript lässt die Anfrage ins Netz). Von GitHub Pages geladen gibt es keine Ablage; dann bleibt der Austausch über Dateien.
 const ABLAGE = "../api/ablage";
+const SYNC_PASSWORT_MIN = 12;                                   // neue Sync-Passwörter (wie sicherung.SYNC_PASSWORT_MIN)
+const SYNC_PASSWORT_ALT_MIN = 8;                                // bis 10.12.2026 (wie sicherung.PASSWORT_ALT_MIN): 8 bis 11 Zeichen entscheidet der Kern
+const KURZ_PRUEFEN_MAX = 4;                                    // so viele Sync-Dateien prüft der Kern für ein kurzes Passwort (wie sicherung.KURZ_PRUEFEN_MAX)
+const HANDY_CODE_MINUTEN = 10;                                 // Code im QR für 8794 (wie anschluesse.HANDY_CODE_DAUER), für die Hilfe
+const HANDY_TAGE = 7;                                          // Handy-Zugang gleitend (wie anschluesse.HANDY_COOKIE_DAUER), für die Hilfe
 let NETZ = false, netzLaeuft = false, KEINE_ABLAGE = false, ABLAGE_FEHLER = "";
 const ABLAGE_ABGELEHNT = "Der Speicherort hat die Datei abgelehnt. Bitte das Passwort prüfen.";
 // Text zur Abweisung der eigenen Datei (403): der Text der Ablage, ohne lesbaren Text der eigene.
@@ -376,6 +390,30 @@ const ablageFehlerText = async antwort => { const f = (await antwort.json().catc
 const mitAblageFehler = s => ABLAGE_FEHLER && s?.letzter ? {...s, letzter: {...s.letzter, ok: false, fehler: ABLAGE_FEHLER}} : s;
 // SHA-256 eines Blobs als Hex-Text (zum Vergleich der Sync-Dateien).
 const hexSumme = async blob => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join("");
+// Holt eine Datei der Ablage. Die Zufallszahl geht immer mit: Ohne Nachweis (kein Passwort) meldet die Ablage dann „Passwort eingeben“ statt
+// „App aktualisieren“; ohne Zufallszahl (ältere Ablage) liest sie ohne.
+const ablageDatei = (name, zufall, nachweis) => fetch(ABLAGE + "/" + encodeURIComponent(name)
+  + (zufall ? `?zufall=${encodeURIComponent(zufall)}` + (nachweis ? `&nachweis=${encodeURIComponent(nachweis)}` : "") : ""), {cache: "no-store", signal: netzFrist()});
+// Web-App vom eigenen Server: Für ein kürzeres, älteres Passwort bis zu KURZ_PRUEFEN_MAX Sync-Dateien der Ablage als Belege holen (Base64), so viele,
+// wie Desktop und Android an ihren Speicherorten prüfen (die erste kann veraltet sein). Ob das Passwort eine öffnet, entscheidet der Kern
+// (sicherung.passwort_bekannt). Nacheinander und nach der ersten Abweisung nicht weiter: Jede abgewiesene zählt an der Ablage als Fehlversuch.
+// [] ohne Ablage, Datei oder Verbindung (dann gilt die Mindestlänge).
+async function netzBelege(passwort) {
+  const belege = [];
+  if (PLATTFORM !== "browser" || !EIGEN || aufPages() || passwort.length >= SYNC_PASSWORT_MIN || ohneNetz()) return belege;
+  try {
+    const ablage = await (await fetch(ABLAGE, {cache: "no-store", signal: netzFrist()})).json(), zufall = ablage.nachweis?.zufall;
+    const namen = (ablage.dateien || []).slice(0, KURZ_PRUEFEN_MAX).map(d => d.name);
+    if (!namen.length) return belege;
+    const lese = zufall ? (await api("POST", "/abgleich/nachweis", {ablage: ablage.nachweis, passwort, lesen: namen})).nachweise : {};
+    for (const name of namen) {
+      const roh = await ablageDatei(name, zufall, lese[name]);
+      if (!roh.ok) break;
+      belege.push(await dateiBase64(await roh.blob()));
+    }
+  } catch (e) { /* ohne Verbindung: die Belege bis hier */ }
+  return belege;
+}
 // Eigenständige Web-App vom eigenen Server (…/mobil/): Tauscht verschlüsselte Sync-Dateien über dessen Ablage. Liest neue Dateien anderer Geräte ein,
 // legt die eigene Datei ab, wenn sie sich geändert hat, und liefert den Stand der App (null ohne Ablage oder Verbindung).
 async function netzSync(passwort) {
@@ -392,11 +430,14 @@ async function netzSync(passwort) {
     let s = await api("POST", "/abgleich/jetzt", {passwort: pw});               // die eigene Datei auf den neuesten Stand bringen
     const eigene = await fetch("api/abgleich/datei"), name = (/filename="([^"]+)"/.exec(eigene.headers.get("Content-Disposition") || "") || [])[1];
     if (!eigene.ok || !name) return null;
-    let neues = 0;
-    for (const d of liste) {
-      if (d.name === name || gesehen[d.name] === d.summe) continue;
+    let neues = 0, leseFehler = "";
+    const offen = liste.filter(d => d.name !== name && gesehen[d.name] !== d.summe);
+    // Lese-Nachweis (seit 10.12.2026): rechnet die App für alle offenen Dateien in einer Anfrage; ohne Zufallszahl (ältere Ablage) liest sie ohne
+    const zufall = ablage.nachweis?.zufall, lese = zufall && offen.length ? (await api("POST", "/abgleich/nachweis", {ablage: ablage.nachweis, passwort: pw, lesen: offen.map(d => d.name)})).nachweise : {};
+    for (const d of offen) {
       try {
-        const roh = await fetch(ABLAGE + "/" + encodeURIComponent(d.name), {cache: "no-store", signal: netzFrist()});
+        const roh = await ablageDatei(d.name, zufall, lese[d.name]);
+        if (roh.status === 403) { leseFehler = await ablageFehlerText(roh); break; }   // Passwort fehlt oder passt nicht: die anderen scheitern genauso
         if (!roh.ok) continue;
         s = await api("POST", "/abgleich/einlesen", {name: d.name, daten: await dateiBase64(await roh.blob()), passwort: pw});
         neues += s.letzter.uebernommen || 0;
@@ -412,6 +453,7 @@ async function netzSync(passwort) {
       const antwort = await fetch(ABLAGE + "/" + encodeURIComponent(name), {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({daten: await dateiBase64(meine), nachweis}), signal: netzFrist()});
       ABLAGE_FEHLER = antwort.status === 403 ? await ablageFehlerText(antwort) : "";
     } else ABLAGE_FEHLER = "";
+    ABLAGE_FEHLER = ABLAGE_FEHLER || leseFehler;
     speicher.s("ho_ablage", JSON.stringify(gesehen));
     if (neues) neuZeichnen();
     if (s.letzter_offen && !LETZTER_OFFEN) s = await api("POST", "/abgleich/abmelden", {});   // allein übrig: Die Abmeldung liegt jetzt in der Ablage
@@ -457,7 +499,7 @@ async function syncStart() {
     if (modulAn("abgleich") && s.konflikte.length !== KONFLIKTE) { KONFLIKTE = s.konflikte.length; if (seitenName() === "start") zeigen(); }
   } catch (e) { /* ohne Verbindung: später noch einmal */ }
   // auch beim Öffnen, mit der eben geholten Antwort; das Ereignis nicht durchreichen (es wäre sonst der Stand)
-  if (PLATTFORM !== "browser") { setInterval(seiteAktuellHalten, SEITE_TAKT); document.addEventListener("visibilitychange", () => beimZurueckkommen()); beimZurueckkommen(s); }
+  if (PLATTFORM !== "browser") { setInterval(seiteAktuellHalten, SEITE_TAKT); beimSichtwechsel(() => beimZurueckkommen()); beimZurueckkommen(s); }
 }
 // Hinter dem Anmeldedienst: Hat sich in diesem Browser eine andere Person angemeldet (Cookie ho_person, setzt der Anmeldedienst), die gemerkten Seiten
 // der vorigen verwerfen. Läuft beim Start vor dem ersten Zeichnen, damit nichts von der vorigen Person aufblitzt.
@@ -469,16 +511,17 @@ function personPruefen(person) {
   if (vorher) seitenCacheLeeren();
 }
 let PERSON = "", BENUTZER = "", ADMIN = false;
-// Hinter dem Anmeldedienst: „Abmelden“ als Symbol in der Leiste (Handy oben neben dem Menü, Rechner links bei den Schnell-Symbolen), im Menü und
+// Hinter dem Anmeldedienst: „Abmelden“ als Symbol im Kopf (sichtbar nur, wenn das Token --kopf-abmelden es zeigt), im Menü und
 // in der Seitenleiste. Der Name kommt URL-codiert vom Anmeldedienst und wird maskiert. Danach kommt die Anmeldeseite, dort wechselt man die Person.
 function abmeldenKnopf(roh) {
   if (PERSON || !$("#menue")) return;
   try { PERSON = decodeURIComponent(roh); } catch (e) { PERSON = roh; }
   const text = `Abmelden (${esc(PERSON)})`;
   $("#menue").insertAdjacentHTML("beforebegin", `<button id="abmelden-knopf" class="rund leiste" type="button" ${kl("personAbmelden")} aria-label="${text}" title="${text}">${sym("abmelden")}</button>`);
-  $("#seitennav").insertAdjacentHTML("beforeend", `<button type="button" id="nav-abmelden" ${kl("personAbmelden")}>${sym("abmelden")}${text}</button>`);
-  schnellSymbole();
+  $("#seitennav").insertAdjacentHTML("beforeend", `<button type="button" id="nav-abmelden" ${kl("personAbmelden")}>${navAbmeldenInhalt(text)}</button>`);
 }
+// Inhalt des Eintrags „Abmelden (Name)“ der Seitenleiste; text ist schon maskiert. Im span endet ein langer Name einzeilig mit „…“, title zeigt ihn ganz.
+const navAbmeldenInhalt = text => `${sym("abmelden")}<span title="${text}">${text}</span>`;
 // Rückfrage vor Abmelden und Beenden: gilt je Gerät wie die Akzentfarbe; „aus“ nach „Nicht mehr fragen“ oder dem Schalter unter Aussehen.
 const ABMELDE_FRAGE = "ho_abmeldefrage", ABMELDE_FRAGE_AUS = "aus", ABMELDE_FRAGE_AN = "an";
 const NICHT_MEHR_FRAGEN = "Nicht mehr fragen";
@@ -511,7 +554,7 @@ function datenschutzLink() {
 }
 // Beendet die Desktop-App nach Rückfrage und zeigt dann eine Abschlussseite.
 async function appBeenden() {
-  if (!(await vorAbmeldenFragen("Die Zeiterfassung beenden?\n\nAlle Eingaben sind gespeichert.", "Beenden"))) return;
+  if (!(await vorAbmeldenFragen("Die Zeiterfassung beenden?\n\nAlle Eingaben sind gespeichert.", "App beenden"))) return;
   try { await api("POST", "/desktop/beenden", {}); } catch (e) { toastFehler(e.message); return; }
   document.body.innerHTML = `<main class="beendet"><h1>Zeiterfassung beendet</h1><p>Alle Eingaben sind gespeichert. Dieses Fenster kannst du schließen.</p></main>`;
 }
@@ -544,7 +587,7 @@ async function neuLaden() {
   seitenCacheLeeren(); location.reload();
 }
 // ---- Neue Version der Web-App (Server und ohne Server): beim Zurückkehren in die App und alle 15 Minuten nur bei der eigenen Adresse nachfragen.
-// Windows und Android fragen stattdessen nach dem neuesten Release (Einstellungen › Geräte).
+// Windows und Android fragen stattdessen nach dem neuesten Release (Einstellungen › Über die App).
 const MIT_VERSIONSPRUEFUNG = ["server", "browser"];
 const VERSION_TAKT = 900000;
 const NEU_LADEN_WARTEN_MS = 200;
@@ -568,10 +611,17 @@ function versionBeobachten() {
 // Ohne Verbindung still: beim nächsten Mal noch einmal.
 async function versionPruefen() {
   if (document.hidden || NEUE_VERSION || ohneNetz()) return;
-  try {
-    if (PLATTFORM === "browser") await (await navigator.serviceWorker.getRegistration())?.update();
-    else await api("GET", "/version");
-  } catch (e) { /* ohne Verbindung: später noch einmal */ }
+  try { await versionJetzt(); } catch (e) { /* ohne Verbindung: später noch einmal */ }
+}
+const OHNE_DIENST_SKRIPT = "ohne Dienst-Skript";               // Fehlerkennung für versionJetzt, damit der Knopf den privaten Modus eigens benennt
+// Fragt sofort bei der eigenen Adresse: ohne Server lädt der Browser das Dienst-Skript (sw.js) neu, mit Server vergleicht api() die Version.
+// -> true, wenn eine neue Version da ist oder gerade eingelagert wird. Fehler (ohne Verbindung, ohne Dienst-Skript) gehen an den Aufrufer.
+async function versionJetzt() {
+  if (PLATTFORM !== "browser") { await api("GET", "/version"); return NEUE_VERSION; }
+  const reg = await navigator.serviceWorker?.getRegistration();
+  if (!reg) throw new Error(OHNE_DIENST_SKRIPT);             // privater Modus oder ohne Service Worker: nichts gefragt, also nicht „aktuell“
+  await reg.update();
+  return NEUE_VERSION || !!(reg.installing || reg.waiting);
 }
 // Ohne Server: Ein neues Dienst-Skript lagert die Dateien ein und wartet dann (mobil/web/sw.js); sobald es wartet, kommt der Hinweis.
 function wartendeBeobachten(reg) {
@@ -623,6 +673,7 @@ function demoVorLaden(name) {
 // darf die Seite füllen. Ohne Verbindung bleibt der letzte Stand mit Hinweis stehen.
 async function zeigen() {
   adresseUmstellen();
+  nachtragVergessen(location.hash);
   const demoLaden = demoVorLaden(seitenName());
   const teile = hashTeile(), name = seitenName();
   if (name !== "export") exportWahl = null;                           // Export: beim Öffnen heute, aus dem Monat dessen Monat (#/export/JJJJ/M)
@@ -678,7 +729,7 @@ function fehlerKnoepfe(e, name) {
   const weiter = e.anmelden ? `<button class="btn" ${kl("neuLaden")}>Anmelden</button>` : neuLadenKnopf(e) || `<button class="btn" ${kl("zeigen")}>Neu versuchen</button>`;
   return `<div class="knoepfe">${weiter}${name === "start" ? "" : `<a class="btn" href="#/start">Zur Übersicht</a>`}</div>`;
 }
-const OHNE_NETZ_BAND =`<div class="demo-band ohne-netz" role="status"><span><b>Keine Verbindung</b> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung</span><button ${kl("zeigen")}>Neu versuchen</button></div>`;
+const OHNE_NETZ_BAND =`<div class="demo-band ohne-netz" role="status"><span><b>Keine Verbindung</b><span class="band-lang"> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung</span></span><button ${kl("zeigen")}>Neu versuchen</button></div>`;
 // Wechselt das Jahr und zeichnet neu.
 function setJahr(j) { jahr = j; zeigen(); }
 // Blättert den gewählten Monat um d vor oder zurück (mit Jahreswechsel).
@@ -812,13 +863,14 @@ const BEFREIT_NAME = "Dienstbefreiung";                // Wortwahl der stundenwe
 // Passt der Text nicht daneben (schmale Kachel, große Schrift), rückt er unter den Ring (.hero bricht um).
 const quoteKopfHtml = (q, quote, rot, titel, werte, zusatz = "", mitRing = true, grenze = undefined) => `<div class="hero">${mitRing ? ring(q, quote, rot, grenze) : ""}<div class="txt">${titel}${werte}${zusatz}</div></div>`;
 // Aktionen des Kopfs ‹ Titel ›: Tag, Woche und Monat teilen ein Datum (zeitnavi.js), der Spielraum blättert nur Monate (jahr, monat).
-const KOPF_ZEIT = {blaettern: r => kl("zeitBlaettern", r), heute: "zeitHeute", datum: "zeitKalenderDatum"};
-const KOPF_SPIELRAUM = {blaettern: r => kl("monatBlaettern", r, false), heute: "zuHeute", datum: "monatDatum"};
+const KOPF_ZEIT = {blaettern: r => kl("zeitBlaettern", r), heute: "zeitHeute", datum: "zeitKalenderDatum", kuerzel: "T"};
+const KOPF_SPIELRAUM = {blaettern: r => kl("monatBlaettern", r, false), heute: "zuHeute", datum: "monatDatum", kuerzel: "T"};
 // Namen der Knöpfe je Einheit (zurück, vor, Kalender) und die Klasse der Überschrift.
 const KOPF_NAMEN = {tag: ["Vorheriger Tag", "Nächster Tag", "Tag", ""], woche: ["Vorherige Woche", "Nächste Woche", "Woche", "kw-kopf"], monat: ["Vorheriger Monat", "Nächster Monat", "Monat", ""]};
-// Kopf ‹ Titel › mit Kalender und „Heute“ (Tag, Woche, Monat, Spielraum): titel fertiges HTML, kalId Id des Datumsfelds, wert sein Datum (ISO), a die Aktionen.
+// Kopf ‹ Titel › mit Kalender und „Heute“ (Tag, Woche, Monat, Spielraum): titel fertiges HTML, kalId Id des Datumsfelds, wert sein Datum (ISO), a die Aktionen
+// (a.kuerzel: Taste für „Heute“ nur dort, wo sie wirkt, zeitTaste und anlauf.js; U14 nur in title und aria-keyshortcuts).
 const kopfHtml = (einheit, titel, kalId, wert, a = KOPF_ZEIT) => { const [zurueck, vor, kal, klasse] = KOPF_NAMEN[einheit]; return `<div class="kopf"><button ${a.blaettern(-1)} aria-label="${zurueck}">‹</button><h2${klasse ? ` class="${klasse}"` : ""}>${titel}</h2>
-    <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
+    <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
 // Ist eine Seite abgeschaltet (Modus, Modul oder in dieser Fassung ohne Sync)?
 const URLAUB_KURZ = "Urlaub";                                          // Name der Urlaub-Seite, wenn das Modul „Gleittage“ aus ist
 // Name einer Seite für Titel und Menü: ohne Gleittage heißt „Urlaub & Gleittage“ nur „Urlaub“.

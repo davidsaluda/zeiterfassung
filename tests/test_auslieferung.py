@@ -175,9 +175,9 @@ class LaderDerWebApp(unittest.TestCase):
 
 class BuendelDerOberflaeche(unittest.TestCase):
     """Skripte und Stile aus index.html als je eine Datei (Tempo-Messung 22.11.2026: 74 Anfragen beim Erstladen): Reihenfolge der Seite,
-    Inhalt unverändert, Urheberhinweis am Kopf; für Dienst und Bau dieselbe Funktion."""
+    Code unverändert (nur Kommentare fallen weg, tests/test_buendel_kuerzen.py), Urheberhinweis am Kopf; für Dienst und Bau dieselbe Funktion."""
 
-    def test_reihenfolge_und_inhalt_unveraendert(self):
+    def test_reihenfolge_und_code_unveraendert(self):
         teile = buendel.bestandteile(MINI_HTML)
         self.assertEqual(teile, {buendel.BUENDEL_JS: ["bausteine/a.js", "seiten/b.js"], buendel.BUENDEL_CSS: ["grundlage.css", "seiten/b.css"]})
         js = buendel.buendel(buendel.BUENDEL_JS, teile[buendel.BUENDEL_JS], lambda n: MINI_DATEIEN[n].encode()).decode("utf-8")

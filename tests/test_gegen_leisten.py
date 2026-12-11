@@ -1,15 +1,14 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Gegentests (Black-Box) zum Auftrag des Entwicklers vom 23.11.2026 „Leisten“: geschrieben nur aus der Spezifikation, ohne den Code des bauenden Zweigs.
 
-(1) Das Hilfe-„?“ (#titel-hilfe) steht als rundes Symbol bei den runden Kopfknöpfen: am Handy oben in der Kopfleiste links neben der Wolke
-    (#sync-symbol), am Rechner bei den runden Knöpfen oben in der Seitenleiste (#schnell). Mindestens 44 px, Name „Hilfe zu <Seite>“,
-    versteckt auf der Hilfe-Seite und bei Modul Hilfe aus; der Seitentitel steht allein.
+(1) Das Hilfe-„?“ (#titel-hilfe) trägt den Namen „Hilfe zu <Seite>“, versteckt auf der Hilfe-Seite und bei Modul Hilfe aus. Wo es steht, regelt seit
+    Plan 09.12.2026 (D12, D15) das Token --kopf-hilfe: am Handy im Menü, am Rechner Hilfe nur in der Navigation (Lage: test_kopf_leiste_0912).
 (2) Die runde Stempel-Taste (#fab) in der Mitte der Handy-Tableiste liegt ganz in der Leiste, vertikal mittig zu den Reitern, mindestens 44 px.
 (3) Standardfolge der Übersicht: zutun, jahreswechsel, monat, woche, gleitzeit, jahr, urlaub, krank, freizeit; gespeicherte Anordnungen bleiben.
 
 Lage und Maße werden in Chrome ohne Fenster gemessen (Muster wie test_design_handyplatz.messen): eine Mini-Seite mit den echten Stilen aus index.html,
 dem echten Kopf und der Seitenleiste aus index.html und einer Tableiste wie in anlauf.js. Gemessen werden gezeichnete Rechtecke, nicht CSS-Texte,
-damit die Prüfung gilt, egal ob der Knopf per DOM (schnellSymbole) oder per CSS an seinen Platz kommt. Diese Tests dürfen auf main rot sein."""
+damit die Prüfung gilt, egal ob der Knopf per DOM oder per CSS an seinen Platz kommt. Diese Tests dürfen auf main rot sein."""
 import functools
 import html
 import json
@@ -32,24 +31,20 @@ MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 MIT_CHROME = unittest.skipUnless(BROWSER, "Chrome oder Edge fehlt")
 MIN_TIPP = 44                       # Touch-Fläche mindestens 44 px (CLAUDE.md, Design und Bedienung)
 TOLERANZ = 1                        # px: Rundung der Teilpixel
-NEUE_FOLGE = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quote_monat", "monat", "quote_jahr", "jahr", "urlaub", "krank", "freizeit"]   # Entscheidung 24.11.2026 (vorher 23.11., 08:20: zutun zuerst); Quote-Ampel seit 25.11.2026, seit Auftrag 29.11.2026 zwei Ampeln je über ihrem Ring
+NEUE_FOLGE = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quotekarte_monat", "quotekarte_jahr", "urlaub", "krank", "freizeit"]   # Plan 09.12.2026: Ampel und Ring je eine Karte; Entscheidung 24.11.2026 (vorher 23.11., 08:20: zutun zuerst); Quote-Ampel seit 25.11.2026, seit Auftrag 29.11.2026 zwei Ampeln je über ihrem Ring
 ALTE_FOLGE = ["monat", "jahr", "zutun", "jahreswechsel", "woche", "gleitzeit", "urlaub", "freizeit", "krank"]   # Standard bis 23.11.2026
 
 # Tableiste wie anlauf.js: zwei Hälften mit je zwei Reitern um den Stempelknopf (FAB wird aus anlauf.js gelesen, damit Änderungen am Knopf mitgehen).
 REITER = '<a href="#/{t}" data-t="{t}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/></svg><span class="nav-lang">{n}</span><span class="nav-kurz" aria-hidden="true">{k}</span></a>'
 MESSUNG = """
 const $ = s => document.querySelector(s);
-%s
 for (const id of ["titel-hilfe", "sync-symbol"]) document.getElementById(id).hidden = false;
-if (typeof schnellSymbole === "function") schnellSymbole();
 const r = e => { if (!e) return null; const b = e.getBoundingClientRect(), s = getComputedStyle(e);
   return {l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height, sichtbar: b.width > 0 && b.height > 0 && s.visibility !== "hidden",
           rund: s.borderTopLeftRadius, eltern: e.parentElement ? (e.parentElement.id || e.parentElement.className) : ""}; };
-const titel = $("#titel"), zeile = titel.parentElement;
-const aus = {hilfe: r($("#titel-hilfe")), sync: r($("#sync-symbol")), farbe: r($("#farb-knopf")), heute: r($("#zu-heute")), jahr: r($(".jahr")), menue: r($("#menue")),
-  kopfleiste: r($(".kopfleiste")), schnell: r($("#schnell")), seite: r($("#seite")), kopf: r($("#huelle > header")), titel: r(titel),
-  titelNachbarn: [...zeile.children].filter(e => e !== titel).map(r).filter(x => x.sichtbar).length,
-  hilfeInTitelzeile: !!$("#titel-hilfe").closest(".titel-zeile"),
+const titel = $("#titel");
+const aus = {hilfe: r($("#titel-hilfe")), suche: r($("#suche-knopf")), sync: r($("#sync-symbol")), farbe: r($("#farb-knopf")), heute: r($("#zu-heute")), jahr: r($(".jahr")), menue: r($("#menue")),
+  kopfleiste: r($(".kopfleiste")), seite: r($("#seite")), kopf: r($("#huelle > header")), titel: r(titel),
   nav: r($("#nav")), fab: r($("#fab")), reiter: [...document.querySelectorAll("#nav a")].map(r)};
 parent.document.body.insertAdjacentHTML("beforeend", "<pre id=aus>" + JSON.stringify(aus).replace(/</g, "&lt;") + "</pre>");
 """
@@ -63,13 +58,11 @@ def _seite(design: str) -> str:
     links = [REITER.format(t=t, n=n, k=k) for t, n, k in (("start", "Übersicht", ""), ("zeit", "Zeit", ""), ("homeoffice", "Homeoffice", "HO"),
                                                           ("abwesenheit", "Abwesenheit", "Abwesend"))]
     nav = f'<nav id="nav" aria-label="Hauptbereiche"><div class="nav-haelfte">{"".join(links[:2])}</div>{fab}<div class="nav-haelfte">{"".join(links[2:])}</div></nav>'
-    darstellung = lesen("darstellung.js")
-    schnell = block(darstellung, "function schnellSymbole(") if "function schnellSymbole(" in darstellung else ""
     basis = pathlib.Path(WEB).resolve().as_uri() + "/"
     stil = "".join(f'<link rel="stylesheet" href="{n}">' for n in stile())
     return (f'<!doctype html><html lang="de" data-theme="dark"><head><meta charset="utf-8"><base href="{basis}">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">{stil}</head><body data-design="{design}">'
-            f"{kopf}{nav}<script>{MESSUNG % schnell}</script></body></html>")
+            f"{kopf}{nav}<script>{MESSUNG}</script></body></html>")
 
 
 @functools.lru_cache(maxsize=None)
@@ -93,96 +86,8 @@ def mitte(x: dict) -> tuple:
     return ((x["l"] + x["r"]) / 2, (x["t"] + x["b"]) / 2)
 
 
-def innen(punkt: tuple, x: dict) -> bool:
-    """Ob punkt im Rechteck x liegt (Ränder eingeschlossen)."""
-    return x["l"] - TOLERANZ <= punkt[0] <= x["r"] + TOLERANZ and x["t"] - TOLERANZ <= punkt[1] <= x["b"] + TOLERANZ
-
 
 # ---------------------------------------------------------------- (1) Hilfe-„?“ in der Symbolleiste
-
-
-@MIT_CHROME
-class HilfeAmHandy(unittest.TestCase):
-    """Handy (390 × 800): Das „?“ sitzt oben in der Kopfleiste bei Wolke, Hell/Dunkel, Kalender und Menü, links neben der Wolke.
-    Erwartete Stelle: #titel-hilfe in .kopfleiste (index.html) oder per schnellSymbole (darstellung.js) dorthin gesetzt."""
-
-    def setUp(self):
-        """Misst die Seite am Handy bei 390 px Breite."""
-        self.m = messen("handy", 390)
-
-    def test_in_der_kopfleiste(self):
-        """Mittelpunkt des „?“ liegt im Rechteck der .kopfleiste (heute: in der Titelzeile darunter)."""
-        self.assertTrue(innen(mitte(self.m["hilfe"]), self.m["kopfleiste"]), (self.m["hilfe"], self.m["kopfleiste"]))
-
-    def test_links_neben_der_wolke(self):
-        """Rechte Kante „?“ ≤ linke Kante Wolke, und kein anderer Kopfknopf (Hell/Dunkel, Kalender, Menü) liegt dazwischen."""
-        h, s = self.m["hilfe"], self.m["sync"]
-        self.assertLessEqual(h["r"], s["l"] + TOLERANZ)
-        for name in ("farbe", "heute", "menue"):
-            k = self.m[name]
-            self.assertFalse(h["r"] - TOLERANZ <= k["l"] and k["r"] <= s["l"] + TOLERANZ, f"{name} steht zwischen „?“ und Wolke")
-
-    def test_auf_einer_hoehe_mit_der_wolke(self):
-        """Senkrechte Mitte „?“ = senkrechte Mitte Wolke (± 1 px): gleiche Zeile der Symbolleiste."""
-        self.assertAlmostEqual(mitte(self.m["hilfe"])[1], mitte(self.m["sync"])[1], delta=TOLERANZ)
-
-    def test_mindestens_44(self):
-        """Breite und Höhe ≥ 44 px."""
-        self.assertGreaterEqual(min(self.m["hilfe"]["w"], self.m["hilfe"]["h"]), MIN_TIPP - 0.01)
-
-    def test_rund(self):
-        """Rundes Symbol: Eckenradius ≥ halbe Breite (50 % wird als px gemeldet) oder „50%“."""
-        h = self.m["hilfe"]
-        rund = h["rund"]
-        self.assertTrue(rund.endswith("%") and float(rund[:-1]) >= 50 or rund.endswith("px") and float(rund[:-2]) >= h["w"] / 2 - TOLERANZ, rund)
-
-    def test_titel_steht_allein(self):
-        """In der Zeile des Seitentitels (Elternelement von h1#titel) ist außer dem Titel nichts sichtbar; das „?“ steht nicht mehr in .titel-zeile."""
-        self.assertEqual(self.m["titelNachbarn"], 0)
-        self.assertFalse(self.m["hilfeInTitelzeile"])
-
-
-@MIT_CHROME
-class HilfeGleicheGroesse(unittest.TestCase):
-    """Spezifikation „gleiche Größe ≥ 44 px“: das „?“ so groß wie die runden Nachbarknöpfe. Eigene Klasse, weil unklar ist, ob die Nachbarn
-    (heute Handy 36 px button.leiste, Menü 40 px button.rund) mitwachsen sollen; Erwartung hier: „?“-Größe = Wolke-Größe (± 1 px)."""
-
-    def test_handy_wie_die_wolke(self):
-        m = messen("handy", 390)
-        self.assertAlmostEqual(m["hilfe"]["w"], m["sync"]["w"], delta=TOLERANZ)
-        self.assertAlmostEqual(m["hilfe"]["h"], m["sync"]["h"], delta=TOLERANZ)
-
-    def test_rechner_wie_hell_dunkel(self):
-        m = messen("web", 1280, 900)
-        self.assertAlmostEqual(m["hilfe"]["w"], m["farbe"]["w"], delta=TOLERANZ)
-        self.assertAlmostEqual(m["hilfe"]["h"], m["farbe"]["h"], delta=TOLERANZ)
-
-
-@MIT_CHROME
-class HilfeAmRechner(unittest.TestCase):
-    """Rechner (1280 × 900): Das „?“ steht bei den runden Knöpfen oben in der Seitenleiste (#schnell unter dem Logo), nicht im Kopf über dem Inhalt.
-    Erwartete Stelle: #titel-hilfe in #schnell (per schnellSymbole oder index.html)."""
-
-    def setUp(self):
-        """Misst die Seite im Web bei 1280 × 900."""
-        self.m = messen("web", 1280, 900)
-
-    def test_in_der_seitenleiste_oben(self):
-        """Mittelpunkt „?“ liegt in #schnell (und damit in #seite), nicht im Kopf rechts der Seitenleiste."""
-        punkt = mitte(self.m["hilfe"])
-        self.assertTrue(innen(punkt, self.m["schnell"]), (self.m["hilfe"], self.m["schnell"]))
-        self.assertFalse(innen(punkt, self.m["kopf"]) and not innen(punkt, self.m["seite"]))
-
-    def test_auf_einer_hoehe_mit_hell_dunkel(self):
-        """Gleiche Reihe wie der Hell/Dunkel-Knopf: senkrechte Mitten ± 1 px."""
-        self.assertAlmostEqual(mitte(self.m["hilfe"])[1], mitte(self.m["farbe"])[1], delta=TOLERANZ)
-
-    def test_mindestens_44(self):
-        self.assertGreaterEqual(min(self.m["hilfe"]["w"], self.m["hilfe"]["h"]), MIN_TIPP - 0.01)
-
-    def test_titel_steht_allein(self):
-        self.assertEqual(self.m["titelNachbarn"], 0)
-        self.assertFalse(self.m["hilfeInTitelzeile"])
 
 
 def hilfe_knopf(seite: str, module_aus=()) -> dict:
@@ -303,19 +208,17 @@ class UebersichtStandardRechnen(unittest.TestCase):
         self.assertEqual(anordnen("uebersichtListe().map(k => k.id)")["r"], NEUE_FOLGE)
 
     def test_gespeicherte_alte_folge_bleibt(self):
-        """Wer die alte Folge vollständig gespeichert hat, behält sie; nur die neue Kachel „Heute“ kommt vor „Diese Woche“ (24.11.2026), die Quote-Ampeln
-        vor ihren Ring (Auftrag 29.11.2026)."""
+        """Wer die alte Folge vollständig gespeichert hat, behält sie; nur die neue Kachel „Heute“ kommt vor „Diese Woche“ (24.11.2026), die Ringe
+        werden zu ihren Quote-Karten (Plan 09.12.2026)."""
         gespeichert = json.dumps({"folge": ALTE_FOLGE, "aus": ["woche"]})
-        vor = {"woche": "tag", "monat": "quote_monat", "jahr": "quote_jahr"}
-        mit_heute = [k for w in ALTE_FOLGE for k in ([vor[w], w] if w in vor else [w])]
+        vor, neu = {"woche": "tag"}, {"monat": "quotekarte_monat", "jahr": "quotekarte_jahr"}
+        mit_heute = [neu.get(k, k) for w in ALTE_FOLGE for k in ([vor[w], w] if w in vor else [w])]
         self.assertEqual(anordnen("uebersichtLesen()", gespeichert)["r"], {"folge": mit_heute, "aus": ["woche"]})
 
     def test_teilweise_gespeichert(self):
-        """Gespeichert ["krank", "monat"]: diese zuerst, dann die übrigen in der NEUEN Standardfolge ohne krank und monat:
-        tag, woche, gleitzeit, zutun, jahreswechsel, quote_jahr, jahr, urlaub, freizeit (Folge vom 24.11.2026, Quote-Ampeln seit Auftrag 29.11.2026;
-        die Ampel des Monats rückt vor den gemerkten Monat)."""
+        """Gespeichert ["krank", "monat"]: diese zuerst (der Ring als Quote-Karte des Monats, Plan 09.12.2026), dann die übrigen in der NEUEN Standardfolge."""
         r = anordnen("uebersichtLesen().folge", json.dumps({"folge": ["krank", "monat"], "aus": []}))["r"]
-        self.assertEqual(r, ["krank", "quote_monat", "monat", "tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quote_jahr", "jahr", "urlaub", "freizeit"])
+        self.assertEqual(r, ["krank", "quotekarte_monat", "tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quotekarte_jahr", "urlaub", "freizeit"])
 
     def test_schieben_im_neuen_standard(self):
         """„tag“ ist jetzt oben: nach oben geht nichts (Rand), nach unten tauscht es mit „woche“."""

@@ -66,7 +66,7 @@ class SyncStandBeimStart(unittest.TestCase):
                      "const document = {hidden: false, addEventListener: (n, f) => { ZUHOERER = f; }}; const setInterval = () => 0;",
                      "const syncSymbol = () => {}, letzterNachholen = () => {}, modulAn = () => true, seitenName = () => 'monat', zeigen = () => {};",
                      "const syncErlaubt = () => true, neuZeichnen = () => true, zutunZahlLaden = () => {}, stempelAuffrischen = async () => {};", API,
-                     block(g, "async function syncStart("), block(g, "async function beimZurueckkommen("), block(g, "async function seiteAktuellHalten("),
+                     "const SICHT_AUFGABEN = [];", block(g, "function beimSichtwechsel("), block(g, "async function syncStart("), block(g, "async function beimZurueckkommen("), block(g, "async function seiteAktuellHalten("),
                      f"await syncStart(); {WARTEN} {danach} aus(PFADE);")
 
     def test_start_ohne_automatik_einmal(self):
@@ -127,7 +127,7 @@ class AmpelNichtImHintergrund(unittest.TestCase):
         self.assertEqual(self._ladungen(False), 1)
 
     def test_zurueckkommen_holt_die_ampel(self):
-        zeile = next(z for z in lesen("anlauf.js").splitlines() if z.startswith('document.addEventListener("visibilitychange", () => { if (!document.hidden'))
+        zeile = next(z for z in lesen("anlauf.js").splitlines() if z.startswith('beimSichtwechsel(() => { if (!document.hidden'))
         self.assertIn("quoteAmpelLaufend()", zeile)
 
 

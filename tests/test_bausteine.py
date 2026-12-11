@@ -100,7 +100,7 @@ class QuoteKopf(unittest.TestCase):
         self.assertIn("quoteKopfHtml(", lesen("seiten/monat.js"))
         self.assertIn("quoteKopfHtml(", lesen("seiten/jahr.js"))
         start = lesen("seiten/start.js")
-        self.assertEqual(start.count("quoteKopfHtml("), 2)
+        self.assertEqual(start.count("quoteKopfHtml("), 1)   # eine Quote-Karte je Zeitraum über quoteKarte (Plan 09.12.2026)
         self.assertNotIn("ring-klein", start)
         for s in SEITEN:
             self.assertNotIn('<div class="hero">', lesen(s), s)

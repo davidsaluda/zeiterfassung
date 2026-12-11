@@ -219,7 +219,7 @@ class Oberflaeche(MitStand):
         alt(self.db, NEUJAHR, "gleittag")
         r = tag_seite(self.db, NEUJAHR.isoformat())
         self.assertEqual(r["seite"].count(HINWEIS), 1, r["seite"])     # Karte, nicht zusätzlich in der Zeile
-        self.assertTrue([k for k in r["knoepfe"] if k["klick"] == "tagBearbeiten" and NEUJAHR.isoformat() in k["arg"]
+        self.assertTrue([k for k in r["knoepfe"] if k["klick"] == "zeitBearbeitenOeffnen" and NEUJAHR.isoformat() in k["arg"]   # öffnet und rollt ins Bild (Fehler 09.12.2026)
                          and k["text"] == "Ändern oder leeren"], r["knoepfe"])
 
     def test_seite_tag_nach_leeren_ohne_hinweis(self):

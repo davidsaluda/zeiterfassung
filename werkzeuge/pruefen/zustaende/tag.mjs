@@ -41,6 +41,20 @@ export const DEMO_ZEIT = [
     await zeigen(); await __ruhig();
     const info = document.querySelector(\`#inhalt .tag[data-d="\${zeitDatum}"] .info\`);
     if (!info || !info.textContent.includes("28:00") || !info.textContent.includes("Zeitumstellung")) throw new Error("Vermerk fehlt: " + info?.textContent);`],
+  // U12 (09.12.2026): Nach „Tag leeren“ nennt die Rückgängig-Leiste den Weg „Papierkorb öffnen“ (Speichern vorgetäuscht, nichts geleert; Uhr der Leiste angehalten)
+  ["tag/geleert-papierkorb-link", "tag", `rueckWarten = () => {}; const echt = api; api = async (m, p, b) => m === "PUT" && p === "/tag" ? {rueckgaengig: {id: "pruef", text: "Tag geleert."}} : echt(m, p, b);
+    if (!zeitDaneben()) { document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig(); }
+    ${FORMULAR_DES_TAGES} w.querySelector("#e-leer").click(); await __ruhig();
+    const a = document.querySelector("#rueck:not([hidden]) a.rueck-korb");
+    if (!a || a.getAttribute("href") !== "#/sicherung" || a.textContent !== RUECK_KORB || a.getBoundingClientRect().height < 44) throw new Error("Link „Papierkorb öffnen“ fehlt oder unter 44 px");`],
+  // U19 (09.12.2026): Dienstbefreiung gekappt (Arbeit nachträglich, Sync oder Import): die Kachel nennt gezählt und eingetragen, der Rest zählt nicht
+  ["tag/dienstbefreiung-gekappt", "tag", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m !== "GET" || !String(p).startsWith("/woche/")) return r;
+      return {...r, tage: r.tage.map(z => z.datum !== zeitDatum ? z : {...z, art: "", ho: "07:00", dst: "", ist_min: 420, ist_soll_min: 480, soll_min: 480, arbeit_min: 480,
+        befreit_min: 60, befreit: "01:00", befreit_eingetragen: 120, befreit_gekappt: true, saldo: "+00:00", saldo_min: 0, eintraege: undefined, notiz: ""})}; };
+    await zeigen(); await __ruhig();
+    const k = document.querySelector("#tag-karte");
+    if (!k || !k.textContent.includes("01:00 gezählt, 02:00 eingetragen") || !k.textContent.includes(BEFREIT_GEKAPPT)) throw new Error("Hinweis Dienstbefreiung gekappt fehlt: " + k?.textContent);`],
   // UX-Prüfung 05.12.2026 Punkt 6: Ungültige Zeit in „Stunden HO“, Speichern: die Meldung nennt das Feld, das Feld ist markiert (aria-invalid,
   // aria-describedby auf die Meldung), hat den Fokus und behält die Eingabe
   ["tag/fehler-am-feld", "tag", `if (!zeitDaneben()) { document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig(); }
@@ -51,6 +65,31 @@ export const DEMO_ZEIT = [
     if (document.activeElement !== ho || ho.value !== "25:99") throw new Error("Fokus nicht am Feld oder Eingabe weg");
     const probe = document.createElement("i"); probe.style.color = "var(--rot)"; document.body.append(probe); const rot = getComputedStyle(probe).color; probe.remove();
     if (getComputedStyle(ho).borderTopColor !== rot) throw new Error("Feld ohne roten Rahmen: " + getComputedStyle(ho).borderTopColor + " statt " + rot);`],
+  // Plan 09.12.2026 U1: Kurzformen beim Verlassen des Felds als hh:mm (Uhrzeit 830 → 08:30, Pause 30 → 00:30, Dienstbefreiung 1,5 → 01:30)
+  ["tag/eingabe-kurzform", "tag", `if (!zeitDaneben()) { document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig(); }
+    ${FORMULAR_DES_TAGES} w.querySelector("#e-einzel").open = true; const p = zeitDaneben() ? "#tag-daneben" : "#blatt-inh";
+    __f(p + " #e-ho", "8,30"); if (w.querySelector("#e-ho").value !== "8,30") throw new Error("Mehrdeutige Dauer umgeschrieben");
+    __f(p + " #e-kommen", "730"); __f(p + " #e-gehen", "16"); __f(p + " #e-pause", "45"); await __ruhig();
+    const werte = ["#e-kommen", "#e-gehen", "#e-pause"].map(s => w.querySelector(s).value).join(" ");
+    if (werte !== "07:30 16:00 00:45") throw new Error("Kurzform nicht als hh:mm: " + werte);`],
+  // Plan 09.12.2026 U22: Enter im Tagesblatt springt zum nächsten Feld, das Blatt bleibt offen; im letzten Feld (Anmerkung) speichert es
+  ["tag/enter-naechstes-feld", "tag", `if (!zeitDaneben()) { document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig(); }
+    ${FORMULAR_DES_TAGES} const ho = w.querySelector("#e-ho"); ho.focus();
+    ho.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true})); await __ruhig();
+    if (document.activeElement === ho || !w.contains(document.activeElement) || document.activeElement.tagName !== "INPUT") throw new Error("Enter springt nicht zum nächsten Feld");
+    if (!zeitDaneben() && !document.querySelector("#blatt.auf")) throw new Error("Enter hat das Blatt geschlossen");`],
+  // Plan 09.12.2026 U3: über einen Zu-tun-Link geöffnet (gemerkte fehlende Tage) steht „Speichern und nächster fehlender Tag (noch 2)“ neben „Speichern“;
+  // nach dem Speichern (hier vorgetäuscht) öffnet der nächste Tag mit „(noch 1)“
+  ["tag/nachtrag-weiter", "tag", `const h = zeitHeuteIso(), t = n => datumZuIso(new Date(Date.parse(h) - n * 864e5)), liste = [t(9), t(8), t(7)];
+    const echt = api; api = (m, p, b) => m === "PUT" && p === "/tag" ? Promise.resolve({ok: true}) : echt(m, p, b);
+    nachtragTage = liste; location.hash = "#/tag/" + liste[0] + "/bearbeiten"; await __ruhig();
+    const knopf = () => document.querySelector(zeitDaneben() ? "#tag-daneben #e-weiter" : "#blatt.auf #e-weiter");
+    if (!knopf()?.textContent.endsWith("(noch 2)")) throw new Error("Knopf zum nächsten fehlenden Tag fehlt: " + knopf()?.textContent);
+    knopf().click(); await __ruhig(); await __ruhig();
+    if (!location.hash.startsWith("#/tag/" + liste[1])) throw new Error("Nicht zum nächsten Tag gesprungen: " + location.hash);
+    if (!knopf()?.textContent.endsWith("(noch 1)")) throw new Error("Zahl der übrigen Tage falsch: " + knopf()?.textContent);
+    const k = knopf(); k.scrollIntoView({block: "center"}); await __ruhig();
+    if (k.scrollHeight > k.clientHeight + 1 || k.scrollWidth > k.clientWidth + 1) throw new Error("Text des Knopfs abgeschnitten");`],
   // Handy: „Bearbeiten“ öffnet das Blatt (am Rechner gibt es den Knopf nicht, das Formular steht daneben)
   ["tag/blatt", "tag", `document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig();
     if (!document.querySelector("#blatt.auf #e-ho")) throw new Error("„Bearbeiten“ öffnet kein Blatt");`, {nur: "handy"}],
@@ -270,6 +309,19 @@ export const DEMO_BLATT = [
     const zeile = [...document.querySelectorAll('#inhalt [data-d="' + zeitDatum + '"]')].find(e => e.offsetParent);
     const frei = [zeile, ...document.querySelectorAll("#tag-knoepfe button")].filter(e => e?.offsetParent);   // Tag und seine Knöpfe darunter
     if (!zeitDaneben() && frei.some(e => e.getBoundingClientRect().bottom > r.getBoundingClientRect().top)) throw new Error("Rückgängig-Leiste verdeckt den Tag oder seine Knöpfe");`],
+  // Blattvorlage (Plan 09.12.2026, D22): Kopf mit Titel, Soll/Ist/Saldo und Schließen-X, fester Fuß. Ans Ende gerollt bleiben Kopf und Fuß im Blatt sichtbar
+  ["tag/blatt-vorlage-gerollt", "tag", `${FORMULAR} const inh = document.querySelector("#blatt.auf #blatt-inh");
+    if (!inh?.querySelector(".blatt-kopf>h3") || !inh.querySelector(".blatt-kopf .blatt-x[aria-label]")) throw new Error("Kopf mit Titel und X fehlt");
+    const fuss = inh.querySelector(".blatt-fuss"); if (!fuss?.querySelector("#e-ok")) throw new Error("fester Fuß mit Speichern fehlt");
+    const r = inh.getBoundingClientRect();
+    for (const stand of [0, inh.scrollHeight / 2, inh.scrollHeight]) {      // oben, mitten im Bildlauf und am Ende: Kopf und Fuß ganz im sichtbaren Blatt
+      inh.scrollTop = stand; await __ruhig();
+      for (const e of [inh.querySelector(".blatt-kopf"), fuss]) { const b = e.getBoundingClientRect(); if (b.top < r.top - 1 || b.bottom > r.bottom + 1) throw new Error(e.className + " nicht im Blatt bei " + stand); }
+    }`, {nur: "handy"}],
+  // Das X schließt wie Esc: ohne Eingaben sofort, mit Eingaben erst nach der Rückfrage (blattWache)
+  ["tag/blatt-x-fragt", "tag", `${FORMULAR} __f("#blatt-inh #e-notiz", "Noch nicht gespeichert"); document.querySelector("#blatt.auf .blatt-x").click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-nein")) throw new Error("X schließt ohne Rückfrage");
+    if (document.querySelector("#blatt.auf .blatt-x")) throw new Error("Rückfrage mit X");`, {nur: "handy"}],
 ];
 
 // Auftrag 29.11. tagleer: Leerzustände und „+ neuer Eintrag“ der Seite Tag.
@@ -292,7 +344,10 @@ export const DEMO_TAGLEER = [
     if (!inLaufenderWoche(d, zeitHeuteIso()) && document.querySelector("#inhalt .leer-tag")) throw new Error("„noch nichts eingetragen“ in früherer Woche");   // P7
     if (k.innerText.trim() !== "Für diesen Tag eintragen" || JSON.parse(k.dataset.arg)[0] !== d) throw new Error("Knopf: " + k.innerText + " " + k.dataset.arg);
     k.click(); await __ruhig(); ${FORMULAR_DES_TAGES}
-    if (zeitDaneben() && w.dataset.d !== d) throw new Error("Spalte zeigt " + w.dataset.d + " statt " + d);`],
+    if (zeitDaneben() && w.dataset.d !== d) throw new Error("Spalte zeigt " + w.dataset.d + " statt " + d);
+    // Fehler 09.12.2026: zwischen 900 und 1179 px steht die Spalte unter der Ansicht, das Formular lag außerhalb des Fensters
+    const h = w.querySelector("h3").getBoundingClientRect(); if (h.top < 0 || h.bottom > innerHeight) throw new Error("Formular außerhalb des Fensters: " + Math.round(h.top));
+    if (document.activeElement !== w.querySelector("h3")) throw new Error("Fokus nicht auf der Überschrift des Formulars");`],
   // P5: „+ neuer Eintrag“ öffnet dasselbe Formular wie „Bearbeiten“, die Einzelerfassung offen mit einem leeren Block unter den zwei Einträgen
   ["tag/neuer-eintrag", "tag", `${ZWEI_EINTRAEGE} const n = document.querySelector("#inhalt .eintrag-neu");
     if (!n || n.innerText.trim() !== "+ neuer Eintrag" || n.offsetHeight < 44) throw new Error("„+ neuer Eintrag“ fehlt oder unter 44 px");
@@ -306,6 +361,11 @@ export const DEMO_TAGLEER = [
     const abstand = v.getBoundingClientRect().top - k.getBoundingClientRect().bottom, soll = parseFloat(getComputedStyle(v).marginBottom);   // Rand unten jeder Karte
     if (Math.abs(abstand - soll) > 1) throw new Error("Abstand " + abstand + " statt " + soll);
     v.scrollIntoView({block: "center"});`, {nur: "handy"}],
+  // D18 (Plan 09.12.2026): leerer Tag mit einer Karte „Heute“ (Ist, Soll, Saldo als drei Zahlen), ohne Tageszeile und ohne leere Karte darunter
+  ["tag/leer-drei-zahlen", "tag", `${ALLE_LEER} await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .zeit-leer")) throw new Error("Leerkarte fehlt");
+    const z = document.querySelectorAll("#tag-karte .tag-zahlen>.zahl"); if (z.length < 2) throw new Error("Zahlen der Karte: " + z.length);
+    if (document.querySelector("#tag-eintraege .tag") || document.querySelector("#tag-eintraege").offsetParent) throw new Error("leere Karte der Tageszeile sichtbar");`],
 ];
 
 // Auftrag 29.11. sichtfix: Leerkarte nur am wirklich leeren Tag (ein Tag mit Kappzeit ist nicht leer), und mit Leerkarte steht der Satz nur einmal da.
@@ -335,7 +395,7 @@ export const ELTERNZEIT_UEBER_ALTTAG = `${ALTER_TAG} ${URLAUB_AM_ALTTAG} const _
 const ALTER_TAG_KARTE = hinweis => `${ALTER_TAG} history.replaceState(history.state, "", zeitAdresse("tag", altTag)); await zeigen(); await __ruhig();
     const k = document.querySelector("#inhalt .kein-werktag-karte");
     if (!k || !k.innerText.replace(/ /g, " ").includes(${hinweis})) throw new Error("Hinweis fehlt auf der Seite Tag: " + (k?.innerText || "keine Karte"));
-    const b = k.querySelector('button[data-klick="tagBearbeiten"]'); if (!b || b.innerText !== ALTER_TAG_KNOPF) throw new Error("Knopf zum Ändern oder Leeren fehlt");
+    const b = k.querySelector('button[data-klick="zeitBearbeitenOeffnen"]'); if (!b || b.innerText !== ALTER_TAG_KNOPF) throw new Error("Knopf zum Ändern oder Leeren fehlt");
     if (zeitDaneben() && !document.querySelector("#tag-daneben .fehler")?.innerText.replace(/ /g, " ").includes(${hinweis})) throw new Error("Formular daneben ohne Hinweis");`;
 export const DEMO_ALTERTAG = [
   ["tag/alter-tag-kein-werktag", "tag", ALTER_TAG_KARTE("ALTER_TAG_HINWEIS"), {vorher: ALTER_TAG_ANLEGEN}],

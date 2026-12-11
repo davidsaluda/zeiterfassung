@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-# Baut den Pyodide-Kern 314.0.8 aus den offiziellen Quellen neu, mit SQLite 3.54.1 statt 3.39.0 (Patch pyodide_sqlite.patch daneben).
+# Baut den Pyodide-Kern 314.0.8 aus den offiziellen Quellen neu, mit SQLite 3.55.0 statt 3.39.0 (Patch pyodide_sqlite.patch daneben).
 # Warum: Das offizielle Pyodide 314.0.8 bringt SQLite 3.39.0 von 2022 mit; eine neuere Fassung gibt es nur über einen eigenen Bau.
 # Läuft in einer eigenen WSL-Distro (Ubuntu 24.04) als root und baut im Linux-Dateisystem der Distro (über /mnt/... wäre es sehr langsam).
 #
@@ -16,7 +16,7 @@ PYODIDE_TAG=314.0.8
 PYODIDE_COMMIT=f37a18559ae11c5f371beb1c9462a13a663fc461          # der Tag 314.0.8 auf github.com/pyodide/pyodide
 PYTHON_VERSION=3.14.2                                             # Pyodide 314 baut mit genau dieser Python-Fassung (Makefile.envs)
 PYTHON_SHA256=c609e078adab90e2c6bacb6afafacd5eaf60cd94cf670f1e159565725fcd448d
-SQLITE_VERSION=3.54.1
+SQLITE_VERSION=3.55.0
 KERNE=4
 ARCHIV=pyodide-core-${PYODIDE_TAG}-sqlite-${SQLITE_VERSION}.tar.bz2
 KERN_DATEIEN=(pyodide.mjs pyodide.asm.mjs pyodide.asm.wasm python_stdlib.zip)

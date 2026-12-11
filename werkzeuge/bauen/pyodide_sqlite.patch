@@ -5,8 +5,8 @@
  # https://github.com/emscripten-core/emscripten/blob/4.0.9/tools/ports/sqlite3.py
  SQLITE3BUILD=$(ROOT)/build/sqlite3
 -SQLITE3TARBALL=https://www.sqlite.org/2022/sqlite-autoconf-3390000.tar.gz
-+SQLITE3TARBALL=https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz
-+SQLITE3_SHA3=b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4
++SQLITE3TARBALL=https://www.sqlite.org/2026/sqlite-autoconf-3550000.tar.gz
++SQLITE3_SHA3=21ba795069fe2197759d1622c281c299e1953c6640c327bc5604e2b0a8367a27
  
  ifdef CPYTHON_DEBUG
  	MAYBE_WITH_PYDEBUG=--with-pydebug

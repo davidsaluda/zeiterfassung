@@ -7,10 +7,11 @@ const meldung = t => `<div class="fehler" role="alert">${esc(festText(t))}</div>
 // nur im Text („Wochenstunden: …“): felder ordnet Textanfänge Feldern zu. Ohne Feld hängt der Kasten am Knopf, der gesendet hat (er behält den Fokus),
 // damit der Fehler beim Zurückgehen dorthin wieder hörbar ist; hat kein Knopf den Fokus (Safari fokussiert Knöpfe beim Tippen nicht, Enter im Feld nimmt
 // ihn weg), bekommt ihn knopf, sonst bliebe er in einem Feld, das der Bildlauf zur Meldung aus dem Bild schiebt (Design-Lauf 09.12.2026).
-// zeitfelder (CSS-Auswahl): lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen (ZEIT_UNGUELTIG_ANFANG), gilt das erste Zeitfeld daraus, dessen Zeit sich nicht lesen lässt, und die Meldung bekommt seinen Namen davor (UX-Prüfung 05.12.2026).
+// zeitfelder (CSS-Auswahl): lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen (ZEIT_UNGUELTIG_ANFANG), gilt das erste Zeitfeld daraus, dessen Zeit sich nicht lesen lässt, und die Meldung bekommt seinen Namen davor (UX-Prüfung 05.12.2026). Nennt der Dienst das Zeitfeld selbst und das Format (hh:mm), kommt die Kurzform dazu. Mit feld dazu bekommt feld den Fokus.
 function formFehler(box, text, {feld = null, felder = [], zeitfelder = "", knopf = null} = {}) {
-  const treffer = (felder.find(([anfang]) => text.startsWith(anfang)) || [])[1], zeitfeld = !feld && !treffer && zeitfelder && text.startsWith(ZEIT_UNGUELTIG_ANFANG) ? zeitFeldFalsch(document, zeitfelder) : null;
-  if (zeitfeld) text = mitFeldName(zeitfeld, text);
+  const treffer = (felder.find(([anfang]) => text.startsWith(anfang)) || [])[1], zeitfeld = !treffer && zeitfelder && text.startsWith(ZEIT_UNGUELTIG_ANFANG) ? zeitFeldFalsch(document, zeitfelder) : null;
+  if (zeitfeld) text = mitKurzform(zeitfeld, mitFeldName(zeitfeld, text));
+  else if (treffer) text = kurzformBeiFormat($(treffer), text);
   box.innerHTML = meldung(text); zahlVorProzentFest(box); box.scrollIntoView({block: "nearest"});   // Zeitspanne der Meldung („00:00 bis 23:59“) bleibt eine Zeile
   const f = feld || (treffer && $(treffer)) || zeitfeld, ziel = f || document.activeElement?.closest("button") || knopf;
   if (!ziel) return;
@@ -37,8 +38,8 @@ const ZEIT_FORM_GEHEN = /^([0-3]?\d|4[0-7]):[0-5]\d$/;
 const GEHEN_FELD = /gehen|^e-[hd]b$/;                              // Gehen, im Block und „Homeoffice/Büro bis“ (werden zu Gehen)
 const TEXT_KNOTEN = 3;                                             // Node.TEXT_NODE
 const ZEIT_UNGUELTIG_ANFANG = "Ungültige Zeit";                   // Anfang von zeit.ZEIT_UNGUELTIG im Kern: die Meldung nennt kein Feld
-// Erstes Feld unter wurzel (CSS-Auswahl auswahl), dessen Zeit sich nicht lesen lässt (nach zeitNorm, Pausen nach pauseNorm wie beim Senden), sonst null.
-const zeitFeldFalsch = (wurzel, auswahl) => [...wurzel.querySelectorAll(auswahl)].find(f => f.value.trim() && !(GEHEN_FELD.test(f.id) ? ZEIT_FORM_GEHEN : ZEIT_FORM).test((/pause/.test(f.id) ? pauseNorm : zeitNorm)(f.value))) || null;
+// Erstes Feld unter wurzel (CSS-Auswahl auswahl), dessen Zeit sich nicht lesen lässt (nach feldWert wie beim Senden), sonst null.
+const zeitFeldFalsch = (wurzel, auswahl) => [...wurzel.querySelectorAll(auswahl)].find(f => f.value.trim() && !(GEHEN_FELD.test(f.id) ? ZEIT_FORM_GEHEN : ZEIT_FORM).test(feldWert(f))) || null;
 // Maße und Farben aus den Vorlagen (data-stil) setzt das Skript: style-Attribute wären eingebettete Stile, die die Seite nicht erlaubt (CSP style-src 'self')
 const stilSetzen = e => { e.style.cssText = e.dataset.stil; };
 // Felder ohne verknüpfte Beschriftung bekommen den Text des davorstehenden <label> als Namen (für Screenreader)
@@ -121,7 +122,6 @@ const minuten = t => { const m = /^(\d+):(\d\d)$/.exec(t || ""); return m ? +m[1
 const saldoKlasse = m => m < 0 ? "minus" : (m > 0 ? "plus" : "");                   // Saldo und Konten: minus rot, plus grün, null neutral
 // Minuten als hh:mm; negative mit „−“, auf Wunsch positive mit „+“.
 const hhmm = (m, vorz) => { const a = Math.abs(m); return (m < 0 ? "−" : (vorz && m > 0 ? "+" : "")) + pad(Math.floor(a / 60)) + ":" + pad(a % 60); };
-const pauseNorm = t => /^\s*\d{1,3}\s*$/.test(t || "") ? hhmm(+t) : zeitNorm(t);      // Pause „45“ heißt 45 Minuten, nicht 45 Stunden
 // Kurztext „Kommen–Gehen · Pause …“ eines Tages (leer ohne Kommen). Mit mehreren Einträgen (GET /woche, /monat; Wunsch vom 23.11.2026) zählt nur ihre eigene
 // Pause, denn die gespeicherte enthält die Lücke dazwischen; einzeln (Seite Tag, die Einträge stehen darunter mit Pause): „· 2 Einträge“ statt der Pause,
 // auch an einem Tag ohne Uhrzeit (Lücke als Pause zu lang, etwa über Mitternacht). „(Uhr läuft)“: Die Pause gilt schon mit der Lücke bis zur laufenden
@@ -184,18 +184,6 @@ const de = d => `${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 // Stichtag der Kappung „MM-TT“ als „TT.MM.“ (Einstellungen und Hilfe).
 const kappungTag = mt => `${String(mt).slice(3)}.${String(mt).slice(0, 2)}.`;
 
-// Zeit-Eingabe, immer hh:mm: 845 -> 08:45, 8 -> 08:00, 7:45 -> 07:45
-const zweistellig = t => t.padStart(5, "0");
-// Macht aus einer freien Zeit-Eingabe hh:mm; was sich nicht lesen lässt, bleibt unverändert.
-function zeitNorm(t) {
-  t = String(t || "").trim().replace(",", ".");
-  if (!t) return "";
-  if (/^\d{1,2}:\d{2}$/.test(t)) return zweistellig(t);
-  if (/^\d{3,4}$/.test(t)) return zweistellig(t.slice(0, -2) + ":" + t.slice(-2));
-  if (/^\d{1,2}$/.test(t)) return zweistellig(t + ":00");
-  return t;
-}
-
 // ---- Symbole
 const SYM = {
   start: '<path d="M4 11.5 12 4l8 7.5V20H4z"/><path d="M10 20v-6h4v6"/>',
@@ -223,17 +211,47 @@ const SYM = {
 };
 // SVG-Symbol aus SYM als HTML (für Screenreader verborgen).
 const sym = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${SYM[n]}</svg>`;
-// Menü am Handy als Blatt: die Bereiche außerhalb der Tableiste, die nicht abgeschaltet sind, (Desktop-Fassung) „App beenden“ und (hinter dem Anmeldedienst) „Abmelden“.
+// Gruppe „Oft“ im Menü (Usability 09.12.2026, U13): was alle regelmäßig brauchen, je [Seite, Name, Symbol]; abgeschaltete Seiten fehlen.
+const MENUE_OFT = [["monatsnachweis", "Monatsnachweis", "monat"], ["sicherung", "Sicherung", "sicherung"], ["sync", "Synchronisieren", "sync"]];
+const MENUE_GRUPPEN = [["oft", "Oft"], ["mehr", "Mehr"], ["ansicht", "Ansicht und Hilfe"]];   // [Kennung, Titel]
+// Menü am Handy als Blatt: „Oft“ mit den Seiten aus MENUE_OFT, darunter „Mehr“ mit den Bereichen außerhalb der Tableiste, die nicht abgeschaltet sind
+// und nicht schon ganz unter „Oft“ stehen (ein Bereich mit einer Seite aus „Oft“ öffnet seine erste andere, Auswertung also Export), (Desktop-Fassung)
+// „App beenden“ und (hinter dem Anmeldedienst) „Abmelden“; zuletzt „Ansicht und Hilfe“ mit dem, was am Handy nicht im Kopf steht (D12): Hell/Dunkel,
+// Heute und Hilfe zur gezeigten Seite (sie ersetzt den Bereich Hilfe unter „Mehr“, Hilfe steht nur einmal). Ohne „Oft“ keine Gruppentitel.
+// Die Android-App trägt „Zuletzt gesichert“ nach.
 function menueBlatt() {
-  blatt(`<h3>Menü</h3><div class="menue">${menueBereiche().map(b => `<a href="#/${b}" data-zu="1">${sym(BEREICH_SYM[b])}<span>${bereichName(b)}</span><i>›</i></a>`).join("")}${$("#app-beenden") ? `<button type="button" data-zu="1" ${kl("appBeenden")}><span>App beenden</span></button>` : ""}${PERSON ? `<button type="button" data-zu="1" ${kl("personAbmelden")}>${sym("abmelden")}<span>Abmelden (${esc(PERSON)})</span></button>` : ""}</div>
+  const oft = MENUE_OFT.filter(([s]) => !seiteWeg(s)), inOft = s => oft.some(([o]) => o === s);
+  const zeile = (ziel, symbol, name, unter = "") => `<a href="#/${ziel}" data-zu="1">${sym(symbol)}<span>${name}${unter ? `<small>${unter}</small>` : ""}</span><i>›</i></a>`;
+  const ziel = b => reiterSichtbar(b).some(([s]) => inOft(s)) ? reiterSichtbar(b).find(([s]) => !inOft(s))[0] : b;
+  const mehr = menueBereiche().filter(b => b !== "hilfe" && !reiterSichtbar(b).every(([s]) => inOft(s))).map(b => zeile(ziel(b), BEREICH_SYM[b], bereichName(b))).join("")
+    + ($("#app-beenden") ? `<button type="button" data-zu="1" ${kl("appBeenden")}><span>App beenden</span></button>` : "")
+    + (PERSON ? `<button type="button" data-zu="1" ${kl("personAbmelden")}>${sym("abmelden")}<span>Abmelden (${esc(PERSON)})</span></button>` : "");
+  const knopf = (aktion, symbol, name, pfeil = "<i>›</i>") => `<button type="button" data-zu="1" ${kl(aktion)}>${sym(symbol)}<span>${name}</span>${pfeil}</button>`;
+  const ansicht = knopf("farbeUmschalten", istDunkel() ? "sonne" : "mond", istDunkel() ? "Helle Darstellung" : "Dunkle Darstellung", "") + knopf("zumHeutigenTag", "heute", "Zum heutigen Tag")
+    + (seiteWeg("hilfe") || seitenName() === "hilfe" ? "" : `<button type="button" data-zu="1" id="menue-hilfe">${sym("hilfe")}<span>Hilfe zu ${esc(fensterTitel(seitenName()))}</span><i>›</i></button>`);
+  const gruppe = (k, inhalt) => !inhalt ? "" : oft.length ? `<h4 class="menue-gruppe" id="menue-${k}">${MENUE_GRUPPEN.find(([g]) => g === k)[1]}</h4><div class="menue" role="group" aria-labelledby="menue-${k}">${inhalt}</div>` : `<div class="menue">${inhalt}</div>`;
+  blatt(`<h3>Menü</h3>${gruppe("oft", oft.map(([s, n, y]) => zeile(s, y, n, s === "sicherung" ? menueGesichert() : "")).join(""))}${gruppe("mehr", mehr)}${gruppe("ansicht", ansicht)}
     <div class="knoepfe"><button type="button" ${kl("blattZu")}>Schließen</button></div>`);   // VoiceOver und TalkBack haben kein Escape, und den Bereich neben dem Blatt finden sie nicht
   document.querySelectorAll("#blatt-inh [data-zu]").forEach(a => a.addEventListener("click", blattZu));
+  $("#menue-hilfe")?.addEventListener("click", () => $("#titel-hilfe").click());   // wie das „?“ im Kopf (index.html): die Hilfe zur Seite gehört zur Seite Hilfe
+  if (PLATTFORM === "android" && oft.some(([s]) => s === "sicherung")) menueGesichertNachladen();
+}
+// Satz „Zuletzt gesichert …“ zu den Tagen seit der letzten Sicherung (null: noch nie).
+const gesichertText = t => t === null ? "Noch nie gesichert" : t === 0 ? "Zuletzt gesichert heute" : t === 1 ? "Zuletzt gesichert gestern" : `Zuletzt gesichert vor ${t} Tagen`;
+// Untertitel von „Sicherung“ im Menü in der Web-App: Dort ist die Datei-Sicherung dieses Geräts die einzige. Desktop und Server sichern jede Nacht
+// selbst (das Gerät kennt den Zeitpunkt nicht), die Android-App trägt ihn nach (menueGesichertNachladen).
+const menueGesichert = () => PLATTFORM === "browser" ? gesichertText(tageSeitSicherung()) : "";
+// Android-App: holt die letzte verschlüsselte Sicherung (GET /handysicherung) und setzt den Untertitel, solange das Menü offen ist; ohne Antwort keiner.
+async function menueGesichertNachladen() {
+  const l = await api("GET", "/handysicherung").then(s => s?.letzte, () => null);
+  const span = $('#blatt-inh a[href="#/sicherung"] span'), zeit = Date.parse(l?.ok ? l.zeit : "");
+  if (span && !span.querySelector("small") && !isNaN(zeit)) span.insertAdjacentHTML("beforeend", `<small>${gesichertText(Math.max(0, Math.floor((Date.now() - zeit) / 864e5)))}</small>`);
 }
 // ---- Darstellung: Design (Web/Handy), Farbe (Hell/Dunkel), Akzent
 // Die 6 Akzentfarben (seit 25.11.2026; keine eigene Farbe mehr). Gespeichert wird der Name; Profile tragen den Hex-Wert einer dieser Farben.
 const AKZENTE = {blau: "#007aff", gruen: "#30a14e", orange: "#ff9500", rot: "#ff3b30", violett: "#af52de", graphit: "#8e8e93"}, AKZENT_VORGABE = "blau";
 const AKZENT_NAMEN = {blau: "Blau", gruen: "Grün", orange: "Orange", rot: "Rot", violett: "Violett", graphit: "Graphit"};   // sichtbarer Name je Farbe
-// Farbmodus ohne gespeicherte Wahl: Automatisch, folgt dem System (seit 05.12.2026; index.html ohne data-theme, grundlage.css über prefers-color-scheme); Grundfarbe für die Statusleiste je Modus (F-F5, wie --bg in grundlage.css)
+// Farbmodus ohne gespeicherte Wahl: Automatisch, folgt dem System (seit 05.12.2026; index.html ohne data-theme, browserpruefung.js und darstellung() setzen es nach dem System); Grundfarbe für die Statusleiste je Modus (F-F5, wie --bg in grundlage.css)
 const FARBE_VORGABE = "auto", GRUND_DUNKEL = "#050608", GRUND_HELL = "#f2f3f7";
 // Bezug der Akzent-Helfer je Modus (design.md 4.1, Entscheidung Z1): Grundton (dunkel hellster, hell dunkelster Punkt des Verlaufs), Deckkraft des Glases
 // (hell 0,72 seit 29.11.2026: sonst Datenfarben unter 3:1 auf dem kräftigeren Grund), --tx-2. Muss zu grundlage.css passen (--bg-oben bzw. --bg-unten, --card, --tx-2).
@@ -346,13 +364,13 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
 // Wendet die gespeicherten Einstellungen an: Design (Web oder Handy, nur nach der Fensterbreite), Hell oder Dunkel, Glaseffekt, Hintergrund, Akzentfarbe (CSS-Variablen, Cookie für die Exporte, App-Symbol)
 // und den Platz der Schnell-Symbole.
 function darstellung() {
-  const f = speicher.l("ho_farbe", FARBE_VORGABE), a = speicher.l("ho_akzent", AKZENT_VORGABE), dunkel = istDunkel();
+  const a = speicher.l("ho_akzent", AKZENT_VORGABE), dunkel = istDunkel();
   document.body.dataset.design = weitMq.matches ? "web" : "handy";
   zeitSpalteAnpassen();
   if (glasName(speicher.l("ho_glas", GLAS_VORGABE)) === "aus") document.documentElement.dataset.glas = "aus"; else document.documentElement.removeAttribute("data-glas");
   const h = hintergrundName(speicher.l("ho_hintergrund", HINTERGRUND_VORGABE));   // Vorgabe ohne Attribut: gilt schon vor dem ersten Zeichnen
   if (h === HINTERGRUND_VORGABE) document.documentElement.removeAttribute("data-hintergrund"); else document.documentElement.dataset.hintergrund = h;
-  if (f === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.dataset.theme = f === "dunkel" ? "dark" : "light";
+  document.documentElement.dataset.theme = dunkel ? "dark" : "light";   // auch bei „Automatisch“: der Dunkel-Satz steht nur unter data-theme
   const c = akzentFarbe(a);
   document.documentElement.style.setProperty("--acc", c);
   document.documentElement.style.setProperty("--acc-t", schriftAufFarbe(c));
@@ -372,8 +390,6 @@ function darstellung() {
   document.querySelectorAll("meta[name=theme-color]").forEach(m => m.content = dunkel ? GRUND_DUNKEL : GRUND_HELL);
   einstellungKeks("ho_akzent_hex", c.replace("#", ""));      // der Server färbt damit die Exportdateien
   symbolFarbe(c);
-  // Schnell-Symbole: im Web-Design (Rechner) links unter dem Logo, am Handy oben in der Leiste vor dem Menü (Wunsch vom 17.11.2026)
-  schnellSymbole();
   const fk = $("#farb-knopf");
   if (fk) { fk.innerHTML = sym(dunkel ? "sonne" : "mond"); fk.title = dunkel ? "Helle Darstellung" : "Dunkle Darstellung"; fk.setAttribute("aria-label", fk.title); }
 }
@@ -459,6 +475,13 @@ function syncGeraeteHtml(liste, tage, eigenes) {
   };
   return `<h3 class="unter">Geräte</h3>${DEMO?.aktiv && liste.length ? `<p class="hinweis">${SYNC_BEISPIEL}</p>` : ""}${eigenes ? syncEigenesHtml(eigenes, !DEMO?.aktiv) : ""}${liste.map(zeile).join("")}${liste.length ? `<p class="hinweis">${SYNC_GERAET_NEU}</p>` : ""}`;
 }
+// Liste „Verbundene Handys“ an der Oberflächen-Freigabe (8794, seit 10.12.2026): Name grob (iPhone, iPad, Android-Handy), seit und zuletzt benutzt,
+// je Handy ein Knopf zum Abmelden; ohne Handy ein Hinweis. Alle Werte kommen aus der App und werden maskiert.
+function syncHandysHtml(liste) {
+  const zeile = h => `<p class="sync-geraet"><b>${esc(h.name)}</b><br><small>verbunden seit ${esc(zeitpunktText(h.seit))}<br>zuletzt benutzt ${esc(zeitpunktText(h.zuletzt))}</small></p>
+    <div class="knoepfe"><button type="button" class="gef" ${kl("syncHandyEntfernen", h.id, h.name)} aria-label="${esc(h.name)}, verbunden seit ${esc(zeitpunktText(h.seit))}, abmelden">Handy abmelden</button></div>`;
+  return `<h3 class="unter">Verbundene Handys</h3>${liste.length ? liste.map(zeile).join("") : `<p class="hinweis">Noch kein Handy verbunden.</p>`}`;
+}
 // ---- Sync mit anderen Geräten (nur in den lokalen Fassungen: Desktop, Android, iPhone)
 // Gründe, warum „Jetzt synchronisieren“ gesperrt ist (UX-Prüfung 05.12.2026: ein blasser Knopf ohne Grund ließ offen, was zu tun ist)
 const SYNC_GRUND_ORT = "Erst oben einen Speicherort einrichten.", SYNC_GRUND_PW = "Erst oben das Passwort festlegen.";
@@ -473,6 +496,25 @@ function syncSperrGrund(s, felder, ortKarte) {
   if (!s.passwort) return felder ? SYNC_GRUND_PW : SYNC_GRUND_PW_SICHERUNG;
   return "";
 }
+const QR_TAKT = 30000;                                         // ms: so oft lädt die Karte bei offenem QR (8794) neu
+let qrTakt = 0;
+// Arbeitet die Person gerade in der Karte? Fokus in einem Feld darin, ein geänderter Wert (auch ohne Fokus), ein aufgeklapptes details (außer
+// „Anderen Speicherort einrichten“: syncKarte merkt sich, ob es offen ist) oder eine Fehlermeldung; neu zeichnen würde all das verwerfen. Fokus auf einem Knopf zählt nicht (nach „Code anzeigen“ bliebe er sonst dort stehen).
+// Ein Hinweis (p.hinweis) zählt nicht: Nach jeder Aktion steht einer da, und nichts leert ihn, der Takt stünde sonst bis zum Verlassen der Seite.
+const karteInArbeit = box => (box.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) || [...box.querySelectorAll("input, textarea")].some(e => e.value !== e.defaultValue)
+  || !!box.querySelector("details[open]:not(#sync-andere), [id$=-meldung] .fehler");
+// Hält Code und „Verbundene Handys“ aktuell, solange der QR für 8794 offen ist: nach QR_TAKT die Karte neu, nur bei sichtbarer Seite und wenn
+// niemand in der Karte arbeitet (karteInArbeit); sonst später noch einmal versuchen. offen = false hält den Zeitgeber an.
+function qrTaktStellen(offen) {
+  clearTimeout(qrTakt);
+  if (!offen) return;
+  qrTakt = setTimeout(() => {
+    const box = $("#sync-karte");
+    if (!box) return;
+    if (document.hidden || karteInArbeit(box)) qrTaktStellen(true);
+    else syncKarte();
+  }, QR_TAKT);
+}
 // Seite Synchronisieren: die Karte mit Stand, Passwort und „Jetzt synchronisieren“, darunter je Thema eine Karte (Konflikte, Speicherorte,
 // GitHub, Koppeln), jede mit eigenem Meldungsfeld; ohne Speicherort stehen dessen Karten (Cloud-Ordner, Server, Im selben Netz, GitHub) vor der Hauptkarte. Felder und Aktionen sind dieselben wie in der einen Karte bis 26.11.2026.
 async function syncKarte(stand, hinweis) {
@@ -482,6 +524,7 @@ async function syncKarte(stand, hinweis) {
   catch (e) { box.innerHTML = `<div class="card"><h2>Mit anderen Geräten synchronisieren</h2>${meldung(e.message)}</div>`; return; }
   if (!$("#sync-karte")) return;
   syncSymbol(s);
+  qrTaktStellen(!!s.oberflaeche?.qr);
   if (!SYNC_ALLE && syncFuehren(s)) { syncFuehrungZeigen($("#sync-karte"), s); syncZumGeraet(); return; }   // noch nichts eingerichtet: geführt (M6)
   const l = s.letzter, fern = !!s.fern, desktop = s.plattform === "desktop" && !fern, browser = s.plattform === "browser", server = s.plattform === "server", bereit = syncEingerichtet(s) && s.passwort;
   const lokal = desktop || s.plattform === "android";                // Fassungen mit eigenem Speicherort (Server, dieses Gerät)
@@ -489,41 +532,46 @@ async function syncKarte(stand, hinweis) {
   const letzter = !l ? "noch nie" : zeitpunktText(l.zeit);   // „fehlgeschlagen“ steht in der Beschriftung: Datum und Wort zusammen sprengten bei 375 px die Zeile
   // Geräteliste: eingerichtet an ihrem Platz, sonst erst nach Passwort und „Jetzt synchronisieren“ (UX-Prüfung 05.12.2026: Einrichtung zuerst)
   const geraete = fern ? "" : syncGeraeteHtml(s.andere_geraete || [], s.veraltet_tage, s.dieses_geraet), grund = bereit ? "" : syncSperrGrund(s, desktop || server, !browser || modulAn("github"));
-  // Ohne Speicherort kommt die Einrichtung zuerst: die Karten der Speicherorte stehen dann vor der Hauptkarte, eingerichtet darunter
-  const orte = (desktop ? syncOrdnerKarte(s) : "") + (lokal ? syncServerKarte(s) + syncNetzKarte(s, desktop) : "") + (fern || !modulAn("github") ? "" : syncGithubKarte(s));
-  const vorn = !syncEingerichtet(s);
-  $("#sync-karte").innerHTML = `${vorn ? orte : ""}<div class="card"><h2>Mit anderen Geräten synchronisieren</h2>
-      ${wegeHtml(PERSON ? "anmeldedienst" : fern ? "fern" : browser && NETZ ? "netz" : s.plattform)}
+  // Ohne Speicherort kommt die Einrichtung zuerst: die Karten der Speicherorte stehen dann vor der Hauptkarte. Eingerichtet (U10): oben die Statuszeile,
+  // die eingerichteten Speicherorte gleich unter der Hauptkarte, Wege und übrige Speicherorte im Aufklapper „Anderen Speicherort einrichten“
+  const orte = syncOrte(s, desktop, lokal, fern), vorn = !syncEingerichtet(s), status = !vorn && !fern;
+  syncStatusStand = status ? s : null;
+  const wege = wegeHtml(PERSON ? "anmeldedienst" : fern ? "fern" : browser && NETZ ? "netz" : s.plattform, browser && NETZ), andereOffen = !!$("#sync-andere")?.open;
+  // Rückmeldungen von „Jetzt synchronisieren“ stehen gleich unter dem Knopf: eingerichtet in der Statuszeile oben, sonst am Ende der Karte
+  const meldungen = `<div id="sync-meldung" role="status">${lokalesNetzHinweisZeigen(s) ? lokalesNetzHinweis() : ""}${hinweis ? `<p class="hinweis">${esc(hinweis)}</p>` : ""}</div>`;
+  const aktiv = orte.filter(o => o[0]).map(o => o[1]).join(""), andere = orte.filter(o => !o[0]).map(o => o[1]).join("");
+  $("#sync-karte").innerHTML = `${vorn ? aktiv + andere : ""}<div class="card"><h2>Mit anderen Geräten synchronisieren</h2>
+      ${status ? syncStatusHtml(s, bereit) + meldungen : wege}
       ${fern ? "" : server ? `<p class="hinweis">Handy und Windows-App legen ihre Einträge verschlüsselt hier ab. Mit dem Passwort synchronisiert auch diese Seite selbst und zeigt dann denselben Stand wie die Geräte.</p>
       ${window.isSecureContext ? `<div class="zeile"><span>Web-App fürs Handy (läuft auch ohne Verbindung)</span><a class="btn" href="mobil/">Öffnen</a></div>`
         : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 15 Minuten und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
       <ol class="hinweis"><li>„Jetzt synchronisieren“ wählen, dann „Meine Sync-Datei speichern“ und die Datei in den Sync-Ordner der anderen Geräte legen (zum Beispiel in iCloud Drive; eine ältere Datei ersetzen).</li>
       <li>Aus demselben Ordner die Datei des anderen Geräts wählen („Datei eines anderen Geräts einlesen“).</li></ol>` : `<p class="hinweis">Hält Handy und Windows-App auf demselben Stand: Jedes Gerät legt seine Einträge verschlüsselt in denselben Cloud-Ordner und liest die der anderen. Dafür braucht es keinen eigenen Server und keinen fremden Dienst.</p>
       <div class="zeile"><span>Ordner</span><b>${s.ziel.eingerichtet ? esc(HANDY_ZIEL[s.ziel.art]) : "nicht eingerichtet"}</b></div>`}
-      <div class="zeile"><span>Geräte beim Synchronisieren<br><small>dieses mitgezählt${s.geraete_weg ? `, ${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : ""}</small></span><b>${s.geraete_aktiv}</b></div>
+      ${status ? "" : `<div class="zeile"><span>Geräte beim Synchronisieren<br><small>dieses mitgezählt${s.geraete_weg ? `, ${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : ""}</small></span><b>${s.geraete_aktiv}</b></div>`}
       ${bereit ? geraete : ""}
-      <div class="zeile"><span class="bez">Zuletzt synchronisiert${l && l.ok ? `<small>${anzahlText(l.geraete, "ein anderes Gerät", "andere Geräte")} gelesen, ${anzahlText(l.uebernommen, "eine Änderung", "Änderungen")} übernommen</small>` : l ? "<small>fehlgeschlagen</small>" : ""}</span><b>${esc(letzter)}</b></div>
+      ${status ? "" : `<div class="zeile"><span class="bez">Zuletzt synchronisiert${l ? `<small>${syncLaufText(l)}</small>` : ""}</span><b>${esc(letzter)}</b></div>`}
       ${l && !l.ok ? meldung(l.fehler) : ""}
       ${s.fehler_text ? meldung(s.fehler_text) : ""}
-      ${l && l.uebersprungen ? `<p class="hinweis">${uebersprungenText(l.uebersprungen)}</p>` : ""}
+      ${l && l.uebersprungen ? `<p class="hinweis" id="sync-uebersprungen">${uebersprungenText(l.uebersprungen)}</p>` : ""}
       ${!l && !fern ? `<p class="hinweis"><b>Vor dem ersten Synchronisieren:</b> Einträge, die nur auf einem Gerät stehen, kommen ohne Rückfrage auf alle anderen. Gefragt wirst du nur, wenn derselbe Tag auf zwei Geräten verschieden ist. Deshalb vorher auf jedem Gerät nachsehen, ob dort nur echte Einträge stehen.</p>` : ""}
       ${l && l.gesperrt ? `<p class="hinweis"><b>Ein anderes Gerät wartet:</b> Um seine Einträge zu lesen, hier einmal das Passwort eingeben (dasselbe wie dort).</p>` : ""}
       ${fern ? "" : s.passwort ? `<label for="sync-pw">Passwort (nur nötig, wenn ein neues Gerät dazukommt)</label><input type="password" id="sync-pw" autocomplete="current-password">${desktop || server ? `
       <details class="auf"><summary>Passwort neu festlegen (auch wenn das alte vergessen ist)</summary>
       <p class="hinweis">Das neue Passwort gilt ab sofort fürs Synchronisieren und für neue Sicherungen. Danach auf jedem anderen Gerät dasselbe neue Passwort festlegen. Ältere Sicherungen öffnet weiter nur das alte Passwort. Deine Einträge bleiben unberührt.</p>
-      <label for="sync-pw1">Neues Passwort (mindestens 8 Zeichen)</label><input type="password" id="sync-pw1" autocomplete="current-password">
+      <label for="sync-pw1">Neues Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen)</label><input type="password" id="sync-pw1" autocomplete="current-password">
       <label for="sync-pw2">Neues Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">
-      <div class="knoepfe"><button ${kl("syncPasswort")}>Neues Passwort festlegen</button></div></details>` : ""}` : desktop || server ? `<label for="sync-pw1">Passwort für Synchronisieren und Sicherung (mindestens 8 Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">
+      <div class="knoepfe"><button ${kl("syncPasswort")}>Neues Passwort festlegen</button></div></details>` : ""}` : desktop || server ? `<label for="sync-pw1">Passwort für Synchronisieren und Sicherung (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">
       <label for="sync-pw2">Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">
       <div class="knoepfe"><button ${kl("syncPasswort")}>Passwort festlegen</button></div>
-      <p class="hinweis"><b>Ohne dieses Passwort sind die ${server ? "Dateien am Speicherort" : "Dateien im Cloud-Ordner"} nicht lesbar.</b> Es wird nirgends gespeichert. Ein vergessenes Passwort kann niemand auslesen. Du kannst aber jederzeit ein neues festlegen; ältere Sicherungen öffnet weiter nur das alte.</p>` : `<p class="hinweis">Erst unter ${esc(weg("sicherung"))}, Karte „Passwort der Sicherung“, ein Passwort festlegen. Auf allen Geräten dasselbe Passwort verwenden.</p>`}
+      <p class="hinweis"><b>Ohne dieses Passwort sind die ${server ? "Dateien am Speicherort" : "Dateien im Cloud-Ordner"} nicht lesbar.</b> Es wird nirgends gespeichert. Ein vergessenes Passwort kann niemand auslesen. Du kannst aber jederzeit ein neues festlegen; ältere Sicherungen öffnet weiter nur das alte.</p>` : `<p class="hinweis">Erst unter ${esc(weg("sicherung"))}, Karte „Sichern“, Abschnitt „Passwort der Sicherung“, ein Passwort festlegen. Auf allen Geräten dasselbe Passwort verwenden.</p>`}
       ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 15 Minuten${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
-      <div class="knoepfe"><button class="prim" ${kl("syncJetzt")}${bereit ? "" : ' disabled aria-describedby="sync-grund"'}>Jetzt synchronisieren</button>
+      ${status && !(browser && bereit) ? "" : `<div class="knoepfe">${status ? "" : syncJetztKnopf(bereit)}
         ${browser && bereit && l && l.ok ? `<a class="btn" href="api/abgleich/datei">Meine Sync-Datei speichern</a>` : ""}
-        ${browser && bereit ? `<button type="button" ${kl("syncDateiWaehlen")}>Datei eines anderen Geräts einlesen</button><input type="file" id="sync-datei" accept=".zsich,application/octet-stream" hidden data-wechsel="syncEinlesen">` : ""}</div>
+        ${browser && bereit ? `<button type="button" ${kl("syncDateiWaehlen")}>Datei eines anderen Geräts einlesen</button><input type="file" id="sync-datei" accept=".zsich,application/octet-stream" hidden data-wechsel="syncEinlesen">` : ""}</div>`}
       ${grund ? `<p class="hinweis" id="sync-grund">${esc(grund)}</p>` : ""}${bereit ? "" : geraete}
-      <div id="sync-meldung" role="status">${lokalesNetzHinweisZeigen(s) ? lokalesNetzHinweis() : ""}${hinweis ? `<p class="hinweis">${esc(hinweis)}</p>` : ""}</div></div>
-    ${syncKonflikteKarte(s)}${vorn ? "" : orte}
+      ${status ? "" : meldungen}</div>
+    ${vorn ? "" : aktiv}${syncKonflikteKarte(s)}${status && (wege || andere) ? `<details class="auf sync-andere" id="sync-andere"${andereOffen ? " open" : ""}><summary>${SYNC_ANDERE}</summary>${wege ? `<div class="sync-wege">${wege}</div>` : ""}${andere}</details>` : vorn ? "" : andere}
     ${server || browser || fern || !modulAn("koppeln") ? "" : syncKoppelnKarte(s)}`;
   beschriften($("#sync-karte")); syncZumGeraet();
 }
@@ -538,6 +586,57 @@ function syncKonflikteKarte(s) {
       ${konflikte ? `<p class="hinweis">Diese Einträge wurden auf zwei Geräten verschieden geändert. Bis du entscheidest, gilt hier der Eintrag dieses Geräts. Die App überschreibt nichts von selbst.</p>${konflikte}
       <p class="hinweis" id="sync-alle">Alle auf einmal</p><div class="knoepfe" role="group" aria-labelledby="sync-alle"><button ${kl("syncAlle", "hier")}>Überall dieses Gerät</button><button ${kl("syncAlle", "dort")}>Überall das andere Gerät</button></div>` : `<p class="hinweis">Keine. Wird derselbe Tag auf zwei Geräten verschieden geändert, erscheint er hier, und du entscheidest, welcher Eintrag gilt.</p>`}
       <div id="sync-k-meldung" role="status"></div></div>`;
+}
+// Speicherorte dieser Fassung als [eingerichtet, Karte]: Cloud-Ordner (Windows), eigener Server und „Im selben Netz“ (Windows, Android), GitHub (Modul).
+function syncOrte(s, desktop, lokal, fern) {
+  return [desktop && [!!s.ordner, syncOrdnerKarte(s)], lokal && [!!s.server, syncServerKarte(s)], lokal && [!!(s.freigabe || s.oberflaeche), syncNetzKarte(s, desktop)],
+    !fern && modulAn("github") && !(s.plattform === "browser" && NETZ && !s.github) && [!!s.github, syncGithubKarte(s)]].filter(Boolean);
+}
+const SYNC_ANDERE = "Anderen Speicherort einrichten";
+// Ampel der Statuszeile (U10): Lage (zugleich Klasse) zu [Zeichen, Wort]; nie nur die Farbe
+const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"]};
+const SYNC_TAG_MS = 864e5;                                       // ein Kalendertag zwischen zwei UTC-Mitternächten
+const SYNC_TAG_MIN = 24 * 60;                                      // ab einem Tag nennt „zuletzt“ das Datum statt „vor … Std.“
+// Ist am Sync etwas zu tun (Fehler, Passwort nötig, Konflikt, Anmeldung, ein Ziel gescheitert)? Gleiche Regel für Wolke und Statuszeile.
+function syncRot(s) {
+  const l = s.letzter;
+  return !!(l && (!l.ok || l.gesperrt)) || s.konflikte.length > 0 || !!s.server_anmeldung?.fehler || !!s.fehler_ziele?.length;
+}
+// Zeitpunkt t als „gerade eben“, „vor 5 Min.“, „vor 3 Std.“, ab einem Tag „am TT.MM.JJJJ, hh:mm“ (eine nachgehende Uhr ergibt nie eine negative Zahl).
+function syncVorText(t) {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(t)) / 60000));
+  return min < 1 ? "gerade eben" : min < 60 ? `vor ${min} Min.` : min < SYNC_TAG_MIN ? `vor ${Math.floor(min / 60)} Std.` : `am ${zeitpunktText(t)}`;
+}
+// Kalendertage seit dem Datum des Zeitpunkts t wie zutun (Datum vorn im Text gegen heute nach der Uhr des Geräts); unlesbar NaN, also nie „alt“.
+function syncTageSeit(t, jetzt = new Date()) {
+  return Math.round((Date.UTC(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate()) - Date.parse(String(t).slice(0, 10))) / SYNC_TAG_MS);
+}
+// Lage der Ampel: rot vor offen vor alt (letzter Erfolg ab der Grenze alt_tage von „Zu tun“) vor ok.
+function syncLage(s) {
+  const l = s.letzter;
+  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : "ok";
+}
+// Ergebnis eines Laufs: wie viele Geräte gelesen und Änderungen übernommen, sonst „fehlgeschlagen“.
+const syncLaufText = l => l.ok ? `${anzahlText(l.geraete, "ein anderes Gerät", "andere Geräte")} gelesen, ${anzahlText(l.uebernommen, "eine Änderung", "Änderungen")} übernommen` : "fehlgeschlagen";
+// Zeile unter dem Wort der Statuszeile: „zuletzt …“, Zahl der Geräte, abgemeldete Geräte, Ergebnis des letzten Laufs.
+const syncStatusTeile = s => [s.letzter ? `zuletzt ${syncVorText(s.letzter.zeit)}` : "", anzahl(s.geraete_aktiv, "Gerät", "Geräte"),
+  s.geraete_weg ? `${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : "", s.letzter ? syncLaufText(s.letzter) : ""].filter(Boolean).join(" · ");
+const SYNC_STATUS_TAKT = 60000;                                    // „zuletzt vor … Min.“ folgt bei offener Seite der Uhr; die Karte zeichnet nur der Sync neu
+let syncStatusStand = null;                                         // Antwort von GET /abgleich der zuletzt gezeichneten Statuszeile
+// Minutentakt: setzt nur die Zeile „zuletzt …“ neu (textContent, nur bei Änderung), nicht bei verborgener App und ohne Statuszeile.
+function syncStatusLaufend() {
+  const zeile = syncStatusStand && !document.hidden && $("#sync-status small");
+  if (!zeile) return;
+  const text = syncStatusTeile(syncStatusStand);
+  if (zeile.textContent !== text) zeile.textContent = text;
+}
+// Knopf „Jetzt synchronisieren“; ohne Passwort gesperrt mit Verweis auf den Grund.
+const syncJetztKnopf = bereit => `<button class="prim" ${kl("syncJetzt")}${bereit ? "" : ' disabled aria-describedby="sync-grund"'}>Jetzt synchronisieren</button>`;
+// Statuszeile oben in der Hauptkarte (eingerichtet): Ampel mit Zeichen und Wort, wann zuletzt, Zahl der Geräte, „Jetzt synchronisieren“.
+function syncStatusHtml(s, bereit) {
+  const lage = syncLage(s), [zeichen, wort] = SYNC_AMPEL[lage], teile = syncStatusTeile(s);
+  return `<div class="sync-status" id="sync-status"><p class="sync-stand"><span class="sync-ampel ${lage}" aria-hidden="true">${zeichen}</span><span><b>${wort}</b><small>${esc(teile)}</small></span></p>
+      <div class="knoepfe">${syncJetztKnopf(bereit)}</div></div>`;
 }
 // Karte „Cloud-Ordner“ (Desktop): Pfad des Ordners, den alle Geräte sehen.
 function syncOrdnerKarte(s) {
@@ -584,8 +683,8 @@ function lokalesNetzPruefen() { if (!document.hidden && !lokalesNetzFehlt()) lok
 
 // ---- Selbst-Update der Android-App (Schnittstelle U, A6): Ohne „Unbekannte Apps installieren“ installiert die Hülle nie, darum ein Hinweis mit Weg dorthin.
 const UPDATE_ERLAUBNIS_FEHLT = "Für automatische Updates einmal „Unbekannte Apps installieren“ für die Zeiterfassung erlauben.";
-const UPDATE_GERAETE_SEITE = "#/einstellungen/geraete";   // dort steht die Karte „Neue Version“ mit dem Fehler des letzten Versuchs
-const UPDATE_NICHT_INSTALLIERT = "Update nicht installiert. Mehr unter";   // danach weg() zur Geräte-Seite
+const UPDATE_SEITE = "#/einstellungen/ueber";   // dort steht die Karte „Neue Version“ mit dem Fehler des letzten Versuchs (U11, 09.12.2026)
+const UPDATE_NICHT_INSTALLIERT = "Update nicht installiert. Mehr unter";   // danach weg() zu „Über die App“
 // Fehlt der Android-App die Erlaubnis? Nur die Hülle kennt updateErlaubt; Windows, Server und Browser haben sie nicht (dann nie ein Hinweis).
 function updateErlaubnisFehlt() { return window.ZeiterfassungHuelle?.updateErlaubt?.() === false; }
 // Hinweis mit Knopf „Einstellung öffnen“, solange die Erlaubnis fehlt; u: Antwort von GET /api/update. Bei art "link" oder mit
@@ -599,11 +698,11 @@ function updateErlaubnisHinweis(u) {
 function updateErlaubnisOeffnen() { window.ZeiterfassungHuelle?.updateErlaubnisOeffnen?.(); }
 // Zurück in der App (etwa aus der Systemeinstellung): Ist die Erlaubnis jetzt da, verschwinden die Hinweise, ohne die Seite neu zu zeichnen.
 function updateErlaubnisPruefen() { if (!document.hidden && !updateErlaubnisFehlt()) document.querySelectorAll(".update-erlaubnis").forEach(e => e.remove()); }
-// Rückruf der Hülle nach jedem Installationsergebnis (nur ein Wahrheitswert, nie ein Text von Android): Auf der Geräte-Seite neu zeichnen
+// Rückruf der Hülle nach jedem Installationsergebnis (nur ein Wahrheitswert, nie ein Text von Android): Auf „Über die App“ neu zeichnen
 // (lädt GET /api/update und zeigt dessen Feld fehler), sonst bei einem Fehlschlag ein kurzer Hinweis dorthin.
 function updateAntwort(ok) {
-  if (location.hash.startsWith(UPDATE_GERAETE_SEITE)) zeigen();
-  else if (ok !== true) toast(`${UPDATE_NICHT_INSTALLIERT} ${weg("einstellungen", "geraete")}.`);
+  if (location.hash.startsWith(UPDATE_SEITE)) zeigen();
+  else if (ok !== true) toast(`${UPDATE_NICHT_INSTALLIERT} ${weg("einstellungen", "ueber")}.`);
 }
 // Öffnet die Einstellungen dieser App; Android fragt nach zweimal Ablehnen nicht mehr selbst.
 function lokalesNetzEinstellungen() { window.ZeiterfassungHuelle?.einstellungenOeffnen?.(); }
@@ -628,16 +727,18 @@ function syncServerKarte(s) {
 function syncNetzKarte(s, desktop) {
   return `<div class="card"><h2>Im selben Netz</h2>
       <div class="zeile"><span>Dieses Gerät als Speicherort<br><small>ohne eigenen Server und ohne Cloud: Die anderen Geräte im selben WLAN oder VPN synchronisieren direkt mit diesem, solange die App hier läuft</small></span><input type="checkbox" ${s.freigabe ? "checked" : ""} data-wechsel="syncFreigabe" aria-label="Dieses Gerät als Speicherort"></div>
-      ${s.freigabe_pausiert ? `<p class="hinweis">${SYNC_PAUSIERT}</p>` : ""}
+      ${s.freigabe_pausiert && !s.netz_frage ? `<p class="hinweis">${SYNC_PAUSIERT}</p>` : ""}
+      ${s.netz_frage ? `<p class="hinweis"><b>Ist das dein Heimnetz?</b> ${SYNC_NETZ_FRAGE}</p><div class="knoepfe"><button type="button" ${kl("syncNetzBestaetigen")}>Ja, mein Heimnetz</button></div>` : ""}
       ${s.freigabe ? `<p class="hinweis">Auf den anderen Geräten unter „Eigener Server als Speicherort“ eintragen: <b>${s.freigabe_adressen.map(esc).join("</b> oder <b>") || "die IP-Adresse dieses Geräts mit :8793"}</b> (die IP, kein Gerätename). Erreichbar sind nur die verschlüsselten Sync-Dateien, nicht die App. ${SYNC_IM_NETZ} Fragt Windows nach dem Netzzugriff: für private Netze erlauben.</p>` : ""}
       ${desktop ? `<div class="zeile"><span>Diese Zeiterfassung am iPhone oder iPad bedienen<br><small>ohne Server und ohne Synchronisieren: Das Handy öffnet im selben WLAN oder VPN die Oberfläche dieses Rechners, solange die App hier läuft</small></span><input type="checkbox" ${s.oberflaeche ? "checked" : ""} data-wechsel="syncOberflaeche" aria-label="Diese Zeiterfassung am iPhone oder iPad bedienen"></div>
-      ${s.oberflaeche ? (s.oberflaeche.qr ? `<div class="koppel-qr">${s.oberflaeche.qr}</div><p class="hinweis">Am Handy die Kamera auf den Code halten und den Link öffnen (iPhone: Safari). Als Lesezeichen sichern oder über Teilen → „Zum Home-Bildschirm“ ablegen. Das Handy zeigt und ändert dann die Daten dieses Rechners. <b>Den Code niemandem zeigen:</b> Wer ihn hat, kann im selben Netz deine Zeiten lesen und ändern. Die Verbindung ist nicht verschlüsselt, deshalb nur im eigenen WLAN oder VPN nutzen. Aus- und wieder Einschalten macht den alten Code ungültig. Am Handy gilt der Zugang 30 Tage, danach den Code noch einmal scannen. Fragt Windows nach dem Netzzugriff: für private Netze erlauben.</p>` : `<p class="hinweis">Dieser Rechner ist gerade in keinem Netz. Bitte WLAN oder Netzwerkkabel prüfen.</p>`) : ""}` : ""}
+      ${s.oberflaeche ? (s.oberflaeche.qr ? `<div class="koppel-qr">${s.oberflaeche.qr}</div><p class="hinweis">Am Handy die Kamera auf den Code halten und den Link öffnen (iPhone: Safari). Als Lesezeichen sichern oder über Teilen → „Zum Home-Bildschirm“ ablegen. Das Handy zeigt und ändert dann die Daten dieses Rechners. <b>Den Code niemandem zeigen:</b> Wer ihn hat, kann im selben Netz deine Zeiten lesen und ändern. Die Verbindung ist nicht verschlüsselt, deshalb nur im eigenen WLAN oder VPN nutzen. Der Code gilt ${esc(s.oberflaeche.code_minuten)} Minuten und nur für ein Handy. Danach zeigt die Karte von selbst einen neuen. Am Handy gilt der Zugang ${esc(s.oberflaeche.tage)} Tage nach der letzten Nutzung, danach den Code noch einmal scannen. Aus- und wieder Einschalten meldet alle Handys ab. Fragt Windows nach dem Netzzugriff: für private Netze erlauben.</p>${syncHandysHtml(s.oberflaeche.handys || [])}` : `<p class="hinweis">Dieser Rechner ist gerade in keinem Netz. Bitte WLAN oder Netzwerkkabel prüfen.</p>`) : ""}` : ""}
       <div id="sync-netz-meldung" role="status"></div></div>`;
 }
 // Karte „GitHub als Speicherort“: verbunden mit Repo und Trennen, sonst die Anleitung mit Repo und Token.
 function syncGithubKarte(s) {
   return `<div class="card"><h2>GitHub als Speicherort</h2>${s.github ? `<div class="zeile"><span>Verbunden mit<br><b>${esc(s.github.repo)}</b><br><small>${s.github.privat ? "privates Repo" : "öffentliches Repo"}</small></span></div>
-      ${s.github.privat ? "" : `<p class="hinweis"><b>Dieses Repo ist öffentlich.</b> Deine Sync-Dateien sind verschlüsselt, aber jeder kann sie abrufen. Sicherer ist ein privates Repo.</p>`}
+      ${s.github.privat ? "" : `<p class="hinweis"><b>Dieses Repo ist öffentlich.</b> Jeder kann deine verschlüsselten Sync-Dateien abrufen. Stelle es bei GitHub auf privat; neu verbinden geht nur mit einem privaten Repo.</p>`}
+      ${s.plattform === "browser" && NETZ ? `<p class="hinweis">${SYNC_GITHUB_NUR_SERVER}</p>` : ""}
       <div id="sync-gh-meldung" role="status"></div><div class="knoepfe"><button type="button" class="gef" ${kl("syncGithubTrennen")}>Verbindung trennen</button></div>` : `<p class="hinweis">Von überall erreichbar, ohne eigenen Server und ohne VPN: Jedes Gerät legt seine Einträge verschlüsselt in ein eigenes Repo bei GitHub. ${GITHUB_PRIVAT} So richtest du es ein:</p>
       <ol class="hinweis"><li>Bei GitHub ein leeres, privates Repo nur zum Synchronisieren anlegen.</li><li>Unter Settings → Developer settings → Fine-grained tokens ein Token anlegen: nur für dieses Repo, Berechtigung „Contents: Read and write“.</li><li>Repo und Token hier eintragen. Weitere Geräte bekommen beides beim Koppeln per Code von selbst.</li></ol>
       <label for="sync-gh-repo">Repo (konto/name)</label><input type="text" id="sync-gh-repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="konto/name">
@@ -669,15 +770,10 @@ const WEGE_NICHT = {netz: "Direkt mit der Windows-App oder per Code geht es in d
   fern: "Du bedienst hier die Zeiterfassung auf deinem Rechner. Alles, was du einträgst, steht sofort dort: Es gibt nichts zu synchronisieren. Das Synchronisieren mit weiteren Geräten richtest du am Rechner ein."};
 const WEG_GITHUB = "<b>GitHub</b>: ein eigenes Repo als Speicherort, von überall erreichbar.";
 // Zeigt die Wege zum Sync, die diese Fassung wirklich hat (WEGE, GitHub nur bei eingeschaltetem Modul), und was in ihr nicht geht.
-function wegeHtml(art) {
-  const wege = art === "fern" ? [] : [...(WEGE[art] || []), ...(modulAn("github") ? [`${WEG_GITHUB} ${GITHUB_PRIVAT}`] : [])];
+// ohneGithub: Web-App vom eigenen Server (…/mobil/), dort spricht der Rechenkern nur mit diesem Server (server.WORKER_CSP).
+function wegeHtml(art, ohneGithub) {
+  const wege = art === "fern" ? [] : [...(WEGE[art] || []), ...(modulAn("github") && !ohneGithub ? [`${WEG_GITHUB} ${GITHUB_PRIVAT}`] : [])];
   return `${wege.length ? `<p class="hinweis"><b>So synchronisiert diese Fassung:</b></p><ul class="hinweis">${wege.map(w => `<li>${w}</li>`).join("")}</ul>` : ""}${WEGE_NICHT[art] ? `<p class="hinweis">${WEGE_NICHT[art]}</p>` : ""}`;
-}
-// Schnell-Symbole: im Web-Design (Rechner) links unter dem Logo, am Handy oben in der Leiste vor dem Menü (Wunsch vom 17.11.2026); das „?“ zur Seite als erstes (Auftrag 23.11.2026),
-// danach Lupe, Sync, Hell/Dunkel, Heute (Auftrag 29.11.2026)
-function schnellSymbole() {
-  const web = document.body.dataset.design === "web", ziel = web ? $("#schnell") : $(".kopfleiste");
-  if (ziel) for (const id of ["titel-hilfe", "suche-knopf", "sync-symbol", "farb-knopf", "zu-heute", "abmelden-knopf"]) { const k = $("#" + id); if (k && k.parentNode !== ziel) web ? ziel.append(k) : ziel.insertBefore(k, $("#menue")); }
 }
 // Desktop-Fassung: in welchem Browser das Fenster der App aufgeht. erstesMal: Frage auf der Übersicht, solange nichts gewählt ist und es eine Wahl gibt.
 async function browserWahlHtml(erstesMal) {
@@ -699,7 +795,7 @@ function sichernBand() {
   if (!sichernFaellig() || seitenName() === "sicherung" || !modulAn("sicherung")) return "";
   if (seitenName() === "start" && ZUTUN_IDS.some(id => String(id).startsWith("sicherung-"))) return "";   // auf der Übersicht sagt es die Karte „Zu tun“
   const tage = tageSeitSicherung(), rot = tage !== null && tage >= KONFIG.sicherung_rot_tage;
-  return `<div class="demo-band${rot ? " rot" : ""}" id="sichern-band" role="status"><span><b>${tage === null ? "Noch nie gesichert" : `Seit ${tage} Tagen nicht gesichert`}</b> · Deine Daten liegen nur auf diesem Gerät</span><a class="btn" href="#/sicherung">Jetzt sichern</a></div>`;
+  return `<div class="demo-band${rot ? " rot" : ""}" id="sichern-band" role="status"><span><b>${tage === null ? "Noch nie gesichert" : `Seit ${tage} Tagen nicht gesichert`}</b><span class="band-lang"> · Deine Daten liegen nur auf diesem Gerät</span></span><a class="btn" href="#/sicherung">Jetzt sichern</a></div>`;
 }
 // iPhone und iPad: Nur als App vom Home-Bildschirm behält das Gerät die Daten auf Dauer; im Safari-Tab löscht es sie nach einigen Wochen ohne Besuch.
 function heimBand() {
@@ -708,15 +804,15 @@ function heimBand() {
 }
 // Band „Neue Version bereit“ mit „Neu laden“ (fester Text, lädt erst auf Klick).
 function neueVersionBand() {
-  return `<div class="demo-band" id="neu-version"><span><b>Neue Version bereit</b> · In diesem Fenster läuft noch die alte Fassung</span><button ${kl("neuLaden")}>Neu laden</button></div>`;
+  return `<div class="demo-band" id="neu-version"><span><b>Neue Version bereit</b><span class="band-lang"> · In diesem Fenster läuft noch die alte Fassung</span></span><button ${kl("neuLaden")}>Neu laden</button></div>`;
 }
 // Hinweisbänder über jeder Seite: Demo, „Als App ablegen“, Sicherung fällig, neue Version, Konflikte.
 function baender() {
   return demoBanner() + heimBand() + sichernBand()
     + (NEUE_VERSION ? neueVersionBand() : "")
-    + (KONFLIKTE && seitenName() !== "sync" ? `<div class="demo-band"><span><b>${KONFLIKTE === 1 ? "Ein Konflikt" : KONFLIKTE + " Konflikte"} nach dem Synchronisieren</b> · auf zwei Geräten verschieden geändert</span><a class="btn" href="#/sync">Entscheiden</a></div>` : "");
+    + (KONFLIKTE && seitenName() !== "sync" ? `<div class="demo-band"><span><b>${KONFLIKTE === 1 ? "Ein Konflikt" : KONFLIKTE + " Konflikte"} nach dem Synchronisieren</b><span class="band-lang"> · auf zwei Geräten verschieden geändert</span></span><a class="btn" href="#/sync">Entscheiden</a></div>` : "");
 }
-// ---- Rundgang (funktionen.md 6.2, Stand Auftrag 29.11.2026): kurze Seiten im Blatt (vier oder fünf), nach der Einrichtung als Frage mit Ja/Später (start.js rundgangAngebot) und jederzeit aus der Hilfe („Wie fange ich an?“); in der Grundlage, weil
+// ---- Rundgang (funktionen.md 6.2, Stand Auftrag 29.11.2026): kurze Seiten im Blatt (vier oder fünf), nach der Einrichtung als Frage mit „Rundgang starten“/„Später“ (start.js rundgangAngebot) und jederzeit aus der Hilfe („Wie fange ich an?“); in der Grundlage, weil
 // die Aktionen (anlauf.js AKTIONEN) ihn von dort öffnen. Seiten zu abgeschalteten Modulen und ohne Homeoffice fallen weg.
 // Zählt Teile als Text auf („a, b und c“, bindewort statt „und“, z. B. „oder“); leere Teile (abgeschaltetes Modul) fallen weg. Für Rundgang, Hilfe und Seiten.
 const aufzaehlung = (teile, bindewort = "und") => { const t = teile.filter(Boolean); return t.length > 1 ? t.slice(0, -1).join(", ") + ` ${bindewort} ` + t.at(-1) : t.join(""); };
@@ -732,7 +828,7 @@ const RUNDGANG_SEITEN = [
     const aus = aufzaehlung([modulAn("export") && "Export", (modulAn("monatsnachweis") || modulAn("nachweis")) && "Nachweise"]);
     return `${ab ? `Unter Abwesenheit ${ab}. ` : ""}${aus ? `Unter Auswertung findest du ${aus}.` : "Die Auswertung ist bei dir abgeschaltet."}${modulAn("freizeit") ? " Dein Freizeitkonto steht bei den Sondertagen." : ""}`;
   }},
-  {titel: "Daten, Einstellungen, Hilfe", text: () => `Unter Daten sicherst du deine Einträge${modulAn("abgleich") ? " und richtest das Synchronisieren ein" : ""}. In den Einstellungen stehen Regeln, Aussehen und Module. Das „?“ oben öffnet die Hilfe zur Seite, die Lupe daneben sucht Tage; Schritt für Schritt mit Bildern steht es im Wiki.`},
+  {titel: "Daten, Einstellungen, Hilfe", text: () => `Unter Daten sicherst du deine Einträge${modulAn("abgleich") ? " und richtest das Synchronisieren ein" : ""}. In den Einstellungen stehen Regeln, Aussehen und Module. Die Hilfe zur Seite öffnest du am Handy mit „Hilfe zu …“ im Menü, am Rechner mit „Hilfe“ in der Seitenleiste; die Lupe oben sucht Tage; Schritt für Schritt mit Bildern steht es im Wiki.`},
 ];
 // Satz zum Stempeln: Die Stempel-Taste gibt es nur in der Handy-Leiste, am Rechner stehen Kommen und Gehen in der Karte Heute.
 function rundgangStempeln() {
@@ -853,26 +949,27 @@ function jahresPrognoseHtml(p) {
 async function bueroSetzen(w) { try { await api("PUT", "/buero", {rate: w}); zeigen(); } catch (e) { toastFehler(e.message); } }
 
 // ---- Quote-Ring: Anteil 0–1, Marke bei der HO-Grenze (aus der Antwort für den Zeitraum, sonst die heutige Einstellung, Voreinstellung 80 %)
+// Maße in Einheiten der Zeichnung (128 × 128, Mitte 64): Bahn (Strich 10, grundlage.css), Grenzmarke als Dreieck außerhalb der Bahn, ganz im Quadrat:
+// So ragt sie nie in die Zahl in der Mitte und nie über den Rand einer schmalen Karte (Plan 09.12.2026, D3, Skizze Ampel).
+// Ring zur Quote q (Anteil oder null), Text in der Mitte, rot (über der Grenze) und Grenze in %; HTML mit Namen für den Screenreader.
 function ring(q, text, rot, grenze = KONFIG.ho_grenze) {
-  // 80-%-Marke: kleiner Dreieckspfeil außen am Ring (Spitze zeigt auf die Bahn) mit der Beschriftung „80 %“.
-  const R = 52, U = 2 * Math.PI * R, p = q === null ? 0 : Math.min(1, q);
+  const RING_R = 48, RING_SPITZE = 54, RING_BASIS = 63, RING_BASIS_HALB = 4;
+  const U = 2 * Math.PI * RING_R, p = q === null ? 0 : Math.min(1, q);
   const phi = (grenze / 100) * 2 * Math.PI, sx = Math.sin(phi), sy = -Math.cos(phi), nx = -sy, ny = sx;       // Richtung nach außen (sx, sy), quer dazu (nx, ny)
   // Punkt der Zeichnung in Richtung der HO-Grenze, im Abstand r und seitlich um q2 verschoben.
   const pt = (r, q2 = 0) => `${(64 + r * sx + q2 * nx).toFixed(1)},${(64 + r * sy + q2 * ny).toFixed(1)}`;
-  const spitze = R + 7.5, basis = R + 15.5;
-  const lx = 64 + (basis + 3) * sx, ly = 64 + (basis + 3) * sy;
-  // Beschriftung: außen neben dem Pfeil. Ragte sie dabei über das Quadrat des Rings hinaus (z. B. 80 % links), rückt sie in die freie Ecke
-  // dieses Quadrats, damit sie nie über den Rand einer schmalen Kachel läuft.
-  const halb = 13;                                                 // halbe Breite von „100 %“ in Einheiten der Zeichnung
-  let tx = lx, ty = ly + 2.6, anker = sx > 0.05 ? "start" : sx < -0.05 ? "end" : "middle";
-  if ((anker === "end" && lx - 2 * halb < 0) || (anker === "start" && lx + 2 * halb > 128)) {
-    tx = Math.max(halb, Math.min(128 - halb, lx)); anker = "middle";
-    const innen = tx < 64 ? tx + halb : tx - halb, hoch = Math.sqrt(Math.max(0, 61 * 61 - (innen - 64) ** 2));    // so weit weg, dass die Schrift den Ring nicht berührt
-    ty = sy <= 0 ? 64 - hoch - 1 : 64 + hoch + 9;
-  }
-  return `<div class="ring ${rot ? "rot" : ""}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle class="bahn" cx="64" cy="64" r="${R}"/>
-    ${p > 0 ? `<circle class="fort" cx="64" cy="64" r="${R}" stroke-dasharray="${(U * p).toFixed(1)} ${U.toFixed(1)}"/>` : ""}</svg>
-    ${mitGrenze() ? `<svg class="m80" viewBox="0 0 128 128" aria-hidden="true"><polygon points="${pt(spitze)} ${pt(basis, 5)} ${pt(basis, -5)}"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}">${grenze} %</text></svg>` : ""}
+  // Zahl der Grenze (Sichtung 10.12.2026: Bedeutung nicht nur über die Form, WCAG 1.4.1) in der Ecke des Quadrats, die der Marke am nächsten liegt und
+  // das Dreieck nicht trifft: Nur in den Ecken ist zwischen Bahn und Rand Platz für eine Zeile, und so ragt sie nie über den Rand einer schmalen Karte.
+  // Ecken als Grundlinie, Text am Rand ausgerichtet; RING_ZAHL_HALB und RING_ZAHL_HOCH: halbe Breite und Höhe von „100 %“ samt Luft.
+  const RING_ZAHL_HALB = 15, RING_ZAHL_HOCH = 11, RING_ZAHL_LUFT = 3, RING_ECKEN = [[1, 9, "start"], [127, 9, "end"], [1, 126, "start"], [127, 126, "end"]];
+  const dreieck = [[RING_SPITZE, 0], [RING_BASIS, RING_BASIS_HALB], [RING_BASIS, -RING_BASIS_HALB]].map(([r, q2]) => [64 + r * sx + q2 * nx, 64 + r * sy + q2 * ny]);
+  const mitte = ([x, , anker]) => x + (anker === "start" ? RING_ZAHL_HALB : -RING_ZAHL_HALB);   // am Rand ausgerichtet: ragt nie seitlich aus dem Quadrat
+  const frei = e => !dreieck.some(([px, py]) => Math.abs(px - mitte(e)) <= RING_ZAHL_HALB && py >= e[1] - RING_ZAHL_HOCH && py <= e[1] + RING_ZAHL_LUFT);
+  const naehe = e => Math.hypot(mitte(e) - 64 - RING_BASIS * sx, e[1] - 64 - RING_BASIS * sy);
+  const ecken = [...RING_ECKEN].sort((a, b) => naehe(a) - naehe(b)), [tx, ty, anker] = ecken.find(frei) ?? ecken[0];
+  return `<div class="ring ${rot ? "rot" : ""}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle class="bahn" cx="64" cy="64" r="${RING_R}"/>
+    ${p > 0 ? `<circle class="fort" cx="64" cy="64" r="${RING_R}" stroke-dasharray="${(U * p).toFixed(1)} ${U.toFixed(1)}"/>` : ""}</svg>
+    ${mitGrenze() ? `<svg class="m80" viewBox="0 0 128 128" aria-hidden="true"><polygon points="${pt(RING_SPITZE)} ${pt(RING_BASIS, RING_BASIS_HALB)} ${pt(RING_BASIS, -RING_BASIS_HALB)}"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}">${grenze} %</text></svg>` : ""}
     <div class="mitte"><b>${text}</b><small>HO-Quote</small>${mitGrenze() ? `<span class="sr">, Grenze ${grenze} %</span>` : ""}</div></div>`;
 }
 // Öffnet das Eintragen für heute (springt vorher in den aktuellen Monat).

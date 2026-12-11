@@ -4,8 +4,8 @@
 # des Entwicklers 01.12.2026). Nur ASCII, weil sie in Adressen (?v=), im Kopf X-Version und im ETag steht.
 PRUEFVERSION = "pruefversion"
 PRUEFVERSION_TEXT = "Prüfversion (vor dem Release)"   # so zeigen App und Exporte die Prüfversion (gleich in app/web/grundlage.js)
-VERSION = "20261209.2010"               # bis zum Release PRUEFVERSION; release.py stempelt vor dem Bau die echte Uhrzeit (JJJJMMTT.HHMM, version_setzen.py)
-VEROEFFENTLICHT = "20261209.2010"      # zuletzt gestempelte Version (JJJJMMTT.HHMM): die nennen die Anleitungen, setzt version_setzen.py
+VERSION = "20261211.0255"               # bis zum Release PRUEFVERSION; release.py stempelt vor dem Bau die echte Uhrzeit (JJJJMMTT.HHMM, version_setzen.py)
+VEROEFFENTLICHT = "20261211.0255"      # zuletzt gestempelte Version (JJJJMMTT.HHMM): die nennen die Anleitungen, setzt version_setzen.py
 HINWEIS = "© 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic)."   # Kopfzeile jeder Skript-Datei (tests/test_urheber.py)
 
 

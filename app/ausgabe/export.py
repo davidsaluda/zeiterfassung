@@ -2,7 +2,6 @@
 """Daten-Exporte: CSV für Monat und alle Tage, JSON der Tage für die Seite Export, Kalender (.ics). Nur Standardbibliothek."""
 import csv
 import io
-import json
 
 from daten import stempel
 from kern.regeln import notiz_bereinigen
@@ -15,11 +14,6 @@ def _csv_sicher(w):
         return w
     w = notiz_bereinigen(w)
     return "'" + w if w[:1] in ("=", "+", "-", "@") else w
-
-
-def zu_json(obj) -> bytes:
-    """Objekt als eingerücktes JSON (UTF-8)."""
-    return json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
 
 
 JA_NEIN = {False: "nein", True: "ja"}

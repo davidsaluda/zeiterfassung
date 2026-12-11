@@ -83,7 +83,8 @@ class KachelHeute(unittest.TestCase):
         self.assertIn("von 08:00 Tagessoll|Saldo heute −02:48|Noch 03:12 bis Tagessoll", t)
         self.assertIn('class="saldo minus"', html)
         self.assertIn('href="#/tag/2026-11-18"', html)                          # Ziel Zeit › Tag heute
-        self.assertIn("klein", html)
+        self.assertIn("k-tag", html)
+        self.assertNotIn("klein", html)                                         # seit Welle 3 ohne Klasse klein (Reihen in start.css)
         self.assertNotIn("<svg", html)                                         # Wunsch 25.11.2026: keine Balken mehr
         self.assertNotIn('class="mv"', html)
 

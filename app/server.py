@@ -56,7 +56,6 @@ import sys
 import tempfile
 import threading
 import time
-import traceback
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 
@@ -72,7 +71,7 @@ from daten import sicherung
 from daten import update
 from routen.anschluesse import Dienst, freigabe_an, freigabe_schalten, oberflaeche_schalten
 from daten.db import Db, nacht_versuch_merken, sicherung_stand
-from routen.eingabe import Fehler, MIT_ADRESSE, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, OHNE_UPDATE, SERVER_ADMIN, _jahr, plattform
+from routen.eingabe import Fehler, MIT_ADRESSE, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, SERVER_ADMIN, _jahr, plattform, update_gesperrt
 from routen.routen_ablage import AblageRouten
 from routen.routen_bericht import BerichtRouten
 from routen.routen_einstellungen import EinstellungenRouten
@@ -91,7 +90,7 @@ from kern import bericht  # noqa: F401
 from ausgabe import export as exportformat  # noqa: F401
 from kern import regeln  # noqa: F401
 from routen.anschluesse import _freigabe, _oberflaeche  # noqa: F401
-from routen.kopplung import _kopplung, _KOPPEL_SCHLOSS, KOPPEL_VERSUCHE, _koppel_inhalt, _koppel_merken, koppeln_annehmen  # noqa: F401
+from routen.kopplung import _kopplung, _KOPPEL_SCHLOSS, KOPPEL_VERSUCHE, KOPPEL_ABRUFE, _koppel_inhalt, _koppel_merken, koppeln_annehmen  # noqa: F401
 from routen.routen_einstellungen import PROFIL_PFADE, DEMO_PROFILE  # noqa: F401
 from routen.routen_zeiten import tag_speichern, tage_import, krank_phase, attest_fuer_phase  # noqa: F401
 from routen.ziele import adresse_vervollstaendigen, _ablage_liste, _ablage_summe  # noqa: F401
@@ -125,14 +124,15 @@ UNGUELTIGE_EINGABE = konfig.UNGUELTIGE_EINGABE
 SPEICHERFEHLER_LESEN = "Die Datenbank lässt sich gerade nicht lesen. Bitte später noch einmal versuchen. Hilft das nicht, eine Sicherung wiederherstellen."
 SPEICHERFEHLER_SCHREIBEN = "Nicht gespeichert: Die Datenbank lässt sich gerade nicht schreiben (Speicher voll oder gesperrt). Die Eingabe bitte später wiederholen."
 ZUGANG_COOKIE = "ho_zugang"
-FERN_COOKIE_DAUER = 30 * 24 * 3600                         # Zugang am Handy: danach neu per QR-Code
 # Ändern geraet.json oder ersetzen die Datenbank: unter sync._SCHLOSS, sonst schreibt ein laufender Sync am Ende seinen alten Stand
 # (gemerkte Schlüssel, Merklisten) zurück. Reihenfolge wie überall: erst _SCHLOSS, dann db.lock.
 UNTER_SYNC_SCHLOSS = ("/api/sicherung/wiederherstellen", "/api/handysicherung/passwort", "/api/handysicherung/wiederherstellen")
 # Nur unter _SCHLOSS: Netz-Zugriffe des Syncs. Die Werkseinstellungen melden sich vorher übers Netz ab und nehmen db.lock erst danach selbst.
 NUR_SYNC_SCHLOSS = ("/api/werkseinstellungen",)
 # Ohne db.lock: „App prüfen“ rechnet nur in Wegwerf-Datenbanken mit eigenem Regelstand und lehnt einen zweiten Lauf selbst ab (429).
-EIGENES_SCHLOSS = ("/api/selbsttest",)
+# „Jetzt auf Update prüfen“ wartet bis zu update.ZEITLIMIT auf GitHub und darf Kommen und Gehen nicht aufhalten (wie die Automatik): Die Rate
+# hat ein eigenes Schloss, geraet.json schreibt sicherung.geraet_aendern unter seinem Schloss.
+EIGENES_SCHLOSS = ("/api/selbsttest", "/api/update/pruefen")
 NICHT_MERKEN = ("/health", "/api/stempel", "/api/zutun", "/api/heute", "/api/quote/ampel", "/api/version", "/api/demo", "/api/sicherung/info", "/api/handysicherung", "/api/abgleich", "/api/ablage", "/api/desktop/browser", "/api/update",
                 "/api/startwerte", "/api/jahreswechsel", "/api/einrichtung", "/api/pruefen", "/api/gleitzeit/verlauf", "/api/feiertage", "/api/suche", "/api/papierkorb", "/api/konfig", "/api/sicherung/liste")   # hängen von der Uhrzeit, von Dateien oder (verlauf, startwerte, suche) von der Abfrage nach „?“ ab
 NICHT_MERKEN_ANFANG = ("/api/feiertage/", "/api/gleitzeit/verlauf/", "/api/monatsnachweis/", "/api/jahreswechsel/",
@@ -141,6 +141,14 @@ NICHT_MERKEN_ANFANG = ("/api/feiertage/", "/api/gleitzeit/verlauf/", "/api/monat
 # Auch Stile nur aus der eigenen Datei: Die Oberfläche schreibt keine style-Attribute, Maße und Farben setzt das Skript (data-stil, siehe darstellung.js).
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
        "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+# Web-App unter /mobil/ am Server (seit 10.12.2026, S10): ihre Richtlinie aus dem Bau (web_bauen.CSP, als meta in der Seite) zusätzlich als Kopf, aber
+# connect-src nur 'self' (der Ursprung ist der der Server-App, GitHub gehört nicht hinein) und mit Rahmenschutz, den meta nicht kennt.
+WEBAPP_CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; "
+              "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+# Rechenkern (Worker) und Dienst-Skript unter /mobil/ übernehmen die Richtlinie der Seite nicht, ihre kommt aus dem Kopf ihrer eigenen Antwort. Dort nur
+# connect-src: Der Rechenkern spricht mit dem Netz (kern.js lässt sonst auch GitHub zu); Pyodide braucht darin WebAssembly und Module, das bleibt frei.
+WORKER_CSP = "connect-src 'self'"
+WORKER_SKRIPTE = ("/kern.js", "/sw.js")                     # Pfad innerhalb von /mobil/
 FREMDE_ANFRAGE = "Diese Anfrage versteht die App nicht"
 UNBEKANNTE_ADRESSE = "Unbekannte Adresse"
 NAME_EINTRAGEN = "Unbekannte Adresse. Bitte den Namen dieser Seite in HO_HOSTS eintragen und die App neu starten."
@@ -271,6 +279,7 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
     demo_pfad: str = "/tmp/zeiterfassung-demo.db"
     daten_ordner: str = ""
     nur_ablage: bool = False                               # True nur auf dem freigegebenen Anschluss (freigabe_schalten): Dort gibt es allein die Ablage
+    _zugang_neu = None                                     # Set-Cookie der gleitenden Verlängerung am Handy (_handy_zugang), je Anfrage neu
     fern: bool = False                                     # True nur auf dem Anschluss der freigegebenen Oberfläche (oberflaeche_schalten): das eigene Handy bedient die Desktop-Fassung
     erlaubte_hosts: frozenset = frozenset()                # leer = nur IP-Adressen und localhost (siehe _host_pruefen)
     antworten: dict = {}                                   # gemerkte JSON-Antworten je Dienst (Schlüssel enthält Datenstand, Regelstand und Datum)
@@ -300,6 +309,8 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         """Sendet Status, die Kopfzeilen „kopf“ und die Schutz-Kopfzeilen (für Antworten, die nicht über _senden gehen: Umleitung, 304, Fehler).
         bild: Ein App-Symbol darf eine andere Seite im eigenen Netz anzeigen (Cross-Origin-Resource-Policy „cross-origin“). Liest self.headers nicht."""
         self.send_response(status)
+        if self._zugang_neu and "Set-Cookie" not in kopf:          # Handy an 8794: gleitende Verlängerung (_handy_zugang)
+            kopf = {**kopf, "Set-Cookie": self._zugang_neu}
         for k, v in {**kopf, **schutz_kopf(), **({"Cross-Origin-Resource-Policy": "cross-origin"} if bild else {})}.items():
             self.send_header(k, v)
         self.end_headers()
@@ -407,29 +418,44 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         ip, port = self.connection.getsockname()[:2]
         return (f"[{ip}]" if ":" in ip else ip).lower() + f":{port}"
 
-    def _zugang_wert(self) -> str:
-        """Wert des Zugangs-Cookies. Am Handy (Anschluss der freigegebenen Oberfläche) an Adresse und Anschluss gebunden: Browser trennen Cookies
-        nicht nach Anschluss, das Handy schickt es an jeden Dienst unter dieser IP, auch an ein Gerät, das später die IP bekommt."""
-        if not self.fern:
-            return self.zugang
-        host = (self.headers.get("Host") or "").strip().lower()
-        return hmac.new(self.zugang.encode(), host.encode(), hashlib.sha256).hexdigest()
-
     def _zugang_pruefen(self, methode: str, pfad: str) -> bool:
         """Nur lokale Fassungen (Desktop, Handy): Der Dienst lauscht zwar nur im eigenen Gerät, dort erreicht ihn aber jedes Programm. Deshalb gilt
         je Start ein Zugangsgeheimnis: Die Hülle gibt es dem eigenen Fenster als Cookie mit; ohne das Cookie gibt es nichts, auch nicht die Oberfläche.
-        Einstieg ohne Cookie: GET /?z=<Geheimnis> setzt es und leitet auf / um (so öffnet der Desktop-Starter sein Fenster). -> True, wenn umgeleitet wurde."""
+        Einstieg ohne Cookie: GET /?z=<Geheimnis> setzt es und leitet auf / um (so öffnet der Desktop-Starter sein Fenster). -> True, wenn umgeleitet wurde.
+        Am Handy (8794) gilt _handy_zugang."""
         if not self.zugang:
             return False
-        erwartet = self._zugang_wert()
-        if any(name == ZUGANG_COOKIE and hmac.compare_digest(wert.encode(), erwartet.encode()) for name, wert in self._kekse):
+        if self.fern:
+            return self._handy_zugang(methode, pfad)
+        if any(name == ZUGANG_COOKIE and hmac.compare_digest(wert.encode(), self.zugang.encode()) for name, wert in self._kekse):
             return False
         if methode == "GET" and pfad == "/" and hmac.compare_digest(self.path.partition("?")[2].encode(), ("z=" + self.zugang).encode()):
-            self._kopf_senden(303, {"Location": "/",
-                                    "Set-Cookie": f"{ZUGANG_COOKIE}={erwartet}; Path=/; HttpOnly; " + (f"Max-Age={FERN_COOKIE_DAUER}; SameSite=Lax" if self.fern else "SameSite=Strict"),
+            self._kopf_senden(303, {"Location": "/", "Set-Cookie": f"{ZUGANG_COOKIE}={self.zugang}; Path=/; HttpOnly; SameSite=Strict",
                                     "Cache-Control": "no-store", "Content-Length": "0"})
             return True
         raise Fehler("Kein Zugang", 403)
+
+    def _handy_zugang(self, methode: str, pfad: str) -> bool:
+        """Zugang am Handy (8794, seit 10.12.2026, S5): ein Cookie eines verbundenen Handys (anschluesse.handy_pruefen; einmal am Tag neu gesetzt,
+        gleitend HANDY_COOKIE_DAUER) oder GET /?z=<Einmal-Code aus dem QR> (anschluesse.handy_einloesen). Sonst 403. -> True, wenn umgeleitet wurde.
+        Das Cookie gilt nur an der Adresse und dem Anschluss, an denen es eingelöst wurde (in geraet.json gemerkt, nicht nur der Host-Kopf)."""
+        for name, wert in self._kekse:
+            if name == ZUGANG_COOKIE and (verlaengern := anschluesse.handy_pruefen(self.daten_ordner, wert, self._eigene_adresse())) is not None:
+                self._zugang_neu = self._handy_keks(wert) if verlaengern else None
+                return False
+        anfrage = self.path.partition("?")[2]
+        if methode == "GET" and pfad == "/" and anfrage.startswith("z="):
+            wert = anschluesse.handy_einloesen(self.daten_ordner, anfrage[2:], self._eigene_adresse(), self.headers.get("User-Agent") or "")
+            if wert:
+                self._kopf_senden(303, {"Location": "/", "Set-Cookie": self._handy_keks(wert), "Cache-Control": "no-store", "Content-Length": "0"})
+                return True
+            raise Fehler(anschluesse.HANDY_CODE_UNGUELTIG, 403)
+        raise Fehler("Kein Zugang", 403)
+
+    @staticmethod
+    def _handy_keks(wert: str) -> str:
+        """Set-Cookie eines Handys an 8794: HANDY_COOKIE_DAUER, SameSite=Lax (der Aufruf kommt aus der Kamera-App)."""
+        return f"{ZUGANG_COOKIE}={wert}; Path=/; HttpOnly; Max-Age={anschluesse.HANDY_COOKIE_DAUER}; SameSite=Lax"
 
     def _herkunft_pruefen(self):
         """Schreibzugriffe nur von der eigenen Seite. Eine fremde Webseite kann ohne Rückfrage des Browsers nur „einfache“ Anfragen schicken
@@ -456,6 +482,7 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         self.close_connection = True                             # bis der Körper gelesen ist: Eine Ablehnung davor lässt ihn ungelesen, er darf nie als nächste Anfrage gelten
         self._koerper = None                                     # None = Körper dieser Anfrage noch nicht gelesen
         self._kekse = self._kekse_lesen()                        # je Anfrage neu: eine Keep-alive-Verbindung trägt mehrere Anfragen
+        self._zugang_neu = None                                  # ebenso: ein verlängertes Handy-Cookie gilt nur für diese Antwort
         # Freigabe aus: Eine offene Keep-alive-Verbindung behält keinen Zugriff, auch nicht, solange shutdown() noch auf die Schleife des Dienstes wartet
         if (self.nur_ablage and self.server is not anschluesse._freigabe["dienst"]) or (self.fern and self.server is not anschluesse._oberflaeche["dienst"]):
             return
@@ -498,11 +525,11 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         except (ConnectionError, TimeoutError):               # die Gegenseite hat die Verbindung beendet: nichts zu melden
             self.close_connection = True
         except (sqlite3.Error, OSError) as e:  # Datenbank beschädigt oder gesperrt, Speicher voll: klare Meldung, Details nur ins Protokoll
-            protokoll.melden(f"speicher {methode} {'/'.join(pfad.split('/')[:3])} {type(e).__name__}", f"Speicherfehler bei {methode} {pfad}: {e!r}")
+            protokoll.melden(f"speicher {methode} {_muster(pfad)} {type(e).__name__}", f"Speicherfehler bei {methode} {_ort(pfad)}: {protokoll.fehler_text(e)}")
             self.close_connection = True
             self._senden(503, {"fehler": SPEICHERFEHLER_LESEN if methode == "GET" else SPEICHERFEHLER_SCHREIBEN})
         except Exception as e:  # unerwartet: Details nur ins Protokoll, nicht an den Browser
-            protokoll.melden(f"fehler {methode} {'/'.join(pfad.split('/')[:3])} {type(e).__name__}", f"Fehler bei {methode} {pfad}: {e!r}\n{traceback.format_exc()}")
+            protokoll.melden(f"fehler {methode} {_muster(pfad)} {type(e).__name__}", f"Fehler bei {methode} {_ort(pfad)}: {protokoll.fehler_text(e)}")
             self.close_connection = True
             if methode != "GET" and isinstance(e, (ValueError, TypeError, KeyError)):
                 self._senden(400, {"fehler": UNGUELTIGE_EINGABE})
@@ -570,7 +597,8 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         if pfad == "/mobil" and plattform() == "server":       # ohne den Schrägstrich am Ende stimmen die Adressen in der Seite nicht: umleiten
             self._kopf_senden(301, {"Location": "/mobil/", "Content-Length": "0"})
             return
-        # /mobil/: die Web-App ohne Server (fürs iPhone), wenn ihr Bau neben der App liegt. Sie bringt ihre eigene Sicherheitsrichtlinie mit (Rechenkern als WebAssembly).
+        # /mobil/: die Web-App ohne Server (fürs iPhone), wenn ihr Bau neben der App liegt. Sie bringt ihre eigene Sicherheitsrichtlinie mit (Rechenkern als WebAssembly);
+        # die Seite bekommt dazu WEBAPP_CSP als Kopf, Rechenkern und Dienst-Skript WORKER_CSP.
         mobil = pfad.startswith("/mobil/") and plattform() == "server"
         wurzel = WEBAPP if mobil else WEB
         if mobil:
@@ -604,7 +632,8 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
             daten = _datei_lesen(voll)
         if pfad == "/index.html" and not mobil:
             daten = mit_kennung(buendel.mit_buendel(daten.decode("utf-8"))).encode("utf-8")
-        kopf = {"ETag": etag, "Cache-Control": behalten, **({"ohne-csp": True} if mobil else {})}
+        richtlinie = _mobil_csp(pfad, typ) if mobil else ""
+        kopf = {"ETag": etag, "Cache-Control": behalten, **({"ohne-csp": True} if mobil else {}), **({"Content-Security-Policy": richtlinie} if richtlinie else {})}
         self._senden(200, daten, typ + ("; charset=utf-8" if typ.startswith("text/") or typ.endswith("javascript") else ""), kopf, merk=("datei", mobil, pfad, etag))
 
     def do_GET(self):
@@ -624,9 +653,24 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
         self._bearbeiten("DELETE")
 
 
+def _mobil_csp(pfad: str, typ: str) -> str:
+    """Richtlinie als Kopf für eine Datei der Web-App unter /mobil/ (pfad ohne /mobil): WEBAPP_CSP für die Seite, WORKER_CSP für Rechenkern und Dienst-Skript, sonst leer."""
+    return WEBAPP_CSP if typ == "text/html" else WORKER_CSP if pfad in WORKER_SKRIPTE else ""
+
+
 def _hosts(liste: str, port: int) -> frozenset:
     """„127.0.0.1:{port},localhost:{port}“ -> Menge der erlaubten Host-Angaben; {port} steht für den wirklich belegten Port."""
     return frozenset(h.strip().lower().replace("{port}", str(port)) for h in (liste or "").split(",") if h.strip())
+
+
+def _muster(pfad: str) -> str:
+    """Routenmuster fürs Protokoll: die ersten beiden Teile des Pfads (/api/woche/2031/2 -> /api/woche), ohne Datum und Namen dahinter."""
+    return "/".join(pfad.split("/")[:3])
+
+
+def _ort(pfad: str) -> str:
+    """Pfad im Text des Protokolls: nur das Routenmuster, voll nur mit HO_DEBUG=1."""
+    return pfad if protokoll.ausfuehrlich() else _muster(pfad)
 
 
 def handler_erstellen(daten: str, zugang: str = ""):
@@ -812,7 +856,7 @@ def _update_pruefen(daten: str, heute: date) -> None:
     Nie in Prüfläufen (Umgebung OHNE_UPDATE) und mit Prüfversion nur gegen den lokalen Prüf-Spiegel (update.spiegel_aktiv): Ihre Nummer liegt sonst
     über jedem Release, ein Hinweis käme nie. Ein Fehler hält die Automatik nicht an; ins Protokoll kommt nur seine Art.
     Rückgabe: der Faden des Downloads (_laden_starten) oder None."""
-    if os.environ.get(OHNE_UPDATE) == "1" or (urheber.VERSION == urheber.PRUEFVERSION and not update.spiegel_aktiv()):
+    if update_gesperrt():
         return None
     if plattform() not in MIT_UPDATE_PRUEFUNG and not (plattform() == "server" and SERVER_ADMIN.is_set()):
         return None
@@ -849,6 +893,23 @@ def _laden_starten(daten: str, heute: date):
         _UPDATE_LAEDT.release()
         return None
     return faden
+
+
+def _update_jetzt(daten: str, heute: date) -> str:
+    """Knopf „Jetzt auf Update prüfen“ (POST /api/update/pruefen, die Route hat Fassung, Anschluss, Rolle, Prüflauf und Rate schon geprüft):
+    fragt sofort (update.jetzt_pruefen) und startet in der Windows- und der Android-App danach das Laden wie die Automatik (_laden_starten,
+    paket_laden entscheidet wie dort). Ein unerwarteter Fehler der Verbindung kommt nur mit seiner Art ins Protokoll. -> update.ERGEBNIS_*."""
+    try:
+        ergebnis = update.jetzt_pruefen(daten, heute)
+    except Exception as e:
+        print("Update-Prüfung:", type(e).__name__, flush=True)
+        return update.ERGEBNIS_FEHLER
+    if plattform() in update.SELBST:
+        _laden_starten(daten, heute)
+    return ergebnis
+
+
+Handler.update_jetzt = staticmethod(_update_jetzt)          # sonst bekäme sie den Handler als erstes Argument
 
 
 def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float = 60.0, ziel_holen=None):

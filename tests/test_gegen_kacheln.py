@@ -8,6 +8,9 @@ zu zweit, ab etwa 900 px Inhaltsbreite auch die breiten Karten je halbe Breite; 
 („Kacheln anpassen“) gilt so, wie sie gespeichert ist. Keine Lücken, Tippflächen 44 px, Schrift 130 %/200 % ohne Überlauf, die Verläufe (Balken in Heute
 und Diese Woche, Konto-Linie in Gleitzeit) bleiben in ihrer Kachel. Lesereihenfolge = sichtbare Folge, mit einer gewollten Ausnahme: am Computer steht
 Gleitzeit im Bild neben der Heute-Karte, im Quelltext (und am Handy) hinter Heute | Diese Woche.
+Seit Plan 09.12.2026 (D1, D2; Skizzen vom Entwickler freigegeben) gilt ein neues Layout (Hauptkarte, Gruppen Kennzahlen, Quote, Konten); die Klassen zum
+Raster vom 24.11.2026 (Messung, Handy, Rechner, Fenstergroesse, Verlauf, Lesereihenfolge) sind darum entfallen. Das neue Layout prüfen
+tests/test_design_start_0912.py, tests/test_uebersicht_anordnen.py und die Zustände start/* der Design-Prüfung (Reihen, Lesereihenfolge, ganze Pixel).
 Dazu: „Heute eingetragen · HO 07:11 · Büro –“ zeigt den Teil „Büro“ nicht, wenn Büro 0 ist (nur bei zwei Arbeitsorten; ein Ort wie bisher).
 
 Warum Chrome statt Node (Muster test_uebersicht_anordnen.py): Paare und Tausch entstehen im CSS (Container-Abfrage); gemessen werden darum die gezeichneten
@@ -45,12 +48,12 @@ NUR_SR = ".sr"                                               # nur für den Scre
 API_PFADE = ["/konfig", "/gleitzeit", "/stempel", "/heute", "/zutun", "/jahreswechsel", "/profile", "/version", "/demo"]   # dazu die datierten aus _pfade();
 #                                                              holt der Bau weitere GET, hier eintragen (sonst meldet test_messung_vollstaendig „fehlt …“)
 QUOTE_AMPEL = "/quote/ampel"
-KACHEL = ".kachel"                                           # jede Karte der Übersicht
+KACHEL = ".kachel:not(.kachelreihe)"                           # jede Karte der Übersicht (die Kontenkarte ist eine Hülle, ihre Kacheln zählen)
 DASH = ".dash"                                               # Raster der Übersicht
 VERLAUF = ".mv"                                              # Verlauf (SVG) in der Kachel Gleitzeit (seit 25.11.2026 nur dort)
 VERLAUF_LINIE = "svg"                                        # Bild des Verlaufs (Gleitzeit, wie die Karte der Seite Woche); gemessen wird seine Breite
 VERLAUF_BALKEN = "rect"                                      # Balken: seit 25.11.2026 keine mehr (Heute, Diese Woche)
-TITEL = [("zutun", "Zu tun"), ("tag", "Heute"), ("gleitzeit", "Gleitzeit"), ("woche", "Diese Woche"), ("jahr", "Jahr "), ("urlaub", "Urlaub"), ("krank", "Krank"),
+TITEL = [("zutun", "Zu tun"), ("tag", "Heute"), ("gleitzeit", "Gleitzeit"), ("woche", "Diese Woche"), ("jahr", "Quote 20"), ("urlaub", "Urlaub"), ("krank", "Krank"),
          ("freizeit", "Freizeit")]                           # Name ← Anfang des Kachel-Titels; „monat“ = Monatsname (de-DE), „heute“ = HEUTE_KLASSE
 KLEIN = ["tag", "woche", "urlaub", "krank", "freizeit"]      # kleine Kacheln, in jeder Breite zu zweit
 BREIT = ["heute", "gleitzeit", "monat", "jahr"]
@@ -58,7 +61,7 @@ AUS_IMMER = ["zutun", "jahreswechsel"]                       # Inhalt hängt an 
 ZUSTAENDE = ["start/kacheln-paarweise", "start/kacheln-grosse-schrift"]
 HILFE_EINTRAG = "uebersicht_karten: {"                       # Hilfe „Was zeigt die Übersicht?“ (seiten/hilfe.js)
 HILFE_SATZ = r"nebeneinander|paarweise|zu zweit"
-GLOBALE = ("api", "KONFIG", "speicher", "darstellung", "seiteStart")   # vom Treiber genutzt; fehlt eines, meldet test_messung_vollstaendig den Fehler
+GLOBALE = ("api", "KONFIG", "speicher", "darstellung", "seiteStart", "stilSetzen")   # vom Treiber genutzt; fehlt eines, meldet test_messung_vollstaendig den Fehler
 
 # Fester Tag für Antworten und Seite: der Text der Kachel Gleitzeit („KW …“, Monatsnamen) hängt vom Datum ab; mit dem Tagesdatum war der Test
 # an manchen Tagen rot. Gewählt der ungünstigste Fall: ein Montag mit zweistelliger KW
@@ -73,6 +76,9 @@ VOLL = 0.98
 VERLAUF_ANTEIL = 0.85                                        # Bild des Verlaufs mindestens so viel der Inhaltsbreite der Karte
 HANDY = (375, 390, 430)
 RECHNER = (1280, 1920)
+RAHMEN = 1                                                    # px: Rand der Kontenkarte um ihre Kacheln
+DREI_SPALTEN_AB = 1600                                        # px Fensterbreite: Quote und Konten in einer Reihe (D21)
+BREIT_STUFE = (1599, 1600, 1601, 1920)
 
 ZUTUN_GELB = {"eintraege": [{"id": "tage-fehlen", "stufe": "gelb", "text": "3 Tage ohne Eintrag.", "knopf": "Monat", "ziel": "#/monat"}]}
 # folge None: nichts gespeichert, es gilt die Standardfolge; tausch: Gleitzeit steht im Bild neben der Heute-Karte (Computer, Standardfolge)
@@ -95,8 +101,18 @@ FAELLE = {
     "buero-null": {"breite": 375, "folge": None, "stempel": {"ho": "07:11", "dst": ""}},
     "buero-da": {"breite": 375, "folge": None, "stempel": {"ho": "07:11", "dst": "01:30"}},
     "ein-ort": {"breite": 375, "folge": None, "stempel": {"ho": "07:11", "dst": ""}, "konfig": {"ho_modus": "nur"}},
+    # D21 (Plan 09.12.2026): ab 1600 px Fensterbreite Quote Monat | Quote Jahr | Konten in einer Reihe, unter den drei Kennzahlen (dreispaltig).
+    # main: Höchstbreite des Inhalts in px erzwungen (1480: Breite nach dem Kopf-Zweig); dash: Breite des Rasters erzwungen (ungerade).
+    **{f"breit-{b}": {"breite": b, "folge": None} for b in BREIT_STUFE},
+    "breit-1920-main-1480": {"breite": 1920, "folge": None, "main": 1480},
+    "breit-1920-ungerade": {"breite": 1920, "folge": None, "dash": 1217},
+    "breit-1920-ohne-konten": {"breite": 1920, "folge": None, "aus": ["urlaub", "krank", "freizeit"]},
+    "breit-1920-konten-vorn": {"breite": 1920, "folge": ["tag", "woche", "gleitzeit", "urlaub", "krank", "freizeit", "monat", "jahr"]},
+    # Quote Monat ausgeblendet (Ring und Ampel): die Quote Jahr nimmt die Spalten von Heute und Diese Woche, die Konten bleiben unter Gleitzeit
+    "breit-1920-eine-quote": {"breite": 1920, "folge": None, "aus": ["monat", "quote_monat"]},
 }
-RASTER_FAELLE = [n for n in FAELLE if not n.startswith(("buero", "ein-ort"))]
+# ab DREI_SPALTEN_AB stehen die Konten untereinander in Spalte 3, ihre Reihen beginnen nicht am linken Rand: dort prüft DreiSpalten
+RASTER_FAELLE = [n for n in FAELLE if not n.startswith(("buero", "ein-ort")) and FAELLE[n]["breite"] < DREI_SPALTEN_AB]
 BEKANNTE = set(BREIT + KLEIN)                                # Kacheln, die test_messung_vollstaendig in jedem Fall erwartet (außer ausgeblendet)
 
 TREIBER = """<script>
@@ -110,7 +126,7 @@ function kachelName(e) {
   if (e.matches(S.heute)) return "heute";
   if (e.matches(S.warnung)) return "warnung";
   const t = ((e.querySelector(S.kopf) || e.querySelector(S.titel)) || {}).textContent?.trim() || "";
-  if (t.startsWith(heute.toLocaleDateString("de-DE", {month: "long"}))) return "monat";
+  if (t.startsWith("Quote " + heute.toLocaleDateString("de-DE", {month: "long"}))) return "monat";
   for (const [n, p] of TITEL) if (t.startsWith(p)) return n;
   return "?" + t.slice(0, 30);
 }
@@ -163,7 +179,10 @@ async function lauf(name) {
   const aus = fall.ausAlle || [...S.ausImmer, ...(fall.aus || [])];
   speicher.s(SPEICHER, JSON.stringify(fall.folge ? {folge: fall.folge, aus} : {aus}));
   darstellung(); document.body.dataset.seite = "start";
+  if (fall.main) document.querySelector("main").style.maxWidth = fall.main + "px";
   document.querySelector(S.inhalt).innerHTML = await seiteStart();
+  document.querySelectorAll("[data-stil]").forEach(stilSetzen);   // wie anlauf.js (fehlt hier): --anzahl der Reihen kommt per data-stil
+  if (fall.dash) document.querySelector(S.dash).style.width = fall.dash + "px";
   // Am Gerät ist die Schrift schon groß, bevor nachher läuft (wie zeigen() in grundlage.js): erst dann passt sich das Bild der Kachel an Breite und Schrift an;
   // der zweite Aufruf vergrößert, was nachher neu gebaut hat (wie die Design-Prüfung)
   if (fall.schrift) __schrift(fall.schrift);
@@ -329,123 +348,9 @@ class Hilfen:
         self.assertLess(a["l"], b["l"], f"{fallname}: {links} steht nicht links von {rechts}")
 
 
-@MIT_CHROME
-class Messung(unittest.TestCase):
-    """Der Treiber zeichnet die echte Übersicht in jedem Fall (sonst sagen die anderen Tests nichts)."""
-
-    def test_messung_vollstaendig(self):
-        for name in FAELLE:
-            with self.subTest(fall=name):
-                m = fall(name)
-                self.assertEqual(m["miss"], [], "Antworten fehlen")
-                ohne_quote = FAELLE[name].get("konfig", {}).get("ho_modus") in ("nur", "kein")      # ein Arbeitsort: keine Quote-Ringe
-                aus = FAELLE[name].get("ausAlle", AUS_IMMER + FAELLE[name].get("aus", []))
-                for n in BREIT + KLEIN:
-                    if n not in aus and not (ohne_quote and n in ("monat", "jahr")):
-                        kachel(m, n)
-
-
 def namen(m: dict) -> list:
     """Kachelnamen je sichtbarer Reihe."""
     return [[k["name"] for k in r] for r in reihen(m)]
-
-
-@MIT_CHROME
-class Handy(Hilfen, unittest.TestCase):
-    """Schmale Inhaltsspalte (Handy, Tablet): Heute-Karte, darunter Heute | Diese Woche; kleine Kacheln zu zweit, breite über die ganze Breite."""
-
-    def test_heute_und_woche_direkt_unter_der_heute_karte(self):
-        for name in (*(f"handy-{b}" for b in HANDY), "tablet-768", "groesse-wechsel"):
-            with self.subTest(fall=name):
-                m = fall(name)
-                self.assertEqual(namen(m)[:2], [["heute"], ["tag", "woche"]])
-                self.assertNebeneinander(m, "tag", "woche", name)
-                self.assertAnteil(m, "tag", HALB, name)
-
-    def test_standard_raster(self):
-        for name in (*(f"handy-{b}" for b in HANDY), "tablet-768"):
-            with self.subTest(fall=name):
-                self.assertEqual(namen(fall(name)), [["heute"], ["tag", "woche"], ["gleitzeit"], ["monat"], ["jahr"], ["urlaub", "krank"], ["freizeit"]])
-
-    def test_breite_kacheln_volle_breite(self):
-        for b in HANDY:
-            m = fall(f"handy-{b}")
-            for n in BREIT:
-                with self.subTest(breite=b, kachel=n):
-                    self.assertVoll(m, n, f"{b} px")
-
-    def test_ungerade_zahl_letzte_volle_breite(self):
-        for b in HANDY:
-            with self.subTest(breite=b):
-                self.assertVoll(fall(f"handy-{b}"), "freizeit", f"{b} px")
-
-    def test_paare_folgen_der_anordnung(self):
-        m = fall("handy-folge")
-        self.assertEqual(namen(m), [["heute"], ["woche", "urlaub"], ["gleitzeit"], ["krank", "freizeit"], ["tag"], ["monat"], ["jahr"]])
-
-    def test_karten_mit_knoepfen_breit_und_brechen_das_paar(self):
-        """Zu tun und die Warnung unter dem Monat stehen ganz breit; die Paare davor und danach bleiben."""
-        m = fall("handy-mit-knoepfen")
-        self.assertVoll(m, "zutun", "mit Zu tun")
-        for k in m["kacheln"]:
-            if k["name"] == "warnung":
-                self.assertGreaterEqual(anteil(m, k), VOLL, "Warnung nicht volle Breite")
-        self.assertNebeneinander(m, "tag", "woche", "mit Zu tun")
-        self.assertNebeneinander(m, "urlaub", "krank", "mit Zu tun")
-
-
-@MIT_CHROME
-class Rechner(Hilfen, unittest.TestCase):
-    """Breite Inhaltsspalte: Karten je halbe Breite, Heute-Karte | Gleitzeit, Heute | Woche, Monat | Jahr, Urlaub | Krank, Freizeit; die Quoten Monat und Jahr
-    stehen seit 02.12.2026 (Entscheidung des Entwicklers: je Zeitraum eine Spalte, Ampel über Ring) wieder nebeneinander, je halbe Breite."""
-
-    STANDARD = [["heute", "gleitzeit"], ["tag", "woche"], ["monat", "jahr"], ["urlaub", "krank"], ["freizeit"]]
-
-    def test_standard_raster(self):
-        for b in RECHNER:
-            with self.subTest(breite=b):
-                m = fall(f"rechner-{b}")
-                self.assertEqual(namen(m), self.STANDARD)
-                for n in ("heute", "gleitzeit", "tag", "urlaub", "monat", "jahr"):
-                    self.assertAnteil(m, n, HALB, f"{b} px")
-                for n in ("freizeit",):
-                    self.assertVoll(m, n, f"{b} px")
-
-    def test_zutun_ganz_breit_paare_bleiben(self):
-        self.assertEqual(namen(fall("rechner-mit-zutun")), [["heute", "gleitzeit"], ["tag", "woche"], ["zutun"], ["monat", "jahr"], ["urlaub", "krank"], ["freizeit"]])
-
-    def test_eigene_anordnung_bleibt(self):
-        """Ohne Heute, Woche, Gleitzeit hintereinander rückt nichts: die gespeicherte Folge füllt die Reihen der Reihe nach. Die Heute-Karte hat dann
-        keinen Partner und steht ganz breit (Prüfbefund 24.11.2026: sonst rückte die erste Kachel neben sie und alle Paare danach verschoben sich)."""
-        self.assertEqual(namen(fall("rechner-eigene-folge")), [["heute"], ["tag", "woche"], ["urlaub", "krank"], ["gleitzeit"], ["monat", "jahr"], ["freizeit"]])
-
-    def test_nie_breiter_als_die_inhaltsspalte(self):
-        for b in RECHNER:
-            m = fall(f"rechner-{b}")
-            with self.subTest(breite=b):
-                self.assertGreaterEqual(m["dash"]["l"], m["inhalt"]["l"] - TOL)
-                self.assertLessEqual(m["dash"]["r"], m["inhalt"]["r"] + TOL)
-                for k in m["kacheln"]:
-                    self.assertLessEqual(k["r"], m["dash"]["r"] + TOL, k["name"])
-                    self.assertGreaterEqual(k["l"], m["dash"]["l"] - TOL, k["name"])
-
-
-@MIT_CHROME
-class Verlauf(Hilfen, unittest.TestCase):
-    """Verlauf: Bild über die Breite der Kachel Gleitzeit; seit 25.11.2026 keine Balken mehr in Heute und Diese Woche."""
-
-    def test_bild_volle_kartenbreite(self):
-        for name in ("handy-375", "handy-430", "rechner-1280"):
-            with self.subTest(fall=name):
-                k = kachel(fall(name), "gleitzeit")
-                self.assertIsNotNone(k["verlauf"], "kein Bild gezeichnet")
-                self.assertGreaterEqual(k["verlauf"], VERLAUF_ANTEIL * k["innen"], f"Bild {k['verlauf']:.0f} px von {k['innen']:.0f} px Inhaltsbreite")
-
-    def test_keine_balken_in_heute_und_woche(self):
-        for name in ("handy-375", "rechner-1280"):
-            for n in ("tag", "woche"):
-                with self.subTest(fall=name, kachel=n):
-                    self.assertEqual(kachel(fall(name), n)["balken"], 0)
 
 
 @MIT_CHROME
@@ -459,17 +364,6 @@ class Raster(unittest.TestCase):
                 with self.subTest(fall=name, reihe=[k["name"] for k in r]):
                     self.assertLessEqual(abs(r[0]["l"] - m["dash"]["l"]), TOL, "Reihe beginnt nicht am linken Rand")
                     self.assertLessEqual(abs(r[-1]["r"] - m["dash"]["r"]), TOL, "Reihe endet nicht am rechten Rand")
-
-    def test_lesereihenfolge_ist_sichtbare_reihenfolge(self):
-        """Einzige Ausnahme: am Computer mit Standardfolge steht Gleitzeit im Bild direkt hinter der Heute-Karte, im Quelltext hinter Heute | Woche."""
-        for name in RASTER_FAELLE:
-            with self.subTest(fall=name):
-                m = fall(name)
-                quelle = [k["name"] for k in m["kacheln"]]
-                if FAELLE[name].get("tausch"):
-                    quelle.remove("gleitzeit")
-                    quelle.insert(quelle.index("heute") + 1, "gleitzeit")
-                self.assertEqual([k["name"] for r in reihen(m) for k in r], quelle)
 
     def test_raster_rollt_nicht_waagrecht(self):
         for name in RASTER_FAELLE:
@@ -510,16 +404,63 @@ class Bedienung(unittest.TestCase):
 
 
 @MIT_CHROME
-class Fenstergroesse(Hilfen, unittest.TestCase):
-    """Windows-Fenster oder Android-Hülle wird schmaler (1280 → 375 px, ohne neu zu zeichnen): dann wie am Handy."""
+class DreiSpalten(unittest.TestCase):
+    """D21: ab DREI_SPALTEN_AB px Fensterbreite stehen Quote Monat, Quote Jahr und die Konten (untereinander) in einer Reihe, in den Spalten der
+    Kennzahlen Heute | Diese Woche | Gleitzeit; darunter wie bisher Quote zu zweit, Konten als eigene Reihe zu dritt. Kanten auf ganzen Pixeln."""
 
-    def test_nach_verkleinern_paarweise(self):
-        m = fall("groesse-wechsel")
-        self.assertEqual(m["design"], "handy")
-        self.assertEqual(namen(m)[:3], [["heute"], ["tag", "woche"], ["gleitzeit"]])
-        self.assertNebeneinander(m, "urlaub", "krank", "nach 1280 → 375 px")
-        self.assertAnteil(m, "urlaub", HALB, "nach 1280 → 375 px")
-        self.assertVoll(m, "gleitzeit", "nach 1280 → 375 px")
+    def test_spalten_ab_1600(self):
+        for b in BREIT_STUFE:
+            m = fall(f"breit-{b}")
+            with self.subTest(breite=b):
+                if b >= DREI_SPALTEN_AB:
+                    self.assertIn(["monat", "jahr", "urlaub"], namen(m))
+                else:
+                    self.assertIn(["monat", "jahr"], namen(m))
+                    self.assertIn(["urlaub", "krank", "freizeit"], namen(m))
+
+    def test_spalten_wie_kennzahlen(self):
+        """Linke Kanten von Quote Monat, Quote Jahr, Konten = die von Heute, Diese Woche, Gleitzeit (ungerade Rasterbreite: höchstens 1 px)."""
+        for name in ("breit-1600", "breit-1920", "breit-1920-main-1480", "breit-1920-ungerade"):
+            m = fall(name)
+            oben, unten = [kachel(m, n) for n in ("tag", "woche", "gleitzeit")], [kachel(m, n) for n in ("monat", "jahr", "urlaub")]
+            for a, b in zip(oben, unten):
+                with self.subTest(fall=name, kachel=b["name"]):   # Konten: ihre Kacheln liegen im Rahmen der Kontenkarte (RAHMEN)
+                    self.assertLessEqual(abs(a["l"] + (RAHMEN if b["name"] == "urlaub" else 0) - b["l"]), 1 if "ungerade" in name else 0)
+            with self.subTest(fall=name, was="rechter Rand"):
+                self.assertEqual(unten[-1]["r"] + RAHMEN, oben[-1]["r"])
+            with self.subTest(fall=name, was="rollt nicht"):
+                self.assertLessEqual(m["seite"]["sw"], m["seite"]["iw"] + 1)
+
+    def test_konten_untereinander(self):
+        m = fall("breit-1920")
+        u, k, f = (kachel(m, n) for n in ("urlaub", "krank", "freizeit"))
+        self.assertEqual((u["l"], u["w"]), (k["l"], k["w"]))
+        self.assertEqual((u["l"], u["w"]), (f["l"], f["w"]))
+        self.assertLess(u["t"], k["t"])
+        self.assertLess(k["t"], f["t"])
+
+    def test_ganze_pixel(self):
+        for name in [f"breit-{b}" for b in BREIT_STUFE] + ["breit-1920-main-1480", "breit-1920-ungerade"]:
+            for k in fall(name)["kacheln"]:
+                with self.subTest(fall=name, kachel=k["name"]):
+                    self.assertEqual([x for x in ("l", "r", "w") if k[x] != round(k[x])], [])
+
+    def test_ohne_konten_quote_voll(self):
+        m = fall("breit-1920-ohne-konten")
+        self.assertEqual(kachel(m, "jahr")["r"], m["dash"]["r"])
+
+    def test_eine_quote_zwei_spalten(self):
+        """Nur eine Quote-Karte: Sie reicht von Heute bis Diese Woche, die Konten stehen daneben in der Spalte von Gleitzeit bis zum Rand."""
+        m = fall("breit-1920-eine-quote")
+        self.assertIn(["jahr", "urlaub"], namen(m))
+        tag, woche, gleitzeit, jahr, urlaub = (kachel(m, n) for n in ("tag", "woche", "gleitzeit", "jahr", "urlaub"))
+        self.assertEqual((jahr["l"], jahr["r"]), (tag["l"], woche["r"]))
+        self.assertEqual(urlaub["l"], gleitzeit["l"] + RAHMEN)
+        self.assertEqual(urlaub["r"] + RAHMEN, gleitzeit["r"])
+
+    def test_konten_vorn_eigene_reihe(self):
+        """Die Reihe gilt nur, wenn die Konten direkt auf die Quote folgen; sonst wie bisher."""
+        self.assertIn(["urlaub", "krank", "freizeit"], namen(fall("breit-1920-konten-vorn")))
 
 
 @MIT_CHROME

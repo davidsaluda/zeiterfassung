@@ -4,22 +4,22 @@
 // 1. Alle Programmdateien im Gerät behalten, damit die App ohne Internet startet. Geladen wird nur von der eigenen Adresse.
 // 2. Anfragen der Oberfläche („api/…“) nicht ins Netz schicken, sondern an die Seite geben; dort rechnet Python im Gerät (start.js, kern.js).
 // VERSION und DATEIEN setzt web_bauen.py ein (Datei -> Kurzform ihrer SHA-256-Summe).
-const VERSION = "20261209.2010";
+const VERSION = "20261211.0255";
 const DATEIEN = {
- "app.zip": "c79e067662141353",
- "browserpruefung.js": "d43cde7d43e14b2e",
- "buendel.css": "f8a87e9c7525907b",
- "buendel.js": "9f4599c00a8e9d99",
+ "app.zip": "62fa4ccbbd5d333f",
+ "browserpruefung.js": "1d80d201bdde2539",
+ "buendel.css": "1a36f4e1cdbab74d",
+ "buendel.js": "34c6167f9f9db457",
  "icon-180.png": "fde9a08b04e87a26",
  "icon-192.png": "96cb413dec9a6aa3",
  "icon-512.png": "bcdaded6225901de",
  "icon-maskable-512.png": "2f537b32a49ba198",
  "icon.svg": "87e078fd4cfa21bb",
- "index.html": "1272d404d7997ede",
+ "index.html": "fb18ca9f0aac6139",
  "kern.js": "d9213d4db32a9aee",
  "lizenzen/Apache-2.0.txt": "7d5450cb2d142651",
  "lizenzen/Chaquopy-LICENSE.txt": "345a9fdfeed355d3",
- "lizenzen/DRITTLIZENZEN.md": "b171535d9591b3b2",
+ "lizenzen/DRITTLIZENZEN.md": "98d653feec132cd1",
  "lizenzen/Emscripten-LICENSE.txt": "620a78084fc7ca97",
  "lizenzen/MPL-2.0.txt": "1f256ecad1928805",
  "lizenzen/PyInstaller-COPYING.txt": "0598064c7d2718e3",
@@ -43,12 +43,12 @@ const DATEIEN = {
  "lizenzen/typing_extensions-LICENSE.txt": "3b2f81fe21d181c4",
  "lizenzen/xz-COPYING.txt": "616a3ad264ce29b8",
  "manifest.webmanifest": "81a70a6c50cedc40",
- "pyodide/pycryptodome-3.23.0-cp37-abi3-pyemscripten_2026_0_wasm32.whl": "7b96e42bad46f3bd",
- "pyodide/pyodide-lock.json": "975143a2ab616350",
- "pyodide/pyodide.asm.mjs": "01092c42fa153502",
- "pyodide/pyodide.asm.wasm": "efcb063d57a654e3",
- "pyodide/pyodide.mjs": "b2c081a9b7c8c584",
- "pyodide/python_stdlib.zip": "f14c60261b10834a",
+ "pyodide/pycryptodome-3.23.0-cp37-abi3-pyemscripten_2026_0_wasm32.whl": "5008df8d4cea17cd",
+ "pyodide/pyodide-lock.json": "2a185b1fb23f912d",
+ "pyodide/pyodide.asm.mjs": "663999743986be41",
+ "pyodide/pyodide.asm.wasm": "bd8d316e0da58709",
+ "pyodide/pyodide.mjs": "9fdbe4a27cd079a9",
+ "pyodide/python_stdlib.zip": "d654e60905e81df0",
  "start-320x568-2-dunkel.png": "0a68ca6226201d1c",
  "start-320x568-2.png": "77e847c12240f277",
  "start-375x667-2-dunkel.png": "a145cc3a9bbb779e",
@@ -110,14 +110,17 @@ async function passt(datei, antwort) {
 
 // Neue Version: nur geänderte Dateien laden, alle anderen aus dem Lager der alten Version übernehmen (der Rechenkern ist rund 9 MB groß).
 // GLEICHZEITIG Dateien zugleich: Der erste Start wartet darauf, bevor der Rechenkern lädt. Scheitert eine, scheitert die Installation wie zuvor.
+// Immer aus dem Netz, nie aus dem Lager der alten Version: die Startseite (keine Summe, ein fremder Eintrag wäre nicht zu erkennen) und der Rechenkern
+// (unter …/mobil/ trägt seine Antwort die eigene Sicherheitsrichtlinie als Kopf; eine alte Kopie ohne ihn bliebe sonst, solange sich kern.js nicht ändert).
 async function einlagern() {
+  const IMMER_FRISCH = ["index.html", "kern.js"];   // immer aus dem Netz, siehe oben
   const neu = await caches.open(LAGER), offen = Object.keys(DATEIEN);
   // Lagert eine Datei ein: aus dem alten Lager, wenn der Inhalt stimmt, sonst aus dem Netz; Fehler, wenn sie fehlt oder die Summe nicht passt.
   const eine = async datei => {
     const name = lagerName(datei);
     if (await neu.match(name)) return;
-    // aus dem Lager der alten Version, wenn der Inhalt stimmt. Die Startseite immer frisch: Sie hat keine Summe, ein fremder Eintrag im Lager dieser Adresse wäre sonst nicht zu erkennen.
-    let antwort = datei === "index.html" ? null : await caches.match(name);
+    // aus dem Lager der alten Version, wenn der Inhalt stimmt (außer IMMER_FRISCH)
+    let antwort = IMMER_FRISCH.includes(datei) ? null : await caches.match(name);
     let gut = !!antwort && await passt(datei, antwort);
     if (!gut) {
       antwort = await holen(BASIS + (datei === "index.html" ? "" : datei), { cache: "no-cache" });

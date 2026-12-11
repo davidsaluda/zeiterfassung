@@ -50,6 +50,11 @@ def hilfe(konfig: dict = None, plattform: str = "server", handy: bool = False, *
         "  console.log(JSON.stringify({html, schluessel, titel})); })();"]), konfig, plattform, handy, **mehr)
 
 
+def hilfe_zahlen() -> list:
+    """Die Zahlen aus grundlage.js, die die Hilfe als Platzhalter nennt (Sync-Passwort, Code und Zugang am Handy), wie im Bündel."""
+    return [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const SYNC_PASSWORT_MIN ", "const HANDY_CODE_MINUTEN ", "const HANDY_TAGE "))]
+
+
 def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy: bool = False, **mehr):
     """Lädt die Seite „Hilfe“ in Node, führt danach schluss aus und gibt dessen Ausgabe (console.log, JSON) zurück.
     mehr: PERSON, ADMIN, FERN, NETZ, UPDATE (Antwort von GET /update; None: die API meldet einen Fehler), DEMO (Antwort von GET /demo),
@@ -73,7 +78,7 @@ def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy:
         "const HANDY_NAV = ['start', 'zeit', 'homeoffice', 'abwesenheit'];",
         f"const UPDATE = {json.dumps(glob['UPDATE'])};",
         "const api = async (m, p) => { if (p === '/update') { if (!UPDATE) throw new Error('weg'); return UPDATE; } return {kind_krank_max: p === '/urlaub/' + heute.getFullYear() ? 15 : 10}; };",
-        _helfer(), webtext.block(webtext.lesen("grundlage.js"), "function aufPages("),
+        _helfer(), webtext.block(webtext.lesen("grundlage.js"), "function aufPages("), *hilfe_zahlen(),
         webtext.block(webtext.lesen("stempeluhr.js"), "function grenzeName("), webtext.block(webtext.lesen("bausteine/zeitnavi.js"), "function datumZuIso("), webtext.lesen("bausteine/bereiche.js"), webtext.lesen("bausteine/blatt.js"), webtext.lesen("seiten/hilfe.js"),
         schluss])
     with tempfile.TemporaryDirectory() as ordner:                              # das Programm ist länger als eine Befehlszeile erlaubt
@@ -130,6 +135,8 @@ class Abschnitte(unittest.TestCase):
         self.assertIn("sondertage", ohne)
         self.assertNotIn("sondertage", hilfe(konfig={"module_aus": ["sonderurlaub", "kind_krank"]})["schluessel"])
         self.assertNotIn("zutun", hilfe(konfig={"module_aus": ["zutun"]})["schluessel"])
+        aus = hilfe(konfig={"module_aus": ["dienstbefreiung"]})["schluessel"]
+        self.assertEqual([k for k in ("dienstbefreiung", "dienstbefreiung_einsatz") if k in aus], [])   # Modul aus: auch die Einsatz-Frage weg (Prüfrunde 1)
 
 
 class Wege(unittest.TestCase):
@@ -198,7 +205,7 @@ class Wege(unittest.TestCase):
     def test_update_schalter_nur_wo_es_ihn_gibt(self):
         """Den Schalter „Neue Version“ gibt es nur in der Windows- und der Android-App: Nur dort nennt die Hilfe den Weg (am Handy mit „Menü“),
         die Web-App sagt, dass sie nicht fragt."""
-        weg = "Einstellungen → Geräte und Anmeldung → Neue Version"
+        weg = "Einstellungen → Über die App → Neue Version"     # U11 (09.12.2026): Karte steht unter „Über die App“
         web = klartext(hilfe(plattform="browser")["html"])
         self.assertNotIn(weg, web)
         self.assertIn("fragt nicht bei GitHub, nur bei ihrer eigenen Adresse", web)
@@ -206,6 +213,14 @@ class Wege(unittest.TestCase):
         self.assertIn(weg, rechner)
         self.assertNotIn("nur bei ihrer eigenen Adresse", abschnitt(hilfe(plattform="desktop")["html"], "datenschutz"))
         self.assertIn("Menü → " + weg, klartext(hilfe(plattform="android", handy=True)["html"]))
+
+    def test_dienstbefreiung_beispiele_und_grenzen(self):
+        """Dienstbefreiung nennt Feuerwehr, Ehrenamt und Behördengang, das Einsatz-Beispiel (Plan 09.12.2026, U16/U20) und dass frei frei bleibt."""
+        html = hilfe(plattform="browser")["html"]
+        text = klartext(abschnitt(html, "dienstbefreiung") + abschnitt(html, "dienstbefreiung_einsatz"))
+        for teil in ("bezahlte Freistellung vom Dienst", "Feuerwehr", "Ehrenamt", "Behördengang", "die Lücke von 3:00 zählt als Pause", "nur 2:00 bis zum Tagessoll",
+                     "frei bleibt frei", "den Einsatz kannst du in der Anmerkung des Tages festhalten"):
+            self.assertIn(teil, text)
 
     def test_absaetze_mit_abstand(self):
         """Absätze in einem Abschnitt stehen mit Abstand untereinander, nicht wie Zeilen mit <br>."""
@@ -249,12 +264,12 @@ class Inhalt(unittest.TestCase):
         self.assertIn("doppelt belegte Tage, Arbeit an Feiertagen", ohne)
 
     def test_datenschutz_update(self):
-        """Die Datenschutz-Aussage nennt die Update-Prüfung: alle 30 Tage, nur die Nummer, GitHub, abschaltbar unter Geräte und Anmeldung."""
+        """Die Datenschutz-Aussage nennt die Update-Prüfung: alle 30 Tage, nur die Nummer, GitHub, abschaltbar unter Über die App (seit 09.12.2026, U11)."""
         html = hilfe(plattform="android")["html"]
         bereich = html.split('data-abschnitt="datenschutz"')[1].split("</details>")[0]
         self.assertRegex(bereich, "[Aa]lle 30 Tage")
         self.assertIn("GitHub", bereich)
-        self.assertIn("Geräte und Anmeldung", bereich)
+        self.assertIn("Über die App → Neue Version", bereich)
 
     def test_datenschutz_pycryptodome(self):
         """Seit 22.11.2026: Die Datenschutz-Aussage nennt pycryptodome in der Web-App (Pyodide ohne OpenSSL) und dass es keine Verbindung aufbaut."""
@@ -292,6 +307,15 @@ class Inhalt(unittest.TestCase):
         self.assertNotIn("Ab Android 12", text)
         self.assertIn("Android 9", text)
         self.assertIn("Android 7 und 8", text)
+        self.assertIn("Android 7 und 8 sichern die App gar nicht, auch nicht beim Umzug per Kabel", text)   # allowBackup=false gilt auch für den Umzug
+        # die Ausnahmen und das Abschalten gehören zur Google-Sicherung, nicht zum Umzug unter Android 7 und 8
+        self.assertLess(text.index("Wer das nicht möchte"), text.index("Android 7 und 8 sichern"))
+
+    def test_fehlerprotokoll_des_servers_eindeutig(self):
+        """Der Datenschutz nennt, was das Protokoll des Servers von einem Fehler enthält, ohne das mehrdeutige „Ablauf“ (Frist oder Programmweg)."""
+        text = klartext(hilfe()["html"])
+        self.assertIn("nennt bei einem Fehler nur seine Art, den Bereich der App (ohne Datum) und die Stelle im Programm", text)
+        self.assertNotIn("Adresse ohne Datum und Ablauf", text)
 
     def test_knopf_rundgang_in_der_hilfe(self):
         """„Wie fange ich an?“ hat den Knopf „Rundgang starten“ (Aktion rundgangStart) und sagt, dass er nach „Später“ jederzeit geht."""
@@ -767,6 +791,13 @@ class FrageKnopf(unittest.TestCase):
         self.assertEqual(self.ziel("einstellungen", "gibtsnicht"), "gueltigkeit")
         self.assertEqual(self.ziel("export"), "exporte")
 
+    def test_update_unter_ueber_die_app(self):
+        """U11 (09.12.2026): „Neue Version“ steht unter „Über die App“; dort führt „?“ zur Update-Hilfe, unter „Geräte und Anmeldung“ nicht mehr."""
+        ziel = lambda unter: in_node(f"console.log(JSON.stringify(hilfeZiel('einstellungen', '{unter}')));", plattform="desktop")
+        self.assertEqual(ziel("ueber"), "update")
+        self.assertNotEqual(ziel("geraete"), "update")
+        self.assertEqual(self.ziel("einstellungen", "ueber"), "fehlerprotokoll")        # Web-App: ohne Schalter das Fehlerprotokoll
+
     def test_ersatz_wenn_ausgeblendet(self):
         """Steuer ohne Homeoffice-Übersicht: Quote; ohne Quote die Grundlage „aufbau“."""
         self.assertEqual(self.ziel("steuer", module_aus=["nachweis"]), "quote")
@@ -790,14 +821,14 @@ class FrageKnopf(unittest.TestCase):
         self.assertNotIn("hilfeZurueck", hilfe()["html"])
 
     def test_knopf_in_der_symbolleiste(self):
-        """index.html: das „?“ steht als rundes Symbol in der oberen Leiste links vor der Wolke, der Titel allein (Auftrag 23.11.2026);
-        schnellSymbole() nimmt es als erstes mit (am Rechner unter das Logo). anlauf.js kennt beide Aktionen, zeigen() setzt es je Seite."""
+        """index.html: das „?“ steht als rundes Symbol in der Kopfleiste vor der Lupe (Auftrag 23.11.2026); sichtbar nur, wenn das Token --kopf-hilfe
+        es zeigt (seit D12, Plan 09.12.2026: am Handy im Menü, am Rechner Hilfe nur in der Navigation). anlauf.js kennt beide Aktionen, zeigen() setzt es je Seite."""
         index = webtext.lesen("index.html")
         self.assertIn('<h1 id="titel" tabindex="-1">Zeiterfassung</h1>', index)
         self.assertNotIn("titel-zeile", index)
         self.assertRegex(index, r'<button id="titel-hilfe" class="rund leiste" type="button" data-klick="hilfeZuSeite" aria-label="Hilfe" title="Hilfe" hidden>\?</button>'
                                 r'\s*<button id="suche-knopf"')
-        self.assertIn('["titel-hilfe", "suche-knopf", "sync-symbol", "farb-knopf", "zu-heute", "abmelden-knopf"]', webtext.block(webtext.lesen("darstellung.js"), "function schnellSymbole("))
+        self.assertIn('$("#titel-hilfe").click()', webtext.block(webtext.lesen("darstellung.js"), "function menueBlatt("))
         aktionen = webtext.lesen("anlauf.js").split("const AKTIONEN = {")[1].split("};")[0]
         for name in ("hilfeZuSeite", "hilfeZurueck"):
             self.assertRegex(aktionen, rf"\b{name}\b")
@@ -914,14 +945,23 @@ class Endpruefung(unittest.TestCase):
     def test_uebersicht_karten(self):
         """Eigener Abschnitt zu den Karten der Übersicht; das „?“ der Übersicht springt dorthin."""
         t = self.a("uebersicht_karten")
-        for wort in ("Heute", "Diese Woche", "Pfeil am Ring", "Prognose", "Kachel"):
+        for wort in ("Heute", "Diese Woche", "Spitze für deine Grenze", "Prognose", "Kachel", "Heute eintragen", "am Handy Heute und Woche nebeneinander"):
             self.assertIn(wort, t)
+        self.assertNotIn("am Handy untereinander", t)   # schmal stehen Heute und Woche zu zweit (--start-kennzahlen:2)
+        ohne_uhr = abschnitt(hilfe(konfig={"module_aus": ["stempel", "freizeit"]})["html"], "uebersicht_karten")
+        self.assertIn("Hauptknopf (Heute eintragen)", ohne_uhr)
+        self.assertIn("Urlaub und Krank bilden eine Karte", ohne_uhr)   # die Kontenkarte gibt es auch ohne Freizeitkonto
+        self.assertNotIn("außen am Ring ist die Grenze", self.a("quote_ampel"))   # nicht dasselbe Wort wie das Dreieck der gelben Stufe
+        self.assertIn("Spitze außen am Ring", self.a("quote_ampel"))
         ohne = abschnitt(hilfe(konfig={"ho_modus": "kein"})["html"], "uebersicht_karten")
         self.assertNotIn("Ring", ohne)
         self.assertEqual(tabellen()["seite"]["start"], "uebersicht_karten")
         aus = abschnitt(hilfe(konfig={"module_aus": ["woche", "gleitzeit", "urlaub", "freizeit", "krank"]})["html"], "uebersicht_karten")
         self.assertNotIn("Diese Woche", aus)
         self.assertNotIn("Freizeitkonto", aus)   # die Kachel Heute bleibt immer
+        self.assertNotIn("bilden eine Karte", aus)   # ohne Urlaub und Krank keine Kontenkarte
+        ordnen = abschnitt(hilfe(konfig={"module_aus": ["urlaub", "krank"]})["html"], "uebersicht_anordnen")
+        self.assertNotIn("Urlaub, Krank", ordnen)   # Module aus: die Kontenkarte nennt nur uebersicht_karten, mit ihrer Bedingung
         self.assertRegex(webtext.lesen("grundlage.css"), r"\.reihe>div\[hidden\]\{display:none!important\}")   # sonst schlägt .reihe>div{display:flex} das hidden
 
     def test_stempel_taste_nur_am_handy(self):
@@ -1124,6 +1164,24 @@ class Satzzeichen(unittest.TestCase):
         frist = quelle[anfang:quelle.index("\n}", anfang)]
         self.assertNotIn("${bis}.", frist)   # bis („31.03.“) endet schon mit dem Punkt
 
+
+class Dienstbefreiung0912(unittest.TestCase):
+    """Dienstbefreiung (Entscheidung des Entwicklers 09.12.2026): Die Hilfe nennt mehr Anlässe als den Arzttermin (U16) und rechnet das Beispiel
+    „Einsatz mitten am Tag“ vor (U20, belegt in test_dienstbefreiung.EinsatzMittenAmTag)."""
+
+    def test_anlaesse(self):
+        text = abschnitt(hilfe()["html"], "dienstbefreiung")
+        for wort in ("Arzttermin", "Feuerwehr", "Ehrenamt", "Behördengang"):
+            self.assertIn(wort, text)
+
+    def test_beispiel_einsatz_mitten_am_tag(self):
+        text = abschnitt(hilfe()["html"], "dienstbefreiung")
+        for teil in ("08:00", "10:30", "13:30", "16:00", "3:00", "Pause"):
+            self.assertIn(teil, text)
+
+    def test_sondertage_karte_nennt_anlaesse(self):
+        quelle = webtext.lesen("seiten/sondertage.js")
+        self.assertIn("Arzttermin, Feuerwehr, Ehrenamt", quelle)
 
 if __name__ == "__main__":
     unittest.main()

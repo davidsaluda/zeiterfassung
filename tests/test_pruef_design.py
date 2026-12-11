@@ -696,6 +696,8 @@ class Teile(unittest.TestCase):
 # 30.11.2026 (Android-Nacharbeit): suche/tastatur (Tableiste bei offener Bildschirmtastatur ausgeblendet)
 # 29.11.2026 (Debugging 29.11. langzeit): sicherung/papierkorb-entfernt-am (jeder Eintrag nennt den Tag des Entfernens)
 # 09.12.2026 (Modul Dienstbefreiung): sondertage/dienstbefreiung-aus (Modul aus: Karte weg)
+# 10.12.2026 (Usability U2, U5, U8, U13): monat/nachweis-knopf, leer/start-einrichtung-6, leer/start-einrichtung-seit, start/menue-oft,
+#   start/menue-oft-android, suche/zeitraum, suche/keine-treffer-zeitraum, suche/tippen
 # 29.11.2026 (Auftrag 29.11. freizeit): sondertage/freizeit, sondertage/freizeit-leer (Karte Freizeitkonto), start/freizeit-kachel (Ziel Sondertage)
 # 29.11.2026 (Auftrag, tagleer): tag/eintrag-neu entfällt („+ neuer Eintrag“ öffnet das Formular von „Bearbeiten“, Zustand tag/neuer-eintrag);
 # neu tag/leer-heute, tag/leer-anderer-tag, tag/neuer-eintrag, tag/gleitzeit-verlauf-abstand, woche/andere-woche-leer, monat/leer-zukunft
@@ -727,75 +729,123 @@ class Teile(unittest.TestCase):
 # 06.12.2026 (Restpunkt 10): leer/sync-speicherorte-zuerst (ohne Speicherort stehen dessen Karten vor der Hauptkarte)
 # 06.12.2026 (Update-Hinweis Server, nur Admins): start/zutun-neue-version-server (Knopf „Jetzt aktualisieren“ zur Zip des Servers)
 # 05.12.2026 (Screenreader-Durchgang): start/stempel-gehen-fokus, start/aus-navigation, tag/eintrag-blatt-tastatur (nur mit --vorlesen, Schalter nurVorlesen)
+# 10.12.2026 (Plan 09.12., Einstellungen ordnen U7, U9, U15): leer/einstellungen-module-daten, einstellungen/module-gruppe-offen, einstellungen/module-vorlage,
+#   einstellungen/arbeitszeit-leiste, -rueckfrage, -gueltigkeiten; Demo: einstellungen/arbeitszeit-gruppen-offen, einstellungen/module-gruppen-offen
+# 10.12.2026 (T6b „Jetzt auf Update prüfen“): einstellungen/ueber-update-jetzt-neu, -aktuell, -warten, -server, -web
+# 10.12.2026 (Sicherheit, Netz und Handy-Zugang): leer/sync-heimnetz-frage (Frage nach dem eigenen Netz), leer/sync-iphone-handys (verbundene Handys),
+# leer/sync-handy-abmelden-rueckfrage (Rückfrage beim Abmelden eines Handys), leer/sync-webapp-server-github (Web-App vom eigenen Server, GitHub noch verbunden)
+# 10.12.2026 (Plan 09.12., Tagesblatt bedienen): start/zutun-nachtragen, tag/eingabe-kurzform, tag/enter-naechstes-feld, tag/nachtrag-weiter, krank/attest-nachtragen, krank/attest-blatt
+# 10.12.2026 (Tagesblatt bedienen, Nacharbeit Runde 3): krank/attest-kid-erster-tag (Phase beginnt mit „Krank im Dienst“), start/beginn-korrigieren-kurzform,
+# einstellungen/abschnitt-stunden-format
+# 10.12.2026 (Plan 09.12., Kopf und Leiste D12, D15): start/schnell-symbol-abstand -> start/seitenleiste-gruppen, start/leiste-symbole -> start/kopf-symbole,
+#   neu start/kopf-lange-titel, start/banner-einzeilig, start/menue-ansicht
+# 10.12.2026 (Entscheidung des Entwicklers: nur Dunkel, Standard-Hintergrund und Standard-Akzent): Zwillinge „/akzente“, „/hintergruende“ und
+#   start/hintergrund-*, monat/hintergrund-* entfallen; neu je Vertreter der Kanten-Zwilling „<Zustand>/kanten“
 PHASEN_VOR_DER_TEILUNG = {
     "leer": """
-leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer leer/sicherung
-leer/sync leer/einstellungen leer/hilfe leer/sync-passwort-zu-kurz leer/sync-passwort-gesetzt leer/sync-passwort-feld-fokus
-leer/sync-passwort-neu-offen leer/sync-passwort-neu-zu-kurz leer/sync-abgeglichen leer/sync-automatisch-an start/schnell-symbol-abstand leiste/passt start/leiste-symbole leiste/abstand leer/einstellungen-person
-leer/einstellungen-geraete-leer leer/einstellungen-geraet-entfernen-rueckfrage leer/einstellungen-arbeitszeit einstellungen/arbeitszeit-vorlage leer/einstellungen-module
-leer/einstellungen-demo leer/einstellungen-mit-sync einstellungen/regeln-kind-krank-limit einstellungen/regeln-kind-krank-folgejahr einstellungen/regeln-kind-krank-wechsel einstellungen/arbeitszeit-kappzeit einstellungen/arbeitszeit-mitternacht-kapp einstellungen/arbeitszeit-folgejahr
-einstellungen/regeln-zusatzurlaub einstellungen/regeln-elternzeit-kuerzen einstellungen/regeln-gleitzeit-grenzen einstellungen/regeln-gleitzeit-grenzen-null einstellungen/regeln-gleitzeit-grenzen-fehler einstellungen/regeln-ab-datum-fehler
-einstellungen/regeln-dienstverhaeltnis
-einstellungen/regeln-dienstverhaeltnis-fehler einstellungen/regeln-dienstverhaeltnis-eigen einstellungen/regeln-kappung einstellungen/regeln-kappung-fehler einstellungen/feiertage
-einstellungen/feiertag-fehler einstellungen/abschnitt-teilzeit-stunden einstellungen/abschnitt-stunden-teilweise einstellungen/abschnitt-abbrechen-fragt einstellungen/abschnitt-weg1
-einstellungen/startwerte einstellungen/startwerte-fehler einstellungen/startwerte-01-01 einstellungen/person-neuer-stand einstellungen/person-nachweis-kopf
-einstellungen/person-nachweis-kopf-fehler einstellungen/geraete-update-an
-einstellungen/geraete-update-aus einstellungen/geraete-update-bereit einstellungen/geraete-update-fehler einstellungen/geraete-update-auto-aus einstellungen/geraete-update-link einstellungen/geraete-update-installiert einstellungen/geraete-update-erlaubnis einstellungen/ueber-leer einstellungen/ueber-pruefversion einstellungen/ueber-fehler einstellungen/ueber-leeren-rueckfrage leer/sync-desktop-wolke
-leer/sync-server-anmeldung leer/sync-server-abgemeldet leer/sync-server-lokales-netz-android leer/sync-server-lokales-netz-oeffentlich leer/sync-server-lokales-netz-fehlgeschlagen leer/sync-server-fehler leer/sync-andere-geraete leer/sync-geraet-entfernen-rueckfrage
-leer/sync-github-verbunden leer/sync-konflikt leer/sync-freigabe-pausiert leer/sync-freigabe-an
-leer/sync-koppeln-rueckfrage leer/sync-uebersprungen leer/sync-fehler-je-ziel leer/sync-ablage-abgewiesen leer/sync-speicherorte-zuerst leer/sync-noch-kein-geraet leer/sync-einrichten-1 leer/sync-einrichten-2
-leer/sync-einrichten-3 leer/sync-einrichten-4 leer/sync-einrichten-koppeln-android leer/sync-einrichten-github leer/sync-koppeln-code leer/sync-iphone-bedienen
-leer/sync-browser-dateien leer/sync-webapp-github leer/sync-github-fehler leer/sync-cloud-ordner-android leer/sync-server-ohne-anmeldung leer/sync-anderes-geraet-wartet leer/sync-dieses-geraet-ohne-sync leer/sync-geraete-name-gespeichert leer/sync-geraete-name-fehler
-leer/einstellungen-admin leer/einstellungen-admin-code leer/einstellungen-admin-passwort-offen leer/einstellungen-admin-neu-zu
-leer/einstellungen-admin-papierkorb-rueckfrage leer/einstellungen-admin-letzter-admin leer/einstellungen-profil-aus
-leer/start-einrichtung-0 leer/start-einrichtung-1 leer/start-einrichtung-2 leer/start-einrichtung-3 leer/start-einrichtung-4
-leer/start-einrichtung-5 leer/start-erststart-ruhig leer/start-einrichtung-fehler leer/start-einrichtung-zurueck leer/start-einrichtung-vorlage leer/start-einrichtung-dienst leer/start-umzug leer/start-umzug-fern leer/start-rundgang-1 leer/start-rundgang-2 leer/start-rundgang-3 leer/start-rundgang-4
-leer/start-rundgang-5 leer/start-demo-angebot leer/start-erster-eintrag leer/start-mit-sync leer/monatsnachweis-kopf-fehlt urlaub/brueckentage-elternzeit urlaub/elternzeit-gekuerzt
-start/sicherung-gelb start/sicherung-rot urlaub/planen-ohne-angespart tag/elternzeit-urlaub tag/unbezahlt-urlaub-abgelehnt woche/elternzeit-urlaub monat/elternzeit-urlaub
-einstellungen/arbeitszeit-vorlage/akzente einstellungen/ueber-fehler/akzente einstellungen/ueber-leeren-rueckfrage/akzente leer/start-einrichtung-vorlage/akzente
-leer/start-umzug/akzente urlaub/elternzeit-gekuerzt/akzente tag/elternzeit-urlaub/akzente
-einstellungen/ueber-leeren-rueckfrage/hintergruende
+leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer
+leer/sicherung leer/sync leer/einstellungen leer/hilfe leer/sync-passwort-zu-kurz leer/sync-passwort-gesetzt leer/sync-passwort-feld-fokus
+leer/sync-passwort-neu-offen leer/sync-passwort-neu-zu-kurz leer/sync-abgeglichen leer/sync-automatisch-an leer/sync-status-andere-offen leer/sync-status-rot
+leer/sync-status-aktiv-oben start/seitenleiste-gruppen leiste/passt start/kopf-symbole start/kopf-lange-titel start/banner-einzeilig leiste/abstand
+leer/einstellungen-person leer/einstellungen-geraete-leer leer/einstellungen-geraet-entfernen-rueckfrage leer/einstellungen-arbeitszeit
+einstellungen/arbeitszeit-vorlage leer/einstellungen-module leer/einstellungen-module-daten einstellungen/module-gruppe-offen einstellungen/module-vorlage
+leer/einstellungen-demo leer/einstellungen-mit-sync einstellungen/regeln-kind-krank-limit einstellungen/regeln-kind-krank-folgejahr
+einstellungen/regeln-kind-krank-wechsel einstellungen/arbeitszeit-kappzeit einstellungen/arbeitszeit-mitternacht-kapp einstellungen/arbeitszeit-folgejahr
+einstellungen/regeln-zusatzurlaub einstellungen/regeln-elternzeit-kuerzen einstellungen/regeln-gleitzeit-grenzen einstellungen/regeln-gleitzeit-grenzen-null
+einstellungen/regeln-gleitzeit-grenzen-fehler einstellungen/regeln-ab-datum-fehler einstellungen/arbeitszeit-leiste einstellungen/arbeitszeit-rueckfrage
+einstellungen/arbeitszeit-gueltigkeiten einstellungen/regeln-dienstverhaeltnis einstellungen/regeln-dienstverhaeltnis-fehler
+einstellungen/regeln-dienstverhaeltnis-eigen einstellungen/regeln-kappung einstellungen/regeln-kappung-fehler einstellungen/feiertage
+einstellungen/feiertag-fehler einstellungen/abschnitt-teilzeit-stunden einstellungen/abschnitt-stunden-teilweise einstellungen/abschnitt-stunden-format
+einstellungen/abschnitt-abbrechen-fragt einstellungen/abschnitt-weg1 einstellungen/startwerte einstellungen/startwerte-fehler einstellungen/startwerte-01-01
+einstellungen/person-neuer-stand einstellungen/person-nachweis-kopf einstellungen/person-nachweis-kopf-fehler einstellungen/geraete-update-an
+einstellungen/geraete-update-aus einstellungen/geraete-update-bereit einstellungen/geraete-update-fehler einstellungen/geraete-update-auto-aus
+einstellungen/geraete-update-link einstellungen/geraete-update-installiert einstellungen/geraete-update-erlaubnis einstellungen/ueber-update-jetzt-neu
+einstellungen/ueber-update-jetzt-aktuell einstellungen/ueber-update-jetzt-warten einstellungen/ueber-update-jetzt-server einstellungen/ueber-update-jetzt-web
+einstellungen/ueber-leer einstellungen/ueber-pruefversion einstellungen/ueber-fehler einstellungen/ueber-leeren-rueckfrage leer/sync-desktop-wolke
+leer/sync-server-anmeldung leer/sync-server-abgemeldet leer/sync-server-lokales-netz-android leer/sync-server-lokales-netz-oeffentlich
+leer/sync-server-lokales-netz-fehlgeschlagen leer/sync-server-fehler leer/sync-andere-geraete leer/sync-geraet-entfernen-rueckfrage leer/sync-github-verbunden
+leer/sync-konflikt leer/sync-freigabe-pausiert leer/sync-freigabe-an leer/sync-koppeln-rueckfrage leer/sync-uebersprungen leer/sync-fehler-je-ziel
+leer/sync-ablage-abgewiesen leer/sync-speicherorte-zuerst leer/sync-noch-kein-geraet leer/sync-einrichten-1 leer/sync-einrichten-2 leer/sync-einrichten-3
+leer/sync-einrichten-4 leer/sync-einrichten-koppeln-android leer/sync-einrichten-github leer/sync-koppeln-code leer/sync-iphone-bedienen
+leer/sync-heimnetz-frage leer/sync-iphone-handys leer/sync-handy-abmelden-rueckfrage leer/sync-browser-dateien leer/sync-webapp-github
+leer/sync-webapp-server-github leer/sync-github-fehler leer/sync-cloud-ordner-android leer/sync-server-ohne-anmeldung leer/sync-anderes-geraet-wartet
+leer/sync-dieses-geraet-ohne-sync leer/sync-geraete-name-gespeichert leer/sync-geraete-name-fehler leer/einstellungen-admin leer/einstellungen-admin-code
+leer/einstellungen-admin-passwort-offen leer/einstellungen-admin-neu-zu leer/einstellungen-admin-papierkorb-rueckfrage leer/einstellungen-admin-letzter-admin
+leer/einstellungen-profil-aus leer/start-einrichtung-0 leer/start-einrichtung-1 leer/start-einrichtung-2 leer/start-einrichtung-3 leer/start-einrichtung-4
+leer/start-einrichtung-5 leer/start-einrichtung-6 leer/start-erststart-ruhig leer/start-einrichtung-seit leer/start-einrichtung-fehler
+leer/start-einrichtung-zurueck leer/start-einrichtung-vorlage leer/start-einrichtung-dienst leer/start-umzug leer/start-umzug-fern leer/start-rundgang-1
+leer/start-rundgang-2 leer/start-rundgang-3 leer/start-rundgang-4 leer/start-rundgang-5 leer/start-rundgang-angebot leer/start-demo-angebot
+leer/start-erster-eintrag leer/start-mit-sync leer/monatsnachweis-kopf-fehlt urlaub/brueckentage-elternzeit urlaub/elternzeit-gekuerzt start/sicherung-gelb
+start/sicherung-rot urlaub/planen-ohne-angespart tag/elternzeit-urlaub tag/unbezahlt-urlaub-abgelehnt woche/elternzeit-urlaub monat/elternzeit-urlaub
+einstellungen/ueber-leeren-rueckfrage/kanten
 """.split(),                                                  # dazu die Akzent-Zwillinge (Debugging 29.11. designabdeckung)
     "demo": """
 start tag woche monat horest jahr urlaub krank sondertage monatsnachweis export steuer sicherung sync einstellungen hilfe start/aufgeklappt tag/aufgeklappt
 woche/aufgeklappt monat/aufgeklappt horest/aufgeklappt jahr/aufgeklappt urlaub/aufgeklappt krank/aufgeklappt sondertage/aufgeklappt monatsnachweis/aufgeklappt
-export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/zutun-nachtsicherung start/zutun-laufende-uhr start/zutun
-start/gleitzeit-kappung start/zutun-tage start/zutun-tage-alle start/zutun-kompakt start/zutun-ausblenden-offen start/zutun-leer start/reihenfolge start/angeordnet start/zutun-ausgeblendet start/anordnen-knopf start/gleitzeit-sprung start/warnung-unter-quote start/kacheln-paarweise start/kacheln-grosse-schrift start/stempel-ohne-band
-start/zahl-am-symbol start/kachel-fokus start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version start/zutun-neue-version-server
-start/zutun-anderes-geraet start/zutun-update-erlaubnis start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
-start/abmelden start/abmelden-menue start/menue-schliessen start/stempel-blatt start/stempel-fehler
+export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/zutun-nachtsicherung
+start/zutun-laufende-uhr start/zutun start/gleitzeit-kappung start/zutun-tage start/zutun-tage-alle start/zutun-nachtragen start/zutun-kompakt
+start/zutun-ausblenden-offen start/zutun-leer start/reihenfolge start/angeordnet start/zutun-ausgeblendet start/anordnen-knopf start/gleitzeit-sprung
+start/warnung-unter-quote start/kacheln-paarweise start/kacheln-grosse-schrift start/stempel-ohne-band start/zahl-am-symbol start/kachel-fokus
+start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version start/zutun-neue-version-server start/zutun-anderes-geraet
+start/zutun-update-erlaubnis start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
+start/menue-oft start/menue-ansicht start/menue-oft-android start/abmelden start/abmelden-menue start/menue-schliessen start/stempel-blatt start/stempel-fehler
 start/stempel-beginn-fokus start/stempel-laeuft tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft horest/stempel-laeuft jahr/stempel-laeuft
-urlaub/stempel-laeuft krank/stempel-laeuft sondertage/stempel-laeuft monatsnachweis/stempel-laeuft export/stempel-laeuft steuer/stempel-laeuft sicherung/stempel-laeuft
-sync/stempel-laeuft einstellungen/stempel-laeuft hilfe/stempel-laeuft start/gehen-uhrzeit start/leiste-aktiv-pille start/kopfleiste-reihenfolge start/kopfleiste-feste-plaetze start/stempel-gehen-blatt start/stempel-gehen-fehler start/stempel-gehen-ok
-start/frage-verwerfen start/frage-verwerfen-daumen start/stempel-verworfen start/stempel-verworfen-rueckgaengig start/stempel-gehen-fokus start/aus-navigation start/heute-laeuft start/beginn-korrigieren start/beginn-korrigieren-fehler start/beginn-korrigiert
-start/band-geteilt monat/tag-blatt monat/tag-blatt-zurueck monat/tag-kommen-gehen monat/tag-fehler monat/tag-speichern-speicher-voll monat/tag-speichern-ohne-netz monat/tag-bloecke monat/tag-bloecke-fehler
-monat/tag-krank-attest monat/tag-angespart monat/tag-ueber-10 monat/tag-notiz-fokus monat/tag-ho-fokus monat/lange-notiz
-monat/kalender monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung tag/fehler-am-feld tag/blatt tag/blatt-schliessen-daumen tag/daneben tag/daneben-mit-abmelden tag/daneben-fehler tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt tag/daneben-breitenwechsel tag/blaettern
-tag/stempel-laeuft-live tag/mehrere-eintraege tag/eintrag-blatt tag/eintrag-blatt-tastatur tag/eintrag-ohne-uhrzeit tag/eintrag-laufende-uhr tag/tagesgrenze-9h
-tag/tagesgrenze-930 tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-verlauf-zukunft woche/kommen-zeichnet-neu woche/laeuft-heute tag/alter-tag-kein-werktag woche/alter-tag-kein-werktag monat/alter-tag-kein-werktag urlaub/planen-alter-tag urlaub/planen-alter-tag-gewaehlt woche/tag-sprung urlaub/erweitert urlaub/zusatzurlaub urlaub/mit-planung urlaub/planung-link urlaub/ohne-planung urlaub/ohne-gleittage
-urlaub/planen-blatt urlaub/planen-bleiben urlaub/planen-aufteilung urlaub/brueckentage urlaub/brueckentage-top3 urlaub/brueckentage-alle urlaub/brueckentage-eingetragen urlaub/brueckentage-alle-geplant urlaub/bruecke-tippen-planen urlaub/brueckentage-resturlaub urlaub/krank-und-sondertage-aus urlaub/planung-eingetragen-rueckgaengig urlaub/resturlaub-behalten
-urlaub/brueckentage-sortiert urlaub/planung-feiertag urlaub/blatt-esc urlaub/bruecke-rueckfrage urlaub/resturlaub-frist einstellungen/aussehen einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange
-einstellungen/aussehen-zurueck einstellungen/aussehen-schalter-zeile einstellungen/aussehen-glas-aus einstellungen/aussehen-glas einstellungen/aussehen-hintergrund einstellungen/aussehen-abmeldefrage einstellungen/aussehen-kuerzel einstellungen/aussehen-anordnen einstellungen/aussehen-ohne-sprung
-einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat einstellungen/regeln-ab-datum einstellungen/regeln-ho-modus einstellungen/feiertag-eigener einstellungen/arbeitszeit
-einstellungen/person einstellungen/module einstellungen/geraete einstellungen/demo-beenden einstellungen/kombi start/hintergrund-aurora start/hintergrund-verlauf start/hintergrund-uni monat/hintergrund-verlauf monat/hintergrund-uni urlaub/angespart-konten
-urlaub/familientage-an urlaub/erweitert-aufgeklappt urlaub/minus-einfach urlaub/minus-erweitert horest/quote-ring horest/erklaerung horest/prognose-automatisch horest/prognose-hand horest/ohne-daten
-krank/eintragen-blatt krank/phase-frei krank/vor-beginn jahr/mit-startwerten jahr/vor-beginn-zusammen jahr/volles-jahr-saeulen jahr/gleitzeit-gekappt jahr/lange-werte jahr/ohne-spielraum jahr/ohne-homeoffice jahr/rueckblick jahr/quote-ampel jahr/ist-zeit-auffuellung jahr/vergangen-ohne-ampel
-sondertage/zaehler sondertage/dienstbefreiung sondertage/dienstbefreiung-aus sondertage/limit-erreicht sondertage/freizeit sondertage/freizeit-leer monat/prognose-monat monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht
-start/gehen-rueckgaengig start/kommen-rueckgaengig start/gehen-vergessen-abend start/gehen-vergessen start/gleittag-heute start/wochenende-arbeit start/gleitzeit-aus start/abmelden-frage start/abmelden-frage-menue
-start/neue-version start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten sync/weiterleitung sync/dieses-geraet sync/gesperrt-grund sync/github-beschreibung sync/demo-geraete einstellungen/geraete-eigenes einstellungen/abschnitt-null-std monat/feiertag monat/gleitzeit-verlauf monat/raster monat/raster-fokus monat/liste monat/tag-krank-im-dienst monat/tag-dienstbefreiung-stunden monat/raster-dienstbefreiung tag/kappzeit tag/pausen-luecke tag/pausen-pflichtpause tag/pausen-kappzeit start/pflichtpause-vor start/pflichtpause-nach start/pflichtpause-blatt tag/kappzeit-ohne-leerkarte tag/leer-satz-einmal tag/blatt-schnellwahl
-tag/blatt-mehr tag/blatt-zeiten tag/blatt-fehler-aufklappen tag/blatt-freigabe tag/blatt-urlaub-minus tag/gespeichert-rueckgaengig tag/krank-im-dienst-handy woche/krank-im-dienst woche/tage-vor-verlauf woche/gleitzeit-verlauf woche/gleitzeit-verlauf-nur-minus woche/gleitzeit-verlauf-ohne-minus woche/gleitzeit-gekappt
-woche/gleitzeit-tabelle woche/wochenziel woche/wochenziel-marke-rand woche/sichern-band woche/sichern-band-rot woche/sichern-band-sync woche/hilfe-knopf
-export/reiter-breite export/klar export/module-aus steuer/zeitraeume steuer/mit-startwerten steuer/startwerte-ohne-krank steuer/ohne-elternzeit steuer/mit-elternzeit
-monatsnachweis/mit-zeiten monatsnachweis/unterschrift monatsnachweis/vormonat monatsnachweis/nur-zutreffend monatsnachweis/angespart-getrennt monatsnachweis/zaehlt-nicht sicherung/nachtsicherung-fehler sicherung/papierkorb sicherung/papierkorb-belegt sicherung/papierkorb-laufende-uhr sicherung/papierkorb-leer sicherung/papierkorb-entfernt-am sicherung/wiederhergestellt-uhr-beendet sicherung/wiederherstellen-rueckfrage sicherung/app-pruefen-ok sicherung/handy-android sicherung/handy-browser
-sicherung/browser-passwort
-sicherung/pruefen-leer sicherung/pruefen-funde sicherung/pruefen-ignoriert sicherung/pruefen-ignorierte-offen sicherung/pruefen-alle-ignoriert sicherung/pruefen-laedt sicherung/pruefen-laufende-uhr sicherung/wiederherstellen-laedt sicherung/handy-passwort-laedt
-sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel start/jahreswechsel-teilweise start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu hilfe/suche
-hilfe/suche-leer hilfe/aus-seite hilfe/kind-krank hilfe/rundgang hilfe/erste-schritte-knopf hilfe/lizenzen hilfe/lizenztext hilfe/was-ist-neu hilfe/widget-android hilfe/wiederherstellen
-suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/fehler
-start/kombi start/hintergrund-verlauf/kombi start/hintergrund-uni/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi
-urlaub/planen-aufteilung/akzente start/kuerzel-uebersicht/akzente woche/sichern-band/akzente woche/sichern-band-sync/akzente
-start/hintergruende tag/hintergruende monat/hintergruende einstellungen/hintergruende tag/blatt/hintergruende tag/daneben/hintergruende
-start/hintergrund-erkennbar einstellungen/hintergrund-erkennbar
+urlaub/stempel-laeuft krank/stempel-laeuft sondertage/stempel-laeuft monatsnachweis/stempel-laeuft export/stempel-laeuft steuer/stempel-laeuft
+sicherung/stempel-laeuft sync/stempel-laeuft einstellungen/stempel-laeuft hilfe/stempel-laeuft start/gehen-uhrzeit start/leiste-aktiv-pille
+start/kopfleiste-reihenfolge start/kopfleiste-feste-plaetze start/stempel-gehen-blatt start/stempel-gehen-fehler start/stempel-gehen-ok start/frage-verwerfen
+start/frage-verwerfen-daumen start/stempel-verworfen start/stempel-verworfen-rueckgaengig start/stempel-gehen-fokus start/aus-navigation start/heute-laeuft
+start/beginn-korrigieren start/beginn-korrigieren-fehler start/beginn-korrigieren-kurzform start/beginn-korrigiert start/band-geteilt monat/tag-blatt
+monat/tag-blatt-zurueck monat/tag-kommen-gehen monat/tag-fehler monat/tag-speichern-speicher-voll monat/tag-speichern-ohne-netz monat/tag-bloecke
+monat/tag-bloecke-fehler monat/tag-krank-attest monat/tag-angespart monat/tag-ueber-10 monat/tag-notiz-fokus monat/tag-ho-fokus monat/lange-notiz monat/kalender
+monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung
+tag/geleert-papierkorb-link tag/dienstbefreiung-gekappt tag/fehler-am-feld tag/eingabe-kurzform tag/enter-naechstes-feld tag/nachtrag-weiter tag/blatt
+tag/blatt-schliessen-daumen tag/daneben tag/daneben-mit-abmelden tag/daneben-fehler tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt
+tag/daneben-breitenwechsel tag/blaettern tag/stempel-laeuft-live tag/mehrere-eintraege tag/eintrag-blatt tag/eintrag-blatt-tastatur tag/eintrag-ohne-uhrzeit
+tag/eintrag-laufende-uhr tag/tagesgrenze-9h tag/tagesgrenze-930 tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand
+tag/leer-drei-zahlen woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-verlauf-zukunft woche/kommen-zeichnet-neu woche/laeuft-heute
+tag/alter-tag-kein-werktag woche/alter-tag-kein-werktag monat/alter-tag-kein-werktag urlaub/planen-alter-tag urlaub/planen-alter-tag-gewaehlt woche/tag-sprung
+urlaub/erweitert urlaub/zusatzurlaub urlaub/mit-planung urlaub/planung-link urlaub/ohne-planung urlaub/ohne-gleittage urlaub/planen-blatt urlaub/planen-bleiben
+urlaub/planen-aufteilung urlaub/brueckentage urlaub/brueckentage-top3 urlaub/brueckentage-alle urlaub/brueckentage-eingetragen urlaub/brueckentage-alle-geplant
+urlaub/bruecke-tippen-planen urlaub/brueckentage-resturlaub urlaub/krank-und-sondertage-aus urlaub/planung-eingetragen-rueckgaengig urlaub/resturlaub-behalten
+urlaub/brueckentage-sortiert urlaub/planung-feiertag urlaub/blatt-esc urlaub/bruecke-rueckfrage urlaub/resturlaub-frist einstellungen/aussehen
+einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange einstellungen/aussehen-zurueck einstellungen/aussehen-schalter-zeile
+einstellungen/aussehen-glas-aus einstellungen/aussehen-glas einstellungen/aussehen-hintergrund einstellungen/aussehen-abmeldefrage
+einstellungen/aussehen-kuerzel einstellungen/aussehen-anordnen einstellungen/aussehen-anordnen-ziehen einstellungen/aussehen-ohne-sprung
+einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat einstellungen/regeln-ab-datum einstellungen/regeln-ho-modus
+einstellungen/feiertag-eigener einstellungen/arbeitszeit einstellungen/arbeitszeit-gruppen-offen einstellungen/person einstellungen/module
+einstellungen/module-gruppen-offen einstellungen/geraete einstellungen/demo-beenden einstellungen/kombi urlaub/angespart-konten urlaub/familientage-an
+urlaub/erweitert-aufgeklappt urlaub/minus-einfach urlaub/minus-erweitert horest/quote-ring horest/erklaerung horest/prognose-automatisch horest/prognose-hand
+horest/ohne-daten krank/attest-nachtragen krank/attest-blatt krank/attest-kid-erster-tag krank/eintragen-blatt krank/phase-frei krank/vor-beginn
+jahr/mit-startwerten jahr/vor-beginn-zusammen jahr/volles-jahr-saeulen jahr/gleitzeit-gekappt jahr/lange-werte jahr/ohne-spielraum jahr/ohne-homeoffice
+jahr/rueckblick jahr/quote-ampel jahr/ist-zeit-auffuellung jahr/vergangen-ohne-ampel sondertage/zaehler sondertage/dienstbefreiung
+sondertage/dienstbefreiung-aus sondertage/limit-erreicht sondertage/freizeit sondertage/freizeit-leer monat/prognose-monat monat/karten-entflochten
+monat/zaehler-ohne-gleittage monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln
+start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/quote-grosse-schrift start/hauptkarte
+start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kuerzel-fusszeile
+start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht start/gehen-rueckgaengig start/kommen-rueckgaengig start/gehen-vergessen-abend
+start/gehen-vergessen start/gleittag-heute start/wochenende-arbeit start/gleitzeit-aus start/abmelden-frage start/abmelden-frage-menue start/neue-version
+start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten
+sync/weiterleitung sync/dieses-geraet sync/gesperrt-grund sync/github-beschreibung sync/demo-geraete einstellungen/geraete-eigenes
+einstellungen/abschnitt-null-std monat/feiertag monat/gleitzeit-verlauf monat/raster monat/raster-fokus monat/liste monat/tag-krank-im-dienst
+monat/tag-dienstbefreiung-stunden monat/raster-dienstbefreiung monat/nachweis-knopf tag/kappzeit tag/pausen-luecke tag/pausen-pflichtpause tag/pausen-kappzeit
+start/pflichtpause-vor start/pflichtpause-nach start/pflichtpause-blatt tag/kappzeit-ohne-leerkarte tag/leer-satz-einmal tag/blatt-schnellwahl tag/blatt-mehr
+tag/blatt-zeiten tag/blatt-fehler-aufklappen tag/blatt-freigabe tag/blatt-urlaub-minus tag/gespeichert-rueckgaengig tag/blatt-vorlage-gerollt tag/blatt-x-fragt
+tag/krank-im-dienst-handy woche/krank-im-dienst woche/tage-vor-verlauf woche/gleitzeit-verlauf woche/gleitzeit-verlauf-nur-minus
+woche/gleitzeit-verlauf-ohne-minus woche/gleitzeit-verlauf-pfeil woche/gleitzeit-gekappt woche/gleitzeit-tabelle woche/wochenziel woche/wochenziel-marke-rand
+woche/sichern-band woche/sichern-band-rot woche/sichern-band-sync woche/hilfe-knopf woche/wochenende-erklaerung export/reiter-breite export/klar
+export/module-aus steuer/zeitraeume steuer/mit-startwerten steuer/startwerte-ohne-krank steuer/ohne-elternzeit steuer/mit-elternzeit monatsnachweis/mit-zeiten
+monatsnachweis/unterschrift monatsnachweis/vormonat monatsnachweis/nur-zutreffend monatsnachweis/angespart-getrennt monatsnachweis/zaehlt-nicht
+sicherung/nachtsicherung-fehler sicherung/papierkorb sicherung/papierkorb-belegt sicherung/papierkorb-laufende-uhr sicherung/papierkorb-leer
+sicherung/papierkorb-entfernt-am sicherung/wiederhergestellt-uhr-beendet sicherung/wiederherstellen-rueckfrage sicherung/app-pruefen-ok sicherung/handy-android
+sicherung/handy-browser sicherung/zsich-gewaehlt sicherung/drei-karten sicherung/erweitert-offen sicherung/browser-passwort sicherung/pruefen-leer
+sicherung/pruefen-funde sicherung/pruefen-ignoriert sicherung/pruefen-ignorierte-offen sicherung/pruefen-alle-ignoriert sicherung/pruefen-laedt
+sicherung/pruefen-laufende-uhr sicherung/wiederherstellen-laedt sicherung/handy-passwort-laedt sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel
+start/jahreswechsel-teilweise start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu
+hilfe/suche hilfe/suche-leer hilfe/aus-seite hilfe/kind-krank hilfe/rundgang hilfe/erste-schritte-knopf hilfe/lizenzen hilfe/lizenztext hilfe/was-ist-neu
+hilfe/widget-android hilfe/wiederherstellen suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/zeitraum
+suche/keine-treffer-zeitraum suche/tippen suche/fehler start/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi
+urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi start/kanten tag/kanten monat/kanten
+einstellungen/kanten tag/blatt/kanten tag/daneben/kanten start/hintergrund-erkennbar einstellungen/hintergrund-erkennbar
 """.split(),
     "rot": """
 rot/start rot/monat rot/horest rot/jahr rot/steuer rot/monat-prognose-nicht-ausgleichbar
@@ -834,10 +884,10 @@ class Liste(unittest.TestCase):
 
     def test_fusszeile_eigener_zustand(self):
         """Die Fußzeile steht in keinem Seitenbild mehr (unsichtbar, Platz bleibt), dafür im eigenen Zustand „fusszeile“: in allen Standard-
-        Kombinationen (jede Breite, hell und dunkel), in keiner Sonder-, Stil- oder Zusatz-Kombination (Entscheidung des Entwicklers 24.11.2026)."""
+        Kombinationen (jede Breite, seit 10.12.2026 nur dunkel), in keiner Sonder-, Stil- oder Zusatz-Kombination (Entscheidung des Entwicklers 24.11.2026)."""
         d = self.liste("--nur", " fusszeile$")
         self.assertIn("fusszeile", d["phasen"]["demo"])
-        standard = {f"{'web' if breite >= 900 else 'handy'}-{breite}-{farbe}" for breite in (360, 375, 390, 430, 768, 1280, 1920) for farbe in ("dunkel", "hell")}
+        standard = {f"{'web' if breite >= 900 else 'handy'}-{breite}-{farbe}" for breite in (360, 375, 390, 430, 768, 1280, 1920) for farbe in ("dunkel",)}
         self.assertEqual(standard, {k["name"] for k in d["kombis"] if k["gewaehlt"]})
         # Bilder bei 768 px nur im Release-Gate (Verschlankung 25.11.2026; seit 29.11.2026 legt das Gate Referenzen der Gate-Breiten an)
         mjs = pathlib.Path(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs").read_text(encoding="utf-8")
@@ -856,7 +906,7 @@ class Liste(unittest.TestCase):
         mit_urlaub = {k["name"]: k for k in self.liste("--voll", "urlaub")["kombis"]}
         self.assertLess(mit_urlaub["handy-768-dunkel"]["gewaehlt"], mit_urlaub["handy-768-dunkel"]["alle"])
         self.assertTrue(mit_urlaub["web-1280-dunkel"]["rundgang"])                 # Rundgang der Seite urlaub
-        self.assertEqual(mit_urlaub["web-1280-hell"]["gewaehlt"], mit_urlaub["web-1280-hell"]["alle"])
+        self.assertEqual(mit_urlaub["web-1280-dunkel"]["gewaehlt"], mit_urlaub["web-1280-dunkel"]["alle"])
         self.assertGreater(len(mit_urlaub), len(nur_stichprobe["kombis"]))
 
     def test_text_stichprobe(self):
@@ -954,10 +1004,10 @@ class Liste(unittest.TestCase):
         self.assertEqual([k["name"] for k in self.liste("--kombis", "web-1280-dunkel,handy-375-dunkel")["kombis"]], ["handy-375-dunkel", "web-1280-dunkel"])
 
     def test_bilder_in_zwei_breiten(self):
-        """Bilder (Referenz, Text-Abdruck) gibt es für Handy 375 px und Web 1280 px, je hell und dunkel. 768 px (Tablet) seit 25.11.2026
+        """Bilder (Referenz, Text-Abdruck) gibt es für Handy 375 px und Web 1280 px, dunkel (seit 10.12.2026 nur Dunkel). 768 px (Tablet) seit 25.11.2026
         (Verschlankung) ohne Bildvergleich, nur mit den Layout-Regeln (Überlauf, Abschneiden, Abstände)."""
         self.assertEqual(sorted(k["name"] for k in self.liste()["kombis"] if k["bilder"]),
-                         ["handy-375-dunkel", "handy-375-hell", "web-1280-dunkel", "web-1280-hell"])
+                         ["handy-375-dunkel", "web-1280-dunkel"])
         self.assertIn("handy-768-dunkel", {k["name"] for k in self.liste()["kombis"]})
 
     def test_design_folgt_der_breite(self):
@@ -980,10 +1030,10 @@ class Liste(unittest.TestCase):
         self.assertEqual(sorted(n for n, k in kombis.items() if k["rundgang"]), ["handy-375-dunkel", "web-1280-dunkel"])
         self.assertFalse(any(k["rundgang"] for k in self.liste("--nur", "start")["kombis"]))
 
-    def test_anmeldedienst_nur_in_vier_kombinationen(self):
-        """Die Zustände des Anmeldedienstes laufen nur bei 375 und 1280 px, hell und dunkel (Schalter kombi), nicht in den übrigen Kombinationen."""
+    def test_anmeldedienst_nur_in_zwei_kombinationen(self):
+        """Die Zustände des Anmeldedienstes laufen nur bei 375 und 1280 px, dunkel (Schalter kombi; seit 10.12.2026 nur Dunkel), nicht in den übrigen Kombinationen."""
         kombis = [k["name"] for k in self.liste("--seiten", "anmeldedienst")["kombis"]]
-        self.assertEqual(sorted(kombis), ["handy-375-dunkel", "handy-375-hell", "web-1280-dunkel", "web-1280-hell"])
+        self.assertEqual(sorted(kombis), ["handy-375-dunkel", "web-1280-dunkel"])
         self.assertEqual(self.liste("--seiten", "anmeldedienst")["kombis"][0]["gewaehlt"], len(PHASEN_VOR_DER_TEILUNG["anmeldedienst"]))
 
     def test_nur_vorlesen(self):
@@ -1422,6 +1472,20 @@ class TextAbdruck(unittest.TestCase):
         self.assertIn('join(PROFIL, "DevToolsActivePort")', self.funktion("async function verbinden("))
         self.assertNotRegex(self.quelle, r"CPORT = [^\n]*Math\.random")
 
+    def test_chrome_hat_maus_wie_am_rechner(self):
+        """Chrome ohne Fenster meldet weder (hover:hover) noch (pointer:fine); dann griffe am Rechner keine Regel für Maus und Zeiger
+        (Pfeile zum Anordnen blieben sichtbar, Prüfbefund 10.12.2026). Die Web-Kombinationen messen wie mit Maus, Handy schaltet Touch selbst um."""
+        self.assertIn('const MAUS = "--blink-settings=primaryPointerType=4,primaryHoverType=2,availablePointerTypes=4,availableHoverTypes=2";', self.quelle)
+        self.assertRegex(self.quelle, r"chromeSchalter\(PROFIL, \[[^\]]*MAUS\]")
+
+    def test_wiki_ausschnitt_ohne_flaeche_meldet(self):
+        """Ziel im zugeklappten <details> (GitHub unter „Anderen Speicherort einrichten“ seit U10): klare Meldung statt 60 s Warten auf
+        Page.captureScreenshot (Prüfbefund 10.12.2026, leer/sync-webapp-github); der Zustand klappt den Aufklapper selbst auf."""
+        self.assertIn('throw new Error("Wiki-Ausschnitt ohne Fläche (zugeklappt?): " + a.element)', self.quelle)
+        sync = pathlib.Path(pruef_design.HIER, "werkzeuge/pruefen/zustaende/sync.mjs").read_text(encoding="utf-8")
+        zustand = sync[sync.index('["leer/sync-webapp-github"'):]
+        self.assertLess(zustand.index('document.querySelector("#sync-andere").open = true'), zustand.index('__f("#sync-gh-repo"'))
+
     def test_wiederholung_nur_bei_puffer_fehler(self):
         """Ein Zustand läuft nur dann noch einmal, wenn Chrome in ihm net::ERR_NO_BUFFER_SPACE meldet (Windows, WSAENOBUFS);
         jede andere Meldung, auch „Failed to fetch“ allein oder dieselbe Meldung eines anderen Zustands, bleibt ein Befund."""
@@ -1788,6 +1852,9 @@ class WikiRechnen(unittest.TestCase):
         self.assertIn("wikiOhneRand = ${wikiOhneRand}", self.quelle)
         kaesten = self.quelle[self.quelle.index("const inhaltKaesten"):self.quelle.index("window.__ausschnitt = ")]
         self.assertIn('closest(".sr")', kaesten)   # Text für Bildschirmleser ist unsichtbar (am Rand der Kachel: falscher Befund vom 25.11.2026)
+        # Text in einem eigenen 1-px-Kasten mit overflow:hidden (span.band-lang am Handy, nur für Screenreader) zählt nicht: ungerollt kappt am Element
+        # selbst, nicht erst an seinem Vorfahr (falscher Befund „berührt die Bildkante“ vom 10.12.2026)
+        self.assertIn("for (let p = k; ", self.quelle[self.quelle.index("const ungerollt"):self.quelle.index("const inhaltKaesten")])
         self.assertRegex(self.quelle, r'melden\(k, zustand, "wiki", `Wiki-Ausschnitt \$\{datei\} ohne Rand')
 
 
@@ -2480,13 +2547,6 @@ console.log(JSON.stringify({{...(await lauf()), ablage}}));"""
         self.assertEqual(aus.returncode, 0, aus.stderr)
         return json.loads(aus.stdout)
 
-    def test_akzente_einzeln_ohne_kappung(self):
-        """Jede Farbe meldet jeden Fund einzeln mit Art und Farbe, alle 6 Farben (früher nach 5 gekappt)."""
-        funde = self.sonder_lauf({"akzente": True})["funde"]
-        self.assertEqual(len(funde), 6 * 2)
-        self.assertIn(["Akzent orange", "tipp", "52×32 input#a"], funde)
-        self.assertIn(["Akzent graphit", "kontrast", "2.1 span „x“"], funde)
-
     def test_glas_aus_ueber_den_schalter(self):
         """Glas aus (seit 29.11.2026 ohne Automatik): die Kombination stellt den Schalter Glaseffekt auf Aus (ho_glas), zeichnet neu und stellt danach
         den vorigen Wert wieder her. Schaltet das Glas nicht ab, ist das ein Fund (die nachgebildete Seite setzt kein data-glas)."""
@@ -2728,11 +2788,11 @@ class MessungRegeln(unittest.TestCase):
                 self.assertFalse(self.meldet("eng", heil), self.befunde)
 
 
-# Mini-Seite der Sichtung vom 26.11.2026 am Rechner (1280 × 800): {KNOEPFE} runde Knöpfe in der Kopfreihe der Seitenleiste (Platz wie dort 220 px),
+# Mini-Seite der Sichtung vom 26.11.2026 am Rechner (1280 × 800): {KNOEPFE} runde Kopf-Symbole in der Kopfleiste (seit D12 rechts im Titel, Platz 220 px),
 # Text über dem Rand einer Kachel (die nicht abschneidet) und einer Karte (die abschneidet), „NaN“ als Text und als Feldwert. Je Fall kaputt und heil.
-SICHTUNG_SEITE = """<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px sans-serif} #schnell button{width:40px;height:40px;flex:none}
+SICHTUNG_SEITE = """<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px sans-serif} .kopfleiste button{width:40px;height:40px;flex:none}
 .kachel,.card{width:120px;margin:8px;padding:4px}</style>
-<body data-design="web"><aside id="seite" style="position:fixed;left:0;top:0;width:220px"><div id="schnell" style="display:flex;flex-wrap:wrap;gap:8px">{KNOEPFE}</div></aside>
+<body data-design="web"><header><div class="kopfleiste" style="display:flex;flex-wrap:wrap;gap:8px;width:220px">{KNOEPFE}</div></header>
 <div id="inhalt" style="margin-left:260px">
 <div class="kachel"><span id="kachel-kaputt" style="white-space:nowrap">10-Stunden-Grenze um 18:30</span></div>
 <div class="kachel"><span id="kachel-heil">10-Stunden-Grenze um 18:30</span></div>
@@ -2742,7 +2802,7 @@ SICHTUNG_SEITE = """<!doctype html><meta charset="utf-8"><style>body{margin:0;fo
 <input id="feld-kaputt" aria-label="Beginn" value="NaN:NaN"> <input id="feld-heil" aria-label="Ende" value="20:00"></div>
 <script>{MESSUNG}
 document.body.insertAdjacentHTML("beforeend", "<pre id=aus>" + JSON.stringify(designMessen()).replace(/</g, "&lt;") + "</pre>");</script>"""
-SCHNELL_KNOPF = '<button class="rund" aria-label="Knopf {I}"></button>'
+SCHNELL_KNOPF = '<button class="rund leiste" aria-label="Knopf {I}"></button>'
 
 
 @unittest.skipIf(pruef_design is None or not BROWSER, "nur im Quellprojekt mit Chrome oder Edge")
@@ -2761,8 +2821,8 @@ class MessungSichtung(unittest.TestCase):
         return any(wort in t for t in befunde.get(art, []))
 
     def test_kopfreihe_der_seitenleiste_einzeilig(self):
-        """Am Rechner stehen die Schnell-Symbole unter dem Logo in einer Zeile: Mit der Wolke brach die Lupe in eine zweite, die Navigation rutschte
-        52 px (Sync-Zustände bei 1280 px). Bisher prüfte „Kopfleiste bricht um“ nur das Handy."""
+        """Am Rechner stehen die Kopf-Symbole in einer Zeile (bis D12 die Schnell-Symbole unter dem Logo: mit der Wolke brach die Lupe in eine zweite,
+        die Navigation rutschte 52 px). Bisher prüfte „Kopfleiste bricht um“ nur das Handy."""
         self.assertTrue(self.meldet(self.fuenf, "leiste", "Kopfleiste bricht um"), self.fuenf)
         self.assertFalse(self.meldet(self.vier, "leiste", "Kopfleiste bricht um"), self.vier)
 

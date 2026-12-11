@@ -808,7 +808,7 @@ class Exportformate(unittest.TestCase):
         db.tag_setzen(date(2035, 4, 3), 300, 60, "", "Büro & Co <1>")
         z = export.alle_tage(db)
         self.assertEqual((z[0]["datum"], z[0]["ho"], z[0]["dienststelle"]), ("2035-04-03", "05:00", "01:00"))
-        self.assertEqual(json.loads(export.zu_json({"tage": z}))["tage"][0]["notiz"], "Büro & Co <1>")
+        self.assertEqual(z[0]["notiz"], "Büro & Co <1>")
         self.assertTrue(export.tage_csv(z).decode("utf-8-sig").startswith("datum;art;"))
 
     def test_word(self):

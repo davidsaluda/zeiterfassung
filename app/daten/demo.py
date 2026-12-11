@@ -296,6 +296,15 @@ def beispiel_geraete(zufall, eigene_fassung: str, heute: date) -> list:
     return liste
 
 
+def sync_stand(stand: dict, andere: list) -> dict:
+    """Stand der Synchronisierung für die Demo: die Beispielgeräte andere, mitgezählt dieses Gerät; ein erfolgreicher letzter Lauf hat sie gelesen
+    (sonst nannte die Statuszeile 0 gelesene neben der Liste). Fehlgeschlagener oder fehlender Lauf bleibt; der echte Stand wird nicht verändert."""
+    letzter = stand.get("letzter")
+    if isinstance(letzter, dict) and letzter.get("ok"):
+        letzter = {**letzter, "geraete": len(andere)}
+    return {**stand, "andere_geraete": andere, "geraete_aktiv": len(andere) + 1, "letzter": letzter}
+
+
 def geraete_fuer(db, eigene_fassung: str) -> list:
     """Beispielgeräte zur Demo-Datenbank: zufällig je Befüllen, aber gleich bei jedem Neuzeichnen (Zufall aus den Beispieltagen; HO_DEMO_SAMEN in der Design-Prüfung)."""
     return beispiel_geraete(random.Random(os.environ.get("HO_DEMO_SAMEN") or repr(db.tage_alle()[:5])), eigene_fassung, date.today())

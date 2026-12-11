@@ -16,6 +16,27 @@ const blattAusloeser = () => blattGeklickt?.isConnected ? blattGeklickt : docume
 const BLATT_FREI = ["blatt", "toast", "rueck"];
 // Sperrt die Seite hinter dem Blatt (inert), solange das Blatt offen ist.
 function blattSperre(offen) { for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
+// ---- Blattvorlage (Plan 09.12.2026, D22): Jedes Blatt beginnt mit seinem Titel (h3) und endet mit seiner Knopfreihe (.knoepfe). Daraus wird ein fester
+// Kopf (Titel, eine Zeile .blatt-unter darunter, Schließen-X) und ein fester Fuß; die Aufrufer bleiben, wie sie sind. Aussehen nur über Klassen und Token.
+const BLATT_X_NAME = "Schließen";
+const BLATT_X_SVG = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+// Baut Kopf und Fuß im Inhalt inh (#blatt-inh). Eine Rückfrage (frage) bekommt kein X: Ihr sicherer Knopf ist die einzige Antwort „nein“.
+function blattVorlage(inh) {
+  const titel = inh.querySelector(":scope>h3"), fuss = inh.lastElementChild;
+  if (titel) {
+    const kopf = document.createElement("div");
+    kopf.className = "blatt-kopf";
+    titel.before(kopf);
+    kopf.append(titel);
+    if (kopf.nextElementSibling?.classList.contains("blatt-unter")) kopf.append(kopf.nextElementSibling);
+    if (!inh.querySelector(":scope>.frage-knoepfe")) {
+      const x = document.createElement("button");
+      x.type = "button"; x.className = "blatt-x"; x.setAttribute("aria-label", BLATT_X_NAME); x.innerHTML = BLATT_X_SVG; x.onclick = () => blattZu();
+      kopf.append(x);
+    }
+  }
+  if (fuss?.classList.contains("knoepfe")) fuss.classList.add("blatt-fuss");
+}
 // Verlauf (Zurück im Browser, Wischgeste, Android-Taste, Alt+←): Das offene Blatt hat einen eigenen Eintrag mit derselben Adresse, Zurück schließt nur das Blatt.
 // Ohne ihn sprang Zurück zur Seite davor, meist zur Übersicht (Fehlermeldung 22.11.2026). verlauf: Adresse, Art und Tiefe des Eintrags, auf dem die Seite steht.
 // Tiefe = Seiten der App vor diesem Eintrag (im Zustand des Eintrags, übersteht Neuladen); 0 heißt: Der Zurück-Knopf führt zur Übersicht statt aus der App.
@@ -41,12 +62,33 @@ function blattVerlauf() {
   if (blattOffen()) { blattZu(); if (blattOffen()) blattEintrag(); }
   else if (vorher.blatt) history.back();
 }
+// Enter in einem Feld des Blatts oder der Tag-Spalte (U22, Plan 09.12.2026): Im Tagesblatt (Knopf #e-ok) geht es zum nächsten Feld, erst im letzten
+// speichert es, sonst speicherte ein Enter nach „Kommen“ den halben Tag. Andere Blätter speichern wie bisher sofort, Strg+Enter (⌘+Enter) aus jedem
+// Feld (auch Auswahl und Haken). Gehaltenes Enter (repeat) zählt nicht, sonst liefe es durch alle Felder bis zum Speichern.
+const ENTER_FELD = ":is(#blatt, #tag-daneben) input:not([type=checkbox])", STRG_ENTER_FELD = ":is(#blatt, #tag-daneben) :is(input, select, textarea)";
+const ENTER_ZIELE = "input:not([type=checkbox]):not([type=hidden])";
+// Nächstes Feld nach feld unter wurzel, das sich bedienen lässt (sichtbar, nicht gesperrt, nicht nur lesbar), sonst null.
+function naechstesFeld(wurzel, feld) {
+  const felder = [...wurzel.querySelectorAll(ENTER_ZIELE)].filter(f => f === feld || (!f.disabled && !f.readOnly && f.getClientRects().length));
+  return felder[felder.indexOf(feld) + 1] || null;
+}
+// Taste e im Blatt: true, wenn Enter verarbeitet ist (Fokus weiter oder Hauptknopf nach blur, damit die Felder vorher normalisiert sind).
+function enterImBlatt(e) {
+  const feld = document.activeElement, strg = e.ctrlKey || e.metaKey;
+  if (e.key !== "Enter" || e.repeat || !feld?.matches(strg ? STRG_ENTER_FELD : ENTER_FELD)) return false;
+  const wurzel = feld.closest("#blatt.auf, #tag-daneben"), prim = wurzel?.querySelector(".knoepfe button.prim");
+  if (!prim) return false;
+  e.preventDefault();
+  const weiter = !strg && wurzel.querySelector("#e-ok") && naechstesFeld(wurzel, feld);
+  if (weiter) weiter.focus(); else { feld.blur(); prim.click(); }
+  return true;
+}
 // Öffnet das Blatt (Dialog) mit dem gegebenen HTML; der Fokus geht ins Blatt. Eine offene Rückfrage endet dabei mit nein.
 function blatt(html) {
   rueckfrageBeenden();
   const inh = $("#blatt-inh"), warOffen = $("#blatt").classList.contains("auf");
   if (!warOffen) blattVon = blattAusloeser();
-  inh.innerHTML = html; beschriften(inh);
+  inh.innerHTML = html; blattVorlage(inh); beschriften(inh);
   blattWache = null; inh.oninput = null;                    // neuer Inhalt: wer Eingaben schützt, meldet sich danach mit blattWachen an
   inh.setAttribute("aria-label", inh.querySelector("h3")?.textContent || "Eingabe");
   $("#blatt").classList.add("auf"); blattSperre(true);
@@ -137,8 +179,8 @@ function scrollGemerkt() {
 
 // ---- „?“ neben dem Seitentitel (Hilferunde 23.11.2026): öffnet die Hilfe beim Abschnitt der Seite und merkt den Rückweg (bausteine/blatt.js).
 // Abschnitt je Seite, Unterseiten als „seite/unter“ (fehlt eine, gilt die Seite); Ersatz, wenn der Abschnitt in dieser Fassung ausgeblendet ist.
-const HILFE_ZU_SEITE = {start: "uebersicht_karten", tag: "tag_blatt", woche: "buchen", monat: "monat_raster", suche: "suche_tage", horest: "spielraum", jahr: "jahresrueckblick", urlaub: "urlaub", krank: "krank", sondertage: "sondertage", monatsnachweis: "monatsnachweis", export: "exporte", steuer: "uebersicht", sicherung: "sicherung", sync: "sync", einstellungen: "gueltigkeit", "einstellungen/arbeitszeit": "abschnitte", "einstellungen/person": "startwerte", "einstellungen/aussehen": "aussehen", "einstellungen/module": "module", "einstellungen/geraete": "update"};
-const HILFE_ERSATZ = {steuer: ["quote"], horest: ["quote"], jahr: ["quote"], woche: ["tag_blatt"], "einstellungen/geraete": ["sync", "personen"]};
+const HILFE_ZU_SEITE = {start: "uebersicht_karten", tag: "tag_blatt", woche: "buchen", monat: "monat_raster", suche: "suche_tage", horest: "spielraum", jahr: "jahresrueckblick", urlaub: "urlaub", krank: "krank", sondertage: "sondertage", monatsnachweis: "monatsnachweis", export: "exporte", steuer: "uebersicht", sicherung: "sicherung", sync: "sync", einstellungen: "gueltigkeit", "einstellungen/arbeitszeit": "abschnitte", "einstellungen/person": "startwerte", "einstellungen/aussehen": "aussehen", "einstellungen/module": "module", "einstellungen/geraete": "sync", "einstellungen/ueber": "update"};
+const HILFE_ERSATZ = {steuer: ["quote"], horest: ["quote"], jahr: ["quote"], woche: ["tag_blatt"], "einstellungen/geraete": ["personen", "umzug"], "einstellungen/ueber": ["fehlerprotokoll"]};
 const HILFE_GRUND = "aufbau";                                        // letzter Ersatz: wie die App aufgebaut ist (immer sichtbar)
 // Abschnitt der Hilfe für eine Seite und Unterseite: der eigene, sonst der erste sichtbare Ersatz, sonst HILFE_GRUND (hilfeSichtbar aus seiten/hilfe.js).
 function hilfeZiel(seite, unter = "") {
@@ -156,4 +198,11 @@ function hilfeKnopfSetzen(seite) {
 function hilfeZuSeite() {
   const seite = seitenName();
   hilfeOeffnen("#/hilfe/" + hilfeZiel(seite, hashTeile()[1] || ""), fensterTitel(seite));
+}
+// Klick auf „Hilfe“ in der Seitenleiste: Am Rechner fehlt das „?“, darum öffnet der Eintrag den Abschnitt zur gezeigten Seite.
+// Auf der Hilfe selbst und mit Zusatztaste (neuer Tab) bleibt er ein gewöhnlicher Link.
+function navHilfe(e) {
+  if (seitenName() === "hilfe" || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  $("#titel-hilfe").click();   // über die Aktion des „?“ wie #menue-hilfe: die Grundlage erreicht keinen Code der Seite Hilfe (Seiten-Regel)
 }

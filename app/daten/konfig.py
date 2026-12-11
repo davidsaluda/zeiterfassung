@@ -4,6 +4,7 @@ Jede Version gilt ab ihrem Datum bis zur nächsten. Eine Änderung gilt standard
 auf Wunsch ab einem Datum oder rückwirkend für alle Zeiträume. Die Voreinstellungen entsprechen dem bisherigen Verhalten.
 Keine Abhängigkeiten, damit feiertage und regeln sie lesen können."""
 import contextlib
+import copy
 import itertools
 import json
 import os
@@ -194,6 +195,11 @@ def regelstand_nr() -> int:
     return (_EIGENER.stand or _PROZESS).rev
 
 
+def eigener_stand_aktiv() -> bool:
+    """True, solange in diesem Thread eigene Regeln gelten (eigener_stand), etwa in der Vorschau einer Regeländerung."""
+    return _EIGENER.stand is not None
+
+
 def __getattr__(name):
     """konfig.VERSIONEN, konfig.CFG, konfig.UNBEKANNT und konfig.rev lesen den geltenden Regelstand (_stand). Fehler: AttributeError bei anderen Namen."""
     if name in _STAND_NAMEN:
@@ -202,10 +208,17 @@ def __getattr__(name):
 
 
 @contextlib.contextmanager
-def eigener_stand():
-    """Für „App prüfen“: Im Block gelten in diesem Thread eigene Regeln mit den Voreinstellungen; der Prozess und andere Threads behalten ihre."""
-    vorher, _EIGENER.stand = _EIGENER.stand, _Stand()
+def eigener_stand(kopie: bool = False):
+    """Im Block gelten in diesem Thread eigene Regeln; der Prozess und andere Threads behalten ihre. Ohne kopie die Voreinstellungen („App prüfen“),
+    mit kopie eine tiefe Kopie des geltenden Stands (Vorschau einer Regeländerung: rechnet mit den geänderten Regeln, ohne sie zu übernehmen)."""
+    neu = _Stand()
+    if kopie:
+        quelle = _stand()
+        neu.versionen, neu.unbekannt = copy.deepcopy(quelle.versionen), copy.deepcopy(quelle.unbekannt)
+    vorher, _EIGENER.stand = _EIGENER.stand, neu
     try:
+        if kopie:
+            _neu_berechnen()
         yield
     finally:
         _EIGENER.stand = vorher
@@ -285,10 +298,145 @@ def _neu_berechnen():
     stand.rev = next(_REVS)
 
 
+UEBERSPRINGEN = object()                                     # Ergebnis einer Feldprüfung: Wert aus einer Datei überspringen, es gilt die Vorgabe
+
+# Auswahlfelder: erlaubte Werte, Fehlertext, ob ein gespeicherter unbekannter Wert (etwa aus einer neueren Version) übersprungen statt abgelehnt wird
+AUSWAHL_FELDER = {
+    "bundesland": (BUNDESLAENDER, "Bundesland unbekannt", False),
+    "ho_modus": (HO_MODI, "Homeoffice: mit Grenze, ohne Grenze, kein Homeoffice oder nur Homeoffice", False),
+    "zeitformat": (ZEITFORMATE, "Zeitformat: Stunden und Minuten oder Dezimalzahl", True),
+    "kind_krank_dienst": (KIND_KRANK_DIENSTE, "Kind krank: Dienstverhältnis " + ", ".join(KIND_KRANK_DIENSTE.values()), True),
+    "zusatzurlaub_art": (ZUSATZURLAUB_ARTEN, "Zusatzurlaub: " + ", ".join(ZUSATZURLAUB_ARTEN.values()), True),
+    "dienstverhaeltnis": (DIENSTVERHAELTNISSE, "Dienstverhältnis unbekannt", True),
+    "gleitzeit_kappung": (KAPPUNG_MODI, "Kappung der Gleitzeit: " + ", ".join(KAPPUNG_MODI.values()), True),
+}
+JA_NEIN_FELDER = ("heiligabend_frei", "silvester_frei", "himmelfahrt_frei", "resturlaub_ansparen", "elternzeit_kuerzen", "stempel_mitternacht", "regelzeit_an",
+                  "tagesgrenze_an", GEHEN_HINWEIS_REGELZEIT)
+JA_NEIN_UEBERSPRINGEN = ("resturlaub_ansparen", "stempel_mitternacht", "regelzeit_an", "tagesgrenze_an", GEHEN_HINWEIS_REGELZEIT)   # aus einer Datei ungültig: überspringen
+
+
+def _fehler_oder_ueberspringen(text: str, ueberspringen: bool):
+    """Ungültiger Wert: UEBERSPRINGEN, wenn er aus einer Datei kommt und übersprungen werden darf, sonst KonfigFehler(text)."""
+    if ueberspringen:
+        return UEBERSPRINGEN
+    raise KonfigFehler(text)
+
+
+def _auswahl(k: str, v, gespeichert: bool):
+    """Auswahlfeld aus AUSWAHL_FELDER: Wert, wenn er erlaubt ist; „gleitzeit_kappung“ nimmt auch true/false (gespeichert wird immer der Text)."""
+    erlaubt, text, ueberspringen = AUSWAHL_FELDER[k]
+    if k == "gleitzeit_kappung" and isinstance(v, bool):
+        v = "an" if v else "aus"
+    if not isinstance(v, str) or v not in erlaubt:          # eine Liste aus einer Datei: Fehlertext statt TypeError
+        return _fehler_oder_ueberspringen(text, gespeichert and ueberspringen)
+    return v
+
+
+def _ja_nein(k: str, v, gespeichert: bool):
+    """Schalter aus JA_NEIN_FELDER: nur True oder False."""
+    if not isinstance(v, bool):
+        return _fehler_oder_ueberspringen(f"{EINSTELLUNG_NAMEN[k]}: ja oder nein", gespeichert and k in JA_NEIN_UEBERSPRINGEN)
+    return v
+
+
+def _module_aus(k: str, v, gespeichert: bool) -> list:
+    """Abgeschaltete Module in der Reihenfolge von MODULE; entfallene still weg, aus einer Datei auch unbekannte (Modul einer neueren Version)."""
+    v = [m for m in v if m not in MODULE_ENTFALLEN] if isinstance(v, list) else v
+    if not isinstance(v, list) or any(not isinstance(m, str) or m not in MODULE for m in v):     # eine Liste als Eintrag: Fehlertext statt TypeError
+        if not gespeichert:
+            raise KonfigFehler("Module: unbekannter Name")
+        v = [m for m in v if isinstance(m, str) and m in MODULE] if isinstance(v, list) else []
+    return [m for m in MODULE if m in v]
+
+
+def _saldo_null_aus(k: str, v, gespeichert: bool):
+    """Kennung SALDO_NULL_AUS: nur True; aus einer Datei sonst überspringen, dann gilt die Umstellung."""
+    return v if v is True else _fehler_oder_ueberspringen("Hinweis-Grenzen: Kennung ungültig", gespeichert)
+
+
+def _resturlaub_frist(k: str, v, gespeichert: bool):
+    """Frist des Resturlaubs als MM-TT, nie der 29.02. (die Frist gibt es jedes Jahr)."""
+    if not isinstance(v, str) or not _monatstag_gueltig(v) or v == "02-29":
+        return _fehler_oder_ueberspringen("Frist für den Resturlaub: Tag und Monat (TT.MM.), nicht der 29.02.", gespeichert)
+    return v
+
+
+def _kappung_stichtag(k: str, v, gespeichert: bool):
+    """Stichtag der Kappung als MM-TT."""
+    if not isinstance(v, str) or not _monatstag_gueltig(v):
+        return _fehler_oder_ueberspringen("Kappung der Gleitzeit: Stichtag als Tag und Monat", gespeichert)
+    return v
+
+
+def _arbeitstage(k: str, v, gespeichert: bool) -> str:
+    """Arbeitstage Mo bis Fr, mindestens einer, als Text in der Reihenfolge von WERKTAGE."""
+    tage = arbeitstage_lesen(v)
+    if not tage or any(t not in WERKTAGE for t in tage):
+        raise KonfigFehler("Arbeitstage: Montag bis Freitag, mindestens einer")
+    return ",".join(t for t in WERKTAGE if t in tage)
+
+
+def _regelzeit_feld(k: str, v, gespeichert: bool):
+    """Regelarbeitszeit über _regelzeit; aus einer Datei ungültig: überspringen."""
+    try:
+        return _regelzeit(v)
+    except KonfigFehler:
+        if gespeichert:
+            return UEBERSPRINGEN
+        raise
+
+
+def _kommazahl(k: str, v):
+    """Zahl mit Komma oder Punkt, auf zwei Stellen gerundet. Fehler: KonfigFehler."""
+    try:
+        return round(float(str(v).replace(",", ".")), 2)
+    except ValueError:
+        raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: Zahl")
+
+
+def _fasching_std(k: str, v, gespeichert: bool):
+    """Stunden am Faschingsdienstag: leer oder 0 heißt None (kein verkürzter Tag), sonst über 0 bis FASCHING_MAX_STD."""
+    if v in (None, "", 0):
+        return None
+    v = _kommazahl(k, v)
+    if not 0 < v <= FASCHING_MAX_STD:
+        raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen 0 und {FASCHING_MAX_STD} Stunden")
+    return v
+
+
+def _wochenstunden(k: str, v, gespeichert: bool):
+    """Wochenstunden von 1 bis WOCHENSTUNDEN_MAX."""
+    v = _kommazahl(k, v)
+    if not 1 <= v <= WOCHENSTUNDEN_MAX:
+        raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen 1 und {WOCHENSTUNDEN_MAX}")
+    return v
+
+
+def _ganze_zahl(k: str, v, gespeichert: bool) -> int:
+    """Ganze Zahl in den Grenzen aus GRENZEN (Fehlertext mit GRENZEN_TEXT, wo die Oberfläche anders schreibt)."""
+    try:
+        v = int(v)
+    except (TypeError, ValueError, OverflowError):     # OverflowError: unendlich (1e400 aus einer Datei)
+        raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: ganze Zahl")
+    von, bis = GRENZEN[k]
+    if not von <= v <= bis:
+        raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen {GRENZEN_TEXT.get(k, f'{von} und {bis}')}")
+    return v
+
+
+# Prüfung je Feld (k, v, gespeichert) -> bereinigter Wert oder UEBERSPRINGEN; Felder ohne Eintrag sind ganze Zahlen (_ganze_zahl)
+FELD_PRUEFUNGEN = {**dict.fromkeys(AUSWAHL_FELDER, _auswahl), **dict.fromkeys(JA_NEIN_FELDER, _ja_nein),
+                   "module_aus": _module_aus, SALDO_NULL_AUS: _saldo_null_aus, "resturlaub_frist": _resturlaub_frist, "kappung_stichtag": _kappung_stichtag,
+                   "arbeitstage": _arbeitstage, "pausen": lambda k, v, gespeichert: _pausen(v), "regelzeit": _regelzeit_feld,
+                   "feiertage_eigen": lambda k, v, gespeichert: _feiertage_eigen(v), "feiertage_aus": lambda k, v, gespeichert: _feiertage_aus(v, gespeichert),
+                   "fasching_std": _fasching_std, "wochenstunden": _wochenstunden}
+
+
 def pruefen(d: dict, gespeichert: bool = False) -> dict:
     """Prüft die übergebenen Felder und liefert die bereinigten Werte (nur bekannte Felder).
     gespeichert: Werte aus der Datenbank oder vom Synchronisieren. Eine Einstellung, die erst eine neuere Version kennt, wird dann übersprungen,
-    statt alle Regeln zu verwerfen (sonst fielen auf älteren Geräten Wochenstunden, Bundesland usw. still auf die Voreinstellung zurück)."""
+    statt alle Regeln zu verwerfen (sonst fielen auf älteren Geräten Wochenstunden, Bundesland usw. still auf die Voreinstellung zurück).
+    Fehler: KonfigFehler mit Text für die Person beim ersten ungültigen Feld."""
     r = {}
     for k, v in d.items():
         if k in REGELN_ENTFALLEN:
@@ -297,111 +445,10 @@ def pruefen(d: dict, gespeichert: bool = False) -> dict:
             if gespeichert:
                 continue
             raise KonfigFehler("Unbekannte Einstellung")
-        if k == "bundesland":
-            if not isinstance(v, str) or v not in BUNDESLAENDER:
-                raise KonfigFehler("Bundesland unbekannt")
-        elif k == "module_aus":
-            v = [m for m in v if m not in MODULE_ENTFALLEN] if isinstance(v, list) else v
-            if not isinstance(v, list) or any(not isinstance(m, str) or m not in MODULE for m in v):     # eine Liste als Eintrag: Fehlertext statt TypeError
-                if not gespeichert:
-                    raise KonfigFehler("Module: unbekannter Name")
-                v = [m for m in v if isinstance(m, str) and m in MODULE] if isinstance(v, list) else []   # ein Modul einer neueren Version: überspringen
-            v = [m for m in MODULE if m in v]
-        elif k == "ho_modus":
-            if not isinstance(v, str) or v not in HO_MODI:      # eine Liste aus einer Datei: Fehlertext statt TypeError
-                raise KonfigFehler("Homeoffice: mit Grenze, ohne Grenze, kein Homeoffice oder nur Homeoffice")
-        elif k == SALDO_NULL_AUS:
-            if v is not True:                                # nur die Kennung selbst; aus einer Datei sonst überspringen, dann gilt die Umstellung
-                if gespeichert:
-                    continue
-                raise KonfigFehler("Hinweis-Grenzen: Kennung ungültig")
-        elif k in ("heiligabend_frei", "silvester_frei", "himmelfahrt_frei", "resturlaub_ansparen", "elternzeit_kuerzen", "stempel_mitternacht", "regelzeit_an", "tagesgrenze_an", GEHEN_HINWEIS_REGELZEIT):
-            if not isinstance(v, bool):
-                if gespeichert and k in ("resturlaub_ansparen", "stempel_mitternacht", "regelzeit_an", "tagesgrenze_an", GEHEN_HINWEIS_REGELZEIT):
-                    continue
-                raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: ja oder nein")
-        elif k == "resturlaub_frist":
-            if not isinstance(v, str) or not _monatstag_gueltig(v) or v == "02-29":
-                if gespeichert:
-                    continue
-                raise KonfigFehler("Frist für den Resturlaub: Tag und Monat (TT.MM.), nicht der 29.02.")
-        elif k == "arbeitstage":
-            tage = arbeitstage_lesen(v)
-            if not tage or any(t not in WERKTAGE for t in tage):
-                raise KonfigFehler("Arbeitstage: Montag bis Freitag, mindestens einer")
-            v = ",".join(t for t in WERKTAGE if t in tage)
-        elif k == "zeitformat":
-            if not isinstance(v, str) or v not in ZEITFORMATE:
-                if gespeichert:                              # ein Format einer neueren Version: überspringen, es gilt die Vorgabe
-                    continue
-                raise KonfigFehler("Zeitformat: Stunden und Minuten oder Dezimalzahl")
-        elif k == "kind_krank_dienst":
-            if not isinstance(v, str) or v not in KIND_KRANK_DIENSTE:
-                if gespeichert:                              # ein Dienstverhältnis einer neueren Version: überspringen, es gilt die Vorgabe
-                    continue
-                raise KonfigFehler("Kind krank: Dienstverhältnis " + ", ".join(KIND_KRANK_DIENSTE.values()))
-        elif k == "zusatzurlaub_art":
-            if not isinstance(v, str) or v not in ZUSATZURLAUB_ARTEN:
-                if gespeichert:                              # eine Art einer neueren Version: überspringen, es gilt die Vorgabe
-                    continue
-                raise KonfigFehler("Zusatzurlaub: " + ", ".join(ZUSATZURLAUB_ARTEN.values()))
-        elif k == "dienstverhaeltnis":
-            if not isinstance(v, str) or v not in DIENSTVERHAELTNISSE:
-                if gespeichert:                              # ein Dienstverhältnis einer neueren Version: überspringen, es gilt die Vorgabe
-                    continue
-                raise KonfigFehler("Dienstverhältnis unbekannt")
-        elif k == "gleitzeit_kappung":
-            if isinstance(v, bool):                          # Schalter an/aus (true/false) gilt wie „an“/„aus“; gespeichert wird immer der Text
-                v = "an" if v else "aus"
-            if not isinstance(v, str) or v not in KAPPUNG_MODI:
-                if gespeichert:                              # ein Wert einer neueren Version: überspringen, es gilt die Vorgabe
-                    continue
-                raise KonfigFehler("Kappung der Gleitzeit: " + ", ".join(KAPPUNG_MODI.values()))
-        elif k == "kappung_stichtag":
-            if not isinstance(v, str) or not _monatstag_gueltig(v):
-                if gespeichert:
-                    continue
-                raise KonfigFehler("Kappung der Gleitzeit: Stichtag als Tag und Monat")
-        elif k == "pausen":
-            v = _pausen(v)
-        elif k == "regelzeit":
-            try:
-                v = _regelzeit(v)
-            except KonfigFehler:
-                if gespeichert:
-                    continue
-                raise
-        elif k == "feiertage_eigen":
-            v = _feiertage_eigen(v)
-        elif k == "feiertage_aus":
-            v = _feiertage_aus(v, gespeichert)
-        elif k in ("fasching_std", "wochenstunden"):
-            if k == "fasching_std" and v in (None, "", 0):
-                v = None
-            else:
-                try:
-                    v = round(float(str(v).replace(",", ".")), 2)
-                except ValueError:
-                    raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: Zahl")
-                if k == "fasching_std" and not 0 < v <= FASCHING_MAX_STD:
-                    raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen 0 und {FASCHING_MAX_STD} Stunden")
-                if k == "wochenstunden" and not 1 <= v <= WOCHENSTUNDEN_MAX:
-                    raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen 1 und {WOCHENSTUNDEN_MAX}")
-        else:
-            try:
-                v = int(v)
-            except (TypeError, ValueError, OverflowError):     # OverflowError: unendlich (1e400 aus einer Datei)
-                raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: ganze Zahl")
-            von, bis = GRENZEN[k]
-            if not von <= v <= bis:
-                raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen {GRENZEN_TEXT.get(k, f'{von} und {bis}')}")
-        r[k] = v
+        v = FELD_PRUEFUNGEN.get(k, _ganze_zahl)(k, v, gespeichert)
+        if v is not UEBERSPRINGEN:
+            r[k] = v
     return r
-
-
-def kind_krank_gesetz(jahr: int) -> int:
-    """Tage „Kind krank“ je Kind und Elternteil, die § 45 SGB V für das Jahr vorsieht (gesetzlich Versicherte)."""
-    return kind_krank_vorgabe(jahr, "gesetzlich")
 
 
 def kind_krank_vorgabe(jahr: int, dienst: str) -> int:

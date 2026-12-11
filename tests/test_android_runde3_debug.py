@@ -116,12 +116,15 @@ class BrowserPruefungSeite(unittest.TestCase):
 
     def test_gespeicherte_farbe_vor_dem_ersten_zeichnen(self):
         """Gespeicherte Wahl hell/dunkel setzt data-theme schon im Kopf (sonst zeichnet die Seite erst nach dem System und springt dann);
-        Automatisch, nichts gespeichert oder ein gesperrter Speicher setzen nichts. Der Schlüssel trägt den Unterordner davor wie EIGEN (grundlage.js)."""
-        def lauf(pfad, speicher, sperre=False):
-            """Führt browserpruefung.js mit Adresse pfad und Speicher speicher (sperre: getItem wirft) aus -> gesetztes data-theme oder None."""
+        Automatisch, nichts gespeichert, Unbekanntes oder ein gesperrter Speicher setzen es nach dem System (der Dunkel-Satz steht nur einmal,
+        Plan 09.12.2026 D7); ohne matchMedia bleibt es offen. Der Schlüssel trägt den Unterordner davor wie EIGEN (grundlage.js)."""
+        def lauf(pfad, speicher, sperre=False, system="hell"):
+            """Führt browserpruefung.js mit Adresse pfad, Speicher speicher (sperre: getItem wirft) und Systemfarbe system (None: kein matchMedia)
+            aus -> gesetztes data-theme oder None."""
             prog = "\n".join([
                 "const html = {a: {}, setAttribute(k, v) { this.a[k] = v; }};",
-                "const document = {documentElement: html, addEventListener() {}}; const window = {}; const location = {pathname: %s};" % json.dumps(pfad),
+                "const document = {documentElement: html, addEventListener() {}}; const location = {pathname: %s};" % json.dumps(pfad),
+                "const window = %s;" % ("{}" if system is None else "{matchMedia: q => ({matches: q === '(prefers-color-scheme: dark)' && %s})}" % json.dumps(system == "dunkel")),
                 "const localStorage = {getItem(k) { %s return %s[k] ?? null; }};" % ("throw new Error('gesperrt');" if sperre else "", json.dumps(speicher)),
                 "const CSS = {supports: () => true};", webtext.lesen(PRUEFUNG), "console.log(JSON.stringify(html.a['data-theme'] ?? null));"])
             aus = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -132,8 +135,10 @@ class BrowserPruefungSeite(unittest.TestCase):
         self.assertEqual(lauf("/index.html", {"ho_farbe": "hell"}), "light")
         self.assertEqual(lauf("/mobil/", {"/mobil/ho_farbe": "dunkel", "ho_farbe": "hell"}), "dark")
         for speicher in ({"ho_farbe": "auto"}, {}, {"ho_farbe": "<b>"}):
-            self.assertIsNone(lauf("/", speicher))
-        self.assertIsNone(lauf("/", {"ho_farbe": "dunkel"}, sperre=True))
+            self.assertEqual(lauf("/", speicher, system="dunkel"), "dark")
+            self.assertEqual(lauf("/", speicher, system="hell"), "light")
+            self.assertIsNone(lauf("/", speicher, system=None))
+        self.assertEqual(lauf("/", {"ho_farbe": "dunkel"}, sperre=True, system="hell"), "light")
 
     def test_mindestversion_125(self):
         self.assertEqual(_mindest_js(), 125)

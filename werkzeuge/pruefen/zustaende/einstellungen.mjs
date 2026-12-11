@@ -2,7 +2,7 @@
 // Zustände der Seite einstellungen für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht. Seit Runde 2.5 hat die Seite fünf Unterseiten (#/einstellungen/<unter>).
-import {EINGERICHTET, GERAETE_STUB, SONDER_ZUSTAND, ZWEI_GERAETE} from "./gemeinsam.mjs";
+import {EINGERICHTET, FEST, GERAETE_STUB, SONDER_ZUSTAND, ZWEI_GERAETE} from "./gemeinsam.mjs";
 
 // Überschrift oben (h1 #titel) einer Unterseite heißt wie die Unterseite (Meldung 26.11.2026: dort stand überall „Einstellungen“)
 const TITEL_IST = name => `await __ruhig(); if (document.querySelector("#titel").textContent !== ${JSON.stringify(name)}) throw new Error("Überschrift ist nicht „${name}“");`;
@@ -12,6 +12,11 @@ const FEHLER_DA = (feld, id, wert) => `await __ruhig(); if (!document.querySelec
 const FOKUS_AUF = id => `if (document.activeElement !== document.querySelector("${id}")) throw new Error("Fokus nicht in ${id}: " + (document.activeElement && document.activeElement.id));`;
 // Teilzeit-Abschnitt mit Stunden je Tag (Weg 3, 6 + 4 + 4 + 4 = 18 Stunden) bzw. nur mit Wochenstunden (Weg 1, keine eigenen Arbeitstage)
 const ABSCHNITT = werte => `if (await __api("POST", "/abschnitt", ${JSON.stringify({von: "2026-01-01", bis: "2026-12-31", art: "teilzeit", ...werte})}) !== 200) throw new Error("Abschnitt lässt sich nicht anlegen");`;
+// U7, U9 (Plan 09.12.2026): Die Gruppen der Karten „Regeln“ und „Module“ sind eingeklappt; ein Zustand, der ein Feld darin zeigt, klappt dessen Gruppe auf
+const AUF = sel => `document.querySelector(${JSON.stringify(sel)}).closest("details").open = true; await __ruhig();`;
+const ALLE_AUF = karte => `document.querySelectorAll("${karte} details.einst-gruppe").forEach(d => { d.open = true; }); await __ruhig();`;
+// Vorschau einer rückwirkenden Änderung vorgetäuscht (Zahlen wie im Vorschlag U15), damit die Rückfrage auch auf der leeren App Zahlen zeigt
+const VORSCHAU_ALS = `const echt = api; api = (m, p, b) => m === "POST" && p === "/konfig/vorschau" ? Promise.resolve({tage: 212, gleitzeit_min: 200, gleitzeit: "+03:20"}) : echt(m, p, b);`;
 // Update-Prüfung wie in der Windows-App (feste Version und Daten, damit die Bilder gleich bleiben)
 // Zurück-Knopf im Kopf einer Unterseite (Fehlermeldung 22.11.2026: in der Web-Darstellung fehlte er): sichtbar, 44 px, Name der Liste, führt zur Liste
 const ZURUECK_ZUR_LISTE = `await __ruhig(); const z = document.querySelector("#zurueck"), r = z.getBoundingClientRect();
@@ -23,8 +28,22 @@ const ZURUECK_ZUR_LISTE = `await __ruhig(); const z = document.querySelector("#z
     if (location.hash !== "#/einstellungen" || !document.querySelector(".einst-liste")) throw new Error("Zurück führt nicht zur Liste: " + location.hash);
     if (document.body.dataset.design === "web" && z.getBoundingClientRect().width) throw new Error("Zurück-Knopf auf der Liste der Web-Darstellung");`;
 // Selbst-Update (Schnittstelle U, 08.12.2026): Antwort von GET /api/update mit Schalter, bereitem Paket, Fehler oder Link (felder überschreibt die Vorgabe)
-const UPDATE_SELBST = (felder, pruefung) => `PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: true, zuletzt: "2026-12-08", neueste: "20261208.1200", eigene: "20261201.1200", neuer: true, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}} : {ok: true}) : echt(m, p, b); await zeigen(); ${pruefung}`;
-const UPDATE_ALS = an => `const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: ${an}, zuletzt: "2026-11-01", neueste: "20261101.1200", eigene: "20261118.1200", neuer: false} : {ok: true}) : echt(m, p, b); await zeigen(); if (!document.querySelector("#up-an")) throw new Error("Karte „Neue Version“ fehlt");`;
+const UPDATE_SELBST = (felder, pruefung) => `PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: true, zuletzt: "2026-11-10", neueste: "20261208.1200", eigene: APP_VERSION, neuer: true, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}} : {ok: true}) : echt(m, p, b); await zeigen(); ${pruefung}`;
+// „Jetzt auf Update prüfen“ (T6b, 10.12.2026): GET /update wie UPDATE_SELBST, POST /update/pruefen liefert antwort (Ausdruck, darf stand ändern
+// oder werfen); danach Klick auf den Knopf und die Prüfung des Ergebnisses
+const UPDATE_JETZT = (felder, antwort, pruefung) => `PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api;
+    const stand = {verfuegbar: true, an: true, zuletzt: "2026-11-10", neueste: "20261101.1200", eigene: APP_VERSION, neuer: false, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}};
+    api = async (m, p, b) => p === "/update/pruefen" ? ${antwort} : p === "/update" ? (m === "GET" ? stand : {ok: true}) : echt(m, p, b); await zeigen();
+    const k = document.querySelector("[data-klick=updateJetzt]"); if (!k) throw new Error("Knopf „Jetzt auf Update prüfen“ fehlt"); k.click(); await __ruhig(); ${pruefung} ${UPDATE_STAND_FEST}`;
+// Die Karte nennt dieselbe Version wie oben (der Dienst meldet die eigene) und einen Tag bis zum festen Prüftag, nie das echte Datum (Sichtung 10.12.2026)
+const UPDATE_STAND_FEST = `const karte = document.querySelector("#up-an").closest(".card").textContent;
+    if (!karte.includes("diese Version: " + versionText(APP_VERSION))) throw new Error("Karte nennt eine andere Version als oben: " + karte);
+    if (karte.includes(".12.2026")) throw new Error("Karte nennt einen Tag nach dem Prüftag: " + karte);`;
+const UPDATE_NEU = `(Object.assign(stand, {neueste: "20261215.0800", neuer: true, zuletzt: "${FEST}"}), {...stand, ergebnis: "neu"})`;
+const ERGEBNIS_HAT = text => `if (!document.querySelector("#up-ergebnis")?.textContent.includes(${JSON.stringify(text)})) throw new Error("Ergebnis ohne „${text}“: " + document.querySelector("#up-ergebnis")?.textContent);`;
+// Was die neu gezeichnete Karte schon sagt, steht nicht noch einmal unter dem Knopf
+const ERGEBNIS_OHNE = text => `if (document.querySelector("#up-ergebnis")?.textContent.includes(${JSON.stringify(text)})) throw new Error("Ergebnis wiederholt „${text}“ aus der Karte");`;
+const UPDATE_ALS = an => `const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: ${an}, zuletzt: "2026-11-01", neueste: "20261101.1200", eigene: APP_VERSION, neuer: false} : {ok: true}) : echt(m, p, b); await zeigen(); if (!document.querySelector("#up-an")) throw new Error("Karte „Neue Version“ fehlt");`;
 
 export const LEER_PERSON = [
   ["leer/einstellungen-person", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna@example.org"; await zeigen();`, {vorher: EINGERICHTET}],
@@ -42,10 +61,26 @@ export const LEER_PERSON = [
   ["einstellungen/arbeitszeit-vorlage", "einstellungen/arbeitszeit", `await __ruhig(); const v = [...document.querySelectorAll("#inhalt [data-klick=regelnVorlage]")];
     if (v.length !== 4) throw new Error("Vorlagen fehlen");
     const dv = document.querySelector("#dv-wahl").value, kk = document.querySelector("#kk-dienst").value;
+    ${AUF("#r-ws")} if (!document.querySelector(".regeln-leiste").hidden) throw new Error("Leiste „Regeln speichern“ vor einer Änderung sichtbar");
     v.find(b => b.textContent.replace(/\u00a0/g, " ") === "Teilzeit 30 Std.").click(); await __ruhig();
+    if (document.querySelector(".regeln-leiste").hidden) throw new Error("Leiste „Regeln speichern“ nach der Vorlage nicht sichtbar");
     if (document.querySelector("#r-ws").value !== "30") throw new Error("Vorlage nicht eingetragen");
     if (document.querySelector("#dv-wahl").value !== dv || document.querySelector("#kk-dienst").value !== kk) throw new Error("Vorlage hat Dienstverhältnis oder Kind krank geändert");`],
-  ["leer/einstellungen-module", "einstellungen/module", ""],
+  ["leer/einstellungen-module", "einstellungen/module", `await __ruhig(); if (document.querySelector("#module-karte details.einst-gruppe[open]")) throw new Error("Modul-Gruppe ab Werk offen");`],
+  ["leer/einstellungen-module-daten", "einstellungen/module", `await __ruhig(); ${AUF('#module-karte details[data-gruppe="Daten"] summary')}`],
+  // U9 (Plan 09.12.2026): Gruppe „Abwesenheit“ offen mit Zähler in der Kopfzeile; ein Schalter zählt sofort nach, die Gruppe bleibt offen (Antwort vorgetäuscht)
+  ["einstellungen/module-gruppe-offen", "einstellungen/module", `const d = document.querySelector('#module-karte details[data-gruppe="Abwesenheit"]'); d.querySelector("summary").click(); await __ruhig();
+    const kopf = () => d.querySelector("summary").textContent.normalize("NFKC");   // NFKC: geschütztes Leerzeichen wie Leerzeichen
+    if (!d.open || !kopf().includes("9 von 9 an")) throw new Error("Zähler der Gruppe fehlt: " + d.querySelector("summary").textContent);
+    const echt = api; api = (m, p, b) => m === "PUT" && p === "/konfig" ? Promise.resolve({werte: {...KONFIG, ...b.werte}}) : echt(m, p, b);
+    d.querySelector('[data-name="planung"]').click(); await __ruhig(); api = echt;
+    if (!d.open || !kopf().includes("8 von 9 an")) throw new Error("Zähler zählt nach dem Schalten nicht nach");
+    d.scrollIntoView({block: "start"});`],
+  // U9: Voreinstellung „Einfach“ setzt nur die Module, der Knopf ist danach gedrückt (Antwort vorgetäuscht, nichts wird gespeichert)
+  ["einstellungen/module-vorlage", "einstellungen/module", `const echt = api; let gesendet = null; api = (m, p, b) => m === "PUT" && p === "/konfig" ? (gesendet = b, Promise.resolve({werte: {...KONFIG, ...b.werte}})) : m === "GET" && p === "/konfig" && gesendet ? echt(m, p, b).then(r => ({...r, werte: {...r.werte, ...gesendet.werte}})) : echt(m, p, b);
+    [...document.querySelectorAll("#module-karte .mo-vorlagen button")].find(b => b.textContent === "Einfach").click(); await __ruhig(); api = echt;
+    if (Object.keys(gesendet?.werte || {}).join() !== "module_aus") throw new Error("Voreinstellung schickt mehr als module_aus");
+    if (document.querySelector('#module-karte .mo-vorlagen [aria-pressed="true"]')?.textContent !== "Einfach") throw new Error("Voreinstellung nicht gedrückt");`],
   ["leer/einstellungen-demo", "einstellungen", `DEMO = {...DEMO, angebot: true}; await zeigen(); if (!document.querySelector("[data-klick=demoStart]")) throw new Error("Demo-Karte fehlt");`],
   ["leer/einstellungen-mit-sync", "einstellungen", `if (document.querySelector("[data-klick=demoStart]")) throw new Error("Demo-Karte trotz Synchronisierung");`, {vorher: EINGERICHTET}],
   // Arbeitszeit und Regeln: Kind krank, Gleitzeit-Grenzen (Minus 1000 ist zu groß), Feiertage (25.12. ist schon frei), Abschnitte (M4)
@@ -61,12 +96,12 @@ export const LEER_PERSON = [
     s.closest(".card").scrollIntoView({block: "center"});`],
   // Folgejahr (24.11.2026): ab 1.11. reicht die Jahr-Leiste bis zum Folgejahr, mit Hinweis „gilt ab 1.1.“; weiter geht es nicht
   // Kappzeit (Auftrag vom 25.11.2026): Regelarbeitszeit Beginn/Ende und Tagesgrenze, je an/aus, ab Werk 06:00–20:00 und 10:00
-  ["einstellungen/arbeitszeit-kappzeit", "einstellungen/arbeitszeit", `const h = document.querySelector("#kappzeit-regeln"); if (!h) throw new Error("Abschnitt Regelarbeitszeit fehlt"); h.scrollIntoView();
+  ["einstellungen/arbeitszeit-kappzeit", "einstellungen/arbeitszeit", `const h = document.querySelector("#kappzeit-regeln"); if (!h) throw new Error("Abschnitt Regelarbeitszeit fehlt"); ${AUF("#kappzeit-regeln")} h.scrollIntoView();
     if (document.querySelector("#r-rb").value !== "06:00" || document.querySelector("#r-re").value !== "20:00" || document.querySelector("#r-tm").value !== "10:00") throw new Error("Voreinstellung der Kappzeit falsch");
     if (!document.querySelector("#r-rz").checked || !document.querySelector("#r-tg").checked) throw new Error("Regelarbeitszeit oder Tagesgrenze ab Werk aus");`],
   // Hinweis #r-sm-kapp (26.11.2026): „über Mitternacht“ an und Regelarbeitszeit an -> Zeit nach deren Ende verfällt auch nachts
   ["einstellungen/arbeitszeit-mitternacht-kapp", "einstellungen/arbeitszeit", `const s = document.querySelector("#r-sm"); if (!s) throw new Error("Schalter über Mitternacht fehlt");
-    if (s.checked) throw new Error("über Mitternacht ab Werk an"); s.click(); await __ruhig();
+    if (s.checked) throw new Error("über Mitternacht ab Werk an"); ${AUF("#r-sm")} s.click(); await __ruhig();
     const h = document.querySelector("#r-sm-kapp"); if (!h || h.hidden || !h.textContent.includes("nach 20:00 Uhr")) throw new Error("Hinweis Kappzeit über Mitternacht fehlt");
     h.scrollIntoView({block: "center"});`],
   ["einstellungen/arbeitszeit-folgejahr", "einstellungen/arbeitszeit", `document.querySelector("#j-vor").click(); await __ruhig();
@@ -74,17 +109,17 @@ export const LEER_PERSON = [
     if (!document.querySelector("#folgejahr-hinweis")?.textContent.includes("gilt ab 1.1.2027")) throw new Error("Hinweis zum Folgejahr fehlt");
     if (!document.querySelector("#j-vor").disabled) throw new Error("Jahr-Leiste reicht über das Folgejahr hinaus");`],
   // Zusatzurlaub (23.11.2026): Art und eigener Wert in den Regeln; „Regeln speichern“ schickt beide mit (Antwort vorgetäuscht, nichts wird gespeichert)
-  ["einstellungen/regeln-zusatzurlaub", "einstellungen/arbeitszeit", `document.querySelector("#r-za").value = "schwerbehinderung";
+  ["einstellungen/regeln-zusatzurlaub", "einstellungen/arbeitszeit", `${AUF("#r-za")} document.querySelector("#r-za").value = "schwerbehinderung";
     const echt = api; let gesendet = null; api = (m, p, b) => m === "PUT" && p === "/konfig" ? (gesendet = b, Promise.resolve({werte: KONFIG})) : echt(m, p, b);
     document.querySelector("[data-klick=regelnSpeichern]").click(); await __ruhig(); api = echt;
     if (gesendet?.werte.zusatzurlaub_art !== "schwerbehinderung" || !("zusatzurlaub_tage" in gesendet.werte)) throw new Error("Zusatzurlaub wird nicht gespeichert");`],
   // Debugging 29.11. ezurlaub: Schalter „Urlaub bei Elternzeit kürzen (§ 17 BEEG)“ ab Werk aus; an gespeichert steht er gesetzt da und im Satz der Version
   ["einstellungen/regeln-elternzeit-kuerzen", "einstellungen/arbeitszeit", `if (!document.querySelector("#r-ek") || document.querySelector("#r-ek").checked) throw new Error("Schalter Kürzung bei Elternzeit fehlt oder ist ab Werk an");
     await api("PUT", "/konfig", {modus: "rueckwirkend", werte: {elternzeit_kuerzen: true}}); await zeigen(); await __ruhig();
-    const s = document.querySelector("#r-ek"); if (!s.checked) throw new Error("Schalter nach dem Speichern nicht gesetzt");
+    ${AUF("#r-ek")} const s = document.querySelector("#r-ek"); if (!s.checked) throw new Error("Schalter nach dem Speichern nicht gesetzt");
     if (!document.querySelector("#inhalt").innerText.includes("Urlaub bei Elternzeit gekürzt")) throw new Error("Satz der Version nennt die Kürzung nicht");
     s.scrollIntoView({block: "center"});`],
-  ["einstellungen/regeln-gleitzeit-grenzen", "einstellungen/arbeitszeit", `if (!document.querySelector("#r-zm")) throw new Error("Grenze im Minus fehlt");`],
+  ["einstellungen/regeln-gleitzeit-grenzen", "einstellungen/arbeitszeit", `if (!document.querySelector("#r-zm")) throw new Error("Grenze im Minus fehlt"); ${AUF("#r-zm")} document.querySelector("#r-zs").closest("details").scrollIntoView({block: "start"});`],
   // Hinweis 0 (23.11.2026): Minus 0 = kein Hinweis ist erlaubt, ohne Meldung, und wird als 0 gespeichert (Antwort vorgetäuscht, nichts wird gespeichert).
   // Die Antwort übernimmt nur die Grenze: Uhrzeiten gibt der Dienst als Minuten zurück, die gesendeten hh:mm-Texte zeigten „NaN:NaN“ (Sichtung 26.11.2026).
   ["einstellungen/regeln-gleitzeit-grenzen-null", "einstellungen/arbeitszeit", `document.querySelector("#r-zm").value = "0";
@@ -95,11 +130,29 @@ export const LEER_PERSON = [
     if (document.querySelector("#r-fehler .fehler")) throw new Error("Meldung bei Grenze 0");
     if (document.querySelector("#r-zm")?.value !== "0") throw new Error("Bild zeigt die Grenze 0 nicht");   // Antworten (Speichern, Neuladen) mit den gesendeten Werten, sonst glich das Bild „regeln-gleitzeit-grenzen“ (Prüfbefund 24.11.2026)
     if (gesendet?.werte.zutun_saldo_minus !== 0) throw new Error("Grenze 0 wird nicht gespeichert");
-    document.querySelector("#r-zm").scrollIntoView({block: "center"});`],
-  ["einstellungen/regeln-gleitzeit-grenzen-fehler", "einstellungen/arbeitszeit", `document.querySelector("#r-zm").value = "1000"; document.querySelector("[data-klick=regelnSpeichern]").click(); ${FEHLER_DA("#r-fehler", "#r-zm", "1000")}`],
+    ${AUF("#r-zm")} document.querySelector("#r-zm").scrollIntoView({block: "center"});`],
+  ["einstellungen/regeln-gleitzeit-grenzen-fehler", "einstellungen/arbeitszeit", `document.querySelector("#r-zm").value = "1000"; document.querySelector("[data-klick=regelnSpeichern]").click(); ${FEHLER_DA("#r-fehler", "#r-zm", "1000")} ${FOKUS_AUF("#r-zm")}
+    if (!document.querySelector("#r-zm").closest("details").open) throw new Error("Gruppe des Fehlerfelds nicht aufgeklappt");`],
   // „Ab diesem Datum“ mit leerem Datum (Nacharbeit P1): Der Dienst meldet das Datum, der Fokus steht im Datumsfeld
   ["einstellungen/regeln-ab-datum-fehler", "einstellungen/arbeitszeit", `document.querySelector("input[name=r-modus][value=ab_datum]").click(); document.querySelector("#r-ab").value = "";
     document.querySelector("[data-klick=regelnSpeichern]").click(); ${FEHLER_DA("#r-fehler", "#r-ab", "")} ${FOKUS_AUF("#r-ab")}`],
+  // U7 (Plan 09.12.2026): Nach einer Änderung erscheint die Leiste „Regeln speichern“ und bleibt beim Rollen im Bild (über der Tableiste)
+  ["einstellungen/arbeitszeit-leiste", "einstellungen/arbeitszeit", `${AUF("#r-ws")} document.querySelector("[data-klick=schritt][data-arg*='r-ws']:last-of-type").click(); await __ruhig();
+    const l = document.querySelector(".regeln-leiste"); if (l.hidden) throw new Error("Leiste nach der Änderung nicht sichtbar");
+    document.querySelector("#regeln-karte").scrollIntoView({block: "start"}); await __ruhig();
+    const r = l.getBoundingClientRect(); if (r.bottom > innerHeight || r.top < 0) throw new Error("Leiste klebt nicht im Bild: " + r.top + " bis " + r.bottom);`],
+  // U15: „Rückwirkend“ fragt vor dem Speichern mit den Zahlen der Vorschau (nicht bestätigt, nichts gespeichert)
+  ["einstellungen/arbeitszeit-rueckfrage", "einstellungen/arbeitszeit", `${VORSCHAU_ALS} ${AUF("#r-ws")} __f("#r-ws", "30"); document.querySelector("input[name=r-modus][value=rueckwirkend]").click();
+    document.querySelector("[data-klick=regelnSpeichern]").click(); await __ruhig(); api = echt;
+    const t = (document.querySelector("#blatt.auf")?.textContent || "").normalize("NFKC"); if (!t.includes("212 Tage") || !t.includes("+03:20")) throw new Error("Rückfrage ohne Zahlen: " + t);
+    if (document.querySelector("#frage-ja")?.textContent !== "Regeln rückwirkend speichern") throw new Error("Knopf der Rückfrage nennt die Aktion nicht");`, {fokus: true}],
+  // U7: Liste der Gültigkeiten nennt bei einer späteren Regel nur, was sich geändert hat
+  ["einstellungen/arbeitszeit-gueltigkeiten", "einstellungen/arbeitszeit", `const echt = api; api = (m, p, b) => m === "GET" && p === "/konfig" ? echt(m, p, b).then(r => ({...r, versionen: [r.versionen[0], {ab: "2026-03-01", werte: {...r.versionen[0].werte, wochenstunden: 30}}]})) : echt(m, p, b);
+    seitenCacheLeeren(); await zeigen(); await __ruhig(); api = echt;
+    const z = [...document.querySelectorAll("#inhalt .card")].find(k => k.querySelector("h2")?.textContent === "Gültigkeit der Regeln");
+    const zweite = (z.querySelectorAll(".zeile small")[1]?.textContent || "").normalize("NFKC");   // NFKC: geschütztes Leerzeichen wie Leerzeichen
+    if (!zweite.includes("30 Std.") || zweite.includes("Bayern")) throw new Error("Zeile zeigt nicht nur das Geänderte: " + zweite);
+    z.scrollIntoView({block: "start"});`],
   // Dienstverhältnis (Prüfbefund 23.11.2026): eigene Wahl außerhalb der Karte Kind krank, und die Meldung bei einem Wert, den der Server ablehnt
   ["einstellungen/regeln-dienstverhaeltnis", "einstellungen/arbeitszeit", `if (!document.querySelector("#dv-wahl")?.offsetParent || !document.querySelector("#dv-speichern")) throw new Error("Wahl Dienstverhältnis fehlt");`],
   ["einstellungen/regeln-dienstverhaeltnis-fehler", "einstellungen/arbeitszeit", `const s = document.querySelector("#dv-wahl"); s.add(new Option("x", "x")); s.value = "x"; document.querySelector("#dv-speichern").click(); ${FEHLER_DA("#dv-fehler", "#dv-wahl", "x")}`],
@@ -111,14 +164,19 @@ export const LEER_PERSON = [
   // Kappung der Gleitzeit (23.11.2026): Regel, Stichtag, Grenze, erstes Jahr und die genehmigte Übernahme des Jahres; Fehler bleibt mit der Eingabe stehen
   ["einstellungen/regeln-kappung", "einstellungen/arbeitszeit", `const k = document.querySelector("#kappung");
     if (!k || !document.querySelector("#r-kp") || !document.querySelector("#r-ka") || !document.querySelector("#kp-ue") || !document.querySelector("#kp-gilt").textContent) throw new Error("Kappung fehlt");
-    k.scrollIntoView({block: "start"});`],
+    ${AUF("#kappung")} k.closest("details").scrollIntoView({block: "start"});`],
   ["einstellungen/regeln-kappung-fehler", "einstellungen/arbeitszeit", `document.querySelector("#kp-ue").value = "abc"; document.querySelector("#kp-speichern").click(); ${FEHLER_DA("#kp-fehler", "#kp-ue", "abc")} ${FOKUS_AUF("#kp-ue")}`],
-  ["einstellungen/feiertage", "einstellungen/arbeitszeit", `if (!document.querySelector("#ft-liste [data-ft]")) throw new Error("Feiertage fehlen");`],
+  ["einstellungen/feiertage", "einstellungen/arbeitszeit", `if (!document.querySelector("#ft-liste [data-ft]")) throw new Error("Feiertage fehlen"); ${AUF("#r-bl")}`],
   ["einstellungen/feiertag-fehler", "einstellungen/arbeitszeit", `document.querySelector("#ft-datum").value = "2026-12-25"; document.querySelector("#ft-name").value = "Probe"; document.querySelector("#ft-anlegen").click(); ${FEHLER_DA("#ft-fehler", "#ft-name", "Probe")}`],
   ["einstellungen/abschnitt-teilzeit-stunden", "einstellungen/arbeitszeit", `if (!document.querySelector("#inhalt").textContent.includes("Sollzeit pro Woche: 18:00\u00a0Std.")) throw new Error("Sollzeit fehlt"); document.querySelector(".abschnitt-zeile").click(); await __ruhig(); if (!document.querySelector("#a-std").readOnly) throw new Error("Wochenstunden nicht nur Anzeige");`,
     {vorher: ABSCHNITT({arbeitstage: "Mo,Di,Mi,Do", stunden_je_tag: {Mo: "6", Di: "4", Mi: "4", Do: "4"}}), fokus: true}],
   ["einstellungen/abschnitt-stunden-teilweise", "einstellungen/arbeitszeit", `document.querySelector("[data-klick=abschnittBearbeiten]:not(.abschnitt-zeile)").click(); await __ruhig(); const art = document.querySelector("#a-art"); art.value = "teilzeit"; art.dispatchEvent(new Event("change")); document.querySelector("#a-t-Mo").value = "6"; document.querySelector("#a-ok").click(); ${FEHLER_DA("#a-fehler", "#a-t-Mo", "6")}`,
     {fokus: true}],
+  // Nacharbeit Runde 3 (Tagesblatt bedienen): eine unlesbare Angabe bei Stunden je Tag („6h“) lehnt der Dienst ab; die Meldung markiert das Feld und nennt die Kurzform
+  ["einstellungen/abschnitt-stunden-format", "einstellungen/arbeitszeit", `document.querySelector("[data-klick=abschnittBearbeiten]:not(.abschnitt-zeile)").click(); await __ruhig(); const art = document.querySelector("#a-art"); art.value = "teilzeit"; art.dispatchEvent(new Event("change"));
+    const tage = [...document.querySelectorAll("#a-tage input:checked")].map(e => e.value); tage.forEach((t, i) => { document.querySelector("#a-t-" + t).value = i ? "6" : "6h"; });
+    document.querySelector("#a-ok").click(); ${FEHLER_DA("#a-fehler", "#a-t-Mo", "6h")} ${FOKUS_AUF("#a-t-Mo")}
+    if (!document.querySelector("#a-fehler").textContent.includes("Kurz geht auch")) throw new Error("Kurzform fehlt in der Meldung");`, {fokus: true}],
   // Nacharbeit 06.12.2026: „Abbrechen“ mit Eingaben im Abschnitt fragt erst; „Weiter bearbeiten“ lässt Blatt und Eingabe stehen
   ["einstellungen/abschnitt-abbrechen-fragt", "einstellungen/arbeitszeit", `document.querySelector("[data-klick=abschnittBearbeiten]:not(.abschnitt-zeile)").click(); await __ruhig();
     __f("#blatt-inh #a-bis", "2099-12-31"); document.querySelector("#a-zu").click(); await __ruhig();
@@ -136,19 +194,31 @@ export const LEER_PERSON = [
     if (!document.querySelector("#inhalt .neuer-stand [data-klick=zeigen]")) throw new Error("Hinweis „Neuer Stand“ fehlt");`],
   ["einstellungen/person-nachweis-kopf", "einstellungen/person", `if (!document.querySelector("#nk-name")) throw new Error("Kopf des Monatsnachweises fehlt");`],
   ["einstellungen/person-nachweis-kopf-fehler", "einstellungen/person", `document.querySelector("#nk-name").value = "x".repeat(81); document.querySelector("#nk-speichern").click(); ${FEHLER_DA("#nk-fehler", "#nk-name", "x".repeat(81))}`],
-  // Geräte und Anmeldung: Schalter der Update-Prüfung (nur Windows- und Android-App, hier nachgestellt)
-  ["einstellungen/geraete-update-an", "einstellungen/geraete", UPDATE_ALS(true)],
-  ["einstellungen/geraete-update-aus", "einstellungen/geraete", UPDATE_ALS(false)],
-  ["einstellungen/geraete-update-bereit", "einstellungen/geraete", UPDATE_SELBST(`{bereit: "20261208.1200"}`, `if (!document.querySelector("#up-auto")?.checked || !document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter „Updates automatisch installieren“ oder „Jetzt installieren“ fehlt"); if (document.querySelector("#inhalt").textContent.includes("lädt die neue Version im Hintergrund.")) throw new Error("Geladenes Paket als „lädt“ beschrieben");`)],
-  ["einstellungen/geraete-update-fehler", "einstellungen/geraete", UPDATE_SELBST(`{fehler: "Die Signatur des Pakets passt nicht. Nicht installiert."}`, `if (!document.querySelector("#up-fehler .fehler")?.textContent.includes("Signatur")) throw new Error("Fehler des Selbst-Updates nicht sichtbar");`)],
-  ["einstellungen/geraete-update-auto-aus", "einstellungen/geraete", UPDATE_SELBST(`{auto: false, neuer: false, neueste: "20261201.1200"}`, `if (document.querySelector("#up-auto")?.checked !== false || document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter aus erwartet, ohne „Jetzt installieren“");`)],
-  ["einstellungen/geraete-update-link", "einstellungen/geraete", UPDATE_SELBST(`{art: "link"}`, `if (document.querySelector("#up-auto")) throw new Error("Server und Web-App haben keinen Schalter fürs Installieren");`)],
-  ["einstellungen/geraete-update-installiert", "einstellungen/geraete", UPDATE_SELBST(`{installiert: "20261208.1200"}`, `await updateInstalliertMelden(); await __ruhig(); const t = document.querySelector("#toast"); if (!t?.textContent.includes("Neue Version installiert")) throw new Error("Hinweis „Neue Version installiert“ fehlt"); toast(t.textContent, 600000, true);`)],
+  // Über die App (seit 09.12.2026, U11; die Namen „geraete-update-…“ bleiben wegen Referenzbildern und Wiki-Bildern): Schalter der Update-Prüfung
+  // (nur Windows- und Android-App, hier nachgestellt)
+  ["einstellungen/geraete-update-an", "einstellungen/ueber", UPDATE_ALS(true)],
+  ["einstellungen/geraete-update-aus", "einstellungen/ueber", UPDATE_ALS(false)],
+  ["einstellungen/geraete-update-bereit", "einstellungen/ueber", UPDATE_SELBST(`{bereit: "20261208.1200"}`, `if (!document.querySelector("#up-auto")?.checked || !document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter „Updates automatisch installieren“ oder „Jetzt installieren“ fehlt"); if (document.querySelector("#inhalt").textContent.includes("lädt die neue Version im Hintergrund.")) throw new Error("Geladenes Paket als „lädt“ beschrieben");`)],
+  ["einstellungen/geraete-update-fehler", "einstellungen/ueber", UPDATE_SELBST(`{fehler: "Die Signatur des Pakets passt nicht. Nicht installiert."}`, `if (!document.querySelector("#up-fehler .fehler")?.textContent.includes("Signatur")) throw new Error("Fehler des Selbst-Updates nicht sichtbar");`)],
+  ["einstellungen/geraete-update-auto-aus", "einstellungen/ueber", UPDATE_SELBST(`{auto: false, neuer: false, neueste: "20261201.1200"}`, `if (document.querySelector("#up-auto")?.checked !== false || document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter aus erwartet, ohne „Jetzt installieren“");`)],
+  ["einstellungen/geraete-update-link", "einstellungen/ueber", UPDATE_SELBST(`{art: "link"}`, `if (document.querySelector("#up-auto")) throw new Error("Server und Web-App haben keinen Schalter fürs Installieren");`)],
+  ["einstellungen/geraete-update-installiert", "einstellungen/ueber", UPDATE_SELBST(`{installiert: "20261208.1200"}`, `await updateInstalliertMelden(); await __ruhig(); const t = document.querySelector("#toast"); if (!t?.textContent.includes("Neue Version installiert")) throw new Error("Hinweis „Neue Version installiert“ fehlt"); toast(t.textContent, 600000, true);`)],
   // Prüfung A6 Runde 2: Android ohne „Unbekannte Apps installieren“ zeigt den Hinweis mit „Einstellung öffnen“; zurück in der App mit Erlaubnis ist er weg
-  ["einstellungen/geraete-update-erlaubnis", "einstellungen/geraete", `PLATTFORM = "android"; const echtSync = api; api = async (m, p, b) => p === "/abgleich" ? {...await echtSync(m, p, b), plattform: "android"} : echtSync(m, p, b); let erlaubt = false; window.ZeiterfassungHuelle = {updateErlaubt: () => erlaubt, updateErlaubnisOeffnen() {}}; ${UPDATE_ALS(true)}
+  ["einstellungen/geraete-update-erlaubnis", "einstellungen/ueber", `PLATTFORM = "android"; const echtSync = api; api = async (m, p, b) => p === "/abgleich" ? {...await echtSync(m, p, b), plattform: "android"} : echtSync(m, p, b); let erlaubt = false; window.ZeiterfassungHuelle = {updateErlaubt: () => erlaubt, updateErlaubnisOeffnen() {}}; ${UPDATE_ALS(true)}
     if (document.querySelectorAll("#inhalt [data-klick=updateErlaubnisOeffnen]").length !== 1) throw new Error("Knopf „Einstellung öffnen“ fehlt oder steht doppelt");
     erlaubt = true; document.dispatchEvent(new Event("visibilitychange")); if (document.querySelector(".update-erlaubnis")) throw new Error("Hinweis bleibt trotz Erlaubnis");
     erlaubt = false; await zeigen();`],
+  // T6b (10.12.2026): „Jetzt auf Update prüfen“ in der Karte „Neue Version“: Windows mit neuer Version, aktuell, zu früh (429), Server-Admin mit Link,
+  // Web-App (prüft ihren Service Worker bzw. /version beim eigenen Server, hier nachgestellt)
+  ["einstellungen/ueber-update-jetzt-neu", "einstellungen/ueber", UPDATE_JETZT("{}", UPDATE_NEU, ERGEBNIS_HAT("verfügbar") + ERGEBNIS_OHNE("im Hintergrund"))],
+  ["einstellungen/ueber-update-jetzt-aktuell", "einstellungen/ueber", UPDATE_JETZT("{}", `({...stand, ergebnis: "aktuell"})`, ERGEBNIS_HAT("Aktuell"))],
+  ["einstellungen/ueber-update-jetzt-warten", "einstellungen/ueber", UPDATE_JETZT("{}", `Promise.reject(new Error("Gerade erst gefragt. Bitte in einer Minute noch einmal."))`,
+    `if (!document.querySelector("#up-ergebnis .fehler")?.textContent.includes("einer Minute")) throw new Error("Meldung „Gerade erst gefragt“ fehlt");`)],
+  ["einstellungen/ueber-update-jetzt-server", "einstellungen/ueber", UPDATE_JETZT(`{art: "link"}`, UPDATE_NEU,
+    ERGEBNIS_OHNE("verfügbar") + `if (!document.querySelector('#up-ergebnis a[href$="Zeiterfassung-Server-Docker.zip"]')) throw new Error("Link „Jetzt aktualisieren“ zur Zip des Servers fehlt");`)],
+  ["einstellungen/ueber-update-jetzt-web", "einstellungen/ueber", `PLATTFORM = "browser"; const echt = api; api = async (m, p, b) => p === "/update" ? Promise.reject(new Error("Nicht gefunden")) : echt(m, p, b);
+    versionJetzt = async () => false; await zeigen(); if (document.querySelector("#up-an")) throw new Error("Web-App zeigt den Schalter der Update-Prüfung");
+    document.querySelector("[data-klick=updateJetzt]").click(); await __ruhig(); ${ERGEBNIS_HAT("Aktuell")}`],
   // Debugging 29.11. fehlerprotokoll: Über die App mit leerem und mit gefülltem Fehlerprotokoll (feste, erfundene Einträge, langer Text bricht um)
   ["einstellungen/ueber-leer", "einstellungen/ueber", `speicher.s("ho_fehlerprotokoll", "[]"); await zeigen(); if (!document.querySelector("#fehler-karte .leer")) throw new Error("Leer-Text fehlt");`],
   // Plan 8a: Stand vor dem Release mit der festen Prüfversion (im Zustand eingefroren, nie die echte Version): Über die App und Fußzeile nennen
@@ -189,7 +259,7 @@ export const LEER_ADMIN = [
   ["leer/einstellungen-admin-neu-zu", "einstellungen/geraete", `${ADMIN_ALS({offen: false, geraete: ZWEI_GERAETE})}
     if (![...document.querySelectorAll("[data-klick=adminNeuAnlegen]")].some(b => b.textContent === "Freigeben") || document.querySelector("#inhalt").innerText.includes("Offen: Wer die Anmeldeseite")) throw new Error("„Neu anlegen“ nicht gesperrt");`, {vorher: EINGERICHTET}],
   ["leer/einstellungen-admin-papierkorb-rueckfrage", "einstellungen/geraete", `${ADMIN_STUB} document.querySelector("[data-klick=adminPapierkorbLeeren]").click(); await __ruhig();
-    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Endgültig löschen")) throw new Error("Rückfrage vor dem endgültigen Löschen fehlt");`, {vorher: EINGERICHTET, fokus: true}],
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Person endgültig löschen")) throw new Error("Rückfrage vor dem endgültigen Löschen fehlt");`, {vorher: EINGERICHTET, fokus: true}],
   ["leer/einstellungen-admin-letzter-admin", "einstellungen/geraete", `${ADMIN_ALS({rolle409: true})} document.querySelector("[data-klick=adminRolle]").click(); await __ruhig();
     if (!document.querySelector("#ad-meldung")?.innerText.includes(${JSON.stringify(LETZTER_ADMIN)})) throw new Error("Meldung zum letzten Admin fehlt");`, {vorher: EINGERICHTET}],
   // Profile (18.11.2026): ein Profil ausgeblendet (Schalter aus, ohne Knöpfe)
@@ -202,7 +272,12 @@ export const DEMO_AUSSEHEN = [
   ...["blau", "orange"].map(n => [`einstellungen/aussehen-akzent-${n}`, "einstellungen/aussehen",
     `await __ruhig(); document.querySelector(".farben [data-v=${n}]").click(); await __ruhig();
     if (!document.querySelector("#akz-demo .demo-umriss")) throw new Error("Vorschau ohne Umriss-Knopf (demo-umriss)");
-    if (!document.querySelector(".farben [data-v=${n}]").classList.contains("on")) throw new Error("Akzentfarbe ${n} nicht als gewählt markiert");`]),
+    if (!document.querySelector(".farben [data-v=${n}]").classList.contains("on")) throw new Error("Akzentfarbe ${n} nicht als gewählt markiert");
+    // D8 (10.12.2026): Schalter, aktive Pille und Knopf aus einem Füllpaar; die Vorschau zeigt den Schalter mit
+    const knopf = getComputedStyle(document.querySelector("#akz-demo .demo-knopf")), schalter = document.querySelector("#akz-demo .demo-schalter");
+    if (!schalter) throw new Error("Vorschau ohne Schalter (demo-schalter)");
+    for (const e of [schalter, document.querySelector("#akz-demo .demo-chip")]) if (getComputedStyle(e).backgroundColor !== knopf.backgroundColor) throw new Error("Füllung weicht vom Knopf ab: " + e.className);
+    if (getComputedStyle(schalter, "::after").backgroundColor !== knopf.color) throw new Error("Schalterknopf nicht in der Schrift des Füllpaars");`]),
   ["einstellungen/aussehen-zurueck", "einstellungen/aussehen", ZURUECK_ZUR_LISTE],
   // UX-Prüfung 05.12.2026 Punkt 5: Schalter in Zeilen melden sich als Schalter (role=switch), treffen ober- und unterhalb des sichtbaren Schalters noch
   // (mindestens 44 px hoch), und ein Tipp auf den Text der Zeile schaltet genau einmal (hin und zurück, der Zustand bleibt wie vorher)
@@ -247,10 +322,27 @@ export const DEMO_AUSSEHEN = [
   ["einstellungen/aussehen-anordnen", "einstellungen/aussehen", `await __ruhig(); const k = document.querySelector("#uebersicht-anordnen"); if (!k) throw new Error("Karte Übersicht anordnen fehlt");
     const klein = [...k.querySelectorAll(".anordnen button")].filter(b => b.offsetHeight < 44 || b.offsetWidth < 44); if (klein.length) throw new Error("Pfeil-Knopf unter 44 px");
     // Stelle vorher gegen nachher statt fester Nachbar: Neue Kacheln (Quote-Ampel) ändern die Folge, nicht den Sinn des Zustands
-    const stelle = () => [...document.querySelectorAll("#uebersicht-anordnen li > span:first-child")].map(s => s.textContent).indexOf("Urlaub"), vorher = stelle();
+    const stelle = () => [...document.querySelectorAll("#uebersicht-anordnen li > .griff + span")].map(s => s.textContent).indexOf("Urlaub"), vorher = stelle();
+    // D9: 52 px je Zeile (höchstens 53 mit Rand), außer der Name braucht selbst mehr (große Schrift)
+    const hoch = [...k.querySelectorAll(".anordnen > li")].filter(z => z.offsetHeight > 53 && z.querySelector(".griff + span").offsetHeight <= 44);
+    if (hoch.length) throw new Error("Zeile höher als 52 px: " + hoch[0].dataset.kachel + " " + hoch[0].offsetHeight);
     k.scrollIntoView({block: "start"}); document.querySelector("#ua-urlaub-hoch").click(); await __ruhig();
     if (document.activeElement?.id !== "ua-urlaub-hoch") throw new Error("Fokus nach dem Schieben verloren");
     if (stelle() !== vorher - 1) throw new Error("Urlaub nicht nach oben geschoben");`, {fokus: true}],
+  // D9 (10.12.2026): Am Rechner zieht man die Zeile am Griff (Zeiger-Ereignisse nachgestellt); die Pfeile sind ohne Zeiger und Fokus unsichtbar
+  // und erscheinen mit dem Tastatur-Fokus. Bild: die Liste nach dem Ziehen, „Heute“ steht an dritter Stelle.
+  ["einstellungen/aussehen-anordnen-ziehen", "einstellungen/aussehen", `await __ruhig(); const k = document.querySelector("#uebersicht-anordnen"); k.scrollIntoView({block: "start"}); await __ruhig();
+    const zeilen = () => [...document.querySelectorAll("#uebersicht-anordnen .anordnen > li")], erste = zeilen()[0], griff = erste.querySelector(".griff");
+    if (!griff || getComputedStyle(griff).display === "none") throw new Error("Griff am Rechner fehlt");
+    if (getComputedStyle(erste.querySelector(".pfeile")).opacity !== "0") throw new Error("Pfeile ohne Zeiger und Fokus sichtbar");
+    const id = erste.dataset.kachel, mitte = z => { const r = z.getBoundingClientRect(); return {clientX: r.left + 10, clientY: r.top + r.height / 2}; };
+    const zeiger = (art, z) => griff.dispatchEvent(new PointerEvent(art, {bubbles: true, cancelable: true, pointerId: 1, button: 0, isPrimary: true, ...mitte(z)}));
+    zeiger("pointerdown", erste); zeiger("pointermove", zeilen()[1]); zeiger("pointermove", zeilen()[2]); zeiger("pointerup", zeilen()[2]); await __ruhig();
+    if (zeilen().findIndex(z => z.dataset.kachel === id) !== 2) throw new Error("Zeile nach dem Ziehen nicht an dritter Stelle");
+    if (JSON.parse(speicher.l("ho_uebersicht", "") || "{}").folge?.indexOf(id) !== 2) throw new Error("Folge nach dem Ziehen nicht gespeichert");
+    const pfeil = document.querySelector("#uebersicht-anordnen .anordnen button:not([disabled])"); pfeil.focus({focusVisible: true}); await __ruhig();   // Karte ist neu gezeichnet
+    if (getComputedStyle(pfeil.closest(".pfeile")).opacity !== "1") throw new Error("Pfeile mit Tastatur-Fokus nicht sichtbar");
+    pfeil.blur(); await __ruhig();`, {nur: "web"}],
   // Kein Sprung nach „Kacheln anpassen“ (25.11.2026, A4): Die Adresse verliert …/anordnen nach dem ersten Sprung; Akzentfarbe, Farbe und
   // „Zurück zum Standard“ wirken ohne Neuzeichnen: Die Seite springt nicht, und der Fokus bleibt auf dem bedienten Knopf
   ["einstellungen/aussehen-ohne-sprung", "einstellungen/aussehen/anordnen", `await __ruhig(); await __ruhig();
@@ -287,20 +379,25 @@ export const DEMO_AUSSEHEN = [
     document.querySelector("#zf-name").closest(".card").scrollIntoView({block: "start"});`],
   ["einstellungen/regeln-ab-datum", "einstellungen/arbeitszeit", `await __ruhig(); document.querySelector("input[name=r-modus][value=ab_datum]").click(); __f("#r-ab", "2027-01-01"); await __ruhig();
     if (document.querySelector("input[name=r-modus]:checked").value !== "ab_datum") throw new Error("Ab Datum nicht gewählt");
+    if (document.querySelector(".regeln-leiste").hidden) throw new Error("Leiste „Regeln speichern“ nach der Wahl des Datums nicht sichtbar");
     if (![...document.querySelectorAll("#inhalt .card h2")].some(h => h.textContent === "Gültigkeit der Regeln")) throw new Error("Gültigkeit der Regeln fehlt");
     document.querySelector("#r-ab").scrollIntoView({block: "center"});`],
-  ["einstellungen/regeln-ho-modus", "einstellungen/arbeitszeit", `await __ruhig(); __f("#r-hm", "ohne"); await __ruhig();
+  ["einstellungen/regeln-ho-modus", "einstellungen/arbeitszeit", `await __ruhig(); ${AUF("#r-hm")} __f("#r-hm", "ohne"); await __ruhig();
     if (document.querySelector("#r-ho-feld").style.display !== "none") throw new Error("HO-Grenze bei „ohne Grenze“ sichtbar");
     document.querySelector("#r-hm").scrollIntoView({block: "center"});`],
   ["einstellungen/feiertag-eigener", "einstellungen/arbeitszeit", `await __ruhig(); document.querySelector("#ft-datum").value = "2026-12-28"; document.querySelector("#ft-name").value = "Betriebsausflug";
     if (!document.querySelector("#ft-anlegen")) throw new Error("Knopf „Feiertag anlegen“ fehlt"); document.querySelector("#ft-name").scrollIntoView({block: "center"});`],
   // Runde 2.5: die übrigen Unterseiten mit Demo-Daten und die Demo-Karte zum Beenden
   ["einstellungen/arbeitszeit", "einstellungen/arbeitszeit", TITEL_IST("Arbeitszeit und Regeln")],
+  // U7: alle Gruppen der Karte „Regeln“ offen (Ausschnitte für das Wiki)
+  ["einstellungen/arbeitszeit-gruppen-offen", "einstellungen/arbeitszeit", `${TITEL_IST("Arbeitszeit und Regeln")} ${ALLE_AUF("#regeln-karte")}`],
   ["einstellungen/person", "einstellungen/person", TITEL_IST("Person und Startwerte")],
   ["einstellungen/module", "einstellungen/module", TITEL_IST("Module und Profile")],
+  // U9: alle Gruppen der Karte „Module“ offen (Ausschnitte für das Wiki)
+  ["einstellungen/module-gruppen-offen", "einstellungen/module", `${TITEL_IST("Module und Profile")} ${ALLE_AUF("#module-karte")}`],
   ["einstellungen/geraete", "einstellungen/geraete", TITEL_IST("Geräte und Anmeldung")],
   ["einstellungen/demo-beenden", "einstellungen", `${TITEL_IST("Einstellungen")} if (!document.querySelector("[data-klick=demoEnde]")) throw new Error("Demo beenden fehlt");`],
-  SONDER_ZUSTAND("einstellungen"),   // Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs); hier statt in eigener Liste: test_ui_einstellungen lässt nur drei Listen zu
+  SONDER_ZUSTAND("einstellungen"),   // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs); hier statt in eigener Liste: test_ui_einstellungen lässt nur drei Listen zu
 ];
 // Auftrag 29.11. geraete: oben auf „Geräte und Anmeldung“ die Karte „Dieses Gerät“ mit Geräte-ID (Sprung zur Seite Synchronisieren), Name und Fassung
 export const DEMO_GERAETE_2911 = [

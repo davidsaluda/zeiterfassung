@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private String eigeneAdresse = "";
+    private volatile String geladeneAdresse = "";      // Hauptseite des WebView (onPageStarted); die Brücke läuft in einem eigenen Faden, getUrl() ginge nur im UI-Faden
     private ValueCallback<Uri[]> dateiwahl;
     private String zuSpeichern;
     private String zugang = "";                        // Geheimnis dieses Starts: ohne es antwortet der Dienst nicht (Schutz vor anderen Apps im Gerät)
@@ -331,6 +332,7 @@ public class MainActivity extends Activity {
             /** Merkt, dass eine neue Seite lädt; ein Kurzbefehl wartet dann auf ihr Ende. */
             @Override
             public void onPageStarted(WebView v, String adresse, android.graphics.Bitmap bild) {
+                geladeneAdresse = adresse == null ? "" : adresse;
                 seiteGeladen = false;
             }
 
@@ -384,6 +386,9 @@ public class MainActivity extends Activity {
             /** Liest einen QR-Code aus einem Graustufenbild und gibt seinen Text zurück (leer, wenn keiner erkannt wird oder das Bild nicht passt). */
             @android.webkit.JavascriptInterface
             public String qrLesen(int breite, int hoehe, String grauBase64) {
+                if (!eigeneSeite()) {
+                    return "";
+                }
                 try {
                     byte[] grau = android.util.Base64.decode(grauBase64, android.util.Base64.DEFAULT);
                     if (breite <= 0 || hoehe <= 0 || breite * (long) hoehe > 1_000_000 || grau.length != breite * hoehe) {
@@ -400,25 +405,31 @@ public class MainActivity extends Activity {
              *  Prüfen, Runden und Schreiben nur bei Änderung macht Widget.uhrSetzen; Text aus der Seite gelangt nie ins Widget. */
             @android.webkit.JavascriptInterface
             public void uhrMelden(long beginn, String art) {
-                Widget.uhrSetzen(getApplicationContext(), beginn, art);
+                if (eigeneSeite()) {
+                    Widget.uhrSetzen(getApplicationContext(), beginn, art);
+                }
             }
 
             /** true, wenn die App das eigene Netz erreichen darf (bis Android 16 immer, ab Android 17 nur mit erteiltem Recht). */
             @android.webkit.JavascriptInterface
             public boolean lokalesNetzFrei() {
-                return MainActivity.this.lokalesNetzFrei();
+                return eigeneSeite() && MainActivity.this.lokalesNetzFrei();
             }
 
             /** Fragt nach dem Recht für das eigene Netz; die Antwort kommt als lokalesNetzAntwort(true|false) in die Seite. */
             @android.webkit.JavascriptInterface
             public void lokalesNetzFragen() {
-                runOnUiThread(() -> MainActivity.this.lokalesNetzFragen());
+                if (eigeneSeite()) {
+                    runOnUiThread(() -> MainActivity.this.lokalesNetzFragen());
+                }
             }
 
             /** Öffnet die Einstellungen dieser App (Berechtigungen), weil Android nach wiederholtem Ablehnen nicht mehr selbst fragt. */
             @android.webkit.JavascriptInterface
             public void einstellungenOeffnen() {
-                runOnUiThread(() -> MainActivity.this.einstellungenOeffnen());
+                if (eigeneSeite()) {
+                    runOnUiThread(() -> MainActivity.this.einstellungenOeffnen());
+                }
             }
 
             /** Selbst-Update: übergibt das geprüfte Paket an Android (Pfad nur aus Python, die Seite reicht keinen herein). Ohne Paket oder ohne Erlaubnis
@@ -446,7 +457,7 @@ public class MainActivity extends Activity {
             /** true, wenn die App Updates installieren darf („Unbekannte Apps installieren“); sonst zeigt die Seite den Hinweis mit dem Weg dorthin. */
             @android.webkit.JavascriptInterface
             public boolean updateErlaubt() {
-                return Update.erlaubt(getApplicationContext());
+                return eigeneSeite() && Update.erlaubt(getApplicationContext());
             }
 
             /** Öffnet die Einstellung „Unbekannte Apps installieren“ für diese App. */
@@ -461,6 +472,9 @@ public class MainActivity extends Activity {
              *  Erst wenn eine Erinnerung ansteht, fragt die App nach dem Recht für Benachrichtigungen (Android 13+). */
             @android.webkit.JavascriptInterface
             public void erinnerungMelden(long zeitpunkt) {
+                if (!eigeneSeite()) {
+                    return;
+                }
                 Erinnerung.planen(getApplicationContext(), zeitpunkt);
                 if (zeitpunkt > 0) {
                     runOnUiThread(() -> meldungErlaubnisFragen());
@@ -510,10 +524,10 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** true, sobald der Dienst läuft und die eigene Adresse feststeht (fremde Seiten lädt der WebView ohnehin nicht, shouldOverrideUrlLoading);
-     *  vorher nimmt die Brücke nichts an. */
+    /** true, sobald der Dienst läuft, die eigene Adresse feststeht und der WebView genau sie zeigt. Fremde Seiten lädt er heute nicht
+     *  (shouldOverrideUrlLoading); die Prüfung hält die Brücke auch bei einer künftigen Lücke zu. Vorher nimmt die Brücke nichts an. */
     private boolean eigeneSeite() {
-        return start != null && !eigeneAdresse.isEmpty();
+        return start != null && !eigeneAdresse.isEmpty() && geladeneAdresse.startsWith(eigeneAdresse);
     }
 
     /** E4 a: Liegt ein geprüftes Paket bereit, das die Person nicht schon abgebrochen hat (Android 7–11), und ist „Unbekannte Apps“ erlaubt, installiert

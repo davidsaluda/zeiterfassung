@@ -8,7 +8,7 @@
 /* Spielraum: rote Werte in den Zeilen der Rest-Karte (die Regel .zeile.gr b.rot trifft hier nicht, die Zeilen haben kein .gr) */
 .spiel .zeile b.rot{color:var(--rot-t,var(--rot))}
 /* Kasten „Jahr 2026“ (Entscheidung des Entwicklers 24.11.2026): Etikett oben, Text über die volle Breite; Werte („556:01 Std.“, „00:00 · 0 Tage“) am Stück */
-body[data-seite=horest] .prognose{flex-direction:column;align-items:stretch;gap:4px}
+body[data-seite=horest] .prognose{flex-direction:column;align-items:stretch;gap:var(--a-1)}
 body[data-seite=horest] .prognose b{white-space:nowrap}
 .spiel .zeile>b{white-space:nowrap}
 /* Quote-Kopf der Karten (Auftrag 26.11.2026): Der Titel steht als Überschrift neben dem Ring, in Größe und Farbe wie der Name im Kopf der Seite Monat */

@@ -318,9 +318,9 @@ class SqliteVonSqliteOrg(unittest.TestCase):
 
     def test_feste_fassung_nur_von_sqlite_org(self):
         """Fassung, Adresse und Prüfsumme stehen fest im Bauskript; die Spec tauscht sqlite3.dll aus."""
-        self.assertEqual(self.bau.SQLITE, "3.54.1")
-        self.assertEqual(self.bau.SQLITE_ARCHIV, "https://sqlite.org/2026/sqlite-dll-win-x64-3540100.zip")
-        self.assertEqual(self.bau.SQLITE_SHA3, "c2d09c8babb9399277055c057c97a53f1ffd7c5f11d0c1f2118ffdfa39f2daa4")
+        self.assertEqual(self.bau.SQLITE, "3.55.0")
+        self.assertEqual(self.bau.SQLITE_ARCHIV, "https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip")
+        self.assertEqual(self.bau.SQLITE_SHA3, "5f7a30b2c16df8173222e9f2d32713ee894c0b8bc71e378d5880043ed3820a14")
         self.assertIn("{ersatz!r}", self.bau.SPEC)
 
     def test_falsche_pruefsumme_bricht_ab_und_legt_nichts_ab(self):

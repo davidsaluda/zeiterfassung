@@ -1,7 +1,7 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Zustände der Seiten „Neu anlegen“ und „Passwort festlegen“ mit Einmal-Code des Anmeldedienstes (Prüfwerkzeug, gehört nicht zur App; U15, U16).
 // Eigene Phase „anmeldung“ mit eigenem Dienst: pruef_design.py --anmeldedienst <Anschluss> <Ordner> <PW> einmal-code legt zusätzlich zuletzt
-// CODE_PERSON ohne Passwort an; ihr Einmal-Code ist das Prüf-Passwort PW. Nur in den Kombinationen mit Bildern: 375 und 1280 px, hell und dunkel.
+// CODE_PERSON ohne Passwort an; ihr Einmal-Code ist das Prüf-Passwort PW. Nur in den Kombinationen mit Bildern: 375 und 1280 px, dunkel (seit 10.12.2026 nur Dunkel).
 // Schalter: pfad (Adresse der Seite), kombi wie in anmeldedienst.mjs; festlegen: Felder, die pruef_design.mjs zusätzlich zur Kennung von
 // CODE_PERSON von außen an POST /anmelden schickt, status: die erwartete Antwort (ohne: 200). Seit 30.11.2026 steht der Code im Feld
 // „Passwort“: mit dem richtigen kommt „Passwort festlegen“, mit einem falschen die Anmeldeseite mit „Passwort stimmt nicht“ (401), wie bei
@@ -9,7 +9,7 @@
 
 import {PW} from "./gemeinsam.mjs";
 
-const KOMBI = /^(handy-375|web-1280)-(dunkel|hell)$/;
+const KOMBI = /^(handy-375|web-1280)-dunkel$/;
 export const CODE_PERSON = "Carla Prüfperson";                // Anzeigename wie pruef_design.ANMELDEDIENST_CODE_PERSON
 const CODE_FALSCH = "falscher-code-1";
 // Fokus auf ein Feld; Pflicht: Der Fokusrahmen ist wirklich zu sehen.

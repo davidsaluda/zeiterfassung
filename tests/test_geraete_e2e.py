@@ -239,6 +239,8 @@ class GeraeteHinterAnmeldedienst(unittest.TestCase):
         self.assertEqual((status, stand["letzter"]["ok"]), (200, True), stand)
         ziel = sicherung.NetzZiel(self.adresse, schluessel=self.schluessel("zwei"))
         eigene = sicherung.sync_name(sicherung.geraet_lesen(self.geraete["eins"]["ordner"])["geraet"])
+        ziel.sync_namen()                                                                     # Zufallszahl und Salz für den Lese-Nachweis (seit 10.12.2026)
+        sync.schreib_schluessel_setzen(self.geraete["eins"]["ordner"], ziel, None)           # „eins“ kennt den Schlüssel des Servers
         self.assertGreater(len(ziel.lesen(eigene)), GROSS)
         status, stand = self.synchronisieren("zwei")
         self.assertEqual((status, stand["letzter"]["ok"]), (200, True), stand)

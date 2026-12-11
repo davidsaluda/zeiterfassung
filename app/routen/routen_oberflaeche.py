@@ -90,7 +90,8 @@ class OberflaecheRouten:
                 if demo_an:
                     raise Fehler(DEMO_EINRICHTUNG)
                 try:
-                    self.db.einrichtung_setzen(self._body().get("stand"))
+                    body = self._body()
+                    self.db.einrichtung_setzen(body.get("stand"), body.get("seit"))
                 except konfig.KonfigFehler as e:
                     raise Fehler(str(e))
             if m in ("GET", "PUT"):

@@ -476,7 +476,8 @@ def ausbuchen(db: Db, b: dict, jetzt: datetime) -> dict:
     uhr = db.stempel_lesen()
     pause = None if b.get("pause") in (None, "") else _ganze_zahl(b["pause"], "Pause (Minuten)")
     with db.aufnahme() as aufnahme:
-        r = stempel.stop(db, jetzt, str(b.get("ende") or ""), pause, b.get("art") or "", bool(b.get("freigabe")), b.get("ende_min"))
+        r = stempel.stop(db, jetzt, str(b.get("ende") or ""), pause, b.get("art") or "", bool(b.get("freigabe")), b.get("ende_min"),
+                         b.get("als_pause") is True)
     return {**r, "rueckgaengig": _merken(db, gehen_text(r, b.get("als_pause") is True), aufnahme, uhr)}
 
 

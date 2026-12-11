@@ -4,8 +4,8 @@ body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;heig
 .konflikt small{opacity:.8}
 /* Kopplungs-Code: groß und gut abzulesen */
 .koppel-code{font:700 var(--schrift-12) ui-monospace,Consolas,monospace;--zh:1.3;line-height:round(up,calc(var(--zh) * 1em),1px);letter-spacing:.06em;text-align:center;margin:12px 0 4px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-.koppel-qr svg{display:block;width:220px;max-width:70%;height:auto;margin:10px auto 0;border-radius:10px}
-.koppel-video{display:block;width:100%;max-height:50vh;margin-top:10px;border-radius:12px;background:#000}.koppel-video[hidden]{display:none}
+.koppel-qr svg{display:block;width:220px;max-width:70%;height:auto;margin:10px auto 0;border-radius:var(--r-klein)}
+.koppel-video{display:block;width:100%;max-height:50vh;margin-top:10px;border-radius:var(--rr);background:#000}.koppel-video[hidden]{display:none}
 /* Luft nach der Liste der Wege, vor der Zeile „Web-App fürs Handy“ und nach dem Aufklapper: der Absatz nach der Liste hat margin-top:0, die Zeile keinen Außenrand */
 #sync-karte ul.hinweis{margin-bottom:12px}
 #sync-karte p.hinweis+.zeile{margin-top:8px}
@@ -26,3 +26,16 @@ body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
 #sync-dieses-geraet.markiert{background:var(--acc-bg);box-shadow:inset 3px 0 0 var(--acc-ui);border-radius:var(--r-klein);padding:var(--a-2) var(--a-3)}
 #sync-dieses-geraet:focus{outline:none}
 #sync-dieses-geraet:focus-visible{outline:var(--fokus-ring);outline-offset:var(--fokus-abstand)}
+/* Statuszeile nach der Einrichtung (U10): Ampel als Kreis mit Zeichen (nie nur Farbe), daneben Wort und „zuletzt … · n Geräte“, der Knopf rechts oder darunter */
+.sync-status{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:4px 0 12px}
+.sync-stand{display:flex;align-items:center;gap:10px;margin:0;flex:1 1 14em;min-width:0}
+.sync-stand small{display:block;color:var(--mut)}
+.sync-status>.knoepfe{margin:0}
+/* weißes Zeichen mit mindestens 4,5:1: Grün stärker abgedunkelt als Rot (helles Grün im Dunkel-Design) */
+.sync-ampel{flex:none;width:28px;height:28px;border-radius:var(--r-pille);display:grid;place-items:center;font-weight:700;color:#fff}
+.sync-ampel.ok{background:color-mix(in srgb,var(--ok) 60%,#000)}
+.sync-ampel.rot{background:color-mix(in srgb,var(--rot) 75%,#000)}
+.sync-ampel.alt{background:color-mix(in srgb,var(--gelb) 50%,#000)}
+.sync-ampel.offen{background:var(--line);color:var(--tx)}
+#sync-karte details.sync-andere{margin-top:14px}
+.sync-wege{padding:12px 16px 4px}   /* Wege im Aufklapper stehen ohne Karte: Rand wie der Text in den Karten */

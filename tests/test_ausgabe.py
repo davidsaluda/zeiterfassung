@@ -470,9 +470,9 @@ class ZutunGenau(unittest.TestCase):
     def test_admin_genau(self):
         self.assertEqual(form(zutun._admin({"passwort_offen": 1, "papierkorb": 1})), [
             ("admin-passwort-offen", "info", "1 Konto wartet auf ein Passwort.", "Verwalten", "#/einstellungen/geraete"),
-            ("admin-papierkorb", "info", "1 Eintrag liegt im Papierkorb.", "Verwalten", "#/einstellungen/geraete")])
+            ("admin-papierkorb", "info", "1 gelöschte Person liegt unter „Gelöschte Personen“.", "Verwalten", "#/einstellungen/geraete")])
         self.assertEqual([e["text"] for e in zutun._admin({"passwort_offen": 2, "papierkorb": 3})],
-                         ["2 Konten warten auf ein Passwort.", "3 Einträge liegen im Papierkorb."])
+                         ["2 Konten warten auf ein Passwort.", "3 gelöschte Personen liegen unter „Gelöschte Personen“."])
         self.assertEqual(zutun._admin({}), [])
         self.assertEqual(zutun._admin({"passwort_offen": None, "papierkorb": None}), [])
 

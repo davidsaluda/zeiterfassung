@@ -131,7 +131,7 @@ class VorlagenInDenEinstellungen(unittest.TestCase):
     gespeichert wird mit den vorhandenen Knöpfen (ab heute, ab Datum oder rückwirkend wählt die Person)."""
 
     def test_knoepfe_in_der_regelkarte(self):
-        self.assertIn("vorlagenKnoepfe(", block(lesen("seiten/einstellungen_arbeitszeit.js"), "function regelnKarte("))
+        self.assertIn("vorlagenKnoepfe(", block(lesen("seiten/einstellungen_arbeitszeit.js"), "function arbeitszeitGruppe("))   # U7: Gruppe „Arbeitszeit“ der Karte Regeln
 
     def test_eintragen_ohne_speichern(self):
         rumpf = block(lesen("seiten/einstellungen_arbeitszeit.js"), "function regelnVorlage(")

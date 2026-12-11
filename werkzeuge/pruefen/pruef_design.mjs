@@ -10,7 +10,7 @@ import {closeSync, openSync, existsSync, mkdirSync, mkdtempSync, readdirSync, re
 import {hostname, tmpdir} from "node:os";
 import {basename, join, resolve, sep} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
-import {AKZENT_FARBEN, AKZENT_ZWILLING, EINGERICHTET, ERKENNBAR_BEWERTET, ERKENNBAR_FLECK, ERKENNBAR_GRENZE, ERKENNBAR_PUNKTE, ERKENNBAR_ZUSTAND, HINTERGRUENDE, HINTERGRUND_ZWILLING, HINTERGRUND_ZWILLING_GLAS, farbAbstand, PW, ROT_DATEN, SEITEN, STEMPEL_AUS, STEMPEL_LAEUFT, URLAUB_START, BRUECKEN_ZU} from "./zustaende/gemeinsam.mjs";
+import {AKZENT_FARBEN, EINGERICHTET, KANTEN_ZWILLING, ERKENNBAR_BEWERTET, ERKENNBAR_FLECK, ERKENNBAR_GRENZE, ERKENNBAR_PUNKTE, ERKENNBAR_ZUSTAND, HINTERGRUENDE, farbAbstand, PW, ROT_DATEN, SEITEN, STEMPEL_AUS, STEMPEL_LAEUFT, URLAUB_START, BRUECKEN_ZU} from "./zustaende/gemeinsam.mjs";
 import * as sync from "./zustaende/sync.mjs";
 import * as einstellungen from "./zustaende/einstellungen.mjs";
 import * as horest from "./zustaende/horest.mjs";
@@ -42,7 +42,7 @@ const SEITEN_WAHL = wert("--seiten") ? wert("--seiten").split(",") : null, LISTE
 // --voll a,b (Release-Gate, pruef_design.py --gate): diese Seiten in allen Kombinationen, alle übrigen nur in STICHPROBE; „-“: keine Seite voll.
 // STICHPROBE wie in pruef_design.py (Entscheidung des Entwicklers 23.11.2026); --stichprobe a,b,c ersetzt sie (pruef_design.py --geaendert bei nur Text).
 const VOLL = wert("--voll") ? wert("--voll").split(",").filter(s => s !== "-") : null;
-const STICHPROBE = wert("--stichprobe") ? wert("--stichprobe").split(",") : ["handy-375-dunkel", "web-1280-hell"];
+const STICHPROBE = wert("--stichprobe") ? wert("--stichprobe").split(",") : ["handy-375-dunkel", "web-1280-dunkel"];
 // Ob die Seite in der Kombination k läuft: ohne --voll immer, sonst nur voll geprüfte Seiten oder in einer Kombination der Stichprobe.
 const vollOderStichprobe = (k, seite) => !VOLL || VOLL.includes(seite) || STICHPROBE.includes(k.name);
 // --umgekehrt: Zustände jeder Phase rückwärts (ein Zustand, der vom vorigen abhängt, fällt auf); --ohne-ausnahme <Muster>: passende ERLAUBT-Einträge abschalten
@@ -93,7 +93,8 @@ async function gestoppt(schritt, f) {
 
 // ---- Kombinationen
 const KOMBIS = [];
-// Mit Bildern (Referenz, Text-Abdruck), hell und dunkel; 768 px (Tablet) seit 25.11.2026 nur mit den Layout-Regeln (Verschlankung). Rundgang nur dunkel.
+// Nur Dunkel mit Standard-Hintergrund und Standard-Akzentfarbe (Entscheidung des Entwicklers 10.12.2026: Abweichungen in Hell, anderen Hintergründen
+// oder Akzentfarben kommen über Issues). Mit Bildern (Referenz, Text-Abdruck); 768 px (Tablet) seit 25.11.2026 nur mit den Layout-Regeln (Verschlankung). Rundgang nur dunkel.
 const MIT_BILDERN = ["handy-375", "web-1280"], MIT_KLICKS = ["handy-375", "web-1280"];
 // Debugging 29.11. designabdeckung: weitere Breiten mit Bildern nur im Release-Gate (--gate-bilder, setzt pruef_design.py --gate), für jeden Lauf zu teuer.
 // Fehlt ihre Referenz, legt das Gate sie an (Entscheidung des Entwicklers 29.11.2026): Danach misst jedes Gate gegen sie.
@@ -105,11 +106,11 @@ const gateBild = name => GATE_BILDER && gateBreite(name);
 const schwelleFuer = name => gateBreite(name) ? GATE_SCHWELLE : SCHWELLE;
 // Design wie in der App (weitMq in darstellung.js, seit 25.11.2026 ohne Wahl): ab WEIT_AB px Web, darunter Handy.
 const WEIT_AB = 900, designBei = breite => breite >= WEIT_AB ? "web" : "handy";
-for (const breite of [360, 375, 390, 430, 768, 1280, 1920]) for (const farbe of ["dunkel", "hell"]) {
+for (const breite of [360, 375, 390, 430, 768, 1280, 1920]) {
   const design = designBei(breite);
-  KOMBIS.push({design, breite, hoehe: breite < 700 ? 812 : 900, farbe, bilder: MIT_BILDERN.includes(`${design}-${breite}`) || GATE_BILDER && GATE_MIT_BILDERN.includes(`${design}-${breite}`), klicks: farbe === "dunkel" && MIT_KLICKS.includes(`${design}-${breite}`)});
+  KOMBIS.push({design, breite, hoehe: breite < 700 ? 812 : 900, farbe: "dunkel", bilder: MIT_BILDERN.includes(`${design}-${breite}`) || GATE_BILDER && GATE_MIT_BILDERN.includes(`${design}-${breite}`), klicks: MIT_KLICKS.includes(`${design}-${breite}`)});
 }
-for (const farbe of ["dunkel", "hell"]) KOMBIS.push({design: "handy", breite: 812, hoehe: 375, farbe, zusatz: "quer"});               // Handy quer
+KOMBIS.push({design: "handy", breite: 812, hoehe: 375, farbe: "dunkel", zusatz: "quer"});               // Handy quer
 KOMBIS.push({design: "handy", breite: 375, hoehe: 476, bildschirm: 812, farbe: "dunkel", zusatz: "tastatur", nurFokus: true});           // Bildschirmtastatur nimmt 336 px des Bildschirms (812)
 for (const schrift of [1.3, 2]) KOMBIS.push({design: "handy", breite: 375, hoehe: 812, farbe: "dunkel", zusatz: `schrift${schrift * 100}`, schrift});   // nur die Schrift größer (Schriftgröße des Geräts)
 for (const breite of [768, 1280]) KOMBIS.push({design: designBei(breite), breite, hoehe: 900, farbe: "dunkel", zusatz: "schrift130", schrift: 1.3});   // Tablet und Rechner mit größerer Schrift (Design-Abschluss 30.11.2026)
@@ -119,20 +120,22 @@ for (const [breite, z] of [[985, 130], [640, 200]]) KOMBIS.push({design: designB
 // Seitenleiste am Rechner (Auftrag 18.11.2026): bei 600, 720, 800, 900 und 1080 px Fensterhöhe ohne Rollen; nur der Zustand „leiste/passt“ (900 px steckt schon oben in den Kombinationen)
 for (const breite of [1280, 1920]) for (const hoehe of [600, 720, 800, 1080]) KOMBIS.push({design: "web", breite, hoehe, farbe: "dunkel", zusatz: `hoehe${hoehe}`, nurLeiste: true});
 // Sonder-Kombinationen (Runde 2.8, design.md 7.2): nur Messung, keine Bilder; sie fahren allein die Zustände mit Schalter sonder (je Hauptseite „<Seite>/kombi“, dazu je Hintergrund „start/hintergrund-<Name>/kombi“, Skript in
-// zustaende/gemeinsam.mjs), die gewöhnlichen Kombinationen fahren sie nie. Merkmale (landen als window.__kombi in der Seite): akzente (6 Farben nacheinander setzen und messen),
+// zustaende/gemeinsam.mjs), die gewöhnlichen Kombinationen fahren sie nie. Merkmale (landen als window.__kombi in der Seite):
 // glasAus (Schalter Glaseffekt auf Aus), bewegung (reduziert oder normal; die Prüfung stellt sonst immer „reduziert“ ein, damit Bilder ruhig bleiben), druck (Medium print).
 // system: Farbe des Systems bei Farbwahl „Automatisch“ (farbe: "auto"); farbName: der Teil „Farbe“ im Namen der Kombination.
 const SONDER_BREITEN = [["web", 1280], ["handy", 375]];
 const sonder = (design, breite, farbe, zusatz, merkmale = {}) => KOMBIS.push({design, breite, hoehe: breite < 700 ? 812 : 900, farbe, zusatz, sonder: true, bilder: false, ...merkmale});
-for (const [design, breite] of SONDER_BREITEN) for (const farbe of ["hell", "dunkel"]) sonder(design, breite, farbe, "akzente", {akzente: true});
 sonder("web", 1280, "dunkel", "glas-aus", {glasAus: true});
-sonder("handy", 375, "hell", "glas-aus", {glasAus: true});
 sonder("handy", 375, "auto", "glas-aus", {glasAus: true, system: "dunkel", farbName: "auto-dunkel"});                      // Farbe „Automatisch“, System dunkel
-sonder("web", 1280, "dunkel", "bewegung-reduziert", {bewegung: "reduziert"});
+for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", "bewegung-reduziert", {bewegung: "reduziert"});   // je Design die gewöhnliche Darstellung: Kanten und Erkennbarkeit mit Glas
 sonder("web", 1280, "dunkel", "bewegung-normal", {bewegung: "normal"});                          // einzige Kombination, in der sich eine Kachel heben darf
 sonder("web", 1280, "dunkel", "druck", {druck: true});
 sonder("web", 1280, "auto", "druck-auto", {druck: true, system: "dunkel", farbName: "dunkel"});                       // Farbe „Automatisch“ + System dunkel: gedruckt wird trotzdem hell
-const STANDARD_KOMBI = /^(handy|web)-\d+-(dunkel|hell)$/;   // Name einer Kombination aus Design × Breite × Farbe, ohne Zusatz
+// D17 (10.12.2026): Windows-Kontrastmodus (forced-colors) und „Mehr Kontrast“ (prefers-contrast:more) zusammen; Messung in SONDER_LAUF (zustaende/gemeinsam.mjs)
+for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", "hochkontrast", {hochkontrast: true});
+// „Mehr Kontrast“ allein, mit normalen Farben (ohne forced-colors): nur so wirken --line und --knopf-rand sichtbar
+for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", "mehr-kontrast", {mehrKontrast: true});
+const STANDARD_KOMBI = /^(handy|web)-\d+-dunkel$/;   // Name einer Kombination aus Design × Breite × Farbe, ohne Zusatz
 const OHNE_TABLET = /^(?!\w+-768-)/;                      // Bild-Schalter: keine Bilder bei 768 px (seit 25.11.2026 nur Messungen, Verschlankung)
 // Leisten, die ein Wiki-Bild ohne leiste: true nie zeigt: untere Navigation (mit runder Taste), Seitenleiste, obere Symbolleiste, Bänder, Fußzeile
 const FUSSZEILE = "footer.fuss", WIKI_LEISTEN = `#nav, #seite, header .kopfleiste, .demo-band, ${FUSSZEILE}`;
@@ -201,8 +204,6 @@ const DEMO = [
   ...woche.DEMO_DANEBEN,
   ...urlaub.DEMO_PLANUNG,
   ...einstellungen.DEMO_AUSSEHEN,
-  ...start.DEMO_HINTERGRUND,
-  ...monat.DEMO_HINTERGRUND,
   ...urlaub.DEMO_AUFGEKLAPPT,
   ...horest.DEMO_PROGNOSE,
   ...krank.DEMO,
@@ -211,6 +212,7 @@ const DEMO = [
   ...monat.DEMO_PROGNOSE,
   ...monat.DEMO_QUOTE_AMPEL,
   ...start.DEMO_QUOTE_AMPEL,
+  ...start.DEMO_HAUPTKARTE,
   ...start.DEMO_PAUSE,
   ...start.DEMO_PLUS,
   ...start.DEMO_ABMELDEN,
@@ -238,30 +240,22 @@ const DEMO = [
   ...hilfe.DEMO,
   ...suche.DEMO,
   ...[start, woche, monat, horest, jahr, urlaub, krank, export_, hilfe].flatMap(m => m.SONDER),   // nur in den Sonder-Kombinationen
-  ...monat.SONDER_ALTER_TAG,   // Debugging 29.11. ezhinweis: Rand und „!“ alter Tage in 6 Akzenten
+  ...monat.SONDER_ALTER_TAG,   // Debugging 29.11. ezhinweis: Rand und „!“ alter Tage in den Sonder-Kombinationen
 ];
 const ROT = [...["start", "monat", "horest", "jahr", "steuer"].map(s => [`rot/${s}`, s, ""]),   // laufender Monat über der HO-Grenze
   ...monat.ROT_PROGNOSE];
-// Debugging 29.11. designabdeckung: Dialoge und Zustände vom 29.11.2026 auch in allen 6 Akzentfarben messen (Zwilling „<Zustand>/akzente“ in derselben Phase,
-// nur in den Akzente-Kombinationen), bisher liefen sie nur in Blau
-const AKZENT_NEU = ["urlaub/planen-aufteilung", "urlaub/elternzeit-gekuerzt", "tag/elternzeit-urlaub", "einstellungen/arbeitszeit-vorlage", "leer/start-einrichtung-vorlage",
-  "einstellungen/ueber-fehler", "einstellungen/ueber-leeren-rueckfrage", "leer/start-umzug", "start/kuerzel-uebersicht", "woche/sichern-band", "woche/sichern-band-sync"];
-for (const phase of [LEER, DEMO]) phase.push(...phase.filter(z => AKZENT_NEU.includes(z[0])).map(AKZENT_ZWILLING));
-// Auftrag 05.12.2026: jede Akzentfarbe auf jedem Hintergrund (Zwilling „<Zustand>/hintergruende“, nur Kontrast) auf Start, Tag, Monat, Einstellungen,
-// dem Formular des Tages (Handy: Blatt, Rechner: daneben) und einer Rückfrage; dazu „Hintergrund im ersten Bildschirm erkennbar“ auf zwei langen Seiten.
-// Nur in den Akzente-Kombinationen (Start und Rückfrage auch mit Glas aus, siehe unten), nur Messung.
-const HINTERGRUND_VERTRETER = ["start", "tag", "monat", "einstellungen", "tag/blatt", "tag/daneben", "einstellungen/ueber-leeren-rueckfrage"];
-// Nacharbeit 06.12.2026: Start (Karten) und die Rückfrage (Dialog) auch in den 3 Glas-aus-Kombinationen; Kanten misst jeder Hintergrund-Zwilling einmal.
-const HINTERGRUND_GLAS_AUS = ["start", "einstellungen/ueber-leeren-rueckfrage"];
-for (const phase of [LEER, DEMO]) phase.push(...phase.filter(z => HINTERGRUND_VERTRETER.includes(z[0]))
-  .map(z => (HINTERGRUND_GLAS_AUS.includes(z[0]) ? HINTERGRUND_ZWILLING_GLAS : HINTERGRUND_ZWILLING)(z)));
+// Kanten auf ganzen Pixeln zur Laufzeit (Zwilling „<Zustand>/kanten“, nur Messung, KANTEN_KOMBIS) auf Start, Tag, Monat, Einstellungen, dem Formular
+// des Tages (Handy: Blatt, Rechner: daneben) und einer Rückfrage. Seit 10.12.2026 ohne Hintergründe und Akzente (Entscheidung des Entwicklers).
+const KANTEN_VERTRETER = ["start", "tag", "monat", "einstellungen", "tag/blatt", "tag/daneben", "einstellungen/ueber-leeren-rueckfrage"];
+for (const phase of [LEER, DEMO]) phase.push(...phase.filter(z => KANTEN_VERTRETER.includes(z[0])).map(KANTEN_ZWILLING));
+// „Hintergrund im ersten Bildschirm erkennbar“ (Auftrag 05.12.2026) auf zwei langen Seiten, seit 10.12.2026 nur Standard-Hintergrund und Standard-Akzent.
 DEMO.push(...["start", "einstellungen"].map(ERKENNBAR_ZUSTAND));
 // Knöpfe, die der Rundgang „jeden Knopf einmal drücken“ auslässt: verlassen die Seite, beenden etwas oder sprechen fremde Adressen an
-const KLICK_AUS = /^(demoStart|demoEnde|appBeenden|werkseinstellungen|wiederherstellen|handyWieder|handyWiederDatei|neuLaden|dateiWaehlen|profilDateiWaehlen|personAbmelden|personUmbenennen|benutzerAendern|selbstLoeschen|admin[A-Za-z]+|syncServerAbmelden|syncGeraetEntfernen|geraetEntfernen|handyDateiWaehlen|syncDateiWaehlen|syncScannen|zutunSpaeter|zutunAus|profilWaehlen|browserWaehlen|syncGithub|syncGithubTrennen|syncServer|syncKoppeln|syncKoppelnAnnehmen|monatKalender|wocheKalender|exportHeute)$/.source;
+const KLICK_AUS = /^(demoStart|demoEnde|appBeenden|werkseinstellungen|wiederherstellen|handyWieder|neuLaden|dateiWaehlen|profilDateiWaehlen|personAbmelden|personUmbenennen|benutzerAendern|selbstLoeschen|admin[A-Za-z]+|syncServerAbmelden|syncGeraetEntfernen|geraetEntfernen|syncDateiWaehlen|syncScannen|zutunSpaeter|zutunAus|profilWaehlen|browserWaehlen|syncGithub|syncGithubTrennen|syncServer|syncKoppeln|syncKoppelnAnnehmen|exportHeute)$/.source;
 
 // ---- Bekannte, bewusst belassene Stellen: [Muster, Grund, nur in diesen Kombinationen]. Alles andere ist ein Befund.
 // Abgelehnte Eingabe (400) nur in den Zuständen, die sie mit Absicht auslösen, und im Rundgang (Zustand „<seite>/klick …“)
-const FEHLER_400 = new RegExp(String.raw`^(${["start/stempel-fehler", "start/beginn-korrigieren-fehler", "start/stempel-gehen-fehler", "monat/tag-fehler", "monat/tag-ueber-10", "tag/daneben-fehler", "tag/fehler-am-feld", "tag/unbezahlt-urlaub-abgelehnt", "sync/demo-meldung", "einstellungen/regeln-gleitzeit-grenzen-fehler", "einstellungen/regeln-ab-datum-fehler", "einstellungen/regeln-dienstverhaeltnis-fehler", "einstellungen/regeln-dienstverhaeltnis-eigen", "einstellungen/regeln-kappung-fehler", "einstellungen/abschnitt-stunden-teilweise", "einstellungen/startwerte-fehler", "einstellungen/person-nachweis-kopf-fehler", "leer/start-einrichtung-fehler", "[a-z]+/klick"].join("|")})[ -].*konsole: Failed to load resource: the server responded with a status of 400`);
+const FEHLER_400 = new RegExp(String.raw`^(${["start/stempel-fehler", "start/beginn-korrigieren-fehler", "start/beginn-korrigieren-kurzform", "start/stempel-gehen-fehler", "monat/tag-fehler", "monat/tag-ueber-10", "tag/daneben-fehler", "tag/fehler-am-feld", "tag/unbezahlt-urlaub-abgelehnt", "sync/demo-meldung", "einstellungen/regeln-gleitzeit-grenzen-fehler", "einstellungen/regeln-ab-datum-fehler", "einstellungen/regeln-dienstverhaeltnis-fehler", "einstellungen/regeln-dienstverhaeltnis-eigen", "einstellungen/regeln-kappung-fehler", "einstellungen/abschnitt-stunden-teilweise", "einstellungen/abschnitt-stunden-format", "einstellungen/startwerte-fehler", "einstellungen/person-nachweis-kopf-fehler", "leer/start-einrichtung-fehler", "[a-z]+/klick"].join("|")})[ -].*konsole: Failed to load resource: the server responded with a status of 400`);
 // Auswahlfelder, deren längster Name bei Schrift 200 % am Handy breiter ist als der Platz (Letzte Reste 30.11.2026, Lauf mit --ohne-ausnahme):
 // [Feld, längster Name, Platz für den Namen in px, Breite des Namens in px]. Jedes steht allein unter seiner Beschriftung in ganzer Karten- bzw.
 // Blattbreite (307 px, a-art im Blatt 335 px), breiter geht es nicht; die Namen sind Fachbegriffe, Länder oder Werte. Die Auswahlliste des Geräts
@@ -282,6 +276,9 @@ const ERLAUBT_ALLE = [
   [/hilfe.* stoesst: summary(#hf-\w+)? .* Kartenrand/, "Fragen der Hilfe sind eine Liste, die erste und letzte Zeile schließt mit der Karte ab"],
   [/rand3: [\d.]+ Fokus Rand div#blatt-inh/, "Blatt-Dialog (tabindex=-1) bekommt den Fokus nur per Skript, damit Screenreader ihn ansagen; kein Tastatur-Ziel, darum ohne Fokus-Ring (grundlage.css #blatt-inh:focus)"],
   [/abgeschnitten: \w+\.sr /, "Text nur für Screenreader (Klasse sr): gewollt 1 × 1 px und unsichtbar, wird vorgelesen"],
+  [/abgeschnitten: span\.band-lang /, "Langtext der Banner am Handy nur für Screenreader (Plan 09.12.2026, D12: Banner einzeilig): gewollt 1 × 1 px und unsichtbar, wird vorgelesen"],
+  [/stoesst: button „(Helle Darstellung|Dunkle Darstellung|Zum heutigen Tag›)“ ↓ button(#menue-hilfe)? „/, "Menü am Handy, Gruppe „Ansicht und Hilfe“ (D12): eine Liste mit Trennlinien wie die Links darüber, die Zeilen schließen ohne Lücke aneinander"],
+  [/abgeschnitten: span „Abmelden \(/, "Eintrag „Abmelden (Name)“ der Seitenleiste bei 1280 px: ein langer Name endet gewollt einzeilig mit „…“, der title zeigt ihn ganz (navAbmeldenInhalt in grundlage.js)", /^web-1280-/],
   [/abgeschnitten: div\.info/, "Lange Anmerkung in der Tagesliste endet gewollt mit Punkten, der ganze Text steht im Blatt des Tages"],
   [/^(leer\/|rot\/)?(monat|horest)\S* abgeschnitten: h2 „\w+ \d{4}“/, "Monatsname im Kopf (Monat und HO-Spielraum, derselbe Kopf) endet bei 130 % und 200 % Schrift am Handy mit Punkten (einzeilig, die Pfeile daneben bleiben bedienbar)", /schrift130/],
   // Debugging 29.11. designabdeckung: bekannte Grenzen bei Schrift 200 % am Handy (WCAG 1.4.4), je Ursache eng
@@ -290,7 +287,7 @@ const ERLAUBT_ALLE = [
   ...AUSWAHL_ZU_BREIT.map(auswahlAusnahme),
   [/ueberlappt: „(KW \d+|\d\d\.\d\d\.)“ auf „(KW \d+|\d\d\.\d\d\.)“ \(text \/ text\)/, "Achsentexte des Gleitzeit-Verlaufs (Bild, aria-hidden; dieselben Werte in der Tabelle darunter): Die Prüfung vergrößert sie erst nach dem Zeichnen. Mit großer Schrift von Anfang an dünnt gzBildSvg die Marken aus (Tests test_ui_zeit.test_marken_stossen_nicht_aneinander, test_designabdeckung_debug.JahresachseBeiGrosserSchrift)", /schrift200/],
   [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: button\.zeile\.abschnitt-zeile span „[\d.]+ – \| [\d.]+“/, "Zeitraum eines Abschnitts bricht bei 200 % Schrift nach dem Strich um („01.01.2026 –“ / „31.12.2026“), jedes Datum bleibt ganz", /schrift200/],
-  [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: (div\.zeile span|div#blatt-inh\.inh h3) „\d{4}-\d\d- \| \d\d/, "Name einer Sicherung im Papierkorb ist ein Dateiname (2026-11-18_1200_…), bei 200 % Schrift bricht er am Bindestrich", /schrift200/],
+  [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: (div\.zeile span|div#blatt-inh\.inh h3|div\.blatt-kopf h3) „\d{4}-\d\d- \| \d\d/, "Name einer Sicherung im Papierkorb ist ein Dateiname (2026-11-18_1200_…), bei großer Schrift bricht er am Bindestrich; seit der Blattvorlage (D22) steht der Titel im Blattkopf neben dem X, darum schon bei 130 %", /schrift(130|200)/],
   [/gequetscht: .*(b „Kotlin-Standardbibliothe|small „Sync-Datei [a-z]+-)/, "Name eines fremden Bausteins bzw. Name der Sync-Datei ist ein langes Wort; bei 200 % Schrift bricht er über die ganze verfügbare Breite um", /schrift200/],
   [/^(leer\/|rot\/)?monat\S* abgeschnitten: Text ragt \d+ px aus div\.card: b „\d{1,2}“/, "Kalender des Monats: sieben Spalten zu je 44 px. Bei 200 % Schrift sind die Tage breiter, der Sonntag ragt bis 12 px über den Kartenrand (im Bild, lesbar); gleich breite Spalten ließen die Zeiten in den Tagen aufeinanderliegen (Lauf 30.11.2026). Dieselben Tage stehen in der Liste", /schrift200/],
   [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: (div\.fehler „0\sbis\s999:59\sStunde \| n“|div\.zeile\.zeitraum span „[\d.]+\sbis\s[\d.]+ \| \d+“)/, "Angabe, die festText mit geschützten Leerzeichen am Stück hält („0 bis 999:59 Stunden“, „30.10.2026 bis 30.10.2026“): Bei 200 % Schrift ist sie allein breiter als Kasten bzw. Karte und bricht an deren Rand, statt hinauszuragen", /schrift200/],
@@ -677,9 +674,10 @@ const IN_DER_SEITE = `(() => {
   // (.sr: 1 px, unsichtbar, liegt oft am Rand der Kachel; Fund der ersten Läufe 25.11.2026)
   const kasten = (r, was) => ({left: r.left, top: r.top, right: r.right, bottom: r.bottom, was});
   // Teil von r, den Rollbereiche über k nicht abschneiden (Design-Lauf 09.12.2026: „Tag leeren“ lag in der Karte neben der Ansicht weggerollt unter
-  // der Kartenkante und galt als Inhalt an der Bildkante); null, wenn nichts davon sichtbar ist. Seite und body rollen nicht im Ausschnitt.
+  // der Kartenkante und galt als Inhalt an der Bildkante); null, wenn nichts davon sichtbar ist. Seite und body rollen nicht im Ausschnitt. Ab k selbst:
+  // ein Text in einem 1-px-Kasten mit overflow:hidden (span.band-lang am Handy, nur für Screenreader) ist unsichtbar.
   const ungerollt = (k, r) => { let q = kasten(r, wer(k));
-    for (let p = k.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+    for (let p = k; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (s.overflowX === "visible" && s.overflowY === "visible") continue;
       const b = p.getBoundingClientRect(); q = {...q, left: Math.max(q.left, b.left), top: Math.max(q.top, b.top), right: Math.min(q.right, b.right), bottom: Math.min(q.bottom, b.bottom)}; }
     return q.right - q.left > 1 && q.bottom - q.top > 1 ? q : null; };
   const inhaltKaesten = e => { const aus = [], lauf = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
@@ -703,7 +701,10 @@ const IN_DER_SEITE = `(() => {
     if (!a.fokus) document.activeElement?.blur();
     // Marke ① steht links außen neben dem Rahmen (innen deckte sie die Beschriftung) und zählt zum Rechteck, sonst schnitte der Rand sie ab
     const kaesten = [...es, ...__marken.flatMap(m => [m, m.firstChild])].map(e => e.getBoundingClientRect());
-    const clip = wikiRechteck(wikiVereint(kaesten), a.rand ?? ${WIKI_RAND}, document.documentElement.scrollWidth, document.documentElement.scrollHeight, a.breite);
+    const feld = wikiVereint(kaesten);
+    // Ziele ohne Fläche (in einem zugeklappten <details>) ergäben nur den Rand als Bild: klar melden statt still ein leeres Wiki-Bild
+    if (feld.right - feld.left < 1 || feld.bottom - feld.top < 1) throw new Error("Wiki-Ausschnitt ohne Fläche (zugeklappt?): " + a.element);
+    const clip = wikiRechteck(feld, a.rand ?? ${WIKI_RAND}, document.documentElement.scrollWidth, document.documentElement.scrollHeight, a.breite);
     window.__wikiMasse = wikiMasse(clip);
     window.__wikiOhneRand = wikiOhneRand([...es.flatMap(inhaltKaesten), ...__marken.flatMap(m => [m, m.firstChild]).map(e => e.getBoundingClientRect())], clip);
     return clip;
@@ -883,7 +884,9 @@ const DIENST_AUS = openSync(PROTOKOLL, TEILE === 1 ? "w" : "a");     // mehrere 
 const PROFIL = mkdtempSync(join(tmpdir(), "pruef-design-"));
 // Anschluss 0: Chrome wählt einen freien und nennt ihn in DevToolsActivePort im Profil. Mit einem Zufallsport liefen die Hilfen am 22.11.2026 in einem Chrome
 // doppelt („Identifier 'ZAHL' has already been declared“), vermutlich weil ein zweiter Treiber denselben Anschluss traf; Anschluss 0 schließt das aus.
-const chrome = spawn(BROWSER, chromeSchalter(PROFIL, ["--hide-scrollbars"]), {stdio: "ignore"});
+// Ohne Fenster meldet Chrome weder (hover:hover) noch (pointer:fine): Web misst wie mit Maus (Pfeile zum Anordnen erst bei Zeiger), Handy schaltet Touch per CDP um
+const MAUS = "--blink-settings=primaryPointerType=4,primaryHoverType=2,availablePointerTypes=4,availableHoverTypes=2";
+const chrome = spawn(BROWSER, chromeSchalter(PROFIL, ["--hide-scrollbars", MAUS]), {stdio: "ignore"});
 let ws, nr = 0, ort = "", dienst = null;
 const offen = new Map(), konsole = [];
 // Schickt einen Befehl über das DevTools-Protokoll an Chrome; wirft nach 60 s ohne Antwort.
@@ -1399,11 +1402,14 @@ async function phaseBeginnen(k, p, grund) {
 }
 
 // Medien für Chrome: Farbschema des Systems (farbe, sonst das der Kombination bei „Automatisch“; null: nicht vorgeben), Bewegung (reduziert, außer in der Kombination
-// bewegung-normal) und Druckansicht (Kombinationen druck, druck-auto).
+// bewegung-normal), Druckansicht (Kombinationen druck, druck-auto), Hochkontrast (forced-colors und prefers-contrast:more, Kombination hochkontrast) und
+// „Mehr Kontrast“ allein (Kombination mehr-kontrast).
 const medienEmulieren = (k, farbe) => {
   const system = farbe || k.system;
   return cdp("Emulation.setEmulatedMedia", {...(k.druck ? {media: "print"} : {}), features: [{name: "prefers-reduced-motion", value: k.bewegung === "normal" ? "no-preference" : "reduce"},
-    ...(system ? [{name: "prefers-color-scheme", value: system === "hell" ? "light" : "dark"}] : [])]});
+    ...(system ? [{name: "prefers-color-scheme", value: system === "hell" ? "light" : "dark"}] : []),
+    ...(k.hochkontrast ? [{name: "forced-colors", value: "active"}, {name: "prefers-contrast", value: "more"}] : []),
+    ...(k.mehrKontrast ? [{name: "prefers-contrast", value: "more"}] : [])]});
 };
 
 // Was seit dem letzten Herstellen im Dienst geändert wurde: Adressen aus __schreibt; ["?"], wenn unbekannt (Vorbedingung, Seite neu geladen).
@@ -1482,7 +1488,7 @@ async function zustand(k, p, [name, seite, skript, schalter = {}]) {
     await frisch(k, p, seite, schalter.vorher, schalter);
     // Tastatur-Fokus nur, wo der Zustand ihn misst (:focus-visible greift sonst nie); alle anderen Bilder bleiben wie sie sind
     if (!p.anmeldedienst) await fokusEmulieren(!!VORLESEN || !!schalter.fokus || k.bewegung === "normal");   // Vorlesen: Fokus gehört zur Ansage
-    const ergebnis = await gestoppt("skript", () => js(`window.__kombi = ${JSON.stringify({akzente: k.akzente, glasAus: k.glasAus, bewegung: k.bewegung, druck: k.druck})};\n${skript}\n${schalter.druecke ? "await __ruhig(); " : ""}return "";`));
+    const ergebnis = await gestoppt("skript", () => js(`window.__kombi = ${JSON.stringify({glasAus: k.glasAus, bewegung: k.bewegung, druck: k.druck, hochkontrast: k.hochkontrast, mehrKontrast: k.mehrKontrast})};\n${skript}\n${schalter.druecke ? "await __ruhig(); " : ""}return "";`));
     if (ergebnis === "entfaellt") { entfallen++; return; }
     for (const [wo, art, text] of ergebnis?.funde || []) melden(k, `${name} ${wo}`, art, text);
     if (VORLESEN) { await vorlesenAblegen(k, name); erledigt++; return; }
@@ -1501,24 +1507,22 @@ async function zustand(k, p, [name, seite, skript, schalter = {}]) {
 
 const ERKENNBAR_QUALITAET = 95;                              // JPEG fast ohne Verlust: der Mittelwert eines Streifens soll nicht an der Kompression hängen
 // Messwert „Hintergrund im ersten Bildschirm erkennbar“ (Auftrag 05.12.2026): Inhalt unsichtbar (Lage bleibt, die Seite behält ihre Höhe), oben
-// gerollt; je Hintergrund und Akzent ein Bild nur des ersten Bildschirms, größter Farbabstand (farbAbstand) zweier der 9 Messflecken (ERKENNBAR_PUNKTE).
+// gerollt; mit Standard-Hintergrund und Standard-Akzent (seit 10.12.2026) ein Bild nur des ersten Bildschirms, größter Farbabstand (farbAbstand) zweier der 9 Messflecken (ERKENNBAR_PUNKTE).
 // Jeder Wert landet in erkennbarWerte; Werte unter ERKENNBAR_GRENZE (nur ERKENNBAR_BEWERTET) meldet das Ende des Laufs als Befund „erkennbar“.
 async function erkennbarMessen(k, name) {
   // Konstruiertes Stylesheet: die CSP der App sperrt <style> und style-Attribute (Lauf 05.12.2026: Inhalt blieb sonst im Bild)
   await js(`scrollTo(0, 0); const s = new CSSStyleSheet(); s.replaceSync("body * {visibility: hidden !important}"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];`);
-  for (const h of HINTERGRUENDE) for (const f of AKZENT_FARBEN) {
-    await js(`speicher.s("ho_hintergrund", "${h}"); speicher.s("ho_akzent", "${f}"); darstellung(); await __ruhig();`);
-    const bild = await aufnehmen(ERKENNBAR_QUALITAET, null, `${k.name}--${name} ${h} ${f}`, true);
-    const wert = await js(`const farbAbstand = ${farbAbstand};
-      const b = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(bild)}), c => c.charCodeAt(0))], {type: "image/jpeg"}));
-      const c = new OffscreenCanvas(b.width, b.height).getContext("2d"); c.drawImage(b, 0, 0);
-      const fw = Math.max(1, Math.round(b.width * ${ERKENNBAR_FLECK})), fh = Math.max(1, Math.round(b.height * ${ERKENNBAR_FLECK}));
-      const mittel = (x, y) => { const d = c.getImageData(Math.min(Math.max(0, Math.round(x - fw / 2)), b.width - fw), Math.min(Math.max(0, Math.round(y - fh / 2)), b.height - fh), fw, fh).data, s = [0, 0, 0];
-        for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += d[i + j]; return s.map(v => v / (d.length / 4)); };
-      const punkte = ${JSON.stringify(ERKENNBAR_PUNKTE)}, farben = punkte.flatMap(py => punkte.map(px => mittel(px * b.width, py * b.height)));
-      return Math.max(...farben.flatMap((a, i) => farben.slice(i + 1).map(z => farbAbstand(a, z))));`);
-    erkennbarWerte.push([`${k.name} ${name} ${h} ${f}`, Math.round(wert * 10) / 10]);
-  }
+  const [h, f] = [HINTERGRUENDE[0], AKZENT_FARBEN[0]];   // Vorgaben der App; die Prüfung ändert beide nicht
+  const bild = await aufnehmen(ERKENNBAR_QUALITAET, null, `${k.name}--${name} ${h} ${f}`, true);
+  const wert = await js(`const farbAbstand = ${farbAbstand};
+    const b = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(bild)}), c => c.charCodeAt(0))], {type: "image/jpeg"}));
+    const c = new OffscreenCanvas(b.width, b.height).getContext("2d"); c.drawImage(b, 0, 0);
+    const fw = Math.max(1, Math.round(b.width * ${ERKENNBAR_FLECK})), fh = Math.max(1, Math.round(b.height * ${ERKENNBAR_FLECK}));
+    const mittel = (x, y) => { const d = c.getImageData(Math.min(Math.max(0, Math.round(x - fw / 2)), b.width - fw), Math.min(Math.max(0, Math.round(y - fh / 2)), b.height - fh), fw, fh).data, s = [0, 0, 0];
+      for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) s[j] += d[i + j]; return s.map(v => v / (d.length / 4)); };
+    const punkte = ${JSON.stringify(ERKENNBAR_PUNKTE)}, farben = punkte.flatMap(py => punkte.map(px => mittel(px * b.width, py * b.height)));
+    return Math.max(...farben.flatMap((a, i) => farben.slice(i + 1).map(z => farbAbstand(a, z))));`);
+  erkennbarWerte.push([`${k.name} ${name} ${h} ${f}`, Math.round(wert * 10) / 10]);
 }
 // Stand der Seite für die Ansage (läuft in der Seite): Fokus, Elemente in Tab-Folge (tabIndex ≥ 0, sichtbar, nicht gesperrt), Live-Regionen mit Text
 // und Elemente mit aria-current (fehlt im Barrierebaum von Chrome). In der Tab-Folge keine Feldwerte (Ablage im Git; Token, Repo): Felder heißen nach ihrem <label>, value nur als Beschriftung von Knöpfen.

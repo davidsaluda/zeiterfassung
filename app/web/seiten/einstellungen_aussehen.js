@@ -25,7 +25,7 @@ function seiteDarstellung() {
     <label id="as-hintergrund">Hintergrund</label>${segHtml(hintergrundWahl(), h, {name: "hintergrund", klasse: "hintergrund", beschriftet: "as-hintergrund"})}
     <p class="hinweis">Aurora ist der Standard. Der Hintergrund gilt nur auf diesem Gerät; gedruckt wird immer schlicht und hell.</p>
     <label id="as-akzent">Akzentfarbe</label><div class="farben" data-n="akzent" role="group" aria-labelledby="as-akzent">${Object.entries(AKZENTE).map(([k, c]) => `<button data-v="${k}" class="${a === k ? "on" : ""}" data-stil="background:${c}" aria-label="${AKZENT_NAMEN[k]}" title="${AKZENT_NAMEN[k]}"></button>`).join("")}</div>
-    <div class="akzent-demo" id="akz-demo"><small>Vorschau</small><span class="demo-knopf">Knopf</span><span class="demo-chip">Aktiv</span><span class="demo-text">Hervorhebung</span><span class="demo-umriss">Umriss</span></div>
+    <div class="akzent-demo" id="akz-demo"><small>Vorschau</small><span class="demo-knopf">Knopf</span><span class="demo-chip">Aktiv</span><span class="demo-schalter" aria-hidden="true"></span><span class="demo-text">Hervorhebung</span><span class="demo-umriss">Umriss</span></div>
     <div class="knoepfe"><button ${kl("akzentStandard")}>Zurück zum Standard</button></div>
     <p class="hinweis">Die Akzentfarbe gilt für Knöpfe, Hervorhebungen und das App-Symbol. Blau ist der Standard.</p></div>`;
 }
@@ -64,13 +64,16 @@ function kuerzelKarte() {
 // Schalter „Tastenkürzel“: an oder aus auf diesem Gerät.
 function kuerzelSchalten(an) {
   speicher.s(KUERZEL, an ? KUERZEL_AN : KUERZEL_AUS);
+  kuerzelLinkSetzen();
 }
 // Pfeile der Knöpfe „nach oben“ und „nach unten“ (nur Zeichen, der Name steht in aria-label).
+// Griff zum Ziehen (D9, nur am Rechner sichtbar): sechs Punkte, nur Zeichen; mit Tastatur und am Handy verschieben die Pfeile.
+const GRIFF = `<span class="griff" data-ziehen="uebersichtZiehen" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg></span>`;
 const PFEIL_HOCH = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>`, PFEIL_RUNTER = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
 // Karte „Kacheln anpassen“ (bis 24.11.2026 „Übersicht anordnen“): je Karte der Übersicht Knöpfe nach oben/unten und ein Schalter „zeigen“, dazu „Standard“. Nur Karten, deren Modul an ist.
 function uebersichtKarte() {
   const liste = uebersichtListe(), aus = uebersichtLesen().aus;
-  const zeile = (k, i) => `<li class="zeile nur-schalter"><span>${esc(k.name)}</span><span class="pfeile">
+  const zeile = (k, i) => `<li class="zeile nur-schalter" data-kachel="${k.id}">${GRIFF}<span>${esc(k.name)}</span><span class="pfeile">
     <button type="button" id="ua-${k.id}-hoch" ${kl("uebersichtHoch", k.id)} aria-label="${k.name} nach oben"${i ? "" : " disabled"}>${PFEIL_HOCH}</button>
     <button type="button" id="ua-${k.id}-runter" ${kl("uebersichtRunter", k.id)} aria-label="${k.name} nach unten"${i < liste.length - 1 ? "" : " disabled"}>${PFEIL_RUNTER}</button></span>
     <input type="checkbox" ${aus.includes(k.id) ? "" : "checked"} data-wechsel="uebersichtZeigen" data-nur-geraet data-kachel="${k.id}" aria-label="${k.name} zeigen"></li>`;
@@ -86,6 +89,29 @@ function uebersichtNeu(fokusId) {
   k.outerHTML = uebersichtKarte(); beschriften($("#uebersicht-anordnen"));
   const ziel = document.getElementById(fokusId);
   (ziel && !ziel.disabled ? ziel : ziel?.closest(".pfeile").querySelector("button:not([disabled])"))?.focus();
+}
+// Ziehen am Griff (D9): Die Zeile wandert mit dem Zeiger durch die Liste; beim Loslassen gilt die Folge der Liste (uebersichtFolgeSetzen), nur wenn sie
+// sich geändert hat. Escape oder ein abgebrochener Zeiger verwerfen das Ziehen. Danach zeichnet die Karte immer aus dem Gespeicherten neu, damit die
+// Anzeige nie von der gespeicherten Folge abweicht (etwa wenn sich während des Ziehens ein Modul geändert hat und nichts gespeichert wurde).
+// Zeiger-Ereignisse statt HTML-Drag-and-drop: gleiche Bedienung mit Maus und Stift, und die Liste wird erst nach dem Loslassen neu gezeichnet.
+function uebersichtZiehen(e, griff) {
+  const zeile = griff.closest("li"), liste = zeile.parentElement, folge = () => [...liste.children].map(z => z.dataset.kachel), vorher = folge().join();
+  e.preventDefault(); zeile.classList.add("zieht");
+  try { griff.setPointerCapture(e.pointerId); } catch (_) {}   // nachgestellte Ereignisse (Prüfung) haben keinen echten Zeiger
+  const bewegen = ev => {
+    const ziel = [...liste.children].find(z => { const r = z.getBoundingClientRect(); return z !== zeile && ev.clientY >= r.top && ev.clientY < r.bottom; });
+    if (ziel) liste.insertBefore(zeile, [...liste.children].indexOf(ziel) > [...liste.children].indexOf(zeile) ? ziel.nextSibling : ziel);
+  };
+  const ende = ev => {
+    griff.removeEventListener("pointermove", bewegen); griff.removeEventListener("pointerup", ende); griff.removeEventListener("pointercancel", ende);
+    document.removeEventListener("keydown", taste);
+    zeile.classList.remove("zieht");
+    if (ev.type === "pointerup" && folge().join() !== vorher) uebersichtFolgeSetzen(folge());
+    uebersichtNeu(null);
+  };
+  const taste = ev => { if (ev.key === "Escape") ende(ev); };
+  griff.addEventListener("pointermove", bewegen); griff.addEventListener("pointerup", ende); griff.addEventListener("pointercancel", ende);
+  document.addEventListener("keydown", taste);
 }
 // Schiebt eine Karte nach oben.
 function uebersichtHoch(id) { if (uebersichtSchieben(id, -1)) uebersichtNeu(`ua-${id}-hoch`); }

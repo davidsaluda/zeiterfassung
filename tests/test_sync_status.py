@@ -1,0 +1,247 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""U10 (Plan 09.12.2026): Seite Synchronisieren nach der Einrichtung. Oben eine Statuszeile mit Ampel (Zeichen und Wort, nie nur Farbe), „zuletzt …“,
+Zahl der Geräte und „Jetzt synchronisieren“; die eingerichteten Speicherorte stehen gleich darunter, die Liste der Wege und die übrigen Speicherorte
+im Aufklapper „Anderen Speicherort einrichten“. Ohne Einrichtung bleibt die Seite, wie sie war. Nur Darstellung, kein Protokoll."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from datetime import date, datetime, timedelta, timezone
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from webtext import block, lesen  # noqa: E402
+from test_einheitlich_p1 import SYNC_STUBS, karten, sync_html  # noqa: E402
+
+MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
+ANDERE = '<details class="auf sync-andere" id="sync-andere"'
+
+
+def vor(minuten: float) -> str:
+    """Zeitpunkt vor so vielen Minuten (ISO, UTC)."""
+    return (datetime.now(timezone.utc) - timedelta(minutes=minuten)).isoformat(timespec="seconds")
+
+
+def letzter(minuten: float = 2, ok: bool = True) -> dict:
+    """Stand des letzten Laufs vor minuten Minuten."""
+    return {"ok": ok, "zeit": vor(minuten), "geraete": 2, "uebernommen": 0, **({} if ok else {"fehler": "Ordner nicht erreichbar"})}
+
+
+@MIT_NODE
+class StatuszeileNachDerEinrichtung(unittest.TestCase):
+    """Eingerichtet: Statuszeile oben mit dem einen Knopf „Jetzt synchronisieren“; Wege im Aufklapper."""
+
+    def setUp(self):
+        """Windows-App mit GitHub und Cloud-Ordner, vor 2 Minuten synchronisiert, 3 Geräte."""
+        self.html = sync_html({"plattform": "desktop", "github": {"repo": "konto/sync", "privat": True}, "ordner": "",
+                               "letzter": letzter(2 + 1 / 3), "geraete_aktiv": 3})   # 2 Min. 20 s: Last schiebt es nicht auf 3
+
+    def test_statuszeile_oben(self):
+        h = self.html
+        status = h[h.index('id="sync-status"'):]
+        status = status[:status.index("</div></div>") if "</div></div>" in status else len(status)]
+        for teil in ("Alles auf dem Stand", "vor 2 Min.", "3 Geräte", 'data-klick="syncJetzt"'):
+            self.assertIn(teil, status, teil)
+
+    def test_keine_doppelten_zeilen(self):
+        """Nacharbeit R3: Zahl der Geräte und „zuletzt“ stehen nur in der Statuszeile; die Einzelheiten des Laufs in ihrer Zeile darunter."""
+        h = self.html
+        for zeile in ("Geräte beim Synchronisieren", "Zuletzt synchronisiert"):
+            self.assertNotIn(zeile, h, zeile)
+        self.assertIn("2 andere Geräte gelesen, 0 Änderungen übernommen", statuszeile(h))
+
+    def test_ein_knopf_jetzt_synchronisieren(self):
+        self.assertEqual(self.html.count('data-klick="syncJetzt"'), 1)
+
+    def test_wege_im_aufklapper(self):
+        h = self.html
+        self.assertIn(ANDERE, h)
+        self.assertIn("<summary>Anderen Speicherort einrichten</summary>", h)
+        self.assertGreater(h.index("So synchronisiert diese Fassung"), h.index(ANDERE))
+
+    def test_aktive_karte_oben_andere_im_aufklapper(self):
+        h = self.html
+        self.assertLess(h.index("<h2>GitHub als Speicherort</h2>"), h.index("<h2>Konflikte"))
+        self.assertLess(h.index("<h2>GitHub als Speicherort</h2>"), h.index(ANDERE))
+        for name in ("Cloud-Ordner", "Eigener Server als Speicherort", "Im selben Netz"):
+            self.assertGreater(h.index(f"<h2>{name}</h2>"), h.index(ANDERE), name)
+
+    def test_aufklapper_bleibt_beim_neu_zeichnen_offen(self):
+        k = block(lesen("darstellung.js"), "async function syncKarte(")
+        self.assertIn('$("#sync-andere")?.open', k)
+
+
+@MIT_NODE
+class AmpelMitZeichenUndWort(unittest.TestCase):
+    """Die Ampel nennt den Zustand immer auch in Worten."""
+
+    def test_fehler_ist_rot_mit_wort(self):
+        h = sync_html({"plattform": "desktop", "letzter": letzter(5, ok=False)})
+        self.assertIn('class="sync-ampel rot"', h)
+        self.assertIn("Bitte prüfen", h)
+
+    def test_konflikt_ist_rot(self):
+        h = sync_html({"plattform": "desktop", "letzter": letzter(5), "konflikte": [{"art": "tag", "schluessel": "2026-11-02", "titel": "Mo 02.11.", "neuer": "dort",
+                                                                                     "hier": {"text": "8:00", "zeit": ""}, "dort": {"text": "7:30", "zeit": ""}}]})
+        self.assertIn('class="sync-ampel rot"', h)
+
+    def test_noch_nie(self):
+        h = sync_html({"plattform": "desktop", "letzter": None})
+        self.assertIn('class="sync-ampel offen"', h)
+        self.assertIn("Noch nicht synchronisiert", h)
+
+    def test_gruen(self):
+        self.assertIn('class="sync-ampel ok"', sync_html({"plattform": "desktop", "letzter": letzter(1), "alt_tage": 7}))
+
+    def test_fehlgeschlagen_in_der_statuszeile(self):
+        self.assertIn("fehlgeschlagen", statuszeile(sync_html({"plattform": "desktop", "letzter": letzter(5, ok=False)})))
+
+    def test_abgemeldet_in_der_statuszeile(self):
+        self.assertIn("ein Gerät hat sich abgemeldet", statuszeile(sync_html({"plattform": "desktop", "letzter": letzter(5), "geraete_weg": 1})))
+
+    def test_lange_her_ist_alt(self):
+        """Nacharbeit R3: Ab der Grenze von „Zu tun“ (alt_tage aus GET /api/abgleich) nicht mehr grün."""
+        h = sync_html({"plattform": "desktop", "letzter": am(date.today() - timedelta(days=30)), "alt_tage": 7})
+        self.assertIn('class="sync-ampel alt"', h)
+        self.assertIn("Länger nicht synchronisiert", h)
+
+    def test_knapp_unter_der_grenze_gruen(self):
+        self.assertIn('class="sync-ampel ok"', sync_html({"plattform": "desktop", "letzter": am(date.today() - timedelta(days=5)), "alt_tage": 7}))
+
+    def test_rot_geht_vor_alt(self):
+        h = sync_html({"plattform": "desktop", "letzter": {**am(date.today() - timedelta(days=30)), "ok": False, "fehler": "weg"}, "alt_tage": 7})
+        self.assertIn('class="sync-ampel rot"', h)
+
+
+def am(tag: date) -> dict:
+    """Erfolgreicher letzter Lauf an diesem Tag um 10:00 (Ortszeit wie in geraet.json)."""
+    return {"ok": True, "zeit": f"{tag.isoformat()}T10:00:00", "geraete": 1, "uebernommen": 0}
+
+
+def statuszeile(h: str) -> str:
+    """Text der Zeile unter dem Wort der Statuszeile."""
+    s = h[h.index('id="sync-status"'):]
+    return s[s.index("<small>") + 7:s.index("</small>")]
+
+
+def tage_seit(zeit: str, jetzt: str) -> float:
+    """syncTageSeit(zeit, new Date(jetzt)) aus darstellung.js in Node; jetzt als Ortszeit „JJJJ-MM-TTThh:mm“."""
+    prog = "\n".join([SYNC_STUBS, lesen("darstellung.js"), f"console.log(syncTageSeit({json.dumps(zeit)}, new Date({json.dumps(jetzt)})));"])
+    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
+    if lauf.returncode:
+        raise AssertionError(lauf.stderr)
+    return float(lauf.stdout)                                             # unlesbar: NaN
+
+
+@MIT_NODE
+class TageSeitWieZuTun(unittest.TestCase):
+    """Kalendertage wie zutun (Datum vorn im Text gegen heute), nicht 24-Stunden-Blöcke."""
+
+    def test_kurz_nach_mitternacht(self):
+        self.assertEqual(tage_seit("2026-12-03T23:59:00", "2026-12-10T00:05"), 7)
+        self.assertEqual(tage_seit("2026-12-04T00:00:00", "2026-12-10T23:59"), 6)
+
+    def test_jahreswechsel(self):
+        self.assertEqual(tage_seit("2025-12-31T23:00:00", "2026-01-07T08:00"), 7)
+
+    def test_schaltjahr(self):
+        self.assertEqual(tage_seit("2028-02-26T12:00:00", "2028-03-04T12:00"), 7)
+
+    def test_zeitumstellung(self):
+        self.assertEqual(tage_seit("2026-03-25T12:00:00", "2026-04-01T12:00"), 7)
+
+    def test_unlesbar_nie_alt(self):
+        self.assertFalse(tage_seit("kaputt", "2026-12-10T12:00") >= 7)
+
+
+@MIT_NODE
+class OhneEinrichtungWieBisher(unittest.TestCase):
+    """Nichts eingerichtet (Windows-App ohne Ordner, Server, GitHub): geführte Einrichtung wie bisher, ohne Statuszeile und Aufklapper."""
+
+    def test_unveraendert(self):
+        h = sync_html({"plattform": "desktop", "ziel": {"eingerichtet": False, "art": ""}, "ordner": "", "letzter": None})
+        self.assertNotIn('id="sync-status"', h)
+        self.assertNotIn(ANDERE, h)
+
+    def test_fern_mit_einzelzeilen(self):
+        """Am Handy der freigegebenen Oberfläche gibt es keine Statuszeile; dort bleiben die Zeilen „Geräte“ und „Zuletzt“."""
+        h = sync_html({"plattform": "desktop", "fern": True, "letzter": letzter(5)})
+        self.assertNotIn('id="sync-status"', h)
+        for zeile in ("Geräte beim Synchronisieren", "Zuletzt synchronisiert"):
+            self.assertIn(zeile, h, zeile)
+
+
+def vor_text(minuten: float) -> str:
+    """syncVorText für einen Zeitpunkt vor so vielen Minuten (aus darstellung.js in Node)."""
+    prog = "\n".join([SYNC_STUBS, lesen("darstellung.js"), f"console.log(JSON.stringify(syncVorText(new Date(Date.now() - {minuten} * 60000).toISOString())));"])
+    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
+    if lauf.returncode:
+        raise AssertionError(lauf.stderr)
+    return json.loads(lauf.stdout)
+
+
+@MIT_NODE
+class ZuletztVor(unittest.TestCase):
+    """„zuletzt …“: gerade eben, Minuten, Stunden; ab einem Tag das Datum (dann ändert sich das Bild der Design-Prüfung nicht täglich)."""
+
+    def test_stufen(self):
+        self.assertEqual(vor_text(0.2), "gerade eben")
+        self.assertEqual(vor_text(5), "vor 5 Min.")
+        self.assertEqual(vor_text(59), "vor 59 Min.")
+        self.assertEqual(vor_text(60), "vor 1 Std.")
+        self.assertEqual(vor_text(23 * 60 + 59), "vor 23 Std.")
+        self.assertRegex(vor_text(24 * 60 + 1), r"^am \d\d\.\d\d\.\d{4}, \d\d:\d\d$")
+
+    def test_zeit_in_der_zukunft(self):
+        self.assertEqual(vor_text(-3), "gerade eben")                  # Uhr des Geräts nachgehend: nie „vor -3 Min.“
+
+
+def zuletzt_nach(minuten: int, versteckt: bool = False) -> str:
+    """Zeichnet die Statuszeile (gerade synchronisiert), stellt die Uhr um minuten vor und ruft syncStatusLaufend; Rückgabe: Text der Zeile darunter."""
+    s = {"letzter": {"ok": True, "zeit": vor(0), "geraete": 1, "uebernommen": 0}, "konflikte": [], "geraete_aktiv": 2}
+    prog = "\n".join([SYNC_STUBS.replace("const $ =", "let $ ="), lesen("darstellung.js"), f"""const ZEILE = {{textContent: ""}}; $ = q => q === "#sync-status small" ? ZEILE : null;
+document.hidden = {json.dumps(versteckt)}; syncStatusStand = {json.dumps(s)}; ZEILE.textContent = "alt";
+const echt = Date.now; Date.now = () => echt() + {minuten} * 60000; syncStatusLaufend(); console.log(JSON.stringify(ZEILE.textContent));"""])
+    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
+    if lauf.returncode:
+        raise AssertionError(lauf.stderr)
+    return json.loads(lauf.stdout)
+
+
+@MIT_NODE
+class ZuletztBleibtAktuell(unittest.TestCase):
+    """Nacharbeit Runde 2: Bei offener Seite folgt „zuletzt …“ der Uhr (Minutentakt), ohne die Karte neu zu zeichnen."""
+
+    def test_nach_fuenf_minuten(self):
+        self.assertEqual(zuletzt_nach(5), "zuletzt vor 5 Min. · 2 Geräte · ein anderes Gerät gelesen, 0 Änderungen übernommen")
+
+    def test_verborgen_nichts(self):
+        self.assertEqual(zuletzt_nach(5, versteckt=True), "alt")
+
+    def test_takt_im_anlauf(self):
+        self.assertIn("setInterval(syncStatusLaufend, SYNC_STATUS_TAKT);", lesen("anlauf.js"))
+
+
+@MIT_NODE
+class StandNurInSyncKarte(unittest.TestCase):
+    """Nacharbeit R3: syncStatusHtml baut nur HTML; den Stand für den Minutentakt merkt sich syncKarte."""
+
+    def test_html_ohne_nebenwirkung(self):
+        self.assertNotIn("syncStatusStand", block(lesen("darstellung.js"), "function syncStatusHtml("))
+
+    def test_karte_merkt_stand(self):
+        self.assertIn("syncStatusStand = status ? s : null;", block(lesen("darstellung.js"), "async function syncKarte("))
+
+
+class HilfeNenntStatuszeile(unittest.TestCase):
+    """Nacharbeit R3: Die Hilfe verweist für die Zahl der Geräte auf die Statuszeile, nicht auf die weggefallene Einzelzeile."""
+
+    def test_sync_aus(self):
+        zeile = next(z for z in lesen("seiten/hilfe.js").splitlines() if z.lstrip().startswith("sync_aus: {"))
+        self.assertIn("wie viele Geräte gerade mitmachen (eingerichtet oben in der Statuszeile)", zeile)
+        self.assertNotIn("in der Zeile „Geräte beim Synchronisieren“", zeile)
+
+
+if __name__ == "__main__":
+    unittest.main()

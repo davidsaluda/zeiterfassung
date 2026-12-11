@@ -1,5 +1,5 @@
 /* Seite Monatsnachweis: Vorschau wie das Dokument (dokument.nachweis_dokument). Den Monat wählt der Kopf ‹ Titel › (grundlage.js, kopfHtml). */
-body[data-design=web][data-seite=monatsnachweis] :is(header,main){max-width:calc(var(--lesebreite) + 64px)}
+body[data-design=web][data-seite=monatsnachweis] main{max-width:calc(var(--lesebreite) + 64px)}   /* der Kopf bleibt breit (feste Plätze der Kopf-Symbole), grundlage.css rückt den Titel ein */
 body[data-design=web][data-seite=monatsnachweis] #stempel-banner{max-width:var(--lesebreite)}
 /* Titel und „Erstellt am“ wie im PDF, kleiner als der Seitentitel; am Handy rücken sie wie die übrigen Kinder der Karte ein */
 .nachweis-titel{margin:14px 0 0;font-size:var(--schrift-9);font-weight:700}

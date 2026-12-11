@@ -6,6 +6,8 @@
 // Abstand der KW-Achse zur Zeichenfläche: unten liegt oft die Grenzlinie, die Texte klebten sonst daran (Debugging 29.11.2026).
 const GZ_BREITE = 360, GZ_SKALA = 4 / 3, GZ_HOEHE = 152, GZ_OBEN = 16, GZ_UNTEN = 37, GZ_KW_ABSTAND = 5, GZ_LINKS = 40, GZ_STRICH = "6 4", GZ_PUNKT_R = 3;
 const GZ_GRENZE_LUECKE = 4;                        // px zwischen Grenzlinie und ihrem Text
+const GZ_PFEIL_OBEN = "↑", GZ_PFEIL_UNTEN = "↓";   // Grenze außerhalb der Achse (gzAchse)
+const GZ_OBERLAENGE = 0.8, GZ_UNTERLAENGE = 0.25;  // Anteil der Schrift über bzw. unter der Grundlinie: so weit reicht ein Text
 // Stundenachse (Wunsch 23.11.2026): höchstens so viele Abschnitte, Schritte 1, 2, 5 mal 10er-Potenz; KW-Achse: Marke alle 5 KW, am Handy nur jede zweite (alle 10 KW).
 const GZ_ABSCHNITTE = 5, GZ_SCHRITTE = [1, 2, 5], GZ_KW_SCHRITT = 5, GZ_KW_GROB = 10, GZ_KW_RAND = 8, GZ_KW_ZEILE = 13, MIN_JE_STUNDE = 60;
 // Zeiträume der Seiten (Wunsch 25.11.2026): Tag die letzten 10 Tage, Woche die letzten 3 Wochen, Monat die letzten 3 Monate, je bis zum gezeigten Zeitraum.
@@ -18,6 +20,19 @@ const GZ_ZUKUNFT_TEXT = "Dieser Zeitraum liegt noch in der Zukunft.";
 const GZ_SCHRIFT = 12, GZ_ZIFFER_EM = 0.5, GZ_ZEICHEN_EM = 0.6, GZ_LUECKE = 4, GZ_MONATE = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
 // Kachel „Gleitzeit“ (etwa 165 px am Handy): eine Einheit je Pixel, damit die Schrift lesbar bleibt; kleinste Breite der viewBox.
 const GZ_KACHEL_SKALA = 1, GZ_KACHEL_BREITE = 150;
+// Die Kachel blendet die Achsentexte aus (start.css): Ihr Bild zeigt nur die Fläche der Linie samt Strich der Grenzen (GZ_KACHEL_LUFT), ohne die Ränder
+// oben und unten für die Texte; sonst stand die Linie oben und darunter 40 px leer (Sichtung 10.12.2026).
+const GZ_KACHEL_LUFT = 2, GZ_KACHEL_OBEN = GZ_OBEN - GZ_KACHEL_LUFT, GZ_KACHEL_HOEHE = GZ_HOEHE - GZ_OBEN - GZ_UNTEN + 2 * GZ_KACHEL_LUFT;
+// Schneidet die viewBox eines Bilds aus gzBildSvg auf die Fläche der Kachel zu, links ohne den Rand der Stundentexte (data-links; sonst blieb ein
+// leerer Streifen, Sichtung 11.12.2026).
+const gzKachelZuschnitt = bild => bild.replace(/viewBox="0 0 ([\d.]+) [\d.]+" width="[\d.]+" height="[\d.]+" data-links="([\d.]+)"/,
+  (_, b, l) => `viewBox="${l} ${GZ_KACHEL_OBEN} ${b - l} ${GZ_KACHEL_HOEHE}" width="${b - l}" height="${GZ_KACHEL_HOEHE}" data-links="${l}"`);
+// Bild der Kachel mit breite sichtbaren Einheiten: um den Rand links breiter gezeichnet (der hängt nur an Daten und Schrift), dann zugeschnitten.
+// Die Breite der viewBox bleibt so die verlangte, gzEinpassen vergleicht sie.
+function gzKachelSvg(v, breite, schrift = GZ_SCHRIFT, pfeilSchrift = schrift) {
+  const rand = Number(/data-links="([\d.]+)"/.exec(gzBildSvg(v, breite, schrift, pfeilSchrift))[1]);
+  return gzKachelZuschnitt(gzBildSvg(v, breite + rand, schrift, pfeilSchrift));
+}
 // Saldo mit Vorzeichen wie woche.fmt_saldo im Server: auch 0 mit „+“ (zeitText setzt „+“ nur über 0).
 const gzSaldo = m => (m < 0 ? "" : "+") + zeitText(m);
 // Datum JJJJ-MM-TT als „TT.MM.“ (maskiert).
@@ -29,6 +44,18 @@ const gzDatum = d => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 function gzWoche(d) {
   const [von, bis] = zeitZeitraum("woche", d), sr = t => `<span class="sr">${t}</span>`, still = t => `<span aria-hidden="true">${t}</span>`;
   return esc(`KW ${kwJahr(isoZuDatum(d))[1]}`) + still(" · ") + sr(", ") + `<span class="gz-zeit">${esc(gzDatum(von))}${still("–")}${sr(" bis ")}${esc(gzDatum(bis))}</span>`;
+}
+// Achse nach den Daten (Plan 09.12.2026, D4): Eine Grenze steht als Linie im Bild, wenn die Werte mit ihr noch mindestens GZ_DATEN_ANTEIL der Höhe füllen;
+// sonst wäre die Linie des Kontos flach, und die Grenze steht als Pfeil mit Text am Rand. Kleinste Spanne der Daten: eine Stunde (alles 0 teilt nicht durch 0).
+const GZ_DATEN_ANTEIL = 1 / 3, GZ_SPANNE_MIN = MIN_JE_STUNDE;
+// Bereich der Stundenachse für werte (Minuten) und die Grenzen plus (> 0) und minus (< 0; 0 = keine Grenze): {unten, oben, plusDrin, minusDrin}, 0 immer im Bereich.
+function gzAchse(werte, plus, minus) {
+  let unten = Math.min(...werte, 0), oben = Math.max(...werte, 0);
+  const daten = Math.max(oben - unten, GZ_SPANNE_MIN), drin = g => !!g && (Math.max(oben, g) - Math.min(unten, g)) * GZ_DATEN_ANTEIL <= daten;
+  const plusDrin = drin(plus), minusDrin = drin(minus);
+  if (plusDrin) oben = Math.max(oben, plus);
+  if (minusDrin) unten = Math.min(unten, minus);
+  return {unten, oben, plusDrin, minusDrin};
 }
 // Stufen der Stundenachse für den Bereich unten bis oben (Minuten): kleinster Schritt (Stunden) aus 1, 2, 5, 10, 20, 50 …, mit dem der Bereich
 // in höchstens abschnitte Abschnitte passt; Rückgabe {schritt, werte (Stunden), unten, oben (Minuten, auf ganze Schritte erweitert)}.
@@ -52,17 +79,18 @@ function gzKwMarken(jahr) {
   }
   return marken;
 }
-// Marken des Jahres, deren Text in seiner Zeile (grob oben, fein unten) mit Lücke hinter dem zuletzt gezeigten beginnt; bereich(m): [links, rechts]
+// Grobe Marken des Jahres, deren Text mit Lücke hinter dem zuletzt gezeigten beginnt (feine tragen seit D20 keinen Text); bereich(m): [links, rechts]
 // des Texts. Die übrigen behalten nur ihre Linie: bei schmaler Karte und großer Schrift stieß sonst „KW 11“ an „KW 1“ und „KW 51“ (am Rand nach
 // innen ausgerichtet) an „KW 41“ (Debugging 30.11.2026). „KW 1“ (erste) bleibt immer und sperrt nichts: Am Handy rückt es bei großer Schrift per CSS
 // in die zweite Zeile; ob es dort oder am Rechner stößt, prüft gzTexteEntzerren mit echter Lage.
 function gzFreieTexte(marken, bereich) {
-  const ende = {};
+  let ende = -Infinity;
   return new Set(marken.filter(m => {
     if (m.erste) return true;
+    if (!m.grob) return false;
     const [l, r] = bereich(m);
-    if (l < (ende[m.grob] ?? -Infinity) + GZ_LUECKE) return false;
-    ende[m.grob] = r;
+    if (l < ende + GZ_LUECKE) return false;
+    ende = r;
     return true;
   }));
 }
@@ -94,6 +122,14 @@ const gzGrenzen = v => [String(v.von || `${Number(v.jahr)}-01-01`), String(v.bis
 const gzStunden = h => `${h < 0 ? "−" : ""}${Math.abs(h)} h`;
 // Geschätzte Breite eines Achsentexts bei der Schrift schrift (Einheiten der viewBox); em: Breite je Zeichen.
 const gzTextBreite = (text, schrift, em = GZ_ZEICHEN_EM) => text.length * em * schrift;
+// Liegt die Linie (Punkte [x, y], nach x geordnet) zwischen x von l bis r irgendwo im Band [oben, unten]? Stückweise gerade: Es genügen die
+// Höhen an l, r und an den Ecken dazwischen, dazu ein Abschnitt, der das Band ganz durchquert (Ecke darüber, nächste darunter).
+function gzLinieImBand(linie, l, r, [oben, unten]) {
+  const hoehe = x => { const i = linie.findIndex(p => p[0] >= x); if (i < 0) return null; if (i === 0) return x === linie[0][0] ? linie[0][1] : null;
+    const [a, b] = [linie[i - 1], linie[i]]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); };
+  const hoehen = [hoehe(l), ...linie.filter(p => p[0] > l && p[0] < r).map(p => p[1]), hoehe(r)].filter(h => h !== null);
+  return hoehen.some(h => h > oben && h < unten) || hoehen.some((h, i) => i && (h - oben) * (hoehen[i - 1] - oben) < 0);
+}
 // Ausrichtung eines Achsentexts bei x: am linken und rechten Rand nach innen, sonst mittig (ragt ein mittiger Text hinaus, rückt gzBildSvg ihn ins Bild).
 const gzAnker = (x, links, breite) => x < links + GZ_KW_RAND ? "start" : x > breite - GZ_KW_RAND ? "end" : "middle";
 // Punkte der Antwort als {datum, m} (nur Text und Zahl gehen weiter).
@@ -102,12 +138,13 @@ const gzPunkte = v => v.punkte.map(p => ({datum: String(p.datum), m: Number(p.sa
 // Nulllinie, Stundenachse und Achse der Zeit (Jahr: KW-Marken; Zeitraum: gzZeitraumMarken, nur Texte, die nicht an den vorigen stoßen)
 // mit Hilfslinien, beide Grenzen gestrichelt mit Text (Grenze 0 = kein Hinweis: keine Linie). breite: Breite der viewBox (gzBildBreite); breiter als GZ_BREITE
 // heißt eingepasst (Klasse GZ_EINGEPASST, ohne die 480-px-Grenze des Grundbilds). schrift: echte Schriftgröße der Achse (gzEinpassen misst sie);
+// pfeilSchrift: die des Pfeiltexts (am Rechner größer als die Achse), damit er dem Punkt „heute“ mit seiner echten Breite und Höhe ausweicht;
 // der Rand links fasst die Stundentexte, damit sie bei großer Schrift nicht aus Karte oder Kachel ragen.
 // Im Bild stehen nur Zahlen (Number) und Texte aus zeitText; Daten aus der Antwort gehen sonst nur maskiert hinein.
-function gzBildSvg(v, breite, schrift = GZ_SCHRIFT) {
+function gzBildSvg(v, breite, schrift = GZ_SCHRIFT, pfeilSchrift = schrift) {
   const art = gzArt(v), [von, bis] = gzGrenzen(v), punkte = gzPunkte(v), letzt = punkte.at(-1);
   const plus = Number(v.plus_min) || 0, minus = -(Number(v.minus_min) || 0), werte = punkte.map(p => p.m);
-  const stufen = gzStufen(Math.min(...werte, minus, 0), Math.max(...werte, plus, 0)), {oben, unten} = stufen, spanne = oben - unten;
+  const achse = gzAchse(werte, plus, minus), stufen = gzStufen(achse.unten, achse.oben), {oben, unten} = stufen, spanne = oben - unten;
   const links = Math.max(GZ_LINKS, Math.ceil(Math.max(...stufen.werte.map(h => gzTextBreite(gzStunden(h), schrift, GZ_ZIFFER_EM))) + GZ_LUECKE));
   const anfang = Date.parse(von), dauer = Date.parse(bis) + GZ_TAG_MS - anfang, flaeche = breite - links;
   const xZahl = d => links + ((Date.parse(d) - anfang) / dauer * flaeche || 0), x = d => xZahl(d).toFixed(1);
@@ -116,15 +153,15 @@ function gzBildSvg(v, breite, schrift = GZ_SCHRIFT) {
   // Stundenachse: dezente Linie je Stufe (0 ist die Nulllinie), Text rechtsbündig im Rand links
   const stunden = stufen.werte.map(h => (h ? linie(h * MIN_JE_STUNDE, "raster") : "") +
     `<text class="stunde" x="${links - GZ_LUECKE}" y="${y(h * MIN_JE_STUNDE)}" text-anchor="end" dominant-baseline="middle">${gzStunden(h)}</text>`).join("");
-  // KW-Achse: senkrechte Linie je Marke, Text darunter, versetzt in zwei Zeilen (grobe oben, feine darunter): je Zeile 10 KW Abstand, so stoßen
-  // die Texte auch bei großer Schrift nicht aneinander; am Handy fehlen die feinen (CSS). Am linken und rechten Rand nach innen ausgerichtet.
+  // KW-Achse: senkrechte Linie je Marke, Text nur an den groben (alle 10 KW) in einer Zeile (D20: zwei versetzte Zeilen wirkten wie ein Fehler);
+  // am Handy fehlen die feinen Linien (CSS). Am linken und rechten Rand nach innen ausgerichtet.
   // Lage des Texts einer Marke: Anker nach gzAnker; ein mittiger Text, der über den Rand des Bilds ragte (große Schrift), rückt nur um den Überstand
   // nach innen (bleibt nah an seiner Linie und stößt seltener an den Nachbarn als ein ganz nach innen ausgerichteter)
   const lage = m => { const xm = xZahl(m.datum), w = gzTextBreite(m.text, schrift), anker = gzAnker(xm, links, breite);
     const x = anker === "middle" ? Math.min(Math.max(xm, Math.ceil(w * 5) / 10), Math.floor((breite - w / 2) * 10) / 10) : xm;   // auf 0,1 nach innen: toFixed(1) rundet sonst hinaus
     const l = anker === "start" ? x : anker === "end" ? x - w : x - w / 2;
     return {xm, x, anker, l, r: l + w}; };
-  const kwText = (m, mitText) => { const {xm, x, anker} = lage(m), zeile = GZ_HOEHE - GZ_UNTEN + GZ_KW_ABSTAND + GZ_KW_ZEILE * (m.grob ? 1 : 2);
+  const kwText = (m, mitText) => { const {xm, x, anker} = lage(m), zeile = GZ_HOEHE - GZ_UNTEN + GZ_KW_ABSTAND + GZ_KW_ZEILE;
     return `<g class="kw${m.grob ? " grob" : ""}${m.erste ? " erste" : ""}"><line x1="${xm.toFixed(1)}" x2="${xm.toFixed(1)}" y1="${GZ_OBEN}" y2="${GZ_HOEHE - GZ_UNTEN}"/>${mitText ? `<text x="${x.toFixed(1)}" y="${zeile}" text-anchor="${anker}">${esc(m.text)}</text>` : ""}</g>`; };
   // Zeitraum: jede n-te Marke mit dem kleinsten n, bei dem jeder Text mit Lücke hinter dem vorigen beginnt; gerechnet mit der Lage nach dem Anker
   // (der erste Text reicht nach rechts). Gleicher Schritt, damit die Achse gleichmäßig bleibt.
@@ -136,10 +173,27 @@ function gzBildSvg(v, breite, schrift = GZ_SCHRIFT) {
   const texte = art === "jahr" ? gzFreieTexte(marken, bereich) : new Set(marken);
   const kw = marken.map(m => kwText(m, texte.has(m))).join("");
   // Text über der Linie; liegen beide Grenzen dichter als eine Textzeile (sehr großes Konto, z. B. −1000 Stunden), steht der untere unter seiner Linie
-  const dicht = plus && minus && y(minus) - y(plus) < schrift + GZ_GRENZE_LUECKE;
+  const dicht = achse.plusDrin && achse.minusDrin && y(minus) - y(plus) < schrift + GZ_GRENZE_LUECKE;
   const grenze = (m, text, darunter = false) => !m ? "" : `${linie(m, "grenze", GZ_STRICH)}<text class="grenze-text" x="${breite}" y="${(darunter ? +y(m) + schrift : y(m) - GZ_GRENZE_LUECKE).toFixed(1)}" text-anchor="end">${esc(text)}</text>`;
-  return `<svg class="gz-verlauf${breite !== GZ_BREITE ? " " + GZ_EINGEPASST : ""}" viewBox="0 0 ${breite} ${GZ_HOEHE}" width="${breite}" height="${GZ_HOEHE}" data-gz="${esc(gzSchluessel(v))}" data-schrift="${Number(schrift)}" aria-hidden="true" focusable="false">${kw}${stunden}${linie(0, "null")}${grenze(plus, "Grenze " + gzSaldo(plus))}${grenze(minus, "Grenze " + zeitText(minus), dicht)}
-    <polyline class="linie" points="${punkte.map(p => `${x(p.datum)},${y(p.m)}`).join(" ")}"/><circle class="heute" cx="${x(letzt.datum)}" cy="${y(letzt.m)}" r="${GZ_PUNKT_R}"/></svg>`;
+  // Grenze außerhalb der Achse: Pfeil mit Text oben im Rand über der Fläche (GZ_OBEN), unten in der Fläche über der Zeitachse (darunter stieß er bei
+  // großer Schrift an die KW-Texte). Weil die Achse den Daten folgt, liegt dort oft der Punkt „heute“ und die Linie davor: Der Text rückt von rechts
+  // nach links, bis Punkt und Linie mit Lücke frei bleiben (Sichtung 10.12.2026: die steigende Linie stieß links vom Punkt an „↑ Grenze +40:00“);
+  // passt er nirgends, steht er rechts, und nur wenn der Punkt dort im Weg ist, links vor ihm.
+  const kurve = punkte.map(p => [xZahl(p.datum), +y(p.m)]), px = xZahl(letzt.datum), py = +y(letzt.m);
+  const pfeil = (m, text, oberhalb) => { if (!m) return "";
+    const inhalt = `${oberhalb ? GZ_PFEIL_OBEN : GZ_PFEIL_UNTEN} ${text}`, ty = oberhalb ? GZ_OBEN - GZ_GRENZE_LUECKE : GZ_HOEHE - GZ_UNTEN - GZ_GRENZE_LUECKE;
+    const w = gzTextBreite(inhalt, pfeilSchrift), band = [ty - pfeilSchrift * GZ_OBERLAENGE - GZ_LUECKE, ty + pfeilSchrift * GZ_UNTERLAENGE + GZ_LUECKE];
+    const punktImWeg = r => py + GZ_PUNKT_R > band[0] && py - GZ_PUNKT_R < band[1] && px + GZ_PUNKT_R + GZ_LUECKE > r - w && px - GZ_PUNKT_R - GZ_LUECKE < r;
+    const frei = r => !punktImWeg(r) && !gzLinieImBand(kurve, r - w, r, band);
+    let tx = breite;
+    while (tx > links + w && !frei(tx)) tx--;
+    if (!frei(tx)) tx = punktImWeg(breite) ? Math.max(links + w, px - GZ_PUNKT_R - GZ_LUECKE) : breite;   // Linie überall im Weg (Konto an der Nulllinie): wie vorher
+    return `<text class="grenze-pfeil" x="${tx.toFixed(1)}" y="${ty}" text-anchor="end">${esc(inhalt)}</text>`; };
+  const plusText = "Grenze " + gzSaldo(plus), minusText = "Grenze " + zeitText(minus);
+  const grenzen = (achse.plusDrin ? grenze(plus, plusText) : pfeil(plus, plusText, true)) + (achse.minusDrin ? grenze(minus, minusText, dicht) : pfeil(minus, minusText, false));
+  const linienPunkte = punkte.map(p => `${x(p.datum)},${y(p.m)}`).join(" ");
+  return `<svg class="gz-verlauf${breite !== GZ_BREITE ? " " + GZ_EINGEPASST : ""}" viewBox="0 0 ${breite} ${GZ_HOEHE}" width="${breite}" height="${GZ_HOEHE}" data-links="${links}" data-gz="${esc(gzSchluessel(v))}" data-schrift="${Number(schrift)}" data-pfeil-schrift="${Number(pfeilSchrift)}" aria-hidden="true" focusable="false">${kw}${stunden}<polygon class="flaeche" points="${linienPunkte} ${x(letzt.datum)},${y(0)} ${x(punkte[0].datum)},${y(0)}"/>${linie(0, "null")}${grenzen}
+    <polyline class="linie" points="${linienPunkte}"/><circle class="heute" cx="${x(letzt.datum)}" cy="${y(letzt.m)}" r="${GZ_PUNKT_R}"/></svg>`;
 }
 // Schlüssel eines Verlaufs (Art und Zeitraum): gzVerlaufEinpassen passt nur das Bild an, das zur zuletzt geholten Antwort gehört.
 const gzSchluessel = v => `${gzArt(v)}/${gzGrenzen(v).join("/")}`;
@@ -148,7 +202,13 @@ function gzSatz(v) {
   const punkte = gzPunkte(v), letzt = punkte.at(-1), [von, bis] = gzGrenzen(v);
   const hoch = punkte.reduce((a, p) => p.m > a.m ? p : a), tief = punkte.reduce((a, p) => p.m < a.m ? p : a);
   const name = gzArt(v) === "jahr" ? `Gleitzeit-Konto ${Number(v.jahr)}` : `Gleitzeit-Konto vom ${esc(gzDatum(von))} bis ${esc(gzDatum(bis))}`;
-  return `${name}: Stand ${gzSaldo(letzt.m)}, höchster Stand ${gzSaldo(hoch.m)} am ${esc(gzDatum(hoch.datum))}, niedrigster Stand ${gzSaldo(tief.m)} am ${esc(gzDatum(tief.datum))}.`;
+  return `${name}: Stand ${gzSaldo(letzt.m)}, höchster Stand ${gzSaldo(hoch.m)} am ${esc(gzDatum(hoch.datum))}, niedrigster Stand ${gzSaldo(tief.m)} am ${esc(gzDatum(tief.datum))}.${gzGrenzenWeit(v, punkte)}`;
+}
+// Satzteil für den Screenreader zu Grenzen, die das Bild nur als Pfeil am Rand zeigt (gzAchse), z. B. „ Grenze +40:00 weit entfernt.“; sonst "".
+function gzGrenzenWeit(v, punkte) {
+  const plus = Number(v.plus_min) || 0, minus = -(Number(v.minus_min) || 0), achse = gzAchse(punkte.map(p => p.m), plus, minus);
+  const weit = [plus && !achse.plusDrin ? "Grenze " + gzSaldo(plus) : "", minus && !achse.minusDrin ? "Grenze " + zeitText(minus) : ""].filter(Boolean);
+  return weit.length ? ` ${weit.join(" und ")} weit entfernt.` : "";
 }
 // Karte „Gleitzeit-Verlauf“ (funktionen.md 11, U11): Jahr aus GET /gleitzeit/verlauf/<J> mit Jahr im Titel, Zeitraum (v.art tag/woche/monat) mit Zeile
 // „Letzte 10 Tage: … bis …“. Bild (gzBildSvg), darunter die Kappungen („gekappt am …“). Der Screenreader hört statt des Bilds gzSatz; darunter die Werte
@@ -169,7 +229,7 @@ function gleitzeitVerlaufHtml(v, breite = GZ_BREITE) {
 function gzKachelBild(v) {
   if (!v?.punkte?.length) return ["", ""];
   gzZuletzt = v;
-  return [gzBildSvg(v, GZ_BREITE), gzSatz(v)];
+  return [gzKachelSvg(v, GZ_BREITE), gzSatz(v)];
 }
 // Breite der viewBox für ein Bild von px Pixeln: so, dass eine Einheit höchstens GZ_SKALA px wird (wie die schmale Fassung, 360 Einheiten auf 480 px).
 // Breite Karten bekommen so mehr Einheiten statt größerer Schrift; die KW-Marken rücken auseinander, nie zusammen. Nie unter min (Karte GZ_BREITE,
@@ -178,17 +238,19 @@ const gzBildBreite = (px, min = GZ_BREITE, skala = GZ_SKALA) => Math.max(min, Ma
 // Klasse des eingepassten Bilds; Beobachter der Kartengröße und die zuletzt geholte Antwort (für das Einpassen nach dem Einfügen).
 const GZ_EINGEPASST = "eingepasst";
 let gzBeobachter = null, gzZuletzt = null;
-// Echte Schriftgröße der Stundentexte im Bild (Einheiten der viewBox; folgt der Schriftgröße des Geräts), ohne Text GZ_SCHRIFT.
-const gzSchrift = svg => parseFloat(getComputedStyle(svg.querySelector("text.stunde") ?? svg).fontSize) || GZ_SCHRIFT;
+// Echte Schriftgröße der Texte mit der Klasse klasse im Bild (Einheiten der viewBox; folgt der Schriftgröße des Geräts), ohne solchen Text GZ_SCHRIFT.
+const gzSchrift = (svg, klasse = "stunde") => parseFloat(getComputedStyle(svg.querySelector(`text.${klasse}`) ?? svg).fontSize) || GZ_SCHRIFT;
 // Zeichnet das Bild in der Karte (bzw. im Verlauf .mv der Kachel) neu, wenn seine echte Breite (ohne die Grenze des Grundbilds gemessen) eine andere
 // viewBox verlangt oder die Schrift des Geräts eine andere Größe hat (Rand links, Abstand der Datumstexte). Nur solange die Karte im Dokument hängt.
 function gzEinpassen(karte, v) {
   const svg = karte.querySelector("svg.gz-verlauf");
   if (!svg || !karte.isConnected) return;
   svg.classList.add(GZ_EINGEPASST);
-  const px = svg.getBoundingClientRect().width, breite = karte.classList?.contains("mv") ? gzBildBreite(px, GZ_KACHEL_BREITE, GZ_KACHEL_SKALA) : gzBildBreite(px);
-  const schrift = gzSchrift(svg);
-  if (breite !== svg.viewBox.baseVal.width || schrift !== Number(svg.dataset.schrift)) svg.outerHTML = gzBildSvg(v, breite, schrift);
+  const kachel = karte.classList?.contains("mv"), px = svg.getBoundingClientRect().width, breite = kachel ? gzBildBreite(px, GZ_KACHEL_BREITE, GZ_KACHEL_SKALA) : gzBildBreite(px);
+  const schrift = gzSchrift(svg), pfeilSchrift = svg.querySelector("text.grenze-pfeil") ? gzSchrift(svg, "grenze-pfeil") : schrift;   // ohne Pfeil kein Neuzeichnen deswegen
+  if (breite !== svg.viewBox.baseVal.width || schrift !== Number(svg.dataset.schrift) || pfeilSchrift !== Number(svg.dataset.pfeilSchrift)) {
+    svg.outerHTML = kachel ? gzKachelSvg(v, breite, schrift, pfeilSchrift) : gzBildSvg(v, breite, schrift, pfeilSchrift);
+  }
   gzTexteEntzerren(karte.querySelector("svg.gz-verlauf"));
 }
 // Blendet im eingefügten Bild KW-Texte aus, die in ihrer sichtbaren Zeile an den vorigen stoßen, gemessen mit echter Lage und Breite (nach CSS:

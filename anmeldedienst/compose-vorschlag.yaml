@@ -51,6 +51,8 @@ services:
       # auf allen Adressen, nach außen bleibt er durch 127.0.0.1:8099 auf das Gerät begrenzt. Vertretbar, weil in diesem Compose-Projekt nur dieser
       # eine Container läuft und er sein Netz mit niemandem teilt (Entscheidung 18.11.2026).
       - PFOERTNER_INTERN_HOST=0.0.0.0
+      # Es darf kein weiterer Container in dieses Netz (die internen Anschlüsse reichen /api/heute ohne Anmeldung durch). Wer es genauer will,
+      # setzt zusätzlich PFOERTNER_INTERN_TOKEN: Dann verlangen die internen Anschlüsse den Kopf Authorization: Bearer <Token>.
     volumes:
       - <ablage>/anmeldedienst-daten:/data
       # ein Mount mit den Unterordnern personen und papierkorb

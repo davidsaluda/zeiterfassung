@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -15,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webtext  # noqa: E402
 from test_texte_debug import code, texte  # noqa: E402
 import test_altstand  # noqa: E402
+from daten import sicherung  # noqa: E402
 from routen import routen_einstellungen, routen_sync  # noqa: E402
 from tests import vorlage  # noqa: E402
 
@@ -234,9 +236,22 @@ class GewollteTexteImGoldenMaster(unittest.TestCase):
     def test_neue_texte_stehen_in_der_app(self):
         alle = {t for _, t in alle_python_texte()}
         self.assertIn(routen_sync.KEINE_SYNCDATEI, {n for n, _ in test_altstand.TEXTE_NEU.values()})
-        for neu, _ in test_altstand.TEXTE_NEU.values():
+        for neu, _ in {**test_altstand.GEWOLLT_TEXTE, **test_altstand.ECHO_ENTFERNT}.values():
             with self.subTest(neu):
                 self.assertIn(neu, alle)
+
+    def test_zahl_geaendert_nur_die_zahl_und_wie_die_app(self):
+        """ZAHL_GEAENDERT: nur die Zahl ist anders, und der neue Text ist die Meldung, die die App wirklich gibt (Zahl aus einer Konstante)."""
+        neu, grund = test_altstand.ZAHL_GEAENDERT["Das Passwort braucht mindestens 8 Zeichen (höchstens 200)."]
+        for alt, (n, g) in test_altstand.ZAHL_GEAENDERT.items():
+            with self.subTest(alt):
+                self.assertEqual(re.sub(r"\d+", "#", alt), re.sub(r"\d+", "#", n))
+                self.assertNotEqual(alt, n)
+                self.assertTrue(g)
+        with tempfile.TemporaryDirectory() as t, self.assertRaises(sicherung.SicherungFehler) as f:
+            sicherung.passwort_setzen(t, "kurz")
+        self.assertEqual(str(f.exception), neu)
+        self.assertTrue(grund)
 
 
 if __name__ == "__main__":

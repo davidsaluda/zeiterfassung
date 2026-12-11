@@ -12,11 +12,8 @@ HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MJS = os.path.join(HIER, "werkzeuge", "pruefen", "pruef_design.mjs")
 GEMEINSAM = os.path.join(HIER, "werkzeuge", "pruefen", "zustaende", "gemeinsam.mjs")
 DARSTELLUNG = os.path.join(HIER, "app", "web", "darstellung.js")
-# Seiten und Dialoge, die jede Akzentfarbe auf jedem Hintergrund messen (Start, Tag, Monat, Einstellungen, Rückfrage), dazu das Formular des Tages:
-# am Handy als Blatt, am Rechner daneben (tag/blatt läuft nur am Handy, tag/daneben nur am Rechner)
-VERTRETER = ["start", "tag", "monat", "einstellungen", "einstellungen/ueber-leeren-rueckfrage"]
-FORMULAR = {"handy": "tag/blatt", "web": "tag/daneben"}
-AKZENTE_KOMBIS = ["web-1280-akzente-hell", "web-1280-akzente-dunkel", "handy-375-akzente-hell", "handy-375-akzente-dunkel"]
+# Kombination der Erkennbarkeit seit 10.12.2026 (Entscheidung des Entwicklers: nur Dunkel, Standard-Hintergrund, Standard-Akzent)
+ERKENNBAR_KOMBI = "web-1280-bewegung-reduziert-dunkel"
 ERKENNBAR = ["start/hintergrund-erkennbar", "einstellungen/hintergrund-erkennbar"]
 
 
@@ -35,8 +32,8 @@ def gemeinsam(ausdruck: str):
 
 
 @unittest.skipIf(not os.path.exists(MJS) or not shutil.which("node"), "nur im Quellprojekt mit Node")
-class HintergrundJeAkzent(unittest.TestCase):
-    """Jede Akzentfarbe × jeder Hintergrund × Hell/Dunkel auf Start, Tag, Monat, Einstellungen, Blatt und Rückfrage: nur Messung, keine Bilder."""
+class Hintergruende(unittest.TestCase):
+    """Hintergründe der Prüfung wie in der App; geprüft wird seit 10.12.2026 nur die Vorgabe (Entscheidung des Entwicklers)."""
 
     def test_hintergruende_wie_in_der_app(self):
         """Die Prüfung kennt genau die Hintergründe der App (HINTERGRUENDE in darstellung.js), die Vorgabe zuerst."""
@@ -47,49 +44,6 @@ class HintergrundJeAkzent(unittest.TestCase):
         pruefung = gemeinsam("g.HINTERGRUENDE")
         self.assertEqual(sorted(pruefung), sorted(app))
         self.assertEqual(pruefung[0], vorgabe)
-
-    def test_zwilling_je_vertreter(self):
-        """Je Vertreter ein Zwilling „<Zustand>/hintergruende“ in derselben Phase (Rückfrage: leer, sonst Demo)."""
-        alle = [n for phase in liste()["phasen"].values() for n in phase]
-        for z in VERTRETER + list(FORMULAR.values()):
-            with self.subTest(z=z):
-                self.assertIn(f"{z}/hintergruende", alle)
-
-    def test_nur_in_akzente_kombinationen(self):
-        """Die Zwillinge laufen in allen vier Akzente-Kombinationen, nie in einer gewöhnlichen."""
-        for kombi in AKZENTE_KOMBIS:
-            with self.subTest(kombi=kombi):
-                folge = liste("--kombis", kombi)["folge"]
-                soll = VERTRETER + [FORMULAR[kombi.split("-")[0]]]
-                self.assertEqual([z for z in soll if f"{z}/hintergruende" not in folge], [])
-        self.assertEqual([z for z in liste("--kombis", "handy-375-dunkel")["folge"] if z.endswith("/hintergruende")], [])
-
-    def test_zwilling_misst_alle_hintergruende_und_akzente(self):
-        """Das Skript des Zwillings stellt erst den Zustand her, dann je Hintergrund und Akzent um (ohne zeigen(), das schlösse das Blatt)."""
-        name, seite, skript, schalter = gemeinsam('g.HINTERGRUND_ZWILLING(["tag/blatt", "tag", "/* ZUSTAND */"])')
-        self.assertEqual((name, seite), ("tag/blatt/hintergruende", "tag"))
-        self.assertLess(skript.index("/* ZUSTAND */"), skript.index("ho_hintergrund"))
-        self.assertIn("ho_akzent", skript)
-        self.assertNotIn("await zeigen()", skript)
-        self.assertTrue(schalter["sonder"])
-
-    def test_zwillinge_zeichnen_den_ausgangszustand_neu(self):
-        """Nach dem Zurücksetzen von Akzent, Hintergrund und Glas zeichnet das Skript neu: die anschließende volle Messung sieht den Ausgangszustand, nicht Uni/Graphit."""
-        for name in ("AKZENT_ZWILLING", "HINTERGRUND_ZWILLING"):
-            with self.subTest(zwilling=name):
-                skript = gemeinsam(f'g.{name}(["probe", "probe", ""])[2]')
-                ende = skript[skript.rindex('speicher.s("ho_akzent", alt)'):]
-                self.assertLess(ende.index("darstellung(); await __ruhig();"), ende.index("return {funde"))
-
-    def test_ein_mess_skript_fuer_beide_hintergrund_zwillinge(self):
-        """HINTERGRUND_ZWILLING und HINTERGRUND_ZWILLING_GLAS messen mit demselben Skript, sie unterscheiden sich nur in den Kombinationen."""
-        zustand = '["probe", "probe", ""]'
-        self.assertEqual(gemeinsam(f"g.HINTERGRUND_ZWILLING({zustand})[2]"), gemeinsam(f"g.HINTERGRUND_ZWILLING_GLAS({zustand})[2]"))
-        self.assertIn("HINTERGRUND_MESSEN", gemeinsam("Object.keys(g)"))
-
-    def test_zwilling_meldet_nur_farben(self):
-        """Gemeldet werden Kontrast (Schrift), rand3 (Bedienelemente) und Kanten (einmal je Zwilling); übriges Layout stünde sonst 18-mal in der Liste."""
-        self.assertEqual(sorted(gemeinsam("g.HINTERGRUND_ARTEN")), ["kante", "kontrast", "rand3"])
 
 
 @unittest.skipIf(not os.path.exists(MJS) or not shutil.which("node"), "nur im Quellprojekt mit Node")
@@ -116,12 +70,12 @@ class HintergrundErkennbar(unittest.TestCase):
         self.assertEqual(gemeinsam("g.ERKENNBAR_PUNKTE"), [0.03, 0.5, 0.97])
 
     def test_zustaende_mit_schalter(self):
-        """Messung auf langen Seiten (Start, Einstellungen), nur in den Akzente-Kombinationen, mit Schalter erkennbar."""
+        """Messung auf langen Seiten (Start, Einstellungen), nur in ERKENNBAR_KOMBI, mit Schalter erkennbar."""
         demo = liste()["phasen"]["demo"]
         for z in ERKENNBAR:
             with self.subTest(z=z):
                 self.assertIn(z, demo)
-                self.assertIn(z, liste("--kombis", "handy-375-akzente-dunkel")["folge"])
+                self.assertIn(z, liste("--kombis", ERKENNBAR_KOMBI)["folge"])
                 self.assertNotIn(z, liste("--kombis", "handy-375-dunkel")["folge"])
         schalter = gemeinsam('g.ERKENNBAR_ZUSTAND("start")[3]')
         self.assertTrue(schalter["erkennbar"])

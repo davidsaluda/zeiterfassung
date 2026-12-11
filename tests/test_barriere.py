@@ -117,7 +117,7 @@ class Formularfehler(unittest.TestCase):
         self.assertIn('closest("button") || knopf', helfer)
         self.assertIn("ziel.focus(", helfer)
         self.assertIn('knopf = $("#e-ok")', self.js)
-        self.assertIn('"Tag geleert.", $("#e-leer"))', self.js)
+        self.assertIn('"Tag geleert.", $("#e-leer"), true)', self.js)        # true: Link „Papierkorb öffnen“ (U12)
 
     def test_formulare_nutzen_ihn(self):
         for kasten in ("#e-fehler", "#s-fehler", "#a-fehler", "#nk-fehler"):

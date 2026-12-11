@@ -5,10 +5,10 @@
 // ein vergangener Zeitraum hat keine Ampel (nichts mehr zu steuern). Die Stufe zeigt ein Zeichen und ein Wort, nie nur die Farbe.
 const QUOTE_AMPEL_PFAD = "/quote/ampel";
 const QUOTE_AMPEL_TAKT = 60000;                  // bei laufender Uhr je Minute neu fragen: der Dienst kennt die Uhr und rechnet sie mit
-// Je Ampel Titel der Kachel, Ziel der Kachel, Ende des Zeitraums im Satz und Zeitraum ohne Arbeitstage
+// Je Ampel Ende des Zeitraums im Satz und Zeitraum ohne Arbeitstage
 const QUOTE_AMPEL_ARTEN = {
-  monat: {titel: "Quote-Ampel Monat", ziel: "monat", bis: "Monatsende", rest: "in diesem Monat"},
-  jahr: {titel: "Quote-Ampel Jahr", ziel: "jahr", bis: "31.12.", rest: "in diesem Jahr"},
+  monat: {bis: "Monatsende", rest: "in diesem Monat"},
+  jahr: {bis: "31.12.", rest: "in diesem Jahr"},
 };
 const QA_SVG = inhalt => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${inhalt}</svg>`;
 // Je Stufe Zeichen (Haken im Kreis, Dreieck mit „!“, Achteck mit „×“) und Wort
@@ -41,17 +41,10 @@ function quoteAmpelSatz(e, art) {
 const quoteAmpelWert = e => `${QUOTE_AMPEL_STUFEN[e.stufe].zeichen}<span>${QUOTE_AMPEL_STUFEN[e.stufe].wort}</span>`;
 // Merkmale, an denen der Takt jede Ampel wiederfindet: Art und Zeitraum (beide aus eigenen Werten, nicht vom Dienst).
 const quoteAmpelMerkmale = (a, art) => `data-ampel="${art}" data-zeitraum="${a.zeitraum}"`;
-// Ampel art als Zeile über ihrem Ring (Seiten Monat und Jahr); leer ohne Ampel.
+// Ampel art (Wort mit Zeichen, Satz) im Kopf der Quote-Karte neben dem Ring (Übersicht, Monat, Jahr; Plan 09.12.2026, D2); leer ohne Ampel.
 function quoteAmpelHtml(a, art = "monat") {
   const e = quoteAmpelWahl(a, art);
   return e ? `<div class="quote-ampel ampel-${e.stufe}" ${quoteAmpelMerkmale(a, art)}><b class="qa-wert">${quoteAmpelWert(e)}</b><small class="qa-satz">${quoteAmpelSatz(e, art)}</small></div>` : "";
-}
-// Ampel art als Kachel der Übersicht (in „Kacheln anpassen“ wählbar, Ziel Seite Monat bzw. Jahr); leer ohne Ampel. Klasse q-<art>: Spalte in start.css.
-function quoteKachel(a, art) {
-  const e = quoteAmpelWahl(a, art), k = QUOTE_AMPEL_ARTEN[art];
-  if (!e) return "";
-  return kachel(k.titel, `<span class="qa-wert">${quoteAmpelWert(e)}</span>`, `<span class="qa-satz">${quoteAmpelSatz(e, art)}</span>`, k.ziel, `quote-ampel q-${art} ampel-${e.stufe}`)
-    .replace('<div class="card', `<div ${quoteAmpelMerkmale(a, art)} class="card`);
 }
 // Takt bei laufender Uhr (seit heute; gestartet in anlauf.js): je Zeitraum einmal den neuen Stand holen und Stufe, Wort und Satz jeder sichtbaren Ampel
 // durch ihren eigenen Wert (Monat oder Jahr) ersetzen, nur wenn sich etwas ändert.

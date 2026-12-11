@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 7 und 8 (bis API 27) kennen requireFlags nicht und saehen die Datenbank ohne Ende-zu-Ende-Verschluesselung in die Google-Sicherung:
+     dort keine Sicherung. Ab API 28 gilt values-v28/sicherung.xml mit backup_rules.xml. -->
+<resources>
+    <bool name="sicherung_erlaubt">false</bool>
+</resources>

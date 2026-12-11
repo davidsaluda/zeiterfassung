@@ -68,6 +68,11 @@ class MitOrdner(unittest.TestCase):
         self.addCleanup(kopplung._kopplung.clear)
         # 8793 öffnet nur mit Sync-Passwort (FreigabeNurMitPasswort); fester Schlüssel statt passwort_setzen, das wäre je Test langsam
         sicherung.geraet_aendern(self.ordner, salz="00" * 16, schluessel="11" * 32)
+        # beide Netze gelten als bestätigt (Rückfrage „Ist das dein Heimnetz?“ prüft test_sicherheit_heimnetz), Router-Kennung nicht lesbar
+        sicherung.geraet_aendern(self.ordner, netze=[{"adresse": HIER, "router": ""}, {"adresse": FREMD, "router": ""}])
+        router = unittest.mock.patch.object(anschluesse, "router_kennung", return_value="")
+        router.start()
+        self.addCleanup(router.stop)
 
     def starten(self):
         """Startet die App wie beim Öffnen auf dem Gerät und gibt den Dienst zurück (wird am Testende geschlossen)."""
@@ -407,7 +412,7 @@ class OberflaecheNurImEigenenNetz(MitNetz):
         self.assertFalse(self.oberflaeche_angleichen([HIER]))
 
     def test_erneut_einschalten_nach_adresswechsel_bindet_neu(self):
-        """Audit-Rest M1 für 8794: offen an HIER, erneut eingeschaltet mit FREMD -> lauscht an FREMD, gemerkt FREMD, Geheimnis bleibt."""
+        """Audit-Rest M1 für 8794: offen an HIER, erneut eingeschaltet mit FREMD -> lauscht an FREMD, gemerkt FREMD."""
         httpd = self.im_netz_gestartet(HIER, [HIER, FREMD])
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
@@ -417,7 +422,8 @@ class OberflaecheNurImEigenenNetz(MitNetz):
         self.assertEqual(status, 200)
         self.assertEqual(anschluesse._oberflaeche["dienst"].server_address[0], FREMD)
         g = sicherung.geraet_lesen(self.ordner)
-        self.assertEqual((g["oberflaeche"], g["oberflaeche_zugang"]), (FREMD, "ab" * 16))
+        # seit 10.12.2026 (S5) ist der Code ein Einmal-Code mit Frist (der alte ohne Frist gilt nicht); das Umbinden meldet keine Handys ab
+        self.assertEqual((g["oberflaeche"], len(g["oberflaeche_zugang"]), g["oberflaeche_handys"]), (FREMD, 32, []))
 
     def test_automatik_bindet_8794_an_die_gemerkte_adresse_um(self):
         self.im_netz_gestartet(HIER, [HIER, FREMD])
@@ -757,7 +763,7 @@ class KoppelnErsetztKeinenServer(MitOrdner):
 
 
     def test_text_endet_mit_der_rueckfrage(self):
-        """U25: Die Oberfläche fragt bei 409 nach (Knöpfe „Trotzdem koppeln“ und „Abbrechen“) und zeigt dazu diesen Text. Er nennt beide Wege
+        """U25: Die Oberfläche fragt bei 409 nach (Knöpfe „Gerät trotzdem koppeln“ und „Abbrechen“) und zeigt dazu diesen Text. Er nennt beide Wege
         und verspricht kein „bestätige“, das zu keinem Knopf passt."""
         self.assertEqual(sicherung.SERVER_STATT_KOPPELN, "Dieses Gerät synchronisiert schon mit deinem eigenen Server. Koppeln würde diese Verbindung "
                          "samt Anmeldung ersetzen. Leere erst die Adresse des eigenen Servers oder kopple trotzdem.")
@@ -788,7 +794,7 @@ class KopplungUnterSchloss(MitOrdner):
     def test_merken_liest_und_schreibt_unter_dem_schloss(self):
         """GitHub-Angaben und eigener Schlüssel werden unter sicherung._schloss gelesen und geschrieben: Sonst schriebe das Merken mit einem
         Stand, den ein gleichzeitiger Passwortwechsel oder eine neue GitHub-Verbindung schon überholt hat."""
-        github = {"repo": "konto/repo", "token": "t" * 40}
+        github = {"repo": "konto/repo", "token": "github_pat_" + "t" * 40}                # Koppeln nimmt nur fein abgestufte Tokens mit (S7)
         for feld, uebernehmen in (("github_repo", False), ("schluessel", True)):
             with self.subTest(feld=feld):
                 sicherung.geraet_aendern(self.ordner, github_repo="", schluessel="")

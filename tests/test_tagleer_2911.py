@@ -152,7 +152,7 @@ class NeuerEintragWieBearbeiten(unittest.TestCase):
 
     def test_formular_legt_block_an(self):
         f = block(lesen(TAGBLATT), "async function tagBearbeiten(")
-        self.assertIn("async function tagBearbeiten(datum, neu)", f)
+        self.assertIn("async function tagBearbeiten(datum, neu, nachtrag = [])", f)
         self.assertIn('if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (!ziel) blattWache = null; }', f)   # der leere Block fragt beim Schließen nicht
 
     def test_kein_eigenes_blatt_fuer_neu(self):

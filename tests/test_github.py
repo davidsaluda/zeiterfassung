@@ -354,8 +354,9 @@ class GitHub(unittest.TestCase):
         s, d, roh = self.js("POST", "/api/abgleich/jetzt", {})
         self.assertEqual((s, d["letzter"]["ok"]), (200, True), d)
         self.assertEqual(len(Falsch.dateien), 1)
-        Falsch.privat = False                                                             # öffentliches Repo: geht, wird aber angezeigt
-        self.assertEqual(self.js("PUT", "/api/abgleich", {"github": {"repo": REPO, "token": TOKEN}})[1]["github"]["privat"], False)
+        Falsch.privat = False                                                             # öffentliches Repo: seit 10.12.2026 abgelehnt (S7), die Verbindung bleibt
+        self.assertEqual(self.js("PUT", "/api/abgleich", {"github": {"repo": REPO, "token": TOKEN}})[0], 400)
+        self.assertEqual(self.js("GET", "/api/abgleich")[1]["github"]["repo"], REPO)
         self.assertIsNone(self.js("PUT", "/api/abgleich", {"github": None})[1]["github"])
         g = sicherung.geraet_lesen(self.ordner)
         self.assertEqual((g["github_repo"], g["github_token"]), ("", ""))
@@ -384,10 +385,10 @@ class GitHub(unittest.TestCase):
     def test_kopplung_gibt_die_verbindung_weiter(self):
         _, ordner_a = self.geraet("a")
         _, ordner_b = self.geraet("b")
-        sicherung.geraet_aendern(ordner_a, github_repo=REPO, github_token=TOKEN, github_privat=False)
+        sicherung.geraet_aendern(ordner_a, github_repo=REPO, github_token=TOKEN)
         server._koppel_merken(ordner_b, server._koppel_inhalt(sicherung.geraet_lesen(ordner_a)), uebernehmen=False)
         g = sicherung.geraet_lesen(ordner_b)
-        self.assertEqual((g["github_repo"], g["github_token"], g["github_privat"], g["abgleich_auto"]), (REPO, TOKEN, False, True))
+        self.assertEqual((g["github_repo"], g["github_token"], g["github_privat"], g["abgleich_auto"]), (REPO, TOKEN, True, True))   # öffentlich: KoppelnNurPrivatUndFein
         sicherung.geraet_aendern(ordner_a, github_repo="ich/anderes")                     # eine eigene Verbindung überschreibt die Kopplung nicht
         server._koppel_merken(ordner_b, server._koppel_inhalt(sicherung.geraet_lesen(ordner_a)), uebernehmen=False)
         self.assertEqual(sicherung.geraet_lesen(ordner_b)["github_repo"], REPO)

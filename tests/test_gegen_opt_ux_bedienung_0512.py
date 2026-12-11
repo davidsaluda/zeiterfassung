@@ -303,7 +303,12 @@ async function schalterMessen(klicken) {
 async function schalter() {
   const aus = {};
   await groesse(A.breite, A.hoehe);
-  for (const hash of A.schalter.seiten) { await oeffnen(hash); aus[hash] = await schalterMessen(A.schalter.klick.includes(hash)); }
+  for (const hash of A.schalter.seiten) {
+    await oeffnen(hash);
+    // U7/U9: Gruppen eingeklappt, Schalter erst nach dem Aufklappen bedienbar
+    await js(`document.querySelectorAll("details.einst-gruppe").forEach(d => { d.open = true; })`); await warte(300);
+    aus[hash] = await schalterMessen(A.schalter.klick.includes(hash));
+  }
   const [j, m] = A.schalter.freigabeTag.split("-");
   await oeffnen(`#/monat/${+j}/${+m}`);
   await js(`tagBearbeiten(${JSON.stringify(A.schalter.freigabeTag)})`); await warte(500);
@@ -440,13 +445,11 @@ class KopfSymbole(EineMessung, unittest.TestCase):
         return {k.split(" ", 1)[1]: v["symbole"] for k, v in phase("kopf").items() if k.startswith(f"{breite} ")}
 
     def test_kontrolle_farbknopf_ueberall_sichtbar(self):
-        """Kontrolle des Aufbaus: Hell/Dunkel ist auf jeder Seite sichtbar, am Handy auch das Menü (am Rechner gibt es die Seitenleiste; heute schon so)."""
+        """Kontrolle des Aufbaus: am Rechner ist Hell/Dunkel auf jeder Seite sichtbar, am Handy das Menü (dort steht Hell/Dunkel seit Plan 09.12.2026, D12)."""
         for breite in (HANDY_SCHMAL, HANDY, RECHNER):
             for seite, s in self.je_breite(breite).items():
                 with self.subTest(breite=breite, seite=seite):
-                    self.assertIsNotNone(s["farb-knopf"])
-                    if breite != RECHNER:
-                        self.assertIsNotNone(s["menue"])
+                    self.assertIsNotNone(s["farb-knopf" if breite == RECHNER else "menue"])
 
     def test_feste_plaetze(self):
         """Jedes Symbol hat auf allen Seiten, auf denen es sichtbar ist, dieselbe linke und obere Kante (± 1 px)."""

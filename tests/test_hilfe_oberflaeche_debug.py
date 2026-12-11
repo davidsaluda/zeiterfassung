@@ -14,10 +14,10 @@ def hilfe_text(schluessel: str) -> str:
 class HilfeWieOberflaeche(unittest.TestCase):
     """Prüft, dass die Hilfe Ampeln, freie Tage und Lizenzen mit denselben Worten nennt wie die Oberfläche."""
     def test_ampeln_heissen_wie_ihre_karten(self):
-        """Die Hilfe nennt die Ampeln so wie ihre Karten (quote_ampel.js): „Quote-Ampel Monat“ und „Quote-Ampel Jahr“."""
-        karten = lesen("app", "web", "bausteine", "quote_ampel.js")
+        """Die Hilfe nennt die Karten der Ampeln so wie „Kacheln anpassen“ (bereiche.js; seit Plan 09.12.2026 Ampel und Ring in einer Karte)."""
+        karten = lesen("app", "web", "bausteine", "bereiche.js")
         text = hilfe_text("quote_ampel")
-        for name in ("Quote-Ampel Monat", "Quote-Ampel Jahr"):
+        for name in ("Quote Monat", "Quote Jahr"):
             self.assertIn(name, karten)
             self.assertIn(f"<b>{name}</b>", text)
 

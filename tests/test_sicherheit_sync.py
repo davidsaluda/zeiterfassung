@@ -207,6 +207,62 @@ class PasswortwechselVergisstAlteSchluessel(ZweiGeraete):
         sicherung.auspacken(self.ziel.dateien[sicherung.sync_name(self.a.geraet)], passwort=PASSWORT)   # Schlüssel und Salz der Datei passen zusammen
 
 
+class SyncDateiGebunden(ZweiGeraete):
+    """Sicherheit Nr. 8: Wer den Speicherort betreibt, kann Dateien umbenennen oder alte wieder einspielen. Eine Datei gilt nur unter dem Namen
+    ihres Geräts (kopf["geraet"]), und eine ältere ändert Stand und Zustand des Geräts nicht (Inhalte schützen ohnehin die Fassungen je Eintrag)."""
+
+    ALT = "2020-01-01T00:00:00"
+
+    def b_datei(self, abgemeldet: bool, erstellt: str) -> bytes:
+        """Eine echte Sync-Datei von Gerät b (mit seinem Schlüssel) mit Zeitpunkt erstellt."""
+        g = sicherung.geraet_lesen(self.ob)
+        return sicherung.packen(sync.paket(self.b, abgemeldet=abgemeldet), "abgleich", bytes.fromhex(g["schluessel"]), bytes.fromhex(g["salz"]),
+                                g["runden"], g["geraet"], erstellt)
+
+    def namen_bei_a(self) -> dict:
+        """Die anderen Geräte, wie a sie zeigt: Name der Sync-Datei -> abgemeldet."""
+        return {x["name"]: x["abgemeldet"] for x in sync.andere_geraete(sicherung.geraet_lesen(self.oa))}
+
+    def test_umbenannte_datei_gilt_nicht(self):
+        """Die Datei von b unter dem Namen eines anderen Geräts: ungültig, das Gerät erscheint nicht in der Liste."""
+        falsch = sicherung.sync_name("f" * 16)
+        self.ziel.dateien[falsch] = self.ziel.dateien[sicherung.sync_name(sicherung.geraet_lesen(self.ob)["geraet"])]
+        ergebnis = self.ab(self.a, self.oa, PASSWORT)
+        self.assertEqual(ergebnis["fehler"], sync.UNGUELTIG)
+        self.assertNotIn(falsch, self.namen_bei_a())
+
+    def test_aeltere_abmeldung_aendert_den_zustand_nicht(self):
+        """b ist aktiv; eine wieder eingespielte ältere Datei mit „abgemeldet“ lässt b aktiv und seinen Stand unverändert."""
+        name = sicherung.sync_name(sicherung.geraet_lesen(self.ob)["geraet"])
+        self.assertEqual(self.namen_bei_a()[name], False)
+        stand = sync._gemerkte_geraete(sicherung.geraet_lesen(self.oa))[name]["erstellt"]
+        self.ziel.dateien[name] = self.b_datei(True, self.ALT)
+        self.ab(self.a, self.oa, PASSWORT)
+        self.assertEqual(self.namen_bei_a()[name], False)
+        self.assertEqual(sync._gemerkte_geraete(sicherung.geraet_lesen(self.oa))[name]["erstellt"], stand)
+
+    def test_stand_je_ziel(self):
+        """Der Zustand gilt je Ziel: b hat sich am zweiten Ziel abgemeldet, am ersten danach noch neuer geschrieben. Die Abmeldedatei am zweiten Ziel
+        ist älter als der Stand am ersten, aber die neueste dort: b gilt am zweiten Ziel als abgemeldet."""
+        zweites = TestZiel("drive")
+        zweites.merk = "netz:"
+        name = sicherung.sync_name(sicherung.geraet_lesen(self.ob)["geraet"])
+        zweites.dateien[name] = self.b_datei(False, "2030-01-01T10:00:00")
+        sync.synchronisieren(self.a, self.oa, zweites, PASSWORT)
+        zweites.dateien[name] = self.b_datei(True, "2030-01-01T11:00:00")
+        self.ziel.dateien[name] = self.b_datei(False, "2030-01-01T12:00:00")
+        self.ab(self.a, self.oa, PASSWORT)
+        sync.synchronisieren(self.a, self.oa, zweites, PASSWORT)
+        self.assertIn("netz:" + name, sicherung.geraet_lesen(self.oa)["abgleich_weg"])
+
+    def test_neuere_abmeldung_gilt(self):
+        """Gegenprobe: eine neuere Datei mit „abgemeldet“ meldet b ab."""
+        name = sicherung.sync_name(sicherung.geraet_lesen(self.ob)["geraet"])
+        self.ziel.dateien[name] = self.b_datei(True, "2099-01-01T00:00:00")
+        self.ab(self.a, self.oa, PASSWORT)
+        self.assertEqual(self.namen_bei_a()[name], True)
+
+
 class RegelnEinerNeuerenVersion(ZweiGeraete):
     """Fund „Regeln vom anderen Gerät: ein unbekannter Wert eines bekannten Felds setzt alle Regeln still zurück“."""
 

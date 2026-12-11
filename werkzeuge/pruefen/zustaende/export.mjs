@@ -21,5 +21,5 @@ export const DEMO = [
     if (document.querySelector("#ex-kal-t, #ex-alle-t")) throw new Error("Karte ohne erlaubten Link sichtbar");
     if (!document.querySelector("#ex-monat-t")) throw new Error("Karte Monat fehlt");`],
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("export")];

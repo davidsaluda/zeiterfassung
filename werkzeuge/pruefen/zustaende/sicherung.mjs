@@ -70,12 +70,23 @@ export const DEMO = [
   ["sicherung/wiederherstellen-rueckfrage", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")} ${WH_DATEI}
     if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage vor dem Wiederherstellen fehlt");
     if (!document.querySelector("#blatt.auf").innerText.includes("Mit Synchronisieren gilt dieser Stand danach auf allen Geräten.")) throw new Error("Hinweis zum Synchronisieren fehlt");`, {fokus: true}],
-  ["sicherung/app-pruefen-ok", "sicherung", `${ANTWORT("/selbsttest", {anzahl: 120, abweichungen: []})} __k("App prüfen"); await __ruhig();
+  ["sicherung/app-pruefen-ok", "sicherung", `${ANTWORT("/selbsttest", {anzahl: 120, abweichungen: []})} document.querySelector("#app-pruefen-karte summary").click(); await __ruhig(); __k("App prüfen"); await __ruhig();
+    document.querySelector("#app-pruefen-karte").scrollIntoView({block: "start"});
     if (!document.querySelector("#app-pruefen-ergebnis").innerText.includes("Alle")) throw new Error("Ergebnis „alle Werte stimmen“ fehlt");`],
   ["sicherung/handy-android", "sicherung", `${HANDY_FERTIG("android")}
-    if (!document.querySelector("#handy-sich [data-wechsel=handyAuto]")?.checked || !document.querySelector("#handy-sich [data-klick=handyWieder]")) throw new Error("Android-Sicherung nicht eingerichtet");`],
+    if (!document.querySelector("#sichern-karte [data-wechsel=handyAuto]")?.checked || !document.querySelector("#wiederherstellen-karte [data-klick=handyWieder]")) throw new Error("Android-Sicherung nicht eingerichtet");`],
   ["sicherung/handy-browser", "sicherung", `${HANDY_FERTIG("browser")}
-    if (!document.querySelector("#hs-dl") || !document.querySelector("#handy-sich").textContent.includes("Aus einer Sicherungsdatei wiederherstellen")) throw new Error("Sicherung der Web-App unvollständig");`],
+    if (!document.querySelector("#hs-dl") || document.querySelector("#wh-zsich").hidden || !document.querySelector("#wh-datei").accept.includes(".zsich")) throw new Error("Sicherung der Web-App unvollständig");`],
+  // U4 (10.12.2026): drei Karten in der Reihenfolge der Tätigkeit; eine Dateiwahl, bei .zsich erscheint das Passwort der Sicherung (Web-App ohne Server)
+  ["sicherung/zsich-gewaehlt", "sicherung", `${HANDY_FERTIG("browser")}
+    const dt = new DataTransfer(); dt.items.add(new File(["x"], "sicherung-2026-11-18.zsich")); const f = document.querySelector("#wh-datei"); f.files = dt.files;
+    f.dispatchEvent(new Event("change", {bubbles: true})); await __ruhig(); document.querySelector("#wiederherstellen-karte").scrollIntoView({block: "start"});
+    if (document.querySelector("#wh-pw").hidden || document.querySelectorAll("#inhalt input[type=file]").length !== 1) throw new Error("Passwort zur .zsich fehlt oder zweite Dateiwahl");`],
+  ["sicherung/drei-karten", "sicherung", `${HANDY_FERTIG("android")}
+    const k = [...document.querySelectorAll("#inhalt .card>h2")].map(h => h.textContent).join("|");
+    if (k !== "Sichern|Wiederherstellen|Prüfen") throw new Error("Karten nicht in der Reihenfolge Sichern, Wiederherstellen, Prüfen: " + k);`],
+  ["sicherung/erweitert-offen", "sicherung", `document.querySelector("#app-pruefen-karte summary").click(); await __ruhig(); document.querySelector("#pruefen-karte").scrollIntoView({block: "start"});
+    if (!document.querySelector("#app-pruefen-karte[open] #app-pruefen-knopf")) throw new Error("„App prüfen“ hinter „Erweitert“ fehlt");`],
   ["sicherung/browser-passwort", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "browser", davor: null})} { ${ANTWORT("/handysicherung", {...HANDY, plattform: "browser", ziel: {eingerichtet: true, art: "browser", erreichbar: true}})} }
     await zeigen(); await __ruhig(); const k = document.querySelector("#hs-pw1"); if (!k || !document.querySelector("#hs-pw2")) throw new Error("Passwort der Sicherung fehlt");
     k.closest(".card").scrollIntoView({block: "start"});`],
@@ -112,7 +123,8 @@ export const DEMO = [
     if (l.hidden || t.map(x => x.textContent).join() !== "Sicherung,Synchronisieren") throw new Error("Reiter Sicherung und Synchronisieren fehlen");
     if (l.scrollWidth > l.clientWidth + 1 || t.some(x => x.scrollWidth > x.clientWidth + 1)) throw new Error("Reiter abgeschnitten");`],
   // App prüfen (Runde 2.7): eine Abweichung mit Zeichen < > (muss maskiert erscheinen), Zählzeile und Liste
-  ["sicherung/app-pruefen", "sicherung", `${ANTWORT("/selbsttest", SELBSTTEST)} __k("App prüfen"); await __ruhig();
+  ["sicherung/app-pruefen", "sicherung", `${ANTWORT("/selbsttest", SELBSTTEST)} document.querySelector("#app-pruefen-karte summary").click(); await __ruhig(); __k("App prüfen"); await __ruhig();
+    document.querySelector("#app-pruefen-karte").scrollIntoView({block: "start"});
     const e = document.querySelector("#app-pruefen-ergebnis");
     if (!e.innerText.includes("119\u00a0von\u00a0120 Werten stimmen") || e.querySelectorAll(".pruef-liste li").length !== 1 || !e.innerText.includes("<b>")) throw new Error("Ergebnis von App prüfen fehlt oder nicht maskiert");`],
 ];

@@ -15,6 +15,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import WEB, block, lesen  # noqa: E402
 from test_ui_abwesenheit import node  # noqa: E402
+from test_einheitlich_p1 import grundlage_konstanten  # noqa: E402
 
 PRUEFEN = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen")
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -109,9 +110,9 @@ class SyncHinweise(unittest.TestCase):
     def test_karte_zeigt_die_hinweise(self):
         js = lesen("darstellung.js")
         netz, koppeln = block(js, "function syncNetzKarte("), block(js, "function syncKoppelnKarte(")   # eigene Karten seit 26.11.2026
-        self.assertIn("s.freigabe_pausiert ? `<p class=\"hinweis\">${SYNC_PAUSIERT}</p>`", netz)
+        self.assertIn("s.freigabe_pausiert && !s.netz_frage ? `<p class=\"hinweis\">${SYNC_PAUSIERT}</p>`", netz)   # seit 10.12.2026: nicht neben der Frage nach dem Netz
         self.assertEqual((netz + koppeln).count("${SYNC_IM_NETZ}"), 2)                    # Kopplungskarte und Hinweis bei eingeschalteter Freigabe
-        self.assertIn("uebersprungenText(l.uebersprungen)", block(js, "async function syncKarte("))
+        self.assertIn('<p class="hinweis" id="sync-uebersprungen">${uebersprungenText(l.uebersprungen)}', block(js, "async function syncKarte("))   # Kennung: Wiki-Ausschnitt sync-uebersprungen
 
     def test_api_gibt_status_mit(self):
         rumpf = block(lesen("grundlage.js"), "async function api(")
@@ -230,8 +231,9 @@ api = async (m, p) => { SPUR.push([m, p, F["#pruefen-knopf"].disabled, F["#pruef
         self.assertTrue(frei)
 
     def test_erste_karte_der_sicherung(self):
+        """U4 (10.12.2026): Sichern zuerst, Daten prüfen in der Karte „Prüfen“ danach (vorher stand Daten prüfen oben)."""
         seite = node("seiten/sicherung.js", "seiteSicherung()", vorher="const FERN = false;")
-        self.assertLess(seite.index("Daten prüfen"), seite.index("Sicherung herunterladen"))
+        self.assertLess(seite.index("Sicherung herunterladen"), seite.index("Daten prüfen"))
         self.assertIn('data-klick="datenPruefen"', seite)
 
     def test_text_daten_pruefen_nennt_laufende_uhr_nur_mit_stempeluhr(self):
@@ -344,20 +346,21 @@ class Einrichtung(unittest.TestCase):
 
     def test_schritt_1_vorlagen_maskiert(self):
         html = self.karte(1)
-        self.assertIn("Schritt 1 von 5", html)
+        self.assertIn("Schritt 1 von 6", html)
         self.assertIn("Nur Zeiterfassung", html)
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
         self.assertNotIn("Nur Büro", html)                                          # ausgeschaltete Vorlagen erscheinen nicht
 
     def test_zaehler_ohne_grenze(self):
-        """„Nur Zeiterfassung“ hat keine Grenze: Schritt 4 entfällt, die Urlaubstage sind „Schritt 4 von 4“."""
-        self.assertIn("Schritt 4 von 4", self.karte(5, {"ho_modus": "ohne"}))
-        self.assertIn("Schritt 5 von 5", self.karte(5))
+        """„Nur Zeiterfassung“ hat keine Grenze: Schritt 4 entfällt, die Urlaubstage sind „Schritt 4 von 5“ (Schritt 6 „Seit wann“ seit U5)."""
+        self.assertIn("Schritt 4 von 5", self.karte(5, {"ho_modus": "ohne"}))
+        self.assertIn("Schritt 5 von 6", self.karte(5))
+        self.assertIn("Schritt 6 von 6", self.karte(6))
 
     def test_zaehler_ohne_vorlagen(self):
-        """Weniger als zwei aktive Vorlagen: Schritt 1 entfällt, das Bundesland ist „Schritt 1 von 4“."""
+        """Weniger als zwei aktive Vorlagen: Schritt 1 entfällt, das Bundesland ist „Schritt 1 von 5“."""
         eine = {"gewaehlt": "", "profile": PROFILE["profile"][:1]}
-        self.assertIn("Schritt 1 von 4", self.karte(2, profile=eine))
+        self.assertIn("Schritt 1 von 5", self.karte(2, profile=eine))
 
     def test_felder_je_schritt(self):
         self.assertIn('id="ei-bl"', self.karte(2))
@@ -366,8 +369,11 @@ class Einrichtung(unittest.TestCase):
         self.assertIn("Teilzeit mit Stunden je Tag stellst du später unter Einstellungen → Arbeitszeit und Regeln ein.", drei)
         self.assertEqual(drei.count('type="checkbox"'), 5)
         self.assertIn('id="ei-grenze"', self.karte(4))
-        fertig = self.karte(5)
-        self.assertIn('id="ei-ut"', fertig)
+        self.assertIn('id="ei-ut"', self.karte(5))
+        fertig = self.karte(6)                                                     # U5: „Seit wann erfasst du hier?“ ist der letzte Schritt
+        self.assertEqual(re.findall(r'type="radio" name="ei-seit" value="(\w+)"( checked)?', fertig), [("heute", " checked"), ("jahresbeginn", "")])
+        self.assertNotIn('href="#/einstellungen', fertig)                          # ein Link verließe die Einrichtung vor dem Speichern
+        self.assertRegex(fertig, r'data-klick="einrichtungFertig" data-arg="[^"]*startwerte')
         self.assertIn('data-klick="einrichtungFertig"', fertig)
         self.assertIn('id="ei-titel" tabindex="-1"', fertig)                       # Fokus beim Schrittwechsel auf die Überschrift
 
@@ -379,7 +385,23 @@ const toast = () => {}; const zeigen = () => {}; const blatt = () => {}; const d
                     "einrichtungFertig()).then(() => SPUR.filter(x => x[0] === 'PUT'))", vorher=vorher)
         self.assertEqual(spur, [["PUT", "/konfig", {"werte": {"bundesland": "BE", "wochenstunden": "30,5", "arbeitstage": "Mo,Di", "urlaub_tage": 28},
                                                     "modus": "rueckwirkend"}],
-                                ["PUT", "/einrichtung", {"stand": "fertig"}]])
+                                ["PUT", "/einrichtung", {"stand": "fertig", "seit": "heute"}]])
+
+    def test_fertig_und_startwerte_speichert_erst(self):
+        """U5: „Fertig, dann zu den Startwerten“ schreibt Regeln und Einrichtung und öffnet erst danach Einstellungen › Person und Startwerte."""
+        vorher = VORHER_EINRICHTUNG + """ const F = {"#ei-fehler": {innerHTML: ""}}; const $ = s => F[s]; const SPUR = []; globalThis.location = {hash: "#/start"};
+api = async (m, p, b) => { SPUR.push([m, p, b, location.hash]); return m === "PUT" && p === "/konfig" ? {werte: {}} : {}; };
+const toast = () => {}; const zeigen = () => {}; const blatt = () => {}; const darstellung = () => {}; const seitenCacheLeeren = () => {}; let DEMO = {};"""
+        r = node("seiten/start.js", "(EINRICHTUNG = {schritt: 6, pr: null, werte: {}}, einrichtungFertig('startwerte')).then(() => [SPUR.map(x => x[1] + ' ' + x[3]), location.hash])", vorher=vorher)
+        self.assertEqual(r, [["/konfig #/start", "/einrichtung #/start", "/demo #/start"], "#/einstellungen/person"])
+
+    def test_fertig_seit_jahresbeginn(self):
+        """U5: Die Wahl „Seit Jahresbeginn“ geht nur an PUT /einrichtung, nie als Regel an PUT /konfig."""
+        vorher = VORHER_EINRICHTUNG + """ const F = {"#ei-seit": {}, "#ei-seit input:checked": {value: "jahresbeginn"}, "#ei-fehler": {innerHTML: ""}}; const $ = s => F[s]; const SPUR = [];
+api = async (m, p, b) => { SPUR.push([m, p, b]); return m === "PUT" && p === "/konfig" ? {werte: {}} : {}; };
+const toast = () => {}; const zeigen = () => {}; const blatt = () => {}; const darstellung = () => {}; const seitenCacheLeeren = () => {}; let DEMO = {};"""
+        spur = node("seiten/start.js", "(EINRICHTUNG = {schritt: 6, pr: null, werte: {bundesland: 'BE'}}, einrichtungFertig()).then(() => SPUR.filter(x => x[0] === 'PUT'))", vorher=vorher)
+        self.assertEqual(spur, [["PUT", "/konfig", {"werte": {"bundesland": "BE"}, "modus": "rueckwirkend"}], ["PUT", "/einrichtung", {"stand": "fertig", "seit": "jahresbeginn"}]])
 
     def fehler_bei(self, schritt, text, felder=("ei-ut",)):
         """Fertig mit einer Meldung text des Dienstes im Schritt schritt; Rückgabe: Schritt danach, Text im Kasten, Feld des Fehlers, Anfragen."""
@@ -521,7 +543,7 @@ class Rundgang(unittest.TestCase):
 
 NICHT_EINGERICHTET = {"plattform": "desktop", "fern": False, "ziel": {"eingerichtet": False, "art": ""}, "server": "", "freigabe": False, "github": None,
                       "passwort": False, "letzter": None, "ordner": "", "konflikte": []}
-VORHER_SYNC = "const syncEingerichtet = s => !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github); let PERSON = '', DEMO = null;"
+VORHER_SYNC = "const syncEingerichtet = s => !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github); let PERSON = '', DEMO = null;" + "".join(grundlage_konstanten())
 
 
 @MIT_NODE

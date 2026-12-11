@@ -121,6 +121,82 @@ class Stundenweise(unittest.TestCase):
         self.assertEqual(summe(tage, date(2026, 1, 1), date(2026, 12, 31))["befreit_min"], 30)
 
 
+class EinsatzMittenAmTag(unittest.TestCase):
+    """Beispiel der Hilfe (U20): Alarm um 10:30, zurück um 13:30. Die Lücke zählt auf die Pflichtpause an, die Einsatzzeit kommt als
+    Dienstbefreiung dazu; mit 5:00 Arbeit und 3:00 Dienstbefreiung ist ein Tagessoll von 8:00 erfüllt."""
+
+    TAG = date(2030, 3, 6)                                   # Mittwoch nach regeln.KAPPZEIT_AB, Soll 8:00
+
+    def setUp(self):
+        """Eigener Stand der Voreinstellungen (06:00–20:00, über 6:00 30 Minuten Pause)."""
+        self._stand = konfig.eigener_stand()
+        self._stand.__enter__()
+
+    def tearDown(self):
+        """Schließt den eigenen Stand wieder."""
+        self._stand.__exit__(None, None, None)
+
+    def test_luecke_zaehlt_als_pause(self):
+        liste = [["dst", 8 * 60, 10 * 60 + 30, 0, 0], ["dst", 13 * 60 + 30, 16 * 60, 0, 0]]
+        netto, kapp = regeln.tag_rechnen(liste, self.TAG, False)
+        self.assertEqual([x[4] for x in netto], [150, 150])                  # keine Pflichtpause abgezogen
+        self.assertEqual(kapp, {"vor": 0, "nach": 0, "ueber": 0})
+        self.assertEqual(regeln.pausen_aufschluesseln(liste, self.TAG, False)["pflicht"], 0)
+
+    def test_einsatz_fuellt_bis_zum_tagessoll(self):
+        regeln.befreit_pruefen(self.TAG, 180, 300, "", [], [])
+        t = Tag(self.TAG, dst=300, befreit=180)
+        self.assertEqual(regeln.befreit_min(self.TAG, t, [], []), 180)
+        self.assertEqual(woche.saldo_tag(self.TAG, t, [], []), 0)
+
+    def test_mehr_als_der_rest_wird_abgewiesen(self):
+        """Bis 17:00 sind es 6:00 Arbeit: dann fehlen nur 2:00, 3:00 Dienstbefreiung lehnt die Eingabe ab."""
+        with self.assertRaises(konfig.Meldung):
+            regeln.befreit_pruefen(self.TAG, 180, 360, "", [], [])
+
+
+class Gekappt(unittest.TestCase):
+    """U19: Die Tageszeile (bericht._zeile) meldet befreit_gekappt, wenn weniger zählt als eingetragen, weil der Tag schon (fast) voll ist
+    (Sync, Import, nachträgliche Arbeit); freie Tage, ganze Abwesenheit und Tage vor Beginn nicht, die meldet „Daten prüfen“."""
+
+    def zeile(self, d, t, abschnitte=(), ab=None):
+        """Tageszeile wie Monat, Woche und Tag."""
+        return bericht._zeile(d, t, [], list(abschnitte), {}, ab)
+
+    def test_durch_arbeit_gekappt(self):
+        z = self.zeile(MI, Tag(MI, ho=420, befreit=120))
+        self.assertEqual((z["befreit_min"], z["befreit_eingetragen"], z["befreit_gekappt"]), (60, 120, True))
+
+    def test_voller_tag_zaehlt_nichts(self):
+        z = self.zeile(MI, Tag(MI, ho=480, befreit=120))
+        self.assertEqual((z["befreit_min"], z["befreit_gekappt"]), (0, True))
+
+    def test_ueber_dem_tagessoll_ohne_arbeit(self):
+        self.assertTrue(self.zeile(MI, Tag(MI, befreit=600))["befreit_gekappt"])
+
+    def test_teilzeit(self):
+        z = self.zeile(MI, Tag(MI, dst=180, befreit=120), TEILZEIT)
+        self.assertEqual((z["befreit_min"], z["befreit_gekappt"]), (60, True))
+
+    def test_nicht_gekappt(self):
+        for t in (Tag(MI, ho=240, befreit=120), Tag(MI, ho=480), None):
+            with self.subTest(t=t):
+                self.assertFalse(self.zeile(MI, t)["befreit_gekappt"])
+
+    def test_andere_gruende_nicht(self):
+        """Freier Tag, Feiertag, Jahreswechsel (31.12. frei), ganzer Tag Urlaub und Tage vor Beginn: dort zählt nichts, ohne Kappung."""
+        silvester = date(2025, 12, 31)
+        for d, t, ab in ((SA, Tag(SA, befreit=60), None), (FEIERTAG, Tag(FEIERTAG, befreit=60), None), (silvester, Tag(silvester, befreit=60), None),
+                         (MI, Tag(MI, art="urlaub", befreit=60), None), (MI, Tag(MI, befreit=60), date(2025, 7, 1))):
+            with self.subTest(d=d, art=t.art):
+                self.assertFalse(self.zeile(d, t, ab=ab)["befreit_gekappt"])
+
+    def test_meldung_nennt_den_rest(self):
+        with self.assertRaises(konfig.Meldung) as m:
+            regeln.befreit_pruefen(MI, 180, 360, "", [], [])
+        self.assertEqual(str(m.exception), "Stunden Dienstbefreiung höchstens 02:00 (Tagessoll minus gearbeitete Zeit). Der Rest zählt nicht.")
+
+
 class Eingabe(unittest.TestCase):
     """befreit_pruefen: nur an Soll-Tagen, 1 Minute bis Tagessoll minus Gearbeitetes, nicht mit ganzen Tagen."""
 

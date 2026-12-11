@@ -78,7 +78,7 @@ export const DEMO = [
     if (!document.querySelector("#hilfe-leer").textContent.includes("Nichts gefunden")) throw new Error("Meldung „Nichts gefunden“ fehlt");
     if (document.querySelector("#hilfe-treffer").offsetParent) throw new Error("Trefferliste trotz keinem Treffer sichtbar");`],
   // Über das „?“ der Woche gekommen: Abschnitt „Wie buche ich meine Zeit?“ offen und im Blick, Fokus auf seinem Titel, oben „Zurück zu Woche“
-  ["hilfe/aus-seite", "hilfe", `location.hash = "#/woche"; await __ruhig(); document.querySelector("#titel-hilfe").click(); await __ruhig();
+  ["hilfe/aus-seite", "hilfe", `location.hash = "#/woche"; await __ruhig(); hilfeZuSeite(); await __ruhig();
     if (location.hash !== "#/hilfe/buchen") throw new Error("Adresse " + location.hash);
     const d = document.querySelector('details[data-abschnitt="buchen"]');
     if (!d?.open || !d.parentElement.closest("details.hilfe-gruppe")?.open || document.activeElement !== d.querySelector("summary")) throw new Error("Abschnitt oder Gruppe nicht offen oder ohne Fokus");
@@ -112,5 +112,5 @@ export const DEMO = [
   ["hilfe/wiederherstellen", "hilfe", `${OFFEN("wiederherstellen")}
     if (d.querySelectorAll("ol > li").length < 5) throw new Error("Schritte fehlen"); d.scrollIntoView({block: "start"});`],
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("hilfe")];

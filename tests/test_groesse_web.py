@@ -384,7 +384,20 @@ GRENZE_GESAMT = 9_400_000
 # app.zip 1 100 000 -> 1 150 000 und buendel.js 250 000 -> 280 000 (eigenständige Entscheidung der Leitung im Release 06.12.2026, Vollmacht
 # des Entwicklers): gemessen 1 100 327 und 263 670 gzip durch die 15 Themen des Auftrags 05.12.2026 (Brückentage, Pausen, Rückfragen,
 # Screenreader, Krank eintragen u. a.); Inhalt nur Quellen/Bytecode der App bzw. eigene Oberfläche, Abstand wieder rund 5 %.
-GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_150_000, "buendel.js": 280_000, "buendel.css": 50_000,
+# buendel.js 280 000 -> 200 000, buendel.css 50 000 -> 26 000 (Entscheidung des Entwicklers 09.12.2026, Bündel
+# ohne Kommentare): gemessen 271 366 -> 188 867 und 50 652 -> 24 008 gzip (doku/messwerte.md), Abstand rund 5 bis 8 %. Gesamt bleibt
+# 9 400 000: gemessen 9 420 471 -> 9 311 328 (vorher schon über der Grenze).
+# app.zip 1 150 000 -> 1 190 000 (Entscheidung des Entwicklers 10.12.2026, Zuwachs aus gewollten Funktionen): gemessen 1 152 486 (ohne desktop.py)
+# -> 1 165 680 gzip nach dem Merge der Themen vom 09.12.2026 (Zu tun, Fehlerprotokoll, Regel-Vorschau, Einrichtung u. a.); Inhalt nur Quellen
+# und Bytecode der App (doku/messwerte.md), Abstand rund 2 %.
+# app.zip 1 190 000 -> 1 240 000 und buendel.js 200 000 -> 215 000 (Merge 10.12.2026, Zuwachs aus gewollten Funktionen, zur Bestätigung durch
+# die Leitung): gemessen 1 203 421 und 204 258 gzip nach dem Merge von ze-sicherung-0912 (Sicherung ordnen, Sync-Statuszeile),
+# ze-ablage-0912 (Lese-Nachweis, Heimnetz-Frage, verbundene Handys) und ze-tagblatt-0912 (Kurzform der Zeiten, Enter, Attest nachtragen);
+# Inhalt nur Quellen/Bytecode der App bzw. eigene Oberfläche, Abstand rund 3 bzw. 5 %.
+# buendel.css 26 000 -> 28 500 (Merge 10.12.2026, Zuwachs aus gewollten Funktionen): gemessen 24 346 -> 26 913 gzip nach dem Merge von
+# ze-design-seiten-0912 (Monat, Woche, Tag, Jahr nach Skizze) und 27 124 mit der dreispaltigen Übersicht ab 1600 px (D21); eigene Oberfläche,
+# Abstand rund 5 %. app.zip 1 211 219 und buendel.js 206 693 bleiben unter ihren Grenzen.
+GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_240_000, "buendel.js": 215_000, "buendel.css": 28_500,
            "pyodide/pycryptodome-": 380_000}
 SPERRE_QUELLE = "raise RuntimeError('Quelle statt Bytecode gelesen')\n"
 # Läuft in Pyodide: ersetzt jede Quelle der App durch eine, die abbricht, und startet dann den Rechenkern. Gelingt der Selbsttest, kam alles aus dem Bytecode.

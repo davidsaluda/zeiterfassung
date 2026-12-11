@@ -1,22 +1,27 @@
 /* Monatsliste */
 .monat-grid{display:block}
-body[data-design=handy] .monat-schnell>:not(.pdf){display:none}body[data-design=handy] .monat-schnell>.pdf{flex:1}
-body[data-design=handy] .monat-schnell:not(:has(.pdf)){display:none}   /* ohne PDF-Modul bliebe am Handy eine leere Reihe mit Abstand */
+body[data-design=handy] .monat-schnell>:not(.nachweis){display:none}body[data-design=handy] .monat-schnell>.nachweis{flex:1}
+body[data-design=handy] .monat-schnell:not(:has(.nachweis)){display:none}   /* ohne Nachweis bliebe am Handy eine leere Reihe mit Abstand; das Monats-PDF steht im Kopf der Karte */
 .kal{margin:0}
-.kk,.kg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.kk,.kg{display:grid;grid-template-columns:repeat(7,1fr);gap:var(--a-1)}
 .kk span{text-align:center;font-size:var(--schrift-1);font-weight:700;color:var(--tx-2);padding:2px 0 6px;text-transform:uppercase}
-.kz{min-height:64px;border-radius:12px;background:var(--frei);padding:6px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
-.kz.leer{background:transparent;cursor:default}.kz.frei{background:transparent;color:var(--tx-2)}
+.kz{min-height:64px;border-radius:var(--rr);background:var(--frei);padding:6px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+.kz.leer{background:transparent;cursor:default;min-height:0;height:0;padding:0;align-self:start}.kz.frei{background:transparent;color:var(--tx-2)}   /* leer vor dem 1.: ohne eigene Höhe (D11), die Zeile bestimmen die Tage daneben */
 .kz b{font-size:var(--schrift-5)}.kz small{font-size:var(--schrift-1);color:var(--tx-2)}
 /* Heute: Zahl im Kreis in der Knopffarbe des Akzents (Schrift darauf immer 4,5:1, auch auf jeder Tönung) */
 .kz.heute b{min-width:26px;padding:0 6px;border-radius:var(--r-pille);background:var(--acc-k);color:var(--acc-t);line-height:26px}
-/* Raster (M1, design.md 3.17): Tönung 18 % und Leiste unten in der Farbe der Art, dazu Buchstabe (nie nur Farbe); Schrift auf Tönung immer --tx */
+/* Raster (M1, design.md 3.17; D11 Plan 09.12.2026): Pastellfläche (--kz-toenung) und Buchstabe der Art (nie nur Farbe), der Unterstrich nur bei heute;
+   Schrift auf Tönung immer --tx. Spätere Tage ohne Fläche: nur ein feiner Rand, kein grauer Schimmer */
 .kz[class*=" t-"] small{color:var(--tx)}
 .kz .art-k{font-size:var(--schrift-1);font-weight:700;color:var(--tx);display:inline-flex;align-items:center}
 .kz.t-ho{--t:var(--ho)}.kz.t-ds{--t:var(--dst)}.kz.t-urlaub,.kz.t-angespart,.kz.t-sonderurlaub_tag{--t:var(--c-urlaub)}.kz.t-gleittag,.kz.t-dienstbefreiung_tag{--t:var(--c-gleit)}
 .kz.t-krank,.kz.t-krank_attest,.kz.t-kind_krank{--t:var(--c-krank)}.kz.t-krank_dienst{--t:var(--c-kd)}.kz.t-elternzeit{--t:var(--c-ez)}.kz.t-familientag{--t:var(--c-fam)}.kz.t-freizeit{--t:var(--c-frei)}   /* wie die Punkte der Legende */
-.kz[class*=" t-"]{background:color-mix(in srgb,var(--t) 18%,transparent);box-shadow:inset 0 -3px 0 var(--t)}
-.kz[class*=" t-"].kein-werktag{box-shadow:inset 0 0 0 2px var(--rot-t,var(--rot)),inset 0 -3px 0 var(--t)}   /* alter Tag, der nicht zählt: roter Rand innen (die outline bleibt dem Fokus-Ring), dazu „!“ hinter dem Buchstaben */
+.kal{--kz-toenung:18%;--kz-strich:3px}
+.kz[class*=" t-"]{background:color-mix(in srgb,var(--t) var(--kz-toenung),transparent)}
+.kz.heute{box-shadow:inset 0 calc(-1 * var(--kz-strich)) 0 var(--acc-k)}
+.kz.zukunft{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
+.kz[class*=" t-"].kein-werktag{box-shadow:inset 0 0 0 2px var(--rot-t,var(--rot))}
+.kz.heute[class*=" t-"].kein-werktag{box-shadow:inset 0 0 0 2px var(--rot-t,var(--rot)),inset 0 calc(-1 * var(--kz-strich)) 0 var(--acc-k)}   /* alter Tag, der nicht zählt: roter Rand innen (die outline bleibt dem Fokus-Ring), dazu „!“ hinter dem Buchstaben */
 /* Feiertag und eigener freier Tag (Auftrag 29.11.2026, P10): gestrichelter Rand und Zahl in --c-feiertag wie im Planen-Blatt (urlaub.css), nie nur Farbe:
    Name im title, Eintrag in der Legende. Die Zahl bleibt auf Tönung und im Heute-Kreis in ihrer Farbe, dort reichte der Kontrast nicht */
 .kz.feiertag{border:2px dashed var(--c-feiertag)}
@@ -29,7 +34,10 @@ body[data-design=handy] .card>.legende{margin:12px}
 body[data-design=handy] :is(.kk,.kg){gap:2px}
 body[data-design=handy] .kz:focus-visible{outline-offset:0}
 @media (max-width:374px){body[data-design=handy] .card>.kal{margin:8px 4px}}   /* 360 px: 7 × 44 + 6 × 2 = 320 px; mit 8 px Rand wären es nur knapp 43 px je Tag */
-.legende{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:var(--schrift-2);font-weight:500;color:var(--tx-3)}.legende span{display:inline-flex;align-items:center;gap:5px}
+/* Legende 13 px als Chips (D11): je Art ein Chip mit dem Punkt der Farbe, ohne Umbruch im Chip (am Handy bricht die Reihe zwischen den Chips) */
+.legende{--chip-innen:10px;display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;font-size:var(--schrift-3);font-weight:500;color:var(--tx-2)}
+.legende>span{display:inline-flex;align-items:center;gap:6px;padding:var(--a-1) var(--chip-innen);border-radius:var(--r-pille);background:var(--frei);white-space:nowrap}
+.legende>span:has(>b){white-space:normal;max-width:100%;border-radius:var(--rr)}   /* „zählt nicht: <Grund>“ ist ein Satz: bei Schrift 200 % ragte er 31 px aus der Karte, jetzt bricht er um */
 /* Leerzustand der Seiten Woche und Tag: Handy-Karten haben keinen Innenrand, „Heute eintragen“ stieß sonst an den Kartenrand */
 body[data-design=handy] .card.zeit-leer{padding:24px 16px}
 /* Leerer Tag: Leerkarte hat „Heute eintragen“ und Stempeluhr; „+ neuer Eintrag“ und „Bearbeiten“ (dasselbe Formular) erst ohne sie (UX-Prüfung 05.12.2026) */
@@ -37,7 +45,7 @@ body[data-design=handy] .card.zeit-leer{padding:24px 16px}
 .card.zeit-leer .knoepfe{align-self:stretch}.card.zeit-leer .knoepfe>button{flex:1 1 160px}   /* zwei Knöpfe gleich breit: nebeneinander oder je eine ganze Zeile */
 /* Tag (seiten/tag.js hat keine eigene Stildatei): bei großer Schrift bricht das Datum um, statt mit „…“ abgeschnitten zu werden */
 body[data-design=handy][data-seite=tag] .kopf h2{white-space:normal;overflow:visible;--zh:1.15;line-height:round(up,calc(var(--zh) * 1em),1px)}
-body[data-design=web] .kz{min-height:78px}
+body[data-design=web] .kz:not(.leer){min-height:78px}
 body[data-design=web] .monat-grid>*{min-width:0}
 /* Am Rechner mit dem Tag daneben (Bereich Zeit): unter 1512 px Fensterbreite stehen Kennzahlen und Kalender untereinander, sonst würde das Raster zu schmal */
 /* Vorgabe 19.11.2026: zuerst das Raster, dann die Kennzahlen; zweispaltig steht das Raster links und die Kennzahlen rechts */
@@ -46,28 +54,51 @@ body[data-design=web] .monat-grid>*{min-width:0}
   /* Rückmeldung 22.11.2026: Die Karte rollt nie in sich (die Jahr-Box war abgeschnitten). Die Spalte klebt nur, wenn sie ins Fenster passt (monatKlebt):
      Eine klebende Spalte, die höher ist als das Fenster, ließe Stempeluhr und Monats-PDF bis zum Ende der Liste unerreichbar; dann rollt sie mit der Seite */
   body[data-design=web][data-seite=monat] .monat-grid .links:not(.klebt){position:static}
+  /* Sichtung 10.12.2026: Die Spalte steht über zwei Zeilen rechts, der Gleitzeit-Verlauf links direkt unter dem Kalender (vorher erst unter der
+     längeren Spalte, links blieben 300 px leer); die zweite Zeile nimmt die Überhöhe, damit Kalender und Verlauf ohne Lücke bleiben */
+  [data-seite=monat] .monat-grid{grid-template-rows:auto 1fr}
+  [data-seite=monat] .monat-grid .links{grid-column:2;grid-row:1/span 2}
+  [data-seite=monat] .monat-grid>:not(.rechts,.links){grid-column:1}
   /* Stempeluhr und Monats-PDF in einer Zeile: die Karte bleibt niedriger */
   body[data-design=web][data-seite=monat] .links .monat-schnell>*{flex:1 1 auto;padding-inline:8px;font-size:var(--schrift-3);text-align:center}   /* größere Schrift (130 %): dann bricht die Zeile um */
 }
-/* Sehr breit mit offener Jahres-Prognose: sie steht rechts neben den Kennzahlen statt darunter, so bleibt die Karte niedrig genug fürs Fenster (Rückmeldung 22.11.2026) */
+/* Sehr breit mit offener Jahres-Prognose: die Karte Prognose steht rechts neben Monat und Zählern statt darunter, so bleibt die Spalte niedrig genug fürs Fenster
+   (Rückmeldung 22.11.2026; seit D5 drei Karten statt einer) */
 @media (min-width:1800px){
   body[data-design=web][data-seite=monat] .monat-grid:has(details.jp-auf[open]){grid-template-columns:minmax(0,1fr) 740px}
-  body[data-design=web][data-seite=monat] .links>.card:has(>details.jp-auf[open]){display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto auto auto 1fr;column-gap:24px;align-items:start}
-  body[data-design=web][data-seite=monat] .links>.card:has(>details.jp-auf[open])>:not(details,.prognose,h2){grid-column:1}
-  body[data-design=web][data-seite=monat] .links>.card:has(>details.jp-auf[open])>h2{grid-column:1/-1;grid-row:1}   /* Titel über beiden Spalten, alles darunter rückt eine Zeile tiefer */
-  /* Die Monats-Prognose rechts über der Jahres-Prognose: seit sie je Aussage eine Zeile hat, war die linke Spalte für 1920 × 900 zu hoch (670 px, Prüfbefund 24.11.2026) */
-  body[data-design=web][data-seite=monat] .links>.card:has(>details.jp-auf[open])>.prognose{grid-column:2;grid-row:2}
-  body[data-design=web][data-seite=monat] .links>.card:has(>details.jp-auf[open])>.hero{grid-row:2/span 2}   /* der Ring reicht neben Prognose und Anfang der Jahres-Prognose, die erste Zeile bleibt so niedrig wie die Prognose */
-  body[data-design=web][data-seite=monat] .links>.card>details.jp-auf[open]{grid-column:2;grid-row:3/-1;margin-top:0}
+  body[data-design=web][data-seite=monat] .links:has(details.jp-auf[open]){display:grid;grid-template-columns:1fr 1fr;column-gap:var(--a-6);align-items:start}
+  body[data-design=web][data-seite=monat] .links:has(details.jp-auf[open])>.monat-prognose{grid-column:2;grid-row:1/span 3}
+  /* Zähler in zwei Spalten: die linke Spalte (Monat und Zähler) muss bei 1920 × 900 ins Fenster passen, sonst klebt sie nicht (monat/kennzahlen-passt) */
+  body[data-design=web][data-seite=monat] .links:has(details.jp-auf[open]) .zaehler{display:grid;grid-template-columns:1fr 1fr;column-gap:var(--a-4)}
+  body[data-design=web][data-seite=monat] .links:has(details.jp-auf[open]) .zaehler>.zeile:nth-last-child(2):nth-child(odd){border-bottom:0}   /* nur wenn sie links in der letzten Zeile steht (gerade Zahl der Reihen) */
+  [data-seite=monat] .links:has(details.jp-auf[open]) .monat-zaehler{--zaehler-zeile:36px}
+  [data-seite=monat] .links:has(details.jp-auf[open]) .zaehler>.zeile{flex-wrap:nowrap;gap:var(--a-2);font-size:var(--schrift-4)}   /* Name und Zahl in einer Zeile, Reihen 36 px (nur Text, kein Knopf): sonst war die Spalte mit Demo-Leiste zu hoch zum Kleben (Sichtung 10.12.2026) */
   /* Abstände in der offenen Jahres-Prognose je 4 px knapper: mit Demo-Leiste und 44-px-Knöpfen war die Karte bei 1920 × 900 6 px zu hoch zum Kleben (Design-Prüfung 09.12.2026) */
-  body[data-design=web][data-seite=monat] .links>.card>details.jp-auf[open]>.prognose{margin-top:4px}
-  body[data-design=web][data-seite=monat] .links>.card>details.jp-auf[open]>.prognose .var-titel{margin:4px 0 4px}
-  body[data-design=web][data-seite=monat] .links>.card>details.jp-auf[open]>.prognose .varianten{margin-bottom:4px}
+  body[data-design=web][data-seite=monat] .monat-prognose>details.jp-auf[open]>.prognose{margin-top:4px}
+  body[data-design=web][data-seite=monat] .monat-prognose>details.jp-auf[open]>.prognose .var-titel{margin:4px 0 4px}
+  body[data-design=web][data-seite=monat] .monat-prognose>details.jp-auf[open]>.prognose .varianten{margin-bottom:4px}
 }
 @media (max-width:1511px){body[data-design=web][data-seite=monat] .monat-grid{grid-template-columns:minmax(0,1fr)}body[data-design=web][data-seite=monat] .monat-grid .links{position:static}}
 /* Prognose-Kästen (Entscheidung des Entwicklers 24.11.2026): Etikett oben, darunter je Aussage eine Zeile über die volle Breite, fette Werte am Stück */
-.prognose.oben{flex-direction:column;align-items:stretch;gap:4px}
+.prognose.oben{flex-direction:column;align-items:stretch;gap:var(--a-1)}
 .prognose.oben p{margin:0}.prognose.oben p+p{margin-top:4px}
 body[data-seite=monat] .prognose b{white-space:nowrap}
 /* Aufgeklappt nennt die Zusammenfassung schon „Jahres-Prognose 2026“: innen kein zweites Etikett, der Text nutzt die ganze Breite */
 body[data-seite=monat] details.jp-auf>.prognose>span{display:none}
+/* Seite Tag (Plan 09.12.2026, D18): Ist, Soll und Saldo als drei Zahlen in einer Reihe (Etikett klein darüber); ohne Eintrag und ohne laufende Uhr keine leere Karte */
+.tag-zahlen{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,5em),1fr));gap:var(--a-2);margin-top:var(--a-2)}
+.tag-zahlen>.zahl{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tag-zahlen>.zahl>span{font-size:var(--schrift-2);font-weight:600;color:var(--tx-2);text-transform:uppercase;letter-spacing:.04em}
+.tag-zahlen>.zahl>b{font-size:var(--schrift-11);font-weight:700;font-variant-numeric:tabular-nums;--zh:1.15;line-height:round(up,calc(var(--zh) * 1em),1px)}
+body[data-design=handy] .card{--card-prognose-oben:var(--a-4);--card-zahlen-rand:var(--a-2) var(--a-4) var(--a-3);--card-kopf-innen:12px 16px 4px;--card-erklaerung-rand:12px 16px 16px}   /* Ränder am Handy über Token (D25: kein Handy-Schalter je Regel) */
+.card>.tag-zahlen{margin:var(--card-zahlen-rand,var(--a-2) 0 0)}
+#inhalt:has(.zeit-leer) #tag-eintraege:not(:has(.tag)){display:none}
+/* Monatsübersicht entflochten (Plan 09.12.2026, D5): Karte Monat, Karte Prognose, Karte der Zähler als schlichte Reihen mit dem Monats-PDF als Textknopf im Kopf */
+.karte-kopf{display:flex;align-items:center;justify-content:space-between;gap:var(--a-3)}
+.karte-kopf>h2{margin:0}
+.karte-kopf>.pdf{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;font-weight:600;white-space:nowrap}
+.card>.karte-kopf{padding:var(--card-kopf-innen,0)}
+.monat-zaehler{--zaehler-zeile:40px}
+.monat-zaehler .zaehler>.zeile{min-height:var(--zaehler-zeile);padding-block:6px}
+.monat-zaehler .zaehler>.zeile:last-child{border-bottom:0}
+.links>.card.monat-prognose>.prognose{margin-top:var(--card-prognose-oben,0)}   /* Handy-Karten haben keinen Innenrand: dort oben wie seitlich 16 px (Token, vorher 4 px, Sichtung 10.12.2026) */

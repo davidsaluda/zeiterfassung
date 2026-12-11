@@ -28,7 +28,7 @@ except ImportError:
 
 # ---- Namen, die der Bau festlegt (an den Bau anpassen) ----
 GATE_SCHALTER = "--gate"                                     # Schalter von pruef_design.py für das Release-Gate
-STICHPROBE = ("handy-375-dunkel", "web-1280-hell")           # Kombinationen, in denen nicht betroffene Seiten im Gate laufen
+STICHPROBE = ("handy-375-dunkel", "web-1280-dunkel")         # Kombinationen, in denen nicht betroffene Seiten im Gate laufen
 GATE_TEILE_HOECHSTENS = 6                                    # so viele Teile (je ein Chrome) im Gate höchstens
 PORT_FEHLER = "Der Prüf-Dienst startet nicht"                # Meldung eines Teils, dessen Prüf-Dienst keinen Port bekam
 PORT_AUSGANG = 3                                             # Ausgang eines Teils mit PORT_FEHLER (pruef_design.mjs, eigener Ausgang statt 2 = anderer Abbruch)
@@ -40,8 +40,8 @@ LAUFWERK = "D" + ":"                                         # zusammengesetzt: 
 AUFRAEUM_FEHLER = "OSError: [WinError 145] Das Verzeichnis ist nicht leer: '" + LAUFWERK + "\\\\tmp\\\\tmpabc\\\\a'"
 
 SEITEN = ("woche", "monat", "jahr")                         # erfundene Auswahl für die Attrappe der Zustandsliste: 3 Seiten ...
-KOMBIS = ("handy-375-dunkel", "web-1280-hell", "handy-375-hell", "web-768-dunkel")   # ... in 4 Kombinationen = 12 Läufe voll
-VIELE_KOMBIS = KOMBIS + ("handy-390-dunkel", "handy-430-hell", "web-1920-hell", "web-360-dunkel", "handy-768-hell", "web-1280-dunkel")   # 10
+KOMBIS = ("handy-375-dunkel", "web-1280-dunkel", "handy-390-dunkel", "web-768-dunkel")   # ... in 4 Kombinationen = 12 Läufe voll
+VIELE_KOMBIS = KOMBIS + ("handy-430-dunkel", "web-1920-dunkel", "web-360-dunkel", "handy-768-dunkel", "handy-375-schrift130-dunkel", "handy-812-quer-dunkel")   # 10
 
 
 def _liste_attrappe(kombis=KOMBIS):
@@ -105,7 +105,7 @@ class GateGrundlage(unittest.TestCase):
         for pfad, text in (("app/web/index.html", "<p>Start</p>"), ("app/web/seiten/woche.js", "function woche() {}\n"),
                            ("app/urheber.py", 'VERSION = "20261123.1730"\n'), ("app/kern/regeln.py", "QUOTE = 80\n"),
                            ("tests/test_x.py", "# Test\n"), ("README.md", "Lies mich\n"), ("doku/notiz.md", "Notiz\n"),
-                           ("doku/design_pruefung.js", "// Werkzeug\n"), ("doku/design/referenz/web-1280-hell--woche-start.txt", "Referenz\n"),
+                           ("doku/design_pruefung.js", "// Werkzeug\n"), ("doku/design/referenz/web-1280-dunkel--woche-start.txt", "Referenz\n"),
                            ("pruef_design.py", "# Werkzeug\n"), ("werkzeuge/pruefen/pruef_design.mjs", "// Werkzeug\n"),
                            ("werkzeuge/pruefen/zustaende/woche.mjs", "// Zustand\n")):
             self.schreiben(pfad, text)

@@ -147,7 +147,7 @@ function zutunOhneAmpel(antwort, ampeln) {
 }
 // Zeiträume, deren Ampel-Kachel auf der Übersicht steht und warnt (gelb oder rot; aus: unter „Kacheln anpassen“ ausgeblendete): nur deren Quote-Hinweis
 // wäre doppelt. Eine grüne Ampel sagt nichts zur Gefahr, dann bleibt der Hinweis in „Zu tun“.
-const ampelnWarnend = (qa, aus) => ["monat", "jahr"].filter(art => ["gelb", "rot"].includes(quoteAmpelWahl(qa, art)?.stufe) && !aus.includes("quote_" + art));
+const ampelnWarnend = (qa, aus) => ["monat", "jahr"].filter(art => ["gelb", "rot"].includes(quoteAmpelWahl(qa, art)?.stufe) && !aus.includes("quotekarte_" + art));
 // Ob der Dienst die Karte „Erster Start“ anbietet (leere App, keine Demo, keine Synchronisierung, noch nicht erledigt); ohne Antwort: nein.
 const einrichtungOffen = () => api("GET", "/einrichtung").then(e => !!e?.zeigen, () => false);
 // Zahl am Symbol von jeder Seite aus, gezählt wie die Karte „Zu tun“ der Übersicht: während der Einrichtung keine (UX-Prüfung 05.12.2026),
@@ -174,39 +174,45 @@ function zahlAmSymbol(n) {
 // ---- Kacheln anpassen (Wunsch 22.11.2026, bis 24.11.2026 „Übersicht anordnen“): Karten zeigen oder ausblenden und ihre Reihenfolge, je Gerät (speicher, nicht im Profil, nicht synchronisiert).
 // „Heute“ mit der Stempeluhr bleibt fest oben; Einrichtung und Demo-Angebot davor auch. Hier, weil Übersicht und Einstellungen sie brauchen.
 const UEBERSICHT_SPEICHER = "ho_uebersicht";
-// Anordbare Karten in der Standardreihenfolge (Entscheidung des Entwicklers 24.11.2026: Heute | Diese Woche direkt unter der Heute-Karte, dann Gleitzeit,
-// am Computer im Bild neben der Heute-Karte, start.css; dann Zu tun, die Quoten und der Rest; seit Auftrag 29.11.2026 jede Quote-Ampel direkt über ihrem Ring):
-// Name für die Liste und ob es die Karte gibt (Modul an, Quote nur mit zwei Arbeitsorten, Ampel nur mit Grenze).
+// Anordbare Karten in der Standardreihenfolge (Entscheidung des Entwicklers 24.11.2026: Heute | Diese Woche direkt unter der Heute-Karte, dann Gleitzeit;
+// dann Zu tun, die Quoten und der Rest; seit Plan 09.12.2026 (D2) Quote-Ampel und Ring je Zeitraum als eine Karte):
+// Name für die Liste und ob es die Karte gibt (Modul an, Quote mit zwei Arbeitsorten oder mit Grenze).
 const UEBERSICHT_KACHELN = [
   {id: "tag", name: "Heute", da: () => true},
   {id: "woche", name: "Diese Woche", da: () => modulAn("woche")},
   {id: "gleitzeit", name: "Gleitzeit", da: () => modulAn("gleitzeit")},
   {id: "zutun", name: "Zu tun", da: () => modulAn("zutun")},
   {id: "jahreswechsel", name: "Jahreswechsel (im Januar)", da: () => true},
-  {id: "quote_monat", name: "Quote-Ampel Monat", da: () => mitGrenze()},
-  {id: "monat", name: "Quote im Monat", da: () => !einOrt()},
-  {id: "quote_jahr", name: "Quote-Ampel Jahr", da: () => mitGrenze()},
-  {id: "jahr", name: "Quote im Jahr", da: () => !einOrt()},
+  {id: "quotekarte_monat", name: "Quote Monat", da: () => !einOrt()},
+  {id: "quotekarte_jahr", name: "Quote Jahr", da: () => !einOrt()},
   {id: "urlaub", name: "Urlaub", da: () => modulAn("urlaub")},
   {id: "krank", name: "Krank", da: () => modulAn("krank")},
   {id: "freizeit", name: "Freizeitkonto", da: () => modulAn("freizeit")},
 ];
 // Neue Karten, die in einer gemerkten Folge direkt vor einer anderen stehen sollen statt am Ende (Entscheidung des Entwicklers 24.11.2026)
-const UEBERSICHT_VOR = {tag: "woche", quote_monat: "monat", quote_jahr: "jahr"};
-// Alte Namen, die in einer gemerkten Auswahl „aus“ für neue stehen (Auftrag 29.11.2026: eine Quote-Ampel wurde zwei); in der Folge fallen sie weg,
-// die neuen stellt UEBERSICHT_VOR über ihren Ring
+const UEBERSICHT_VOR = {tag: "woche"};
+// Alte Namen für mehrere spätere (Auftrag 29.11.2026: eine Quote-Ampel wurde zwei), in Folge und „aus“
 const UEBERSICHT_ALT = {quote: ["quote_monat", "quote_jahr"]};
+// Teile, aus denen eine Karte entstand (Plan 09.12.2026, D2): Ampel und Ring des Zeitraums. In der Folge steht die Karte am Platz des ersten Teils;
+// aus ist sie nur, wenn jeder Teil, den es gab, aus war (Ampel nur mit Grenze, Ring nur mit zwei Orten): ein sichtbarer Teil geht nie verloren.
+const UEBERSICHT_TEILE = {quotekarte_monat: {ampel: "quote_monat", ring: "monat"}, quotekarte_jahr: {ampel: "quote_jahr", ring: "jahr"}};
 // Gemerkte Anordnung {folge, aus}, robust gelesen: nur bekannte Namen ohne Doppelte, fehlende (neue Karten) hängen am Ende an, außer sie stehen in
-// UEBERSICHT_VOR (dann vor ihrer Nachbarin, wenn die gemerkt ist); alte Namen gelten in „aus“ nach UEBERSICHT_ALT; Unlesbares ist der Standard.
+// UEBERSICHT_VOR (dann vor ihrer Nachbarin, wenn die gemerkt ist); alte Namen nach UEBERSICHT_ALT und UEBERSICHT_TEILE; Unlesbares ist der Standard.
 function uebersichtLesen() {
   let w = null;
   try { w = JSON.parse(speicher.l(UEBERSICHT_SPEICHER, "")); } catch (e) {}
   const ids = UEBERSICHT_KACHELN.map(k => k.id);
-  const bekannt = x => Array.isArray(x) ? [...new Set(x.filter(id => ids.includes(id)))] : [];
-  const folge = bekannt(w?.folge);
+  const bekannt = x => [...new Set(x.filter(id => ids.includes(id)))];
+  const alt = x => Array.isArray(x) ? x.flatMap(id => Object.hasOwn(UEBERSICHT_ALT, id) ? UEBERSICHT_ALT[id] : [id]) : [];
+  const karte = id => Object.keys(UEBERSICHT_TEILE).find(k => Object.values(UEBERSICHT_TEILE[k]).includes(id)) || id;
+  const folge = bekannt(alt(w?.folge).map(karte));
   for (const [neu, vor] of Object.entries(UEBERSICHT_VOR)) if (!folge.includes(neu) && folge.includes(vor)) folge.splice(folge.indexOf(vor), 0, neu);
-  const aus = Array.isArray(w?.aus) ? w.aus.flatMap(id => UEBERSICHT_ALT[id] || [id]) : [];
-  return {folge: [...new Set([...folge, ...ids])], aus: bekannt(aus)};
+  const aus = alt(w?.aus), teilAus = (id, gab) => aus.includes(id) || !gab;
+  const ganzAus = Object.keys(UEBERSICHT_TEILE).filter(k => {
+    const {ampel, ring} = UEBERSICHT_TEILE[k];
+    return (aus.includes(ampel) || aus.includes(ring)) && teilAus(ampel, mitGrenze()) && teilAus(ring, !einOrt());
+  });
+  return {folge: [...new Set([...folge, ...ids])], aus: bekannt([...aus, ...ganzAus])};
 }
 // Karten für die Liste der Einstellungen in der gemerkten Folge, nur die es gibt.
 function uebersichtListe() {
@@ -220,6 +226,15 @@ function uebersichtSchieben(id, schritt) {
   if (i < 0 || j < 0 || j >= da.length) return false;
   const a = stand.folge.indexOf(id), b = stand.folge.indexOf(da[j]);
   [stand.folge[a], stand.folge[b]] = [stand.folge[b], stand.folge[a]];
+  speicher.s(UEBERSICHT_SPEICHER, JSON.stringify(stand));
+  return true;
+}
+// Setzt die Folge der gelisteten Karten auf ids (Ziehen am Griff, D9): Die gelisteten Karten tauschen nur unter sich die Plätze, Karten, deren Modul aus ist,
+// bleiben an ihrem. Rückgabe false (nichts gespeichert), wenn ids nicht genau die gelisteten Karten sind.
+function uebersichtFolgeSetzen(ids) {
+  const stand = uebersichtLesen(), da = uebersichtListe().map(k => k.id);
+  if (ids.length !== da.length || !da.every(id => ids.includes(id))) return false;
+  da.map(id => stand.folge.indexOf(id)).sort((x, y) => x - y).forEach((platz, i) => { stand.folge[platz] = ids[i]; });
   speicher.s(UEBERSICHT_SPEICHER, JSON.stringify(stand));
   return true;
 }

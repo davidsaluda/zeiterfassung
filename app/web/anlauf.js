@@ -8,6 +8,7 @@ new MutationObserver(liste => liste.forEach(m => m.addedNodes.forEach(k => {
 new MutationObserver(liste => liste.forEach(m => { if (m.target.matches?.(GEWAEHLT)) gewaehltMelden(m.target); }))
   .observe(document.documentElement, {attributes: true, attributeFilter: ["class"], subtree: true});
 $("#seitennav").innerHTML = BEREICHE.map(([b]) => navLink(b)).join("");
+$("#seitennav a[data-t=hilfe]")?.addEventListener("click", navHilfe);   // ?.: das Bündel unter node (Gegentests Sicherung) hat keine echte Seitenleiste
 // Tableiste: zwei gleich breite Hälften um den Stempelknopf (grundlage.css), damit er auch bei ungleich langen Namen mittig sitzt
 const FAB = `<button class="fab" id="fab" aria-label="Stempeluhr"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`;
 const NAV_MITTE = HANDY_NAV.indexOf("+");
@@ -23,6 +24,14 @@ const KOPF = "#huelle > header";
 // ob die Reiterleiste neben oder unter dem Titel steht (grundlage.css). Eine feste Kopfhöhe passte nur für eine der beiden Lagen.
 function kopfEndeMerken() { document.body.style.setProperty("--kopf-unten", Math.ceil($(KOPF).getBoundingClientRect().bottom + scrollY) + "px"); }
 new ResizeObserver(kopfEndeMerken).observe($(KOPF));
+// Höhe der klebenden Kopfleiste (Handy) als --kopfleiste-hoehe an <html> für scroll-padding-top: Fokus und Sprungziele rollen nie unter sie (WCAG 2.4.11).
+// Sie wächst mit Titel einer Unterseite, Jahreswahl und großer Schrift; eine feste Zahl passte nur für eine Lage.
+// Nur bei neuem Wert und erst im nächsten Bild: Ein Stil-Wechsel im Rückruf des Beobachters meldet WebKit sonst als „ResizeObserver loop“.
+function kopfleisteHoeheMerken() {
+  const wurzel = document.documentElement.style, hoehe = Math.ceil($(".kopfleiste").getBoundingClientRect().height) + "px";
+  if (hoehe !== wurzel.getPropertyValue("--kopfleiste-hoehe")) requestAnimationFrame(() => wurzel.setProperty("--kopfleiste-hoehe", hoehe));
+}
+new ResizeObserver(kopfleisteHoeheMerken).observe($(".kopfleiste"));
 
 weitMq.addEventListener("change", darstellung);
 // Unterseite: immer zur übergeordneten Seite; kam man von dort, als Schritt zurück im Verlauf, sonst ohne neuen Eintrag (der Pfeil der Liste pendelte sonst
@@ -69,13 +78,15 @@ function versionZeigen() { if (!APP_VERSION) return; $("#app-version").textConte
 const SEITEN = {start: async () => (await Promise.all([browserWahlHtml(true), seiteStart()])).join(""), tag: seiteTag, monat: seiteMonat, woche: seiteWoche, horest: seiteHoRest, jahr: seiteJahr, urlaub: seiteUrlaub, krank: seiteKrank, steuer: seiteSteuer, export: seiteExport, sicherung: seiteSicherung, sync: seiteSync, einstellungen: seiteEinstellungen, hilfe: seiteHilfe, sondertage: seiteSondertage, monatsnachweis: seiteMonatsnachweis, suche: seiteSuche};
 // Handy-Design: Kopfleiste (Zurück, Jahr, Menü) bleibt oben stehen (CSS sticky); der Rahmen wird beim Scrollen hinterlegt
 window.addEventListener("scroll", () => document.body.classList.toggle("gescrollt", window.scrollY > 6), {passive: true});
+kuerzelLinkSetzen();                                        // Kürzel „?“ am Fußzeilen-Link nur, wenn die Kürzel an sind (stempeluhr.js)
 neuErsterStart(speicher.l("ho_appv", ""));                  // vor dem Merken der Version: ein neues Gerät sieht „Neu in dieser Version“ nie (darstellung.js)
 // Neue Version: gemerkte Seiten sofort verwerfen (vor dem ersten Zeichnen), sie können Markup der alten Version enthalten
 { const v = document.currentScript ? new URL(document.currentScript.src).searchParams.get("v") : "";
   if (v && speicher.l("ho_appv", "") !== v) { seitenCacheLeeren(); speicher.s("ho_appv", v); } }
 fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "") !== d.version) { seitenCacheLeeren(); speicher.s("ho_appv", d.version); } APP_VERSION = d.version; versionZeigen(); if (d.plattform === "desktop" && !d.fern) beendenKnopf();
   PLATTFORM = d.plattform || "server"; FERN = !!d.fern; if (MIT_SYNC.includes(PLATTFORM)) syncStart(); voreinstellungUebernehmen();
-  nachErsterSeite(() => { netzAutomatik(); githubAutomatik(); versionBeobachten(); });   // erst zeichnen, dann ins Netz (Befund „Start hängt“)
+  // erst zeichnen, dann ins Netz (Befund „Start hängt“); GitHub erst nach der Ablage: Vom eigenen Server (NETZ) geht GitHub nicht, githubSync lässt es dann
+  nachErsterSeite(() => { netzAutomatik().finally(githubAutomatik); versionBeobachten(); });
   nachErsterSeite(neuAnbieten);                         // „Neu in dieser Version“ erst, wenn die Version bekannt und die Seite gezeichnet ist
   if (["desktop", "android"].includes(PLATTFORM) && !FERN) nachErsterSeite(updateInstalliertMelden);   // einmal „Neue Version installiert“ nach einem Selbst-Update
   // Dienst-Skript (sw.js): Die Oberfläche bleibt im Gerät, die App startet vom Home-Bildschirm auch ohne Verbindung. Nur auf dem Server.
@@ -144,11 +155,12 @@ function sekundenTakt() {
 }
 setInterval(sekundenTakt, 1000);
 setInterval(quoteAmpelLaufend, QUOTE_AMPEL_TAKT);                    // Quote-Ampel mit der laufenden Uhr (bausteine/quote_ampel.js)
+setInterval(syncStatusLaufend, SYNC_STATUS_TAKT);                  // Statuszeile der Seite Synchronisieren (darstellung.js)
 if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     // die Übersicht fragt den Stand selbst ab
 // Zurück in der App (alle Fassungen): Stand der Uhr neu holen und, wenn „Gehen“ vergessen scheint, noch einmal fragen
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
-document.addEventListener("visibilitychange", lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
-document.addEventListener("visibilitychange", updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
+beimSichtwechsel(() => { if (!document.hidden) { quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
+beimSichtwechsel(lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
+beimSichtwechsel(updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
 
 // Auf- und Zuklappen: Jahr-Wahl (jp-auf) klebt am Monat; ein Abschnitt mit data-merken bleibt auf oder zu wie zuletzt gewählt (Schlüssel im Speicher,
 // etwa „Alle Vorschläge“ der Brückentage); data-auf ruft beim Aufklappen diese Aktion (etwa die Liste der Lizenzen, die erst dann lädt).
@@ -168,13 +180,18 @@ function feldFreiHolen(e) {
   if (e.target.matches?.(FELDER) && !e.target.closest("#blatt")) e.target.scrollIntoView({block: "nearest", inline: "nearest"});
 }
 document.addEventListener("focusin", feldFreiHolen);
+// Zeit- und Dauerfelder (data-zeit) beim Verlassen auf hh:mm schreiben (U1: Kurzformen wie 830 oder 1,5). In der Fangphase, damit die eigenen
+// blur-Handler der Formulare (Vorschau, Freigabe) schon den geschriebenen Wert lesen.
+function feldNormieren(e) {
+  if (e.target.matches?.("input[data-zeit]")) e.target.value = feldWert(e.target);
+}
+document.addEventListener("blur", feldNormieren, true);
 $("#sprung").onclick = () => $("#inhalt").focus();   // Tastatur: am Menü vorbei direkt zum Inhalt (kein Link: #inhalt wäre für die Seitenwahl eine Adresse)
 zeitWischen($("#inhalt"));                                    // Tag, Woche, Monat: waagrecht wischen blättert (bausteine/zeitnavi.js)
 $("#blatt").onclick = e => { if (e.target.id === "blatt") blattZu(); };
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { blattZu(); return; }
-  const prim = $("#blatt.auf .knoepfe button.prim") || (document.activeElement?.closest("#tag-daneben") && $("#tag-daneben .knoepfe button.prim"));
-  if (e.key === "Enter" && prim && document.activeElement?.matches(":is(#blatt, #tag-daneben) input:not([type=checkbox])")) { e.preventDefault(); document.activeElement.blur(); prim.click(); return; }
+  if (enterImBlatt(e)) return;                                                       // Enter im Blatt (bausteine/blatt.js)
   if ((e.key === "Enter" || e.key === " ") && document.activeElement?.matches(TIPPBAR)) { e.preventDefault(); document.activeElement.click(); return; }
   if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") || $("#blatt").classList.contains("auf")) return;
   if (rueckTaste(e)) return;                                                         // Strg+Z / ⌘+Z bei offener Rückgängig-Leiste
@@ -190,8 +207,8 @@ document.addEventListener("keydown", e => {
 
 api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; die Übersicht fragt selbst
 
-const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, monatOeffnen, exportHeute, neuLaden, appBeenden, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, personAbmelden, personUmbenennen, benutzerAendern, selbstLoeschen, adminLoeschen, adminPasswort, adminSperren, adminRolle, adminNeuAnlegen, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zuHeute, handyDateiWaehlen, handyWiederDatei, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncGeraetName, brueckeEintragen, krankEintragen, hilfeZuSeite, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen};
-const WECHSEL = {abmeldeFrageSchalten, kuerzelSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyDateiName, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
+const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, selbstLoeschen, adminLoeschen, adminPasswort, adminSperren, adminRolle, adminNeuAnlegen, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
+const WECHSEL = {abmeldeFrageSchalten, kuerzelSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
 document.addEventListener("click", ev => {
   const e = ev.target.closest && ev.target.closest("[data-klick]");
   if (!e || e.disabled || beschaeftigt(e)) return;
@@ -206,6 +223,12 @@ function schalterZeileTippen(ev) {
   if (s && !s.disabled && !ev.target.closest("a, button, input, select, textarea, label, summary")) s.click();
 }
 document.addEventListener("click", schalterZeileTippen);
+// Ziehen mit dem Zeiger (D9): Ein Element mit data-ziehen="<Name>" startet mit der linken Taste die Funktion aus ZIEHEN (Griff in „Kacheln anpassen“).
+const ZIEHEN = {uebersichtZiehen};
+document.addEventListener("pointerdown", ev => {
+  const e = ev.button === 0 && ev.target.closest?.("[data-ziehen]"), f = e && ZIEHEN[e.dataset.ziehen];
+  if (f) f(ev, e);
+});
 document.addEventListener("change", ev => {
   const e = ev.target, f = e.dataset && WECHSEL[e.dataset.wechsel];
   if (f) f(e.type === "checkbox" ? e.checked : e.value, e);

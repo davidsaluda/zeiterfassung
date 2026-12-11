@@ -234,7 +234,7 @@ class DokuUndHilfeOhneBeamtenVorlage(unittest.TestCase):
         self.assertIn("stellt hier auch Kind krank auf Beamte Bayern um", text)   # Kopplung nur beim ersten Start (Entscheidung des Entwicklers 29.11.2026)
 
     def test_hinweis_einstellungen_verspricht_kein_dienst_eintragen(self):
-        karte = block(lesen("seiten/einstellungen_arbeitszeit.js"), "function regelnKarte(")
+        karte = block(lesen("seiten/einstellungen_arbeitszeit.js"), "function arbeitszeitGruppe(")   # U7: Gruppe „Arbeitszeit“ der Karte Regeln
         hinweis = karte.split("Vorlage:")[1].split("</p>")[0]
         self.assertNotIn("Kind krank in ihren Karten ein", hinweis)
         self.assertIn("Dienstverhältnis bleibt", hinweis)

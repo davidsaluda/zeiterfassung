@@ -6,7 +6,10 @@ import hmac
 import json
 import os
 import re
+import secrets
 import socket
+import threading
+import time
 
 from daten import sicherung
 from routen.eingabe import Fehler, MIT_ADRESSE, plattform
@@ -24,6 +27,19 @@ ERSTE_NACHWEISE = "erste-nachweise.json"
 ERSTE_NACHWEISE_MAX = 1000
 ADRESSE = re.compile(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?")  # Adresse des eigenen Servers für den Sync (Desktop)
 ANMELDE_MAX = 200                                         # längster Benutzername für die Anmeldung am Anmeldedienst
+# Zufallszahl der Liste für den Lese-Nachweis (seit 10.12.2026, S2): ohne Speicher, mit Zeit und Prüfwert aus einem Geheimnis je Start.
+# So kann keine Flut von Listen-Abrufen die Zufallszahl eines echten Geräts verdrängen. Nach einem Neustart holt das Gerät einfach eine neue Liste.
+LESE_VERSUCHE = 20                                          # falsche Lese-Nachweise je Absender im LESE_FENSTER, danach 429 (Raten bremsen)
+LESE_FENSTER = 600                                          # Sekunden
+_lese_fehler: dict = {}                                     # Absender -> (Zahl, seit) der falschen Lese-Nachweise
+_LESE_SCHLOSS = threading.Lock()
+ZUFALL_FRIST = 300                                          # Sekunden, so lange gilt eine Zufallszahl (ein Lauf liest alle Dateien damit)
+_ZUFALL_GEHEIM = secrets.token_bytes(32)
+GITHUB_FEIN = "github_pat_"                                 # nur fein abgestufte Tokens (seit 10.12.2026, S7): ein klassisches ghp_ deckt alle Repos ab
+GITHUB_NUR_FEIN = ("GitHub: Bitte ein fein abgestuftes Token nehmen (beginnt mit github_pat_), nur für dieses Repo mit „Contents: Read and write“. "
+                   "Ein klassisches Token (ghp_…) nimmt die App nicht an: Es dürfte in alle Repos des Kontos.")
+GITHUB_OEFFENTLICH = ("Dieses Repo ist öffentlich. Bitte das Repo bei GitHub auf privat stellen und dann noch einmal verbinden: "
+                      "Sonst kann jeder die verschlüsselten Sync-Dateien holen.")
 NICHT_ERREICHBAR = "Unter dieser Adresse antwortet die Zeiterfassung nicht. Bitte Adresse und Verbindung prüfen."
 
 
@@ -38,13 +54,16 @@ def _github_angaben(w) -> tuple:
 
 
 def github_verbinden(w) -> dict:
-    """Die Angaben für geraet.json: verbinden (nach einer Probe bei GitHub) oder trennen (None)."""
+    """Die Angaben für geraet.json: verbinden (nach einer Probe bei GitHub) oder trennen (None). Seit 10.12.2026 (S7) nur mit fein abgestuftem Token
+    (GITHUB_NUR_FEIN, vor jeder Anfrage) und privatem Repo (GITHUB_OEFFENTLICH); schon verbundene Geräte bleiben verbunden."""
     if w is None:
         return {"github_repo": "", "github_token": "", "github_privat": True}
     try:
         repo, token = _github_angaben(w)
     except ValueError:
         raise Fehler("GitHub: das Repo als konto/name angeben (zum Beispiel ich/zeiterfassung-daten) und das Token ganz einfügen")
+    if not token.startswith(GITHUB_FEIN):
+        raise Fehler(GITHUB_NUR_FEIN)
     try:
         probe = sicherung.GitHubZiel(repo, token).pruefen()
     except FileNotFoundError:
@@ -53,6 +72,8 @@ def github_verbinden(w) -> dict:
         raise Fehler("GitHub ist nicht erreichbar oder lehnt das Token ab. Bitte Verbindung und Token prüfen.")
     if not probe["schreiben"]:
         raise Fehler("Das Token darf in dieses Repo nicht schreiben. Es braucht für dieses Repo die Berechtigung „Contents: Read and write“.")
+    if not probe["privat"]:
+        raise Fehler(GITHUB_OEFFENTLICH)
     return {"github_repo": repo, "github_token": token, "github_privat": probe["privat"], "abgleich_auto": True}     # verbunden heißt: synchronisiert von selbst
 
 
@@ -100,14 +121,18 @@ def _ablage_summe(ziel, name: str) -> str:
     return summe
 
 
-def schreiben_pruefen(daten: str, ziel, name: str, roh: bytes, nachweis):
+def schreiben_pruefen(daten: str, ziel, name: str, roh: bytes, nachweis, absender: str = ""):
     """Darf diese Datei unter diesem Namen in die Ablage (seit 21.11.2026, Befund klein 5)? Ja, wenn der Nachweis mit dem Schlüssel dieses Hosts
     stimmt (der Schreiber kennt das Passwort). Seit 22.11.2026 (Entscheidung) kein anderer Weg mehr, auch nicht für ältere Geräte ohne Feld „nachweis“: Gekoppelte kennen den Schlüssel des Hosts, alle anderen
     fragen nach dem Passwort. Fehler(ABLAGE_NACHWEIS, 403) sonst; dann bleibt alles, wie es war.
     Ohne Schlüssel auf dem Host nimmt die Ablage nichts an: auf 8793 seit 30.11.2026, auf dem Server seit 09.12.2026 (Entscheidungen des Entwicklers,
     Server-Fund 16), mit Text ABLAGE_OHNE_PASSWORT (die Web-App zeigt den Text des Servers; NetzZiel erkennt den Fall an der fehlenden Ankündigung).
     Rückgabe: der Nachweis, wenn er an „keine Datei“ gebunden ist (nach dem Ablegen mit erstes_ablegen_merken vermerken), sonst None.
-    Ein schon so verbrauchter Nachweis gilt nicht noch einmal (Fehler 403 wie oben)."""
+    Ein schon so verbrauchter Nachweis gilt nicht noch einmal (Fehler 403 wie oben).
+    absender (seit 10.12.2026; leer: nicht zählen): falsche Nachweise zählen wie beim Lesen (lesen_pruefen) je Absender, danach 429 mit
+    sicherung.LESE_GESPERRT; sonst wäre das Schreiben das ungebremste Orakel zum Raten des Passworts."""
+    if absender and _lese_gesperrt(absender):
+        raise Fehler(sicherung.LESE_GESPERRT, 429, sicherung.LESE_SPERRE_KENNUNG)
     g = sicherung.geraet_lesen(daten)
     if not g["schluessel"]:
         raise Fehler(sicherung.ABLAGE_OHNE_PASSWORT, 403, sicherung.NACHWEIS_KENNUNG)
@@ -118,6 +143,66 @@ def schreiben_pruefen(daten: str, ziel, name: str, roh: bytes, nachweis):
         if vorher is None and nachweis in _erste_nachweise(daten):
             raise Fehler(sicherung.ABLAGE_NACHWEIS, 403, sicherung.NACHWEIS_KENNUNG)
         return nachweis if vorher is None else None
+    if absender and nachweis:                                # ohne Nachweis (Gerät ohne Passwort) ist es kein Rateversuch
+        _lese_fehler_zaehlen(absender)
+    raise Fehler(sicherung.ABLAGE_NACHWEIS, 403, sicherung.NACHWEIS_KENNUNG)
+
+
+def _zufall_pruefwert(zeit_zufall: str) -> str:
+    """Prüfwert der Ablage zu „Zeit-Zufall“ (HMAC mit dem Geheimnis dieses Starts, 16 Byte als Hex)."""
+    return hmac.digest(_ZUFALL_GEHEIM, zeit_zufall.encode(), "sha256")[:16].hex()
+
+
+def zufall_neu(jetzt: float = None) -> str:
+    """Frische Zufallszahl für die Liste der Ablage: „<Zeit hex>-<8 Byte Zufall>-<Prüfwert>“ (Form sicherung.ZUFALL). jetzt: nur für Tests."""
+    zeit_zufall = f"{int(time.time() if jetzt is None else jetzt):x}-{secrets.token_hex(8)}"
+    return f"{zeit_zufall}-{_zufall_pruefwert(zeit_zufall)}"
+
+
+def _zufall_gilt(zufall) -> bool:
+    """Stammt die Zufallszahl von dieser Ablage (Prüfwert) und ist sie jünger als ZUFALL_FRIST?"""
+    if not isinstance(zufall, str) or not sicherung.ZUFALL.fullmatch(zufall):
+        return False
+    zeit, zufall_teil, pruefwert = zufall.split("-")
+    alter = time.time() - int(zeit, 16)
+    return hmac.compare_digest(_zufall_pruefwert(f"{zeit}-{zufall_teil}"), pruefwert) and -ZUFALL_FRIST <= alter <= ZUFALL_FRIST
+
+
+def _lese_gesperrt(absender: str) -> bool:
+    """Hat der Absender LESE_VERSUCHE falsche Lese-Nachweise im laufenden LESE_FENSTER verbraucht? Abgelaufene Einträge fallen dabei weg."""
+    with _LESE_SCHLOSS:
+        jetzt = time.time()
+        for alt in [a for a, (_, seit) in _lese_fehler.items() if jetzt - seit > LESE_FENSTER]:
+            del _lese_fehler[alt]
+        return _lese_fehler.get(absender, (0, 0))[0] >= LESE_VERSUCHE
+
+
+def _lese_fehler_zaehlen(absender: str) -> None:
+    """Zählt einen falschen Lese-Nachweis des Absenders; das Fenster beginnt mit dem ersten."""
+    with _LESE_SCHLOSS:
+        zahl, seit = _lese_fehler.get(absender, (0, time.time()))
+        _lese_fehler[absender] = (zahl + 1, seit)
+
+
+def lesen_pruefen(daten: str, name: str, zufall, nachweis, absender: str = "") -> None:
+    """Darf diese Datei der Ablage gelesen werden (seit 10.12.2026, S2, Entscheidung des Entwicklers 09.12.2026)? Ja, wenn die Zufallszahl von dieser
+    Ablage stammt und noch gilt und der Nachweis (sicherung.lese_nachweis) mit dem Schlüssel dieses Hosts stimmt. Sonst Fehler 403 mit
+    NACHWEIS_KENNUNG: ohne Nachweis (ältere Fassung) mit ABLAGE_LESEN_ALT, mit falschem mit ABLAGE_NACHWEIS; ohne Passwort auf dem Host
+    ABLAGE_OHNE_PASSWORT wie beim Schreiben (schreiben_pruefen). absender (nur 8793, ohne Anmeldung; leer: nicht zählen): falsche Nachweise
+    zählen je Absender, nach LESE_VERSUCHE im LESE_FENSTER Fehler 429 mit sicherung.LESE_GESPERRT, sonst ließe sich das Passwort online ungebremst raten."""
+    if absender and _lese_gesperrt(absender):
+        raise Fehler(sicherung.LESE_GESPERRT, 429, sicherung.LESE_SPERRE_KENNUNG)
+    g = sicherung.geraet_lesen(daten)
+    if not g["schluessel"]:
+        raise Fehler(sicherung.ABLAGE_OHNE_PASSWORT, 403, sicherung.NACHWEIS_KENNUNG)
+    if not nachweis and not zufall:
+        raise Fehler(sicherung.ABLAGE_LESEN_ALT, 403, sicherung.NACHWEIS_KENNUNG)
+    if _zufall_gilt(zufall) and isinstance(nachweis, str) and nachweis.isascii():
+        erwartet = sicherung.lese_nachweis(bytes.fromhex(g["schluessel"]), bytes.fromhex(g["salz"]), zufall, name)
+        if hmac.compare_digest(erwartet, nachweis):
+            return
+    if absender and nachweis:                                # ohne Nachweis (Web-App ohne Passwort) ist es kein Rateversuch
+        _lese_fehler_zaehlen(absender)
     raise Fehler(sicherung.ABLAGE_NACHWEIS, 403, sicherung.NACHWEIS_KENNUNG)
 
 

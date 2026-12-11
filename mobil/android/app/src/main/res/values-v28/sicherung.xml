@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ab Android 9: Sicherung nur nach backup_rules.xml bzw. data_extraction_rules.xml (Google-Sicherung nur Ende-zu-Ende verschluesselt). -->
+<resources>
+    <bool name="sicherung_erlaubt">true</bool>
+</resources>

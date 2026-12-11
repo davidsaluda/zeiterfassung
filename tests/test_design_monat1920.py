@@ -96,25 +96,20 @@ class MonatKennzahlenKnoepfeSichtbar(unittest.TestCase):
         offen = "body[data-design=web][data-seite=monat].monat-grid:has(details.jp-auf[open])"
         self.assertIn("grid-template-columns:minmax(0,1fr)740px", "".join(bloecke(sehr, offen)))
         self.assertIn("grid-template-columns:1fr1fr", sehr)
-        prognose = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links>.card>details.jp-auf[open]"))
-        for teil in ("grid-column:2", "grid-row:3/-1"):   # Zeile 1 gehört dem Titel „Monatsübersicht“ (Einheitlichkeit 26.11.2026)
+        # Seit D5 (Plan 09.12.2026) ist die Prognose eine eigene Karte: sie steht in der rechten Spalte neben Monat und Zählern, über deren ganze Höhe
+        spalten = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links:has(details.jp-auf[open])"))
+        self.assertIn("grid-template-columns:1fr1fr", spalten)
+        prognose = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links:has(details.jp-auf[open])>.monat-prognose"))
+        for teil in ("grid-column:2", "grid-row:1/span3"):
             with self.subTest(teil=teil):
                 self.assertIn(teil, prognose)
-        # Monats-Prognose darüber in der rechten Spalte: links war die Karte sonst 670 px hoch und passte nicht mehr in 1920 × 900 (Befund 24.11.2026)
-        monat = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links>.card:has(>details.jp-auf[open])>.prognose"))
-        self.assertIn("grid-column:2", monat)
-        self.assertIn("grid-row:2", monat)
-        titel = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links>.card:has(>details.jp-auf[open])>h2"))
-        self.assertIn("grid-column:1/-1;grid-row:1", titel)                     # Titel über beiden Spalten
-        ring = "".join(bloecke(sehr, "body[data-design=web][data-seite=monat].links>.card:has(>details.jp-auf[open])>.hero"))
-        self.assertIn("grid-row:2/span2", ring)   # sonst hätte die erste Zeile die Höhe des Rings und die rechte Spalte begänne erst darunter
 
     def test_jahres_prognose_ab_1800_dicht(self):
         """Mit der Demo-Leiste (80 px) und 44-px-Knöpfen war die Karte bei 1920 × 900 626 px hoch und klebte nicht (248 + 646 + 12 > 900, Rückkehr der
         Rückmeldung 1900 × 906): In der offenen Jahres-Prognose neben den Kennzahlen sind Abstand oben, Überschrift der Varianten und Abstand unter
         den Varianten je 4 px knapper; die Knöpfe selbst bleiben mindestens 44 px hoch."""
         sehr = "".join(bloecke(norm(seiten_css(["monat"])), "@media(min-width:1800px)"))
-        innen = "body[data-design=web][data-seite=monat].links>.card>details.jp-auf[open]>.prognose"
+        innen = "body[data-design=web][data-seite=monat].monat-prognose>details.jp-auf[open]>.prognose"   # eigene Karte seit D5
         self.assertIn("margin-top:4px", "".join(bloecke(sehr, innen)))
         self.assertIn("margin:4px04px", "".join(bloecke(sehr, innen + ".var-titel")))
         self.assertIn("margin-bottom:4px", "".join(bloecke(sehr, innen + ".varianten")))
@@ -147,3 +142,88 @@ class MonatKlebtImFenster(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SichtungZehnter(unittest.TestCase):
+    """Sichtung des vollen Design-Laufs 10.12.2026: Monat bei 1920 px (Verlauf unter dem Kalender), Quote-Kopf in schmalen Karten
+    (Statuszeile über Ring und Text), Prognose-Karte am Handy mit Innenabstand oben, Gleitzeit-Kachel der Übersicht mit Grenzlinien."""
+
+    def test_verlauf_unter_dem_kalender(self):
+        """Ab 1512 px steht die Kennzahlen-Spalte über zwei Zeilen rechts, der Gleitzeit-Verlauf links unter dem Kalender (vorher 300 px Leerfläche)."""
+        breit = "".join(bloecke(norm(seiten_css(["monat"])), BREIT))
+        self.assertIn("grid-row:1/span2", "".join(bloecke(breit, "[data-seite=monat].monat-grid.links")))
+        self.assertIn("grid-column:1", "".join(bloecke(breit, "[data-seite=monat].monat-grid>:not(.rechts,.links)")))
+
+    def test_statuszeile_ueber_ring_in_schmalen_karten(self):
+        """Karte höchstens 400 px breit (Handy, Monatsspalte ab 1512 px): Ampel über die ganze Breite, Ring links, Text rechts."""
+        grund = norm(web_datei("grundlage.css"))
+        self.assertIn(".card:not(.kachel):has(>.hero.quote-ampel){container:quote/inline-size}", grund)
+        block = "".join(bloecke(grund, "@containerquote(max-width:400px)"))
+        self.assertIn("grid-column:1/-1;grid-row:1", block)
+        self.assertIn(".txt{display:contents}", block)
+
+    def test_grosse_schrift_ring_ueber_dem_text(self):
+        """Schrift 200 % (Lauf 10.12.2026, 397 Befunde „abgeschnitten“): neben dem gewachsenen Ring blieben 70 px für den Text. Ist die Karte
+        schmaler als 15 Schriftgrade (Messung in em der Karte, wächst mit der Schrift), stehen Ring und Text untereinander in einer Spalte."""
+        grund = norm(web_datei("grundlage.css"))
+        block = "".join(bloecke(grund, "@containerquote(width<15em)"))
+        self.assertIn(".card>.hero:has(.quote-ampel){grid-template-columns:minmax(0,1fr)}", block)
+        for teil in ("b{grid-column:1;grid-row:3}", "span:not(.chip){grid-column:1;grid-row:4}", ".chip{grid-column:1;grid-row:5}"):
+            self.assertIn(teil, block)
+        self.assertLess(grund.index("@containerquote(max-width:400px)"), grund.index("@containerquote(width<15em)"))   # später: gewinnt bei gleicher Stärke
+
+    def test_prognose_karte_am_handy_mit_innenabstand(self):
+        css = norm(seiten_css(["monat"]))
+        self.assertIn(".links>.card.monat-prognose>.prognose{margin-top:var(--card-prognose-oben,0)}", css)   # stärker als body[data-design=handy] .card>.prognose
+        self.assertIn("body[data-design=handy].card{--card-prognose-oben:var(--a-4);", css)
+
+    def test_gleitzeit_kachel_mit_grenzlinien(self):
+        """Achsentexte bleiben weg (Sparkline, D4/D16), die Grenzlinien ±Grenze sind wieder zu sehen (Skizze R3)."""
+        start = norm(web_datei("seiten/start.css"))
+        versteckt = re.search(r"\.dash\.kachel>\.mv:is\(([^)]*)\)\{display:none\}", start)
+        self.assertTrue(versteckt)
+        self.assertNotIn(".grenze", versteckt.group(1))
+
+
+class GleitzeitKachelFlach(unittest.TestCase):
+    """Sichtung 10.12.2026: In der Gleitzeit-Kachel stand die Linie klein neben dem Konto, „Stand heute“ ganz unten, dazwischen 100 bis 150 px leer."""
+
+    def setUp(self):
+        """Liest die Stile der Übersicht ohne Leerraum."""
+        self.start = norm(web_datei("seiten/start.css"))
+
+    def test_linie_ueber_die_volle_breite(self):
+        self.assertNotIn(".dash.k-gleitzeit>.mv{grid-column:2", self.start)
+
+    def test_ohne_leere_raender_des_bilds(self):
+        """Die Ränder der Zeichnung für die ausgeblendeten Achsentexte fallen weg: die Kachel schneidet die viewBox zu (beim ersten Zeichnen und beim
+        Einpassen), nicht per CSS (ein beschnittenes Bild ragte für die Messung aus der Kachel)."""
+        js = web_datei("bausteine/gleitzeit_verlauf.js")
+        self.assertIn("gzKachelSvg(v, GZ_BREITE)", js)
+        self.assertIn("kachel ? gzKachelSvg(v, breite, schrift, pfeilSchrift)", js)
+        self.assertNotIn("overflow:hidden", "".join(re.findall(r"\.k-gleitzeit[^{]*\{[^}]*\}", self.start)))
+
+
+class SichtungElfter(unittest.TestCase):
+    """Zweite Sichtung 11.12.2026."""
+
+    def test_entfernen_mit_innenabstand(self):
+        """„Entfernen“ unter „Meine Geräte“ ist ein Textknopf: Innenabstand wie die anderen Knöpfe der Zeile (.zeile>button.gef hat 0 für die ✕-Knöpfe)."""
+        css = norm(web_datei("seiten/einstellungen.css"))
+        self.assertIn(".zeile.geraet>button.gef{padding:var(--behaelter-pad,016px)}", css)
+
+    def test_quote_kopf_am_handy_bei_jeder_breite(self):
+        """Handy 768 px (Karte etwa 690 px): Der Kopf stand mit zentriertem Ring und 130-px-Textspalte da, weil seit dem Container der Karte die
+        Regeln ab 400 und 560 px Container (Web-Kopf) griffen. Am Handy gilt der schmale Kopf bei jeder Breite, schwächer als die große Schrift,
+        und die Web-Regeln lassen ihn aus."""
+        grund = norm(web_datei("grundlage.css"))
+        handy = ":where(body[data-design=handy].card:not(.kachel))>.hero:has(.quote-ampel)"
+        self.assertIn(handy + "{display:grid;grid-template-columns:autominmax(0,1fr)", grund)
+        self.assertIn(handy + ".quote-ampel{grid-column:1/-1;grid-row:1", grund)
+        self.assertIn(handy + ">.txt{display:contents}", grund)
+        self.assertLess(grund.index(handy), grund.index("@containerquote(width<15em)"))
+        ohne = ".hero:not(:where(body[data-design=handy].card:not(.kachel)>.hero:has(.quote-ampel)))"
+        for breite in ("400", "560"):
+            block = "".join(bloecke(grund, f"@container(min-width:{breite}px)"))
+            self.assertNotRegex(block, r"(^|\})\.hero[{ .]")
+            self.assertIn(ohne + "{", block)

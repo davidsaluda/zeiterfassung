@@ -158,13 +158,13 @@ class Charaktere(unittest.TestCase):
         """Die Flecken von Aurora haben hell einen vollen Kern (--aurora-kern, Runde 2: am PC mehr Farbe), dunkel keinen (dort schon klar)."""
         css = css_flach()
         self.assertGreater(float(re.search(r":root\{color-scheme:light;.*?--aurora-kern:([0-9.]+)%", css).group(1)), 0)
-        for anfang in ("@mediascreen{:root[data-theme=dark]{", "@mediascreenand(prefers-color-scheme:dark){"):
+        for anfang in ("@mediascreen{:root[data-theme=dark]{",):
             block = css[css.index(anfang):css.index("}", css.index(anfang))]
             with self.subTest(satz=anfang):
                 self.assertIn("--aurora-kern:0%", block)
 
     def test_tx3_wie_css(self):
-        """TX3 dieser Prüfung ist das --tx-3 aus grundlage.css (Hell-Satz und Dunkel-Sätze), sonst prüft der Kontrast einen alten Wert."""
+        """TX3 dieser Prüfung ist das --tx-3 aus grundlage.css (Hell-Satz und Dunkel-Satz), sonst prüft der Kontrast einen alten Wert."""
         css = css_flach()
         self.assertEqual(re.search(r"--tx-3:(#[0-9a-f]{6})", css).group(1), TX3["hell"])
         self.assertEqual(set(re.findall(r"--tx-3:(#[0-9a-f]{6})", css)[1:]), {TX3["dunkel"]})
@@ -258,11 +258,13 @@ class Zustaende(unittest.TestCase):
     """Die Design-Prüfung hat je Hintergrund einen Zustand der Übersicht und die Auswahl unter Einstellungen › Aussehen."""
 
     def test_zustaende_vorhanden(self):
-        """start/hintergrund-verlauf, -aurora, -uni und einstellungen/aussehen-hintergrund (in der Liste mit Minus statt Schrägstrich)."""
+        """einstellungen/aussehen-hintergrund (in der Liste mit Minus statt Schrägstrich); die Zustände je Hintergrund entfielen am 10.12.2026
+        (Entscheidung des Entwicklers: nur Standard-Hintergrund)."""
         aus = subprocess.run([NODE, PRUEF_MJS, "--liste"], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
         namen = {z if isinstance(z, str) else z.get("name") for z in json.loads(aus.stdout)["zustaende"]}
-        for name in ("start-hintergrund-verlauf", "start-hintergrund-aurora", "start-hintergrund-uni", "einstellungen-aussehen-hintergrund"):
-            self.assertIn(name, namen)
+        self.assertIn("einstellungen-aussehen-hintergrund", namen)
+        for name in ("start-hintergrund-verlauf", "start-hintergrund-aurora", "start-hintergrund-uni"):
+            self.assertNotIn(name, namen)
 
 
 if __name__ == "__main__":

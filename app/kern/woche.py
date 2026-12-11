@@ -56,14 +56,16 @@ def _beginn(db, alle, ohne_ab: bool = False):
     return sw.ab if sw else (alle[0].datum if alle else None)
 
 
-def _summe(db, bis: date, fn, ohne_ab: bool = False) -> int:
-    """Summe der Tageswerte vom Beginn der Konten (_beginn) bis „bis“, 0 davor. Die laufende Summe je Tag wird gemerkt, solange sich Daten und Regeln
-    nicht ändern (eine Wochenansicht fragt das Konto mehrfach ab; ohne Merken wird jedes Mal ab dem ersten Jahr neu gerechnet).
-    ohne_ab: so, als gäbe es keine Startwerte (für das Löschen von „ab“), mit eigenem Merker."""
+def _laufend(db, bis: date, fn, ohne_ab: bool = False) -> tuple:
+    """Beginn der Konten (_beginn) und die laufenden Summen der Tageswerte fn ab dort, mindestens bis „bis“ (Eintrag i = Summe bis Beginn + i);
+    (Beginn, []) ohne Beginn oder wenn „bis“ davor liegt. Die Summen werden gemerkt, solange sich Daten und Regeln nicht ändern (eine Wochenansicht
+    fragt das Konto mehrfach ab; ohne Merken wird jedes Mal ab dem ersten Jahr neu gerechnet). Die Liste nur lesen: Sie wächst später weiter.
+    ohne_ab: so, als gäbe es keine Startwerte (für das Löschen von „ab“), mit eigenem Merker. Ein eigener Regelstand des Threads (Vorschau einer
+    Regeländerung) hat einen eigenen Merker, sonst rechnete die nächste normale Anfrage wieder ab dem ersten Tag."""
     regelstand = (konfig.regelstand_nr(), date.today())
     with db.lock, _SCHLOSS:                                 # erst die Datenbank, dann der Merker: dieselbe Reihenfolge wie Schreiber unter db.lock
         memo = db.__dict__.setdefault("_summen", {})
-        schluessel = (fn.__name__, ohne_ab)
+        schluessel = (fn.__name__, ohne_ab, konfig.eigener_stand_aktiv())
         m = memo.get(schluessel)
         if m is None or m["gen"] != db.gen or m["regelstand"] != regelstand:
             gen = db.gen                                     # vor dem Lesen festhalten: Wird währenddessen gespeichert, gilt der Merker als veraltet
@@ -75,14 +77,28 @@ def _summe(db, bis: date, fn, ohne_ab: bool = False) -> int:
             m = {"gen": gen, "regelstand": regelstand, "nach": {t.datum: t for t in alle}, "start": start, "kum": kum, "eigene": {}, "abschnitte": db.abschnitte()}
             memo[schluessel] = m
         if m["start"] is None or bis < m["start"]:
-            return 0
+            return m["start"], []
         n, kum = (bis - m["start"]).days + 1, m["kum"]
         while len(kum) < n:
             d = m["start"] + timedelta(days=len(kum))
             if d.year not in m["eigene"]:
                 m["eigene"][d.year] = db.eigene_frei_tage(d.year)
             kum.append((kum[-1] if kum else 0) + fn(d, m["nach"].get(d), m["eigene"][d.year], m["abschnitte"]))
-        return kum[n - 1]
+        return m["start"], kum
+
+
+def _summe(db, bis: date, fn, ohne_ab: bool = False) -> int:
+    """Summe der Tageswerte fn vom Beginn der Konten bis „bis“, 0 davor (gemerkt, siehe _laufend)."""
+    start, kum = _laufend(db, bis, fn, ohne_ab)
+    return kum[(bis - start).days] if kum else 0
+
+
+def tagessalden(db, bis: date) -> dict:
+    """Gleitzeit-Saldo je Tag (saldo_tag) vom Beginn der Konten bis „bis“: {Datum: Minuten}, leer ohne Beginn. Für die Vorschau einer
+    Regeländerung (welche Tage ändern sich); aus denselben laufenden Summen wie das Konto (_laufend)."""
+    start, kum = _laufend(db, bis, saldo_tag)
+    n = (bis - start).days + 1 if kum else 0
+    return {start + timedelta(days=i): kum[i] - (kum[i - 1] if i else 0) for i in range(n)}
 
 
 def startsaldo(db) -> int:

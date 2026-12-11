@@ -16,6 +16,7 @@ from unittest import mock
 from daten import demo
 from daten import sicherung
 from daten import sync
+from routen import routen_sync
 from tests.speicherziel import TestZiel  # noqa: E402
 from tests import testhilfen
 
@@ -26,6 +27,11 @@ EDGE_WINDOWS = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (K
 FIREFOX_LINUX = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0"
 SAFARI_MAC = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15")
 NAME_VERBOTEN_BEISPIELE = ("\x85", "\x9b", " ", " ", "؜")   # C1-Steuerzeichen, Zeilentrenner, arabisches Bidi-Zeichen
+
+
+def name_setzen(daten_ordner, name):
+    """Setzt den eigenen Gerätenamen über den Weg der Route PUT /api/abgleich (SyncRouten._sync_einstellen): prüfen, dann in der Gerätedatei ablegen."""
+    routen_sync.SyncRouten()._sync_einstellen(daten_ordner, {"geraet_name": name})
 
 
 class ZweiGeraete(unittest.TestCase):
@@ -60,7 +66,7 @@ class ZweiGeraete(unittest.TestCase):
 class AngabenInDerSyncDatei(ZweiGeraete):
     """Prüft Name, Fassung und Modell eines Geräts in der Sync-Datei, ohne den Namen lesbar abzulegen, und alte Dateien ohne Angaben."""
     def test_anderes_geraet_zeigt_name_fassung_und_modell(self):
-        sync.geraet_name_setzen(self.ordner_a, "Diensthandy")
+        name_setzen(self.ordner_a, "Diensthandy")
         self.sync_a(HO_PLATTFORM="android", HO_GERAET="Google Pixel 8")
         g = self.andere_von_b()[0]
         self.assertEqual((g["eigener_name"], g["fassung"], g["modell"], g["alt"]), ("Diensthandy", "android", "Google Pixel 8", False))
@@ -72,7 +78,7 @@ class AngabenInDerSyncDatei(ZweiGeraete):
         self.assertEqual((g["eigener_name"], g["fassung"]), ("", "desktop"))
 
     def test_name_steht_weder_im_dateinamen_noch_lesbar_in_der_datei(self):
-        sync.geraet_name_setzen(self.ordner_a, "Laptop Zuhause")
+        name_setzen(self.ordner_a, "Laptop Zuhause")
         self.sync_a(HO_PLATTFORM="desktop")
         for name, roh in self.ziel.dateien.items():
             self.assertNotIn("Laptop", name)
@@ -126,7 +132,7 @@ class AngabenInDerSyncDatei(ZweiGeraete):
         vorher = self.ziel.dateien[self.datei_a()]
         self.sync_a(HO_PLATTFORM="desktop")
         self.assertIs(self.ziel.dateien[self.datei_a()], vorher)          # ohne Änderung kein neuer Upload (keine Zeit in den Angaben)
-        sync.geraet_name_setzen(self.ordner_a, "Rechner Büro")
+        name_setzen(self.ordner_a, "Rechner Büro")
         self.sync_a(HO_PLATTFORM="desktop")
         self.assertIsNot(self.ziel.dateien[self.datei_a()], vorher)
         self.assertEqual(self.andere_von_b()[0]["eigener_name"], "Rechner Büro")
@@ -146,7 +152,7 @@ class AngabenInDerSyncDatei(ZweiGeraete):
         self.assertEqual(self.andere_von_b()[0]["modell"], "Google Pixel 8")
 
     def test_dieses_geraet_kennt_eigenen_namen_fassung_und_modell(self):
-        sync.geraet_name_setzen(self.ordner_a, "Diensthandy")
+        name_setzen(self.ordner_a, "Diensthandy")
         with mock.patch.dict(os.environ, {"HO_PLATTFORM": "android", "HO_GERAET": "Google Pixel 8"}):
             self.assertEqual(sync.eigene_angaben(sicherung.geraet_lesen(self.ordner_a)),
                              {"name": "Diensthandy", "fassung": "android", "modell": "Google Pixel 8"})
@@ -160,18 +166,18 @@ class NamePruefen(unittest.TestCase):
         self.addCleanup(self.t.cleanup)
 
     def test_gueltig_ohne_raender_und_unsichtbare_zeichen(self):
-        sync.geraet_name_setzen(self.t.name, "  Dienst​handy ")
+        name_setzen(self.t.name, "  Dienst​handy ")
         self.assertEqual(sicherung.geraet_lesen(self.t.name)["geraet_name"], "Diensthandy")
 
     def test_leer_heisst_vorgabe(self):
-        sync.geraet_name_setzen(self.t.name, "Alt")
-        sync.geraet_name_setzen(self.t.name, "")
+        name_setzen(self.t.name, "Alt")
+        name_setzen(self.t.name, "")
         self.assertEqual(sicherung.geraet_lesen(self.t.name)["geraet_name"], "")
 
     def test_zu_lang_steuerzeichen_und_kein_text_abgelehnt(self):
         for falsch in ("x" * (sync.GERAET_NAME_MAX + 1), "a\nb", "a\x00b", "a‮b", *(f"a{z}b" for z in NAME_VERBOTEN_BEISPIELE), 5, None, ["x"]):
             with self.subTest(name=falsch), self.assertRaises(sync.SyncFehler):
-                sync.geraet_name_setzen(self.t.name, falsch)
+                name_setzen(self.t.name, falsch)
         self.assertEqual(sicherung.geraet_lesen(self.t.name)["geraet_name"], "")
 
 
@@ -257,6 +263,19 @@ class DemoGeraete(unittest.TestCase):
     def test_gleicher_samen_gleiche_liste(self):
         eins, zwei = (demo.beispiel_geraete(random.Random(4), "desktop", date(2031, 6, 18)) for _ in range(2))
         self.assertEqual(eins, zwei)
+
+    def test_stand_zaehlt_wie_die_liste(self):
+        """Sichtung 11.12.2026: Die Statuszeile nannte „4 Geräte · 0 andere Geräte gelesen“ neben drei Beispielgeräten. Der letzte erfolgreiche Lauf
+        liest in der Demo die Beispielgeräte; ein fehlgeschlagener und gar keiner bleiben, wie sie sind."""
+        andere = demo.beispiel_geraete(random.Random(4), "browser", date(2031, 6, 18))
+        lauf = {"zeit": "2031-06-18T09:00:00", "ok": True, "fehler": "", "geraete": 0, "uebernommen": 2}
+        st = demo.sync_stand({"letzter": lauf, "geraete_aktiv": 1, "auto": True}, andere)
+        self.assertEqual((st["andere_geraete"], st["geraete_aktiv"], st["letzter"]["geraete"], st["letzter"]["uebernommen"], st["auto"]),
+                         (andere, len(andere) + 1, len(andere), 2, True))
+        self.assertEqual(lauf["geraete"], 0)                                   # der echte Stand bleibt unberührt
+        fehl = {**lauf, "ok": False}
+        self.assertEqual(demo.sync_stand({"letzter": fehl}, andere)["letzter"], fehl)
+        self.assertIsNone(demo.sync_stand({"letzter": None}, andere)["letzter"])
 
 
 if __name__ == "__main__":

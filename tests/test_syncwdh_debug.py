@@ -246,7 +246,7 @@ def web(programm: str) -> dict:
     prog = "\n".join([
         "let ZEITGEBER = [], AUFRUFE = [], ANTWORT = {}, FEHLER = null, STAFFEL = [60, 300, 900];",
         "function setTimeout(f, ms) { ZEITGEBER.push(ms); return ZEITGEBER.length; } function clearTimeout() {}",
-        "const document = {hidden: false}; let LETZTER_OFFEN = false; const syncErlaubt = () => true, autoLokal = () => true, ohneNetz = () => false;",
+        "const document = {hidden: false}; let LETZTER_OFFEN = false, NETZ = false; const syncErlaubt = () => true, autoLokal = () => true, ohneNetz = () => false;",
         "function neuZeichnen() {} function syncSymbol() {}",
         "async function api(m, p) { AUFRUFE.push(p); if (p === '/abgleich') return {github: true, passwort: true};"
         " if (FEHLER) throw FEHLER; return ANTWORT; }",

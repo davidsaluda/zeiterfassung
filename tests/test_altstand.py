@@ -103,6 +103,7 @@ GEWOLLT_FELDER = {("GET", "/api/abgleich"): {"andere_geraete": "Liste der Gerät
 SYNC_DATEI = "Debugging 29.11.2026, texte2 (Entscheidung des Entwicklers): sichtbar überall „Sync-Datei“ statt „Synchronisierungsdatei“"
 SYNCHRONISIEREN = "ab-wortwahl 01.12.2026 (Entscheidung des Entwicklers): sichtbar „Synchronisieren“ statt „Synchronisierung“"
 OHNE_ECHO = "Debugging 05.12.2026: Fehlermeldungen nennen die Eingabe nicht mehr (Schutz vor Echo ungeprüfter Eingaben)"
+ZWOELF_ZEICHEN = "Sicherheit S2 (Entscheidung des Entwicklers 09.12.2026): neue Sync-Passwörter mindestens 12 Zeichen, alte bleiben gültig"
 WINDOWS_APP = "Debugging 29.11.2026, texte2 (Entscheidung des Entwicklers): das Programm am Rechner heißt sichtbar überall „Windows-App“"
 GEWOLLT_TEXTE = {"Das ist keine Synchronisierungsdatei dieser App (erwartet: abgleich-….zsich)": ("Das ist keine Sync-Datei dieser App (erwartet: abgleich-….zsich)", SYNC_DATEI),
                  "Noch keine Synchronisierungsdatei. Erst „Jetzt synchronisieren“ wählen.": ("Noch keine Sync-Datei. Erst „Jetzt synchronisieren“ wählen.", SYNC_DATEI),
@@ -112,11 +113,13 @@ GEWOLLT_TEXTE = {"Das ist keine Synchronisierungsdatei dieser App (erwartet: abg
                      ("Die Kopplung per Code gibt es nur in der Windows-App und in den Handy-Apps", WINDOWS_APP),
                  "Die Synchronisierung ist abgeschaltet (Einstellungen → Module und Profile).":
                      ("Das Synchronisieren ist abgeschaltet (Einstellungen → Module und Profile).", SYNCHRONISIEREN)}
+# Gewollt geänderte Zahl in einer Fehlermeldung: alter Text -> neuer Text; nur die Zahl ist anders (kein Begriffstausch).
+ZAHL_GEAENDERT = {"Das Passwort braucht mindestens 8 Zeichen (höchstens 200).": ("Das Passwort braucht mindestens 12 Zeichen (höchstens 200).", ZWOELF_ZEICHEN)}
 # Fehlermeldungen ohne Eingabe-Echo: alter Text -> neuer Text; der neue Text ist der alte ohne den Eingabe-Teil (kein Begriffstausch).
 ECHO_ENTFERNT = {"Ungültiges Datum „morgen“ (erwartet JJJJ-MM-TT)": ("Ungültiges Datum (erwartet JJJJ-MM-TT)", OHNE_ECHO),
                  "Ungültiges Datum „None“ (erwartet JJJJ-MM-TT)": ("Ungültiges Datum (erwartet JJJJ-MM-TT)", OHNE_ECHO),
                  "Unbekannte Einstellung: unbekannt": ("Unbekannte Einstellung", OHNE_ECHO)}
-TEXTE_NEU = {**GEWOLLT_TEXTE, **ECHO_ENTFERNT}
+TEXTE_NEU = {**GEWOLLT_TEXTE, **ECHO_ENTFERNT, **ZAHL_GEAENDERT}
 # Gewollt neue Regeln (Schlüssel in konfig.STANDARD): fallen vor dem Vergleich mit dem Golden Master aus Antworten und Sync-Datei heraus, alles andere bleibt Byte für Byte.
 GEWOLLT_NEUE_REGELN = {**dict.fromkeys(("zusatzurlaub_art", "zusatzurlaub_tage"), "Zusatzurlaub (23.11.2026): neue Regel, ab Werk „keiner“ und 0 Tage, rechnet "
                                        "also wie bisher; ältere Geräte überspringen sie und reichen sie weiter"),
@@ -218,9 +221,11 @@ GEWOLLT_NEU_TIEF = dict.fromkeys(("frist", "frist_vorbei", "frist_offen", "frist
 GEWOLLT_NEU_TIEF["wiederholen"] = "Debugging 29.11.2026 (syncwdh): Sync nach Fehlschlag nach 1, 5, 15 Minuten wiederholen (sync.WIEDERHOLEN_NACH)"
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("fehler_ziele",), "Debugging 30.11.2026 (syncwdh Runde 2): Fehler je Sync-Ziel (sync.fehler_ziele), die Warnung nennt das Ziel"))
 GEWOLLT_NEU_TIEF["sicherung_rot_tage"] = "Audit 2 Runde 2 (30.11.2026): Rot-Grenze der Sicherungs-Erinnerung in GET /api/konfig fürs Band der Web-App"
+GEWOLLT_NEU_TIEF["alt_tage"] = "Nacharbeit R3 10.12.2026: Grenze der Lage „Länger nicht synchronisiert“ der Sync-Statuszeile (zutun.SYNC_ALT_TAGE)"
 GEWOLLT_NEU_TIEF["fehler_text"] = "Audit 2 Runde 2 (30.11.2026): GET /api/abgleich nennt fehlgeschlagene Ziele als Text (zutun.sync_fehler_text)"
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("dienstbefreiung", "befreit", "befreit_min", "befreit_tage", "befreit_stunden", "befreit_eingetragen"),
                                      "Entscheidung des Entwicklers 09.12.2026: Dienstbefreiung (ganzer Tag und stundenweise) mit eigenem Zähler"))
+GEWOLLT_NEU_TIEF["befreit_gekappt"] = "U19 09.12.2026: Tageszeile meldet, wenn von der Dienstbefreiung weniger zählt als eingetragen (bericht._befreit_gekappt)"
 GEWOLLT_NEU_TIEF["fehlend"] = "Auftrag A7 25.11.2026: Liste der fehlenden Tage in „Zu tun“ (zutun._luecken)"
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("bleiben", "aus_konten"), "Debugging 29.11.2026: Urlaubsvorschau nennt je Konto, was danach bleibt, und die Herkunft des Angesparten Urlaubs (planung._jahr_zeile)"))
 # Seit 25.11.2026 (Wunsch): GET /api/woche liefert für die Seite Tag jeden Eintrag eines Tages einzeln, auch einen und Stunden ohne Uhrzeit.
@@ -247,6 +252,11 @@ GEWOLLT_OHNE_ANHANG = {("GET", "/api/export.json")}
 # Gewollt andere Antwort (Methode, Weg) -> (Felder, Grund). Sync-Fund 2 vom 08.12.2026: Löschen eines Abschnitts, den es nicht (mehr) gibt, meldete still ok.
 GEWOLLT_ANTWORT = {("DELETE", "/api/abschnitt/999999"): ({"status": 409, "form": {"fehler": "str"}, "wert": {"fehler": ABSCHNITT_INZWISCHEN}},
                                                          "Sync-Fund 2: alte Abschnitt-Nummer nach dem Synchronisieren, 409 statt stillem ok")}
+# Wie GEWOLLT_ANTWORT, aber nur für eine Fassung: (Plattform, Methode, Weg) -> (Antwortteile, Grund)
+GEWOLLT_ANTWORT_FASSUNG = {("server", "GET", "/api/ablage/abgleich-00000000000000c1.zsich"): (
+                       {"status": 403, "form": {"fehler": "str", "kennung": "str"}, "wert": {"fehler": sicherung.ABLAGE_OHNE_PASSWORT, "kennung": sicherung.NACHWEIS_KENNUNG}},
+                       "Sicherheit S2 (Entscheidung des Entwicklers 09.12.2026): Dateien der Ablage nur mit Lese-Nachweis, ohne Passwort am Server nie, "
+                       "auch nicht die Auskunft, ob es sie gibt")}
 ENTFALLEN = re.compile(r"/api/(monat/[^/]+/[^/]+\.(docx|odt|ods|md|txt|json|xml)|steuer/[^/]+\.(docx|odt|ods|md|txt|json|xml|csv)|export\.xml|kalender/\d+/\d+\.ics)")   # Monatskalender: Debugging 29.11.2026 (werkzeug2), kein Knopf, kein Aufrufer
 # Gewollt entfallen nur für eine Methode -> Status heute (Funde 08.12.2026): GET /api/freizeit war eine Kopie von GET /api/gleitzeit, die Oberfläche
 # liest dort (Nr. 9); POST und DELETE auf /api/buero lieferten still den Stand, nur GET und PUT gelten (Nr. 10)
@@ -534,7 +544,13 @@ class Ablage1825(MitApp):
         with app(self.daten, "server") as (aufruf, _):
             status, liste = aufruf("GET", "/api/ablage")
             self.assertEqual((status, [d["name"] for d in liste["dateien"]]), (200, [SYNC_DATEI_1825]))
-            self.assertEqual(aufruf("GET", f"/api/ablage/{SYNC_DATEI_1825}"), (200, binaer(SYNC_DATEI_1825)))
+            # seit 10.12.2026 (S2): ohne Passwort am Server keine Datei; mit Passwort nur mit Lese-Nachweis
+            self.assertEqual(aufruf("GET", f"/api/ablage/{SYNC_DATEI_1825}")[0], 403)
+            schluessel, salz = bytes.fromhex("11" * 64), bytes.fromhex("00" * 16)
+            sicherung.geraet_aendern(self.daten, salz=salz.hex(), schluessel=schluessel.hex(), runden=sicherung.RUNDEN_MIN)
+            zufall = aufruf("GET", "/api/ablage")[1]["nachweis"]["zufall"]
+            nachweis = sicherung.lese_nachweis(schluessel, salz, zufall, SYNC_DATEI_1825)
+            self.assertEqual(aufruf("GET", f"/api/ablage/{SYNC_DATEI_1825}?zufall={zufall}&nachweis={nachweis}"), (200, binaer(SYNC_DATEI_1825)))
 
 
 class Anmeldedienst1825(unittest.TestCase):
@@ -641,7 +657,8 @@ class GeraetSchluessel(MitApp):
             self.assertEqual((status, r["modul_aus"], r["letzter_offen"]), (200, True, False), r)
         gekoppelt = os.path.join(self.ordner, "gekoppelt")
         os.makedirs(gekoppelt)
-        server._koppel_merken(gekoppelt, server._koppel_inhalt({**sicherung.geraet_lesen(self.daten), **GITHUB_TEST}), True)
+        fein = {**GITHUB_TEST, "github_token": "github_pat_" + GITHUB_TEST["github_token"]}      # Koppeln nimmt nur fein abgestufte Tokens mit (S7)
+        server._koppel_merken(gekoppelt, server._koppel_inhalt({**sicherung.geraet_lesen(self.daten), **fein}), True)
         self.assertEqual(sicherung.geraet_lesen(gekoppelt)["github_repo"], GITHUB_TEST["github_repo"])
         for ordner in (self.daten, gekoppelt):
             with open(os.path.join(ordner, sicherung.GERAET_DATEI), encoding="utf-8") as f:
@@ -820,8 +837,8 @@ class Routen(unittest.TestCase):
     @staticmethod
     def _bezug_gewollt(a: dict) -> dict:
         """Bezug mit den gewollt anderen Werten aus GEWOLLT_WERT (jahre[0] ersetzt), ohne Vermerk und „geprüft“ in Woche, Monat und Gesamtexport (GEWOLLT_ENTFALLEN_TAG), ohne entfallene Module (konfig.MODULE_ENTFALLEN: Export
-        Markdown und Text, Entscheidung des Entwicklers vom 25.11.2026) in der Form von GET/PUT /api/konfig, ohne die weggefallenen Felder aus GEWOLLT_FELDER in der Form; ohne Anhang bei GEWOLLT_OHNE_ANHANG; ganze Antwortteile aus GEWOLLT_ANTWORT; Fehlertexte aus GEWOLLT_TEXTE neu."""
-        a = {**a, **GEWOLLT_ANTWORT.get((a["methode"], a["weg"]), ({}, ""))[0]}
+        Markdown und Text, Entscheidung des Entwicklers vom 25.11.2026) in der Form von GET/PUT /api/konfig, ohne die weggefallenen Felder aus GEWOLLT_FELDER in der Form; ohne Anhang bei GEWOLLT_OHNE_ANHANG; ganze Antwortteile aus GEWOLLT_ANTWORT; Fehlertexte aus GEWOLLT_TEXTE, ECHO_ENTFERNT und ZAHL_GEAENDERT neu."""
+        a = {**a, **GEWOLLT_ANTWORT.get((a["methode"], a["weg"]), ({}, ""))[0], **GEWOLLT_ANTWORT_FASSUNG.get((a["plattform"], a["methode"], a["weg"]), ({}, ""))[0]}
         if a["weg"].startswith(GEWOLLT_ENTFALLEN_WEGE) and "form" in a:
             a = {**a, "form": ohne_entfallene_tagfelder(a["form"])}
         form = a.get("form")

@@ -5,6 +5,9 @@
 .quote-ampel.ampel-gruen .qa-wert{color:var(--ok-t,var(--ok))}
 .quote-ampel.ampel-gelb .qa-wert{color:var(--gelb-t,var(--gelb))}
 .quote-ampel.ampel-rot .qa-wert{color:var(--rot-t,var(--rot))}
-div.quote-ampel{display:flex;flex-direction:column;gap:2px;margin:0 0 12px}   /* Zeile über dem Ring (Seiten Monat und Jahr) */
-/* In der Kachel kleiner als andere Kachel-Werte: Zeichen und Wort sind eine Stufe, keine Zahl; umbrechbar bei großer Schrift */
-.kachel.quote-ampel .qa-wert{font-size:var(--schrift-9);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);flex-wrap:wrap;overflow-wrap:anywhere}
+/* Im Kopf der Quote-Karte neben dem Ring (Plan 09.12.2026, D2; Übersicht, Monat, Jahr): Wort mit Zeichen groß, Satz darunter in Textfarbe 2. Die Wahl
+   gegen die Regeln für .hero .txt b und span (Block, Größe des Titels, gedämpfte Farbe), die sonst auch Wort und Satz träfen. */
+.hero .quote-ampel{display:flex;flex-direction:column;gap:calc(var(--a-1) / 2);margin:var(--a-1) 0 calc(var(--a-1) / 2)}
+.hero .quote-ampel .qa-wert{display:inline-flex;margin:0;font-size:var(--schrift-9);font-weight:700;--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);flex-wrap:wrap;overflow-wrap:anywhere}
+.hero .quote-ampel .qa-wert span{color:inherit;font-size:inherit}
+.hero .quote-ampel .qa-satz{font-size:var(--schrift-4);color:var(--tx-2)}

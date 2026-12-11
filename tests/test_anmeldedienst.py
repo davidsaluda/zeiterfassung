@@ -983,8 +983,8 @@ class UebernahmeTest(unittest.TestCase):
 
     @staticmethod
     def ohne_codes(meldungen: list) -> list:
-        """Die Meldungen ohne die Einmal-Codes neuer Personen: nur Abgelehntes und Übersprungenes."""
-        return [m for m in meldungen if "Einmal-Code" not in m]
+        """Die Meldungen ohne die übernommenen Personen: nur Abgelehntes und Übersprungenes."""
+        return [m for m in meldungen if not m.endswith("“ übernommen.")]
 
     def test_anlegen_beim_start_und_nur_einmal(self):
         """Fehlende Benutzer kommen mit „Passwort beim ersten Anmelden“ dazu (Anzeigename = Benutzername, intern nach @); vorhandene bleiben unverändert."""
@@ -2120,7 +2120,7 @@ OHNE_SITZUNG_WEG = "/anmeldedienst/geraet"                 # der einzige eigene 
 NUR_ADMIN = tuple(w for w in WEGE_PAARE if "/admin/" in w[1] or w[1].endswith("/personen"))
 KOPF_NEU, KOPF_ALT = "X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner"
 FREMD = {"Sec-Fetch-Site": "cross-site"}
-UMGEBUNG_ENDUNGEN = {"DATEN", "APP", "PERSONEN", "PROFILE", "SICHER", "INTERN_HOST", "UEBERNAHME", "PAPIERKORB", "PROXY"}
+UMGEBUNG_ENDUNGEN = {"DATEN", "APP", "PERSONEN", "PROFILE", "SICHER", "INTERN_HOST", "INTERN_TOKEN", "UEBERNAHME", "PAPIERKORB", "PROXY"}
 
 
 def ohne_dienst_umgebung(**werte) -> dict:
@@ -2291,8 +2291,8 @@ class UmgebungTest(unittest.TestCase):
         self.assertNotIn("geheim", meldung)
         self.assertEqual(self.wert("UEBERNAHME", ANMELDEDIENST_UEBERNAHME="gleich", PFOERTNER_UEBERNAHME="gleich"), ("gleich", ""))
 
-    def test_alle_neun_namen_ueber_umgebung_wert(self):
-        """Im Dienst liest nur umgebung_wert die Umgebung der neun Namen, für jeden der neun genau eine Endung."""
+    def test_alle_namen_ueber_umgebung_wert(self):
+        """Im Dienst liest nur umgebung_wert die Umgebung der Namen in UMGEBUNG_ENDUNGEN, für jeden genau eine Endung."""
         with open(DIENST_PY, encoding="utf-8") as f:
             quelle = f.read()
         self.assertNotRegex(quelle, r"environ(\.get\(|\[)\s*[\"'](PFOERTNER|ANMELDEDIENST)_")

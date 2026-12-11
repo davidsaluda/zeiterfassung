@@ -9,6 +9,7 @@
   oder Chrome (mit eigenem Profil im Datenordner) oder ein gewöhnlicher Tab; beendet wird dann über „App beenden“ in der Fußzeile.
 - Ein zweiter Start öffnet nur das Fenster der laufenden App (Sperrdatei statt Netzabfrage).
 - Andere Programme auf dem Rechner kommen nicht an den Dienst: Je Start gilt ein Zugangsgeheimnis, das nur das eigene Fenster bekommt."""
+import io
 import json
 import os
 import secrets
@@ -17,8 +18,9 @@ import subprocess
 import sys
 import threading
 import time
-import traceback
 import webbrowser
+
+from daten import protokoll
 
 if os.name == "nt":                                          # nur Windows; der Import darf anderswo (Server, Tests) nicht scheitern
     import msvcrt
@@ -288,7 +290,7 @@ def app_fenster_da() -> bool:
         import webview  # noqa: F401
         return True
     except Exception as e:                                   # auch ein Fehler beim Laden der Anzeige
-        print(f"Kein eigenes App-Fenster ({type(e).__name__}: {e}), es öffnet sich der Browser", flush=True)
+        print(f"Kein eigenes App-Fenster ({type(e).__name__}), es öffnet sich der Browser", flush=True)
         return False
 
 
@@ -304,7 +306,7 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
         fenster = webview.create_window(TITEL, html=LADESEITE, width=1180, height=860, min_size=(360, 520))
     except Exception as e:
-        print(f"Kein eigenes App-Fenster ({type(e).__name__}: {e}), es öffnet sich der Browser", flush=True)
+        print(f"Kein eigenes App-Fenster ({type(e).__name__}), es öffnet sich der Browser", flush=True)
         return False
     gescheitert, verworfen = [], threading.Event()            # verworfen: webview.start scheiterte, lauf nimmt den Browser (Fund 2)
     # der Dienst startet, während webview.start WebView2 und .NET lädt (bis zu Sekunden); der Wächter holt nur noch die Adresse ab
@@ -354,7 +356,7 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
         webview.start(wache, private_mode=False, storage_path=os.path.join(daten, APP_PROFIL))
     except Exception as e:
         verworfen.set()
-        print(f"Das App-Fenster ließ sich nicht starten ({type(e).__name__}: {e}), es öffnet sich der Browser. "
+        print(f"Das App-Fenster ließ sich nicht starten ({type(e).__name__}), es öffnet sich der Browser. "
               f"Stammt die Zip aus dem Internet: {NOTWEG}.", flush=True)
         return False
     if gescheitert:
@@ -526,7 +528,8 @@ def _sichern_vor_update(daten: str) -> None:
 def tausch_starten(daten: str, app: str, starten=_programm_starten) -> bool:
     """Startet das Hilfsprogramm, wenn ein geprüftes Paket bereitliegt: Datenbank sichern, Paket nach <App>.neu entpacken (ein altes .neu wird ersetzt),
     <App>.neu/Zeiterfassung.exe --tauschen … starten. Danach muss diese Fassung sofort enden. -> True, wenn das Hilfsprogramm läuft.
-    Ein Fehler steht danach in update_fehler; ein beschädigtes Paket wird abgelehnt, ein Dateifehler gilt als vorübergehend (update.scheitern).
+    Ein Fehler steht danach in update_fehler; ein beschädigtes Paket wird abgelehnt, ein Dateifehler oder ein Paket ohne Signatur gilt als
+    vorübergehend (update.scheitern).
     Dann läuft diese Fassung normal weiter. Lief für diese Version schon ein Hilfsprogramm, und diese (alte) Fassung startet trotzdem wieder
     (update_tauschversuch), tat es nichts: Die Version wird abgelehnt („start“), sonst endete jeder Start gleich wieder."""
     import sqlite3                                          # erst hier: der zweite Start bleibt schnell
@@ -542,15 +545,19 @@ def tausch_starten(daten: str, app: str, starten=_programm_starten) -> bool:
         return False
     neu = app + NEU
     try:
+        inhalt = update.gepruefter_inhalt(daten, b)          # erst nach der Signatur sichern, entpacken und tauschen
         _sichern_vor_update(daten)
         shutil.rmtree(neu, ignore_errors=True)
-        update.entpacken(update.paket_pfad(daten), neu)
+        update.entpacken(io.BytesIO(inhalt), neu)
         umgebung = {**os.environ, update.EIGENE: b["version"], UPDATE_VORHER: update.eigene()}
         sicherung.geraet_aendern(daten, update_tauschversuch=b["version"])
         starten([os.path.join(neu, EXE), TAUSCHEN, "--app", app, "--pid", str(os.getpid()), "--daten", daten], umgebung)
         return True
     except update.UpdateFehler as e:
-        update.ablehnen(daten, b["version"], e.art)
+        if e.art == "tausch":                               # vorübergehend (Paket ohne Signatur aus älterer Fassung): neu laden
+            update.scheitern(daten, e.art)
+        else:
+            update.ablehnen(daten, b["version"], e.art)
     except (OSError, sqlite3.Error):                        # vorübergehend (Sicherung, gesperrtes .neu, Platte voll): Version nicht sperren
         update.scheitern(daten, "tausch")
     shutil.rmtree(neu, ignore_errors=True)
@@ -663,28 +670,7 @@ def lauf(daten: str, fenster=fenster_oeffnen, halt: threading.Event = None, bere
         """Startet den Dienst genau einmal (im App-Fenster aus dessen Wächter, parallel zum Start der Anzeige) -> Port.
         Fehler: RuntimeError, wenn lauf schon aufräumt (sonst schriebe ein später Start laeuft.json mit einem toten Geheimnis)."""
         with start_sperre:
-            return _starten()
-
-    def _starten() -> int:
-        """starten ohne Sperre."""
-        if "ende" in dienst:
-            raise RuntimeError("Die App wird beendet")
-        if "port" not in dienst:
-            import server                                   # erst hier: Der zweite Start bleibt schnell, und das Fenster wartet nicht auf die Importe
-            dienst["httpd"], db = server.erstellen(daten, 0, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang)
-            port = dienst["httpd"].server_address[1]
-            dienst["httpd"].RequestHandlerClass.beenden = halt.set
-            _laeuft_schreiben(daten, port, zugang, eigen)
-            dienst["httpd"].RequestHandlerClass.installieren = staticmethod(installieren)   # sonst bekäme sie den Handler als erstes Argument
-            threading.Thread(target=dienst["httpd"].serve_forever, daemon=True).start()
-            _lebenszeichen(daten)
-            threading.Thread(target=server.tagessicherung, args=(db, daten), daemon=True).start()   # nach dem Start: die Seite wartet nicht aufs Kopieren (Fund 14)
-            threading.Thread(target=server._lokale_automatik, args=(db, daten, halt), daemon=True).start()
-            print(f"Zeiterfassung (Desktop) läuft auf Port {port}", flush=True)
-            dienst["port"] = port
-            if bereit:
-                bereit(port, zugang)
-        return dienst["port"]
+            return _dienst_starten(daten, zugang, eigen, halt, dienst, installieren, bereit)
     try:
         if eigen and app_fenster(lambda: adresse(starten(), zugang), daten, halt):
             halt.set()                                      # Fenster geschlossen oder „App beenden“: Wächter und Automatik enden, finally beendet den Dienst
@@ -706,20 +692,50 @@ def lauf(daten: str, fenster=fenster_oeffnen, halt: threading.Event = None, bere
             prozess.terminate()                             # „App beenden“: auch das Fenster schließen, sonst bliebe ein totes Fenster stehen
         return 0
     finally:
-        with start_sperre:
-            dienst["ende"] = True
-        if "port" in dienst:                                # nur ein laufender Dienst lässt sich beenden (shutdown wartet sonst ewig)
-            dienst["httpd"].shutdown()
-            dienst["httpd"].server_close()
-        elif "httpd" in dienst:
-            dienst["httpd"].server_close()
-        try:
-            os.remove(os.path.join(daten, LAEUFT))
-        except OSError:
-            pass
-        sperre.freigeben()
-        if dienst.get("installieren"):
-            jetzt_installieren(daten, app)
+        _aufraeumen(daten, app, dienst, start_sperre, sperre)
+
+
+def _dienst_starten(daten: str, zugang: str, eigen: bool, halt: threading.Event, dienst: dict, installieren, bereit) -> int:
+    """Startet den lokalen Dienst, falls er noch nicht läuft, und trägt httpd und port in dienst ein -> Port. Nur unter start_sperre aufrufen (lauf).
+    Danach laufen Dienst, Tagessicherung und Automatik in eigenen Fäden; laeuft.json und Lebenszeichen sind geschrieben, bereit(port, zugang) gerufen.
+    Fehler: RuntimeError, wenn lauf schon aufräumt (dienst hat „ende“)."""
+    if "ende" in dienst:
+        raise RuntimeError("Die App wird beendet")
+    if "port" not in dienst:
+        import server                                   # erst hier: Der zweite Start bleibt schnell, und das Fenster wartet nicht auf die Importe
+        dienst["httpd"], db = server.erstellen(daten, 0, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang)
+        port = dienst["httpd"].server_address[1]
+        dienst["httpd"].RequestHandlerClass.beenden = halt.set
+        _laeuft_schreiben(daten, port, zugang, eigen)
+        dienst["httpd"].RequestHandlerClass.installieren = staticmethod(installieren)   # sonst bekäme sie den Handler als erstes Argument
+        threading.Thread(target=dienst["httpd"].serve_forever, daemon=True).start()
+        _lebenszeichen(daten)
+        threading.Thread(target=server.tagessicherung, args=(db, daten), daemon=True).start()   # nach dem Start: die Seite wartet nicht aufs Kopieren (Fund 14)
+        threading.Thread(target=server._lokale_automatik, args=(db, daten, halt), daemon=True).start()
+        print(f"Zeiterfassung (Desktop) läuft auf Port {port}", flush=True)
+        dienst["port"] = port
+        if bereit:
+            bereit(port, zugang)
+    return dienst["port"]
+
+
+def _aufraeumen(daten: str, app: str, dienst: dict, start_sperre: threading.Lock, sperre) -> None:
+    """Ende von lauf, in dieser Folge: Start sperren (dienst „ende“), Dienst beenden, laeuft.json löschen, Sperre freigeben,
+    danach „Jetzt installieren“, falls gewählt."""
+    with start_sperre:
+        dienst["ende"] = True
+    if "port" in dienst:                                # nur ein laufender Dienst lässt sich beenden (shutdown wartet sonst ewig)
+        dienst["httpd"].shutdown()
+        dienst["httpd"].server_close()
+    elif "httpd" in dienst:
+        dienst["httpd"].server_close()
+    try:
+        os.remove(os.path.join(daten, LAEUFT))
+    except OSError:
+        pass
+    sperre.freigeben()
+    if dienst.get("installieren"):
+        jetzt_installieren(daten, app)
 
 
 def jetzt_installieren(daten: str, app: str, starten=_programm_starten) -> None:
@@ -772,7 +788,7 @@ def main(argv: list) -> int:
         if not getattr(e, "gezeigt", False):
             startfehler_zeigen()
         if sys.stderr is not None:                          # vor _protokoll (Datenordner nicht beschreibbar) gibt es keins
-            traceback.print_exc()
+            print(protokoll.fehler_text(e), file=sys.stderr, flush=True)   # S9: Meldungstext nur mit HO_DEBUG
         return 1
 
 

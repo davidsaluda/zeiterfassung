@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -387,7 +388,7 @@ const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
     def test_fragt_beim_oeffnen_und_zurueckkehren(self):
         anlauf = lesen("anlauf.js")
         self.assertIn("stempelLaden().then(gehenVergessenPruefen)", anlauf)
-        self.assertRegex(anlauf, r'addEventListener\("visibilitychange", .*stempelZurueck\(\)')
+        self.assertRegex(anlauf, r'beimSichtwechsel\(.*stempelZurueck\(\)')
         start = block(lesen("seiten/start.js"), "async function seiteStart(")
         self.assertLess(start.index("await einrichtungHtml()"), start.index("if (wahl) {"))
         self.assertLess(start.index("if (wahl) {"), start.index("gehenVergessenPruefen()"))   # nicht neben „Erster Start“: die Übersicht endet dort vorher (UX-Prüfung 05.12.2026)
@@ -512,7 +513,7 @@ class WebAppSyncAutomatik(unittest.TestCase):
         js = lesen("app.js")
         attrappen = f"""
 const PLATTFORM = "browser", LETZTER_OFFEN = false, SYNC_TAKT = 900000, syncErlaubt = () => true, neuZeichnen = () => {{}}, syncSymbol = () => {{}};
-let KEINE_ABLAGE = false, rueckId = null, UHR = null;
+let KEINE_ABLAGE = false, NETZ = false, rueckId = null, UHR = null;
 var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const GEMERKT = {{ho_abgleich_auto: {json.dumps(auto)}}}, speicher = {{l: (k, v) => GEMERKT[k] ?? v, s: () => {{}}}};
 const HOERER = {{}}, document = {{hidden: false, addEventListener: (t, f) => {{ HOERER[t] = f; }}}};
@@ -520,7 +521,7 @@ const SPUR = [], api = async (m, p, b) => {{ SPUR.push([m, p, b]); return m === 
 const netzSync = async (...a) => {{ SPUR.push(["netz", a]); }};
 const setInterval = () => 0, setTimeout = f => {{ UHR = f; return 1; }}, clearTimeout = () => {{ UHR = null; }};
 const ruhe = () => new Promise(r => setImmediate(r));"""
-        teile = [js_auszug(js, n) for n in ("SYNC_BALD_MS", "ZURUECK_ABSTAND_MS", "ohneNetz", "zurueckGedrosselt", "autoLokal", "githubSync", "syncNachAenderung", "syncBald", "githubAutomatik")
+        teile = [js_auszug(js, n) for n in ("SYNC_BALD_MS", "ZURUECK_ABSTAND_MS", "ohneNetz", "SICHT_AUFGABEN", "beimSichtwechsel", "zurueckGedrosselt", "autoLokal", "githubSync", "syncNachAenderung", "syncBald", "githubAutomatik")
                  if f"function {n}(" in js or f"const {n} = " in js]
         prog = "\n".join([attrappen, "let BALD = 0;", *teile, f"(async () => {{ {schluss}; await ruhe(); console.log(JSON.stringify(SPUR)); }})();"])
         with tempfile.TemporaryDirectory() as ordner:
@@ -650,7 +651,7 @@ class SyncWegeHinterDemAnmeldedienst(unittest.TestCase):
         self.assertNotIn("anmeldedienst: []", wege)   # seit 18.11.2026 synchronisieren Desktop und Android mit Anmeldung
         self.assertIn("/mobil/", wege[wege.index("anmeldedienst:"):])
         self.assertNotIn("anmeldedienst:", js[js.index("const WEGE_NICHT = {"):][:1500])
-        self.assertIn('${wegeHtml(PERSON ? "anmeldedienst" : fern ? "fern"', js)
+        self.assertIn('wegeHtml(PERSON ? "anmeldedienst" : fern ? "fern"', js)
 
     def test_hilfe_iphone_ueber_mobil(self):
         """Hilfe: iPhone und iPad nehmen hinter der Anmeldung die Web-App /mobil/ des Servers, nicht GitHub."""
@@ -683,7 +684,7 @@ class AbmeldenHinterDemAnmeldedienst(unittest.TestCase):
         f = f[:f.index("\n}\n")]
         self.assertIn("esc(", f)                                         # der Name kommt von außen: nie ungeprüft ins HTML
         self.assertIn("if (PERSON", f)                                   # nur einmal einsetzen
-        self.assertIn('"abmelden-knopf"]', self.js)                  # Symbol in der Leiste wie die anderen Schnell-Symbole
+        self.assertIn('id="abmelden-knopf"', f)                      # Symbol im Kopf (sichtbar nach dem Token --kopf-abmelden)
         self.assertIn('kl("personAbmelden")}>${sym("abmelden")}<span>Abmelden', self.js)   # im Menü am Handy
 
     def test_andere_person_leert_die_gemerkten_seiten(self):
@@ -774,7 +775,7 @@ class OhneVerbindung(unittest.TestCase):
 
     def test_ohne_verbindung_bleibt_die_letzte_seite_stehen(self):
         js = lesen("app.js")
-        self.assertIn("Keine Verbindung</b> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung", js)
+        self.assertIn('Keine Verbindung</b><span class="band-lang"> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung', js)   # am Handy einzeilig (D12)
         # Prüfer 09.12.: bei offener Eingabe nur ein Band „Keine Verbindung“ ersetzen; einen neuen Stand meldet der Sync danach selbst (neuZeichnen)
         self.assertIn('window.addEventListener("online", () => { OHNE_NETZ = false; if (!eingabeOffen()) zeigen(); else if ($("#inhalt .ohne-netz")) neuerStandHinweis(); netzZurueck(); });', js)
         self.assertIn("e.ohneNetz = true", js)
@@ -938,6 +939,13 @@ class EigenstaendigeWebApp(unittest.TestCase):
             for name in ("kern/regeln.py", "kern/urlaub.py", "kern/woche.py", "kern/bericht.py", "server.py", "daten/aes.py"):
                 self.assertEqual(z.read(name), roh(name, app), name)
 
+    def test_app_zip_ohne_desktop_starter(self):
+        """desktop.py startet nur die Windows-Fassung; die Web-App erreicht ihn nie (Plattform dort nie „desktop“). buendel.py bleibt: server.py importiert es."""
+        with zipfile.ZipFile(io.BytesIO(web_bauen.app_zip())) as z:
+            namen = set(z.namelist())
+        self.assertNotIn("desktop.py", namen)
+        self.assertIn("buendel.py", namen)
+
     def test_dienst_skript_kennt_jede_datei_mit_pruefsumme(self):
         seite = {"index.html": b"a", "app.js": b"b", "pyodide/pyodide.asm.wasm": b"c"}
         sw = web_bauen.dienst_skript(seite).decode("utf-8")
@@ -1011,11 +1019,52 @@ class EigenstaendigeWebApp(unittest.TestCase):
                 dateien = web_bauen.pyodide_holen(kopie)
             self.assertEqual({n: web_bauen._summe(dateien[n]) for n in web_bauen.EIGENE_DATEIEN}, {n: web_bauen.KERN_SUMMEN[n] for n in web_bauen.EIGENE_DATEIEN})
 
+    def test_lager_mit_frueherem_eigenem_kern_stellt_sich_um(self):
+        """10.12.2026 (SQLite 3.55.0): Ein Lager mit dem Kern des vorigen eigenen Baus (Summen aus FRUEHERER_EIGENER_KERN) bricht den Bau
+        nicht ab, pyodide_holen tauscht die Dateien gegen den neuen eigenen Kern; sonst bräche jeder Web-Bau mit altem Lager nach dem Anheben ab."""
+        neu = {name: ("neu " + name).encode() for name in web_bauen.EIGENE_DATEIEN}
+        puffer = io.BytesIO()
+        with tarfile.open(fileobj=puffer, mode="w:bz2") as a:
+            for name, inhalt in neu.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(inhalt)
+                a.addfile(info, io.BytesIO(inhalt))
+        archiv = puffer.getvalue()
+        sperre = b'{"info": {}, "packages": {}}'
+        with tempfile.TemporaryDirectory() as lager:
+            alt = {}
+            for name in web_bauen.EIGENE_DATEIEN:
+                inhalt = ("alt " + name).encode()
+                with open(os.path.join(lager, name), "wb") as f:
+                    f.write(inhalt)
+                alt[name] = web_bauen._summe(inhalt)
+            with open(os.path.join(lager, "pyodide-lock.json"), "wb") as f:
+                f.write(sperre)
+            pfad = os.path.join(lager, "kern.tar.bz2")
+            with open(pfad, "wb") as f:
+                f.write(archiv)
+            summen = {**{n: web_bauen._summe(i) for n, i in neu.items()}, "pyodide-lock.json": web_bauen._summe(sperre)}
+            with mock.patch.dict(os.environ, {web_bauen.EIGENER_KERN_ORT: pfad}), \
+                    mock.patch.object(web_bauen, "EIGENER_KERN", ("kern.tar.bz2", web_bauen._summe(archiv))), \
+                    mock.patch.object(web_bauen, "KERN_SUMMEN", summen), mock.patch.object(web_bauen, "PAKETE", {}), \
+                    mock.patch.dict(web_bauen.FRUEHERER_EIGENER_KERN, alt, clear=True), \
+                    mock.patch.object(web_bauen, "_laden", side_effect=AssertionError("kein Netz")):
+                dateien = web_bauen.pyodide_holen(lager)
+        self.assertEqual({n: dateien[n] for n in web_bauen.EIGENE_DATEIEN}, neu)
+
+    def test_frueherer_eigener_kern_ist_nicht_der_jetzige(self):
+        """Die Summen des vorigen Baus dürfen nie die geltenden sein, sonst würde ein gültiges Lager bei jedem Bau neu ausgepackt."""
+        self.assertEqual(set(web_bauen.FRUEHERER_EIGENER_KERN), set(web_bauen.EIGENE_DATEIEN))
+        for name, summe in web_bauen.FRUEHERER_EIGENER_KERN.items():
+            self.assertRegex(summe, r"^[0-9a-f]{64}$")
+            self.assertNotEqual(summe, web_bauen.KERN_SUMMEN[name])
+
     def test_pruefwerkzeug_wartet_auf_die_sicherungskarte(self):
-        """Die Karte „Verschlüsselte Sicherung“ kommt erst nach zwei Anfragen an den Rechenkern; die Prüfung las den Text früher (2 von 4 Läufen rot, 22.11.2026)."""
+        """Die verschlüsselte Sicherung kommt erst nach zwei Anfragen an den Rechenkern; die Prüfung las den Text früher (2 von 4 Läufen rot, 22.11.2026).
+        Seit U4 (10.12.2026) ein Teil der Karte „Sichern“: gewartet wird auf ihre Meldungszeile #hs-meldung."""
         wurzel = os.path.join(HIER, "..")
         werkzeug = lesen("werkzeuge/pruefen/pruef_webapp.mjs", wurzel)
-        self.assertIn('await laden("sicherung");\n  await warteAuf("#handy-sich .card");', werkzeug.replace("\r\n", "\n"))
+        self.assertIn('await laden("sicherung");\n  await warteAuf("#hs-meldung");', werkzeug.replace("\r\n", "\n"))
 
     def test_nur_ein_fenster_arbeitet_mit_den_daten(self):
         self.assertIn('navigator.locks.request("zeiterfassung-daten", { ifAvailable: true }', lesen("start.js", self.ANBINDUNG))
@@ -1034,7 +1083,7 @@ class BrowserOberflaeche(unittest.TestCase):
         self.assertIn("BALD = setTimeout(syncNachAenderung, SYNC_BALD_MS);", js)
         self.assertIn("const SYNC_TAKT = 900000;", js)                               # alle 15 Minuten (Wunsch vom 18.11.2026), dazu nach jeder Änderung und beim Zurückkommen
         self.assertIn("const SEITE_TAKT = 120000;", js)                                   # neu zeichnen fragt nur die eigene App, kein Sync
-        self.assertIn('document.addEventListener("visibilitychange", () => beimZurueckkommen());', js)   # Desktop, Android, Server: beim Zurückkommen synchronisieren
+        self.assertIn('beimSichtwechsel(() => beimZurueckkommen());', js)   # Desktop, Android, Server: beim Zurückkommen synchronisieren
         self.assertNotIn("300000", js)
         self.assertIn("function appsLink()", js)                                         # Link zur Release-Seite in jeder Fassung (22.11.2026)
         self.assertIn("/releases/latest", js)
@@ -1042,7 +1091,8 @@ class BrowserOberflaeche(unittest.TestCase):
         self.assertIn('if (eingabeOffen()) {', js)                                            # aber nie mitten in einer Eingabe
         self.assertNotIn('autocomplete="new-password"', js)                              # sonst setzt Safari ein zufälliges „starkes Passwort“ ein
         felder = re.findall(r'<input type="password" id="((?:sync|hs)-pw\d?)" autocomplete="([^"]+)">', js)
-        self.assertEqual(len(felder), 11)                                                 # seit Runde 2.6 dazu #sync-pw1/#sync-pw2 der geführten Synchronisierung
+        self.assertEqual(len(felder), 10)                                                 # seit Runde 2.6 dazu #sync-pw1/#sync-pw2 der geführten Synchronisierung; seit U4 ohne #hs-pw4
+        self.assertIn('<input type="password" id="wh-pw" class="wh-pw" autocomplete="current-password" hidden>', js)   # U4: Passwort der .zsich in der einen Dateiwahl
         self.assertEqual({a for _, a in felder}, {"current-password"})                    # Passwort-Manager bietet gespeicherte Passwörter an, oder die Person tippt selbst
         # „In Kalender übernehmen“: dieselbe .ics zum Anzeigen, vorbei am Teilen-Menü (der Link endet nicht auf .ics)
         self.assertIn('const ANSEHEN = "?ansehen=1";', js)
@@ -1148,7 +1198,7 @@ class MonatUndExport(unittest.TestCase):
     def test_jahresuebersicht_ring_fuellt_die_karte(self):
         stil = lesen("style.css")
         self.assertIn("body[data-design=web] .jahr-karte{container-type:inline-size}", stil)                # Runde 2.5: eine Karte statt zwei
-        self.assertIn("body[data-design=web] .hero .ring,body[data-design=web] .hero .ring svg{width:220px;height:220px}", stil)
+        self.assertIn("body[data-design=web] .hero .ring{--ring:220}", stil)                                         # 220 px bei normaler Schrift, wächst mit ihr (Plan 09.12.2026, D16)
 
     def test_uebersicht_woche_und_urlaub_ohne_doppelte_werte(self):
         """Seit 24.11.2026 (Entscheidung des Entwicklers): Werte des Tages in „Heute“, der Woche in „Diese Woche“, das Konto allein in „Gleitzeit“."""
@@ -1188,15 +1238,15 @@ class MonatUndExport(unittest.TestCase):
         for knopf in ("sync-symbol", "farb-knopf"):                                                    # Symbolleiste: Sync-Status und Hell/Dunkel (17.11.2026)
             self.assertIn(f'<button id="{knopf}" class="rund leiste" type="button"', html)
         self.assertIn('if (AB_ROT) { location.hash = "#/sync"; return; }', js)                    # rot: zur Sync-Karte
-        self.assertIn('<div id="schnell" class="schnell-leiste" role="toolbar" aria-label="Schnellzugriff"></div>', html)   # Web-Design: links unter dem Logo
-        self.assertIn('const web = document.body.dataset.design === "web", ziel = web ? $("#schnell") : $(".kopfleiste");', js)
+        self.assertNotIn('id="schnell"', html)                                                   # seit Plan 09.12.2026 (D15) stehen die Symbole im Kopf, nicht unter dem Logo
         self.assertIn('speicher.s("ho_farbe", istDunkel() ? "hell" : "dunkel")', js)
-        self.assertIn("@media (prefers-reduced-motion:reduce){#sync-symbol.sync-laeuft svg{animation:none", lesen("style.css"))
+        stil = re.sub(r"\s+", "", lesen("style.css"))
+        self.assertIn("#sync-symbol.sync-laeuftsvg{animation:none", stil[stil.index("@media(prefers-reduced-motion:reduce){"):])   # im Block für reduzierte Bewegung
         self.assertIn('kl("exportHeute", feld)', next(z for z in js.splitlines() if z.startswith("const exportAuswahl =")))   # Runde 2.6: je Export-Karte ein „Heute“ (Baustein auswahlHeute seit 25.11.2026)
         for seite in ("async function seiteMonat()", "async function seiteWoche()", "async function seiteHoRest()"):
             teil = js[js.index(seite):]
             self.assertIn("${kopfHtml(", teil[:teil.index("\n}\n")], seite)                       # Kopf mit „Heute“ (Baustein seit 25.11.2026)
-        self.assertIn("${kl(a.heute)}>Heute</button>", js)
+        self.assertIn('${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button>', js)   # U14: Kürzel nur in title und aria-keyshortcuts
 
     def test_werkseinstellungen_knopf(self):
         js = lesen("app.js")
@@ -1528,7 +1578,7 @@ class KnopfRandImHellenDesign(unittest.TestCase):
         stil = lesen("style.css")
         self.assertIn("button,.btn{font:inherit;border:1px solid var(--knopf-rand,var(--line));", stil)
         self.assertIn("--line:rgba(17,19,24,.10);--knopf-rand:rgba(60,60,67,.3);", stil)                 # Runde 2.8 (design.md 2.1): Glasrand --rand, Linie und Knopfrand getrennt
-        self.assertEqual(stil.count("--line:rgba(255,255,255,.10);--knopf-rand:rgba(255,255,255,.18);"), 2)   # dunkel (gewählt und vom Gerät)
+        self.assertEqual(stil.count("--line:rgba(255,255,255,.10);--knopf-rand:rgba(255,255,255,.18);"), 1)   # dunkel (gewählt oder vom Gerät, ein Satz seit Plan 09.12.2026 D7)
 
 
 class DemoZustandVorDerSeite(unittest.TestCase):
@@ -1586,7 +1636,6 @@ class FarbschemaFuerDieGanzeSeite(unittest.TestCase):
         stil = lesen("style.css")                                                                       # Runde 2.8: dunkel nur am Bildschirm, damit der Druck hell bleibt (design.md F-F0a)
         self.assertIn(":root{color-scheme:light;", stil)
         self.assertIn("@media screen{:root[data-theme=dark]{color-scheme:dark;", stil)
-        self.assertIn("@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]):not([data-theme=dark]){color-scheme:dark;", stil)
 
 
 class BlattIstEinDialog(unittest.TestCase):
@@ -1945,7 +1994,8 @@ class WebAppSchutz(unittest.TestCase):
         sw = lesen("sw.js", os.path.join(HIER, "..", "mobil", "web"))
         self.assertLess(sw.index("summe.startsWith(DATEIEN[datei])"), sw.index("await neu.put(name, antwort)"))
         self.assertIn('if (datei === "index.html") return (await antwort.clone().text()).includes("start.js?v=" + VERSION);', sw)
-        self.assertIn('let antwort = datei === "index.html" ? null : await caches.match(name);', sw)   # Startseite nie aus einem alten Lager               # die Startseite verändern Schutzprogramme (Virenschutz), sie ist ausgenommen
+        self.assertIn('let antwort = IMMER_FRISCH.includes(datei) ? null : await caches.match(name);', sw)
+        self.assertIn('const IMMER_FRISCH = ["index.html", "kern.js"];', sw)   # kern.js mit dem Kopf seiner Antwort (server.WORKER_CSP), nicht der Kopie ohne ihn   # Startseite nie aus einem alten Lager               # die Startseite verändern Schutzprogramme (Virenschutz), sie ist ausgenommen
 
     def test_web_app_laeuft_nicht_eingebettet(self):
         self.assertIn("window.top !== window.self", lesen("start.js", os.path.join(HIER, "..", "mobil", "web")))
@@ -2013,7 +2063,7 @@ class EigenerServerAlsSpeicherort(unittest.TestCase):
         js = lesen("app.js")
         self.assertIn('const ABLAGE = "../api/ablage";', js)
         self.assertIn('if (PLATTFORM !== "browser" || !EIGEN || netzLaeuft || !syncErlaubt() || ohneNetz()) return null;', js)               # nur vom eigenen Server geladen, nie von GitHub Pages aus
-        self.assertIn("netzAutomatik();", js)
+        self.assertIn("netzAutomatik().finally(githubAutomatik);", js)   # GitHub erst, wenn NETZ bekannt ist
         sw = lesen("sw.js", os.path.join(HIER, "..", "mobil", "web"))
         self.assertIn("!url.pathname.startsWith(BASIS)) return;", sw)
         self.assertIn("/^zeiterfassung-\\d/.test(name) && name !== LAGER", sw)                               # Review 4: das Lager der Server-Oberfläche bleibt stehen
@@ -2075,7 +2125,7 @@ class Bedienung18November(unittest.TestCase):
         self.assertIn('if (e.tagName === "BUTTON" && !OHNE_SPERRE.includes(e.dataset.klick)) sperren(e, r);', self.js)
         for knopf in ("s-start", "s-stop", "s-weg", "e-ok", "e-leer"):
             self.assertIn(f'$("#{knopf}").onclick = gesperrt(', self.js)
-        self.assertIn('return senden({ho: zeitNorm($("#e-ho").value)', self.js)   # die Sperre braucht das Ergebnis der Anfrage
+        self.assertIn('$("#e-ok").onclick = gesperrt(() => senden(formWerte()));', self.js)   # die Sperre braucht das Ergebnis der Anfrage
 
     def test_sperre_nimmt_dem_knopf_nicht_den_fokus(self):
         # disabled auf dem fokussierten Knopf schickt den Fokus an den Seitenanfang (Tastatur, Screenreader); gefunden mit pruef_design
@@ -2128,7 +2178,7 @@ class UeberallHhMm(unittest.TestCase):
         self.assertIn('+ pad(Math.floor(a / 60)) + ":" + pad(a % 60)', js)             # hhmm(): Dauer, Saldo, Konto
         self.assertIn("`${pad(Math.floor(s / 3600))}:", js)                             # laufende Stempeluhr
         self.assertIn("`${pad(d.getHours())}:", js)                                     # vorbelegte Uhrzeit
-        self.assertIn('const zweistellig = t => t.padStart(5, "0");', js)               # Eingaben: 7:45 wird 07:45
+        self.assertIn('pad(+h) + ":" + pad(+m)', js)                                  # Eingaben: 7:45 wird 07:45 (uhrAus in bausteine/dauer.js)
         self.assertIsNone(re.search(r"(?<!h)h:mm", js))                                 # Hinweise und Platzhalter nennen hh:mm
         for name in ("daten/konfig.py", "kern/zeit.py", "daten/stempel.py", *(n.replace(".", "/") + ".py" for n in apptext.namen())):
             self.assertIsNone(re.search(r"(?<!h)h:mm", lesen(name, os.path.join(WEB, ".."))), name)
@@ -2180,17 +2230,19 @@ class PunkteDesEntwicklersVom17(unittest.TestCase):
     def test_fern_oberflaeche_ohne_wiederherstellen_und_werkseinstellungen(self):
         js = lesen("app.js")
         self.assertIn('${(DEMO && DEMO.aktiv) || FERN ? "" : `<div class="card"><h2>Werkseinstellungen</h2>', js)
-        self.assertIn('${FERN ? `<p class="hinweis">Wiederherstellen geht nur am Rechner, in der App dort.</p>` : `<label for="wh-datei">Sicherungsdatei von diesem Gerät (.db)</label>', js)
+        self.assertIn('${FERN ? `<p class="hinweis">Wiederherstellen geht nur am Rechner, in der App dort.</p>` : `<p class="hinweis" id="wh-zsich" hidden>${WH_ZSICH_TEXT}</p>', js)
 
 
 class MonatAmHandyNurPdf(unittest.TestCase):
-    """17.11.2026: Im Handy-Design sind „Stempeluhr“, „Heute eintragen“ und „Export“ unter dem Monat doppelt (Plus in der Leiste, Menü). Dort bleibt nur das Monats-PDF."""
+    """17.11.2026: Im Handy-Design sind „Stempeluhr“, „Heute eintragen“ und „Export“ unter dem Monat doppelt (Plus in der Leiste, Menü). Dort bleiben nur das Monats-PDF
+    und (seit U2, 10.12.2026) der Monatsnachweis."""
 
     def test_handy_zeigt_nur_das_pdf(self):
-        self.assertIn('body[data-design=handy] .monat-schnell>:not(.pdf){display:none}body[data-design=handy] .monat-schnell>.pdf{flex:1}', lesen("style.css"))
+        """Seit D5 (Plan 09.12.2026) steht das Monats-PDF als Textknopf im Kopf der Karte der Zähler; in der Reihe bleibt am Handy nur der Nachweis."""
+        self.assertIn('body[data-design=handy] .monat-schnell>:not(.nachweis){display:none}body[data-design=handy] .monat-schnell>.nachweis{flex:1}', lesen("style.css"))
         self.assertIn('<div class="knoepfe monat-schnell">', lesen("app.js"))
         self.assertIn('pdf = `api/monat/${jahr}/${monat}.pdf`', lesen("app.js"))
-        self.assertIn('<a class="btn prim pdf" href="${pdf}">Monats-PDF</a>', lesen("app.js"))
+        self.assertIn('<a class="leise pdf" href="${pdf}">Monats-PDF</a>', lesen("app.js"))
 
 
 class HilfeFolgtDemDesign(unittest.TestCase):
@@ -2259,7 +2311,7 @@ class JahrestabelleImWebDesignSchmal(unittest.TestCase):
 
     def test_krank_phasen_nie_breiter_als_die_karte(self):
         css = lesen("style.css")
-        self.assertIn("body[data-design=web] .phasen{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:12px}", css)
+        self.assertIn("body[data-design=web] .phasen{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:var(--a-3)}", css)
         self.assertNotIn("minmax(300px,1fr)", css)
 
     def test_pruefwerkzeug_merkt_eine_zu_breite_seite(self):
@@ -2275,7 +2327,7 @@ class JahrestabelleImWebDesignSchmal(unittest.TestCase):
         self.assertIn(".fuss{container:fuss/inline-size}", css)
         self.assertIn("@container fuss (max-width:28ch){.fuss-zwei{white-space:normal}.fuss-strich{display:none}body .fuss .fuss-zwei a{display:block}}", css)
         self.assertNotIn("@media (max-width:369px){body[data-design=web] .fuss-zwei", css)
-        self.assertIn(".dash>.klein{flex-basis:calc(50% - var(--karte-luecke));min-width:min(100%,8em)}", css)   # seit 23.11.2026 Flex: nie breiter als die Spalte
+        self.assertIn("flex:0 0 max(var(--breite),min(100%,(var(--min) - var(--breite)) * 9999));min-width:0}", css)   # seit Plan 09.12.2026: nie breiter als die Spalte, zu schmal allein in der Reihe
         self.assertIn("@media (max-width:339px){body[data-design=handy] .jahr .heute-knopf{padding:0 7px!important}}", css)
 
     def test_alle_pruefwerkzeuge_messen_gegen_die_verlangte_breite(self):
@@ -2314,7 +2366,7 @@ class AbstandNachEingabe(unittest.TestCase):
 
     def test_tippflaechen_aufklapper_im_blatt_und_erklaerfenster(self):
         css = lesen("style.css")
-        self.assertIn(":is(details.jp-auf,details.auf) summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;", css)
+        self.assertIn(":is(details.jp-auf,details.auf) summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--a-2);min-height:44px;", css)
         self.assertNotIn("details.vb", css, "alter Aufklapper vb hat keine Nutzer mehr (Einheitlichkeit P4)")
         self.assertIn("body[data-design] .hilfe-pop button{min-height:44px}", css)   # beide Designs seit 08.12.2026
 
@@ -2327,7 +2379,7 @@ class AbstandNachEingabe(unittest.TestCase):
     def test_leiste_der_stempeluhr_fluchtet_mit_dem_inhalt(self):
         """Meldung vom 17.11.2026 (Vollbild): Die Leiste war links ausgerichtet und auf Textseiten breiter als die Karten."""
         css = lesen("style.css")
-        self.assertIn("body[data-design=web] #stempel-banner{margin:6px auto 0;width:calc(100% - 64px);max-width:1176px}", css)
+        self.assertIn("body[data-design=web] #stempel-banner{margin:6px auto 0;width:calc(100% - 64px);max-width:calc(var(--main-max) - 64px)}", css)   # bündig mit main (--main-max, ab 1600 px breiter)
         self.assertIn("[data-seite=steuer]) #stempel-banner{max-width:var(--lesebreite)}", css)
 
     def test_jahrestabelle_kopf_einzeilig(self):
@@ -2423,7 +2475,7 @@ class ReviewAchtzehnterNovember(unittest.TestCase):
 
     def test_zurueckkehren(self):
         self.assertIn('api("POST", "/abgleich/jetzt", {automatik: true})', self.js)
-        self.assertIn('document.addEventListener("visibilitychange", () => beimZurueckkommen()); beimZurueckkommen(s); }', self.js)   # Web-Fund 4 (08.12.2026): Start reicht seinen Stand durch
+        self.assertIn('beimSichtwechsel(() => beimZurueckkommen()); beimZurueckkommen(s); }', self.js)   # Web-Fund 4 (08.12.2026): Start reicht seinen Stand durch
         rumpf = self.js.split("async function beimZurueckkommen(stand = null)")[1].split("\n}\n")[0]
         self.assertNotIn("neuZeichnen", rumpf)
 
@@ -2456,7 +2508,7 @@ class SyncMitServerAnmeldung(unittest.TestCase):
 
     def test_felder_nur_am_desktop_und_android(self):
         self.assertIn('const lokal = desktop || s.plattform === "android";', self.stueck("async function syncKarte("))
-        self.assertIn("(lokal ? syncServerKarte(s)", self.stueck("async function syncKarte("))   # eigene Karte seit 26.11.2026 (Einheitlichkeit P1)
+        self.assertIn("lokal && [!!s.server, syncServerKarte(s)]", self.stueck("function syncOrte("))   # U10: Speicherorte aus syncOrte
         k = self.stueck("function syncServerKarte(")
         self.assertIn('<label for="sync-s-benutzer">', k)
         self.assertIn('id="sync-s-benutzer"', k)
@@ -2603,7 +2655,7 @@ class SyncWolkeJeZiel(unittest.TestCase):
                  " const b = {hidden: false, innerHTML: '', title: '', classList: {toggle: (c, an) => an ? klassen.add(c) : klassen.delete(c)}, setAttribute() {}};"
                  " const $ = () => b, mitAblageFehler = s => s, sicherungSyncMerken = () => {}, syncModulPruefen = () => {}, modulAn = () => true, sym = () => '',"
                  " zeitpunktText = z => z; const PLATTFORM = 'desktop', NETZ = false, SERVER_ANMELDUNG_FEHLER = {};")
-        return js_ausfuehren(("syncEingerichtet", "syncSymbol"), vorab, f"(syncSymbol({json.dumps(stand)}), {{rot: AB_ROT, ok: klassen.has('sync-ok'), titel: b.title}})")
+        return js_ausfuehren(("syncEingerichtet", "syncRot", "syncSymbol"), vorab, f"(syncSymbol({json.dumps(stand)}), {{rot: AB_ROT, ok: klassen.has('sync-ok'), titel: b.title}})")
 
     GRUND = {"ziel": {"eingerichtet": True}, "github": {"repo": "konto/repo"}, "letzter": {"ok": True, "zeit": "2031-01-01T08:05:00"}, "konflikte": []}
 
@@ -2686,10 +2738,10 @@ class ZuTunKarte(unittest.TestCase):
 
     def test_modul_regeln_und_hilfe(self):
         self.assertRegex(self.js, r'\["Übersicht", \[[^\]]*"zutun"')                      # Modul-Gruppe wie der Bereich (Runde 2.5)
-        karte = block(self.js, "function regelnKarte(")
+        karte = block(self.js, "function hinweiseGruppe(")                                 # U7: Gruppe „Hinweise“ der Karte Regeln
         self.assertIn('stepper("r-zs", zutunSicherungTage(k)', karte)
         self.assertIn('stepper("r-zg", zutunSaldoGrenze(k)', karte)
-        speichern = block(self.js, "async function regelnSpeichern(") + block(self.js, "function regelnStandard(")
+        speichern = block(self.js, "function regelnFormWerte(") + block(self.js, "function regelnStandard(")
         for regel in ('zutun_sicherung_tage: +$("#r-zs").value', 'zutun_saldo_grenze: +$("#r-zg").value', '$("#r-zs").value = zutunSicherungTage(s)'):
             self.assertIn(regel, speichern)
         self.assertIn('zutun: () => modulAn("zutun")', self.js)                           # Bedingung des Hilfe-Abschnitts (HILFE_GILT, Runde 2.7)

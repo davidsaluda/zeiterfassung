@@ -38,14 +38,17 @@ async function passt(datei, antwort) {
 
 // Neue Version: nur geänderte Dateien laden, alle anderen aus dem Lager der alten Version übernehmen (der Rechenkern ist rund 9 MB groß).
 // GLEICHZEITIG Dateien zugleich: Der erste Start wartet darauf, bevor der Rechenkern lädt. Scheitert eine, scheitert die Installation wie zuvor.
+// Immer aus dem Netz, nie aus dem Lager der alten Version: die Startseite (keine Summe, ein fremder Eintrag wäre nicht zu erkennen) und der Rechenkern
+// (unter …/mobil/ trägt seine Antwort die eigene Sicherheitsrichtlinie als Kopf; eine alte Kopie ohne ihn bliebe sonst, solange sich kern.js nicht ändert).
 async function einlagern() {
+  const IMMER_FRISCH = ["index.html", "kern.js"];   // immer aus dem Netz, siehe oben
   const neu = await caches.open(LAGER), offen = Object.keys(DATEIEN);
   // Lagert eine Datei ein: aus dem alten Lager, wenn der Inhalt stimmt, sonst aus dem Netz; Fehler, wenn sie fehlt oder die Summe nicht passt.
   const eine = async datei => {
     const name = lagerName(datei);
     if (await neu.match(name)) return;
-    // aus dem Lager der alten Version, wenn der Inhalt stimmt. Die Startseite immer frisch: Sie hat keine Summe, ein fremder Eintrag im Lager dieser Adresse wäre sonst nicht zu erkennen.
-    let antwort = datei === "index.html" ? null : await caches.match(name);
+    // aus dem Lager der alten Version, wenn der Inhalt stimmt (außer IMMER_FRISCH)
+    let antwort = IMMER_FRISCH.includes(datei) ? null : await caches.match(name);
     let gut = !!antwort && await passt(datei, antwort);
     if (!gut) {
       antwort = await holen(BASIS + (datei === "index.html" ? "" : datei), { cache: "no-cache" });

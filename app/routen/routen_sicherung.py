@@ -149,7 +149,7 @@ class SicherungRouten:
             if m == "PUT" and p == "/api/handysicherung":
                 sicherung.einstellungen_setzen(ordner, b.get("auto"), b.get("rhythmus"), b.get("behalten"))
             elif m == "POST" and p == "/api/handysicherung/passwort":
-                sicherung.passwort_setzen(ordner, b.get("passwort"))
+                self._passwort_setzen(b)
             elif m == "POST" and p == "/api/handysicherung/jetzt":
                 sicherung.sichern(self.db, ordner, ziel)
             elif m == "POST" and p == "/api/handysicherung/wiederherstellen":

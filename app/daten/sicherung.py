@@ -30,6 +30,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import itertools
 import json
 import os
 import re
@@ -65,7 +66,12 @@ SUMME = re.compile(r"[0-9a-f]{64}")                         # SHA-256 als Hex, w
 RHYTHMEN = ("taeglich", "woechentlich", "aenderung")
 ZIEL_ARTEN = ("drive", "lokal", "browser")     # browser: Speicher der Seite, die Person speichert die Datei selbst
 BEHALTEN_MIN, BEHALTEN_MAX = 1, 30
-PASSWORT_MIN, PASSWORT_MAX = 8, 200
+PASSWORT_MAX = 200
+SYNC_PASSWORT_MIN = 12                                      # neue Sync-Passwörter (seit 10.12.2026, S2)
+PASSWORT_ALT_MIN = 8                                        # bis 10.12.2026; so kurz nur, wenn es eine vorhandene Sync-Datei öffnet (passwort_bekannt)
+KURZ_PRUEFEN_MAX = 4                                        # so viele Sync-Dateien prüft ein kurzes Passwort höchstens (je Salz einmal PBKDF2)
+PASSWORT_KURZ = (f"Ein neues Sync-Passwort braucht mindestens {SYNC_PASSWORT_MIN} Zeichen. "
+                 "Ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt.")
 NEUER_VERSUCH = timedelta(minutes=15)                       # nach einem Fehler nicht jede Minute wieder versuchen
 GESAMT_WARTEN = 3                                           # eine Antwort darf so viele Wartezeiten dauern (urllib begrenzt nur jeden einzelnen Lesezugriff)
 LESE_STUECK = 64 * 1024
@@ -142,7 +148,13 @@ ABLAGE_VOLL = ("Der Speicherort nimmt die Sync-Datei dieses Geräts nicht an: Do
                "Ein nicht mehr genutztes Gerät aus dem Sync nehmen oder einen anderen Speicherort wählen.")
 NACHWEIS_KENNUNG = "ablage_nachweis"                        # „kennung“ im 403 der Ablage: daran erkennt das Gerät die Abweisung, nicht am Wortlaut
 NACHWEIS_ZWECK = b"zeiterfassung-ablage-schreiben"           # eigener Zweck des Schlüssels: nie gleich der Passwort-Probe oder der Prüfsumme von Format 1
-KENNUNG_BEI = (403, 413, 507)                               # Status der Ablage, deren Antwort eine „kennung“ tragen kann (Nachweis, Platz)
+LESE_ZWECK = b"zeiterfassung-ablage-lesen"                  # eigener Zweck für den Lese-Nachweis (seit 10.12.2026, S2): ein Lese-Nachweis taugt nie zum Schreiben
+ZUFALL = re.compile(r"[0-9a-f]{1,16}-[0-9a-f]{16}-[0-9a-f]{32}")   # Zufallszahl der Liste: Zeit, Zufall, Prüfwert der Ablage (routen.ziele.zufall_neu)
+ABLAGE_LESEN_ALT = ("Der Speicherort gibt Sync-Dateien nur noch mit einem Nachweis des Passworts heraus. "
+                    "Bitte die App auf diesem Gerät aktualisieren.")    # 403 ohne Lese-Nachweis: das sendet nur eine ältere Fassung
+LESE_SPERRE_KENNUNG = "ablage_gesperrt"                     # „kennung“ in der 429 der Lese-Sperre (8793): keine Anmeldung, sondern zu oft falsches Passwort
+LESE_GESPERRT = "Zu viele falsche Versuche mit dem Sync-Passwort. Bitte in einigen Minuten noch einmal versuchen."
+KENNUNG_BEI = (403, 413, 429, 507)                          # Status der Ablage, deren Antwort eine „kennung“ tragen kann (Nachweis, Platz, Lese-Sperre)
 PROBE_FEHLER = "Die Sicherung ließ sich nach dem Schreiben nicht zurücklesen und wurde verworfen. Bitte später noch einmal versuchen."
 
 
@@ -176,25 +188,35 @@ def schreib_nachweis(schluessel: bytes, salz: bytes, name: str, roh: bytes, vorh
     return hmac.digest(schreib, name.encode() + b"\n" + hashlib.sha256(roh).digest() + b"\n" + bytes.fromhex(vorher), "sha256").hex()
 
 
+def lese_nachweis(schluessel: bytes, salz: bytes, zufall: str, name: str) -> str:
+    """Lese-Nachweis für GET einer Datei der Ablage (seit 10.12.2026, S2): HMAC-SHA-256 über die Zufallszahl aus der Liste und den Dateinamen, mit
+    einem eigenen Leseschlüssel aus der zweiten Schlüsselhälfte und dem Salz der Ablage. Rückgabe: Hex."""
+    lese = hmac.digest(schluessel[32:], LESE_ZWECK + salz, "sha256")
+    return hmac.digest(lese, zufall.encode() + b"\n" + name.encode(), "sha256").hex()
+
+
 def nachweis_ankuendigung(g: dict):
-    """Was die Ablage über ihren Schlüssel verrät, damit Geräte den Nachweis bilden: Salz, Runden und Probe (wie in jedem Dateikopf, öffentlich).
-    None, solange auf dem Host kein Passwort festgelegt ist."""
+    """Was die Ablage über ihren Schlüssel verrät, damit Geräte die Nachweise bilden: nur Salz und Runden. Seit 10.12.2026 (S2) ohne Probe: Mit ihr
+    ließ sich jedes geratene Passwort ohne Nachweis prüfen. None, solange auf dem Host kein Passwort festgelegt ist."""
     if not g["schluessel"]:
         return None
-    salz = bytes.fromhex(g["salz"])
-    return {"salz": g["salz"], "runden": g["runden"], "probe": _probe(bytes.fromhex(g["schluessel"]), salz).hex()}
+    return {"salz": g["salz"], "runden": g["runden"]}
 
 
 def ankuendigung_lesen(w):
     """Die Ankündigung der Ablage als Kopf (Form wie kopf_lesen) oder None, wenn sie fehlt oder nicht passt. Runden nur in den Grenzen von
-    kopf_lesen: Eine fremde Ablage soll das Gerät nicht minutenlang rechnen lassen."""
+    kopf_lesen: Eine fremde Ablage soll das Gerät nicht minutenlang rechnen lassen. „probe“ nennt nur eine ältere Ablage (sonst None),
+    „zufall“ nur eine neuere (seit 10.12.2026, Lese-Nachweis; sonst None)."""
     try:
-        salz, probe, runden = bytes.fromhex(w["salz"]), bytes.fromhex(w["probe"]), w["runden"]
-        if len(salz) != 16 or len(probe) != 8 or type(runden) is not int or not RUNDEN_MIN <= runden <= RUNDEN_MAX:
+        salz, runden = bytes.fromhex(w["salz"]), w["runden"]
+        probe = bytes.fromhex(w["probe"]) if "probe" in w else None
+        zufall = w.get("zufall")
+        if (len(salz) != 16 or (probe is not None and len(probe) != 8) or type(runden) is not int or not RUNDEN_MIN <= runden <= RUNDEN_MAX
+                or (zufall is not None and not (isinstance(zufall, str) and ZUFALL.fullmatch(zufall)))):
             return None
-    except (TypeError, KeyError, ValueError):
+    except (TypeError, KeyError, ValueError, AttributeError):
         return None
-    return {"salz": salz, "probe": probe, "runden": runden}
+    return {"salz": salz, "probe": probe, "runden": runden, "zufall": zufall}
 
 
 def _strom(schluessel: bytes, einmal: bytes, daten: bytes) -> bytes:
@@ -437,6 +459,7 @@ class NetzZiel:
         self.server = adresse.rstrip("/")
         self.adresse, self.warten, self.schluessel = self.server + ABLAGE_PFAD, warten, schluessel
         self.ankuendigung, self.schreib_schluessel = None, None   # aus der Liste der Ablage (ankuendigung_lesen); Schlüssel dazu setzt das Synchronisieren
+        self.schluessel_offen, self.bestaetigt = None, False      # (Salz, Schlüssel) noch ungeprüft; True, sobald die Ablage einen Nachweis angenommen hat
         self.summen = {}                                          # Name -> SHA-256 der Datei dort (aus der Liste): Vorgänger im Schreib-Nachweis
 
     def _anfrage(self, adresse: str, daten: bytes = None, methode: str = "", schluessel: str = "") -> bytes:
@@ -462,6 +485,8 @@ class NetzZiel:
                 raise NurIpFehler(NUR_IP) from None
             if e.code == 401 and grund:
                 raise AnmeldeFehler(grund if grund in ANMELDUNG_RUHT else "anmeldung") from None
+            if e.code == 429 and kennung == LESE_SPERRE_KENNUNG:   # die Ablage selbst, nicht der Anmeldedienst
+                raise NachweisFehler(LESE_GESPERRT) from None
             if e.code == 429:
                 raise AnmeldeFehler("gesperrt") from None
             if kennung == NACHWEIS_KENNUNG:                   # ohne Ankündigung hat die Ablage kein Passwort: dort festlegen, nicht hier eingeben
@@ -521,21 +546,35 @@ class NetzZiel:
         return schreib_nachweis(self.schreib_schluessel, self.ankuendigung["salz"], name, daten, self.summen.get(name, ""))
 
     def lesen(self, name: str) -> bytes:
-        """Lädt eine Sync-Datei vom Server. Nur gültige Sync-Namen sind erlaubt. DateiFehlt, wenn der Server sie nicht (mehr) hat (404)."""
+        """Lädt eine Sync-Datei vom Server. Nur gültige Sync-Namen sind erlaubt. DateiFehlt, wenn der Server sie nicht (mehr) hat (404).
+        Nennt die Liste eine Zufallszahl (Ablage seit 10.12.2026), geht der Lese-Nachweis mit, sobald das Synchronisieren den Schlüssel der Ablage kennt;
+        ohne ihn weist die Ablage ab (NachweisFehler, wie beim Schreiben)."""
         if not SYNC_NAME.fullmatch(name):
             raise SicherungFehler(NICHT_DA)
         try:
-            return self._holen("/" + name)
+            abfrage = self._lese_abfrage(name)
+            roh = self._holen("/" + name + abfrage)
+            self.bestaetigt = self.bestaetigt or bool(abfrage)    # die Ablage hat den Nachweis angenommen: der Schlüssel stimmt
+            return roh
         except OSError as e:
             if getattr(e, "code", None) == NICHT_GEFUNDEN:
                 raise DateiFehlt() from None
             raise
 
+    def _lese_abfrage(self, name: str) -> str:
+        """„?zufall=…&nachweis=…“ für GET einer Datei, wenn die Ablage eine Zufallszahl nennt und der Schlüssel bekannt ist; sonst leer."""
+        a = self.ankuendigung
+        if not (a and a["zufall"] and self.schreib_schluessel):
+            return ""
+        return f"?zufall={a['zufall']}&nachweis={lese_nachweis(self.schreib_schluessel, a['salz'], a['zufall'], name)}"
+
     def ablegen(self, name: str, daten: bytes) -> None:
         """Legt eine Sync-Datei auf dem Server ab (Inhalt als Base64 in JSON). Nur gültige Sync-Namen sind erlaubt."""
         if not SYNC_NAME.fullmatch(name):
             raise SicherungFehler(NICHT_DA)
-        self._holen("/" + name, json.dumps({"daten": base64.b64encode(daten).decode(), "nachweis": self.nachweis_holen(name, daten) or ""}).encode())
+        nachweis = self.nachweis_holen(name, daten) or ""
+        self._holen("/" + name, json.dumps({"daten": base64.b64encode(daten).decode(), "nachweis": nachweis}).encode())
+        self.bestaetigt = self.bestaetigt or bool(nachweis)
         self.summen[name] = hashlib.sha256(daten).hexdigest()   # jetzt der Vorgänger, falls ohne neue Liste noch einmal abgelegt wird
 
     def loeschen(self, name: str) -> None:
@@ -749,7 +788,7 @@ def liste(ziel, geraet: str = "") -> list:
 def _vorgabe() -> dict:
     """Die Standardwerte der Gerätedatei, mit neuer zufälliger Gerätekennung (16 Hex-Zeichen)."""
     return {"geraet": secrets.token_hex(8), "auto": False, "rhythmus": "taeglich", "behalten": 7, "salz": "", "schluessel": "", "runden": RUNDEN,
-            "letzte": None, "geprueft": "", "inhalt": "", "fremde": {}, "abgleich": None, "sync_ziele": {}, "abgleich_aus": False, "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False, "abgleich_zaehlung": {}, "abgleich_weg": [], "abgleich_auto": False, "ziel_ordner": "", "ablage_adresse": "", "ablage_schluessel": "", "ablage_geraet": "", "ablage_fehler": "", "github_repo": "", "github_token": "", "github_privat": True, "freigabe": False, "oberflaeche": False, "oberflaeche_zugang": "", "browser": "",
+            "letzte": None, "geprueft": "", "inhalt": "", "fremde": {}, "abgleich": None, "sync_ziele": {}, "abgleich_aus": False, "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False, "abgleich_zaehlung": {}, "abgleich_weg": [], "abgleich_auto": False, "ziel_ordner": "", "ablage_adresse": "", "ablage_schluessel": "", "ablage_geraet": "", "ablage_fehler": "", "github_repo": "", "github_token": "", "github_privat": True, "freigabe": False, "oberflaeche": False, "oberflaeche_zugang": "", "oberflaeche_code_bis": 0, "oberflaeche_handys": [], "netze": [], "browser": "",
             "abgleich_gelesen": {}, "abgleich_format": FORMAT_HMAC,
             "update_pruefen": True, "update_zuletzt": "", "update_versuch": "", "update_neueste": "",     # Update-Prüfung (update.py): ab Werk an
             "update_auto": True, "update_bereit": None, "update_fehler": "", "update_installiert": "", "update_gemeldet": "", "update_abgelehnt": "",
@@ -757,6 +796,7 @@ def _vorgabe() -> dict:
             "sync_app_neueste": "",                     # höchste App-Version eines anderen Geräts im Sync (Zu tun update-anderes-geraet)
             "sync_uebersprungen": {},               # je Datei {"abdruck", "zahl"}: übersprungene Sätze, solange die Datei gleich bleibt (U1)
             "sync_geraete": {},                     # je Sync-Datei eines anderen Geräts {"erstellt", "app"} aus ihrem Kopf, dazu ihre Angaben (Liste der Geräte, 22.11.2026)
+            "sync_stand": {},                       # je Ziel und Sync-Datei „erstellt“ der neuesten gelesenen: eine ältere ändert den Zustand des Geräts nicht (09.12.2026)
             "geraet_kaputt": "",                    # Zeitpunkt, zu dem eine unlesbare Gerätedatei beiseitegelegt und neu angelegt wurde (Fund Sync 3, 08.12.2026)
             "geraet_name": ""}                      # eigener Name dieses Geräts in der Liste der anderen (01.12.2026); leer: Vorgabe „<Fassung> · <Gerät>“
 
@@ -883,15 +923,52 @@ def ohne_eigene_datei(g: dict) -> dict:
     return {k: v for k, v in g["abgleich_gelesen"].items() if not k.endswith(sync_name(g["geraet"]))}
 
 
-def passwort_setzen(daten_ordner: str, passwort) -> None:
+def _sync_dateien(passwort: str, ziele, belege):
+    """Die vorhandenen Sync-Dateien als Bytes: erst die Belege, dann je Ziel. Kündigt eine Ablage ihr Salz an, liest das Gerät mit einem Lese-Nachweis
+    aus dem eingegebenen Passwort (ein falsches zählt dort wie jeder falsche Versuch). Ein Ziel, das nicht antwortet oder abweist, fällt weg."""
+    yield from belege
+    for ziel in ziele:
+        try:
+            namen = ziel.sync_namen()
+            a = getattr(ziel, "ankuendigung", None)
+            if a:
+                ziel.schreib_schluessel = schluessel_ableiten(passwort, a["salz"], a["runden"])
+            for name in namen:
+                yield ziel.lesen(name)
+        except (OSError, SicherungFehler):
+            continue
+
+
+def passwort_bekannt(passwort: str, ziele=(), belege=()) -> bool:
+    """Öffnet das Passwort eine vorhandene Sync-Datei (Belege oder Dateien der Ziele)? Der Schlüssel kommt immer aus dem eingegebenen Passwort, nie
+    aus gemerkten. Höchstens KURZ_PRUEFEN_MAX Dateien; ohne Datei, Ziel oder Antwort: False."""
+    abgeleitet = {}
+    for roh in itertools.islice(_sync_dateien(passwort, ziele, belege), KURZ_PRUEFEN_MAX):   # islice: keine fünfte Datei anfragen
+        try:
+            kopf = kopf_lesen(roh)
+        except SicherungFehler:
+            continue
+        stand = (kopf["salz"], kopf["runden"])
+        if stand not in abgeleitet:
+            abgeleitet[stand] = schluessel_ableiten(passwort, *stand)
+        if probe_stimmt(abgeleitet[stand], kopf):
+            return True
+    return False
+
+
+def passwort_setzen(daten_ordner: str, passwort, ziele=(), belege=()) -> None:
     """Leitet den Schlüssel ab und merkt ihn sich für die automatische Sicherung. Das Passwort selbst wird nicht gespeichert.
-    Ältere Sicherungen bleiben mit ihrem alten Passwort lesbar. Gemerkte Schlüssel anderer Geräte werden vergessen."""
-    if not isinstance(passwort, str) or not PASSWORT_MIN <= len(passwort) <= PASSWORT_MAX:
-        raise SicherungFehler(f"Das Passwort braucht mindestens {PASSWORT_MIN} Zeichen (höchstens {PASSWORT_MAX}).")
+    Ältere Sicherungen bleiben mit ihrem alten Passwort lesbar. Gemerkte Schlüssel anderer Geräte werden vergessen.
+    Ein Passwort mit PASSWORT_ALT_MIN bis SYNC_PASSWORT_MIN - 1 Zeichen gilt nur, wenn es eine vorhandene Sync-Datei der ziele oder einen der belege
+    (Sync-Dateien als Bytes, die Web-App holt sie selbst) öffnet: Dann ist es das bestehende. SicherungFehler sonst."""
+    if not isinstance(passwort, str) or not PASSWORT_ALT_MIN <= len(passwort) <= PASSWORT_MAX:
+        raise SicherungFehler(f"Das Passwort braucht mindestens {SYNC_PASSWORT_MIN} Zeichen (höchstens {PASSWORT_MAX}).")
     try:
         passwort.encode("utf-8")
     except UnicodeError:                                    # kaputte Zeichen: als Eingabefehler melden, damit das Passwort nie in einer Fehlermeldung im Protokoll landet
         raise SicherungFehler("Das Passwort enthält ungültige Zeichen.")
+    if len(passwort) < SYNC_PASSWORT_MIN and not passwort_bekannt(passwort, ziele, belege):
+        raise SicherungFehler(PASSWORT_KURZ)
     salz = secrets.token_bytes(16)
     g = geraet_lesen(daten_ordner)
     gelesen = ohne_eigene_datei(g)                         # die eigene Datei gilt in jedem Ziel als veraltet

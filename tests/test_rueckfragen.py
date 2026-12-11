@@ -164,7 +164,7 @@ class ZerstoerendAbgesetzt(unittest.TestCase):
         self.assertIn('TAG_LEEREN = "Tag leeren"', tb)
 
     def test_abstand_ueber_der_reihe(self):
-        self.assertIn("#blatt .knopf-weg.ueber{margin:0 auto 12px}", lesen("grundlage.css"))
+        self.assertIn("#blatt .knopf-weg.ueber{margin:var(--a-5) 0 0;padding:0;border-top:1px solid var(--line)", lesen("grundlage.css"))   # Vorlage Blatt (D22): Abstand und Linie
 
     def test_abschnitt_loeschen_unter_der_reihe(self):
         az = lesen("seiten/einstellungen_arbeitszeit.js")
@@ -278,7 +278,7 @@ class HilfeWieIstStand(unittest.TestCase):
         self.assertIn("[[stempel]], auch für Kommen mit der Stempel-Taste, Gehen, Beginn korrigieren und <b>Laufende Zeit verwerfen</b>[[/]].", lesen("seiten/hilfe.js"))
 
     def test_tag_blatt_nennt_die_rueckfrage_beim_schliessen(self):
-        self.assertIn("Am Rechner steht der Tag rechts daneben, Enter speichert; sind Eingaben noch nicht gespeichert, fragen <b>Schließen</b>, Esc, Tipp daneben"
+        self.assertIn("Am Rechner steht der Tag rechts daneben, Enter springt zum nächsten Feld und speichert im letzten (Strg+Enter immer); sind Eingaben noch nicht gespeichert, fragen <b>Schließen</b>, Esc, Tipp daneben"
                       " und Zurück erst nach (am Rechner der Knopf <b>Änderungen verwerfen</b>).", lesen("seiten/hilfe.js"))
 
     def test_kein_werktag_nennt_tag_leeren(self):

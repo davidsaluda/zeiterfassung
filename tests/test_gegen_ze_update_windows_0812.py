@@ -392,7 +392,8 @@ class Laden(LadenGrundlage):
         self.gepruefte()
         holen = self.holer()
         r = update.paket_laden(self.daten, "android", holen=holen)
-        erwartet = {"version": NEU, "datei": self.datei, "sha256": hashlib.sha256(self.PAKET).hexdigest(), "groesse": len(self.PAKET)}
+        erwartet = {"version": NEU, "datei": self.datei, "sha256": hashlib.sha256(self.PAKET).hexdigest(), "groesse": len(self.PAKET),
+                    "sig": self.sig().strip().decode()}   # Sicherheit Nr. 4: Signatur bleibt für die Prüfung vor dem Entpacken
         self.assertEqual(r, erwartet)
         self.assertEqual(sicherung.geraet_lesen(self.daten)["update_bereit"], erwartet)
         self.assertEqual(update.bereit(self.daten), erwartet)

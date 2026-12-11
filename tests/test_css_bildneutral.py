@@ -1,0 +1,144 @@
+# Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
+"""CSS bildneutral aufgeräumt (Plan 09.12.2026, T4: D6, D7, D10, D13, D25): Obergrenzen, die nicht wieder wachsen dürfen.
+
+Jede Grenze ist der Stand nach dem Aufräumen. Ein Literal mit demselben Wert wie ein festes Token (Radius, Dauer) gehört aufs Token,
+der Dunkel-Farbsatz steht nur einmal, reduzierte Bewegung steht in einem Block."""
+import os
+import re
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from webtext import lesen  # noqa: E402
+
+KOMMENTAR = re.compile(r"/\*.*?\*/", re.S)
+# Radien und Dauern, für die es ein festes Token an :root gibt (--r und --h wechseln je Design und fehlen darum hier)
+RADIUS_TOKEN = {"10px": "--r-klein", "12px": "--rr", "16px": "--r-mittel", "26px": "--r-gross", "30px": "--r-blatt", "999px": "--r-pille"}
+DAUER_TOKEN = {".12s": "--dauer-1", "120ms": "--dauer-1", ".2s": "--dauer-2", "200ms": "--dauer-2", ".32s": "--dauer-3", "320ms": "--dauer-3"}
+GRENZE_WICHTIG = 81          # !important im ganzen Stil (vorher 81)
+GRENZE_PAARE = 10            # Selektoren mit je einer Regel für Web und Handy (D25, vorher 12)
+GRENZE_PRIM = 4              # Regeln mit button.prim (vorher 6, Knopf-Bausatz D6: 5)
+GRENZE_RADIUS = 29           # border-radius als Literal ohne var() (vorher 62)
+GRENZE_DAUER = 12            # Übergangs- und Animationsdauern als Literal (vorher 15)
+
+
+def stil() -> str:
+    """Gebündelter Stil der Oberfläche ohne Kommentare und Leerraum."""
+    return re.sub(r"\s+", "", KOMMENTAR.sub("", lesen("style.css")))
+
+
+def grundlage() -> str:
+    """grundlage.css ohne Kommentare und Leerraum."""
+    return re.sub(r"\s+", "", KOMMENTAR.sub("", lesen("grundlage.css")))
+
+
+class CssBildneutral(unittest.TestCase):
+    """Obergrenzen für Literale und doppelte Regeln."""
+
+    def test_radius_mit_token_steht_als_token(self):
+        """Kein border-radius als bloßer Wert, für den es ein festes Token gibt."""
+        css = stil()
+        for wert, token in RADIUS_TOKEN.items():
+            with self.subTest(wert=wert):
+                self.assertEqual(re.findall(r"border-radius:%s(?=[;}!])" % re.escape(wert), css), [], f"statt {wert}: var({token})")
+
+    def test_dauer_mit_token_steht_als_token(self):
+        """Keine Übergangs- oder Animationsdauer als bloßer Wert, für den es ein --dauer-Token gibt."""
+        css = stil()
+        for wert, token in DAUER_TOKEN.items():
+            with self.subTest(wert=wert):
+                treffer = re.findall(r"(?:transition|animation)(?:-duration)?:[^;}]*?(?<![\d.])%s(?=[\s,;}!])" % re.escape(wert), css)
+                self.assertEqual(treffer, [], f"statt {wert}: var({token})")
+
+    def test_obergrenze_literale(self):
+        """Radien und Dauern als bloße Zahl werden nicht mehr: Obergrenzen nach dem Aufräumen."""
+        css = stil()
+        self.assertLessEqual(len(re.findall(r"border-radius:(?!var\()[^;}]*\d", css)), GRENZE_RADIUS)
+        self.assertLessEqual(len(re.findall(r"(?:transition|animation)(?:-duration)?:[^;}]*?\d*\.?\d+m?s", css)), GRENZE_DAUER)
+
+    def test_obergrenze_important(self):
+        """!important wächst nicht (die Kappung bei reduzierter Bewegung bleibt, siehe grundlage.css)."""
+        self.assertLessEqual(stil().count("!important"), GRENZE_WICHTIG)
+
+    def test_obergrenze_button_prim(self):
+        """Knopf-Regeln gebündelt: höchstens GRENZE_PRIM Regeln nennen button.prim."""
+        self.assertLessEqual(len(re.findall(r"button\.prim[,{:]", stil())), GRENZE_PRIM)
+
+    def test_karte_nur_einmal_im_grundsatz(self):
+        """Die Grundregel der Karte (Fläche, Rand, Abstand) steht einmal (body[data-design] .card); eine zweite ohne Design wurde immer überdeckt."""
+        self.assertNotRegex(grundlage(), r"(?:^|})\.card\{[^}]*background:")
+
+    def test_reduzierte_bewegung_ein_block(self):
+        """Reduzierte Bewegung steht in einem Block am Ende von grundlage.css; dort gehen die Dauer-Token auf 0."""
+        css = grundlage()
+        self.assertEqual(css.count("prefers-reduced-motion"), 1)
+        block = css[css.index("@media(prefers-reduced-motion:reduce){"):]
+        self.assertIn(":root{--dauer-1:0ms;--dauer-2:0ms;--dauer-3:0ms}", block)
+        for regel in ("#sync-symbol.sync-laeuftsvg{animation:none;opacity:.5}", "body:not(.gestartet).lade:not(.klein)::after{animation:none}",
+                      "#rueck:not([hidden]){animation:none}", "@starting-style{#blatt.auf.inh,body[data-design=handy]#blatt.auf.inh{transform:none}}"):
+            with self.subTest(regel=regel):
+                self.assertIn(regel, block)
+
+    def test_dunkel_satz_nur_einmal(self):
+        """Der Dunkel-Farbsatz steht einmal (:root[data-theme=dark]); „Automatisch“ setzt data-theme nach dem System (browserpruefung.js
+        vor dem ersten Zeichnen, danach darstellung()), ein zweiter Satz über prefers-color-scheme entfällt."""
+        css = grundlage()
+        self.assertEqual(css.count(":root[data-theme=dark]{"), 1)
+        self.assertNotIn("prefers-color-scheme", css)
+        self.assertNotIn('removeAttribute("data-theme")', lesen("darstellung.js"))
+
+    def test_blatt_ecken_als_token(self):
+        """Web und Handy unterscheiden die Ecken des Blatts nur über --blatt-ecken (D25): eine Regel setzt den Radius."""
+        css = grundlage()
+        self.assertEqual(len(re.findall(r"#blatt\.inh\{[^}]*border-radius:", css)), 1)
+        self.assertIn("body[data-design=web]{--r:26px;", css)
+        self.assertRegex(css, r"body\[data-design=web\]\{[^}]*--blatt-ecken:var\(--r-blatt\)")
+        self.assertRegex(css, r"body\[data-design=handy\]\{[^}]*--blatt-ecken:var\(--r-blatt\)var\(--r-blatt\)00[;}]")
+
+
+def design_paare(css: str) -> set:
+    """Selektoren, die je eine Regel unter body[data-design=web] und body[data-design=handy] haben (D25: besser ein Selektor mit Token)."""
+    gesehen = {}
+    for selektoren, _ in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        for s in selektoren.split(","):
+            m = re.match(r"body\[data-design=(web|handy)\](.*)", s.strip())
+            if m:
+                gesehen.setdefault(m.group(2), set()).add(m.group(1))
+    return {s for s, designs in gesehen.items() if len(designs) == 2 and s}
+
+
+class KnopfBausatz(unittest.TestCase):
+    """Knopf-Bausatz (D6) und Web/Handy-Paare als Token (D25): Maße stehen als Token in den Design-Blöcken, Varianten in einem Block."""
+
+    def test_knopf_masse_als_token(self):
+        """Grundknopf nimmt Innenabstand und Radius aus --knopf-pad und --knopf-r; das Handy setzt nur das Token des Hauptknopfs."""
+        css = grundlage()
+        self.assertRegex(css, r":root\{[^}]*--knopf-pad:9px14px;")
+        self.assertRegex(css, r":root\{[^}]*--knopf-r:var\(--rr\)")
+        self.assertRegex(css, r"button,\.btn\{[^}]*border-radius:var\(--knopf-r\);padding:var\(--knopf-pad\)")
+        self.assertRegex(css, r"body\[data-design=handy\]\{[^}]*--knopf-pad-prim:12px18px")
+        self.assertNotIn("body[data-design=handy]button.prim", css)
+
+    def test_varianten_in_einem_block(self):
+        """Gefahr (.gef/.gefahr) und Text (.leise/.text) haben je eine Regel; neue Namen sind Aliase der alten."""
+        css = grundlage()
+        self.assertIn("button.gef,.btn.gef,button.gefahr,.btn.gefahr{", css)
+        self.assertIn("button.leise,.btn.leise,button.text,.btn.text{", css)
+        self.assertRegex(css, r"button\.prim,\.btn\.prim\{[^}]*padding:var\(--knopf-pad-prim\)")
+
+    def test_paare_als_token(self):
+        """Hauptbereich und Tageszeile: ein Selektor für beide Designs, der Unterschied steht als Token."""
+        css = grundlage()
+        for sel, tok in (("main", "--main-pad"), (".tag", "--tag-pad")):
+            with self.subTest(sel=sel):
+                self.assertIn("body[data-design]%s{" % sel, css)
+                self.assertRegex(css, r"body\[data-design=web\]\{[^}]*%s:" % tok)
+                self.assertRegex(css, r"body\[data-design=handy\]\{[^}]*%s:" % tok)
+
+    def test_obergrenze_paare(self):
+        """Web/Handy-Paare werden nicht mehr (Obergrenze nur senken)."""
+        self.assertLessEqual(len(design_paare(grundlage())), GRENZE_PAARE)
+
+
+if __name__ == "__main__":
+    unittest.main()

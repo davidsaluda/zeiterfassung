@@ -177,7 +177,8 @@ class SucheFormular(unittest.TestCase):
         html = suche("seiteSuche()")
         self.assertIn('<label id="s-ort-titel">Ort</label>', html)
         self.assertIn('id="s-ort" role="group" aria-labelledby="s-ort-titel"', html)
-        self.assertEqual(re.findall(r'aria-pressed="(true|false)" data-v="([^"]*)"', html), [("true", ""), ("false", "ho"), ("false", "dst")])
+        ort = html.split('id="s-ort"')[1].split("</div>")[0]            # die Schnellwahl des Zeitraums (U8) ist ebenfalls ein Segment
+        self.assertEqual(re.findall(r'aria-pressed="(true|false)" data-v="([^"]*)"', ort), [("true", ""), ("false", "ho"), ("false", "dst")])
 
     def test_gemerkte_kriterien_bleiben_stehen(self):
         """Zurück vom Tag: Text, Art, Ort und Zeitraum stehen wieder im Formular (keine verlorene Eingabe)."""
@@ -237,7 +238,7 @@ class SucheStarten(unittest.TestCase):
         r = self.lauf("ho", {"/suche?text=Team&ort=ho&von=2026-01-01&bis=2026-12-31": "FEHLER:Zeitraum: höchstens 10 Jahre"})
         self.assertIn('role="alert"', r["html"])
         self.assertIn("Zeitraum: höchstens 10 Jahre", r["html"])
-        self.assertEqual(r["wahl"], {"text": "Team", "art": "", "ort": "ho", "von": "2026-01-01", "bis": "2026-12-31"})
+        self.assertEqual(r["wahl"], {"text": "Team", "art": "", "ort": "ho", "von": "2026-01-01", "bis": "2026-12-31", "zeitraum": ""})
 
     def test_laden_als_kleiner_status(self):
         laden = block(lesen("seiten/suche.js"), "async function sucheStarten(")
@@ -290,13 +291,13 @@ class EinrichtungFelder(unittest.TestCase):
         self.assertNotIn("Schritt ", self.karte(0))
 
     def test_letzter_schritt_fertig_vorn(self):
-        html = self.karte(5)
+        html = self.karte(6)                                           # Schritt 6 „Seit wann erfasst du hier?“ (U5) ist der letzte
         knoepfe = re.findall(r'data-klick="(einrichtung\w+)"', html)
-        self.assertEqual(knoepfe, ["einrichtungFertig", "einrichtungZurueck", "einrichtungUeberspringen"])
+        self.assertEqual(knoepfe, ["einrichtungFertig", "einrichtungFertig", "einrichtungZurueck", "einrichtungUeberspringen"])   # zuerst „Fertig, dann zu den Startwerten“ im Schritt
         self.assertIn('class="prim" data-klick="einrichtungFertig"', html)
 
     def test_ohne_grenze_vier_schritte(self):
-        self.assertIn("Schritt 3 von 4", self.karte(3, konfig={"ho_modus": "frei"}))
+        self.assertIn("Schritt 3 von 5", self.karte(3, konfig={"ho_modus": "frei"}))
 
     def test_merken_und_neu_zeichnen_verliert_nichts(self):
         """einrichtungMerken liest die Felder; die neu gezeichnete Karte zeigt dieselben Werte."""
@@ -324,19 +325,20 @@ class VorlageFehler(unittest.TestCase):
 
 
 class MonatKnopfreihe(unittest.TestCase):
-    """Monat: PDF als Hauptknopf vorn, nur mit Modul; am Handy bleibt ohne PDF keine leere Reihe stehen."""
+    """Monat: PDF nur mit Modul, seit D5 (Plan 09.12.2026) als Textknopf im Kopf der Karte der Zähler; am Handy bleibt ohne Nachweis keine leere Reihe stehen."""
 
-    def test_pdf_vorn_und_prim(self):
+    def test_pdf_im_kopf_ohne_hauptknopf(self):
         seite = block(lesen("seiten/monat.js"), "async function seiteMonat(")
+        kopf = re.search(r'<div class="karte-kopf">(.*?)</div>', seite).group(1)
+        self.assertIn('${linkAn(pdf) ? `<a class="leise pdf" href="${pdf}">Monats-PDF</a>`', kopf)
         reihe = re.search(r'<div class="knoepfe monat-schnell">(.*?)</div>', seite).group(1)
-        self.assertLess(reihe.index("Monats-PDF"), reihe.index("Stempeluhr"))
-        self.assertIn('class="btn prim pdf"', reihe)
-        self.assertNotIn('class="prim"', reihe.split("Monats-PDF", 1)[1])   # nur ein Hauptknopf
+        self.assertNotIn("Monats-PDF", reihe)
+        self.assertNotIn('class="prim"', reihe)
 
     def test_handy_ohne_pdf_keine_leere_reihe(self):
-        """Am Handy sind alle Knöpfe außer PDF verborgen. Ist das Modul PDF aus, bliebe sonst eine leere Reihe mit Abstand stehen."""
+        """Am Handy sind alle Knöpfe der Reihe außer dem Nachweis verborgen. Ist die Seite Nachweis aus, bliebe sonst eine leere Reihe mit Abstand stehen."""
         css = lesen("seiten/monat.css").replace(" ", "")
-        self.assertRegex(css, r"body\[data-design=handy\]\.monat-schnell:not\(:has\(\.pdf\)\)\{display:none\}")
+        self.assertRegex(css, r"body\[data-design=handy\]\.monat-schnell:not\(:has\(\.nachweis\)\)\{display:none\}")
 
 
 class HilfeSucheNachP2(unittest.TestCase):
@@ -344,7 +346,7 @@ class HilfeSucheNachP2(unittest.TestCase):
 
     def test_hilfe_nennt_zeit_und_monate(self):
         text = re.search(r"suche_tage: \{.*", lesen("seiten/hilfe.js")).group(0)
-        self.assertIn("Je Tag steht eine Zeile mit Datum, Art oder Ort, Zeit und Anmerkung, nach Monaten gruppiert; ein Tipp darauf öffnet den Tag.", text)
+        self.assertIn("Je Tag steht eine Zeile mit Datum, Art oder Ort, Zeit und Anmerkung, nach Monaten gruppiert; ein Tipp darauf öffnet den Tag", text)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,12 @@
 Datum, Jahr, Zahl und Text, dazu der Merker NICHT_ZUSTAENDIG. Enthält keine Routen; server.py und alle routen_*.py binden es ein."""
 import base64
 import binascii
+import os
 import threading
 from datetime import date
 
+import urheber
+from daten import update
 from daten.konfig import plattform  # noqa: F401  seit 01.12.2026 in konfig (auch sync.py braucht sie), hier für die Routen
 from kern.regeln import JAHR_MAX, JAHR_MIN
 
@@ -92,3 +95,9 @@ def base64_lesen(wert, name: str) -> bytes:
 
 
 NICHT_ZUSTAENDIG = object()                 # Antwort einer Routen-Gruppe „gehört nicht zu mir“; None heißt „schon gesendet“
+
+
+def update_gesperrt() -> bool:
+    """Darf diese Fassung gerade nicht bei GitHub fragen? Prüfläufe (Umgebung OHNE_UPDATE "1") nie, die Prüfversion nur gegen den lokalen
+    Prüf-Spiegel (update.spiegel_aktiv): Ihre Nummer liegt sonst über jedem Release, ein Hinweis käme nie. Gilt für die Automatik und den Knopf."""
+    return os.environ.get(OHNE_UPDATE) == "1" or (urheber.VERSION == urheber.PRUEFVERSION and not update.spiegel_aktiv())

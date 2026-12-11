@@ -293,7 +293,7 @@ class GleitzeitVerlauf(unittest.TestCase):
                             l = x if anker == "start" else x - w if anker == "end" else x - w / 2
                             if text != "KW 1":       # „KW 1“ (Klasse erste) rückt am Handy bei großer Schrift per CSS in die zweite Zeile
                                 zeilen.setdefault(y, []).append((l, l + w, text))
-                        self.assertEqual(len(zeilen), 2)
+                        self.assertEqual(len(zeilen), 1)      # D20: eine Zeile, Text nur an den groben Marken (alle 10 KW)
                         self.assertIn(">KW 11</text>", bild)   # Runde 2: entfiel am Handy, obwohl „KW 1“ dort nicht mehr davor steht
                         for b in zeilen.values():
                             self.assertTrue(all(0 <= round(l, 6) and round(r, 6) <= breite for l, r, _ in b), b)   # round: Gleitkomma der Nachrechnung (480.00000000000006)
@@ -370,7 +370,7 @@ class GleitzeitVerlauf(unittest.TestCase):
         # Nach dem Einfügen wird am echten Bild ohne Grenze gemessen (Woche hat eine Spalte daneben, Jahr nicht): 853 px breit -> neu mit viewBox 640
         # Wächst nur die Schrift (Gerät auf 200 %), wird ebenfalls neu gezeichnet: Rand links und Datumstexte richten sich nach der echten Schrift
         einpassen = ("(() => { globalThis.getComputedStyle = () => ({fontSize: '%dpx'}); const svg = {getBoundingClientRect: () => ({width: %d}),"
-                     " viewBox: {baseVal: {width: 360}}, dataset: {schrift: '12'}, querySelector: () => null, querySelectorAll: () => [], outerHTML: 'alt', klassen: [], classList: {add(k) { svg.klassen.push(k); }}};"
+                     " viewBox: {baseVal: {width: 360}}, dataset: {schrift: '12', pfeilSchrift: '12'}, querySelector: () => null, querySelectorAll: () => [], outerHTML: 'alt', klassen: [], classList: {add(k) { svg.klassen.push(k); }}};"
                      " gzEinpassen({isConnected: %s, querySelector: () => svg}, %s); return svg.outerHTML + svg.klassen; })()")
         lauf = lambda px, drin, schrift=12: node("bausteine/gleitzeit_verlauf.js", einpassen % (schrift, px, drin, json.dumps(v)), vorher=STUBS + ZEIT_HELFER)
         self.assertIn('viewBox="0 0 640 152"', lauf(853, "true"))
@@ -512,13 +512,14 @@ class GleitzeitZeitraum(unittest.TestCase):
         self.assertIn("Letzte 10 Tage: 16.11.2026 bis 25.11.2026", html)
         self.assertRegex(html, r'<svg class="gz-verlauf"[^>]*aria-hidden="true"')
         self.assertIn('<p class="sr">Gleitzeit-Konto vom 16.11.2026 bis 25.11.2026: Stand +01:00, höchster Stand +02:00 am 16.11.2026, '
-                      'niedrigster Stand −00:30 am 20.11.2026.</p>', html)
+                      'niedrigster Stand −00:30 am 20.11.2026. Grenze +40:00 und Grenze −10:00 weit entfernt.</p>', html)
         self.assertIn("<th scope=\"col\">Tag</th><th scope=\"col\">Stand</th>", html)
         self.assertIn("<tr><td>20.11.2026</td><td>−00:30</td></tr>", html)
         bild = html.split("<svg")[1].split("</svg>")[0]
         self.assertIn(">16.11.</text>", bild)
         self.assertNotIn("KW", bild)
-        self.assertEqual(bild.count('class="grenze"'), 2)
+        self.assertEqual(bild.count('class="grenze"'), 0)           # D4: Werte weit unter den Grenzen, die Achse folgt den Daten
+        self.assertEqual(bild.count('class="grenze-pfeil"'), 2)     # die Grenzen stehen als Pfeil am Rand
 
     def test_achse_woche_und_monat(self):
         self.assertIn(">KW 47</text>", self.karte("woche").split("</svg>")[0])
@@ -575,12 +576,24 @@ class GleitzeitZeitraum(unittest.TestCase):
         KW-Marken mit Abstand; Satz wie die Karte."""
         v = {"art": "woche", "von": "2026-11-09", "bis": "2026-11-25", "punkte": self.PUNKTE, "plus_min": 2400, "minus_min": 600}
         bild, satz = self.js(f"gzKachelBild({json.dumps(v)})")
-        self.assertRegex(bild, r'<svg class="gz-verlauf"[^>]*data-gz="woche/2026-11-09/2026-11-25"[^>]*aria-hidden="true"')
+        self.assertRegex(bild, r'<svg class="gz-verlauf[^"]*"[^>]*data-gz="woche/2026-11-09/2026-11-25"[^>]*aria-hidden="true"')   # breiter gezeichnet (Rand links): Klasse „eingepasst“
         self.assertIn("Gleitzeit-Konto vom 09.11.2026 bis 25.11.2026: Stand +01:00", satz)
         schmal = self.js(f"gzBildSvg({json.dumps(v)}, gzBildBreite(165, GZ_KACHEL_BREITE, GZ_KACHEL_SKALA))")
         self.assertIn('viewBox="0 0 165 152"', schmal)
         self.assertEqual(re.findall(r'<g class="kw grob">.*?>([^<]*)</text>', schmal), ["KW 46", "KW 48"])   # „KW 46“ steht am Rand nach innen ausgerichtet; „KW 47“ läge darauf
         self.assertEqual(self.js("gzKachelBild({art: 'woche', punkte: []})"), ["", ""])
+
+    def test_kachel_ohne_rand_links(self):
+        """Sichtung 11.12.2026: Die Kachel blendet die Stundentexte aus, ihr Rand links blieb als leerer Streifen (etwa 40 px). Die viewBox beginnt am
+        Rand (data-links), die sichtbare Breite bleibt die verlangte; die Linie beginnt am linken Bildrand."""
+        v = {"art": "woche", "von": "2026-11-09", "bis": "2026-11-25", "punkte": self.PUNKTE, "plus_min": 2400, "minus_min": 600}
+        for aufruf, breite in ((f"gzKachelBild({json.dumps(v)})[0]", 360), (f"gzKachelSvg({json.dumps(v)}, 165)", 165)):
+            with self.subTest(aufruf=aufruf[:12]):
+                bild = self.js(aufruf)
+                links = re.search(r'data-links="([\d.]+)"', bild).group(1)
+                self.assertGreater(float(links), 0)
+                self.assertRegex(bild, rf'viewBox="{links} [\d.]+ {breite} [\d.]+" width="{breite}"')
+                self.assertIn(f'x1="{links}"', bild)
 
     def test_seiten(self):
         """Tag, Woche, Monat holen ihren Zeitraum, Jahr das Jahr; jede Seite passt das Bild nach dem Zeichnen an (gzVerlaufEinpassen)."""
@@ -635,7 +648,7 @@ class Rueckgaengig(unittest.TestCase):
         self.assertNotIn("typeof rueckgaengigZeigen", lesen("bausteine/planblatt.js"))
         self.assertIn("rueckgaengigZeigen(r)", lesen("bausteine/planblatt.js"))
         senden = block(block(lesen(TAGBLATT), "async function tagBearbeiten("), "  const senden = async")
-        self.assertIn("rueckgaengigZeigen(r, text) || toast(text)", senden)
+        self.assertIn("rueckgaengigZeigen(r, text, korb) || toast(text)", senden)   # korb: Link „Papierkorb öffnen“ nach Leeren (U12)
 
     def test_stil(self):
         stil = lesen("style.css")

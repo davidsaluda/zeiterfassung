@@ -6,6 +6,7 @@ Aufruf im Projektordner:
   py -3.15 tests_laufen.py --schnell    nur die Testdateien, die von geänderten Dateien betroffen sind (git gegen HEAD und neue Dateien; während der Arbeit)
   py -3.15 tests_laufen.py --seit <Stand>   wie --schnell, aber gegen den Abzweig (merge-base) von einem Stand (Zweig, Tag, Commit); geänderte
                                             Testdateien laufen danach auch in einer frisch gebauten Weitergabe-Kopie (Temp-Ordner)
+  py -3.15 tests_laufen.py --abbrechen  beim ersten Teil, der auch einzeln rot ist, alles beenden (Kopie-Tests des Releases); kombinierbar
   (--geaendert ist der frühere Name von --schnell). Der volle Lauf bleibt Pflicht vor Merge, Bau und Release.
   Dateinamen nimmt der Testläufer nicht (Rückgabe 2); eine einzelne Datei: py -3.15 -m unittest tests.test_<name>
 
@@ -60,6 +61,8 @@ RECHENKERN = {"regeln", "urlaub", "woche", "bericht"}                # CLAUDE.md
 RECHENKERN_TESTS = {"test_rechenwerte", "test_zaehlregeln", "test_regeln", "test_urlaub", "test_bericht", "test_altstand"}   # dazu jeder Test, der ein Kern-Modul einbindet
 SCHNELL = ("--schnell", "--geaendert")                               # --geaendert: früherer Name
 SEIT = "--seit"
+ABBRECHEN = "--abbrechen"                                             # beim ersten Teil, der auch einzeln rot ist, alles beenden
+ABBRUCH_TAKT_S = 0.2                                                 # so oft werden nach dem Abbruch noch startende Teile beendet
 HILFE = ("--help", "-h")
 NUR_IMPORTE = {"test_tests_laufen"}                                  # ihre Texte sind Beispielpfade, keine gelesenen Dateien
 UMGEBUNG = {**os.environ, "PYTHONPATH": "app", "HO_OHNE_UPDATE": "1"}   # HO_OHNE_UPDATE: Tests fragen nie echt bei GitHub nach einer neuen Version
@@ -410,19 +413,24 @@ def ist_gruen(rueckgabe):
     return rueckgabe in (0, KEINE_TESTS)
 
 
-def lauf(modul, ordner=None):
+def lauf(modul, ordner=None, laufend=None):
     """Startet ein Testmodul, eine Testklasse oder eine Testmethode (Datei.Klasse.Methode) in eigenem Prozess im Projekt ordner (Vorgabe: REPO)
     und liefert das Ergebnis mit Dauer. Nach ZEITLIMIT_S wird der Prozess samt allem, was er gestartet hat, beendet; das Ergebnis ist rot mit
-    „Zeitüberschreitung“."""
+    „Zeitüberschreitung“. laufend: Menge, in der der Prozess steht, solange er läuft (abbrechend beendet sie)."""
     start = time.perf_counter()
     with tempfile.TemporaryFile() as fehler:                         # Datei statt Pipe: ein weiterlaufender Enkelprozess (Dienst) hielte die Pipe offen
         p = subprocess.Popen([sys.executable, "-m", "unittest", f"{TESTORDNER}.{modul}"], cwd=ordner or REPO, env=UMGEBUNG,
                              stdout=subprocess.DEVNULL, stderr=fehler, start_new_session=os.name != "nt")
+        if laufend is not None:
+            laufend.add(p)
         try:
             rueckgabe = p.wait(timeout=ZEITLIMIT_S)
         except subprocess.TimeoutExpired:
             _baum_beenden(p)
             return Ergebnis(modul, False, 0, f"Zeitüberschreitung: nach {ZEITLIMIT_S} s beendet", time.perf_counter() - start)
+        finally:
+            if laufend is not None:
+                laufend.discard(p)
         fehler.seek(0)
         ausgabe = fehler.read().decode("utf-8", errors="replace")
     if beim_laden_uebersprungen(rueckgabe, ausgabe):
@@ -475,6 +483,43 @@ def nachlaufen(ergebnisse, einzeln=lauf):
     return rot, flackernd
 
 
+def abbrechend(teile):
+    """Wie der parallele Lauf mit nachlaufen, aber für --abbrechen: Eine rote Datei läuft sofort noch einmal (noch unter Last); ist sie auch dann
+    rot, werden alle laufenden Teile beendet, und sie läuft ein drittes Mal allein. Erst allein rot zählt sie rot, und es startet nichts mehr;
+    allein grün flackert sie, und die beendeten und übrigen Teile laufen danach weiter. -> (Ergebnisse der fertigen Teile, rot, flackernd)."""
+    laufend, ergebnisse, flackernd, gelesen = set(), [], [], set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=GLEICHZEITIG) as pool:
+        offen = {pool.submit(lauf, teil, None, laufend): teil for teil in teile}
+        for fertig in concurrent.futures.as_completed(offen):
+            e = fertig.result()
+            gelesen.add(fertig)
+            ergebnisse.append(e)
+            if e.ok:
+                continue
+            if lauf(e.modul).ok:
+                flackernd.append(e)
+                continue
+            _alle_beenden(offen, laufend)
+            break
+        else:
+            return ergebnisse, [], flackernd
+    allein = lauf(e.modul)                                       # Pool beendet: kein anderer Teil läuft mehr
+    if not allein.ok:
+        return ergebnisse, [allein], flackernd
+    mehr, rot, weiter_flackernd = abbrechend([t for f, t in offen.items() if f not in gelesen])
+    return ergebnisse + mehr, rot, flackernd + [e] + weiter_flackernd
+
+
+def _alle_beenden(offen, laufend):
+    """Bricht nicht gestartete Teile ab und beendet laufende, bis alle Teile in offen fertig sind (auch solche, die gerade noch starteten)."""
+    for f in offen:
+        f.cancel()
+    while not all(f.done() for f in offen):
+        for p in list(laufend):
+            _baum_beenden(p)
+        time.sleep(ABBRUCH_TAKT_S)
+
+
 def berichten(ergebnisse, rot, flackernd, dauer):
     """Gibt rote und flackernde Dateien mit Ausgabe aus, dann ganz übersprungene und leere Dateien, danach die Zusammenfassung.
     Die Zusammenfassung behält „rot: N,“ (Gate in release.py) und nennt „übersprungen: N“."""
@@ -501,7 +546,7 @@ def main(argumente):
     if any(a in HILFE for a in argumente):
         print(__doc__)
         return 0
-    unbekannt = [a for a in argumente if a.startswith("-") and a not in (SEIT, *SCHNELL)]
+    unbekannt = [a for a in argumente if a.startswith("-") and a not in (SEIT, ABBRECHEN, *SCHNELL)]
     if unbekannt:                                                    # sonst liefe bei einem Tippfehler still die volle Suite
         print(f"Unbekannter Schalter: {', '.join(unbekannt)} (Hilfe: --help)")
         return 2
@@ -519,12 +564,19 @@ def main(argumente):
         return 0
     print(f"Alle {len(module)} Testdateien" if module == testdateien() else "Testdateien: " + ", ".join(module))
     with lauf_sperre.platz("tests_laufen"):                         # höchstens zwei schwere Läufe auf dem Rechner
-        with concurrent.futures.ThreadPoolExecutor(max_workers=GLEICHZEITIG) as pool:
-            ergebnisse = list(pool.map(lauf, einheiten(module, dauer_lesen())))
-        dauer_merken(dauer_je_datei(ergebnisse))
-        rot, flackernd = nachlaufen(ergebnisse)
+        if ABBRECHEN in argumente:
+            ergebnisse, rot, flackernd = abbrechend(einheiten(module, dauer_lesen()))
+            if rot:
+                print(f"Abgebrochen ({ABBRECHEN}): {rot[0].modul} auch einzeln rot, übrige Teile beendet")
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=GLEICHZEITIG) as pool:
+                ergebnisse = list(pool.map(lauf, einheiten(module, dauer_lesen())))
+            rot, flackernd = nachlaufen(ergebnisse)
+        abgebrochen = ABBRECHEN in argumente and bool(rot)
+        if not abgebrochen:                                         # nach einem Abbruch fehlen Dauern: die alten bleiben
+            dauer_merken(dauer_je_datei(ergebnisse))
         berichten(ergebnisse, rot, flackernd, time.perf_counter() - start)
-        kopie = geaenderte_testdateien(geaendert) if SEIT in argumente else []
+        kopie = geaenderte_testdateien(geaendert) if SEIT in argumente and not abgebrochen else []   # abgebrochen: keine Kopie bauen
         kopie_gruen = kopie_berichten(kopie) if kopie else True     # startet selbst Testprozesse, daher noch im Platz
     return 1 if rot or not kopie_gruen else 0
 

@@ -1,6 +1,6 @@
 /* Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic). */
 /* Planen-Blatt (M3): Monats-Raster mit 7 Spalten (Tippflächen mind. 44 px), Monat blättern, gewählter Zeitraum */
-.plan-monat{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px}
+.plan-monat{display:flex;align-items:center;justify-content:space-between;gap:var(--a-2);margin:12px 0 6px}
 .plan-monat button{min-width:44px;min-height:44px}
 /* Zeilen 8 px auseinander (unter 4 px stoßen die Tage aneinander), Spalten 4 px: sieben Tage à 44 px passen auch bei 375 px */
 .plan-raster{display:grid;gap:var(--a-2)}

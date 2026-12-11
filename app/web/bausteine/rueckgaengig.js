@@ -7,11 +7,13 @@
 const RUECK_MS = 15000, RUECK_NACH_MS = 5000, RUECK_NACH_BLATT_MS = 15000, RUECK_HOECHSTENS_MS = 55000;
 const RUECK_LUFT = 8;                                                     // px zwischen einem frei gerollten Tag und der Leiste
 const RUECK_ANSAGE = "Rückgängig mit Strg+Z möglich.", RUECK_ABGELAUFEN = "Rückgängig ist abgelaufen.", RUECK_GEMACHT = "Rückgängig gemacht.";
+const RUECK_KORB = "Papierkorb öffnen";                                 // U12: nach Leeren und Löschen der Weg zu „Gelöschte Tage (Papierkorb)“, steht neben Rückgängig
 let rueckId = null, rueckUhr = null, rueckEnde = 0, rueckBeobachter = null;
 
 // Zeigt die Leiste für die Antwort einer Aktion ({rueckgaengig: {id, text}}); text ersetzt den Text des Dienstes (etwa „Tag geleert.“).
+// korb: die Aktion hat einen Tag geleert oder einen Eintrag gelöscht; dann steht dazu der Link „Papierkorb öffnen“ (nur mit Seite Sicherung).
 // Rückgabe false, wenn die Aktion nichts geändert hat (rueckgaengig fehlt oder ist null): dann zeigt der Aufrufer seine Meldung selbst.
-function rueckgaengigZeigen(antwort, text) {
+function rueckgaengigZeigen(antwort, text, korb = false) {
   if (!antwort?.rueckgaengig) return false;
   rueckSchliessen(false);
   const leiste = $("#rueck"), t = document.createElement("span"), sr = document.createElement("span"), knopf = document.createElement("button");
@@ -20,10 +22,17 @@ function rueckgaengigZeigen(antwort, text) {
   knopf.type = "button"; knopf.className = "leise"; knopf.dataset.klick = "rueckgaengig"; knopf.textContent = "Rückgängig";
   leiste.hidden = false;                                                  // erst sichtbar, dann der Text: sonst sagt VoiceOver ihn nicht immer an
   rueckId = antwort.rueckgaengig.id; rueckEnde = Date.now() + RUECK_HOECHSTENS_MS;
-  const id = rueckId; requestAnimationFrame(() => { if (rueckId === id) leiste.replaceChildren(t, sr, knopf); });
+  const teile = korb && !navWeg("sicherung") ? [t, sr, rueckKorbLink(), knopf] : [t, sr, knopf];
+  const id = rueckId; requestAnimationFrame(() => { if (rueckId === id) leiste.replaceChildren(...teile); });
   rueckHoeheVerfolgen(leiste);
   rueckWarten(RUECK_MS);
   return true;
+}
+// Link „Papierkorb öffnen“ der Leiste (Seite Sicherung, Karte „Gelöschte Tage (Papierkorb)“).
+function rueckKorbLink() {
+  const a = document.createElement("a");
+  a.href = "#/sicherung"; a.className = "rueck-korb"; a.textContent = RUECK_KORB;
+  return a;
 }
 // Hält --rueck-h (Platz unter der Fußzeile, grundlage.css) auf der Höhe der Leiste, auch wenn ihr Text umbricht oder die Schrift wächst; ausgeblendet fällt er weg.
 function rueckHoeheVerfolgen(leiste) {

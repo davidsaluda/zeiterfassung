@@ -9,7 +9,7 @@ details.faq>div p{margin:0}
 details.faq>div p+p,details.faq>div :is(ul,ol)+p{margin-top:8px}   /* Absätze mit Abstand, sonst wirken sie wie Zeilen mit <br> */
 details.faq ol{margin:0;padding-left:20px}
 details.faq li{margin:4px 0}
-button.lizenz-knopf{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--tx);font:inherit;font-weight:600;cursor:pointer}
+button.lizenz-knopf{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:var(--r-pille);background:var(--card);color:var(--tx);font:inherit;font-weight:600;cursor:pointer}
 /* Fremde Bausteine und Lizenzen: je Fassung eine Liste, je Baustein eine Zeile (am Handy untereinander, breit Angaben links, Knöpfe rechts) */
 details.faq h3.lizenz-gruppe{margin:16px 0 4px;font-size:var(--schrift-6)}
 .lizenz-liste{list-style:none;margin:0;padding:0}
@@ -17,7 +17,7 @@ details.faq li.lizenz-teil{display:flex;flex-wrap:wrap;align-items:center;justif
 .lizenz-teil{overflow-wrap:anywhere}
 .lizenz-angaben{display:flex;flex-direction:column;gap:2px;flex:1 1 240px;min-width:0}
 .lizenz-angaben .hinweis,.lizenz-knoepfe .hinweis{margin:0}
-.lizenz-knoepfe{display:flex;flex-wrap:wrap;gap:8px}
+.lizenz-knoepfe{display:flex;flex-wrap:wrap;gap:var(--a-2)}
 .lizenz-uebersicht>p.hinweis{margin-top:12px}
 /* Lizenztext im Blatt: Zeilen und Einrückung bleiben, lange Wörter brechen; das Blatt rollt, „Schließen“ bleibt oben stehen */
 .lizenz-oben{--blatt-oben:18px;position:sticky;top:calc(-1 * var(--blatt-oben));margin-top:calc(-1 * var(--blatt-oben));padding:var(--blatt-oben) 0 8px;background:var(--card-fest);z-index:1}   /* Titel und Schließen decken beim Rollen auch den Innenabstand oben des Blatts; deckend, sonst schimmert der Text durch */
@@ -47,7 +47,7 @@ body[data-design=handy] .card>.hilfe-rueck{margin-top:12px}   /* Handy-Karten ha
 details.hilfe-gruppe{border-top:1px solid var(--line);padding:2px 0}   /* Zeilen mindestens 4 px auseinander, wie bei den Fragen */
 details.hilfe-gruppe:first-of-type{border-top:0}
 details.hilfe-gruppe:last-of-type{padding-bottom:var(--a-2)}   /* die letzte Zeile stieß sonst mit 3 px an den Kartenrand (Sichtung 08.12.2026) */
-details.hilfe-gruppe>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:10px 26px 10px 0;position:relative}
+details.hilfe-gruppe>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--a-2);min-height:44px;box-sizing:border-box;padding:10px 26px 10px 0;position:relative}
 details.hilfe-gruppe>summary::-webkit-details-marker{display:none}
 details.hilfe-gruppe>summary::after{right:4px}
 details.hilfe-gruppe[open]>summary{margin-bottom:4px}

@@ -19,6 +19,8 @@ from tests.testhilfen import node_json  # noqa: E402
 
 # KW und Woche aus zeitnavi.js (ohne dessen Startzustand), die der Gleitzeit-Verlauf für seine Tabelle braucht
 ZEIT_HELFER = "\n".join(webtext.block(webtext.lesen("bausteine/zeitnavi.js"), f"function {n}(") for n in ("isoZuDatum", "datumZuIso", "kwJahr", "zeitZeitraum"))
+# Lokales Datum JJJJ-MM-TT aus zeitnavi.js: In der App steht es vor allen Seiten bereit (index.html), die Seiten rechnen nicht selbst um
+DATUM_ZU_ISO = webtext.block(webtext.lesen("bausteine/zeitnavi.js"), "function datumZuIso(")
 # Einzeilige Helfer der Grundlage, die die Seiten brauchen (werden aus dem Quelltext übernommen, nicht nachgebaut)
 HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const tage =", "const minusHinweis =", "const de =",
           "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const STUNDEN_GRENZE =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
@@ -55,7 +57,7 @@ def node(seite: str, aufruf: str, api: dict = None, konfig: dict = None, vorher:
                       "const ring = () => '<i class=\"ring\"></i>'; const stepper = (id, wert, schritt, min, name) => `<input id=\"${id}\" type=\"number\" value=\"${wert}\"${name ? ` aria-label=\"${name}\"` : \"\"}>`;",
                       f"const ANTWORT = {json.dumps(api or {})}; const GESENDET = [];",
                       "async function api(m, p, b) { GESENDET.push([m, p, b]); const a = ANTWORT[m + ' ' + p]; if (a === undefined) throw new Error('keine Antwort: ' + m + ' ' + p); return a; }",
-                      _helfer(), webtext.lesen("bausteine/dauer.js"), webtext.lesen("bausteine/quote_ampel.js"), *map(webtext.lesen, seiten), vorher,
+                      _helfer(), DATUM_ZU_ISO, webtext.lesen("bausteine/dauer.js"), webtext.lesen("bausteine/quote_ampel.js"), *map(webtext.lesen, seiten), vorher,
                       f"(async () => console.log(JSON.stringify(await ({aufruf}))))();"])
     return node_json(prog)
 
@@ -663,9 +665,9 @@ class UrlaubsNamen(unittest.TestCase):
     """Prüferfund 30.11.2026: Erholungsurlaub und Angesparter Urlaub heißen überall genau so und stehen nie als Summe „Urlaub“ da."""
 
     def test_kacheln_monat_und_jahr(self):
-        for seite in ("seiten/monat.js", "seiten/jahr.js"):
+        for seite, name in (("seiten/monat.js", 'reihe("Erholungsurlaub"'), ("seiten/jahr.js", "<span>Erholungsurlaub</span>")):   # Monat seit D5 als Reihe
             text = webtext.lesen(seite)
-            self.assertIn("<span>Erholungsurlaub</span>", text, seite)
+            self.assertIn(name, text, seite)
             self.assertNotIn("<span>Urlaub</span>", text, seite)
 
     def test_hilfe_uebersicht_nennt_beide_konten(self):

@@ -426,11 +426,11 @@ class HintergruendeKontrast(unittest.TestCase):
         self.pruefe_karte(glas_an=False)
 
     def test_messung_kennt_aurora(self):
-        """Die Design-Prüfung misst gegen --bg-schlimm: Unter Aurora nimmt es den Anteil des Akzent-Flecks (--schlimm-anteil), in allen drei
-        Farbsätzen (auch Automatisch dunkel, dessen Selektor stärker ist als [data-hintergrund])."""
+        """Die Design-Prüfung misst gegen --bg-schlimm: Unter Aurora nimmt es den Anteil des Akzent-Flecks (--schlimm-anteil), in beiden
+        Farbsätzen (hell und dunkel; „Automatisch“ nutzt seit Plan 09.12.2026 D7 den Dunkel-Satz über data-theme)."""
         css = re.sub(r"\s+", "", re.sub(r"/\*.*?\*/", "", lesen("grundlage.css"), flags=re.S))
         schlimm = re.findall(r"--bg-schlimm:([^;}]*)", css)
-        self.assertEqual(len(schlimm), 3)
+        self.assertEqual(len(schlimm), 2)
         for w in schlimm:
             self.assertIn("var(--schlimm-anteil,var(--schimmer))", w)
         self.assertIn("--bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora);", css)   # Aurora ab Werk (03.12.2026)
@@ -460,6 +460,51 @@ class HintergruendeKontrast(unittest.TestCase):
                 with self.subTest(farbe=c, dunkel=dunkel):
                     self.assertRegex(w["n"], r"^#[0-9a-f]{6}$")
                     self.assertTrue(wert <= grenze if dunkel else wert >= grenze, w)
+
+
+def schrift_auf_farbe(c: str) -> str:
+    """--acc-t (schriftAufFarbe in darstellung.js): dunkle Schrift auf hellen Farben, sonst Weiß."""
+    return SCHRIFT_DUNKEL if leuchtdichte(c) > SCHRIFT_DUNKEL_AB else "#ffffff"
+
+
+def ohne_leerraum(datei: str) -> str:
+    """Stil aus datei ohne Kommentare und Leerraum."""
+    return re.sub(r"\s+", "", re.sub(r"/\*.*?\*/", "", lesen(datei), flags=re.S))
+
+
+class AkzentFuellpaar(unittest.TestCase):
+    """D8 (Plan 09.12.2026): je Akzent zwei geprüfte Paare. Füllung --acc-k mit Schrift --acc-t (Knopf, Schalter, aktive Pille) und Zeichenfarbe
+    --acc-fg/--acc-ui (Text, Linien, Rahmen). Schalter, Pille und Knopf nehmen dieselbe Füllung, Orange trägt dunkle Schrift."""
+
+    def test_fuellung_mit_schrift_4_5_zu_1(self):
+        """Füllung und Schrift darauf haben bei jedem Akzent mindestens 4,5:1 (auch der Knopf des Schalters auf der Bahn)."""
+        for name, c in AKZENTE.items():
+            with self.subTest(akzent=name):
+                self.assertGreaterEqual(kontrast(knopf_farbe(c), schrift_auf_farbe(c)), TEXT)
+
+    def test_orange_mit_dunkler_schrift(self):
+        """Orange ist zu hell für weiße Schrift (2,2:1): Füllung bleibt leuchtend, Schrift und Schalterknopf dunkel."""
+        self.assertEqual(schrift_auf_farbe(AKZENTE["orange"]), SCHRIFT_DUNKEL)
+        self.assertLess(kontrast(AKZENTE["orange"], "#ffffff"), TEXT)
+
+    def test_schalter_nimmt_die_fuellung(self):
+        """Eingeschalteter Schalter: Bahn in --acc-k, Knopf in --acc-t, wie Hauptknopf und aktive Pille (vorher Bahn in --acc-ui, bei Orange braun);
+        Innenrand in --acc-ui, damit die Bahn 3:1 zur Fläche hält (WCAG 1.4.11)."""
+        css = ohne_leerraum("grundlage.css")
+        self.assertRegex(css, r"\.zeile>input\[type=checkbox\]:checked(,\.demo-schalter)?\{background:var\(--acc-k\);box-shadow:inset0002pxvar\(--acc-ui\)\}")
+        self.assertRegex(css, r"\.zeile>input\[type=checkbox\]:checked::after(,\.demo-schalter::after)?\{transform:translateX\(20px\);background:var\(--acc-t\)\}")
+
+    def test_pille_nimmt_die_fuellung(self):
+        """Aktive Pille (Arbeitstage, Vorschau „Aktiv“): Fläche --acc-k, Schrift --acc-t; die gewählte Pille der Arbeitstage behält den Rand in
+        --acc-ui (3:1 zur Karte, Orange als Fläche nur 2,2:1)."""
+        css = ohne_leerraum("seiten/einstellungen.css")
+        self.assertIn(".tage-wahllabel:has(input:checked){border-color:var(--acc-ui)}", ohne_leerraum("seiten/einstellungen.css"))
+        self.assertIn(".tage-wahllabel:has(input:checked){background:var(--acc-k);border-color:var(--acc-k);color:var(--acc-t)}", ohne_leerraum("grundlage.css"))
+        self.assertRegex(css, r"\.demo-chip\{[^}]*background:var\(--acc-k\);[^}]*color:var\(--acc-t\)")
+
+    def test_vorschau_zeigt_schalter(self):
+        """Die Vorschau in „Aussehen“ zeigt den Schalter mit (Darstellung, nicht bedienbar)."""
+        self.assertIn('class="demo-schalter" aria-hidden="true"', lesen("seiten/einstellungen_aussehen.js"))
 
 
 if __name__ == "__main__":

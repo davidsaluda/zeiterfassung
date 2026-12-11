@@ -93,18 +93,16 @@ class DesignGlas(unittest.TestCase):
     """Farbsätze, Glas, Fokus, Bewegung, Druck und Bausteine des neuen Designs, als Text geprüft (design.md 7.1)."""
 
     def test_farbsatz_hell_und_dunkel_vollstaendig(self):
-        """Jede modusabhängige Variable steht hell (:root) und dunkel; der „Automatisch“-Block hat dieselben Werte wie der feste Dunkel-Block."""
+        """Jede modusabhängige Variable steht hell (:root) und dunkel (einmal; „Automatisch“ setzt data-theme nach dem System)."""
         css = alle_stile()
         hell = variablen("".join(bloecke(css, ":root")))
         fest = [variablen(b) for k in bloecke(css, "@mediascreen") for b in bloecke(k, ":root[data-theme=dark]")]
-        auto = [variablen(b) for k in bloecke(css, "@mediascreenand(prefers-color-scheme:dark)") for b in bloecke(k, ":root:not([data-theme=light]):not([data-theme=dark])")]
-        self.assertTrue(fest and auto, "Dunkel-Blöcke fehlen (fest und Automatisch)")
+        self.assertEqual(len(fest), 1, "Dunkel-Block fehlt oder steht doppelt")
         for name in MODUS_VARIABLEN:
             with self.subTest(variable=name):
                 self.assertIn(name, hell)
                 self.assertIn(name, fest[0])
         self.assertEqual(set(fest[0]) - set(hell), set(), "im Dunkel-Block steht eine Variable, die hell fehlt")
-        self.assertEqual(auto[0], fest[0], "Automatisch und Dunkel haben verschiedene Werte")
 
     def test_dunkel_nur_am_bildschirm(self):
         """Jede Dunkel-Regel steht in @media screen (beim Drucken gilt immer der helle Satz); außerhalb steht keine."""
@@ -383,11 +381,11 @@ class DesignGlas(unittest.TestCase):
     def test_fehler_nennt_und_findet_das_feld(self):
         """UX-Prüfung 05.12.2026 Punkt 6: Eine Meldung ohne Feld („Ungültige Zeit …“) bekommt den Namen des Feldes davor (im Block mit dessen Namen),
         nennt sie ihn schon, bleibt sie; den Block nennt sie nur in der Liste mehrerer Blöcke (#e-liste), im Eintrag-Blatt mit einem Block nicht (Nachprüfung Runde 2); zeitFeldFalsch findet nach einer Ablehnung das erste Feld, dessen Zeit sich nicht lesen lässt (845 schon, 26:00 nur in einem Gehen-Feld wie
-        im Kern, 25:30 in Kommen nicht; eine Pause „50“ sind 50 Minuten). Der Name ist nur der Text der Beschriftung ohne Zusatz in <small> („Ende“, nicht „Ende (jetzt vorbelegt)“)."""
+        im Kern, 25:30 in Kommen nicht; eine Pause „50“ sind 50 Minuten, Dauerfelder mit data-zeit="dauer" nach dauerNorm). Der Name ist nur der Text der Beschriftung ohne Zusatz in <small> („Ende“, nicht „Ende (jetzt vorbelegt)“)."""
         programm = """const fs = require("fs"), vm = require("vm"); const ctx = vm.createContext({});
           vm.runInContext(`const window = {matchMedia: () => ({matches: false, addEventListener() {}})}; const speicher = {l: (s, v) => v}; const document = {};`
-            + fs.readFileSync(process.argv[1], "utf8") + `
-          const feld = (name, gruppe, value = "", id = "", liste = true, zusatz = "") => ({value, id, labels: [{textContent: " " + name + " " + zusatz,
+            + fs.readFileSync(process.argv[1], "utf8") + fs.readFileSync(process.argv[2], "utf8") + `
+          const feld = (name, gruppe, value = "", id = "", liste = true, zusatz = "") => ({value, id, dataset: {zeit: /pause|e-ho/.test(id) ? "dauer" : "uhr"}, labels: [{textContent: " " + name + " " + zusatz,
               childNodes: [{nodeType: 3, textContent: " " + name + " "}, ...(zusatz ? [{nodeType: 1, textContent: zusatz}] : [])]}], getAttribute: () => null,
             closest: s => !gruppe ? null : s.includes("role=group") ? {getAttribute: () => gruppe} : s === "#e-liste" && liste ? {} : null});
           const wurzel = (werte, id = "") => ({querySelectorAll: () => werte.map(v => feld("F" + v, "", v, id))});
@@ -400,24 +398,26 @@ class DesignGlas(unittest.TestCase):
             mitFeldName(feld("Kommen", "Block 1", "", "ei-b0-kommen", false), "Ungültige Zeit (erlaubt: 00:00 bis 23:59, Format hh:mm)"),
             mitFeldName(feld("Ende", "", "25:00", "s-ende", false, "(jetzt vorbelegt)"), "Ungültige Zeit")];`, ctx);
           console.log(JSON.stringify(ctx.e));"""
-        lauf = subprocess.run([shutil.which("node"), "-e", programm, os.path.join(WEB, "darstellung.js")], capture_output=True, text=True, encoding="utf-8", check=True)
+        lauf = subprocess.run([shutil.which("node"), "-e", programm, os.path.join(WEB, "darstellung.js"), os.path.join(WEB, "bausteine", "dauer.js")],
+                              capture_output=True, text=True, encoding="utf-8", check=True)
         self.assertEqual(json.loads(lauf.stdout), ["Stunden HO", "Block 2, Kommen", "Stunden HO: Ungültige Zeit", "Kommen und Gehen fehlen", "25:99", None,
                                                        [None] * 4, ["e-kommen", "e-hv", "e-ho", "e-b1-kommen"], "e-gehen",
                                                        "Kommen: Ungültige Zeit (erlaubt: 00:00 bis 23:59, Format hh:mm)", "Ende: Ungültige Zeit"])
 
     def test_stempeluhr_nennt_das_zeitfeld(self):
         """UX-Prüfung 05.12.2026 Punkt 6 (Nachprüfung Runde 3): Die Blätter der Stempeluhr nennen bei einer abgelehnten Zeit das Feld wie das Tagesblatt.
-        Jede Meldung des Dienstes in #s-fehler ohne eigenes Feld gibt STEMPEL_ZEITFELDER mit, und die Liste kennt Beginn, Ende, Pause und „Gehen um“."""
+        Jede Meldung des Dienstes in #s-fehler gibt STEMPEL_ZEITFELDER mit, und die Liste kennt Beginn, Ende, Pause, „Gehen um“ und „Beginn korrigieren“
+        (Nacharbeit Runde 3: mit {feld} fehlte dort die Kurzform)."""
         js = lesen("stempeluhr.js")
         felder = re.search(r'const STEMPEL_ZEITFELDER = "([^"]+)"', js)
         self.assertIsNotNone(felder, "STEMPEL_ZEITFELDER fehlt")
-        self.assertEqual(set(felder.group(1).split(", ")), {"#s-beginn", "#s-ende", "#s-pause", "#gv-ende"})
+        self.assertEqual(set(felder.group(1).split(", ")), {"#s-beginn", "#s-ende", "#s-pause", "#gv-ende", "#bk-beginn"})
         aufrufe = re.findall(r'formFehler\(\$\("#s-fehler"\), e\.message[^;]*\)', js)
         self.assertGreaterEqual(len(aufrufe), 6)
-        for aufruf in aufrufe:
-            with self.subTest(aufruf=aufruf):
-                self.assertRegex(aufruf, r"\{(feld|zeitfelder): ")
-        self.assertEqual([a for a in aufrufe if "{feld:" not in a and "zeitfelder: STEMPEL_ZEITFELDER" not in a], [])
+        self.assertEqual([a for a in aufrufe if "zeitfelder: STEMPEL_ZEITFELDER}" not in a], [])
+        self.assertIn('{feld: $("#bk-beginn"), zeitfelder: STEMPEL_ZEITFELDER}', js)          # Fokus bleibt im Feld, auch bei anderen Meldungen
+        darst = lesen("darstellung.js")                                                     # mit feld und zeitfelder gilt beides
+        self.assertIn("zeitfeld = !treffer && zeitfelder && text.startsWith(ZEIT_UNGUELTIG_ANFANG)", darst)
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_schalter_rolle_und_trefferflaeche(self):
@@ -441,7 +441,7 @@ class DesignGlas(unittest.TestCase):
         self.assertRegex(lesen("anlauf.js"), r'closest\?\.\("\.zeile:not\(\.nur-schalter\)"\)')
         self.assertIn(".zeile:not(.nur-schalter):has(>input[type=checkbox]:not(:disabled)){cursor:pointer}", lesen("grundlage.css"))
         self.assertIn('<div class="zeile nur-schalter"><span><b>${esc(x.name)}</b>', lesen("seiten/einstellungen_module.js"))
-        self.assertIn('<li class="zeile nur-schalter"><span>${esc(k.name)}</span>', lesen("seiten/einstellungen_aussehen.js"))
+        self.assertIn('<li class="zeile nur-schalter" data-kachel="${k.id}">${GRIFF}<span>${esc(k.name)}</span>', lesen("seiten/einstellungen_aussehen.js"))   # Griff davor seit D9
 
     def test_farbe_vorgabe_auto(self):
         """Entscheidung des Entwicklers 05.12.2026 (vorher dunkel, Wunsch 22.11.2026): Ohne gespeicherte Wahl folgt die App dem System (FARBE_VORGABE);
@@ -465,7 +465,7 @@ this.g = ([w, s]) => { wahl = w; system = s; return istDunkel(); };`, ctx);
         self.assertEqual(json.loads(lauf.stdout), [f[1] for f in faelle])
 
     def test_start_folgt_dem_system_ohne_blitz(self):
-        """Vor dem ersten darstellung() gilt schon das System: html ohne data-theme (das CSS folgt prefers-color-scheme), iOS-Startbilder je hell und
+        """Vor dem ersten darstellung() gilt schon das System: html ohne data-theme (browserpruefung.js setzt es im Kopf nach dem System), iOS-Startbilder je hell und
         dunkel, Desktop-Ladeseite, Starttafel der Web-App und Android-Fenster (values, values-night) hell oder dunkel wie das System. Die Statusleiste (meta theme-color) folgt
         ebenso dem System, bis darstellung() beide auf die gewählte Grundfarbe setzt. Das Manifest kennt nur eine Grundfarbe: dunkel bleibt (auch theme_color) (kurzes Startbild der installierten Web-App unter Android, die Android-App hat ihr eigenes Fenster)."""
         html = lesen("index.html")
@@ -513,7 +513,7 @@ this.g = ([w, s]) => { wahl = w; system = s; return istDunkel(); };`, ctx);
             self.assertIn(aufruf, m.group(1))
 
     def test_druck_hell(self):
-        """3.16: Genau ein @media print; es erzwingt den hellen Satz mit !important und blendet Reiter, Schnell-Leiste, Meldung und Rückgängig aus."""
+        """3.16: Genau ein @media print; es erzwingt den hellen Satz mit !important und blendet Reiter, Kopf-Symbole, Meldung und Rückgängig aus."""
         css = alle_stile()
         druck = bloecke(css, "@mediaprint")
         self.assertEqual(len(druck), 1, "genau ein @media print")
@@ -521,7 +521,7 @@ this.g = ([w, s]) => { wahl = w; system = s; return istDunkel(); };`, ctx);
             self.assertRegex(druck[0], rf"{re.escape(var)}:[^;}}]*!important", var)
         for text in ("--bg-img:none!important", "--glas-karte:none!important", "--acc-fg:var(--tx)!important", "--acc-ui:#000!important"):
             self.assertIn(text, druck[0])
-        for wahl in ("#reiter", ".schnell-leiste", "#toast", "#rueck"):
+        for wahl in ("#reiter", ".kopfleiste>:not(.titel-allein)", "#toast", "#rueck"):
             self.assertIn(wahl, druck[0])
         self.assertIn(",.schnell,", druck[0])
         for wahl in (".kopf>button", ".kopf-rechts", ".demo-bandbutton", ".demo-band.btn"):   # Monats-Navigation und „Demo beenden“: auf Papier ohne Nutzen (bloecke entfernt Leerzeichen)
@@ -537,7 +537,7 @@ this.g = ([w, s]) => { wahl = w; system = s; return istDunkel(); };`, ctx);
         # Farbflächen mit Aussage (Legende, Monatssäulen Jahr, Wochenbalken) druckt Chrome ohne „Hintergrundgrafiken“ sonst nicht
         farbe = re.search(r"([^{}]*)\{-webkit-print-color-adjust:exact;print-color-adjust:exact\}", druck)
         self.assertIsNotNone(farbe)
-        self.assertEqual(set(farbe.group(1).split(",")), {"i.p", ".balkeni", ".wz", ".wzi", ".wz-marke", ".pl-t"})   # .pl-t: Leiste der Pausen (05.12.2026)
+        self.assertEqual(set(farbe.group(1).split(",")), {"i.p", ".balkeni", ".wz", ".wzi", ".wz-marke::before", ".pl-t"})   # .pl-t: Leiste der Pausen (05.12.2026); Strich der Marke in ::before (10.12.2026)
         self.assertIn('klasse: "segmitte keindruck"', lesen("seiten/monat.js"))
         self.assertIn('klasse: "segmitte keindruck"', lesen("seiten/urlaub.js"))
 
@@ -582,13 +582,9 @@ this.g = ([w, s]) => { wahl = w; system = s; return istDunkel(); };`, ctx);
         for verboten in ("@font-face", "@import", "url(http", "url('http", 'url("http'):
             self.assertNotIn(verboten, css)
 
-    def test_schnell_leiste_ohne_negativen_rand(self):
-        """F-SL1: Die Schnell-Symbole haben keinen negativen Rand nach oben (sie zogen sich in den Abstand der Marke); die Marke lässt mindestens 12 px darunter."""
-        css = alle_stile()
-        regeln = [b for k in ("body[data-design=web].schnell-leiste", ".schnell-leiste") for b in bloecke(css, k)]
-        self.assertTrue(regeln)
-        self.assertTrue(all("margin:-" not in b for b in regeln), regeln)
-        self.assertIn("margin-bottom:round(up,clamp(12px", css)   # ganze Pixel (02.12.2026)
+    def test_marke_mit_abstand_zur_navigation(self):
+        """F-SL1: Die Marke lässt mindestens 12 px Abstand darunter (seit Plan 09.12.2026 zur Navigation, die Schnell-Symbole stehen im Kopf)."""
+        self.assertIn("margin-bottom:round(up,clamp(12px", alle_stile())   # ganze Pixel (02.12.2026)
 
     def test_status_nie_nur_farbe(self):
         """F-KZ2: Eine Warnung der Übersicht trägt Text oder Symbol im Inhalt, nicht als ::before nur in der Farbe; Zu-tun-Einträge und Chips haben sym( oder Text."""
@@ -693,10 +689,14 @@ class DesignD4Leiste(unittest.TestCase):
 
     def test_dateiname_rueckt_unter_den_knopf(self):
         """Design-Prüfung 22.11.2026 (sicherung/wiederherstellen-laedt, Web 360 und 375 px): Neben „Datei auswählen“ blieben 60 px, der Dateiname
-        stand in drei Zeilen. Ist neben dem Knopf weniger als 10 em Platz, steht der Name in der Zeile darunter."""
+        stand in drei Zeilen. Passt der Name nicht ganz neben den Knopf, steht er in der Zeile darunter (seit U4 10.12.2026: ganze Breite des Namens
+        statt 10 em, weil .zsich länger ist und sonst abgeschnitten wurde; nie abgeschnitten)."""
         css = norm(seiten_css(["sicherung"]))
         self.assertIn("flex-wrap:wrap", "".join(bloecke(css, ".knoepfe.dateiwahl")))
-        self.assertIn("flex:1110em", "".join(bloecke(css, ".knoepfe.dateiwahlspan")))
+        span = "".join(bloecke(css, ".knoepfe.dateiwahlspan"))
+        self.assertIn("flex:10auto", span)
+        self.assertIn("max-width:100%", span)
+        self.assertNotIn("text-overflow:ellipsis", span)
 
     def test_anmerkung_im_nachweis_nie_gequetscht(self):
         """Design-Prüfung 22.11.2026 (monatsnachweis/mit-zeiten, Web 360 bis 390 px, Handy 375 px mit 130 % Schrift): Die Spalte Anmerkung schrumpfte
@@ -710,29 +710,21 @@ class DesignD4Leiste(unittest.TestCase):
         (position:fixed, top:0, bottom:0) nur so hoch ist wie das Fenster. Grund und Rand malt jetzt die Hülle (so hoch wie die Seite) als Schatten
         links neben sich; die Leiste selbst bleibt durchsichtig, sonst lägen zwei halbdurchsichtige Flächen übereinander."""
         css = norm(alle_stile())
-        self.assertIn("body[data-design=web]#huelle{display:flow-root;padding-left:mod(100%,2px);box-shadow:-1px00var(--rand),calc(-1*var(--seite-b))00var(--card)}", css)
-        self.assertIn("padding-left:var(--seite-b)", "".join(bloecke(css, "body[data-design=web]")))
+        self.assertIn("body[data-design=web]#huelle{display:flow-root;padding-left:mod(100%,2px);box-shadow:-1px00var(--rand),calc(-1*var(--leiste-breite))00var(--card)}", css)
+        self.assertIn("padding-left:var(--leiste-breite)", "".join(bloecke(css, "body[data-design=web]")))
         leiste = next(b for b in bloecke(css, "body[data-design=web]#seite") if "backdrop-filter" in b)   # die Regel des Glas-Designs
-        self.assertIn("width:var(--seite-b)", leiste)
+        self.assertIn("width:var(--leiste-breite)", leiste)
         self.assertIn("background:none", leiste)
         self.assertFalse([b for b in bloecke(css, "body[data-design=web]#seite") if "border-right" in b or "background:var(--card)" in b])   # auch die Grundregel
 
-    def test_seitenleiste_fasst_alle_schnell_symbole(self):
-        """Auftrag 26.11.2026: Die Seitenleiste am Rechner ist genau so breit, dass alle Schnell-Symbole (Hilfe, Wolke, Farbe, Heute, Lupe,
-        mit Anmeldedienst auch Abmelden) zu 44 px mit gleichem Abstand und dem Innenabstand der Leiste in eine Zeile passen; ihre Breite errechnet sich daraus (eine Stelle),
-        und keine Regel blendet am Rechner die Lupe aus."""
+    def test_leistenbreite_als_token(self):
+        """Plan 09.12.2026 (D15, Skizze Main): Die Breite der Seitenleiste steht an einer Stelle als Token (248 px, ab 1440 px 272 px), nicht mehr aus
+        den Schnell-Symbolen errechnet (die stehen jetzt im Kopf); der Innenabstand bleibt --leiste-innen."""
         css = norm(alle_stile())
-        breite = [b for b in bloecke(css, "body[data-design=web]") if "--seite-b:" in b]
-        self.assertEqual(len(breite), 1, breite)
-        for teil in ("--schnell-zahl:5", "--schnell-knopf:44px", "--schnell-abstand:14px", "--leiste-innen:16px",
-                     "--seite-b:calc(var(--schnell-zahl)*var(--schnell-knopf)+(var(--schnell-zahl)-1)*var(--schnell-abstand)+2*var(--leiste-innen))"):
-            self.assertIn(teil, breite[0])
-        self.assertIn("gap:var(--schnell-abstand)", "".join(bloecke(css, "body[data-design=web].schnell-leiste")))
+        self.assertIn("body[data-design=web]{--leiste-breite:248px;", css)
+        self.assertIn("@media(min-width:1440px){body[data-design]{--leiste-breite:272px}}", css)
         self.assertIn("padding:22pxvar(--leiste-innen)", "".join(bloecke(css, "body[data-design=web]#seite")))
-        self.assertNotIn("body[data-design=web].schnell-leiste:has(#abmelden-knopf)#suche-knopf{display:none}", css)
-        # Sichtung 08.12.2026 Fund 1: fünf Symbole mit 14 px Lücke füllen die Leiste (308 px); mit Abmelden (Anmeldedienst) sechs mit 8 px (336 px),
-        # nie unter 8 px zwischen zwei Tippzielen
-        self.assertIn("body[data-design=web]:has(#abmelden-knopf){--schnell-zahl:6;--schnell-abstand:8px}", css)
+        self.assertNotIn("--seite-b", css)
 
     def test_kachel_am_handy_ohne_doppelten_rand(self):
         """Entscheidung 23.11.2026: Kacheln der Übersicht haben am Handy 16 px Innenabstand (--kachel-innen); der Rand von 16 px, den die Kinder
@@ -752,25 +744,23 @@ class DesignD4Leiste(unittest.TestCase):
         self.assertNotIn("grid-template-columns:repeat(4,1fr)", css)
 
     def test_schnellwahl_mit_innenabstand(self):
-        """Übergabe Team b: Im Tag-Panel (Web, neben dem Monat) saß der Farbpunkt von „Homeoffice“ am linken Rand; die Knöpfe haben 12 px Innenabstand."""
-        self.assertIn("padding:012px", "".join(bloecke(alle_stile(), ".schnellwahlbutton")))
+        """Übergabe Team b: Im Tag-Panel (Web, neben dem Monat) saß der Farbpunkt von „Homeoffice“ am linken Rand; die Knöpfe haben 12 px Innenabstand
+        (als Rückfall von --behaelter-pad: am Handy behält ein Hauptknopf dort seinen eigenen Abstand)."""
+        self.assertIn("padding:var(--behaelter-pad,012px)", "".join(bloecke(alle_stile(), ".schnellwahlbutton")))
 
 
 PRUEF_MJS = os.path.join(HIER, "..", "werkzeuge", "pruefen", "pruef_design.mjs")
-SONDER_KOMBIS = ("web-1280-akzente-hell web-1280-akzente-dunkel handy-375-akzente-hell handy-375-akzente-dunkel web-1280-glas-aus-dunkel handy-375-glas-aus-hell "
-                 "handy-375-glas-aus-auto-dunkel web-1280-bewegung-reduziert-dunkel web-1280-bewegung-normal-dunkel web-1280-druck-dunkel web-1280-druck-auto-dunkel").split()
+# Entscheidung des Entwicklers 10.12.2026: nur Dunkel, Standard-Hintergrund und Standard-Akzent (keine Akzente-Kombinationen, kein Glas aus in Hell)
+SONDER_KOMBIS = ("web-1280-glas-aus-dunkel handy-375-glas-aus-auto-dunkel web-1280-bewegung-reduziert-dunkel handy-375-bewegung-reduziert-dunkel web-1280-bewegung-normal-dunkel "
+                 "web-1280-druck-dunkel web-1280-druck-auto-dunkel").split()
 NEUE_ZUSTAENDE = ("leiste/abstand start/kachel-fokus start/kachel-hilfe start/kachel-gedrueckt einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange").split()
 HAUPTSEITEN = "start woche monat horest jahr urlaub krank export einstellungen hilfe".split()
 ALTER_TAG_SONDER = ["monat/alter-tag-kein-werktag/kombi", "urlaub/planen-alter-tag/kombi",
-                    "urlaub/planen-alter-tag-gewaehlt/kombi"]   # Debugging 29.11. ezhinweis: Rand und „!“ alter Tage, 6 Akzente; Restliste 30.11.: gewählt
-HINTERGRUND_SONDER = ["start/hintergrund-verlauf/kombi", "start/hintergrund-uni/kombi"]   # Hintergründe außer Aurora (Vorgabe seit 03.12.2026): 6 Akzente, Glas aus, Druck gemessen
-# Zwillinge „<Zustand>/akzente“ der Dialoge vom 29.11.2026, nur in den Akzente-Kombinationen (Debugging 29.11. designabdeckung); start/kuerzel-uebersicht nur am Rechner
-AKZENT_ZWILLINGE = {"web": 11, "handy": 10}
-# Design-Abdeckung 06.12.2026: je Akzente-Kombination 6 Hintergrund-Zwillinge „<Zustand>/hintergruende“ und 2 Erkennbar-Zustände; mit Glas aus nur Start und Rückfrage
-HINTERGRUND_NEU_AKZENTE = 8
-HINTERGRUND_GLAS_AUS = ["start/hintergruende", "einstellungen/ueber-leeren-rueckfrage/hintergruende"]
-HINTERGRUND_ENDUNGEN = ("/hintergruende", "/hintergrund-erkennbar")
-
+                    "urlaub/planen-alter-tag-gewaehlt/kombi"]   # Debugging 29.11. ezhinweis: Rand und „!“ alter Tage; Restliste 30.11.: gewählt
+# Zwillinge „<Zustand>/kanten“ (Kanten auf ganzen Pixeln) auf 6 Vertretern je Kombination in KANTEN_KOMBIS; Erkennbarkeit (2 Zustände) je Design in bewegung-reduziert
+KANTEN_ZWILLINGE = 6
+ERKENNBAR_ZUSTAENDE = 2
+ZWILLING_ENDUNGEN = ("/kanten", "/hintergrund-erkennbar")
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class DesignPruefungNeu(unittest.TestCase):
@@ -784,27 +774,28 @@ class DesignPruefungNeu(unittest.TestCase):
         return json.loads(aus.stdout)
 
     def test_sonder_kombinationen(self):
-        """Die elf Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck) gibt es; jede misst je Hauptseite und auf der Übersicht je Hintergrund (Aurora, Uni) einmal,
-        die Akzente-Kombinationen dazu die Akzent- und Hintergrund-Zwillinge, die Glas-aus-Kombinationen Start und Rückfrage je Hintergrund, und keine macht Bilder."""
+        """Die Sonder-Kombinationen (Glas aus, Bewegung, Druck) gibt es; jede misst je Hauptseite einmal, Glas aus und der Rechner mit Glas dazu die Kanten-Zwillinge,
+        der Rechner mit Glas die Erkennbarkeit, und keine macht Bilder."""
         kombis = {k["name"]: k for k in self.liste()["kombis"]}
         for name in SONDER_KOMBIS:
             with self.subTest(kombi=name):
                 self.assertIn(name, kombis)
-                zwillinge = AKZENT_ZWILLINGE[name.split("-")[0]] + HINTERGRUND_NEU_AKZENTE if "-akzente-" in name else 0
-                zwillinge += len(HINTERGRUND_GLAS_AUS) if "-glas-aus-" in name else 0
-                self.assertEqual(kombis[name]["gewaehlt"], len(HAUPTSEITEN) + len(HINTERGRUND_SONDER) + len(ALTER_TAG_SONDER) + zwillinge)
+                zwillinge = KANTEN_ZWILLINGE if re.search(r"-(glas-aus|bewegung-reduziert)-", name) else 0
+                zwillinge += ERKENNBAR_ZUSTAENDE if "-bewegung-reduziert-" in name else 0
+                self.assertEqual(kombis[name]["gewaehlt"], len(HAUPTSEITEN) + len(ALTER_TAG_SONDER) + zwillinge)
                 self.assertFalse(kombis[name]["bilder"])
                 self.assertFalse(kombis[name]["rundgang"])
 
     def test_gewoehnliche_kombinationen_ohne_sonderzustaende(self):
         """Die Zustände „<Seite>/kombi“ laufen nur in den Sonder-Kombinationen, nie in den gewöhnlichen mit Bildern."""
-        for name in ("web-1280-dunkel", "handy-375-hell"):
+        for name in ("web-1280-dunkel", "handy-375-dunkel"):
             folge = self.liste("--kombis", name)["folge"]
             self.assertTrue(folge)
             self.assertFalse([z for z in folge if z.endswith("/kombi")], name)
-        sonder = [z for z in self.liste("--kombis", "web-1280-akzente-hell")["folge"] if not z.endswith(("/akzente",) + HINTERGRUND_ENDUNGEN)]
-        self.assertEqual(sorted(sonder), sorted([f"{s}/kombi" for s in HAUPTSEITEN] + HINTERGRUND_SONDER + ALTER_TAG_SONDER))
-        self.assertEqual(sorted(self.liste("--kombis", "handy-375-glas-aus-hell")["folge"]), sorted(sonder + HINTERGRUND_GLAS_AUS))
+        sonder = [z for z in self.liste("--kombis", "web-1280-druck-dunkel")["folge"]]
+        self.assertEqual(sorted(sonder), sorted([f"{s}/kombi" for s in HAUPTSEITEN] + ALTER_TAG_SONDER))
+        glas_aus = self.liste("--kombis", "handy-375-glas-aus-auto-dunkel")["folge"]
+        self.assertEqual(sorted(z for z in glas_aus if not z.endswith(ZWILLING_ENDUNGEN)), sorted(sonder))
 
     def test_neue_zustaende_stehen_in_den_phasen(self):
         """leiste/abstand, die Kachel-Zustände und die Akzent-Vorschau stehen in der Prüfung (jeder Zustand läuft in einer Phase)."""
@@ -830,13 +821,15 @@ class DesignSeitenC(unittest.TestCase):
     """Runde 2.8, Team D2c: Vorschau der Akzentfarbe, Farbwahl und Anmeldeseite des Anmeldedienstes."""
 
     def test_vorschau_umriss_mit_bedienfarbe(self):
-        """design.md 6.3: Die Vorschau hat einen Umriss-Knopf mit Rand in der Bedienfarbe (--acc-ui); Knopf und Tönung nehmen --acc-k, Schrift --acc-fg."""
+        """design.md 6.3: Die Vorschau hat einen Umriss-Knopf mit Rand in der Bedienfarbe (--acc-ui); Knopf und aktive Pille nehmen das Füllpaar
+        --acc-k/--acc-t (D8, 10.12.2026; vorher Pille getönt mit --acc-fg), die Hervorhebung --acc-fg."""
         css = norm(seiten_css(["einstellungen"]))
         self.assertIn("border:2pxsolidvar(--acc-ui)", "".join(bloecke(css, ".demo-umriss")))
-        self.assertIn("background:var(--acc-k)", "".join(bloecke(css, ".demo-knopf")))
-        for kopf in (".demo-chip", ".demo-text"):
+        for kopf in (".demo-knopf", ".demo-chip"):
             with self.subTest(regel=kopf):
-                self.assertIn("color:var(--acc-fg)", "".join(bloecke(css, kopf)))
+                self.assertIn("background:var(--acc-k)", "".join(bloecke(css, kopf)))
+                self.assertIn("color:var(--acc-t)", "".join(bloecke(css, kopf)))
+        self.assertIn("color:var(--acc-fg)", "".join(bloecke(css, ".demo-text")))
 
     def test_gewaehlte_farbe_mit_umriss(self):
         """rand3: Die gewählte Farbe zeigt einen Umriss in --tx außerhalb des Kreises (gegen die Karte gemessen), nicht nur einen Rand in Kartenfarbe auf der Farbe."""
@@ -1052,6 +1045,71 @@ class DesignSchriftSkala(unittest.TestCase):
     def test_small_rundet(self):
         """<small> ohne eigene Größe ist im Browser 1/1,2 der Umgebung (16 → 13,33 px); die Regel rundet auf ganze Pixel."""
         self.assertIn("font-size:round(calc(1em/1.2),1px)", "".join(bloecke(alle_stile(), "small")))
+
+
+class Hochkontrast(unittest.TestCase):
+    """D17 (Plan 09.12.2026): Im Windows-Kontrastmodus (forced-colors) behalten Ring, Gleitzeit-Linie und Grenzen, Säulen, Monatszellen und
+    Hinweisblöcke ihre Bedeutung über Systemfarben bzw. einen Rand; prefers-contrast:more hebt --line, --knopf-rand und --tx-3 an."""
+
+    @staticmethod
+    def block(css: str, kopf: str) -> str:
+        """Inhalt des @media-Blocks mit Kopf kopf (Klammern gezählt), ohne Leerraum."""
+        css = re.sub(r"\s+", "", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+        start = css.index(kopf + "{") + len(kopf) + 1
+        tiefe, i = 1, start
+        while tiefe:
+            tiefe += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+        return css[start:i - 1]
+
+    def test_forced_colors_traeger_der_bedeutung(self):
+        """Ring (Fortschritt CanvasText, über der Grenze Highlight wie die Säulen, Bahn Canvas mit Rand), Verlauf (Linie Highlight, Grenzen CanvasText gestrichelt), Säulen, Zellen und Blöcke."""
+        b = self.block(lesen("grundlage.css"), "@media(forced-colors:active)")
+        # :root vorn: Seiten- und Baustein-Dateien (jahr.css, gleitzeit_verlauf.css) laden nach grundlage.css und gewinnen bei gleicher Spezifität
+        for regel in (":root.ring.fort{stroke:CanvasText}", ":root.ring.rot.fort{stroke:Highlight}", ".ring{--ring-bahn:Canvas}", ":root.gz-verlauf.linie{stroke:Highlight}",
+                      ":root.gz-verlauf.heute{fill:Highlight}", ":root.gz-verlauf.grenze{stroke:CanvasText;stroke-dasharray:43}",
+                      ":root.gz-verlauf:is(.null,.raster,.kwline){stroke:GrayText}", ":root.gz-verlauf:is(.stunde,.kwtext,.grenze-text){fill:CanvasText}",
+                      ":root.balkeni{background:CanvasText}", ":root.balkeni.rot{background:Highlight}", ":root.balkeni.nix{background:GrayText}",
+                      ":root.balken.linie{border-top-color:CanvasText;opacity:1}", '.kz[class*="t-"],.prognose,.demo-band{border:1pxsolidCanvasText}'):
+            with self.subTest(regel=regel):
+                self.assertIn(regel, b)
+        self.assertRegex(b, r"forced-color-adjust:none")
+
+    def test_mehr_kontrast_hebt_token(self):
+        """prefers-contrast:more hebt Linien, Knopfrand und dritte Schrift in Hell und Dunkel (gilt auch für :root[data-theme=dark])."""
+        b = self.block(lesen("grundlage.css"), "@media(prefers-contrast:more)")
+        self.assertTrue(b.startswith(":root,:root[data-theme]{"), b[:60])
+        for token in ("--line:", "--knopf-rand:var(--feld-rand)", "--tx-3:var(--tx-2)"):
+            with self.subTest(token=token):
+                self.assertIn(token, b)
+
+    def test_pruefung_hat_hochkontrast_kombination(self):
+        """Die Design-Prüfung fährt eine Sonder-Kombination mit forced-colors und prefers-contrast:more (CDP Emulation.setEmulatedMedia)."""
+        mjs = lesen("pruef_design.mjs", os.path.join(os.path.dirname(HIER), "werkzeuge", "pruefen"))
+        self.assertIn('"hochkontrast", {hochkontrast: true}', mjs)
+        self.assertIn('{name: "forced-colors", value: "active"}', mjs)
+        self.assertIn('{name: "prefers-contrast", value: "more"}', mjs)
+        gemeinsam = lesen("gemeinsam.mjs", os.path.join(os.path.dirname(HIER), "werkzeuge", "pruefen", "zustaende"))
+        self.assertIn("if (k.hochkontrast)", gemeinsam)
+        # Nicht nur „verschwindet“: Ring, Verlauf und Säulen müssen eine Systemfarbe tragen (sonst bliebe eine Autorfarbe unbemerkt)
+        self.assertRegex(gemeinsam, r'SYSTEMFARBEN = \["CanvasText", "Highlight", "GrayText"\]')
+        self.assertIn('" nicht in Systemfarbe ("', gemeinsam)
+        for sel in (".ring .fort", ".gz-verlauf .linie", ".gz-verlauf .grenze", ".balken i:not(.nix)", ".balken .linie"):
+            with self.subTest(sel=sel):
+                self.assertRegex(gemeinsam, r'IN_SYSTEMFARBE = \[[^;]*\["%s"' % re.escape(sel))
+
+    def test_pruefung_hat_mehr_kontrast_allein(self):
+        """„Mehr Kontrast“ allein (normale Farben, ohne forced-colors) hat eine eigene Sonder-Kombination; die Messung vergleicht --line,
+        --knopf-rand und --tx-3 mit den Werten ohne den Block (Nacharbeit D17)."""
+        mjs = lesen("pruef_design.mjs", os.path.join(os.path.dirname(HIER), "werkzeuge", "pruefen"))
+        self.assertIn('"mehr-kontrast", {mehrKontrast: true}', mjs)
+        self.assertIn('...(k.mehrKontrast ? [{name: "prefers-contrast", value: "more"}] : [])', mjs)
+        self.assertIn("mehrKontrast: k.mehrKontrast", mjs)
+        gemeinsam = lesen("gemeinsam.mjs", os.path.join(os.path.dirname(HIER), "werkzeuge", "pruefen", "zustaende"))
+        self.assertIn("if (k.mehrKontrast)", gemeinsam)
+        for token in ("--line", "--knopf-rand", "--tx-3"):
+            with self.subTest(token=token):
+                self.assertRegex(gemeinsam, r"MEHR_KONTRAST_TOKEN = \[[^\]]*\"%s\"" % token)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,6 @@ from datetime import date, datetime, timedelta
 
 from kern import bericht
 from ausgabe import dokument
-from ausgabe import export
 from kern import feiertage
 from daten import konfig
 from kern import notiz
@@ -1731,7 +1730,7 @@ class UebersichtZeilen(unittest.TestCase):
         auch nicht im JSON der Seite. B: HO 18000, Büro 14400, Urlaub 12, Gleittage 3, Krank 4, Kind krank 0."""
         s = bericht.steuer(datensatz_b(), 2025)
         self.assertEqual(s["start"], {"ab": "2025-06-16", "ho_min": 18000, "dst_min": 14400, "urlaub": 12, "gleittage": 3, "krank": 4, "kind_krank": 0})
-        datei = export.zu_json(s)
+        datei = json.dumps(s).encode()
         self.assertNotIn(b"gleitzeit_min", datei)
         self.assertNotIn(b"freizeit_min", datei)
 

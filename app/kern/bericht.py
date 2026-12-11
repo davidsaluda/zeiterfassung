@@ -159,11 +159,19 @@ def zeilen_der_tage(db, tage: list) -> list:
     return zeilen
 
 
+def _befreit_gekappt(d: date, t, bef: int, eigene, abschnitte, ab) -> bool:
+    """Zählt von der eingetragenen Dienstbefreiung weniger, als eingetragen ist, weil Arbeit und Befreiung zusammen über dem Tagessoll lägen?
+    bef: gezählte Minuten (regeln.befreit_min). Freie Tage, ganztägige Arten und Tage vor ab zählen gar nicht; das meldet „Daten prüfen“, nicht die
+    Tageszeile, darum dort False (die Probe ohne Arbeit ergibt 0). Keine Fehler."""
+    return bool(t) and t.befreit > bef and regeln.befreit_min(d, replace(t, ho=0, dst=0), eigene, abschnitte, ab) > 0
+
+
 def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hhmm") -> dict:
     """Eine Tageszeile für Monat und Woche: Datum, Feiertag, Soll, HO, Büro, Art und Notiz (Dauern im Zeitformat),
     Kommen/Gehen/Pause (Uhrzeiten, immer hh:mm),
     dazu ist_min (HO + Büro), aufgefuellt (Text, leer bei 0) und aufgefuellt_min, befreit und befreit_min (stundenweise Dienstbefreiung, gezählt, also
-    höchstens bis zum Tagessoll), befreit_eingetragen (gespeicherte Minuten, zum Vorbelegen der Eingabe),
+    höchstens bis zum Tagessoll), befreit_eingetragen (gespeicherte Minuten, zum Vorbelegen der Eingabe), befreit_gekappt (an einem Tag, an dem
+    Dienstbefreiung zählt, ist mehr eingetragen als gezählt, weil das Tagessoll mit der Arbeit erreicht ist; U19),
     ist_soll_min (Ist mit Auffüllung und Dienstbefreiung), soll_konto_min
     (Soll fürs Gleitzeit-Konto wie woche.soll_tag) und saldo_konto_min (Gleitzeit-Saldo wie woche.saldo_tag, an freien Tagen 0, weil die Arbeit
     dort zum Freizeitkonto zählt), damit die Oberfläche nur summiert und nicht selbst zählt oder filtert.
@@ -186,6 +194,7 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
         "art": t.art if t else "", "notiz": t.notiz if t else "", "konto": t.konto if t else 0, "attest": t.attest if t else "", "freigabe": t.freigabe if t else 0,
         "ist_min": ist, "aufgefuellt": fmt_dauer(auf, zeitformat) if auf else "", "aufgefuellt_min": auf, "ist_soll_min": ist + auf + bef,
         "befreit": fmt_dauer(bef, zeitformat) if bef else "", "befreit_min": bef, "befreit_eingetragen": t.befreit if t else 0,
+        "befreit_gekappt": _befreit_gekappt(d, t, bef, eigene, abschnitte, ab),
         "soll_konto_min": 0 if vor else wo.soll_tag(d, t, eigene, abschnitte), "saldo_konto_min": 0 if vor else wo.saldo_tag(d, t, eigene, abschnitte),
         "vor_beginn": vor, "kein_werktag": regeln.kein_werktag_eintrag(d, t.art if t else "", eigene),
         "ohne_stunden_urlaub": regeln.ohne_stunden_eintrag(d, t.art if t else "", eigene, abschnitte),

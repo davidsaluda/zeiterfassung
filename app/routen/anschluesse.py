@@ -2,11 +2,15 @@
 """Weitere Anschlüsse einer lokalen App (aus server.py geschnitten, Runde 1.4): Dienst, Freigabe der Ablage auf FREIGABE_PORT (8793),
 Freigabe der Oberfläche auf OBERFLAECHE_PORT (8794) und die eigenen Adressen. Tests binden die zwei Ports hier um:
 Andere Dateien lesen sie nur als anschluesse.<Name>, nie über from-Import."""
+import hashlib
+import hmac
 import os
 import secrets
 import socket
 import sys
 import threading
+import time
+from datetime import datetime
 from http.server import ThreadingHTTPServer
 
 from ausgabe import qr
@@ -17,6 +21,18 @@ OBERFLAECHE_PORT = 8794                                    # Anschluss, auf dem 
 FREIGABE_PORT = sicherung.FREIGABE_PORT                    # 8793: Anschluss, auf dem eine lokale App als Speicherort für andere Geräte lauscht (nur die Ablage); Tests binden ihn hier um
 KEIN_NETZ = "Dieses Gerät ist gerade in keinem Netz. Bitte WLAN oder VPN einschalten."   # Freigabe und Kopplung merken sich das Netz: ohne Netz abgelehnt
 # Ohne Passwort nimmt die Ablage nichts an (ziele.schreiben_pruefen): 8793 öffnet darum nur mit Passwort (Nachprüfung 22.11.2026)
+# Handys an 8794 (seit 10.12.2026, S5, Entscheidung des Entwicklers 09.12.2026): Der Code im QR gilt einmal und kurz; das Handy tauscht ihn gegen
+# ein eigenes Cookie, in geraet.json steht nur dessen sha256. Gleitend: 7 Tage nach der letzten Nutzung, neu gesetzt höchstens einmal am Tag.
+HANDY_CODE_DAUER = 10 * 60
+HANDY_COOKIE_DAUER = 7 * 24 * 3600
+HANDY_CODE_UNGUELTIG = "Dieser Code ist abgelaufen oder schon benutzt. Bitte am Rechner den neuen QR-Code scannen."
+HANDY_VERLAENGERN = 24 * 3600
+HANDYS_MAX = 10                                            # mehr Handys hat niemand; das am längsten unbenutzte fällt weg
+HANDY_NAMEN = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android-Handy"))   # aus dem User-Agent, nur grob (keine Kennung)
+HANDY_NAME_SONST = "Browser"
+HANDY_UNBEKANNT = "Dieses Handy ist nicht (mehr) verbunden"           # Entfernen eines Handys, das nicht (mehr) in der Liste steht
+NETZE_MAX = 5                                              # so viele bestätigte Netze (zu Hause, VPN, Büro) merkt sich ein Gerät; das älteste fällt weg
+_HANDY_SCHLOSS = threading.Lock()                          # Einlösen, Prüfen und Entfernen ändern dieselbe Liste
 FREIGABE_OHNE_PASSWORT = "Erst ein Sync-Passwort festlegen. Ohne Passwort könnte jedes Gerät im Netz die Sync-Dateien ersetzen."
 
 
@@ -89,7 +105,8 @@ def freigabe_schalten(h, an: bool, ausdruecklich: bool = False, adresse: str = "
     if an:
         _freigabe["handler"] = h
         if not ausdruecklich:
-            adresse = _gemerkt_hier(_freigabe_gemerkt(sicherung.geraet_lesen(h.daten_ordner)))
+            g = sicherung.geraet_lesen(h.daten_ordner)
+            adresse = _gemerkt_hier(g, _freigabe_gemerkt(g))
             if not adresse:
                 return
     else:
@@ -99,10 +116,12 @@ def freigabe_schalten(h, an: bool, ausdruecklich: bool = False, adresse: str = "
 
 
 def freigabe_merken(daten: str, ip: str) -> None:
-    """Gleich nach dem ausdrücklichen Schalten das Netz merken (ip, leer = aus), noch bevor ein späterer Teil der Anfrage scheitern kann:
+    """Gleich nach dem ausdrücklichen Schalten das Netz merken (ip, leer = aus) und als bestätigt eintragen, noch bevor ein späterer Teil der Anfrage scheitern kann:
     Offen beim alten Wert True folgte 8793 sonst dem Netz nicht mehr. OSError (geraet.json nicht schreibbar): 8793 wieder zu, Fehler weiter."""
     try:
         sicherung.geraet_aendern(daten, freigabe=ip or False)
+        if ip:
+            netz_bestaetigen(daten, ip)                     # ausdrücklich eingeschaltet: dieses Netz gilt als bestätigt
     except OSError:
         freigabe_schalten(None, False)
         raise
@@ -113,8 +132,8 @@ def freigabe_angleichen(daten: str) -> None:
     die Freigabe eingeschaltet hat, und dann an genau dieser Adresse. So schließen sie bei laufender App im fremden Netz (Ruhezustand, Café)
     und öffnen zu Hause wieder, auch nach einem Start ohne Netz. geraet.json bleibt unverändert."""
     g = sicherung.geraet_lesen(daten)
-    _angleichen(_freigabe_gemerkt(g), _freigabe, _dienst_schalten)
-    _angleichen(g.get("oberflaeche"), _oberflaeche, lambda an, adresse: _oberflaeche_dienst(daten, an, adresse))
+    _angleichen(g, _freigabe_gemerkt(g), _freigabe, _dienst_schalten)
+    _angleichen(g, g.get("oberflaeche"), _oberflaeche, lambda an, adresse: _oberflaeche_dienst(daten, an, adresse))
 
 
 def _freigabe_gemerkt(g: dict):
@@ -122,7 +141,7 @@ def _freigabe_gemerkt(g: dict):
     return g.get("freigabe") if g["schluessel"] else False
 
 
-def _angleichen(gemerkt, stand: dict, schalten) -> None:
+def _angleichen(g: dict, gemerkt, stand: dict, schalten) -> None:
     """Gleicht einen Anschluss (stand: _freigabe oder _oberflaeche) an das gemerkte Netz an; schalten(an, adresse) öffnet bzw. schließt ihn.
     Wert True (Netz unbekannt, ältere Fassung): nichts tun, pausiert bleibt zu, ein ausdrücklich geöffneter bleibt offen (Schalter und Kopplung
     öffnen erst und schreiben die Adresse danach, freigabe_merken). Lauscht er an einer anderen als der gemerkten Adresse, bindet er neu
@@ -130,8 +149,7 @@ def _angleichen(gemerkt, stand: dict, schalten) -> None:
     Belegter Anschluss: kein Fehler, der nächste Durchgang versucht es wieder."""
     if gemerkt is True or stand["handler"] is None:
         return
-    # shortcut: erkennt das Netz an der eigenen Adresse; ein fremdes Netz, das dieselbe Adresse vergibt, gilt als eigenes. Upgrade: Kennung des Netzes (z. B. Router-MAC), falls ohne Zusatzrechte lesbar.
-    soll = bool(gemerkt) and gemerkt in eigene_adressen()
+    soll = bool(_gemerkt_hier(g, gemerkt))
     try:
         schalten(soll, gemerkt)                            # tut nichts, wenn der Anschluss schon so steht
     except OSError:
@@ -177,10 +195,81 @@ def _schliessen(d) -> None:
         d.server_close()
 
 
-def _gemerkt_hier(gemerkt) -> str:
+def _gemerkt_hier(g: dict, gemerkt) -> str:
     """Die gemerkte Adresse einer Freigabe (geraet.json „freigabe“ bzw. „oberflaeche“), wenn dieses Gerät gerade in dem Netz ist, in dem die
-    Person sie eingeschaltet hat; sonst "". Wert True (Netz unbekannt) steht in keiner Adressliste, gilt also immer als anderes Netz (pausiert)."""
-    return gemerkt if isinstance(gemerkt, str) and gemerkt in eigene_adressen() else ""
+    Person sie eingeschaltet hat, und die Person dieses Netz bestätigt hat (_bestaetigt, seit 10.12.2026); sonst "". Wert True (Netz unbekannt)
+    steht in keiner Adressliste, gilt also immer als anderes Netz (pausiert)."""
+    return gemerkt if isinstance(gemerkt, str) and gemerkt in eigene_adressen() and _bestaetigt(g, gemerkt, router_kennung()) else ""
+
+
+def _bestaetigt(g: dict, adresse: str, router: str) -> bool:
+    """Hat die Person das Netz mit dieser eigenen Adresse und diesem Router bestätigt? Die Kennung muss gleich sein: Eine ohne Kennung bestätigte
+    Adresse gilt nicht mehr, sobald die Kennung lesbar ist (die Karte fragt dann noch einmal und merkt sie), und eine mit Kennung bestätigte nicht,
+    solange sie fehlt (Windows ohne ARP-Eintrag: lieber kurz zu als offen in einem fremden Netz)."""
+    # shortcut: ohne Router-Kennung (Android) gilt nur die Adresse; ein fremdes Netz mit gleicher Adresse gilt dann als bestätigt.
+    # Upgrade: Kennung auch dort, sobald ohne Zusatzrechte lesbar.
+    return any(n.get("adresse") == adresse and (n.get("router") or "") == router
+               for n in g.get("netze") or [] if isinstance(n, dict))
+
+
+def router_kennung() -> str:
+    """Kennung des Routers im aktuellen Netz (MAC des Gateways, 12 Hex-Zeichen), nur wo sie ohne Zusatzrechte lesbar ist: unter Windows aus der
+    Routing- und ARP-Tabelle des Systems (iphlpapi per ctypes, es wird nichts gesendet). Sonst und bei jedem Fehler "": Dann zählt nur die Adresse."""
+    if os.name != "nt":
+        return ""
+    try:
+        return _router_kennung_windows()
+    except (OSError, AttributeError, ValueError):
+        return ""
+
+
+def _router_kennung_windows() -> str:
+    """Windows: Gateway der Route ins Netz (GetBestRoute, Zieladresse aus dem Dokumentationsbereich, nur nachgeschlagen) und dessen MAC aus der
+    ARP-Tabelle (GetIpNetTable). "" ohne Gateway oder Eintrag."""
+    import ctypes
+    import struct
+
+    class Route(ctypes.Structure):
+        """MIB_IPFORWARDROW."""
+        _fields_ = [(n, ctypes.c_ulong) for n in ("ziel", "maske", "regel", "gateway", "schnittstelle", "art", "herkunft", "alter", "as_nr", "m1", "m2", "m3", "m4", "m5")]
+
+    class Nachbar(ctypes.Structure):
+        """MIB_IPNETROW."""
+        _fields_ = [("schnittstelle", ctypes.c_ulong), ("laenge", ctypes.c_ulong), ("mac", ctypes.c_ubyte * 8), ("adresse", ctypes.c_ulong), ("art", ctypes.c_ulong)]
+    api, route = ctypes.windll.iphlpapi, Route()
+    if api.GetBestRoute(struct.unpack("<I", socket.inet_aton("192.0.2.1"))[0], 0, ctypes.byref(route)) or not route.gateway:
+        return ""
+    groesse = ctypes.c_ulong(0)
+    api.GetIpNetTable(None, ctypes.byref(groesse), False)
+    puffer = ctypes.create_string_buffer(groesse.value)
+    if groesse.value < 4 or api.GetIpNetTable(puffer, ctypes.byref(groesse), False):
+        return ""
+    anzahl = min(struct.unpack_from("<I", puffer, 0)[0], (groesse.value - 4) // ctypes.sizeof(Nachbar))
+    treffer = [bytes(n.mac[:min(n.laenge, 8)]).hex() for n in (Nachbar * anzahl).from_buffer(puffer, 4) if n.adresse == route.gateway]
+    return treffer[0] if treffer and len(treffer[0]) == 12 and treffer[0] != "0" * 12 else ""
+
+
+def netz_frage(daten: str) -> bool:
+    """Soll die Karte fragen „Ist das dein Heimnetz?“: Eine Freigabe (8793 oder 8794) ist für die Adresse eingeschaltet, die dieses Gerät gerade hat,
+    aber das Netz ist nicht bestätigt (zum Beispiel ein fremdes WLAN mit derselben Adresse oder der erste Start nach dem Update)."""
+    g = sicherung.geraet_lesen(daten)
+    adressen, router = eigene_adressen(), router_kennung()
+    return any(isinstance(a, str) and a in adressen and not _bestaetigt(g, a, router) for a in (_freigabe_gemerkt(g), g.get("oberflaeche")))
+
+
+def netz_bestaetigen(daten: str, adresse: str = "") -> None:
+    """Die Person bestätigt das aktuelle Netz (Antwort „Ja“ oder ausdrückliches Einschalten an adresse): Adresse und Router-Kennung merken,
+    höchstens NETZE_MAX Netze (das älteste fällt weg). Ohne adresse die bevorzugte Adresse und jede gemerkte Freigabe-Adresse, die dieses Gerät
+    gerade hat (wie netz_frage; mit VPN liegt die Freigabe sonst auf einer anderen Adresse als der bevorzugten). Ohne Netz: nichts."""
+    g = sicherung.geraet_lesen(daten)
+    vorhanden = eigene_adressen()
+    kandidaten = [adresse] if adresse else [netz_adresse(), *(a for a in (_freigabe_gemerkt(g), g.get("oberflaeche")) if isinstance(a, str) and a in vorhanden)]
+    router = router_kennung()
+    neu = [{"adresse": a, "router": router} for a in dict.fromkeys(kandidaten) if a]
+    if not neu:
+        return
+    alt = [n for n in g.get("netze") or [] if isinstance(n, dict) and n not in neu]
+    sicherung.geraet_aendern(daten, netze=(alt + neu)[-NETZE_MAX:])
 
 
 def freigabe_adressen() -> list:
@@ -203,7 +292,8 @@ def oberflaeche_schalten(h, daten: str, an: bool, adresse: str = "") -> None:
     Wert True (ältere Fassung, Netz unbekannt): pausiert wie bei 8793, bis die Person neu einschaltet. OSError: Anschluss belegt."""
     if an:
         _oberflaeche["handler"] = h
-        adresse = adresse or _gemerkt_hier(sicherung.geraet_lesen(daten).get("oberflaeche"))
+        g = sicherung.geraet_lesen(daten)
+        adresse = adresse or _gemerkt_hier(g, g.get("oberflaeche"))
         if not adresse:
             return
     else:
@@ -232,21 +322,108 @@ def _oberflaeche_dienst(daten: str, an: bool, adresse: str = "") -> None:
 
 
 def _oberflaeche_bauen(daten: str, adresse: str) -> Dienst:
-    """Neuer Dienst für 8794 an der Adresse; das Zugangsgeheimnis bleibt, neu nur, wenn noch keines da ist."""
-    zugang = sicherung.geraet_lesen(daten).get("oberflaeche_zugang") or secrets.token_hex(16)
-    sicherung.geraet_aendern(daten, oberflaeche_zugang=zugang)
-    return Dienst((adresse, OBERFLAECHE_PORT), type("O", (_oberflaeche["handler"],), {"fern": True, "erlaubte_hosts": frozenset(), "zugang": zugang, "antworten": {}}))
+    """Neuer Dienst für 8794 an der Adresse. Den Zugang prüft der Handler über die Handys in geraet.json (handy_pruefen, handy_einloesen)."""
+    return Dienst((adresse, OBERFLAECHE_PORT), type("O", (_oberflaeche["handler"],), {"fern": True, "erlaubte_hosts": frozenset(), "zugang": "handy", "antworten": {}}))
 
 
 def oberflaeche_stand(daten: str):
-    """-> None (aus) oder Adresse und QR-Code für das Handy. Die Adresse enthält das Zugangsgeheimnis: Nur die Desktop-Fassung selbst zeigt sie.
-    Es ist die Adresse, an der 8794 lauscht, nicht die, die das System gerade vorzöge."""
+    """-> None (aus) oder Adresse und QR-Code für das Handy und die Liste „Verbundene Handys“ (ohne Hash). Die Adresse enthält den Einmal-Code
+    (handy_code): Nur die Desktop-Fassung selbst zeigt sie. Es ist die Adresse, an der 8794 lauscht, nicht die, die das System gerade vorzöge."""
     g, d = sicherung.geraet_lesen(daten), _oberflaeche["dienst"]
     if d is None or not g.get("oberflaeche"):
         return None
     ip, port = d.server_address[:2]
-    adresse = f"http://{ip}:{port}/?z={g['oberflaeche_zugang']}"
-    return {"adresse": adresse, "qr": qr.svg(adresse, bezeichnung="QR-Code: diese Zeiterfassung am Handy öffnen")}
+    adresse = f"http://{ip}:{port}/?z={handy_code(daten)}"
+    return {"adresse": adresse, "qr": qr.svg(adresse, bezeichnung="QR-Code: diese Zeiterfassung am Handy öffnen"), "handys": handys(daten),
+            "code_minuten": HANDY_CODE_DAUER // 60, "tage": HANDY_COOKIE_DAUER // 86400}
+
+
+def _handy_hash(wert: str) -> str:
+    """sha256 eines Handy-Cookies als Hex (nur das steht in geraet.json)."""
+    return hashlib.sha256(wert.encode()).hexdigest()
+
+
+def _handys_gelesen(g: dict) -> list:
+    """Die gemerkten Handys aus geraet.json, deren Cookie noch gilt (zuletzt benutzt vor höchstens HANDY_COOKIE_DAUER Sekunden); fehlt die Liste, passt
+    ein Eintrag nicht oder ist er abgelaufen, fällt er weg (aus der Datei beim nächsten Schreiben der Liste)."""
+    liste, jetzt = g.get("oberflaeche_handys"), time.time()
+    if not isinstance(liste, list):
+        return []
+    felder = {"id": str, "hash": str, "name": str, "seit": str, "zuletzt": (int, float), "host": str}
+    return [h for h in liste if isinstance(h, dict) and all(isinstance(h.get(k), t) for k, t in felder.items()) and jetzt - h["zuletzt"] <= HANDY_COOKIE_DAUER]
+
+
+def handy_code(daten: str) -> str:
+    """Der Einmal-Code für den QR: der gemerkte, solange er gilt, sonst ein neuer (gilt HANDY_CODE_DAUER Sekunden, steht in geraet.json
+    „oberflaeche_zugang“ und „oberflaeche_code_bis“; die Datei liest nur der Besitzer)."""
+    with _HANDY_SCHLOSS:
+        g = sicherung.geraet_lesen(daten)
+        if g.get("oberflaeche_zugang") and g.get("oberflaeche_code_bis", 0) > time.time():
+            return g["oberflaeche_zugang"]
+        code = secrets.token_hex(16)
+        sicherung.geraet_aendern(daten, oberflaeche_zugang=code, oberflaeche_code_bis=time.time() + HANDY_CODE_DAUER)
+        return code
+
+
+def handy_einloesen(daten: str, code: str, host: str, user_agent: str = ""):
+    """Tauscht den Einmal-Code gegen ein neues Handy-Cookie, gebunden an host (Adresse und Anschluss, über die das Einlösen ankam; handy_pruefen
+    verlangt denselben). Der Code gilt danach nicht mehr. -> Cookie-Wert oder None (falsch, abgelaufen, schon benutzt). Höchstens HANDYS_MAX
+    Handys; darüber fällt das am längsten unbenutzte weg."""
+    with _HANDY_SCHLOSS:
+        g = sicherung.geraet_lesen(daten)
+        gemerkt, jetzt = g.get("oberflaeche_zugang") or "", time.time()
+        if not (gemerkt and g.get("oberflaeche_code_bis", 0) > jetzt and isinstance(code, str) and code.isascii() and hmac.compare_digest(code, gemerkt)):
+            return None
+        wert = secrets.token_urlsafe(32)
+        name = next((n for merkmal, n in HANDY_NAMEN if merkmal in user_agent), HANDY_NAME_SONST)
+        neu = {"id": secrets.token_hex(4), "hash": _handy_hash(wert), "name": name, "seit": datetime.now().isoformat(timespec="minutes"), "zuletzt": jetzt,
+               "host": host}
+        liste = sorted(_handys_gelesen(g), key=lambda h: h["zuletzt"], reverse=True)[:HANDYS_MAX - 1] + [neu]
+        sicherung.geraet_aendern(daten, oberflaeche_zugang="", oberflaeche_code_bis=0, oberflaeche_handys=liste)
+        return wert
+
+
+def handy_pruefen(daten: str, wert: str, host: str):
+    """Gehört das Cookie zu einem verbundenen Handy, das es an diesem host eingelöst und in den letzten HANDY_COOKIE_DAUER Sekunden benutzt hat?
+    Der Host bindet es an die Adresse: Bekommt ein anderes Gerät später die alte Adresse des Rechners, nützt ihm das mitgeschickte Cookie an der
+    neuen nichts. -> None (nein), False (ja) oder
+    True (ja, und das Cookie ist neu zu setzen: letzte Verlängerung länger als HANDY_VERLAENGERN her; „zuletzt“ ist dann jetzt)."""
+    if not wert:
+        return None
+    gesucht, jetzt = _handy_hash(wert), time.time()
+    with _HANDY_SCHLOSS:
+        liste = _handys_gelesen(sicherung.geraet_lesen(daten))
+        handy = next((h for h in liste if hmac.compare_digest(h["hash"], gesucht)), None)
+        if handy is None or not hmac.compare_digest(handy["host"], host) or jetzt - handy["zuletzt"] > HANDY_COOKIE_DAUER:
+            return None
+        if jetzt - handy["zuletzt"] <= HANDY_VERLAENGERN:
+            return False
+        handy["zuletzt"] = jetzt
+        sicherung.geraet_aendern(daten, oberflaeche_handys=liste)
+        return True
+
+
+def handys(daten: str) -> list:
+    """Die verbundenen Handys für die Karte am Rechner: id, Name, seit, zuletzt (ISO); nie der Hash."""
+    return [{"id": h["id"], "name": h["name"], "seit": h["seit"], "zuletzt": datetime.fromtimestamp(h["zuletzt"]).isoformat(timespec="minutes")}
+            for h in _handys_gelesen(sicherung.geraet_lesen(daten))]
+
+
+def handy_entfernen(daten: str, kennung) -> bool:
+    """Nimmt ein Handy aus der Liste; sein Cookie gilt sofort nicht mehr. -> False, wenn es die Kennung nicht gibt."""
+    with _HANDY_SCHLOSS:
+        liste = _handys_gelesen(sicherung.geraet_lesen(daten))
+        rest = [h for h in liste if h["id"] != kennung]
+        if len(rest) == len(liste):
+            return False
+        sicherung.geraet_aendern(daten, oberflaeche_handys=rest)
+        return True
+
+
+def handys_vergessen(daten: str) -> None:
+    """Neu einschalten: alle Handys und der Code fallen weg (ein alter QR-Code oder ein altes Cookie gilt nicht mehr)."""
+    with _HANDY_SCHLOSS:
+        sicherung.geraet_aendern(daten, oberflaeche_zugang="", oberflaeche_code_bis=0, oberflaeche_handys=[])
 
 
 def netz_adresse() -> str:

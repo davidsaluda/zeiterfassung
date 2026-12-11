@@ -339,7 +339,9 @@ class WocheTageZuerst(unittest.TestCase):
         self.assertIn("gz-verlauf", self.html)
 
     def test_sieben_tage(self):
-        self.assertEqual(len(set(re.findall(r'class="[^"]*\btag\b[^"]*"[^>]*data-d="([\d-]+)"', self.html))), 7)
+        """Seit D19 (Plan 09.12.2026) stehen Sa und So ohne Eintrag als eine Zeile „Wochenende“ (data-d = Samstag): sechs Zeilen für sieben Tage."""
+        self.assertEqual(len(set(re.findall(r'class="[^"]*\btag\b[^"]*"[^>]*data-d="([\d-]+)"', self.html))), 6)
+        self.assertIn(">Wochenende</span>", self.html)
 
     def test_tage_vor_dem_verlauf(self):
         erster_tag = self.html.index('data-d="2026-11-16"')

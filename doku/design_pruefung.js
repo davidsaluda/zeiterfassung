@@ -276,14 +276,14 @@ window.designMessen = function () {
     if (raus > 0.5) f.leiste.push(`Stempel-Taste ragt ${Math.round(raus)} px aus der Tableiste`);
     else if (Math.abs(mitte) > MITTE_TOLERANZ) f.leiste.push(`Stempel-Taste ${Math.round(mitte)} px neben der Mitte der Tableiste`); }
   // Kopfleiste am Handy: Zurück-Pfeil und Symbole in derselben Zeile wie das Menü (Gate 26.11.2026: mit der Lupe rutschte es bei 375 px in eine
-  // zweite Zeile). Die Jahreswahl darf mit Absicht in eine eigene Zeile (grundlage.css), sie zählt nicht.
-  // Am Rechner gilt dasselbe für die Schnell-Symbole unter dem Logo (Sichtung 26.11.2026: mit der Wolke brach die Lupe bei 1280 px um, die Navigation rutschte).
+  // zweite Zeile). Die Jahreswahl und der Titel (D12: mit Zurück-Pfeil oder bei großer Schrift darunter) dürfen mit Absicht in eine eigene Zeile, sie zählen nicht.
+  // Am Rechner gilt dasselbe für die Kopf-Symbole rechts im Titel (Sichtung 26.11.2026, damals unter dem Logo: mit der Wolke brach die Lupe bei 1280 px um).
   const inZeile = (bezug, andere) => { const m = bezug.getBoundingClientRect();
     for (const k of andere) { const r = k.getBoundingClientRect();
       if (r.top >= m.bottom || m.top >= r.bottom) f.leiste.push(`Kopfleiste bricht um: ${kurz(k)} nicht in der Zeile von ${kurz(bezug)}`); } };
-  const menue = document.querySelector(".kopfleiste #menue"), schnell = document.querySelector("#schnell");
-  if (handy && menue && sichtbar(menue)) inZeile(menue, [...menue.parentElement.children].filter(e => e !== menue && !e.matches(".jahr") && sichtbar(e)));
-  if (!handy && schnell && sichtbar(schnell)) { const [erstes, ...rest] = [...schnell.children].filter(sichtbar); if (erstes) inZeile(erstes, rest); }
+  const menue = document.querySelector(".kopfleiste #menue"), kopfSymbole = [...document.querySelectorAll(".kopfleiste > button.leiste")].filter(sichtbar);
+  if (handy && menue && sichtbar(menue)) inZeile(menue, [...menue.parentElement.children].filter(e => e !== menue && !e.matches(".jahr, .titel-allein") && sichtbar(e)));
+  if (!handy && kopfSymbole.length) inZeile(kopfSymbole[0], kopfSymbole.slice(1));
   // Am Rechner beginnt der Inhalt rechts der Seitenleiste (Gate 26.11.2026: Daten/Synchronisierung lag bei 1280 px darunter, Überschrift weg);
   // die Meldung nennt Lage und Bildlauf, damit sich die Ursache zeigt
   const seite = document.querySelector("#seite"), haupt = document.querySelector("#inhalt");
@@ -293,6 +293,14 @@ window.designMessen = function () {
   const rueck = document.querySelector("#rueck"), blattInh = document.querySelector("#blatt.auf #blatt-inh");
   if (rueck && blattInh && sichtbar(rueck)) { const a = rueck.getBoundingClientRect(), b = blattInh.getBoundingClientRect();
     if (Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)) f.verdeckt.push("Rückgängig-Leiste liegt über dem offenen Blatt"); }
+  // Fester Kopf und Fuß des Blatts dürfen im Ruhezustand nichts verdecken (Sichtung 10.12.2026: Chrome klebt sticky am Innenrand der Bildlaufzone,
+  // der Kopf mit top:0 lag um das Polster über der ersten Zeile, etwa „Es wird nichts gebucht.“). Gemessen ohne Bildlauf (Kopf) bzw. ohne Überlauf (Fuß).
+  const bKopf = blattInh?.querySelector(":scope>.blatt-kopf"), bFuss = blattInh?.querySelector(":scope>.blatt-fuss");
+  const bInhalt = blattInh ? [...blattInh.children].filter(e => e !== bKopf && e !== bFuss && sichtbar(e)) : [];
+  if (bKopf && bInhalt.length && blattInh.scrollTop === 0) { const ueber = bKopf.getBoundingClientRect().bottom - bInhalt[0].getBoundingClientRect().top;
+    if (ueber > 0.5) f.verdeckt.push(`Blattkopf verdeckt die erste Zeile ${kurz(bInhalt[0])} um ${Math.round(ueber)} px`); }
+  if (bFuss && bInhalt.length && blattInh.scrollHeight <= blattInh.clientHeight) { const ueber = bInhalt.at(-1).getBoundingClientRect().bottom - bFuss.getBoundingClientRect().top;
+    if (ueber > 0.5) f.verdeckt.push(`Blattfuß verdeckt die letzte Zeile ${kurz(bInhalt.at(-1))} um ${Math.round(ueber)} px`); }
   const kompakt = {}; for (const k in f) if (Array.isArray(f[k]) ? f[k].length : f[k]) kompakt[k] = Array.isArray(f[k]) ? [...new Set(f[k])] : f[k];
   return kompakt;
 };

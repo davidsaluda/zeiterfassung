@@ -1,43 +1,89 @@
-/* Übersicht: Raster und Kacheln (F-M1); spezifischer als die Kartenregel, darum ohne !important.
-   Auswahl vom 23.11.2026: nach der Breite der Inhaltsspalte (Container), nicht nach Gerät, weil Web-App, Android, Server (Docker) und Windows dieselbe
-   Oberfläche zeigen. Kleine Kacheln (.klein) stehen in jeder Breite zu zweit (Entscheidung des Entwicklers 24.11.2026: Heute | Woche, Urlaub | Krank);
-   breite Karten eigene Reihe, ab 860 px je halbe Breite (Heute-Karte | Gleitzeit, Monat | Jahr). Flex mit Umbruch statt Raster mit Spalten: Wachsen füllt jede Reihe (eine übrige kleine Kachel wird so breit wie die Reihe, keine Lücke),
-   die Folge bleibt die der Anordnung (Lesereihenfolge = Bild). Die Mindestbreite in em stellt die Kacheln bei großer Schrift wieder untereinander. */
+/* Übersicht: Raster und Kacheln (F-M1); spezifischer als die Kartenregel, darum ohne !important. Nach der Breite der Inhaltsspalte (Container), nicht
+   nach Gerät, weil Web-App, Android, Server (Docker) und Windows dieselbe Oberfläche zeigen. Karten untereinander in der Folge der Anordnung
+   (Lesereihenfolge = Bild); Reihen bilden die Gruppen (Block „Layout der Übersicht“ unten). */
 /* Spaltenabstand: Ist die Breite minus Lücke ungerade, nimmt er das übrige Pixel auf, sonst lägen zwei gleich wachsende Kacheln auf halben Pixeln
    (375 px: (343 − 16) / 2 = 163,5; Befund 2 der Design-Abdeckung 05.12.2026). Die erste Angabe gilt ohne mod(). */
 .dash{display:flex;flex-wrap:wrap;gap:var(--karte-luecke);column-gap:calc(var(--karte-luecke) + mod(100% - var(--karte-luecke), 2px));align-items:stretch;container:uebersicht/inline-size}
 .dash>*{flex:1 1 100%;min-width:0}
-.dash>.klein{flex-basis:calc(50% - var(--karte-luecke));min-width:min(100%,8em)}
-/* Ab 860 px Inhaltsspalte (Rechner ab 1280 px: 1280 − 308 Seitenleiste − 64 Rand − bis 17 Bildlaufleiste = 891) Heute-Karte | Gleitzeit über Heute | Woche (Entscheidung des Entwicklers 24.11.2026); im Quelltext steht Gleitzeit hinter Heute | Woche, weil das Handy
-   diese Folge zeigt. Nur in genau dieser Folge rückt Gleitzeit im Bild nach vorn, eine eigene Anordnung bleibt, wie sie ist. Karten mit Knöpfen (.breit) ganz breit,
-   ebenso die Gruppe der Quoten und Quote-Ampeln (darin zwei Spalten, siehe unten). */
-@container uebersicht (min-width:860px){.dash>:not(#einrichtung,.breit,.anordnen-link,.quote-gruppe){flex-basis:calc(50% - var(--karte-luecke))}.dash>:is(#einrichtung,.demo-angebot,.heute-karte){order:-2}.heute-karte+.k-tag+.k-woche+.k-gleitzeit{order:-1}}
-/* Ohne diese Folge (Modul Gleitzeit aus, eigene Anordnung) hat die Heute-Karte keinen Partner (die Kachel Gleitzeit steht bei abgeschaltetem Modul noch im DOM, darum auch data-ohne): ganze Breite, sonst rückte die Kachel Heute neben sie
-   und alle Paare danach verschöben sich (Heute | Woche, Monat | Jahr, Prüfbefund 24.11.2026); :not(#einrichtung) nur für den Vorrang vor der Regel davor */
-@container uebersicht (min-width:860px){.dash:not(:has(.heute-karte+.k-tag+.k-woche+.k-gleitzeit))>.heute-karte:not(#einrichtung),body[data-ohne~="gleitzeit"] .dash>.heute-karte:not(#einrichtung){flex-basis:100%}}
-/* Quote-Gruppe (start.js quoteGruppe; Entscheidung des Entwicklers 02.12.2026, vorher alle vier untereinander): schmal alle untereinander in der Folge der
-   Anordnung; ab 860 px Spalte fest links Monat, rechts Jahr (Klasse der Kachel q-monat, q-jahr), je Ampel über Ring, die Reihen gemeinsam. dense füllt
-   jede Spalte von oben, auch wenn die Anordnung die Zeiträume mischt oder das Jahr vorn steht; fehlt eine Kachel, rückt die andere ihrer Spalte nach oben;
-   fehlt ein Zeitraum ganz, nimmt der andere die volle Breite. Linke Spalte auf ganze Pixel abgerundet, die rechte nimmt den Rest (keine halben Pixel;
-   die erste Angabe gilt ohne round()). */
-.quote-gruppe{display:grid;gap:var(--karte-luecke)}
-.quote-gruppe>*{min-width:0}   /* sonst schöbe ein langes Wort die Spalte über ihre Hälfte hinaus */
-@container uebersicht (min-width:860px){.quote-gruppe{grid-template-columns:calc((100% - var(--karte-luecke)) / 2) 1fr;grid-template-columns:round(down, (100% - var(--karte-luecke)) / 2, 1px) 1fr;grid-auto-flow:row dense}.q-monat{grid-column:1}.q-jahr{grid-column:2}.quote-gruppe:not(:has(>.q-jahr))>*,.quote-gruppe:not(:has(>.q-monat))>*{grid-column:1/-1}}
+/* ---- Layout der Übersicht (Plan 09.12.2026, D1, D2; Skizzen Main, Handy, Breit vom Entwickler freigegeben). Ein Designwechsel ändert nur diese Token:
+   --start-hero-spalten, --start-hero-knoepfe-zeile, --start-hero-ausrichtung, --start-hero-prim-folge, --start-hero-prim-basis: Hauptkarte Heute
+     (schmal eine Spalte, Hauptknopf über die Breite, Textknöpfe mittig darunter; breit Text | Knöpfe, Hauptknopf rechts außen)
+   --start-kennzahlen: Kacheln je Reihe in Heute | Woche | Gleitzeit; --start-gleitzeit-breite: Gleitzeit schmal über die ganze Reihe
+   --start-quote: Quote-Karten je Reihe; --start-quote-monat-folge: breit steht der Monat links, auch wenn die Anordnung das Jahr vorn hat (Entscheidung
+     02.12.2026); --start-konten: Spalten der Kontenkarte (Urlaub | Krank | Freizeitkonto)
+   --start-min-kennzahl, --start-min-quote, --start-min-konto: Mindestbreite einer Kachel je Reihe (in em, große Schrift bricht um)
+   --start-ring: Ring der Quote-Karten in px bei normaler Schrift (wächst mit ihr, D16); --start-balken: Höhe der Balken in Heute und Woche;
+   --start-balken-bahn, --start-balken-fuell: Farbe von Bahn und Füllung dieser Balken (Kontrastmodus: Systemfarben, grundlage.css)
+   --start-spalten-breit, --start-konten-neben: Spalten der Übersicht sehr breit (D21): 1 wie bisher, 3 setzt Quote Monat | Quote Jahr | Konten in
+     eine Reihe unter die Kennzahlen, die Konten dann in --start-konten-neben Spalten; nur, wenn die Konten direkt auf die Quote folgen */
+.dash>*{--start-hero-spalten:1fr;--start-hero-knoepfe-zeile:auto;--start-hero-ausrichtung:center;--start-hero-prim-folge:0;--start-hero-prim-basis:100%;
+  --start-kennzahlen:2;--start-gleitzeit-breite:100%;--start-quote:1;--start-quote-monat-folge:0;--start-konten:3;--start-ring:112;
+  --start-min-kennzahl:8em;--start-min-quote:16em;--start-min-konto:7em;--start-balken:6px;--start-spalten-breit:1;--start-konten-neben:var(--start-konten);
+  --start-balken-bahn:color-mix(in srgb,var(--tx) 12%,transparent);--start-balken-fuell:var(--acc-ui)}
+@container uebersicht (min-width:860px){.dash>*{--start-hero-spalten:1fr auto;--start-hero-knoepfe-zeile:1/span 2;--start-hero-ausrichtung:flex-end;--start-hero-prim-folge:1;
+  --start-hero-prim-basis:auto;--start-kennzahlen:3;--start-gleitzeit-breite:0%;--start-quote:2;--start-quote-monat-folge:-1;--start-ring:120}}
+/* Nach der Fensterbreite, gleiche Stufe wie --main-max (grundlage.css, ab 1600 px breiter): Der Inhalt ist von etwa 1550 bis 1599 px Fenster gleich
+   breit, die Stufe wäre am Container nicht sicher zu treffen; der Container (breit) hält das Handy-Design auf breiten Fenstern heraus. */
+/* Neben der Quote (Skizze Breit) ist jedes Konto eine Zeile: Titel links, Zahl rechts, Zusatz darunter; die schmalen Quote-Karten setzen den Text unter
+   den Ring. Sonst stünden drei hohe Konten neben zwei Quote-Karten mit viel Leerraum. */
+@media (min-width:1600px){@container uebersicht (min-width:860px){
+  .dash>*{--start-spalten-breit:3;--start-konten-neben:1}
+  body[data-design] .dash>.kachelreihe-quote+.kachelreihe-konten>.kachel{flex-flow:row wrap;justify-content:space-between;align-items:baseline;align-content:center;column-gap:var(--a-4)}
+  .dash>.kachelreihe-quote+.kachelreihe-konten>.kachel>small{flex-basis:100%}   /* Titel und Zahl in einer Zeile, bei großer Schrift untereinander */
+  @supports selector(:has(a)){.dash>.kachelreihe-quote:has(+.kachelreihe-konten) .kachel.quote .hero{flex-direction:column;align-items:flex-start}}}}
+/* Spalte wie in der Kennzahlenreihe (ganze Pixel, abgerundet): Die Quote nimmt S − 1 Spalten, die Konten den Rest ab dem Rand der letzten Spalte, so
+   stehen ihre Kanten unter denen der Kennzahlen; das übrige Pixel der Lücke von .dash (ungerade Breite) geht von der Quote ab. Bei S = 1 ist die Quote 0 breit (wächst allein auf die Reihe) und die Konten 100 %: wie bisher. */
+.dash>.kachelreihe-quote,.dash>.kachelreihe-quote+.kachelreihe-konten{--start-spalte:round(down,calc((100% - (var(--start-spalten-breit) - 1) * var(--karte-luecke)) / var(--start-spalten-breit)),1px)}
+.dash>.kachelreihe-quote{flex:1 1 max(0px,(var(--start-spalten-breit) - 1) * var(--start-spalte) + (var(--start-spalten-breit) - 2) * var(--karte-luecke) - mod(100% - var(--karte-luecke), 2px))}
+.dash>.kachelreihe-quote+.kachelreihe-konten{--spalten:var(--start-konten-neben);flex:0 0 calc(100% - (var(--start-spalten-breit) - 1) * (var(--start-spalte) + var(--karte-luecke)))}
+/* Quote in der Mitte des Rings: Schrift nur über die Skala, darum je Breite eine Regel statt eines Tokens */
+.dash .kachel.quote .ring .mitte b{font-size:var(--schrift-5)}
+@container uebersicht (min-width:860px){.dash .kachel.quote .ring .mitte b{font-size:var(--schrift-7)}}
+body[data-design] .dash>.heute-karte.kachel{display:grid;grid-template-columns:var(--start-hero-spalten);column-gap:var(--a-6);row-gap:var(--a-1);align-items:center}
+.dash>.heute-karte>*{grid-column:1}
+.dash>.heute-karte>.knoepfe{grid-column:-2;grid-row:var(--start-hero-knoepfe-zeile);justify-content:var(--start-hero-ausrichtung);align-items:center;margin:var(--a-2) 0 0}
+.dash>.heute-karte>.pp-hinweis{grid-column:1/-1}
+.dash>.heute-karte>.knoepfe>.prim{order:var(--start-hero-prim-folge);flex:1 1 var(--start-hero-prim-basis)}
+.dash>.heute-karte>.knoepfe>.leise{color:var(--acc-fg,var(--acc));padding:0 var(--a-3)}
+/* Reihen (start.js uebersichtReihe): k = kleinere von Anzahl (--anzahl) und Spalten der Reihe. Jede Kachel ist ganze Pixel breit (abgerundet), die letzte
+   nimmt den Rest (höchstens k − 1 px), in einer Reihe ohne sie die Lücke (space-between): alle Kanten auf ganzen Pixeln, jede Reihe endet am rechten Rand.
+   Wäre eine Kachel schmaler als --min (große Schrift), steht sie allein in ihrer Reihe (max/min-Weiche statt Mindestbreite, sonst bliebe rechts eine Lücke). */
+.dash>.kachelreihe{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--luecke)}
+.dash>.kachelreihe>*{--k:min(var(--anzahl,1),var(--spalten));--breite:round(down,calc((100% - (var(--k) - 1) * var(--luecke)) / var(--k)),1px);
+  flex:0 0 max(var(--breite),min(100%,(var(--min) - var(--breite)) * 9999));min-width:0}
+.dash>.kachelreihe>:last-child{flex-grow:1}
+.kachelreihe-kennzahlen{--spalten:var(--start-kennzahlen);--luecke:var(--karte-luecke);--min:var(--start-min-kennzahl)}
+.kachelreihe-kennzahlen>.k-gleitzeit{flex-basis:max(var(--start-gleitzeit-breite),var(--breite),min(100%,(var(--min) - var(--breite)) * 9999))}
+/* Kachel Gleitzeit (Skizze R3, Sichtung 10.12.2026): Konto, „Stand heute“ darunter, die Linie mit den Grenzen über die volle Breite; ihr Bild ohne die Ränder
+   der ausgeblendeten Achsentexte (gzKachelZuschnitt in gleitzeit_verlauf.js), so wird die Kachel nicht höher als Heute und Woche */
+.kachelreihe-quote{--spalten:var(--start-quote);--luecke:var(--karte-luecke);--min:var(--start-min-quote)}
+.kachelreihe-quote>*{font-size:inherit}   /* Schrift der Seite, nicht die der großen Zahl (.quote in grundlage.css): Mindestbreite und Ring in em, beide wachsen mit der Schrift */
+.kachelreihe-quote>.q-monat{order:var(--start-quote-monat-folge)}
+.dash .kachel.quote .ring{--ring:var(--start-ring);margin:0}
+.dash .kachel.quote .hero{justify-content:flex-start;flex-wrap:wrap}
+.dash .kachel.quote .hero>.txt{flex:1 1 0;min-width:130px}   /* wie .hero .txt: die Regel ab 400 px Container (grundlage.css) gibt max-content, mit wrap rückte der Text in breiten Karten (Inhalt ab 400 px) unter den Ring */
+/* Kontenkarte: die Reihe ist die Karte, ihre Kacheln ohne eigenen Rahmen, Glas und Lücke (Glas über die Schalter-Token), mit Trennlinie */
+.kachelreihe-konten{--spalten:var(--start-konten);--luecke:0px;--min:var(--start-min-konto)}
+body[data-design] .dash>.kachelreihe-konten.kachel{flex-direction:row;gap:0;padding:0;overflow:clip}
+body[data-design] .dash>.kachelreihe-konten>.kachel{--glas-karte:none;background:none;border:0;box-shadow:none;position:relative;transform:none}   /* kein Anheben (Hover, Fokus): die Karte schneidet ab */
+/* Linie oben und links, 1 px vor der Kante: nebeneinander bleibt die senkrechte, untereinander (große Schrift) die waagrechte zwischen den Konten;
+   was am Rand der Karte liegt, schneidet overflow:clip ab. Eigenes Element ohne Rundung, ein Rand der Kachel folgte ihrer Rundung. */
+body[data-design] .dash>.kachelreihe-konten>.kachel::before{content:"";position:absolute;inset:-1px 0 0 -1px;border-top:1px solid var(--line);border-left:1px solid var(--line);pointer-events:none}
+/* overflow:clip schnitte den Fokusring am Rand der Karte ab: er liegt innen (Breite des Rings = --fokus-abstand) */
+@supports selector(:has(a)){body[data-design] .dash>.kachelreihe-konten>.kachel.klickbar:has(.kachel-link:focus-visible){outline-offset:calc(-1 * var(--fokus-abstand) * 2)}}
 body[data-design] .dash .kachel{display:flex;flex-direction:column;gap:6px;padding:var(--kachel-innen);margin:0;overflow:visible;color:var(--tx);text-decoration:none;container-type:inline-size}
 body[data-design] .dash .card.kachel>*{margin-left:0;margin-right:0}
-/* Kennzahl (3.2): Etikett oben, Zahl groß, Zusatz klein */
-.dash .kachel>span{order:-1;font-size:var(--schrift-3);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}
+/* Kennzahl (3.2): Etikett oben (Kartentitel wie .card h2, D23), Zahl groß, Balken, Zusatz klein, Verlauf unten */
+.dash .kachel>span{order:-1;font-size:var(--schrift-5);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}
 /* Große Zahl nach der Breite der Kachel (Container), nie mitten im Wort umbrochen („24 Tag|e“, Prüfbefund 24.11.2026): 21 % der Breite reichen für „24 Tage“;
    die Art eines Abwesenheitstags richtet sich nach ihrem längsten Wort (.k-art). */
 .dash .kachel>b{font-size:round(down,min(34px,21cqi),1px);font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;--zh:1.1;line-height:round(up,calc(var(--zh) * 1em),1px);min-width:0;overflow-wrap:normal}
 body[data-design=handy] .dash .kachel>b{font-size:round(down,min(28px,21cqi),1px)}   /* ganze Pixel (Sichtung 08.12.2026), abgerundet: passt weiter in die Kachel */
 .dash .kachel>b .k-art{font-size:round(down,min(1em,calc(150cqi / var(--zeichen,17))),1px);overflow-wrap:anywhere}   /* je Zeichen des längsten Worts (start.js) gut 0,6 em: „Gleittag“ groß, „Freizeitausgleich“ kleiner, nie „Gleitta|g“; Notbruch nur bei großer Schrift, wenn das Wort allein nicht passt */
-.dash .kachel>small{font-size:var(--schrift-3);--zh:1.45;line-height:round(up,calc(var(--zh) * 1em),1px);color:var(--tx-2)}
+.dash .kachel>small{order:1;font-size:var(--schrift-3);--zh:1.45;line-height:round(up,calc(var(--zh) * 1em),1px);color:var(--tx-2)}
 .dash .kachel .etikett{display:inline-block}   /* „Saldo dieser Woche“ bleibt ganz, der Wert rückt bei Platzmangel als Ganzes in die nächste Zeile (eine Angabe je Zeile) */
 .dash .heute-karte .gross{display:block;font-size:var(--schrift-11);overflow-wrap:anywhere}   /* Notbruch nur, wenn ein Wort allein nicht passt („Freizeitausgleich“ bei 200 % Schrift); sonst ragte es aus der Karte */
 .dash .heute-karte>div:not(.knoepfe) span{color:var(--tx-2)}
-.dash .heute-karte .knoepfe{margin-top:6px}
-/* Heute-Karte wird neben der Gleitzeit-Kachel auf deren Höhe gestreckt (Entscheidung des Entwicklers 29.11.2026); die Knöpfe bleiben direkt unter dem Text (.knoepfe margin-top:6px), die freie Fläche liegt unten in der Karte */
 /* Klickbare Kachel (design.md 3.2, F-KZ3): Link über die ganze Fläche, auch über dem Ring; der Hilfe-Knopf liegt darüber (kein Knopf in einem Link) */
 .kachel.klickbar{position:relative;cursor:pointer}
 .kachel-kopf{display:flex;align-items:center;gap:6px}
@@ -50,7 +96,7 @@ body[data-design=handy] .dash .kachel>b{font-size:round(down,min(28px,21cqi),1px
 /* Quote-Kacheln (K7b, 25.11.2026): Quote-Kopf wie auf der Seite Jahr, Ring links, Titel und Werte rechts daneben; Titel und Werte im Stil der Kacheln,
    nicht in dem des großen Kopfs. Ist die Kachel zu schmal (große Schrift), rückt der Text unter den Ring */
 body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über dem Kopf einer großen Karte (Handy) gehört nicht in die Kachel */
-.dash .kachel.quote .txt>.kachel-kopf{display:flex;font-size:var(--schrift-3);font-weight:600;color:var(--tx-2)}
+.dash .kachel.quote .txt>.kachel-kopf{display:flex;font-size:var(--schrift-5);font-weight:600;color:var(--tx-2)}
 .dash .kachel.quote .txt>small{display:block;margin-top:4px;font-size:var(--schrift-3);--zh:1.45;line-height:round(up,calc(var(--zh) * 1em),1px);color:var(--tx-2)}
 .dash .kachel.quote .txt>small :is(span,b){display:inline;font-size:inherit;margin:0;color:inherit}
 .dash .kachel.quote .txt>small b{font-weight:700}
@@ -82,6 +128,7 @@ body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über
 #einrichtung #ei-fehler:empty{display:none}   /* ohne Meldung keine zweite Lücke über den Knöpfen */
 #einrichtung #ei-fehler>.fehler{margin:6px 0}   /* mit der Lücke der Karte gleich viel Abstand über und unter dem Kasten (sonst 6 px über, 18 px unter ihm) */
 #einrichtung #ei-titel:focus-visible{outline:var(--fokus-ring);outline-offset:4px}
+#ei-seit label{min-height:var(--h)}   /* Wahl „Seit wann“ (U5): ganze Fläche tippbar, 44 px */
 .profil-wahl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px;padding-right:mod(calc(100% + 10px),6px)}   /* Breite + Lücke durch 6 teilbar: ein, zwei oder drei 1fr-Spalten sind ganze Pixel breit */
 /* Erster Start, drei Vorlagen (3.17): Vorlage als klickbare Kachel; Heben macht die Grundlage */
 .profil-wahl button{min-height:64px;padding:var(--a-3) var(--a-4);border-radius:var(--r-mittel);text-align:left;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;
@@ -93,7 +140,7 @@ body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über
 /* Das Band der laufenden Stempeluhr wiederholt nur die Karte „Heute“ (Wahl vom 23.11.2026): auf der Übersicht weg, sonst überall */
 body[data-seite=start] #stempel-banner{display:none}
 /* Jahreswechsel (Januar): wie „Zu tun“, erledigte Schritte mit Haken und gedämpft */
-.dash .jahreswechsel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.dash .jahreswechsel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--a-3)}
 .dash .jahreswechsel li{border-left:4px solid var(--acc-ui);padding:2px 0 2px 12px}
 .dash .jahreswechsel li.jw-erledigt{border-left-color:var(--line);color:var(--tx-2)}
 .dash .jahreswechsel p{margin:0 0 6px;font-size:var(--schrift-5);--zh:1.4;line-height:round(up,calc(var(--zh) * 1em),1px)}
@@ -101,14 +148,18 @@ body[data-seite=start] #stempel-banner{display:none}
 .jw-haken{margin-right:6px;font-weight:700}
 /* Verlauf in der Kachel Gleitzeit (Bild und Achsen: gleitzeit_verlauf.css): eigene Zeile über die volle Breite der Karte.
    Ist die Kachel höher als ihr Inhalt (neben der Heute-Karte, große Schrift), steht er unten: Verläufe einer Reihe auf gleicher Höhe, kein Leerraum unter dem Bild. */
-.dash .kachel>.mv{display:block;margin-top:auto}   /* Mindestabstand zum Zusatz: die Lücke der Kachel (6 px) */
+.dash .kachel>.mv{display:block;order:2;margin-top:auto}   /* Mindestabstand zum Zusatz: die Lücke der Kachel (6 px) */
 .dash .kachel>.mv>.gz-verlauf{width:100%;max-width:none;margin:0}   /* Bild der Kachel Gleitzeit (Wunsch 25.11.2026): volle Breite, Abstand nur die Lücke der Kachel */
+.dash .kachel>.mv :is(text,.raster,.kw){display:none}   /* Linie und Grenzen ohne Achsentexte (Skizze: Sparkline mit Grenzlinien; D16: Achsentexte in Einheiten der Zeichnung wüchsen nicht mit der Schrift), die Werte sagt der Satz für den Screenreader */
+/* Fortschrittsbalken Heute und Woche (start.js fortschritt, Breite auf ganze Pixel, stempeluhr.js zählt mit) */
+.dash .kachel>.k-balken{display:block;height:var(--start-balken);border-radius:var(--r-pille);background:var(--start-balken-bahn);overflow:hidden}
+.dash .kachel>.k-balken>i{display:block;height:100%;border-radius:inherit;background:var(--start-balken-fuell);transition:width var(--dauer-3) var(--kurve)}   /* gefüllter Teil, Breite setzt fortschrittBreite auf ganze Pixel */
 /* Band der laufenden Stempeluhr (Entscheidung des Entwicklers 24.11.2026): zwei echte Knöpfe, Ort und Zeit korrigieren den Beginn, „Gehen ›“ öffnet das Blatt.
    Die Knöpfe übernehmen Farbe und Schrift des Bands; Tippfläche 44 px, Fokus sichtbar am Knopf. */
 #stempel-banner{padding-block:0}
 #stempel-banner>button{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;padding:0;border:0;background:none;box-shadow:none;color:inherit;font:inherit;cursor:pointer;text-align:left}
 #stempel-banner>#b-korrektur{flex:1;min-width:0}
-#stempel-banner>button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:10px}   /* Akzentring wäre auf dem Akzent-Band unsichtbar */
+#stempel-banner>button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:var(--r-klein)}   /* Akzentring wäre auf dem Akzent-Band unsichtbar */
 #stempel-banner>#b-ziel{flex-basis:100%;margin-top:-6px;padding-bottom:8px;font-size:round(.85em,1px);font-weight:500;cursor:default}   /* Feierabend-Zeile unter Ort und Uhr, ohne Deckkraft: Kontrast wie das Band */
 :is(#b-ziel,summary) .am-stueck{display:inline-block;max-width:100%;white-space:normal}   /* Teil bleibt am Stück, solange er in die Zeile passt; bei Schrift 200 % (10-Stunden-Grenze ragte 5 px aus dem Bild, „Jahres-Prognose 2026“ 4 px aus der Karte) bricht er in sich um */
 /* Knopf „Kacheln anpassen“ mittig unten auf der Übersicht (Entscheidung des Entwicklers 24.11.2026): leiser Link mit Symbol, Tippfläche 44 px, führt zu Einstellungen → Aussehen */

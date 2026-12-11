@@ -34,14 +34,24 @@ function hoRegel(modus, grenze) {
 }
 // Zeigt das Feld für die HO-Grenze nur im Modus „mit Grenze“.
 function hoModusWahl(v) { $("#r-ho-feld").style.display = v === "grenze" ? "" : "none"; }
-// Regeln eines Zeitraums als ein Satz (Bundesland, Stunden, Urlaub, Feiertage, …).
-function regelnWerte(w) {
-  return `${BUNDESLAENDER[w.bundesland]} · ${komma(w.wochenstunden)} Std. ${w.arbeitstage.replace(/,/g, "/")} · ${hoText(w)} · ${w.urlaub_tage ?? 30} Urlaubstage · ${anzahl(w.gleittage_max, "Gleittag", "Gleittage")} · Familientage höchstens ${w.familientage_max} (nur wenn eingeschaltet)`
-    + ` · Kappung ${kappungKurz(w)}` + zusatzText(w) + (w.elternzeit_kuerzen ? " · Urlaub bei Elternzeit gekürzt" : "")
-    + ` · 24.12. ${w.heiligabend_frei ? "frei" : "Arbeitstag"} · 31.12. ${w.silvester_frei ? "frei" : "Arbeitstag"} ${w.himmelfahrt_frei ? " · 15.8. Feiertag" : ""} · Fasching ${w.fasching_std === null ? "normal" : komma(w.fasching_std) + " Std."} · ${pausenText(w.pausen || [])}`;
+// Regeln eines Zeitraums als Teile [Schlüssel, Text] (Bundesland, Stunden, Urlaub, Feiertage, …); leere Teile fallen weg.
+function regelnTeile(w) {
+  return [["bl", BUNDESLAENDER[w.bundesland]], ["zeit", `${komma(w.wochenstunden)} Std. ${w.arbeitstage.replace(/,/g, "/")}`], ["ho", hoText(w)], ["ut", `${w.urlaub_tage ?? 30} Urlaubstage`],
+    ["gt", anzahl(w.gleittage_max, "Gleittag", "Gleittage")], ["ft", `Familientage höchstens ${w.familientage_max} (nur wenn eingeschaltet)`], ["kp", `Kappung ${kappungKurz(w)}`],
+    ["za", zusatzText(w)], ["ek", w.elternzeit_kuerzen ? "Urlaub bei Elternzeit gekürzt" : ""], ["ha", `24.12. ${w.heiligabend_frei ? "frei" : "Arbeitstag"}`],
+    ["sy", `31.12. ${w.silvester_frei ? "frei" : "Arbeitstag"}`], ["mh", w.himmelfahrt_frei ? "15.8. Feiertag" : ""], ["fa", `Fasching ${w.fasching_std === null ? "normal" : komma(w.fasching_std) + " Std."}`],
+    ["pa", pausenText(w.pausen || [])], ["kz", kappzeitKurz(w)]].filter(([, t]) => t);
+}
+// Regeln eines Zeitraums als ein Satz.
+const regelnWerte = w => regelnTeile(w).map(([, t]) => t).join(" · ");
+const NUR_ANDERE = "Nur andere Einstellungen geändert";
+// Satz einer späteren Regel: nur die Teile, die sich gegenüber der Regel davor geändert haben (U7).
+function regelnAenderung(w, davor) {
+  const alt = Object.fromEntries(regelnTeile(davor));
+  return regelnTeile(w).filter(([k, t]) => alt[k] !== t).map(([, t]) => t).join(" · ") || NUR_ANDERE;
 }
 // Zusatzurlaub als Teil des Satzes der Regeln (leer bei „keiner“ und bei Regeln ohne den Wert, z. B. aus einer älteren Fassung).
-const zusatzText = w => !w.zusatzurlaub_art || w.zusatzurlaub_art === "keiner" ? "" : ` · Zusatzurlaub: ${w.zusatzurlaub_art === "eigen" ? anzahl(w.zusatzurlaub_tage, "Tag", "Tage") : ZUSATZURLAUB_ARTEN[w.zusatzurlaub_art]}`;
+const zusatzText = w => !w.zusatzurlaub_art || w.zusatzurlaub_art === "keiner" ? "" : `Zusatzurlaub: ${w.zusatzurlaub_art === "eigen" ? anzahl(w.zusatzurlaub_tage, "Tag", "Tage") : ZUSATZURLAUB_ARTEN[w.zusatzurlaub_art]}`;
 // Felder der Regel Zusatzurlaub (Art und eigener Wert) und der Schalter elternzeit_kuerzen für die Karte „Regeln“; k: Regeln, die die Felder zeigen.
 const zusatzFelder = k => `<div${md("urlaub")}><div class="reihe zusatzurlaub"><div><label for="r-za">Zusatzurlaub</label><select id="r-za">${Object.entries(ZUSATZURLAUB_ARTEN).map(([w, n]) => `<option value="${w}"${w === (k.zusatzurlaub_art || "keiner") ? " selected" : ""}>${n}</option>`).join("")}</select></div>
       <div><label for="r-zt">Eigener Wert (Tage pro Jahr)</label>${stepper("r-zt", k.zusatzurlaub_tage ?? 0, 1, 0, "Zusatzurlaub, eigener Wert (Tage pro Jahr)")}</div></div>
@@ -51,51 +61,85 @@ const zusatzFelder = k => `<div${md("urlaub")}><div class="reihe zusatzurlaub"><
 const EZ_KUERZEN = "Urlaub bei Elternzeit kürzen (§ 17 BEEG)";
 const EZ_KUERZEN_TEXT = "1/12 weniger Urlaub je vollem Kalendermonat Elternzeit (Abschnitt mit 0 Std.), zu deinen Gunsten auf ganze Tage aufgerundet. Elternteilzeit kürzt nicht.";
 // Stufen der Pausenregel: die vorhandenen und eine leere zum Ergänzen (höchstens 4)
-const pausenZeilen = stufen => [...stufen, null].slice(0, 4).map((st, i) => `<input id="r-pa${i}" inputmode="numeric" placeholder="${i ? "09:00" : "06:00"}" value="${st ? hhmm(st[0]) : ""}" aria-label="Stufe ${i + 1}: Kommen bis Gehen länger als (hh:mm)"><input id="r-pp${i}" inputmode="numeric" placeholder="${i ? "00:45" : "00:30"}" value="${st ? hhmm(st[1]) : ""}" aria-label="Stufe ${i + 1}: Pause insgesamt (hh:mm)">`).join("");
-// Karte „Regeln“ mit allen Feldern (Sonderregeln offen, nicht aufklappbar) und Speichern ab einem Datum, dazu je mit eigenem Speichern die Karten
-// Dienstverhältnis, Kind krank und Übernahme der Gleitzeit sowie die Liste der Gültigkeiten; u: Urlaub des Jahres (Dienstverhältnis, Kind krank);
-// kj: Kappung des gewählten Jahres (GET /api/kappung/<J>).
-function regelnKarte(kf, u, kj) {
-  const k = KONFIG, v = kf.versionen;
-  window.konfigStandard = kf.standard;
-  const heuteIso = new Date().toISOString().slice(0, 10);
-  const liste = v.map(x => `<div class="zeile"><span>${x.ab === "0001-01-01" ? "Von Anfang an" : "Ab " + de(x.ab)}<br><small>${regelnWerte(x.werte)}</small></span>${x.ab === "0001-01-01" ? "" : `<button class="gef" ${kl("regelnVersionWeg", String(x.ab))} aria-label="Version löschen">✕</button>`}</div>`).join("");
-  return `<div class="card"><h2>Regeln</h2>
+const pausenZeilen = stufen => [...stufen, null].slice(0, 4).map((st, i) => `<input id="r-pa${i}" data-zeit="stunden" inputmode="numeric" placeholder="${i ? "09:00" : "06:00"}" value="${st ? hhmm(st[0]) : ""}" aria-label="Stufe ${i + 1}: Kommen bis Gehen länger als (hh:mm)"><input id="r-pp${i}" data-zeit="dauer" inputmode="numeric" placeholder="${i ? "00:45" : "00:30"}" value="${st ? hhmm(st[1]) : ""}" aria-label="Stufe ${i + 1}: Pause insgesamt (hh:mm)">`).join("");
+// Eine eingeklappte Gruppe der Karte „Regeln“ (U7): Kopfzeile mit Name und Kurzwerten der gespeicherten Regeln; attr: z. B. md("zutun").
+const regelnGruppe = (name, kurz, inhalt, attr = "") => `<details class="einst-gruppe"${attr}><summary><span>${name}</span><small>${esc(kurz)}</small></summary>${inhalt}</details>`;
+// Arbeitstage kurz: eine Folge ohne Lücke als „Mo–Fr“, sonst „Mo/Mi/Fr“.
+function tageKurz(tage) {
+  const l = tage.split(",").filter(Boolean), i = WERKTAGE.indexOf(l[0]);
+  return l.length > 2 && l.every((t, n) => WERKTAGE[i + n] === t) ? `${l[0]}–${l[l.length - 1]}` : l.join("/");
+}
+// Kurzwert „Pause und Kappzeit“: Regelarbeitszeit und Tagesgrenze, soweit an.
+function kappzeitKurz(k) {
+  const [beginn, ende] = k.regelzeit || [360, 1200];
+  return [k.regelzeit_an !== false ? `${hhmm(beginn)}–${hhmm(ende)}` : "", k.tagesgrenze_an !== false ? `höchstens ${hhmm(k.tagesgrenze_min || 600)} Std.` : ""].filter(Boolean).join(" · ");
+}
+// Gruppe „Arbeitszeit“: Bundesland und Feiertage, Vorlagen, Wochenstunden, Arbeitstage, Faschingsdienstag.
+function arbeitszeitGruppe(k) {
+  return regelnGruppe("Arbeitszeit", `${komma(k.wochenstunden)} Std. ${tageKurz(k.arbeitstage)} · ${BUNDESLAENDER[k.bundesland]}`, `
     <label for="r-bl">Bundesland (Feiertage)</label><select id="r-bl">${Object.entries(BUNDESLAENDER).map(([c, n]) => `<option value="${c}"${c === k.bundesland ? " selected" : ""}>${n}</option>`).join("")}</select><p class="hinweis">Die Feiertage werden berechnet (die beweglichen aus dem Osterdatum) und nicht aus einer Liste gelesen. Sie sind deshalb für jedes Jahr vorhanden, ohne Enddatum. Stand der Regeln: ${FEIERTAGE_STAND}. Führt ein Land einen Feiertag neu ein oder schafft einen ab, braucht es eine neue Version der App.</p>
     <div class="zeile"><span>24.12. (Heiligabend) ist frei</span><input type="checkbox" id="r-ha" aria-label="24.12. (Heiligabend) ist frei"${k.heiligabend_frei ? " checked" : ""}></div>
     <div class="zeile"><span>31.12. (Silvester) ist frei</span><input type="checkbox" id="r-sy" aria-label="31.12. (Silvester) ist frei"${k.silvester_frei ? " checked" : ""}></div>
     <div class="zeile"><span>15.8. (Mariä Himmelfahrt) ist Feiertag<br><small>nur Bayern: in Gemeinden mit überwiegend katholischer Bevölkerung</small></span><input type="checkbox" id="r-mh" aria-label="15.8. (Mariä Himmelfahrt) ist Feiertag"${k.himmelfahrt_frei ? " checked" : ""}></div>
     <p class="hinweis">Arbeitszeit-Vorlage: trägt nur Stunden und Tage ein, das Dienstverhältnis bleibt. Gespeichert wird erst mit den Knöpfen.</p>${vorlagenKnoepfe("regelnVorlage")}
-    <div class="reihe"><div><label for="r-ws">Standard-Wochenstunden</label>${stepper("r-ws", String(k.wochenstunden), 0.5, 1)}</div>
-      <div><label for="r-hm">Homeoffice</label><select id="r-hm" data-wechsel="hoModusWahl">${Object.entries(HO_MODI).map(([c, n]) => `<option value="${c}"${c === hoModus() ? " selected" : ""}>${n}</option>`).join("")}</select></div></div>
-    <div id="r-ho-feld"${mitGrenze() ? "" : ' data-stil="display:none"'}><label for="r-ho">HO-Grenze (% der Gesamtzeit)</label>${stepper("r-ho", k.ho_grenze, 1, 0)}<p class="hinweis">Ohne Grenze oder ohne Homeoffice wählst du oben bei „Homeoffice“ den Modus. 100 % stellt auch auf „ohne Grenze“, 0 % auf „kein Homeoffice“.</p></div>
+    <label for="r-ws">Standard-Wochenstunden</label>${stepper("r-ws", String(k.wochenstunden), 0.5, 1)}
     <label id="r-tage-name">Standard-Arbeitstage</label>${tageWahl("r-tage", k.arbeitstage)}
+    <label for="r-fa">Faschingsdienstag: Soll höchstens (Stunden, leer = normaler Tag)</label><input id="r-fa" inputmode="decimal" value="${k.fasching_std === null ? "" : komma(k.fasching_std)}">`);
+}
+// Gruppe „Homeoffice“: Modus und Grenze.
+function homeofficeGruppe(k) {
+  return regelnGruppe("Homeoffice", hoText(k), `
+    <label for="r-hm">Homeoffice</label><select id="r-hm" data-wechsel="hoModusWahl">${Object.entries(HO_MODI).map(([c, n]) => `<option value="${c}"${c === hoModus() ? " selected" : ""}>${n}</option>`).join("")}</select>
+    <div id="r-ho-feld"${mitGrenze() ? "" : ' data-stil="display:none"'}><label for="r-ho">HO-Grenze (% der Gesamtzeit)</label>${stepper("r-ho", k.ho_grenze, 1, 0)}<p class="hinweis">Ohne Grenze oder ohne Homeoffice wählst du oben bei „Homeoffice“ den Modus. 100 % stellt auch auf „ohne Grenze“, 0 % auf „kein Homeoffice“.</p></div>`);
+}
+// Gruppe „Urlaub und Gleittage“: Urlaubstage, Zusatzurlaub, Kürzung bei Elternzeit, Gleittage, Familientage.
+function urlaubGruppe(k) {
+  return regelnGruppe("Urlaub und Gleittage", `${k.urlaub_tage ?? 30} Urlaubstage · ${anzahl(k.gleittage_max, "Gleittag", "Gleittage")}`, `
     <label for="r-ut">Urlaubstage pro Jahr <small>(für Jahre ohne eigenen Wert unter „${weg("urlaub")} → Erweitert“)</small></label>${stepper("r-ut", k.urlaub_tage ?? 30, 1, 0)}
     ${zusatzFelder(k)}
-    <div class="reihe"><div${md("gleittage")}><label for="r-gt">Gleittage pro Jahr (höchstens)</label>${stepper("r-gt", k.gleittage_max, 1, 0)}</div><div${md("familientage")}><label for="r-ft">Familientage pro Jahr (höchstens, falls eingeschaltet)</label>${stepper("r-ft", k.familientage_max, 1, 0)}</div></div>
-    ${kappungTeil(k)}
-    <div${md("zutun")}><h3 class="unter">Zu tun</h3>
-      <label for="r-zs">Erinnerung an Sicherung nach … Tagen</label>${stepper("r-zs", zutunSicherungTage(k), 1, 1)}
-      <p class="hinweis">Gelb nach so vielen Tagen ohne Sicherung, rot nach der dreifachen Zeit, mindestens nach 180 Tagen.</p>
-      <div class="reihe"><div><label for="r-zg">Hinweis ab Plus (Stunden)</label>${stepper("r-zg", zutunSaldoGrenze(k), 1, 0)}</div><div><label for="r-zm">Hinweis ab Minus (Stunden)</label>${stepper("r-zm", zutunSaldoMinus(k), 1, 0)}</div></div>
-      <p class="hinweis">Gleitzeit-Konto: Ab diesen Stunden im Plus oder im Minus steht ein Hinweis unter „Zu tun“. 0 = kein Hinweis.</p></div>
+    <div class="reihe"><div${md("gleittage")}><label for="r-gt">Gleittage pro Jahr (höchstens)</label>${stepper("r-gt", k.gleittage_max, 1, 0)}</div><div${md("familientage")}><label for="r-ft">Familientage pro Jahr (höchstens, falls eingeschaltet)</label>${stepper("r-ft", k.familientage_max, 1, 0)}</div></div>`);
+}
+// Gruppe „Pause und Kappzeit“: Pausenregel, Regelarbeitszeit und Tagesgrenze, Stempeluhr über Mitternacht (der Hinweis liest Schalter und Ende hier).
+function pauseGruppe(k) {
+  return regelnGruppe("Pause und Kappzeit", kappzeitKurz(k) || pausenText(k.pausen || []), `
     <label id="r-pausen-name" for="r-pa0">Pausenregel <small>(je Stufe hh:mm; leere Zeile zählt nicht)</small></label>
     <div class="pausen-stufen" id="r-pausen" role="group" aria-labelledby="r-pausen-name"><small>Kommen bis Gehen länger als</small><small>Pause insgesamt</small>${pausenZeilen(k.pausen || [])}</div>
     <p class="hinweis">Lücken zwischen Einträgen und Pausen von Hand zählen an, nur der Rest geht vom letzten Eintrag ab.</p>
     ${kappzeitTeil(k)}
     <div class="zeile"${md("stempel")}><span>Stempeluhr über Mitternacht erlauben<br><small>Aus: Ende spätestens 23:59 am Starttag</small></span><input type="checkbox" data-wechsel="mitternachtKappHinweis" id="r-sm" aria-label="Stempeluhr über Mitternacht erlauben"${k.stempel_mitternacht ? " checked" : ""}></div>
     <p class="hinweis"${md("stempel")}>Läuft die Uhr ohne Haken über 0 Uhr, fragt die App beim nächsten Öffnen „Gehen vergessen?“; gebucht wird nichts von selbst. Mit Haken zählt Gehen nach Mitternacht für den Tag des Kommens.</p>
-    <div${md("stempel")}><p class="hinweis" id="r-sm-kapp" role="status"${k.stempel_mitternacht && k.regelzeit_an !== false ? "" : " hidden"}>${mitternachtKappText(hhmm((k.regelzeit || [360, 1200])[1]))}</p></div>
-    <label for="r-fa">Faschingsdienstag: Soll höchstens (Stunden, leer = normaler Tag)</label><input id="r-fa" inputmode="decimal" value="${k.fasching_std === null ? "" : komma(k.fasching_std)}">
+    <div${md("stempel")}><p class="hinweis" id="r-sm-kapp" role="status"${k.stempel_mitternacht && k.regelzeit_an !== false ? "" : " hidden"}>${mitternachtKappText(hhmm((k.regelzeit || [360, 1200])[1]))}</p></div>`);
+}
+// Gruppe „Hinweise“ (Modul „Zu tun“): Erinnerung an die Sicherung und Grenzen des Gleitzeit-Kontos.
+function hinweiseGruppe(k) {
+  return regelnGruppe("Hinweise", `Sicherung nach ${zutunSicherungTage(k)} Tagen`, `
+    <label for="r-zs">Erinnerung an Sicherung nach … Tagen</label>${stepper("r-zs", zutunSicherungTage(k), 1, 1)}
+    <p class="hinweis">Gelb nach so vielen Tagen ohne Sicherung, rot nach der dreifachen Zeit, mindestens nach 180 Tagen.</p>
+    <div class="reihe"><div><label for="r-zg">Hinweis ab Plus (Stunden)</label>${stepper("r-zg", zutunSaldoGrenze(k), 1, 0)}</div><div><label for="r-zm">Hinweis ab Minus (Stunden)</label>${stepper("r-zm", zutunSaldoMinus(k), 1, 0)}</div></div>
+    <p class="hinweis">Gleitzeit-Konto: Ab diesen Stunden im Plus oder im Minus steht ein Hinweis unter „Zu tun“. 0 = kein Hinweis.</p>`, md("zutun"));
+}
+const UNGESPEICHERT = "Ungespeicherte Änderungen";
+// Zeile der Liste „Gültigkeit der Regeln“: die erste Regel ganz, jede spätere nur mit dem, was sich gegenüber der davor geändert hat.
+const gueltigkeitZeile = (x, i, v) => `<div class="zeile"><span>${x.ab === "0001-01-01" ? "Von Anfang an" : "Ab " + de(x.ab)}<br><small>${i ? regelnAenderung(x.werte, v[i - 1].werte) : regelnWerte(x.werte)}</small></span>${x.ab === "0001-01-01" ? "" : `<button class="gef" ${kl("regelnVersionWeg", String(x.ab))} aria-label="Version löschen">✕</button>`}</div>`;
+// Karte „Regeln“ in eingeklappten Gruppen mit Kurzwerten (U7), darunter wann die Änderung gilt und die angeheftete Leiste „Regeln speichern“, die erst
+// bei einer Änderung erscheint (regelnGeaendert); dazu je mit eigenem Speichern die Karten Dienstverhältnis, Kind krank und Übernahme der Gleitzeit
+// sowie die Liste der Gültigkeiten; u: Urlaub des Jahres (Dienstverhältnis, Kind krank); kj: Kappung des gewählten Jahres (GET /api/kappung/<J>).
+function regelnKarte(kf, u, kj) {
+  const k = KONFIG, v = kf.versionen;
+  window.konfigStandard = kf.standard;
+  const heuteIso = datumZuIso(new Date());
+  return `<div class="card" id="regeln-karte"><h2>Regeln</h2>
+    ${arbeitszeitGruppe(k)}${homeofficeGruppe(k)}${urlaubGruppe(k)}${regelnGruppe("Kappung der Gleitzeit", kappungKurz(k), kappungTeil(k), md("gleitzeit"))}${pauseGruppe(k)}${hinweiseGruppe(k)}
     <label id="r-modus-name">Wann soll die Änderung gelten?</label>
     <div class="modus" role="radiogroup" aria-labelledby="r-modus-name">
       <label><input type="radio" name="r-modus" id="r-modus-heute" value="ab_heute" checked> Ab heute (bisherige Tage bleiben unverändert)</label>
       <label><input type="radio" name="r-modus" value="ab_datum"> Ab diesem Datum: <input type="date" id="r-ab" value="${heuteIso}" aria-label="Datum, ab dem die Änderung gilt"></label>
       <label><input type="radio" name="r-modus" value="rueckwirkend"> Rückwirkend für alle Zeiträume (ersetzt auch frühere Regeln)</label>
     </div>
+    <p class="hinweis">„Ab heute“ ändert heute und künftige Tage. Vergangene Tage, ihr Gleitzeit-Stand und ihre Auswertungen bleiben, wie sie sind. Bei „Rückwirkend“ oder einem Datum in der Vergangenheit ändern sich Soll und Feiertage auch für vergangene Tage; vor dem Speichern zeigt die App, wie viele Tage und wie viel Gleitzeit das betrifft. Trage danach den Gleitzeit-Stand unter „Person und Startwerte“ neu ein. Die HO-Grenze und die Höchstzahlen gelten für das Jahr, in dem du sie änderst, und für die folgenden.</p>
     <div id="r-fehler"></div>
-    <div class="knoepfe"><button class="prim" ${kl("regelnSpeichern")}>Regeln speichern</button><button ${kl("regelnStandard")}>Voreinstellung laden</button></div>
-    <p class="hinweis">„Ab heute“ ändert nur künftige Tage. Gleitzeit-Konto und vergangene Auswertungen bleiben, wie sie sind. Bei „Rückwirkend“ oder einem Datum in der Vergangenheit ändern sich Soll und Feiertage auch für vergangene Tage. Trage danach den Gleitzeit-Stand unter „Person und Startwerte“ neu ein. Die HO-Grenze und die Höchstzahlen gelten für das Jahr, in dem du sie änderst, und für die folgenden.</p></div>
+    <div class="knoepfe"><button type="button" ${kl("regelnStandard")}>Voreinstellung laden</button></div>
+    <div class="regeln-leiste" hidden><span role="status">${UNGESPEICHERT}</span><button class="prim" ${kl("regelnSpeichern")}>Regeln speichern</button></div></div>
     <div class="card" id="dienst-karte"><h2>Dienstverhältnis</h2>
     <label for="dv-wahl">Dienstverhältnis (Frist für den Resturlaub, Kappung der Gleitzeit)</label><select id="dv-wahl" data-wechsel="dienstEigenWahl">${Object.entries(DIENSTVERHAELTNISSE).map(([w, n]) => `<option value="${w}"${w === u.dienstverhaeltnis ? " selected" : ""}>${n}</option>`).join("")}</select>
     <div id="dv-eigen"${u.dienstverhaeltnis === "eigen" ? "" : ' data-stil="display:none"'}><label for="dv-frist">Frist für den Resturlaub (TT.MM. im Folgejahr)</label><input id="dv-frist" inputmode="decimal" placeholder="31.03." value="${kappungTag(u.resturlaub_frist)}">
@@ -108,17 +152,17 @@ function regelnKarte(kf, u, kj) {
       <p class="hinweis" id="kk-gilt">${kindKrankText(u)}</p><div id="kk-fehler"></div>
       <div class="knoepfe"><button type="button" class="prim" id="kk-speichern">Kind krank ab ${jahr} speichern</button></div></div>
     ${uebernahmeKarte(kj)}
-    <div class="card"><h2>Gültigkeit der Regeln</h2>${liste}<p class="hinweis">Jede Zeile gilt ab ihrem Datum bis zur nächsten. Löschst du eine Zeile, gilt wieder die vorherige Regel.</p></div>`;
+    <div class="card"><h2>Gültigkeit der Regeln</h2>${v.map(gueltigkeitZeile).join("")}<p class="hinweis">Jede Zeile gilt ab ihrem Datum bis zur nächsten. Löschst du eine Zeile, gilt wieder die vorherige Regel.</p></div>`;
 }
 // Kappzeit (Auftrag vom 25.11.2026): Regelarbeitszeit Beginn–Ende und Tagesgrenze netto, je an/aus; gespeichert mit den anderen Regeln (gilt ab).
 function kappzeitTeil(k) {
   const [beginn, ende] = k.regelzeit || [360, 1200];
   return `<h3 class="unter" id="kappzeit-regeln">Regelarbeitszeit und Tagesgrenze</h3>
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
-    <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
+    <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" data-zeit="uhr" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" data-zeit="uhr" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
     <div class="zeile"${md("stempel")}><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
     <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
-    <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || 600)}">`;
+    <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || 600)}">`;
 }
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
 // Hinweis unter „Stempeluhr über Mitternacht erlauben“ (Entscheidung des Entwicklers vom 26.11.2026): mit Regelarbeitszeit kappt die App auch nachts ab deren Ende.
@@ -132,23 +176,49 @@ function mitternachtKappHinweis() {
 }
 // Werte der Kappzeit für PUT /konfig (Uhrzeiten hh:mm prüft der Dienst).
 const kappzeitWerte = () => ({regelzeit_an: $("#r-rz").checked, regelzeit: [zeitNorm($("#r-rb").value), zeitNorm($("#r-re").value)],
-  tagesgrenze_an: $("#r-tg").checked, tagesgrenze_min: minuten(zeitNorm($("#r-tm").value)), gehen_hinweis_regelzeit: $("#r-gh").checked});
+  tagesgrenze_an: $("#r-tg").checked, tagesgrenze_min: minuten(stundenNorm($("#r-tm").value)), gehen_hinweis_regelzeit: $("#r-gh").checked});
 // Trägt die Kappzeit der Regeln s in die Felder ein (Voreinstellung laden).
 function kappzeitFelder(s) {
   $("#r-rz").checked = s.regelzeit_an !== false; $("#r-rb").value = hhmm(s.regelzeit[0]); $("#r-re").value = hhmm(s.regelzeit[1]);
   $("#r-tg").checked = s.tagesgrenze_an !== false; $("#r-tm").value = hhmm(s.tagesgrenze_min); $("#r-gh").checked = s.gehen_hinweis_regelzeit !== false;
 }
-// Speichert die Regeln (für alle Jahre, ab heute oder ab einem Datum) beim Server und zeichnet neu.
+// Werte des Formulars „Regeln“ für PUT /konfig und die Vorschau.
+function regelnFormWerte() {
+  const fa = $("#r-fa").value.trim();
+  return {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: +$("#r-ut").value, zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: +$("#r-zt").value, elternzeit_kuerzen: $("#r-ek").checked,
+    wochenstunden: $("#r-ws").value, arbeitstage: [...document.querySelectorAll("#r-tage input:checked")].map(e => e.value).join(","),
+    fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, +$("#r-ho").value), gleittage_max: +$("#r-gt").value, familientage_max: +$("#r-ft").value,
+    ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: +$("#r-zs").value, zutun_saldo_grenze: +$("#r-zg").value, zutun_saldo_minus: +$("#r-zm").value, stempel_mitternacht: $("#r-sm").checked,
+    pausen: [0, 1, 2, 3].filter(i => $(`#r-pa${i}`)).map(i => [stundenNorm($(`#r-pa${i}`).value), dauerNorm($(`#r-pp${i}`).value)]).filter(([a, b]) => a || b)};
+}
+// Ändert das Speichern vergangene Tage (U15)? Bei „Rückwirkend“ und bei einem Datum vor heute.
+const regelnRueckwirkend = (modus, ab) => modus === "rueckwirkend" || (modus === "ab_datum" && ab < datumZuIso(new Date()));
+// Text der Rückfrage mit den Zahlen der Vorschau v (Tage mit anderem Gleitzeit-Saldo, Änderung des Gleitzeit-Kontos).
+function regelnFolgeText(koerper, v) {
+  const ab = koerper.modus === "rueckwirkend" ? "rückwirkend für alle Zeiträume" : `ab ${de(koerper.ab)}`;
+  const konto = v.gleitzeit_min ? `ändert sich um ${v.gleitzeit} Stunden` : "bleibt, wie es ist";
+  return `Regeln ${ab} ändern?\n\nDie Gleitzeit ändert sich an ${anzahl(v.tage, "Tag", "Tagen")} bis heute. Das Gleitzeit-Konto ${konto}.\nGespeicherte Zeiten bleiben, wie sie sind.`;
+}
+// Fragt vor jeder Änderung vergangener Tage, auch ohne Wirkung auf die Gleitzeit (sie ersetzt frühere Regeln), mit den Zahlen aus
+// POST /konfig/vorschau (dieselbe Rechnung wie das Speichern). Rückgabe: weiter speichern? Fehler der Vorschau wirft weiter (dieselbe Meldung wie beim Speichern).
+async function regelnFolgeFragen(koerper) {
+  const v = await api("POST", "/konfig/vorschau", koerper);
+  return frage(regelnFolgeText(koerper, v), "Regeln rückwirkend speichern");
+}
+// Speichert die Regeln (für alle Jahre, ab heute oder ab einem Datum) beim Server und zeichnet neu; ändert das vergangene Tage, fragt es vorher (U15).
 async function regelnSpeichern() {
-  const fa = $("#r-fa").value.trim(), modus = document.querySelector("input[name=r-modus]:checked").value;
+  const modus = document.querySelector("input[name=r-modus]:checked").value;
   try {
-    const r = await api("PUT", "/konfig", {modus, ab: modus === "ab_datum" ? $("#r-ab").value : "", werte: {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: +$("#r-ut").value, zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: +$("#r-zt").value, elternzeit_kuerzen: $("#r-ek").checked,
-      wochenstunden: $("#r-ws").value, arbeitstage: [...document.querySelectorAll("#r-tage input:checked")].map(e => e.value).join(","),
-      fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, +$("#r-ho").value), gleittage_max: +$("#r-gt").value, familientage_max: +$("#r-ft").value,
-      ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: +$("#r-zs").value, zutun_saldo_grenze: +$("#r-zg").value, zutun_saldo_minus: +$("#r-zm").value, stempel_mitternacht: $("#r-sm").checked,
-      pausen: [0, 1, 2, 3].filter(i => $(`#r-pa${i}`)).map(i => [zeitNorm($(`#r-pa${i}`).value), zeitNorm($(`#r-pp${i}`).value)]).filter(([a, b]) => a || b)}});
+    const koerper = {modus, ab: modus === "ab_datum" ? $("#r-ab").value : "", werte: regelnFormWerte()};
+    if (regelnRueckwirkend(modus, koerper.ab) && !(await regelnFolgeFragen(koerper))) return;
+    const r = await api("PUT", "/konfig", koerper);
     KONFIG = r.werte; toast("Regeln gespeichert."); zeigen();
   } catch (e) { formFehler($("#r-fehler"), e.message, {felder: REGELN_FEHLER_FELD}); }
+}
+// Zeigt die Leiste „Regeln speichern“ (U7) nach einer Eingabe in der Karte, auch nur der Wahl, ab wann sie gilt (etwa „Rückwirkend“ für die geltenden Werte).
+function regelnGeaendert() {
+  const leiste = $("#regeln-karte .regeln-leiste");
+  if (leiste) leiste.hidden = false;
 }
 // Trägt die Voreinstellung in die Felder der Regeln ein (noch nicht gespeichert). Steht nur die gemerkte Seite da (ho_seite_…), holt es die
 // Voreinstellung selbst; ohne Verbindung erscheint die Meldung über den Regeln.
@@ -160,7 +230,7 @@ async function regelnStandard() {
   $("#r-fa").value = s.fasching_std === null ? "" : komma(s.fasching_std); $("#r-ho").value = s.ho_grenze; $("#r-hm").value = s.ho_modus; hoModusWahl(s.ho_modus); $("#r-gt").value = s.gleittage_max; $("#r-ft").value = s.familientage_max;
   kappungFelder(s); kappzeitFelder(s); $("#r-zs").value = zutunSicherungTage(s); $("#r-zg").value = zutunSaldoGrenze(s); $("#r-zm").value = zutunSaldoMinus(s); $("#r-sm").checked = s.stempel_mitternacht; mitternachtKappHinweis();
   $("#r-pausen").innerHTML = `<small>Kommen bis Gehen länger als</small><small>Pause insgesamt</small>${pausenZeilen(s.pausen)}`;
-  toast("Voreinstellung eingetragen, noch nicht gespeichert.");
+  regelnGeaendert(); toast("Voreinstellung eingetragen, noch nicht gespeichert.");
 }
 // Trägt eine Arbeitszeit-Vorlage (VORLAGEN) in die Felder ein: nur Stunden und Tage; Dienstverhältnis und Kind krank wählt die Person selbst.
 // Gespeichert wird nichts; wann es gilt, wählt die Person beim Speichern (ab heute, ab Datum oder rückwirkend).
@@ -168,7 +238,7 @@ function regelnVorlage(name) {
   const v = VORLAGEN[name];
   $("#r-ws").value = v.wochenstunden;
   document.querySelectorAll("#r-tage input").forEach(e => { e.checked = v.arbeitstage.split(",").includes(e.value); });
-  toast(`Vorlage „${name}“ eingetragen, noch nicht gespeichert.`);
+  regelnGeaendert(); toast(`Vorlage „${name}“ eingetragen, noch nicht gespeichert.`);
 }
 // Löscht die Regeln ab einem Datum, nach Rückfrage; dann gilt wieder die vorherige Regel.
 async function regelnVersionWeg(ab) {
@@ -226,9 +296,9 @@ function kappungStichtag(t) { const m = /^(\d{1,2})\.(\d{1,2})\.?$/.exec(t.trim(
 const kappungKurz = w => w.gleitzeit_kappung === "aus" ? "aus" : `${w.gleitzeit_kappung === "an" ? "an" : "nach Dienstverhältnis"} (${kappungTag(w.kappung_stichtag)}, ${zeitText(w.kappung_grenze_min)} Std.)`;
 // Satz zur Übernahme im gewählten Jahr: ob und wann gekappt wird.
 const kappungSatz = kj => kj.an ? `Am ${de(kj.stichtag)} verfällt das Plus über ${zeitText(kj.grenze_min)} Std. plus Übernahme; ein Minus bleibt.` : `In ${kj.jahr} wird nicht gekappt.`;
-// Teil „Kappung der Gleitzeit“ der Karte Regeln: die Regel, gespeichert mit „Regeln speichern“ (die Übernahme des Jahres hat eine eigene Karte).
+// Inhalt der Gruppe „Kappung der Gleitzeit“ der Karte Regeln: die Regel, gespeichert mit „Regeln speichern“ (die Übernahme des Jahres hat eine eigene Karte).
 function kappungTeil(k) {
-  return `<div${md("gleitzeit")} id="kappung"><h3 class="unter">Kappung der Gleitzeit</h3>
+  return `<div id="kappung">
       <label for="r-kp">Kappung der Gleitzeit</label><select id="r-kp">${Object.entries(KAPPUNG_MODI).map(([w, n]) => `<option value="${w}"${w === k.gleitzeit_kappung ? " selected" : ""}>${n}</option>`).join("")}</select>
       <div class="reihe"><div><label for="r-ks">Stichtag (TT.MM.)</label><input id="r-ks" inputmode="decimal" placeholder="30.09." value="${kappungTag(k.kappung_stichtag)}"></div>
         <div><label for="r-kg">Grenze (Stunden)</label>${stepper("r-kg", Math.round(k.kappung_grenze_min / 60), 1, 0, "Kappung der Gleitzeit, Grenze (Stunden)")}</div></div>
@@ -236,6 +306,7 @@ function kappungTeil(k) {
       <p class="hinweis">Mit Ablauf des Stichtags verfällt das Plus über der Grenze, ein Minus nie. Das Freizeitkonto bleibt. „Dienstverhältnis“ heißt: an bei „Beamte Bayern“ (Karte Dienstverhältnis), sonst aus. Ab Werk zum ersten Mal 2027, nicht rückwirkend.</p></div>`;
 }
 // Karte „Übernahme der Gleitzeit“ des gewählten Jahres (genehmigte Stunden, die die Kappung stehen lässt), eigener Knopf; kj: GET /api/kappung/<J>.
+// kp-ue ohne data-zeit: der Wert kann ein Vorzeichen haben, das die Normalisierer nicht kennen; der Dienst liest ihn selbst.
 function uebernahmeKarte(kj) {
   return `<div class="card"${md("gleitzeit")} id="uebernahme-karte"><h2>Übernahme der Gleitzeit ${jahr}</h2>
       <label for="kp-ue">Genehmigte Übernahme (Stunden)</label><input id="kp-ue" inputmode="decimal" placeholder="0:00" value="${kj.uebernahme_min ? esc(kj.uebernahme) : ""}">
@@ -275,7 +346,7 @@ function abschnitteKarte(a) {
 function wochenstundenNurAnzeige() {
   const werte = WERKTAGE.map(t => $(`#a-t-${t}`).value.trim()).filter(Boolean), feld = $("#a-std");
   feld.readOnly = werte.length > 0;
-  const summe = werte.reduce((s, t) => s + dauerMinuten(t), 0);
+  const summe = werte.reduce((s, t) => s + dauerMinuten(stundenNorm(t)), 0);
   if (werte.length && !Number.isNaN(summe)) feld.value = Math.round(summe / 60 * 100) / 100;
 }
 // Zeigt die Stunden je Tag nur bei den Teilzeit-Arten; Freistellungen setzen die Wochenstunden auf 0.
@@ -297,7 +368,7 @@ async function abschnittBearbeiten(id) {
     <label for="a-std">Wochenstunden</label>${stepper("a-std", x.wochenstunden, 0.5, 0)}
     <label id="a-tage-name">Arbeitstage</label>${tageWahl("a-tage", x.arbeitstage)}
     <div id="a-je-tag"${TEILZEIT_ARTEN.includes(x.art) ? "" : " hidden"}><label for="a-t-Mo">Stunden je Tag <small>(leer: Wochenstunden gleich verteilt)</small></label>
-      <div class="je-tag">${WERKTAGE.map(t => `<div><label for="a-t-${t}">${t}</label><input id="a-t-${t}" inputmode="decimal" placeholder="6:30" value="${jeTag[t] ? hhmm(jeTag[t]) : ""}"></div>`).join("")}</div></div>
+      <div class="je-tag">${WERKTAGE.map(t => `<div><label for="a-t-${t}">${t}</label><input id="a-t-${t}" data-zeit="stunden" inputmode="decimal" placeholder="6:30" value="${jeTag[t] ? hhmm(jeTag[t]) : ""}"></div>`).join("")}</div></div>
     <div id="a-fehler"></div><div class="knoepfe"><button class="prim" id="a-ok">Speichern</button><button id="a-zu">Abbrechen</button></div>
     ${id ? `<button type="button" class="leise gef knopf-weg" id="a-del">${ABSCHNITT_LOESCHEN}</button>` : ""}`);
   blattWachen(eingabenVerwerfenFrage);                  // Schließen, Esc, Tipp daneben und Zurück fragen nach der ersten Eingabe erst
@@ -310,13 +381,19 @@ async function abschnittBearbeiten(id) {
 }
 // Speichert den Abschnitt aus dem Blatt; Stunden je Tag nur bei Teilzeit-Arten. Bei einem Fehler (auch teilweise ausgefüllte Stunden) bleibt das Blatt mit allen Eingaben offen.
 async function abschnittSpeichern(id) {
-  const art = $("#a-art").value, jeTag = TEILZEIT_ARTEN.includes(art) ? Object.fromEntries(WERKTAGE.map(t => [t, $(`#a-t-${t}`).value.trim()])) : undefined;
+  const art = $("#a-art").value, jeTag = TEILZEIT_ARTEN.includes(art) ? Object.fromEntries(WERKTAGE.map(t => [t, stundenNorm($(`#a-t-${t}`).value)])) : undefined;
   try {
     await api("POST", "/abschnitt", {id, von: $("#a-von").value, bis: $("#a-bis").value, art, wochenstunden: $("#a-std").value, stunden_je_tag: jeTag,
       arbeitstage: [...document.querySelectorAll("#a-tage input:checked")].map(e => e.value).join(",")});
     blattZuOhneFrage(); zeigen();
-  } catch (e) { formFehler($("#a-fehler"), e.message, {felder: [["Wochenstunden", "#a-std"]]}); }
+  } catch (e) {
+    const tag = stundenFeldFalsch(e.message);
+    formFehler($("#a-fehler"), tag ? mitKurzform(tag, e.message) : e.message, {feld: tag, felder: [["Wochenstunden", "#a-std"]]});
+  }
 }
+const STUNDEN_JE_TAG_ANFANG = "Stunden je Tag:";             // Anfang der Meldungen des Dienstes zu den Stunden je Tag (routen_einstellungen.STUNDEN_JE_TAG …)
+// Nennt die Meldung die Stunden je Tag und steht dort eine unlesbare Angabe („6h“ bleibt stehen), deren Feld (bekommt Fokus und Kurzform), sonst null.
+const stundenFeldFalsch = text => text.startsWith(STUNDEN_JE_TAG_ANFANG) ? zeitFeldFalsch(document, "#a-je-tag input") : null;
 
 // ---- Eigene Feiertage (R4b, U18): einmalige über PUT /api/urlaub (volle Liste), jährliche und abgewählte über die Regeln ab dem 1.1. des Jahres
 const FEIERTAG_QUELLE = {gesetzlich: "gesetzlicher Feiertag", jaehrlich: "eigener, jedes Jahr", einmalig: "eigener, nur in diesem Jahr", abgewaehlt: "abgewählt, Arbeitstag"};
@@ -388,7 +465,8 @@ async function einstArbeitszeit() {
   KONFIG = kf.werte;
   window.abschnittDaten = ab.abschnitte;
   feiertagDaten = {liste, u, versionen: kf.versionen};
-  einstBinden({"kk-max": ["input", kindKrankZahl], "kk-dienst": ["change", kindKrankWahl], "kk-speichern": ["click", kindKrankSpeichern], "dv-speichern": ["click", dienstverhaeltnisSpeichern], "kp-speichern": ["click", kappungSpeichern], "ft-anlegen": ["click", feiertagAnlegen], "ft-liste": ["click", feiertagListe]});
+  einstBinden({"kk-max": ["input", kindKrankZahl], "kk-dienst": ["change", kindKrankWahl], "kk-speichern": ["click", kindKrankSpeichern], "dv-speichern": ["click", dienstverhaeltnisSpeichern], "kp-speichern": ["click", kappungSpeichern], "ft-anlegen": ["click", feiertagAnlegen], "ft-liste": ["click", feiertagListe],
+    "regeln-karte": ["input", regelnGeaendert]});
   const binden = window.nachher;
   window.nachher = () => { binden(); $("#ft-liste").onchange = ev => feiertagListe(ev.currentTarget, ev); };
   return folgejahrHinweis() + regelnKarte(kf, u, kj) + feiertageKarte(liste) + abschnitteKarte(ab.abschnitte);

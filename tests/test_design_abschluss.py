@@ -29,7 +29,7 @@ SEITE = """<!doctype html><html lang="de"><body style="font:32px sans-serif;marg
 
 
 def funde(seite: str = SEITE) -> list:
-    """Öffnet seite in Chrome (ohne Fenster) mit design_pruefung.js und gibt die Funde „abgeschnitten“ zurück."""
+    """Öffnet seite in Chrome (ohne Fenster) mit design_pruefung.js und gibt die Funde aus, die seite in <pre id="aus"> schreibt (meist „abgeschnitten“)."""
     # Chrome gibt das Profil unter Last verzögert frei (WinError 145 „Verzeichnis nicht leer“, DawnGraphiteCache, 01.12.2026): Aufräumfehler
     # zählen nicht, das Ergebnis steht schon in aus
     with tempfile.TemporaryDirectory(prefix="pruef-abschluss-", ignore_cleanup_errors=True) as ordner:
@@ -184,6 +184,38 @@ class SchriftOhneUebergang(unittest.TestCase):
         with open(DESIGN, encoding="utf-8") as f:
             messen = f.read().split("async function messen(", 1)[1].split(chr(10) + "async function ", 1)[0]
         self.assertLess(messen.index("a.blur(); a.focus();"), messen.index("__lage()"))
+
+
+# Blatt mit festem Kopf (wie #blatt .blatt-kopf in grundlage.css): Chrome klebt ein sticky-Element am Innenrand der Bildlaufzone, ein Kopf mit top:0
+# und negativem Rand rutschte darum um das Polster über die erste Zeile (Sichtung 10.12.2026: „Es wird nichts gebucht.“ halb verdeckt)
+BLATT_SEITE = """<!doctype html><html lang="de"><body style="font:16px sans-serif;margin:0"><div id="blatt" class="auf" style="position:fixed;inset:0;display:flex;align-items:center">
+<div id="blatt-inh" class="inh" style="padding:18px;overflow:auto;max-height:90vh;width:300px;background:#fff">
+<div class="blatt-kopf" style="position:sticky;top:{oben};margin:-18px -18px 0;padding:18px;background:#eee"><h3 style="margin:0">Titel</h3></div>
+<p id="erste">Erste Zeile</p><div class="knoepfe blatt-fuss"><button>OK</button></div></div></div>
+<pre id="aus"></pre><script src="design_pruefung.js"></script>
+<script>document.getElementById("aus").textContent = JSON.stringify(designMessen().verdeckt || []);</script></body></html>"""
+
+
+@unittest.skipUnless(BROWSER, "Chrome oder Edge fehlt")
+class BlattKopfVerdecktNichts(unittest.TestCase):
+    """Die Messung meldet, wenn der feste Kopf eines Blatts die erste Inhaltszeile verdeckt."""
+
+    def test_kopf_mit_top_null_verdeckt_die_erste_zeile(self):
+        self.assertTrue(any(f.startswith("Blattkopf verdeckt die erste Zeile") for f in funde(BLATT_SEITE.replace("{oben}", "0"))))
+
+    def test_kopf_am_rand_der_bildlaufzone_ohne_fund(self):
+        self.assertEqual(funde(BLATT_SEITE.replace("{oben}", "-18px")), [])
+
+    def test_ueberdeckung_ohne_sticky(self):
+        """Die Messung hängt nicht an der Klebekante des Browsers: ein Kopf, der per Rand 10 px in die erste Zeile ragt, ist ein Fund."""
+        seite = BLATT_SEITE.replace("position:sticky;top:{oben};margin:-18px -18px 0", "position:relative;z-index:1;margin:-18px -18px -10px").replace('<p id="erste">', '<p id="erste" style="margin:0">')
+        self.assertTrue(any(f.startswith("Blattkopf verdeckt die erste Zeile") for f in funde(seite)))
+
+    def test_grundlage_klebt_kopf_und_fuss_am_rand_der_bildlaufzone(self):
+        """Kopf und Fuß des Blatts kleben um das Polster versetzt, sonst stehen sie im Ruhezustand über dem Inhalt."""
+        css = lesen_web("grundlage.css")
+        self.assertIn("#blatt .blatt-kopf{position:sticky;top:calc(-1 * var(--blatt-oben))", css)
+        self.assertIn("#blatt .blatt-fuss{position:sticky;bottom:calc(-1 * var(--blatt-unten))", css)
 
 
 if __name__ == "__main__":

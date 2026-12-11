@@ -47,13 +47,13 @@ def rechnen(stempel, tag: dict) -> dict:
         "const KONFIG = {pausen: [[360, 30]]}; const heute = new Date();",
         f"let stempelDaten = {json.dumps(stempel)}; if (stempelDaten) stempelDaten.t0 = Date.now();",
         *_zeilen(darst, "const pad ", "const iso ", "const saldoKlasse ", "const hhmm ", "const pauseAuto "),
-        *_zeilen(grund, "const esc ", "const kl ", "const md ", "const wertZeile "), "const ARTEN = {};",
+        *_zeilen(grund, "const esc ", "const kl ", "const md ", "const wertZeile ", "const BEFREIT_NAME "), "const ARTEN = {};",
         *_zeilen(dauer, "const ZEITFORMAT_DEZIMAL", "const MINUTEN_JE_STUNDE", "const HUNDERTSTEL"), block(dauer, "function zeitText("),
         block(navi, "function zeitHeuteIso("),
         block(uhr, "function stempelFrueher("), *_zeilen(uhr, "const stempelHeute ", "const stempelOrt ", "function stempelSekunden(", "const stempelMinuten "),
         block(uhr, "function laufendeMinuten("),
         block(blatt, "function tagKarteHtml("),
-        *_zeilen(blatt, "const tagMitLaufend ", "const kappzeitZeile "), block(blatt, "function laufendZeileHtml("), block(blatt, "function tagLaufendHtml("),
+        *_zeilen(blatt, "const tagMitLaufend ", "const kappzeitZeile ", "const KD_AUFGEFUELLT ", "const BEFREIT_GEKAPPT "), block(blatt, "function befreitHinweis("), block(blatt, "function laufendZeileHtml("), block(blatt, "function tagLaufendHtml("),
         f"const r = tagLaufendHtml({json.dumps(tag)}, 'Heute'); console.log(JSON.stringify({{minuten: laufendeMinuten(), ...r}}));"])
     lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
     if lauf.returncode:
@@ -65,6 +65,26 @@ def laeuft(minuten: int, datum: str = HEUTE, beginn: str = "17:36", art: str = "
     """Stand von GET /stempel: Uhr läuft seit beginn am datum, schon minuten Minuten (und 5 Sekunden)."""
     return {"laeuft": True, "art": art, "start": f"{datum}T{beginn}:00", "start_text": beginn, "start_datum": datum, "sekunden": minuten * 60 + 5, "heute": {},
             "live": live(datum, beginn, art)}
+
+
+@MIT_NODE
+class BefreitGekappt(unittest.TestCase):
+    """U19: Zählt von der Dienstbefreiung weniger als eingetragen (Tagessoll mit Arbeit erreicht), nennt die Karte beides und dass der Rest nicht zählt."""
+
+    def test_gekappt_nennt_eingetragen_und_gezaehlt(self):
+        tag = {**TAG, "ist_soll_min": 468, "befreit_min": 108, "befreit": "01:48", "befreit_eingetragen": 180, "befreit_gekappt": True}
+        karte = rechnen(None, tag)["karte"]
+        self.assertIn("Dienstbefreiung 01:48 gezählt, 03:00 eingetragen. Sie zählt nur bis zum Tagessoll.", karte)
+
+    def test_voller_tag_gekappt_auf_null(self):
+        tag = {**TAG, "befreit_min": 0, "befreit": "", "befreit_eingetragen": 60, "befreit_gekappt": True}
+        self.assertIn("Dienstbefreiung 00:00 gezählt, 01:00 eingetragen.", rechnen(None, tag)["karte"])
+
+    def test_ohne_kappung_wie_bisher(self):
+        tag = {**TAG, "befreit_min": 60, "befreit": "01:00", "befreit_eingetragen": 60, "befreit_gekappt": False}
+        karte = rechnen(None, tag)["karte"]
+        self.assertIn("davon Dienstbefreiung 01:00", karte)
+        self.assertNotIn("eingetragen", karte)
 
 
 @MIT_NODE
@@ -173,7 +193,7 @@ class Anbindung(unittest.TestCase):
         start = lesen("seiten/start.js")
         self.assertRegex(start, r'return kachel\("Gleitzeit", .*WOCHE_GLEITZEIT, "k-gleitzeit", "gleitzeit", verlauf\)')
         self.assertIn('const WOCHE_GLEITZEIT = "woche/gleitzeit";', lesen("bausteine/gleitzeit_verlauf.js"))
-        self.assertRegex(start, r'return kachel\("Diese Woche", .*"woche", "klein k-woche", "woche"\)')   # seit 25.11.2026 ohne Verlauf
+        self.assertRegex(start, r'return kachel\("Diese Woche", .*"woche", "k-woche", "woche", balken\)')   # ohne Verlauf, mit Balken (Plan 09.12.2026)
         woche = block(lesen("seiten/woche.js"), "async function seiteWoche(")
         self.assertIn('hashTeile()[1] === "gleitzeit"', woche)
         self.assertIn('id="gz-verlauf-titel"', lesen("bausteine/gleitzeit_verlauf.js"))

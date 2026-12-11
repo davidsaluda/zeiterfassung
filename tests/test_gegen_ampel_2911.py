@@ -161,7 +161,7 @@ class GegenJahresAmpel(unittest.TestCase):
 class GegenUebersichtLesen(unittest.TestCase):
     """uebersichtLesen mit ungewöhnlichen gemerkten Werten aus älteren Fassungen: nie ein Fehler, nie eine Lücke."""
 
-    STANDARD = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quote_monat", "monat", "quote_jahr", "jahr", "urlaub", "krank", "freizeit"]
+    STANDARD = ["tag", "woche", "gleitzeit", "zutun", "jahreswechsel", "quotekarte_monat", "quotekarte_jahr", "urlaub", "krank", "freizeit"]   # Plan 09.12.2026
 
     def _lesen(self, gemerkt, **kw):
         """Führt uebersichtLesen mit den gemerkten Werten in Node aus und liefert das Ergebnis."""
@@ -172,22 +172,21 @@ class GegenUebersichtLesen(unittest.TestCase):
         self.assertEqual(self._lesen({"folge": ["quote", "tag"], "aus": "quote"})["aus"], [])
 
     def test_aus_mit_namen_von_object(self):
-        """„constructor“ und „__proto__“ in aus (gebastelter Speicher): fallen weg, „quote“ wird zu beiden Ampeln."""
+        """„constructor“ und „__proto__“ in aus (gebastelter Speicher): fallen weg; „quote“ (beide Ampeln) allein blendet keine Quote-Karte aus."""
         r = self._lesen({"folge": [], "aus": ["constructor", "__proto__", "toString", "quote"]})
-        self.assertEqual(sorted(r["aus"]), ["quote_jahr", "quote_monat"])
+        self.assertEqual(r["aus"], [])
         self.assertEqual(r["folge"], self.STANDARD)
 
     def test_alte_quote_ohne_ringe_in_der_folge(self):
-        """Gemerkte Folge nur „tag“ und „quote“: keine Lücke, alle Karten da, Ampeln über ihren Ringen."""
+        """Gemerkte Folge nur „tag“ und „quote“: keine Lücke, alle Karten da, die Quote-Karten am Platz der alten Ampel."""
         r = self._lesen({"folge": ["tag", "quote"], "aus": []})["folge"]
         self.assertEqual(sorted(r), sorted(self.STANDARD))
-        self.assertEqual(r.index("quote_monat") + 1, r.index("monat"))
-        self.assertEqual(r.index("quote_jahr") + 1, r.index("jahr"))
+        self.assertEqual(r[:3], ["tag", "quotekarte_monat", "quotekarte_jahr"])
 
     def test_umgestellte_folge_mit_ring_vorn(self):
-        """Gemerkt: Quote im Jahr ganz vorn, alte Ampel hinten: die Jahres-Ampel steht direkt über dem Jahr, auch dort."""
+        """Gemerkt: Quote im Jahr ganz vorn, alte Ampel hinten: die Quote-Karte des Jahres steht ganz vorn (Platz des Rings)."""
         r = self._lesen({"folge": ["jahr", "tag", "monat", "quote"], "aus": []})["folge"]
-        self.assertEqual(r[:2], ["quote_jahr", "jahr"])
+        self.assertEqual(r[:3], ["quotekarte_jahr", "tag", "quotekarte_monat"])
         self.assertNotIn("quote", r)
 
     def test_ohne_grenze_keine_ampel_in_der_liste(self):
@@ -195,7 +194,7 @@ class GegenUebersichtLesen(unittest.TestCase):
         namen = node("uebersichtListe().map(k => k.id)", ho_modus="ohne")["r"]
         self.assertNotIn("quote_monat", namen)
         self.assertNotIn("quote_jahr", namen)
-        self.assertIn("jahr", namen)
+        self.assertIn("quotekarte_jahr", namen)   # ohne Grenze die Karte mit dem Ring allein
 
 
 def _qa_node(ausdruck: str, antworten: dict, stempel_an: bool = True, elemente=()) -> object:
@@ -262,8 +261,8 @@ class GegenQuoteAmpelJs(unittest.TestCase):
 
     def test_vergangener_zeitraum_ohne_ampel_und_kachel(self):
         a = {"stufe": "", "jahr": {"stufe": ""}, "zeitraum": "2036/1"}
-        r = _qa_node(f"[quoteAmpelHtml({json.dumps(a)}, 'monat'), quoteAmpelHtml({json.dumps(a)}, 'jahr'), quoteKachel({json.dumps(a)}, 'jahr')]", {})["r"]
-        self.assertEqual(r, ["", "", ""])
+        r = _qa_node(f"[quoteAmpelHtml({json.dumps(a)}, 'monat'), quoteAmpelHtml({json.dumps(a)}, 'jahr')]", {})["r"]
+        self.assertEqual(r, ["", ""])
 
     def test_nur_monat_vergangen_jahr_bleibt(self):
         """Vergangener Monat im laufenden Jahr: Monats-Ampel leer, Jahres-Ampel da."""
@@ -272,12 +271,13 @@ class GegenQuoteAmpelJs(unittest.TestCase):
         self.assertEqual(r[0], "")
         self.assertIn('data-ampel="jahr"', r[1])
 
-    def test_kachel_jahr_mit_titel_ziel_und_merkmalen(self):
+    def test_ampel_jahr_mit_merkmalen(self):
+        """Ampel im Kopf der Quote-Karte (Plan 09.12.2026): Art, Zeitraum und Stufe für den Takt, Wort mit Zeichen."""
         a = {**GRUEN, "jahr": ROT, "zeitraum": "2037/3"}
-        r = _qa_node(f"quoteKachel({json.dumps(a)}, 'jahr')", {})["r"]
-        for teil in ("Quote-Ampel Jahr", 'href="#/jahr"', 'data-ampel="jahr"', 'data-zeitraum="2037/3"', "ampel-rot", "Nicht zu halten"):
+        r = _qa_node(f"quoteAmpelHtml({json.dumps(a)}, 'jahr')", {})["r"]
+        for teil in ('data-ampel="jahr"', 'data-zeitraum="2037/3"', "ampel-rot", "Nicht zu halten"):
             self.assertIn(teil, r)
-        self.assertTrue(r.startswith('<div data-ampel="jahr"'), r[:60])
+        self.assertTrue(r.startswith('<div class="quote-ampel ampel-rot" data-ampel="jahr"'), r[:60])
 
     def test_werte_des_dienstes_escaped(self):
         """Dauer und Grenze kommen vom Dienst: ein Tag-Zeichen darin wird nie zu HTML."""

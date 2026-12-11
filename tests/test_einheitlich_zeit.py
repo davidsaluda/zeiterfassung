@@ -40,18 +40,19 @@ class KnopfreihenUndKlassen(unittest.TestCase):
         self.assertIn('<div class="knoepfe" id="tag-knoepfe">', block(lesen("seiten/tag.js"), "async function seiteTag("))
 
     def test_monat_pdf_zuerst_und_hervorgehoben(self):
-        """Monats-PDF ist der Hauptknopf (wie die anderen Downloads), steht vorn und nur, wenn das Modul PDF an ist; am Handy bleibt nur er."""
+        """Monats-PDF steht seit D5 (Plan 09.12.2026) als Textknopf im Kopf der Karte der Zähler, nur wenn das Modul PDF an ist; am Handy bleibt
+        in der Reihe nur der Monatsnachweis (U2)."""
         monat = lesen("seiten/monat.js")
-        self.assertRegex(monat, r'<div class="knoepfe monat-schnell">\$\{linkAn\(pdf\) \? `<a class="btn prim pdf" href="\$\{pdf\}">Monats-PDF</a>`')
+        self.assertRegex(monat, r'<div class="karte-kopf"><h2 id="monat-zaehler-t">\$\{MONAT_ZAEHLER\}</h2>\$\{linkAn\(pdf\) \? `<a class="leise pdf" href="\$\{pdf\}">Monats-PDF</a>`')
         self.assertNotIn('class="prim"${md("stempel")}', monat)
-        self.assertIn("body[data-design=handy] .monat-schnell>:not(.pdf){display:none}", lesen("seiten/monat.css"))
+        self.assertIn("body[data-design=handy] .monat-schnell>:not(.nachweis){display:none}", lesen("seiten/monat.css"))
 
 
 class Kartentitel(unittest.TestCase):
     """Jede Karte mit eigenem Inhalt hat genau einen h2-Titel; der Tag wiederholt das Datum aus dem Kopf nicht."""
 
     def test_monat_quote_karte_mit_titel(self):
-        self.assertIn('<div class="links"><div class="card"><h2>Monatsübersicht</h2>${quoteAmpelHtml(qa)}${quoteKopfHtml(', lesen("seiten/monat.js"))
+        self.assertIn('<div class="links"><div class="card"><h2>Monatsübersicht</h2>${quoteKopfHtml(', lesen("seiten/monat.js"))   # Ampel im Kopf (Plan 09.12.2026)
 
     def test_tag_titel_ohne_datum(self):
         seite = block(lesen("seiten/tag.js"), "async function seiteTag(")
@@ -59,7 +60,7 @@ class Kartentitel(unittest.TestCase):
         self.assertNotIn("Heute, ", seite)
 
     def test_woche_hinweis_in_der_zeilenkarte(self):
-        self.assertIn('<div class="card">${zeilen}<p class="hinweis">', lesen("seiten/woche.js"))
+        self.assertIn('<div class="card">${zeilen}<details class="auf woche-erklaerung"><summary>${WOCHE_ERKLAERUNG}</summary><p class="hinweis">', lesen("seiten/woche.js"))   # D19: einklappbar
 
 
 @MIT_NODE
@@ -127,7 +128,7 @@ class EinrichtungEinheitlich(unittest.TestCase):
 
     def test_titel_und_schritt(self):
         html = self.karte(3)
-        self.assertIn('aria-labelledby="ei-kopf"><h2 id="ei-kopf">Erster Start</h2><p class="hinweis">Schritt 3 von 5</p>', html)
+        self.assertIn('aria-labelledby="ei-kopf"><h2 id="ei-kopf">Erster Start</h2><p class="hinweis">Schritt 3 von 6</p>', html)
 
     def test_weiter_vor_zurueck(self):
         html = self.karte(3)

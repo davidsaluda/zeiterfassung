@@ -19,6 +19,7 @@ STUFEN = ("rot", "gelb", "info")                 # Reihenfolge in der Karte
 UPDATE_PLATTFORMEN = ("desktop", "android")       # nur dort führt der Knopf zur Release-Seite; sonst lädt die Web-App neu bzw. aktualisiert die Verwaltung
 JETZT_AKTUALISIEREN = "Jetzt aktualisieren"         # Knopf zur Datei des neuesten Release (update.DOWNLOAD)
 SYNC_ALT_TAGE = 7
+NETZ_FRAGE_TEXT = "Die Freigabe für andere Geräte ist zu, bis du dieses Netz bestätigst (Synchronisieren → Ist das dein Heimnetz?)."
 TEXT_NACHT_FEHLER = "Nachtsicherung am {datum} fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz)."
 GERAET_KAPUTT_TAGE = 30                           # so lange meldet Zu tun eine neu angelegte Gerätedatei
 GERAET_KAPUTT_TEXT = ("Die Gerätedatei war beschädigt und wurde am {datum} neu angelegt. Passwort, Synchronisieren und Anmeldungen bitte neu einrichten."
@@ -110,6 +111,9 @@ def eintraege(db, heute: date, stand: dict) -> list:
         r += _resturlaub(db, _tag(heute))
     if an({"urlaub", "planung"}):
         r += _urlaub_planen(_tag(heute))
+    if an({"monatsnachweis"}):
+        r += _monatsnachweis(db, _tag(heute))
+    r += _startwerte(db, _tag(heute))
     r += _quote(db, _tag(heute), an({"horest"}))
     if an({"horest"}):
         r += _quote_monat(db, _tag(heute))
@@ -158,6 +162,46 @@ def _urlaub_planen(heute: date) -> list:
     folgejahr = planungsjahre(heute)[-1]
     return [_eintrag(f"urlaub-planen-{folgejahr}", "info", URLAUB_PLANEN.format(jahr=folgejahr), "Zur Planung", f"#/urlaub/{folgejahr}/planung")]
 
+
+# ---- Monatsnachweis (Usability 09.12.2026, U2): Erinnerung an den Nachweis des Vormonats
+MONATSNACHWEIS_TEXT = "Monatsnachweis für {monat} {jahr} erstellen"
+MONATSNACHWEIS_KNOPF = "Zum Nachweis"
+MONATSNACHWEIS_ZIEL = "#/monatsnachweis/{jahr}/{monat}"
+MONATSNACHWEIS_KOPF = ("name", "arbeitgeber")    # einer davon gesetzt: Die Person gibt den Nachweis ab, sonst stört die Erinnerung nur
+
+
+def _monatsnachweis(db, heute: date) -> list:
+    """monatsnachweis-<J>-<MM> (info; die Kennung trägt den Vormonat, damit „Nicht mehr zeigen“ nur ihn abhakt): ab dem ersten Soll-Tag des Monats
+    bis zu seinem Ende die Erinnerung an den Nachweis des Vormonats. Nur mit Name oder Arbeitgeber im Kopf des Nachweises und mit Einträgen im Vormonat."""
+    kopf = db.nachweis_kopf()
+    vormonat = heute.replace(day=1) - timedelta(days=1)
+    if not any(kopf[f] for f in MONATSNACHWEIS_KOPF) or not _soll_tag_im_monat_bis(db, heute):
+        return []
+    if not any(t.datum.month == vormonat.month for t in db.tage(vormonat.year)):
+        return []
+    return [_eintrag(f"monatsnachweis-{vormonat:%Y-%m}", "info", MONATSNACHWEIS_TEXT.format(monat=bericht.MONATE[vormonat.month - 1], jahr=vormonat.year),
+                     MONATSNACHWEIS_KNOPF, MONATSNACHWEIS_ZIEL.format(jahr=vormonat.year, monat=vormonat.month))]
+
+
+def _soll_tag_im_monat_bis(db, heute: date) -> bool:
+    """True, wenn im Monat von heute bis einschließlich heute schon ein Soll-Tag lag (Regeln, Feiertage, eigene freie Tage, Abschnitte)."""
+    eigene, abschnitte = set(db.jahr_einstellung(heute.year)["eigene_frei"]), db.abschnitte()
+    return any(regeln.ist_soll_tag(heute.replace(day=n), eigene, abschnitte) for n in range(1, heute.day + 1))
+
+
+# ---- Startwerte nach der Einrichtung (Usability 09.12.2026, U5): wer mitten im Jahr „ab heute“ beginnt, braucht sie für Quote, Urlaub und Gleitzeit
+STARTWERTE_TEXT = "Hast du dieses Jahr schon Zeiten außerhalb der App? Dann trag sie als Startwerte ein."
+STARTWERTE_KNOPF = "Startwerte eintragen"
+STARTWERTE_ZIEL = "#/einstellungen/person"
+
+
+def _startwerte(db, heute: date) -> list:
+    """startwerte-<J> (info, eine Kennung je Jahr, also nach „Nicht mehr zeigen“ nie wieder): im Jahr der Einrichtung „ab heute“ (Db.einrichtung_ab),
+    wenn sie nach dem 1.1. lag und noch keine Startwerte gespeichert sind."""
+    ab = db.einrichtung_ab()
+    if ab is None or ab.year != heute.year or ab == date(ab.year, 1, 1) or db.startwerte_lesen() is not None:
+        return []
+    return [_eintrag(f"startwerte-{ab.year}", "info", STARTWERTE_TEXT, STARTWERTE_KNOPF, STARTWERTE_ZIEL)]
 
 def _tag(heute) -> date:
     """Nur das Datum, auch wenn ein Zeitpunkt übergeben wurde."""
@@ -218,10 +262,11 @@ def _sync_eingerichtet(stand: dict) -> bool:
 
 
 def _sync(heute: date, stand: dict) -> list:
-    """Passwort fehlt, Anmeldung am Server nötig, letztes Synchronisieren fehlgeschlagen, offene Konflikte, lange kein Synchronisieren."""
+    """Netz nicht bestätigt (Freigabe zu), Passwort fehlt, Anmeldung am Server nötig, letztes Synchronisieren fehlgeschlagen, offene Konflikte, lange kein
+    Synchronisieren. Das Netz auch ohne eingerichteten Sync: Die Freigabe der Oberfläche (8794) braucht keinen."""
+    r = [_eintrag("netz-bestaetigen", "gelb", NETZ_FRAGE_TEXT, "Bestätigen", "#/sync")] if stand.get("netz_frage") else []
     if not _sync_eingerichtet(stand):
-        return []
-    r = []
+        return r
     if stand.get("passwort") is False:
         r.append(_eintrag("abgleich-passwort", "rot", "Zum Synchronisieren fehlt das Passwort.", "Passwort eingeben", "#/sync"))
     grund = (stand.get("server_anmeldung") or {}).get("fehler")
@@ -488,7 +533,7 @@ def _saldo(db, heute: date) -> list:
 
 
 def _admin(admin) -> list:
-    """Hinweise für die Verwaltung (nur, wenn der Server sie übergibt): Konten ohne Passwort, Einträge im Papierkorb."""
+    """Hinweise für die Verwaltung (nur, wenn der Server sie übergibt): Konten ohne Passwort, gelöschte Personen."""
     if not isinstance(admin, dict):
         return []
     r = []
@@ -497,7 +542,7 @@ def _admin(admin) -> list:
         r.append(_eintrag("admin-passwort-offen", "info", f"{n} {'Konto wartet' if n == 1 else 'Konten warten'} auf ein Passwort.", "Verwalten", "#/einstellungen/geraete"))
     n = admin.get("papierkorb") or 0
     if n:
-        r.append(_eintrag("admin-papierkorb", "info", f"{n} {'Eintrag liegt' if n == 1 else 'Einträge liegen'} im Papierkorb.", "Verwalten", "#/einstellungen/geraete"))
+        r.append(_eintrag("admin-papierkorb", "info", f"{n} {'gelöschte Person liegt' if n == 1 else 'gelöschte Personen liegen'} unter „Gelöschte Personen“.", "Verwalten", "#/einstellungen/geraete"))
     return r
 
 

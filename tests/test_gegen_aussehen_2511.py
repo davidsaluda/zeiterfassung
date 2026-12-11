@@ -59,7 +59,7 @@ const gr = fs.readFileSync(path.join(web, "grundlage.js"), "utf8");
 lauf(["const esc =", "const kl =", "const segHtml ="].map(a => gr.split("\n").find(z => z.startsWith(a)) || "").join("\n"), "grundlage-auszug.js");
 lauf(fs.readFileSync(path.join(web, "seiten", "einstellungen_aussehen.js"), "utf8"), "einstellungen_aussehen.js");
 lauf(`var ORT = "/", COOKIE_SICHER = "", $ = () => null, einstellungKeks = () => {};
-  zeitSpalteAnpassen = () => {}; symbolFarbe = () => {}; schnellSymbole = () => {};
+  zeitSpalteAnpassen = () => {}; symbolFarbe = () => {};
   var __auftrag = {
     glasName: w => glasName(w),
     hintergrundName: h => hintergrundName(h),
@@ -366,14 +366,14 @@ class HilfeUndPruefung(unittest.TestCase):
         self.assertNotIn("Raster", thema)
 
     def test_pruefzustaende_vorhanden(self):
-        """einstellungen/aussehen-glas-aus und -hintergrund sowie je Hintergrund ein Zustand für start und monat."""
+        """einstellungen/aussehen-glas-aus und -hintergrund; Zustände je Hintergrund gibt es seit 10.12.2026 nicht mehr (Entscheidung des Entwicklers)."""
         with open(os.path.join(HIER, "..", "werkzeuge", "pruefen", "zustaende", "einstellungen.mjs"), encoding="utf-8") as f:
             text = f.read()
         for name in ("einstellungen/aussehen-glas-aus", "einstellungen/aussehen-hintergrund"):
             with self.subTest(zustand=name):
                 self.assertIn(f'["{name}", "einstellungen/aussehen"', text)
         with open(os.path.join(HIER, "..", "werkzeuge", "pruefen", "zustaende", "gemeinsam.mjs"), encoding="utf-8") as f:
-            self.assertIn('["verlauf", "uni"].map(h => [`${seite}/hintergrund-${h}`', f.read())
+            self.assertNotIn("/hintergrund-${h}`", f.read())
 
 
 if __name__ == "__main__":

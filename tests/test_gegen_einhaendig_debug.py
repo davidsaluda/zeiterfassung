@@ -91,11 +91,16 @@ class KuerzelTastenGrenzen(unittest.TestCase):
             self.assertEqual(aktion({"key": taste}), "", taste)
 
 
+# Erfundener Link „Tastenkürzel“ der Fußzeile: merkt sich title und aria-keyshortcuts (kuerzelLinkSetzen).
+LINK_JS = ("const link = {a: {title: 'alt', 'aria-keyshortcuts': 'alt'}, set title(t) { this.a.title = t; }, setAttribute(n, w) { this.a[n] = w; },"
+           " removeAttribute(n) { delete this.a[n]; }}; const $ = s => s === '.fuss-kuerzel button' ? link : null;")
+
+
 def schalter(programm: str, werte: dict, gesperrt: bool = False):
-    """Läuft programm mit kuerzelAn (stempeluhr.js), kuerzelSchalten (einstellungen_aussehen.js) und dem echten speicher."""
+    """Läuft programm mit kuerzelAn und kuerzelLinkSetzen (stempeluhr.js), kuerzelSchalten (einstellungen_aussehen.js) und dem echten speicher."""
     js, aus = stempeluhr(), lesen("seiten/einstellungen_aussehen.js")
-    return node("\n".join([speicher_js(werte, gesperrt), zeile(js, "const KUERZEL = "), zeile(js, "const kuerzelAn"),
-                           block(aus, "function kuerzelSchalten("), programm]))
+    return node("\n".join([speicher_js(werte, gesperrt), LINK_JS, zeile(js, "const KUERZEL = "), zeile(js, "const KUERZEL_LINK_TITEL"),
+                           zeile(js, "const kuerzelAn"), block(js, "function kuerzelLinkSetzen("), block(aus, "function kuerzelSchalten("), programm]))
 
 
 @MIT_NODE
@@ -114,6 +119,12 @@ class KuerzelSchalter(unittest.TestCase):
     def test_aus_und_wieder_an(self):
         self.assertEqual(schalter("const r = []; kuerzelSchalten(false); r.push(kuerzelAn()); kuerzelSchalten(true); r.push(kuerzelAn());"
                                   "console.log(JSON.stringify(r));", {}), [False, True])
+
+    def test_fusszeilen_link_folgt_dem_schalter(self):
+        """Aus: Link ohne title und aria-keyshortcuts (kein angekündigtes Kürzel, das nicht wirkt); an: „?“ wieder da."""
+        self.assertEqual(schalter("const r = []; kuerzelSchalten(false); r.push({...link.a}); kuerzelSchalten(true); r.push({...link.a});"
+                                  "console.log(JSON.stringify(r));", {}),
+                         [{}, {"title": "Tastenkürzel (?)", "aria-keyshortcuts": "?"}])
 
     def test_gesperrter_speicher_wirft_nicht(self):
         self.assertTrue(schalter("kuerzelSchalten(false); console.log(JSON.stringify(kuerzelAn()));", {}, gesperrt=True))
@@ -166,6 +177,7 @@ def handler(lage: dict) -> dict:
         "const document = {activeElement: fokus, addEventListener: (typ, f) => { if (typ === 'keydown') h = f; }};",
         "const $ = s => s === '#blatt' ? {classList: {contains: k => k === 'auf' && !!L.blatt}} : null;",
         "const TIPPBAR = 'button', blattZu = () => {}, rueckTaste = () => false, rasterTaste = () => false, zeitTaste = () => false;",
+        "const enterImBlatt = () => false;",                              # Enter im Blatt prüft test_tagblatt_bedienen
         "const seitenName = () => 'start', zuHeute = () => {}, heuteEintragen = () => {};",
         "const zeitVerwerfenOk = () => { n = true; return Promise.resolve(false); };",
         "const kuerzelTaste = e => { kuerzel = true; return /^[kgp?]$/i.test(e.key); };",
@@ -267,13 +279,13 @@ class KuerzelUebersicht(unittest.TestCase):
 
 
 def plus(lage: dict, gemerkt, heute: str) -> str:
-    """plusTaste mit echtem pauseHeute und pauseGemerkt über dem echten speicher; lage = {stempel, laeuft (None: keine Daten)}.
-    gemerkt: Inhalt des Pausen-Merkers (Objekt, Text oder None), heute: ISO-Datum. Rückgabe: Name der aufgerufenen Aktion."""
+    """plusTaste mit echtem pauseHeute und pauseGemerkt; lage = {stempel, laeuft (None: Stand ohne „laeuft“)}.
+    gemerkt: Feld „pause“ im Stand des Dienstes (U21; Objekt, Text oder None), heute: ISO-Datum. Rückgabe: Name der aufgerufenen Aktion."""
     js = stempeluhr()
-    merker = {} if gemerkt is None else {"ho_pause": gemerkt if isinstance(gemerkt, str) else json.dumps(gemerkt)}
-    daten = "null" if lage.get("laeuft") is None else json.dumps({"laeuft": lage["laeuft"]})
+    pause = {} if gemerkt is None else {"pause": gemerkt}
+    daten = json.dumps(pause or None) if lage.get("laeuft") is None else json.dumps({"laeuft": lage["laeuft"], **pause})
     return node("\n".join([
-        speicher_js(merker), f"let stempelDaten = {daten}; const zeitHeuteIso = () => {json.dumps(heute)};",
+        f"let stempelDaten = {daten}; const zeitHeuteIso = () => {json.dumps(heute)};",
         f"const modulAn = () => {json.dumps(lage.get('stempel', True))};",
         zeile(js, "const PAUSE_MERKER"), zeile(js, "function pauseGemerkt()"), zeile(js, "const pauseHeute"),
         "const heuteEintragen = () => 'heuteEintragen', schnellGehen = () => 'schnellGehen', schnellKommen = () => 'schnellKommen', weiterMachen = () => 'weiterMachen';",

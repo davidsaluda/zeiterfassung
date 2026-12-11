@@ -1,6 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Selbst-Update Windows (Schnittstelle U „Windows-Tausch“): Zip-Prüfung, Entpacken, Tausch der Ordner, Rückweg ohne Lebenszeichen, Aufräumen.
 Mit Attrappen statt echter exe und statt echter Prozesse; alle Werte erfunden."""
+import base64
 import hashlib
 import io
 import os
@@ -16,6 +17,7 @@ from unittest import mock
 
 import desktop
 from daten import sicherung, update
+from tests.test_gegen_ze_update_windows_0812 import RFC_GEHEIM, ed_signieren   # nicht werkzeuge/bauen/signieren: läuft auch in der Weitergabe
 
 NEU, ALT = "20261208.1200", "20261201.0000"
 
@@ -318,12 +320,75 @@ class Vorbereiten(unittest.TestCase):
         with open(os.path.join(self.daten, update.ORDNER, update.DATEIEN["desktop"]), "wb") as f:
             f.write(roh)
         sicherung.geraet_aendern(self.daten, update_bereit={"version": NEU, "datei": update.DATEIEN["desktop"], "sha256": hashlib.sha256(roh).hexdigest(),
-                                                            "groesse": len(roh)})
+                                                            "groesse": len(roh), "sig": self.sig(roh)})
+        schluessel = mock.patch.object(update, "OEFFENTLICH", update.PRUEF_OEFFENTLICH)
+        schluessel.start()
+        self.addCleanup(schluessel.stop)
         sqlite3.connect(os.path.join(self.daten, desktop.DATENBANK)).close()
         version = mock.patch.object(update, "VERSION", ALT)
         version.start()
         self.addCleanup(version.stop)
         self.gestartet = []
+
+    @staticmethod
+    def sig(roh: bytes) -> str:
+        """Signatur (Base64) wie in update_bereit über nachricht(NEU, Windows-Paket, sha256(roh)), mit dem Prüfschlüssel."""
+        nachricht = update.nachricht(NEU, update.DATEIEN["desktop"], hashlib.sha256(roh).hexdigest())
+        return base64.b64encode(ed_signieren(RFC_GEHEIM, nachricht)).decode()
+
+    def bereit_aendern(self, **felder) -> None:
+        """Ändert Felder von update_bereit."""
+        sicherung.geraet_aendern(self.daten, update_bereit={**sicherung.geraet_lesen(self.daten)["update_bereit"], **felder})
+
+    def test_ohne_gueltige_signatur_abgelehnt(self):
+        """Sicherheit Nr. 4: Wer in den Datenordner schreiben kann, trägt SHA-256 und Version eines eigenen Pakets ein. Ohne gültige Signatur
+        (für andere Bytes, unlesbar) entpackt tausch_starten nichts und lehnt die Version ab (ablehnen(…, "signatur"))."""
+        for sig in (self.sig(b"anderes Paket"), "kaputt"):
+            with self.subTest(sig=sig and sig[:8]):
+                self.setUp()
+                self.bereit_aendern(sig=sig)
+                self.assertFalse(desktop.tausch_starten(self.daten, self.app, starten=self.start))
+                g = sicherung.geraet_lesen(self.daten)
+                self.assertEqual((g["update_abgelehnt"], g["update_fehler"]), (NEU, update.FEHLER["signatur"]))
+                self.assertFalse(os.path.exists(self.app + desktop.NEU))
+                self.assertEqual(self.gestartet, [])
+
+    def test_ohne_feld_sig_neu_laden(self):
+        """Ein update_bereit ohne Feld „sig“ (von einer älteren Fassung geladen) ist kein Signaturfehler: nichts entpackt, die Version bleibt
+        erlaubt (scheitern(…, "tausch")), die App lädt das Paket samt Signatur neu."""
+        for sig in ("fehlt", None):
+            with self.subTest(sig=sig):
+                self.setUp()
+                b = sicherung.geraet_lesen(self.daten)["update_bereit"]
+                b = {k: v for k, v in b.items() if k != "sig"} if sig == "fehlt" else {**b, "sig": None}
+                sicherung.geraet_aendern(self.daten, update_bereit=b)
+                self.assertFalse(desktop.tausch_starten(self.daten, self.app, starten=self.start))
+                g = sicherung.geraet_lesen(self.daten)
+                self.assertEqual((g["update_abgelehnt"], g["update_fehler"], g["update_bereit"]), ("", update.FEHLER["tausch"], None))
+                self.assertTrue(update._neuer(NEU, g))
+                self.assertFalse(os.path.exists(self.app + desktop.NEU))
+                self.assertEqual(self.gestartet, [])
+
+    def test_paket_nach_der_pruefung_getauscht(self):
+        """Wird das Paket nach der letzten Prüfung des SHA-256 über die Datei getauscht (hier ab der zweiten), landet trotzdem nur das geprüfte in
+        <App>.neu: Hash, Signatur und Entpacken gehen über denselben einmal gelesenen Inhalt."""
+        boese = zip_bytes((("Zeiterfassung/Zeiterfassung.exe", "boese"),))
+        echt, aufrufe = update._sha256, []
+
+        def pruefen_dann_tauschen(pfad):
+            """SHA-256 wie echt; ab dem zweiten Aufruf liegt danach ein anderes Paket an derselben Stelle."""
+            sha = echt(pfad)
+            aufrufe.append(pfad)
+            if len(aufrufe) > 1:
+                with open(pfad, "wb") as f:
+                    f.write(boese)
+            return sha
+        with mock.patch.object(update, "_sha256", pruefen_dann_tauschen):
+            desktop.tausch_starten(self.daten, self.app, starten=self.start)
+        exe = os.path.join(self.app + desktop.NEU, desktop.EXE)
+        if os.path.exists(exe):
+            with open(exe, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "neu")
 
     def start(self, befehl, umgebung=None):
         """Merkt den Aufruf."""

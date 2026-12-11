@@ -69,18 +69,20 @@ class DruckZeigtTitel(unittest.TestCase):
     def test_kopf_nicht_ganz_ausgeblendet(self):
         liste = re.search(r"\n\s*(header[^{]*)\{display:none!important\}", self.druck()).group(1)
         self.assertNotIn("header,", liste)
-        self.assertIn("header>:not(.titel-allein)", liste)
+        self.assertIn("header>:not(.kopfleiste),.kopfleiste>:not(.titel-allein)", liste)   # seit D12 steht der Titel in der Kopfleiste
 
 
 @unittest.skipUnless(os.path.isfile(os.path.join(HIER, "..", "werkzeuge", "bauen", "wiki_bilder.py")), "nur im Quellprojekt")
 class WikiAusschnittArbeitszeit(unittest.TestCase):
-    """Wiki-Bild „einstellungen-arbeitszeit“ (Handy) war 931 px hoch: Bereich beginnt beim Bundesland, nicht bei der Kartenüberschrift."""
+    """Wiki-Bild „einstellungen-arbeitszeit“ (Handy) war 931 px hoch: Bereich ohne Kartenüberschrift. Seit U7 stehen Bundesland
+    und Homeoffice in eingeklappten Gruppen; das Bild zeigt deren Kopfzeilen mit Kurzwerten."""
 
     def test_bereich_ohne_ueberschrift(self):
+        """Der Bereich nimmt die Gruppen der Karte „Regeln“, nicht deren Überschrift."""
         with open(os.path.join(HIER, "..", "werkzeuge", "bauen", "wiki_bilder.py"), encoding="utf-8") as f:
             zeile = next(z for z in f if '"einstellungen-arbeitszeit"' in z)
         self.assertNotIn("> h2", zeile)
-        self.assertIn("#r-hm", zeile)
+        self.assertIn("#regeln-karte > details.einst-gruppe", zeile)
 
 
 class PauseStempelTaste(unittest.TestCase):

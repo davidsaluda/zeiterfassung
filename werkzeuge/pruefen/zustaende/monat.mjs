@@ -2,7 +2,7 @@
 // Zustände der Seite monat für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {FEST, HINTERGRUND_ZUSTAENDE, SONDER_LAUF, SONDER_ZUSTAND} from "./gemeinsam.mjs";
+import {FEST, SONDER_LAUF, SONDER_ZUSTAND} from "./gemeinsam.mjs";
 import {ALTER_TAG, ALTER_TAG_ANLEGEN, ELTERNZEIT_UEBER_ALTTAG} from "./tag.mjs";
 
 // Tag öffnen (seit 26.11.2026 steht die Karte „Zeiten“ mit offener Tageserfassung immer unter der Karte „Art des Tages“)
@@ -70,11 +70,11 @@ export const DEMO_TAG = [
   // Ohne Jahres-Prognose offen gilt das nicht immer: In der Demo bei 1920 × 900 (Raster, Prognose zu) klebt die Spalte seit der Quote-Ampel nicht und
   // rollt mit der Seite mit; alles bleibt erreichbar (monat/kennzahlen-gerollt).
   ["monat/kennzahlen-passt", "monat", `speicher.s("ho_monat_ansicht", "liste"); jpOffen = true; await zeigen(); await __ruhig();
-    const karte = document.querySelector("#inhalt .monat-grid .links>.card");
-    if (!karte.querySelector("details.jp-auf[open]")) throw new Error("Jahres-Prognose nicht offen");
-    if (karte.scrollHeight > karte.clientHeight + 1) throw new Error("Kennzahlen-Karte rollt in sich: " + (karte.scrollHeight - karte.clientHeight) + " px verdeckt");
+    const karte = document.querySelector("#inhalt .monat-grid .links");   // seit D5 (Plan 09.12.2026) drei Karten: Monat, Prognose, Zähler; gemessen wird die Spalte
+    if (!karte.querySelector(".monat-prognose details.jp-auf[open]")) throw new Error("Jahres-Prognose nicht offen");
+    for (const k of karte.querySelectorAll(":scope>.card")) if (k.scrollHeight > k.clientHeight + 1) throw new Error("Karte rollt in sich: " + (k.scrollHeight - k.clientHeight) + " px verdeckt");
     scrollTo(0, 600); await __ruhig(); await new Promise(r => setTimeout(r, 300));
-    const r = karte.getBoundingClientRect(), klebt = getComputedStyle(karte.parentElement).position === "sticky";
+    const r = karte.getBoundingClientRect(), klebt = getComputedStyle(karte).position === "sticky";
     if (innerWidth >= 1512 && innerHeight >= 900 && !klebt) throw new Error("Kennzahlen-Karte passt bei " + innerHeight + " px Fensterhöhe nicht: " + Math.round(r.height) + " px hoch");   // 1900 × 906 aus der Rückmeldung
     if (scrollY > 0 && klebt && (r.top < 0 || r.bottom > innerHeight)) throw new Error("Kennzahlen-Karte klebt, steht aber nicht ganz im Fenster: " + Math.round(r.top) + " bis " + Math.round(r.bottom) + " px");
     scrollTo(0, 0);`, {nur: "web"}],
@@ -135,11 +135,28 @@ export const DEMO_RASTER = [
     seitenCacheLeeren(); await zeigen(); await __ruhig();
     const l = document.querySelector("#inhalt .legende"), z = (window.monatDaten?.tage || []).find(x => x.datum === d);
     if (!l || !l.innerText.includes("Dienstbefreiung")) throw new Error(\`Legende ohne Dienstbefreiung (\${d}: \${z?.art}, \${l?.innerText})\`);`],
+  // Usability 09.12.2026, U2: Knopf „Monatsnachweis“ desselben Monats neben dem Monats-PDF, auch am Handy sichtbar, 44 px; Ziel ist der Nachweis desselben Monats
+  ["monat/nachweis-knopf", "monat", `const a = document.querySelector("#inhalt .monat-schnell a.nachweis");
+    if (!a?.checkVisibility() || a.getBoundingClientRect().height < 44) throw new Error("Knopf Monatsnachweis fehlt, unsichtbar oder unter 44 px");
+    if (a.getAttribute("href") !== "#/monatsnachweis/" + jahr + "/" + monat) throw new Error("Ziel falsch: " + a.getAttribute("href"));
+    a.scrollIntoView({block: "center"});`],
 ];
 export const DEMO_PROGNOSE = [
   // Prognose-Kasten des Monats (Runde 0c): „Bei diesem Tempo“ steht da (der Fall „nicht mehr ausgleichbar“ steht in der Rot-Phase)
   ["monat/prognose-monat", "monat", `const k = document.querySelector("#inhalt .prognose");
     if (!k || !k.innerText.includes("Bei diesem Tempo")) throw new Error("Prognose-Kasten des Monats ohne „Bei diesem Tempo“");`],
+  // D5 (Plan 09.12.2026): Prognose als eigene Karte, Zähler als Reihen mit dem Monats-PDF als Textknopf im Kopf (ins Bild gerollt)
+  ["monat/karten-entflochten", "monat", `const p = document.querySelector("#inhalt .links>.card.monat-prognose"), z = document.querySelector("#inhalt .monat-zaehler");
+    if (!p || p.querySelector(".hero")) throw new Error("Prognose nicht als eigene Karte");
+    if (!z || z.querySelectorAll(".zaehler>.zeile").length < 3) throw new Error("Zähler nicht als Reihen");
+    const pdf = z.querySelector(".karte-kopf>.pdf"); if (pdf && pdf.getBoundingClientRect().height < 44) throw new Error("Monats-PDF unter 44 px");
+    z.scrollIntoView({block: "center"});`],
+  // Nacharbeit D5: Modul Gleittage aus; die Reihe fehlt, und die letzte sichtbare Reihe hat keinen Trennstrich (vorher behielt Krank ihn)
+  ["monat/zaehler-ohne-gleittage", "monat", `KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), "gleittage"]}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();
+    const z = document.querySelector("#inhalt .monat-zaehler"), reihen = [...(z?.querySelectorAll(".zaehler>.zeile") || [])].filter(r => r.checkVisibility());
+    if (!reihen.length || reihen.some(r => r.innerText.includes("Gleittage"))) throw new Error("Zähler fehlen oder Gleittage trotz Modul aus");
+    if (parseFloat(getComputedStyle(reihen.at(-1)).borderBottomWidth)) throw new Error("letzte sichtbare Reihe mit Trennstrich");
+    z.scrollIntoView({block: "center"});`],
 ];
 // Quote-Ampel (A6, 25.11.2026): Antwort von GET /api/quote/ampel nur fürs Bild auf die Stufe gesetzt (die Daten bleiben), Seite neu, Ampel mit Zeichen und Wort da.
 const QUOTE_ANTWORT = {
@@ -169,10 +186,12 @@ export const DEMO_QUOTE_AMPEL = [
     if (!e || !e.innerText.includes("Nicht zu halten") || !e.querySelector("svg")) throw new Error("Quote-Ampel rot fehlt oder ohne Zeichen und Wort");
     if (!document.querySelector("#inhalt .hero .chip.rot")?.innerText.includes("Über der")) throw new Error("Kopf des Monats nicht über der Grenze neben roter Ampel");
     ${QUOTE_GLEICH}`, {vorher: MONAT_NUR_HO}],
-  // Auftrag 29.11. ampel: die Ampel des Monats steht in der Karte direkt über dem Ring
+  // Plan 09.12.2026 (D2, D3; Name von früher): die Ampel des Monats steht im Kopf neben dem Ring, der Ring trägt ihre Farbe (gelb)
   ["monat/ampel-ueber-ring", "monat", `${QUOTE_ZWEI}
-    const a = document.querySelector('#inhalt div.quote-ampel[data-ampel="monat"]');
-    if (!a || !a.nextElementSibling?.matches(".hero")) throw new Error("Ampel Monat steht nicht direkt über dem Ring");`],
+    const a = document.querySelector('#inhalt .hero .txt div.quote-ampel.ampel-gelb[data-ampel="monat"]'), f = a?.closest(".hero").querySelector(".ring .fort");
+    if (!a) throw new Error("Ampel Monat steht nicht neben dem Ring");
+    const p = document.createElement("i"); p.style.color = "var(--gelb)"; a.append(p); const soll = getComputedStyle(p).color; p.remove();
+    if (f && getComputedStyle(f).stroke !== soll) throw new Error("Ring nicht in der Farbe der gelben Ampel");`],
 ];
 export const ROT_PROGNOSE = [
   // „nicht mehr ausgleichbar“ (Runde 0c): Monat schon über der Grenze, die Antwort des Dienstes wird nur fürs Bild so verändert, als reichten auch alle Rest-Tage im Büro nicht
@@ -184,9 +203,8 @@ export const ROT_PROGNOSE = [
     if (!k || !k.innerText.includes("Auch mit Büro an allen restlichen Tagen")) throw new Error("Hinweis „nicht mehr ausgleichbar“ fehlt: " + (k ? k.innerText : "kein Kasten"));
     if (/brauchst du noch/.test(k.innerText)) throw new Error("unmögliche Anweisung im Prognose-Kasten: " + k.innerText);`]
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("monat")];
-export const DEMO_HINTERGRUND = HINTERGRUND_ZUSTAENDE("monat");   // Hintergründe zur Wahl (26.11.2026)
 // Auftrag 29.11. tagleer (P9): Der Monat zeigt nie eine Leerkarte und hat keinen Knopf „Heute eintragen“; Beispiel März 2027 ohne Eintrag: nur der Kalender
 export const DEMO_TAGLEER = [
   ["monat/leer-zukunft", "monat", `history.replaceState(history.state, "", zeitAdresse("monat", "2027-03-01")); await zeigen(); await __ruhig();

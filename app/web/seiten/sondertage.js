@@ -20,7 +20,7 @@ function sondertageKarten(u) {
 // sichtbar wie Sonderurlaub und Kind krank (auch mit 0).
 const befreitKarte = u => !modulAn("dienstbefreiung") ? "" : karteMitTitel("so-befreit-t", `${BEFREIT_NAME} ${jahr}`, `${wertZeile("Ganze Tage", u.dienstbefreiung)}
     ${wertZeile("Stundenweise", `${zeitText(u.befreit_min)} an ${anzahl(u.befreit_tage, "Tag", "Tagen")}`)}
-    <p class="hinweis">Einen ganzen Tag trägst du am Tag unter „Mehr“ ein, Stunden (z. B. Arzttermin) im Feld „${BEFREIT_NAME}“ bei den Zeiten. Es gibt kein Limit.</p>`, {mehr: md("dienstbefreiung")});
+    <p class="hinweis">Einen ganzen Tag trägst du am Tag unter „Mehr“ ein, Stunden (z. B. Arzttermin, Feuerwehr, Ehrenamt) im Feld „${BEFREIT_NAME}“ bei den Zeiten. Es gibt kein Limit.</p>`, {mehr: md("dienstbefreiung")});
 // Tabelle Tag/Dauer einer Liste des Freizeitkontos; alle Texte vom Server maskiert.
 const freizeitTabelle = (zeilen, name) => tabelleHtml(["Tag", "Dauer"], zeilen.map(z => `<tr><td>${esc(z.text)}</td><td>${esc(z.dauer)}</td></tr>`).join(""), {label: name});
 // Liste „Geleistet“ oder „Genommen“ mit Summe, neueste zuerst; nach FREIZEIT_LISTE_MAX Tagen der Rest hinter „Alle zeigen“, leer mit Hinweis.

@@ -8,8 +8,9 @@ let kNr = 0;                                                           // fortla
 function kachelKopf(titel, ziel, id = "", name = "") {
   return `<span class="kachel-kopf"><a class="kachel-link" href="#/${ziel}"${id ? ` aria-describedby="${id}-w ${id}-z"` : ""}${name ? ` aria-label="${esc(name)}"` : ""}>${titel}</a></span>`;
 }
-// Klickbare Kachel mit Titel, Wert, Zusatz und Ziel (optional Klasse, Modul für das Ausblenden und Verlauf). Der Verlauf ist ein eigenes Kind hinter dem Zusatz,
-// damit er in einer gestreckten Kachel an den unteren Rand rücken kann (start.css); sein Satz für den Screenreader gehört in sub.
+// Klickbare Kachel mit Titel, Wert, Zusatz und Ziel (optional Klasse, Modul für das Ausblenden und verlauf). verlauf: Bild unter dem Wert (Gleitzeit-Verlauf
+// oder Fortschrittsbalken), ein eigenes Kind hinter dem Zusatz, damit es in einer gestreckten Kachel an den unteren Rand rücken kann (start.css);
+// sein Satz für den Screenreader gehört in sub.
 function kachel(titel, wert, sub, ziel, klasse = "", modul = "", verlauf = "") {
   const id = "k" + (++kNr);
   return `<div class="card kachel klickbar ${klasse}"${modul && md(modul)}>${kachelKopf(titel, ziel, id)}<b id="${id}-w">${wert}</b><small id="${id}-z">${sub}</small>${verlauf}</div>`;

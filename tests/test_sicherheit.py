@@ -2068,17 +2068,19 @@ class BauwerkzeugeFestgelegt(unittest.TestCase):
     def test_eine_dateiliste_ein_ausdruck(self):
         """Festlegung B5: index.html ist die eine Liste der Oberfläche. webtext liest sie für die Verbotsprüfungen der Tests, das Sammelskript und die
         Windows-Prüfung mit demselben Ausdruck wie web_bauen; keines liest eine feste app.js oder style.css (sonst fiele ein Skript still aus der Prüfung).
-        pruef_design und buendel (Dienst und web_bauen: Bündel und Versions-Kennung) haben je eine Kopie des Ausdrucks:
-        verglichen wird ihr Quelltext, ohne die Bau-Werkzeuge einzubinden."""
+        Der Ausdruck steht nur in app/buendel.py (Dienst und web_bauen: Bündel und Versions-Kennung); webtext und pruef_design nehmen ihn von dort,
+        keine Kopie. Verglichen wird der Quelltext, ohne die Bau-Werkzeuge einzubinden."""
         wurzel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-        kopien = {"pruef_design.py": (webtext.SKRIPT,), "app/buendel.py": (webtext.SKRIPT, webtext.STIL)}
-        for name, ausdruecke in kopien.items():
+        self.assertIsNotNone(webtext.SKRIPT.fullmatch('<script src="seiten/monat.js"></script>'))
+        self.assertIsNotNone(webtext.STIL.fullmatch('<link rel="stylesheet" href="themen/glas.css">'))
+        for name, ausdruecke in {"app/buendel.py": ("<script", "<link"), "pruef_design.py": (), "tests/webtext.py": ()}.items():
             if not os.path.exists(os.path.join(wurzel, name)):
                 continue                                                          # nur im Quellprojekt
             with open(os.path.join(wurzel, name), encoding="utf-8") as f:
                 text = f.read()
-            for ausdruck in ausdruecke:
-                self.assertIn(f"re.compile(r'{ausdruck.pattern}')", text, name)
+            self.assertEqual(sorted(re.findall(r"re\.compile\(r'(<\w+) ", text)), sorted(ausdruecke), name)
+            if not ausdruecke:
+                self.assertIn("buendel.SKRIPT", text, name)
         for name in ("werkzeuge/bauen/fertige_apps.py", "werkzeuge/pruefen/pruef_windows_app.py"):
             if not os.path.exists(os.path.join(wurzel, name)):
                 continue                                                          # nur im Quellprojekt
@@ -3029,7 +3031,8 @@ class NeueRoutenSchutz(unittest.TestCase):
                   ("POST", "/api/abschnitt", {"von": "2031-01-01", "bis": "2031-12-31", "arbeitstage": "Mo", "stunden_je_tag": {"Mo'--": "8:00"}}),
                   ("PUT", "/api/startwerte", {"ab": "2031-02-30"}), ("PUT", "/api/startwerte", {"ab": "2031-01-01", "ho": "<script>" * 20}),
                   ("GET", "/api/startwerte?ab=2031-02-30", None), ("PUT", "/api/nachweiskopf", {"name": "<script>" * 20}),
-                  ("PUT", "/api/einrichtung", {"stand": "<script>"}), ("GET", "/api/feiertage/2201", None),
+                  ("PUT", "/api/einrichtung", {"stand": "<script>"}), ("PUT", "/api/einrichtung", {"stand": "fertig", "seit": "<script>" * 20}),
+                  ("PUT", "/api/einrichtung", {"stand": "fertig", "seit": ["heute"]}), ("GET", "/api/feiertage/2201", None),
                   ("PUT", "/api/kappung/2031", {"uebernahme": "<script>" * 20}), ("PUT", "/api/kappung/2031", {"uebernahme": 5}),
                   ("PUT", "/api/kappung/2031", {"uebernahme": "1000:00"}), ("PUT", "/api/kappung/2031", {"uebernahme": "-1:00"}), ("GET", "/api/kappung/2201", None))
         for methode, pfad, daten in faelle:
@@ -3098,6 +3101,14 @@ class NeueRoutenSchutz(unittest.TestCase):
             s, antwort = self.js("PUT", "/api/update", {"an": False}, {"Content-Type": "application/json", **kopf})
             self.assertEqual((s, antwort), (403, {"fehler": "Das darf nur ein Admin."}))
         self.assertIs(sicherung.geraet_lesen(self.ordner)["update_pruefen"], True)
+
+    def test_einrichtung_seit_falsch_schreibt_nichts(self):
+        """U5: Ein falsches „seit“ bei PUT /api/einrichtung schreibt weder den Stand noch den Tag der Einrichtung."""
+        self.addCleanup(self.db.meta_loeschen, "einrichtung")                      # die Klasse teilt sich eine Datenbank
+        s, _ = self.js("PUT", "/api/einrichtung", {"stand": "fertig", "seit": "gestern"})
+        self.assertEqual((s, self.db.einrichtung_stand(), self.db.einrichtung_ab()), (400, "", None))
+        s, _ = self.js("PUT", "/api/einrichtung", {"stand": "fertig", "seit": "jahresbeginn"})
+        self.assertEqual((s, self.db.einrichtung_stand(), self.db.einrichtung_ab()), (200, "fertig", None))
 
     def test_demo_aendert_die_einrichtung_nicht(self):
         """Fund K2-Gegenprüfung: Im Demo-Modus schreibt PUT /api/einrichtung nicht in die echte Datenbank (wie die Startwerte)."""
@@ -4726,7 +4737,7 @@ class AnmeldedienstUebernahmeAdminTest(AnmeldedienstBasis):
         """Admin benennt sich um, eine andere Person nimmt den alten Namen, der Admin wird per Befehl gelöscht: Beim nächsten Start
         wird die andere Person nicht Admin."""
         eintrag = self.uebernahme()
-        self.assertEqual(len(self.uebernehmen(eintrag)), 1)                                  # nur der Einmal-Code der neuen Person
+        self.assertEqual(len(self.uebernehmen(eintrag)), 1)                                  # nur „übernommen“ für die neue Person
         admin = anmeldedienst.personen_lesen(self.liste)[0]
         self.assertTrue(admin.get("admin"))
         anmeldedienst.benutzer_setzen(self.liste, admin["kennung"], "erik2")
@@ -4757,13 +4768,19 @@ class AnmeldedienstUebernahmeCodeTest(AnmeldedienstBasis):
     Protokoll bzw. von der Konsole hat; sonst gehörte ein frisch übernommener Admin dem, der die Anmeldeseite zuerst erreicht."""
 
     def test_uebernahme_braucht_code(self):
-        """Die Übernahme meldet den Code (nur sein sha256 steht in der Liste); ohne Code 401 ohne Sitzung, mit Code angemeldet."""
+        """Die Übernahme nennt im Protokoll nur den Befehl einmal-code (Sicherheit Nr. 6); der zeigt den Code auf seiner Konsole, in der Liste steht
+        nur sein sha256. Ohne Code 401 ohne Sitzung, mit Code angemeldet."""
         self.starten("anna")
-        meldungen = anmeldedienst.uebernehmen(self.liste, f"erik={os.path.join(self.tmp, 'uebernahme', 'erik')}{anmeldedienst.ADMIN_ZUSATZ}",
-                                              [os.path.join(self.tmp, "uebernahme")])
+        anmeldedienst.uebernehmen(self.liste, f"erik={os.path.join(self.tmp, 'uebernahme', 'erik')}{anmeldedienst.ADMIN_ZUSATZ}",
+                                  [os.path.join(self.tmp, "uebernahme")])
+        meldungen = [m for m in anmeldedienst.codes_nachtragen(self.liste) if "„erik“" in m]            # wie dienst(): Befehl je Person einmal
         self.assertEqual(len(meldungen), 1)
-        code = ad_code_aus(meldungen[0])
-        self.assertTrue(code, meldungen)
+        erik = next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "erik")
+        self.assertIn(f"einmal-code {erik['kennung']}", meldungen[0])
+        with mock.patch("builtins.print") as ausgabe:
+            self.assertEqual(anmeldedienst.main(["einmal-code", erik["kennung"]], daten=os.path.dirname(self.liste)), 0)
+        code = ad_code_aus(" ".join(str(a) for c in ausgabe.call_args_list for a in c.args))
+        self.assertTrue(code)
         erik = next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "erik")
         self.assertEqual(erik.get("einmal_hash"), anmeldedienst.schluessel_hash(code))
         self.pf.personen = anmeldedienst.personen_lesen(self.liste)
@@ -4807,11 +4824,11 @@ const lokalesNetzSichern = async () => true;   // ohne Hülle (darstellung.js): 
 
 @MIT_NODE
 class KoppelnNurNachRueckfrage(unittest.TestCase):
-    """U25: Bei 409 (Gerät synchronisiert schon mit dem eigenen Server) fragt die Oberfläche; „bestaetigt“ geht nur nach „Trotzdem koppeln“ mit."""
+    """U25: Bei 409 (Gerät synchronisiert schon mit dem eigenen Server) fragt die Oberfläche; „bestaetigt“ geht nur nach „Gerät trotzdem koppeln“ mit."""
 
     def test_ja_sendet_bestaetigung(self):
         r = koppeln(409, True)
-        self.assertEqual(r["fragen"], ["Trotzdem koppeln"])
+        self.assertEqual(r["fragen"], ["Gerät trotzdem koppeln"])           # U23: Knopf mit Gegenstand
         self.assertEqual(r["gesendet"], [{"code": CODE}, {"code": CODE, "bestaetigt": True}])
 
     def test_abbrechen_sendet_nichts_mehr(self):
@@ -5401,6 +5418,24 @@ class NurEigeneMeldungenAnDenBrowser(MitDienstK3):
         for stelle, methode, pfad, daten in faelle:
             with self.subTest(stelle=stelle), mock.patch.dict(os.environ, HO_PLATTFORM="desktop") if pfad == "/api/update" else contextlib.nullcontext():
                 self.assertEqual(self.intern(stelle, methode, pfad, daten), (400, server.UNGUELTIGE_EINGABE))
+
+    def test_protokoll_ohne_meldungstext_und_datum(self):
+        """Sicherheit Nr. 9: Ins Protokoll kommen nur Art, Routenmuster und Traceback ohne Meldungstext (der trägt oft Eingaben wie eine Notiz);
+        der volle Text nur mit HO_DEBUG=1."""
+        from daten import protokoll
+        for debug, sichtbar in (("", False), ("1", True)):
+            protokoll.zuruecksetzen()
+            gedruckt = []
+            with self.subTest(debug=debug), mock.patch.dict(os.environ, HO_DEBUG=debug), \
+                    mock.patch("kern.bericht.woche", side_effect=ValueError("Notiz-Marke-7")), \
+                    mock.patch("builtins.print", lambda *a, **k: gedruckt.append(" ".join(map(str, a)))):
+                self.assertEqual(self.roh("GET", "/api/woche/2031/2")[0], 500)
+                text = "\n".join(gedruckt)
+                self.assertIn("Fehler bei GET /api/woche", text)
+                self.assertIn("ValueError", text)
+                self.assertIn("Traceback", text)
+                self.assertEqual("Notiz-Marke-7" in text, sichtbar)
+                self.assertEqual("/api/woche/2031" in text, sichtbar)
 
     def test_interner_valueerror_beim_lesen(self):
         self.assertEqual(self.intern("kern.bericht.woche", "GET", "/api/woche/2031/2"), (500, server.INTERNER_FEHLER))
@@ -7178,13 +7213,15 @@ class OffenesKontoVerraetSichNicht(AnmeldedienstBasis):
         self.assertEqual(self.anmelden(self.ids["alt"], AD_NEU_PW, AD_ADRESSE_A, passwort2=AD_NEU_PW)[0], 401)
         self.assertEqual(self.anmelden(self.ids["alt"], AD_NEU_PW, AD_ADRESSE_A, passwort2=AD_NEU_PW, code="")[0], 401)
 
-    def test_start_traegt_fehlende_codes_nach(self):
-        """Beim Start bekommt jedes offene Konto ohne Code einen Einmal-Code (Meldung fürs Protokoll mit Benutzer und Code); danach gilt er."""
+    def test_start_nennt_den_befehl_fuer_fehlende_codes(self):
+        """Beim Start nennt das Protokoll jedes offene Konto ohne Code mit dem Befehl einmal-code (Sicherheit Nr. 6: nie den Code selbst);
+        der Befehl gibt einen, danach gilt er."""
         self.anlegen("alt", passwort=None)
         meldungen = anmeldedienst.codes_nachtragen(self.liste)
         self.assertEqual(len(meldungen), 1)
-        code = meldungen[0].rsplit(" ", 1)[1]
         self.assertIn("„alt“", meldungen[0])
+        self.assertIn(f"einmal-code {self.ids['alt']}", meldungen[0])
+        code, _ = anmeldedienst.einmal_code_geben(self.liste, self.ids["alt"])
         self.assertEqual(anmeldedienst.codes_nachtragen(self.liste), [])
         self.pf.personen = anmeldedienst.personen_lesen(self.liste)
         self.assertEqual(self.anmelden(self.ids["alt"], AD_NEU_PW, AD_ADRESSE_A, passwort2=AD_NEU_PW, code=code)[0], 200)
@@ -7717,8 +7754,8 @@ class AblageGrenzeNachDemNachweis0812(unittest.TestCase):
         self.assertEqual((s, a.get("kennung")), (403, sicherung.NACHWEIS_KENNUNG))
         self.assertNotIn("Geräte", a["fehler"])
 
-    def test_server_ohne_passwort_liest_wie_bisher(self):
-        """Lesen bleibt: Die Liste antwortet ohne Ankündigung (kein Salz), eine vorhandene Datei lässt sich holen."""
+    def test_server_ohne_passwort_gibt_keine_datei_heraus(self):
+        """Die Liste antwortet ohne Ankündigung (kein Salz); eine vorhandene Datei gibt der Server seit 10.12.2026 (S2, Lese-Nachweis) ohne Passwort nicht heraus."""
         geraet = "00000000000000e4"
         name = sicherung.sync_name(geraet)
         roh, _ = self.datei(geraet)
@@ -7727,7 +7764,8 @@ class AblageGrenzeNachDemNachweis0812(unittest.TestCase):
         s, _, liste = self.roh_get("/api/ablage")
         self.assertEqual(s, 200)
         self.assertNotIn("nachweis", json.loads(liste))
-        self.assertEqual(self.roh_get("/api/ablage/" + name)[2], roh)
+        s, _, antwort = self.roh_get("/api/ablage/" + name)
+        self.assertEqual((s, json.loads(antwort)["fehler"]), (403, sicherung.ABLAGE_OHNE_PASSWORT))
 
     def test_erstes_geraet_nach_passwort_am_server(self):
         """Einrichtung des ersten Geräts: Ohne Passwort am Server weist die Ablage ab und das Gerät sagt, dass dort erst ein Passwort fehlt
@@ -7826,6 +7864,49 @@ class RatenlimitNurBei403(unittest.TestCase):
         self.assertEqual(sicherung._ratenlimit(403, {"X-RateLimit-Remaining": "12"}.get), 403)
 
 
+class ProtokollOhneEingaben(unittest.TestCase):
+    """Sicherheit Nr. 9: Sync-Fehler und abgelehntes Wiederherstellen schreiben nur Art und Traceback ohne Meldungstext ins Protokoll."""
+
+    def gedruckt(self, aufruf, debug="") -> str:
+        """Führt aufruf aus und liefert alles, was dabei auf stdout ging."""
+        from daten import protokoll
+        protokoll.zuruecksetzen()
+        aus = io.StringIO()
+        with mock.patch.dict(os.environ, HO_DEBUG=debug), contextlib.redirect_stdout(aus):
+            aufruf()
+        return aus.getvalue()
+
+    def test_sync_fehler_ohne_text(self):
+        text = self.gedruckt(lambda: sync.fehlertext(ValueError("Notiz-Marke-8")))
+        self.assertIn("ValueError", text)
+        self.assertNotIn("Notiz-Marke-8", text)
+        self.assertIn("Notiz-Marke-8", self.gedruckt(lambda: sync.fehlertext(ValueError("Notiz-Marke-8")), debug="1"))
+
+    def test_fehlertext_mit_traceback_ohne_meldung(self):
+        from daten import protokoll
+        try:
+            raise KeyError("Notiz-Marke-9")
+        except KeyError as e:
+            fehler = e
+        with mock.patch.dict(os.environ, HO_DEBUG=""):
+            kurz = protokoll.fehler_text(fehler)
+        self.assertIn("KeyError", kurz)
+        self.assertIn("test_fehlertext_mit_traceback_ohne_meldung", kurz)
+        self.assertNotIn("Notiz-Marke-9", kurz)
+
+    def test_wiederherstellen_abgelehnt_ohne_text(self):
+        """Die Umstellung einer eingespielten Datei scheitert mit einer Meldung samt Eingabe: im Protokoll nur die Art."""
+        with tempfile.TemporaryDirectory() as ordner:
+            d = dbmod.Db(os.path.join(ordner, "z.db"))
+            quelle = os.path.join(ordner, "quelle.db")
+            with open(quelle, "wb") as f:
+                f.write(d.sicherung_bytes())
+            with mock.patch.object(dbmod.Db, "_eingespielt_umstellen", side_effect=ValueError("Notiz-Marke-10")):
+                text = self.gedruckt(lambda: self.assertRaises(ValueError, d.wiederherstellen, quelle, os.path.join(ordner, "sich")))
+        self.assertIn("Wiederherstellen abgelehnt: ValueError", text)
+        self.assertNotIn("Notiz-Marke-10", text)
+
+
 class UpdateLadenFaden(unittest.TestCase):
     """server._laden_starten (Selbst-Update im eigenen Faden): Ein Fehler beim Laden kommt nur mit seiner Art ins Protokoll, der Merker wird wieder frei."""
 
@@ -7837,3 +7918,58 @@ class UpdateLadenFaden(unittest.TestCase):
         self.assertNotIn("geheim", aus.getvalue())
         self.assertTrue(server._UPDATE_LAEDT.acquire(blocking=False))
         server._UPDATE_LAEDT.release()
+
+
+class PauseMerkerSchutz(unittest.TestCase):
+    """U21 (10.12.2026): Der Merker der Pause hält nur Werte, die der Dienst selbst bestimmt (Tag, gebuchtes Ende, Ort); Eingaben des Aufrufs
+    (Text in „ende“, fremde Felder) landen nie darin, GET /api/stempel gibt nur datum, seit und art heraus, und der Schlüssel wandert nicht in den Sync."""
+
+    def setUp(self):
+        """Dienst mit fester Uhr (12:00) ohne Regelarbeitszeit; Stempeluhr seit 08:00."""
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from test_kern_routen import MitDienst, uhr_anhalten
+        self.dienst = MitDienst("setUp")
+        self.dienst.setUp()
+        self.addCleanup(self.dienst.doCleanups)
+        uhr_anhalten(self)
+        konfig.setzen({"regelzeit_an": False})
+        self.addCleanup(konfig.zuruecksetzen)
+        self.dienst.gut("POST", "/api/stempel", {"aktion": "start", "art": "ho", "beginn": "08:00"})
+
+    def test_nur_eigene_werte_im_merker(self):
+        from daten import stempel
+        r = self.dienst.js("POST", "/api/stempel", {"aktion": "stop", "ende": "10:30<b>", "pause": 0, "als_pause": True, "bis": 9999})
+        self.assertEqual(r[0], 400)                                   # unlesbares Ende: nichts gebucht, nichts gemerkt
+        self.assertIsNone(self.dienst.db.meta_lesen(stempel.PAUSE_META))
+        self.dienst.gut("POST", "/api/stempel", {"aktion": "stop", "ende": "10:30", "pause": 0, "als_pause": True, "bis": 9999, "seit": "<b>"})
+        gemerkt = json.loads(self.dienst.db.meta_lesen(stempel.PAUSE_META))
+        self.assertEqual(gemerkt, {"datum": "2026-12-01", "seit": "10:30", "art": "ho", "bis": 630})
+        self.assertEqual(self.dienst.gut("GET", "/api/stempel")["pause"], {"datum": "2026-12-01", "seit": "10:30", "art": "ho"})
+        self.assertIsNone(dbmod.SYNC_META.fullmatch(stempel.PAUSE_META))
+
+
+class EineDateiwahlSchutz(unittest.TestCase):
+    """U4 (10.12.2026): Eine Dateiwahl für .db und .zsich. Beide Wege fragen vor dem Senden nach, senden bestaetigt: true, prüfen 5 MB, und der
+    Dateiname erscheint nur in der Rückfrage (Text, kein HTML); das Passwort steht in einem Passwortfeld."""
+
+    def test_beide_wege_mit_rueckfrage(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from webtext import block, lesen
+        js = lesen("seiten/sicherung.js")
+        for kopf in ("async function wiederherstellen(", "async function handyWiederDatei("):
+            rumpf = block(js, kopf)
+            with self.subTest(kopf):
+                self.assertLess(rumpf.index("datei.size > 5 * 1024 * 1024"), rumpf.index("await frage("))
+                self.assertLess(rumpf.index("await frage("), rumpf.index('api("POST"'))
+                self.assertIn("bestaetigt: true", rumpf)
+                self.assertNotIn("innerHTML = `", rumpf)
+        self.assertIn('<input type="password" id="wh-pw"', js)
+
+    def test_zsich_nur_in_den_handy_fassungen(self):
+        """Die Dateiwahl nimmt .zsich nur in Android und der Web-App (dort gibt es /api/handysicherung); Server und Windows bleiben bei .db."""
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from webtext import lesen
+        js = lesen("seiten/sicherung.js")
+        self.assertIn('if (ZSICH_FASSUNGEN.includes(s.plattform)) zsichErlauben();', js)
+        self.assertIn('const ZSICH_FASSUNGEN = ["android", "browser"];', js)
+

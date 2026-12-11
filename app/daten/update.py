@@ -45,6 +45,7 @@ VERSION_FORM = re.compile(r"\d{8}\.\d{4}", re.ASCII)          # wie urheber.VERS
 TAG = re.compile(r"v?(" + VERSION_FORM.pattern + ")", re.ASCII)   # Form der Release-Tags (git: v20261118.1825)
 MAX_ANTWORT = 256 * 1024                                     # längere Antworten gelten als unlesbar
 ZEITLIMIT = 10                                               # Sekunden
+ERGEBNIS_NEU, ERGEBNIS_AKTUELL, ERGEBNIS_FEHLER = "neu", "aktuell", "fehler"   # Antwort von jetzt_pruefen (Feld „ergebnis“ von POST /api/update/pruefen)
 KOPF = {"Accept": "application/vnd.github+json", "User-Agent": "Zeiterfassung"}     # neutral: ohne Version, ohne Gerätekennung
 KOPF_LADEN = {"Accept": "application/octet-stream", "User-Agent": "Zeiterfassung"}
 
@@ -199,16 +200,31 @@ def pruefen(daten: str, heute: date, anfrage=_anfrage):
     g = sicherung.geraet_lesen(daten)
     if not faellig(g, heute):
         return hinweis(g)
-    g = sicherung.geraet_aendern(daten, update_versuch=heute.isoformat())
+    _fragen(daten, heute, anfrage)
+    return hinweis(sicherung.geraet_lesen(daten))
+
+
+def jetzt_pruefen(daten: str, heute: date, anfrage=_anfrage) -> str:
+    """Knopf „Jetzt auf Update prüfen“: fragt sofort, ohne Prüfabstand und auch bei ausgeschalteter Automatik (ein ausdrücklicher Wunsch der Person),
+    dieselbe Adresse wie pruefen und merkt das Ergebnis genauso. Rückgabe: ERGEBNIS_NEU (GitHub meldet eine höhere als die eigene Version),
+    ERGEBNIS_AKTUELL (auch eine schon installierte oder abgelehnte Version, wie stand().neuer) oder ERGEBNIS_FEHLER (keine Verbindung,
+    Fehlantwort, unlesbarer Tag). Andere Fehler der Verbindung gehen an den Aufrufer."""
+    tag = _fragen(daten, heute, anfrage)
+    return ERGEBNIS_FEHLER if not tag else ERGEBNIS_NEU if _neuer(tag, sicherung.geraet_lesen(daten)) else ERGEBNIS_AKTUELL
+
+
+def _fragen(daten: str, heute: date, anfrage):
+    """Eine Abfrage an _quelle()["api"]: update_versuch = heute steht schon vorher, eine Antwort 200 mit gültigem tag_name setzt update_zuletzt,
+    update_neueste und update_paket. Rückgabe: die gemeldete Version oder None (OSError ohne Verbindung, Fehlantwort, unlesbar)."""
+    sicherung.geraet_aendern(daten, update_versuch=heute.isoformat())
     try:
         status, roh = anfrage(_quelle()["api"])
     except OSError:
-        return hinweis(g)
+        return None
     tag = tag_lesen(roh) if status == 200 else None
-    if not tag:
-        return hinweis(g)
-    return hinweis(sicherung.geraet_aendern(daten, update_zuletzt=heute.isoformat(), update_neueste=tag,
-                                            update_paket=paket_aus(roh, tag, konfig.plattform())))
+    if tag:
+        sicherung.geraet_aendern(daten, update_zuletzt=heute.isoformat(), update_neueste=tag, update_paket=paket_aus(roh, tag, konfig.plattform()))
+    return tag
 
 
 def hinweis(g: dict):
@@ -491,7 +507,7 @@ def _laden(daten: str, paket: dict, plattform: str, app, holen) -> dict:
         raise UpdateFehler("signatur")
     if plattform == "desktop":
         zip_pruefen(ziel)
-    return {"version": paket["version"], "datei": paket["datei"], "sha256": sha, "groesse": paket["groesse"]}
+    return {"version": paket["version"], "datei": paket["datei"], "sha256": sha, "groesse": paket["groesse"], "sig": base64.b64encode(sig).decode()}
 
 
 def bereit(daten: str, mit_summe: bool = True):
@@ -508,6 +524,24 @@ def bereit(daten: str, mit_summe: bool = True):
     _aufraeumen(daten)
     sicherung.geraet_aendern(daten, update_bereit=None)
     return None
+
+
+def gepruefter_inhalt(daten: str, b: dict) -> bytes:
+    """Direkt vor dem Entpacken (Windows): liest das bereite Paket b einmal in den Speicher und prüft genau diese Bytes erneut: Größe, SHA-256 und
+    die Ed25519-Signatur aus update_bereit. Wer nur in den Datenordner schreiben kann, bringt so kein eigenes Paket ins App-Verzeichnis, und ein
+    Tausch der Datei nach der Prüfung wirkt nicht. -> Inhalt. Fehler: UpdateFehler("zip") bei geänderter Datei, ("signatur") ohne gültige Signatur,
+    ("tausch") ohne Feld „sig“: von einer älteren Fassung geladen, also neu laden statt die Version zu sperren."""
+    if not isinstance(b.get("sig"), str):
+        raise UpdateFehler("tausch")
+    with open(os.path.join(_ordner(daten), b["datei"]), "rb") as f:
+        inhalt = f.read(MAX_PAKET + 1)
+    sha = hashlib.sha256(inhalt).hexdigest()
+    if len(inhalt) != b["groesse"] or sha != b["sha256"]:
+        raise UpdateFehler("zip")
+    sig = _sig_lesen(b["sig"].encode("ascii", "replace"))
+    if sig is None or not signatur.pruefen(_quelle()["schluessel"], sig, nachricht(b["version"], b["datei"], sha)):
+        raise UpdateFehler("signatur")
+    return inhalt
 
 
 def paket_pfad(daten: str) -> str:
@@ -592,8 +626,8 @@ def zip_pruefen(pfad: str) -> None:
         raise UpdateFehler("zip") from None
 
 
-def entpacken(zip_pfad: str, ziel: str) -> None:
-    """Entpackt das geprüfte Windows-Paket nach ziel (ohne den Kopfordner „Zeiterfassung/“). ziel darf nicht existieren.
+def entpacken(zip_pfad, ziel: str) -> None:
+    """Entpackt das geprüfte Windows-Paket (Pfad oder Datei-Objekt, etwa io.BytesIO aus gepruefter_inhalt) nach ziel (ohne den Kopfordner „Zeiterfassung/“). ziel darf nicht existieren.
     Fehler: UpdateFehler("zip") bei beschädigtem Inhalt; OSError bei einem Dateifehler (ziel gibt es schon, Platte voll), der vorübergehend sein kann.
     ziel ist danach entfernt, außer es gab ihn schon."""
     if os.path.lexists(ziel):

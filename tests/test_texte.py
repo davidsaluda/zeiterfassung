@@ -3,7 +3,6 @@
 Die CSV-Kopfzeile ist Text für die Person und heißt `buero`, `buero_minuten`; JSON- und XML-Schlüssel behalten den alten Namen (Schnittstelle S18a).
 Alle Exporte (CSV, Excel, PDF, Word beim Monatsnachweis, Kalender) werden einmal aus dem Prüfdatensatz erzeugt und nach alten Wörtern durchsucht."""
 import io
-import json
 import os
 import re
 import unittest
@@ -71,7 +70,7 @@ class CsvKopf(unittest.TestCase):
     def test_json_schluessel_bleiben(self):
         """Schnittstelle S18a: Wer das JSON der Tage liest, findet die Felder unter dem alten Namen."""
         zeilen = export.alle_tage(self.db)
-        self.assertIn("dienststelle_minuten", json.loads(export.zu_json({"tage": zeilen}))["tage"][0])
+        self.assertIn("dienststelle_minuten", zeilen[0])
         self.assertEqual(set(export.CSV_KOPF), {"dienststelle", "dienststelle_minuten"})
 
 

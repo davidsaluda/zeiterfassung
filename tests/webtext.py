@@ -5,16 +5,27 @@ Die Oberfläche (app/web) besteht aus klassischen Skripten und Stilen; index.htm
 für alle Werkzeuge). Die Tests prüfen Texte, Zählungen und Reihenfolgen über die ganze Oberfläche, nicht je Datei: lesen("app.js") liefert alle
 Skripte hintereinander, lesen("style.css") alle Stile, so wie der Browser sie lädt. Damit bleibt derselbe Test grün, ob die Oberfläche in einer
 Datei steht oder in vielen (auch in Unterordnern)."""
+import importlib.util
 import os
 import re
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "web")
+
+
+def _buendel():
+    """app/buendel.py über den Dateipfad: Werkzeuge und Prüfläufe binden webtext auch nur mit tests/ im Suchpfad ein."""
+    spec = importlib.util.spec_from_file_location("buendel", os.path.join(WEB, "..", "buendel.py"))
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+buendel = _buendel()
 GESAMT_SKRIPT = "app.js"                                       # Name für „alle Skripte“; früher stand alles in dieser einen Datei
 GESAMT_STIL = "style.css"                                      # Name für „alle Stile“
-# Festlegung B5: der eine Ausdruck für die Liste in index.html (Quelltext, ohne ?v=). Hier definiert, weil diese Datei beim Laden nichts ausführt;
-# Werkzeuge (fertige_apps.py, pruef_windows_app.py) binden sie ein.
-SKRIPT = re.compile(r'<script src="([A-Za-z0-9_./-]+\.js)"></script>')
-STIL = re.compile(r'<link rel="stylesheet" href="([A-Za-z0-9_./-]+\.css)">')
+# Festlegung B5: der eine Ausdruck für die Liste in index.html (Quelltext, ohne ?v=) steht in app/buendel.py; Werkzeuge (fertige_apps.py,
+# pruef_windows_app.py) binden diese Datei ein.
+SKRIPT, STIL = buendel.SKRIPT, buendel.STIL
 SKRIPT_JEDES = re.compile(r"<script\b(?![^>]*\bdata-vorab\b)[^>]*\bsrc=")   # jede Schreibweise (defer, type=module …) außer der Vorab-Prüfung (buendel.VORAB): zählt nach, ob SKRIPT alle erfasst
 STIL_JEDES = re.compile(r'<link\b[^>]*\brel="stylesheet"')           # jede Reihenfolge der Merkmale
 BLOCKENDE = re.compile(r"\n[})\]]+;?\n")                       # Zeile in Spalte 0 nur mit schließenden Klammern: Ende einer Funktion, eines Handlers, eines Objekts

@@ -11,6 +11,7 @@ Am Tag einer Zeitumstellung stehen Kommen und Gehen in echten Minuten ab Mittern
 dessen Einträge über Mitternacht reichen können: liste_text); gezeigt wird die Wanduhr (_wand), die Grenzen der Regelarbeitszeit (Wanduhr)
 bildet achse_von auf die Achse ab. Wo die Zone die Uhr umstellt, sagt nur _ortszeit."""
 import json
+import re
 from datetime import date, datetime, timedelta
 
 from daten import konfig
@@ -20,6 +21,10 @@ from kern.zeit import parse_hhmm, fmt_dauer, fmt_hhmm
 # Einträge je Tag (Wunsch vom 23.11.2026): [art, kommen, gehen, pause, minuten] je „Gehen“, als JSON in meta. Seit 25.11.2026 beim Synchronisieren (db.SYNC_META,
 # Sync-Format 8), sonst zeigte ein anderes Gerät den Tag zusammengefasst. Der Tag selbst bleibt die eine Wahrheit (siehe eintraege).
 EINTRAEGE_META = "eintraege_{}"
+# Pause an der Stempeluhr (U21, 10.12.2026): {datum, seit, art, bis} des letzten „Pause“; bis = Ende des Eintrags auf der Achse. Nur dieses Gerät
+# (nicht in db.SYNC_META, Sync-Format unverändert); jede Oberfläche desselben Dienstes sieht so „Weiter“. Gilt nur, solange der Tag danach nichts gebucht hat.
+PAUSE_META = "stempel_pause"
+UHRZEIT_TEXT = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d", re.ASCII)   # der Merker kann aus einer eingespielten .db kommen: nur echte Uhrzeiten, nur ASCII-Ziffern
 EINTRAEGE_MAX = 48                                         # mehr Kommen und Gehen an einem Tag gilt als kaputter Wert
 EINTRAEGE_TEXT_MAX = 4096                                  # 48 Einträge brauchen rund 1600 Zeichen; Längeres nehmen Synchronisieren und Wiederherstellen nicht an
 # Stunden ohne Uhrzeit als eigener Eintrag [Ort, OHNE, OHNE, 0, Minuten] (seit 25.11.2026): sonst verschmolz „Gehen“ nach von Hand gebuchten Stunden alles zu einer Zeile
@@ -144,7 +149,7 @@ def status(db, jetzt: datetime) -> dict:
     tag = _tag_von(db, jetzt.date())
     heute = {"ho": fmt_hhmm(tag.ho) if tag and tag.ho else "", "dst": fmt_hhmm(tag.dst) if tag and tag.dst else ""}
     if not s:
-        return {"laeuft": False, "heute": heute}
+        return {"laeuft": False, "heute": heute, **_pause_offen(db)}
     b = _angleichen(s["start"], jetzt)
     sek = max(0, int((jetzt - b).total_seconds()))
     wand, sprung = b.replace(tzinfo=None), _sprung(b)
@@ -557,13 +562,14 @@ def ueber_grenze_text(tag: date, minuten: int) -> str:
     return UEBER_GRENZE.format(grenze=stunden, ist=fmt_hhmm(minuten))
 
 
-def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", freigabe: bool = False, ende_min=None) -> dict:
+def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", freigabe: bool = False, ende_min=None, als_pause: bool = False) -> dict:
     """Beendet die Uhr und bucht die Zeit auf den Tag des Beginns (Ende, Pause von Hand in Minuten, Art und Freigabe sind optional); „Pause“ an
     der Stempeluhr ist dasselbe Gehen. pause_min None = Pflichtpause nach Regel, 0 = keine Pflichtpause für diesen Eintrag (hand_eintrag). Der ganze Tag wird neu gerechnet (regeln.tag_rechnen: Kappzeit, Pflichtpause vom letzten Eintrag rückwärts).
     Gibt den Zustand mit dem Zuwachs des Tagesist (gebucht_min), der Pause des Tages (pause_min), dem gebuchten Ende (ende, ISO) und „leer“ (Kommen
     und Gehen in derselben Minute: nichts gebucht) zurück; StempelFehler
     bei Zukunft, negativer Zeit, mehr als 24 Stunden am Tag oder über der Grenze ohne Freigabe (tag_pruefen). ende_min (echte Minuten nach dem Beginn, vom
-    Vorschlag „Gehen vergessen?“) wählt bei einer doppelten Uhrzeit den Durchlauf, nur wenn er genau die Uhrzeit ende ergibt (_ende_genau)."""
+    Vorschlag „Gehen vergessen?“) wählt bei einer doppelten Uhrzeit den Durchlauf, nur wenn er genau die Uhrzeit ende ergibt (_ende_genau).
+    als_pause (Knopf „Pause“): merkt die Pause für „Weiter“ (pause_merken); gebucht wird dasselbe."""
     s = db.stempel_lesen()
     if not s:
         raise StempelFehler("Es läuft keine Zeit")
@@ -609,11 +615,35 @@ def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", fre
     db.tag_setzen(tag, ho, dst, alt.art if alt else "", alt.notiz if alt else "", alt.konto if alt else 0, alt.attest if alt else "", 1 if frei else 0,
                   kommen, gehen, pause, meta=(EINTRAEGE_META.format(tag.isoformat()), liste_text(tag, liste)), befreit=alt.befreit if alt else 0)
     db.stempel_loeschen()
+    if als_pause:
+        pause_merken(db, tag, e, art, liste)
     r = status(db, jetzt)
     zuwachs = ho + dst - (alt.ho + alt.dst if alt else 0)
     r.update({"pause_min": pause, "gebucht_min": zuwachs, "gebucht": fmt_hhmm(zuwachs), "gebucht_datum": tag.isoformat(),
               "ende": e.isoformat(timespec="seconds"), "leer": False})
     return r
+
+
+def pause_merken(db, tag: date, e: datetime, art: str, liste: list) -> None:
+    """Merkt die eben gebuchte Pause (Tag des Beginns, Wanduhr des Endes e, Ort) mit dem spätesten Ende der Einträge des Tages; ersetzt eine ältere."""
+    bis = max(x[2] for x in liste)
+    db.meta_setzen(PAUSE_META, json.dumps({"datum": tag.isoformat(), "seit": e.strftime("%H:%M"), "art": art, "bis": bis}))
+
+
+def _pause_offen(db) -> dict:
+    """{"pause": {datum, seit, art}} für GET /api/stempel ohne laufende Uhr, wenn die gemerkte Pause noch offen ist: Das späteste Ende der Einträge
+    ihres Tages ist noch ihr Ende (nichts danach gebucht, kein Rückgängig, keine Änderung von Hand). Sonst und bei kaputtem Merker {}; nie ein Fehler."""
+    try:
+        p = json.loads(db.meta_lesen(PAUSE_META, "") or "null")
+        d = date.fromisoformat(p["datum"])
+    except (ValueError, RecursionError, TypeError, KeyError):
+        return {}
+    if p.get("art") not in ORTE or type(p.get("bis")) is not int or not isinstance(p.get("seit"), str) or not UHRZEIT_TEXT.fullmatch(p["seit"]):
+        return {}
+    liste = eintraege(db, _tag_von(db, d))
+    if not liste or max(x[2] for x in liste) != p["bis"]:
+        return {}
+    return {"pause": {"datum": d.isoformat(), "seit": p["seit"], "art": p["art"]}}
 
 
 def hand_eintrag(pause) -> int:

@@ -886,7 +886,7 @@ class Anbindung(unittest.TestCase):
 
     def test_seite_tag(self):
         tag = lesen("seiten/tag.js")
-        self.assertIn("${tagZeileHtml(leer ? {...t, soll: \"\"} : t, heuteIso, saldoKlasse, true)}${tagEintraegeHtml(t)}<div id=\"tag-laufend\"></div>${pausenleisteHtml(t.pausen)}${eintragNeuHtml(d)}</div>", tag)   # mit Leerkarte ohne Leer-Satz in der Zeile (sichtfix 29.11.)
+        self.assertIn("${tagHatEintrag(t) ? tagZeileHtml(t, heuteIso, saldoKlasse, true) : \"\"}${tagEintraegeHtml(t)}<div id=\"tag-laufend\"></div>${pausenleisteHtml(t.pausen)}${eintragNeuHtml(d)}</div>", tag)   # mit Leerkarte ohne Leer-Satz in der Zeile (sichtfix 29.11.)
         self.assertIn("eintraegeBinden(d)", tag)
 
     def test_woche_und_monat_springen_zur_seite_tag(self):

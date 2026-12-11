@@ -22,7 +22,7 @@ class UebersichtTexte(unittest.TestCase):
 
     def setUp(self):
         """Holt den Rumpf von seiteStart aus seiten/start.js."""
-        self.rumpf = block(lesen("seiten/start.js"), "async function seiteStart(")
+        self.rumpf = "".join(block(lesen("seiten/start.js"), k) for k in ("async function seiteStart(", "function quoteZahlenMonat(", "function quoteZahlenJahr("))   # Zahlen der Quote-Karten seit Plan 09.12.2026 in eigenen Funktionen
 
     def test_rest_tage_ausgeschrieben(self):
         self.assertNotIn("rest_tage} T ", self.rumpf)

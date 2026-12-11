@@ -20,6 +20,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.dirname(HIER))
 from webtext import lesen  # noqa: E402
+from test_ui_abwesenheit import DATUM_ZU_ISO  # noqa: E402
 from test_einheitlich_p1 import SYNC_FASSUNGEN, sync_html  # noqa: E402  (nur der Aufbau der Seite in Node, keine Erwartungen)
 from tests.vorlage import SERVER_TAKT  # noqa: E402
 from daten import konfig  # noqa: E402
@@ -43,13 +44,14 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;",
 const kl = () => "", modulAn = () => true, weg = () => "", md = () => "", seitenCacheLeeren = () => {};
 const zeigen = () => { ZEIGEN++; }; let KONFIG = {}, jahr = 2026, PLATTFORM = "desktop", PERSON = "", NETZ = false, KONFLIKTE = 0, EIGEN = "";
 async function api(m, p, b) { GESENDET.push([m, p, b]); if (FEHLER) throw new Error(FEHLER); return {werte: {}}; }
+let frage = async () => true;                            // Rückfrage vor einer rückwirkenden Änderung (U15): bestätigt
 """
 
 
 def seite_lauf(skript: str, aufruf: str, fehler: str = "", vorgabe: dict = None, nachher: str = "") -> dict:
     """Lädt darstellung.js und skript in die kleine Seite, ruft aufruf auf (api scheitert mit fehler, wenn gesetzt) und liefert Fokus, Zeichnen,
     Gesendetes und alle Felder (Wert, Merkmale, Inhalt) als Wörterbuch."""
-    prog = "\n".join([f"const FEHLER = {json.dumps(fehler)}, VORGABE = {json.dumps(vorgabe or {})};", SEITE, lesen("darstellung.js"), lesen(skript), "toast = () => {};", nachher,
+    prog = "\n".join([f"const FEHLER = {json.dumps(fehler)}, VORGABE = {json.dumps(vorgabe or {})};", SEITE, DATUM_ZU_ISO, lesen("darstellung.js"), lesen("bausteine/dauer.js"), lesen(skript), "toast = () => {};", nachher,
                       f"(async () => {{ await {aufruf}; await new Promise(r => setTimeout(r, 0)); console.log(JSON.stringify({{FOKUS, ZEIGEN, KARTE_NEU, GESENDET,",
                       "  felder: Object.fromEntries(Object.entries(FELD).map(([k, e]) => [k, {wert: e.value, a: e.a, html: e.innerHTML}]))})); })();"])
     lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
@@ -222,7 +224,7 @@ class GespeicherteWerteNachDemTeilen(unittest.TestCase):
 
     def test_regeln_schicken_keine_werte_der_abgetrennten_karten(self):
         """Nach dem Teilen gehören Kind krank und Dienstverhältnis nicht mehr zu „Regeln speichern“ (sonst überschriebe die eine Karte die andere)."""
-        (_, _, daten), = self.gesendet("regelnSpeichern")
+        (_, _, daten), = [g for g in self.gesendet("regelnSpeichern") if g[0] == "PUT"]   # U15: davor die Vorschau (Datum in der Vergangenheit)
         self.assertFalse({"kind_krank_dienst", "kind_krank_max", "dienstverhaeltnis", "resturlaub_frist", "resturlaub_ansparen"} & set(daten["werte"]))
 
 

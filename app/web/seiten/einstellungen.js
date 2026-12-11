@@ -4,7 +4,7 @@
 // Je Unterseite: Funktion, Symbol (Schlüssel aus SYM) und Kurztext der Zeile in der Liste. Namen und Reihenfolge stehen in UNTERSEITEN (bausteine/bereiche.js).
 const EINST_TEILE = {arbeitszeit: [() => einstArbeitszeit(), "woche", "Regeln, Abschnitte, Feiertage"], person: [() => einstPerson(), "start", "Startwerte, Konten, Monatsnachweis"],
   aussehen: [() => einstAussehen(), "darstellung", "Design, Farbe, Zeitformat"], module: [() => einstModule(), "einstellungen", "Module, Profile, Werkseinstellungen"],
-  geraete: [() => einstGeraete(), "sync", "Anmeldung, Geräte, neue Version"], ueber: [() => einstUeber(), "hilfe", "Version, Fehlerprotokoll"]};
+  geraete: [() => einstGeraete(), "sync", "Anmeldung, Geräte"], ueber: [() => einstUeber(), "hilfe", "Version, neue Version, Fehlerprotokoll"]};
 // Die Demo-Karte erscheint, wenn der Server sie anbietet (leere App ohne Synchronisieren) oder die Demo läuft (zum Beenden).
 const demoAngeboten = d => !!d && (d.aktiv || d.angebot);
 // Seite „Einstellungen“: ohne Unterseite die Liste, sonst die Unterseite; eine unbekannte Unterseite leitet ohne Verlaufseintrag auf die Liste.

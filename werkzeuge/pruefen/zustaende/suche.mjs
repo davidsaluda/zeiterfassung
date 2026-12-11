@@ -34,6 +34,28 @@ export const DEMO = [
   ["suche/tastatur", "suche", `const feld = document.querySelector("#s-text"); feld.focus(); await __ruhig();
     const offen = innerHeight < screen.height * 0.75 && navigator.maxTouchPoints > 0, nav = document.querySelector("#nav");
     if (offen && nav && nav.getClientRects().length) throw new Error("Tableiste steht über der Bildschirmtastatur");`, {fokus: true}],
+  // Usability 09.12.2026, U8: Schnellwahl des Zeitraums (ab Werk „Letzte 12 Monate“), Wechsel sucht von selbst
+  ["suche/zeitraum", "suche", `${SUCHE_ALS(TREFFER)} const knoepfe = [...document.querySelectorAll("#s-zeitraum button")];
+    if (knoepfe.map(b => b.textContent.replace(/\\s+/g, " ").trim()).join("|") !== "Dieses Jahr|Letzte 12 Monate|Alle Jahre") throw new Error("Schnellwahl fehlt: " + knoepfe.map(b => b.textContent));
+    if (document.querySelector("#s-zeitraum [aria-pressed=true]")?.textContent.replace(/\\s+/g, " ") !== "Letzte 12 Monate") throw new Error("Vorgabe ist nicht „Letzte 12 Monate“");
+    if (knoepfe.some(b => b.getBoundingClientRect().height < 44)) throw new Error("Schnellwahl unter 44 px");
+    __k("Alle Jahre"); await __ruhig();
+    if (document.querySelector("#s-von").value !== "1970-01-01" || document.querySelector("#s-bis").value !== "2200-12-31") throw new Error("Alle Jahre setzt den Zeitraum nicht");
+    if (document.querySelectorAll("#s-ergebnis .tag[data-d]").length !== 3) throw new Error("Wechsel des Zeitraums sucht nicht von selbst");`, {fokus: true}],
+  // U8: Leermeldung nennt den Zeitraum und bietet „In allen Jahren suchen“
+  ["suche/keine-treffer-zeitraum", "suche", `${SUCHE_ALS({anzahl: 0, mehr: false, treffer: []})} __k("Dieses Jahr"); await __ruhig();
+    const leer = document.querySelector("#s-ergebnis .card.leer"), j = heute.getFullYear();
+    if (!leer?.innerText.includes("01.01." + j) || !leer.innerText.includes("31.12." + j)) throw new Error("Leermeldung ohne Zeitraum: " + leer?.innerText);
+    location.hash = "#/monat"; await __ruhig(); location.hash = "#/suche"; await __ruhig();   // gemerktes Ergebnis nach Weg und Zurück: Knopf muss weiter wirken
+    __k("In allen Jahren suchen"); await __ruhig();
+    if (document.querySelector("#s-von").value !== "1970-01-01") throw new Error("„In allen Jahren suchen“ setzt den Zeitraum nicht");
+    if (document.querySelector("#s-ergebnis .card.leer button")) throw new Error("Knopf bleibt, obwohl schon alle Jahre durchsucht sind");`],
+  // U8: Tippen sucht nach kurzer Pause von selbst, Art und Ort ebenso
+  ["suche/tippen", "suche", `${SUCHE_ALS(TREFFER)} const f = document.querySelector("#s-text"); f.value = "Nacht"; f.dispatchEvent(new Event("input", {bubbles: true}));
+    await new Promise(r => setTimeout(r, 600)); await __ruhig();
+    if (document.querySelectorAll("#s-ergebnis .tag[data-d]").length !== 3) throw new Error("Tippen sucht nicht von selbst");
+    document.querySelector("#s-ergebnis").innerHTML = ""; const art = document.querySelector("#s-art"); art.value = "urlaub"; art.dispatchEvent(new Event("change", {bubbles: true})); await __ruhig();
+    if (document.querySelectorAll("#s-ergebnis .tag[data-d]").length !== 3) throw new Error("Wechsel der Art sucht nicht von selbst");`],
   ["suche/fehler", "suche", `${SUCHE_ALS({fehler: "Suche: „von“ liegt nach „bis“"})} ${SUCHEN}
     if (!document.querySelector("#s-ergebnis .fehler")) throw new Error("Fehlermeldung fehlt");`],
 ];

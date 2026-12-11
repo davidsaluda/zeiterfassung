@@ -28,5 +28,5 @@ export const DEMO_PROGNOSE = [
     const z = [...document.querySelectorAll("#inhalt .spiel .zeile")].find(x => x.innerText.startsWith("Bei diesem Tempo"));
     if (!z || z.querySelector("b").textContent !== "–") throw new Error("Bei diesem Tempo ohne Strich");`],
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("horest")];

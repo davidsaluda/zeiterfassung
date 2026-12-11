@@ -1,7 +1,9 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Tests zu den Funden im Anmeldedienst (Prüfung 08.12.2026, Server Nr. 4, 30, 31, 32, 37, 38, 39): belegter interner Anschluss, abgebrochene
 Antwort der App, kein HTTP am Anschluss, Wettläufe beim Sperren und Wiederherstellen, Frist im Notdienst, Schreibfehler bei Sitzungen."""
+import contextlib
 import errno
+import io
 import os
 import shutil
 import socket
@@ -192,6 +194,127 @@ class SitzungSchreibfehlerTest(unittest.TestCase):
         with mock.patch.object(anmeldedienst, "sitzungen_schreiben", side_effect=OSError), self.assertRaises(OSError):
             self.pf.sitzung_neu({"kennung": "p00000002", "salz": "s"})
         self.assertEqual(self.pf.sitzungen, vorher)
+
+
+class EinmalCodeTest(unittest.TestCase):
+    """Sicherheit Nr. 6: Einmal-Codes gelten CODE_DAUER (72 h) und stehen nie im Protokoll des Dienstes; den Code für ein übernommenes
+    oder älteres offenes Konto gibt der Befehl einmal-code nur auf seiner eigenen Konsole aus."""
+
+    MARKE = "Code-Marke-im-Test"
+
+    def setUp(self):
+        """Leerer Ordner mit Personenliste und Übernahme-Ordner."""
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.pfad = os.path.join(self.tmp, anmeldedienst.PERSONEN_DATEI)
+        self.alt = os.path.join(self.tmp, "uebernahme")
+
+    def person(self, benutzer: str) -> dict:
+        """Die Person benutzer aus der Liste."""
+        return next(p for p in anmeldedienst.personen_lesen(self.pfad) if p["benutzer"] == benutzer)
+
+    def befehl(self, *argv) -> tuple:
+        """Befehlszeile mit diesem Ordner -> (Rückgabe, Ausgabe auf stdout)."""
+        aus = io.StringIO()
+        with contextlib.redirect_stdout(aus), contextlib.redirect_stderr(io.StringIO()):
+            rueck = anmeldedienst.main(list(argv), daten=self.tmp)
+        return rueck, aus.getvalue()
+
+    def test_frist_72_stunden(self):
+        """Ein neuer Code gilt CODE_DAUER; danach, und ohne Frist (Liste von Hand), passt er nicht mehr."""
+        self.assertEqual(anmeldedienst.CODE_DAUER, 72 * 3600)
+        code, einmal_hash = anmeldedienst.einmal_code()
+        p = anmeldedienst.person_anlegen(self.pfad, "anna", os.path.join(self.tmp, "anna"), None, einmal_hash=einmal_hash)
+        self.assertAlmostEqual(p["einmal_bis"], time.time() + anmeldedienst.CODE_DAUER, delta=5)
+        self.assertTrue(anmeldedienst.code_passt(p, code))
+        self.assertFalse(anmeldedienst.code_passt({**p, "einmal_bis": time.time() - 1}, code))
+        self.assertFalse(anmeldedienst.code_passt({k: v for k, v in p.items() if k != "einmal_bis"}, code))
+        with self.assertRaisesRegex(anmeldedienst.CodeFalsch, anmeldedienst.TEXT_FALSCH):
+            anmeldedienst.code_pruefen({**p, "einmal_bis": time.time() - 1}, code)
+
+    def test_zuruecksetzen_mit_frist(self):
+        """Auch ein Code aus „Passwort zurücksetzen“ trägt die Frist."""
+        p = anmeldedienst.person_anlegen(self.pfad, "anna", os.path.join(self.tmp, "anna"), "Pruef-Passwort-123", runden=1000)
+        p = anmeldedienst.passwort_oeffnen(self.pfad, p["kennung"], anmeldedienst.einmal_code()[1])
+        self.assertAlmostEqual(p["einmal_bis"], time.time() + anmeldedienst.CODE_DAUER, delta=5)
+
+    def test_start_meldet_keinen_code(self):
+        """Übernahme und offene Konten älterer Fassungen: die Meldungen beim Start nennen den Befehl, nie einen Code."""
+        os.makedirs(os.path.join(self.alt, "anna"))
+        anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None)
+        with mock.patch.object(anmeldedienst, "einmal_code", return_value=(self.MARKE, anmeldedienst.schluessel_hash(self.MARKE))):
+            meldungen = (anmeldedienst.uebernehmen(self.pfad, f"anna={self.alt}/anna", [self.alt])
+                         + anmeldedienst.codes_nachtragen(self.pfad))
+        befehle = [m for m in meldungen if "einmal-code" in m]
+        self.assertEqual(sorted(m.split("“")[0] for m in befehle), ["Anmeldedienst: „anna", "Anmeldedienst: „ben"], meldungen)  # je Person einmal
+        for meldung in meldungen:
+            self.assertNotIn(self.MARKE, meldung)
+
+    def test_abgelaufener_code_meldet_befehl(self):
+        """Ein offenes Konto, dessen Code mit Frist abgelaufen ist, bleibt nicht ohne Hinweis gesperrt: der Start nennt den Befehl einmal-code."""
+        p = anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None, einmal_hash=anmeldedienst.einmal_code()[1])
+        self.assertEqual(anmeldedienst.codes_nachtragen(self.pfad), [])                          # Code noch gültig: nichts melden
+        anmeldedienst._aendern(self.pfad, p["kennung"], lambda q, _personen: q.update(einmal_bis=int(time.time()) - 1))
+        meldungen = anmeldedienst.codes_nachtragen(self.pfad)
+        self.assertEqual(len(meldungen), 1)
+        self.assertIn(f"einmal-code {p['kennung']}", meldungen[0])
+
+    def test_person_anlegen_nennt_die_frist(self):
+        """person-anlegen --passwort-beim-ersten-login nennt die Frist des Codes (CODE_DAUER in Stunden)."""
+        rueck, aus = self.befehl("person-anlegen", "ben", os.path.join(self.tmp, "ben"), "--passwort-beim-ersten-login")
+        self.assertEqual(rueck, 0)
+        self.assertIn(f"nur mit diesem Einmal-Code (gilt {anmeldedienst.CODE_DAUER // 3600} Stunden): ", aus)
+        self.assertTrue(anmeldedienst.code_passt(self.person("ben"), aus.strip().rsplit(" ", 1)[1]))
+
+    def test_alter_code_ohne_frist_verfaellt(self):
+        """Ein Code einer älteren Fassung ohne Frist gilt nach dem Start nicht mehr (er kann in alten Logs stehen); das Protokoll nennt den Befehl."""
+        code, einmal_hash = anmeldedienst.einmal_code()
+        p = anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None, einmal_hash=einmal_hash)
+        anmeldedienst._aendern(self.pfad, p["kennung"], lambda q, _personen: q.pop("einmal_bis"))
+        meldungen = anmeldedienst.codes_nachtragen(self.pfad)
+        self.assertEqual(len(meldungen), 1)
+        self.assertIn(f"einmal-code {p['kennung']}", meldungen[0])
+        self.assertNotIn("einmal_hash", self.person("ben"))
+        self.assertFalse(anmeldedienst.code_passt(self.person("ben"), code))
+
+    def test_befehl_einmal_code_nur_auf_der_konsole(self):
+        """einmal-code <ID> gibt einem offenen Konto einen neuen Code (mit Frist) und zeigt ihn nur dort; mit Passwort lehnt er ab."""
+        offen = anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None)
+        rueck, aus = self.befehl("einmal-code", offen["kennung"])
+        self.assertEqual(rueck, 0)
+        code = aus.strip().rsplit(" ", 1)[1]
+        self.assertTrue(anmeldedienst.code_passt(self.person("ben"), code))
+        fest = anmeldedienst.person_anlegen(self.pfad, "carla", os.path.join(self.tmp, "carla"), "Pruef-Passwort-123", runden=1000)
+        self.assertEqual(self.befehl("einmal-code", fest["kennung"])[0], 1)
+        self.assertNotIn("passwort_offen", self.person("carla"))
+
+
+    def test_befehl_nennt_die_frist_aus_code_dauer(self):
+        """Die Ausgabe von einmal-code nennt die Frist aus CODE_DAUER (in Stunden), nicht eine feste Zahl."""
+        offen = anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None)
+        with mock.patch.object(anmeldedienst, "CODE_DAUER", 5 * 3600):
+            aus = self.befehl("einmal-code", offen["kennung"])[1]
+        self.assertIn("gilt 5 Stunden", aus)
+
+class HstsTest(KleinBasis):
+    """Sicherheit Nr. 12: Unter HTTPS trägt jede Antwort HSTS (ohne includeSubDomains), über HTTP keine."""
+
+    def hsts(self, **pf_angaben) -> list:
+        """Startet den Anmeldedienst ohne Personen -> Werte von Strict-Transport-Security der Anmeldeseite und von /health."""
+        self.anmeldedienst_starten(**pf_angaben)
+        werte = []
+        for pfad in ("/", "/health"):
+            werte += [w for n, w in self.anfrage("GET", pfad)[1] if n.lower() == "strict-transport-security"]
+        return werte
+
+    def test_unter_https_mit_hsts(self):
+        """PFOERTNER_SICHER=1: beide Antworten mit genau max-age=31536000."""
+        self.assertEqual(self.hsts(sicher=True), [anmeldedienst.HSTS] * 2)
+        self.assertNotIn("includeSubDomains", anmeldedienst.HSTS)
+
+    def test_ueber_http_ohne_hsts(self):
+        """Ohne HTTPS kein HSTS (Browser würden ihn über http ohnehin verwerfen)."""
+        self.assertEqual(self.hsts(), [])
 
 
 if __name__ == "__main__":

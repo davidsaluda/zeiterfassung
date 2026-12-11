@@ -13,6 +13,17 @@ export const LEER_PASSWORT = [
   ["leer/sync-passwort-neu-zu-kurz", "sync", `__k("Passwort neu festlegen"); __f("#sync-pw1", "kurz"); __f("#sync-pw2", "kurz"); __k("Neues Passwort festlegen");`, {vorher: PASSWORT}],
   ["leer/sync-abgeglichen", "sync", `__k("Jetzt synchronisieren");`, {vorher: PASSWORT}],
   ["leer/sync-automatisch-an", "sync", `document.querySelector("[data-wechsel=syncAuto]").click();`, {vorher: ABGEGLICHEN}],
+  // U10 (10.12.2026): eingerichtet oben die Statuszeile mit Ampel (Zeichen und Wort) und „Jetzt synchronisieren“; Wege und übrige Speicherorte im Aufklapper,
+  // der eingerichtete Speicherort (hier GitHub) gleich unter der Hauptkarte; letzter Lauf vor mehr als einem Tag: Datum statt „vor …“ (Bild bleibt gleich)
+  ["leer/sync-status-andere-offen", "sync", `document.querySelector("#sync-andere summary").click(); await __ruhig();
+    if (!document.querySelector("#sync-andere[open]")?.innerText.includes("So synchronisiert diese Fassung")) throw new Error("Wege im Aufklapper fehlen");
+    document.querySelector("#sync-andere").scrollIntoView({block: "start"});`, {vorher: ABGEGLICHEN}],
+  ["leer/sync-status-rot", "sync", `${SYNC_ALS({letzter: {ok: false, zeit: "2026-11-01T07:00:00", geraete: 1, uebernommen: 0, fehler: "Ordner nicht erreichbar"}})} await __ruhig();
+    if (!document.querySelector("#sync-status .sync-ampel.rot") || !document.querySelector("#sync-status").innerText.includes("Bitte prüfen")) throw new Error("Rote Ampel mit Wort fehlt");`, {vorher: ABGEGLICHEN}],
+  ["leer/sync-status-aktiv-oben", "sync", `${SYNC_ALS({plattform: "desktop", github: {repo: "konto/sync", privat: true}, ordner: "", letzter: {ok: true, zeit: "2026-11-01T07:00:00", geraete: 2, uebernommen: 0}})} await __ruhig();
+    const k = [...document.querySelectorAll("#sync-karte > .card > h2")].map(h => h.textContent);
+    if (!document.querySelector("#sync-status .sync-ampel.alt") || !document.querySelector("#sync-status").innerText.includes("Länger nicht synchronisiert")) throw new Error("Ampel „Länger nicht synchronisiert“ fehlt");
+    if (k[1] !== "GitHub als Speicherort" || document.querySelectorAll("#sync-andere .card h2").length < 3) throw new Error("Eingerichteter Speicherort nicht oben: " + k.join("|"));`, {vorher: ABGEGLICHEN}],
 ];
 const DESKTOP = {plattform: "desktop", ziel: {eingerichtet: false, art: ""}, github: null};
 // Vorgetäuschte Android-Hülle ohne das Recht „Geräte in der Nähe“; die Rückfrage lehnt ab.
@@ -61,22 +72,28 @@ const KOPPELN_409 = "Dieses Gerät synchronisiert schon mit deinem eigenen Serve
 // Liste der anderen Geräte (22.11.2026): ein veraltetes (Neuinstallation, ältere App ohne Angaben) und ein aktuelles, dazu die Rückfrage vor dem Entfernen.
 // Seit 01.12.2026 mit Angaben aus der Sync-Datei: eigener Name, Fassung, Gerät grob; dieses Gerät als Web-App ohne eigenen Namen (Vorgabe), ein langer Name (40 Zeichen)
 const LANGER_NAME = "Arbeitsrechner im Büro, zweiter Stock li";
+const ANDERE_ZAHL = 3;
 const ANDERE = {andere_geraete: [
   {name: "abgleich-a1b2c30000000000.zsich", kurz: "a1b2c3", erstellt: "2026-09-01T10:00:00", app: "20260901.1000", abgemeldet: false, veraltet: true, eigener_name: "", fassung: "", modell: "", alt: true},
   {name: "abgleich-d4e5f60000000000.zsich", kurz: "d4e5f6", erstellt: "2026-11-18T08:30:00", app: "20261122.1619", abgemeldet: false, veraltet: false, eigener_name: "Diensthandy", fassung: "android", modell: "Google Pixel 8", alt: false},
   {name: "abgleich-0d0e0f0000000000.zsich", kurz: "0d0e0f", erstellt: "2026-11-29T07:10:00", app: "20261130.1200", abgemeldet: false, veraltet: false, eigener_name: LANGER_NAME, fassung: "desktop", modell: "Windows", alt: false}],
-  dieses_geraet: {name: "abgleich-1234567890abcdef.zsich", kurz: "123456", eigener_name: "", fassung: "browser", modell: "Safari · iPhone", name_max: 40}};
+  dieses_geraet: {name: "abgleich-1234567890abcdef.zsich", kurz: "123456", eigener_name: "", fassung: "browser", modell: "Safari · iPhone", name_max: 40},
+  geraete_aktiv: ANDERE_ZAHL + 1};   // wie der Server (sync.zaehlen): die drei anderen und dieses; sonst nannte die Statuszeile „1 Gerät“ neben vier Geräten (Sichtung 10.12.2026)
+// Der letzte Lauf hat die drei anderen Geräte gelesen (Zeit und Ergebnis bleiben die des Prüf-Dienstes); vor SYNC_ALS, das danach zeichnet
+const ANDERE_GELESEN = `const vorAndere = api; api = async (m, p, b) => { const a = await vorAndere(m, p, b); return m === "GET" && p === "/abgleich" && a?.letzter ? {...a, letzter: {...a.letzter, geraete: ${ANDERE_ZAHL}}} : a; };`;
+const ANDERE_STATUS = `const zeile = document.querySelector("#sync-status small")?.textContent || "";
+    if (!zeile.includes("4 Geräte · 3 andere Geräte gelesen")) throw new Error("Statuszeile zählt nicht wie die Liste: " + zeile);`;
 const GITHUB = {repo: "konto/zeiterfassung-daten", privat: true};
 const KONFLIKT = {titel: "Mi 18.11.2026", art: "tag", schluessel: "2026-11-18", neuer: "dort",
   hier: {text: "Homeoffice 08:00–16:30", zeit: "2026-11-18T16:35:00"}, dort: {text: "Büro 07:45–16:15", zeit: "2026-11-18T17:02:00"}};
 export const LEER_HINWEISE = [
-  ["leer/sync-andere-geraete", "sync", `${SYNC_ALS(ANDERE)} await __ruhig();
+  ["leer/sync-andere-geraete", "sync", `${ANDERE_GELESEN} ${SYNC_ALS(ANDERE)} await __ruhig(); ${ANDERE_STATUS}
     if (document.querySelectorAll("[data-klick=syncGeraetEntfernen]").length !== 3) throw new Error("Liste der anderen Geräte fehlt");
     const text = document.querySelector("#sync-karte").innerText;
     for (const t of ["Gerät mit älterer App-Version", "Diensthandy", "Android-App · Google Pixel 8", ${JSON.stringify("Arbeitsrechner im Büro")}, "Windows-App · Windows", "Kennung d4e5f6", "Web-App · Safari · iPhone · dieses Gerät"])
       if (!text.includes(t)) throw new Error("Angabe fehlt in der Liste: " + t);
     if (!document.querySelector("#sync-karte").innerText.includes("seit über 30\u00a0Tagen")) throw new Error("Hinweis veraltet fehlt");`, {vorher: EINGERICHTET}],
-  ["leer/sync-geraet-entfernen-rueckfrage", "sync", `${SYNC_ALS(ANDERE)} await __ruhig();
+  ["leer/sync-geraet-entfernen-rueckfrage", "sync", `${ANDERE_GELESEN} ${SYNC_ALS(ANDERE)} await __ruhig();
     document.querySelectorAll("[data-klick=syncGeraetEntfernen]")[1].click(); await __ruhig();
     if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Gerät entfernen")) throw new Error("Rückfrage vor dem Entfernen fehlt");
     if (!document.querySelector("#blatt.auf h3")?.textContent.includes("„Diensthandy“")) throw new Error("Rückfrage nennt den Namen des Geräts nicht");`, {fokus: true, vorher: EINGERICHTET}],
@@ -92,7 +109,7 @@ export const LEER_HINWEISE = [
   ["leer/sync-koppeln-rueckfrage", "sync", `${SYNC_ALS({...DESKTOP, server: "https://zeit.example.org"})} await __ruhig();
     const vorgetaeuscht = api; api = async (m, p, b) => { if (p === "/abgleich/koppeln/annehmen") { const e = new Error(${JSON.stringify(KOPPELN_409)}); e.status = 409; throw e; } return vorgetaeuscht(m, p, b); };
     __f("#sync-code", "ABCD-EFGH-JKLM-NPQR"); __k("Koppeln"); await __ruhig();
-    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Trotzdem koppeln")) throw new Error("Rückfrage bei 409 fehlt");`, {fokus: true, vorher: EINGERICHTET}],
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Gerät trotzdem koppeln")) throw new Error("Rückfrage bei 409 fehlt");`, {fokus: true, vorher: EINGERICHTET}],
   ["leer/sync-uebersprungen", "sync", `${SYNC_ALS({letzter: {ok: true, zeit: "2026-11-18T10:00:00", geraete: 1, uebernommen: 3, uebersprungen: 2}})} await __ruhig();
     if (!document.querySelector("#sync-karte").innerText.includes("2 Änderungen eines anderen Geräts nicht übernommen")) throw new Error("Hinweis übersprungene Änderungen fehlt");`, {vorher: EINGERICHTET}],
   // Audit 2, Runde 2: Der Ordner synchronisierte zuletzt, GitHub schlug davor fehl (fehler_ziele): Wolke rot, die Karte nennt GitHub
@@ -120,13 +137,34 @@ export const LEER_WIKI = [
   ["leer/sync-koppeln-code", "sync", `${SYNC_ALS({...DESKTOP, passwort: true, kopplung: {code: KOPPEL_CODE, sekunden: 300, qr: QR_KOPPELN}})} await __ruhig();
     if (!document.querySelector("#sync-karte .koppel-qr svg") || document.querySelector(".koppel-code")?.textContent !== "${KOPPEL_CODE}") throw new Error("Code zum Koppeln fehlt");
     document.querySelector(".koppel-qr").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
-  ["leer/sync-iphone-bedienen", "sync", `${SYNC_ALS({...DESKTOP, oberflaeche: {qr: QR_IPHONE}})} await __ruhig();
+  ["leer/sync-iphone-bedienen", "sync", `${SYNC_ALS({...DESKTOP, oberflaeche: {qr: QR_IPHONE, code_minuten: 10, tage: 7, handys: []}})} await __ruhig();
     if (!document.querySelector("[data-wechsel=syncOberflaeche]").checked || !document.querySelector("#sync-karte .koppel-qr svg")) throw new Error("Bedienen am iPhone nicht eingeschaltet");
     ${KARTE_HAT("Den Code niemandem zeigen", "Warnung zum Code")} document.querySelector("#sync-karte .koppel-qr").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
+  // Seit 10.12.2026: Freigabe für diese Adresse eingeschaltet, Netz aber nicht bestätigt (fremdes WLAN mit gleicher Adresse oder erster Start nach dem Update)
+  ["leer/sync-heimnetz-frage", "sync", `${SYNC_ALS({...DESKTOP, freigabe: false, freigabe_pausiert: true, netz_frage: true, freigabe_adressen: []})} await __ruhig();
+    if (!document.querySelector("[data-klick=syncNetzBestaetigen]")) throw new Error("Knopf „Ja, mein Heimnetz“ fehlt");
+    ${KARTE_HAT("Ist das dein Heimnetz?", "Rückfrage zum Heimnetz")} document.querySelector("[data-klick=syncNetzBestaetigen]").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
+  // Seit 10.12.2026 (S5): Liste „Verbundene Handys“ mit je einem Knopf zum Abmelden unter dem QR-Code der Oberflächen-Freigabe
+  ["leer/sync-iphone-handys", "sync", `${SYNC_ALS({...DESKTOP, oberflaeche: {qr: QR_IPHONE, code_minuten: 10, tage: 7, handys: [
+      {id: "a1b2c3d4", name: "iPhone", seit: "2026-12-01T08:15", zuletzt: "2026-12-09T17:40"}, {id: "e5f6a7b8", name: "iPad", seit: "2026-12-05T19:02", zuletzt: "2026-12-06T07:30"}]}})} await __ruhig();
+    if (document.querySelectorAll("[data-klick=syncHandyEntfernen]").length !== 2) throw new Error("Knöpfe „Handy abmelden“ fehlen");
+    if (![...document.querySelectorAll("#sync-karte h3")].some(h => h.textContent === "Verbundene Handys")) throw new Error("Liste „Verbundene Handys“ fehlt"); document.querySelector("[data-klick=syncHandyEntfernen]").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
+  // Seit 10.12.2026 (S5): Rückfrage vor dem Abmelden eines Handys (syncHandyEntfernen) nennt seinen Namen
+  ["leer/sync-handy-abmelden-rueckfrage", "sync", `${SYNC_ALS({...DESKTOP, oberflaeche: {qr: QR_IPHONE, code_minuten: 10, tage: 7, handys: [
+      {id: "a1b2c3d4", name: "iPhone", seit: "2026-12-01T08:15", zuletzt: "2026-12-09T17:40"}]}})} await __ruhig();
+    document.querySelector("[data-klick=syncHandyEntfernen]").click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Handy abmelden")) throw new Error("Rückfrage vor dem Abmelden fehlt");
+    if (!document.querySelector("#blatt.auf h3")?.textContent.includes("„iPhone“")) throw new Error("Rückfrage nennt den Namen des Handys nicht");`, {fokus: true, vorher: EINGERICHTET}],
   ["leer/sync-browser-dateien", "sync", `NETZ = false; ${SYNC_ALS(WEBAPP)} await __ruhig(); ${KARTE_HAT("Meine Sync-Datei speichern", "Knopf „Meine Sync-Datei speichern“")}
     if (!document.querySelector("[data-klick=syncDateiWaehlen]")) throw new Error("Knopf „Datei eines anderen Geräts einlesen“ fehlt");`, {vorher: EINGERICHTET}],
-  ["leer/sync-webapp-github", "sync", `NETZ = false; ${SYNC_ALS(WEBAPP)} await __ruhig(); __f("#sync-gh-repo", "konto/zeiterfassung-daten");
-    if (!document.querySelector("[data-klick=syncGithub]")) throw new Error("Knopf „Mit GitHub verbinden“ fehlt"); document.querySelector("#sync-gh-repo").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
+  // Seit U10 steht GitHub (nicht eingerichtet) im Aufklapper „Anderen Speicherort einrichten“: zu lieferte der Wiki-Ausschnitt ein leeres Rechteck
+  ["leer/sync-webapp-github", "sync", `NETZ = false; ${SYNC_ALS(WEBAPP)} await __ruhig(); document.querySelector("#sync-andere").open = true; await __ruhig();
+    __f("#sync-gh-repo", "konto/zeiterfassung-daten");
+    if (!document.querySelector("[data-klick=syncGithub]")?.checkVisibility()) throw new Error("Knopf „Mit GitHub verbinden“ fehlt oder ist zugeklappt"); document.querySelector("#sync-gh-repo").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
+  // Seit 10.12.2026: Web-App vom eigenen Server mit schon verbundenem GitHub: Hinweis, dass es dort nicht mehr geht, und Knopf zum Trennen
+  ["leer/sync-webapp-server-github", "sync", `NETZ = true; ${SYNC_ALS({...WEBAPP, github: GITHUB})} await __ruhig();
+    ${KARTE_HAT("nicht mehr über GitHub", "Hinweis zu GitHub am eigenen Server")} if (!document.querySelector("[data-klick=syncGithubTrennen]")) throw new Error("Knopf „Verbindung trennen“ fehlt");
+    document.querySelector("[data-klick=syncGithubTrennen]").scrollIntoView({block: "center"});`, {vorher: EINGERICHTET}],
   ["leer/sync-github-fehler", "sync", `${SYNC_ALS({github: GITHUB, letzter: {ok: false, zeit: "2026-11-18T10:00:00", fehler: GITHUB_TOKEN_NEIN}})} await __ruhig();
     ${KARTE_HAT("GitHub lehnt das Token ab", "Meldung zum Token")} if (!document.querySelector("#sync-symbol").classList.contains("sync-rot")) throw new Error("Wolke nicht rot");`, {vorher: EINGERICHTET}],
   ["leer/sync-cloud-ordner-android", "sync", `${SYNC_ALS({plattform: "android", ziel: {eingerichtet: true, art: "drive"}, server: "", github: null, server_anmeldung: {}})} await __ruhig();
@@ -213,7 +251,8 @@ export const DEMO_GERAETE_2911 = [
     const pw = document.querySelector("#sync-pw1"), geraet = document.querySelector("#sync-karte .sync-geraet");
     if (!pw || (geraet && pw.compareDocumentPosition(geraet) & Node.DOCUMENT_POSITION_PRECEDING)) throw new Error("Geräteliste vor dem Passwort");
     pw.scrollIntoView({block: "start"});`],
-  ["sync/github-beschreibung", "sync", `${SYNC_ALS({github: null})} await __ruhig(); const k = document.querySelector("#sync-gh-repo")?.closest(".card");
+  ["sync/github-beschreibung", "sync", `${SYNC_ALS({github: null})} await __ruhig(); const a = document.querySelector("#sync-andere"); if (a) a.open = true;   // U10: nicht eingerichtet im Aufklapper
+    const k = document.querySelector("#sync-gh-repo")?.closest(".card");
     if (!k?.innerText.includes("Lege dafür ein privates Repo an.")) throw new Error("Empfehlung „privates Repo“ fehlt in der Karte GitHub");
     k.scrollIntoView({block: "start"});`],
 ];

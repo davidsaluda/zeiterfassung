@@ -62,7 +62,7 @@ class DauernNurUeberZeitText(unittest.TestCase):
 
     def test_anzeigen_nutzen_zeittext(self):
         tagblatt = webtext.lesen("bausteine/tagblatt.js")
-        self.assertIn('wertZeile("Saldo", zeitText(saldo, true), `saldo ${vorz(saldo)}`)', tagblatt)
+        self.assertIn('zahl("Saldo", zeitText(saldo, true), `saldo ${vorz(saldo)}`)', tagblatt)   # D18: drei Zahlen über wertZeile
         self.assertIn("Arbeitszeit ${zeitText(arbeit)} Std.", tagblatt)
         self.assertIn('$("#e-ho").value = hhmm(arbeit)', tagblatt)               # Eingabefeld bleibt hh:mm
         self.assertIn("zeitText(w.saldo_woche_min, true)", webtext.lesen("bausteine/tagblatt.js"))

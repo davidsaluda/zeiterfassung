@@ -142,7 +142,7 @@ import {extname, join, normalize} from "node:path";
 const [WEB, FALL, CHROME] = process.argv.slice(2);
 const TYP = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".wasm": "application/wasm", ".zip": "application/zip", ".whl": "application/zip", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json"};
-const REPO = "pruef-konto/pruef-daten", TOKEN = "ghp_" + "0".repeat(36);       // Testwerte, nie ein echtes Token
+const REPO = "pruef-konto/pruef-daten", TOKEN = "github_pat_" + "0".repeat(36);   // Testwerte, nie ein echtes Token
 const warte = ms => new Promise(r => setTimeout(r, ms));
 const halten = new Set(), gesehen = new Set(), festgehalten = [];
 let github = "falsch", githubGehalten = 0;                                        // falsch: erfundene Antworten (Einrichten); halten: nie antworten

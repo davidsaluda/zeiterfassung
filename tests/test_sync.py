@@ -1031,6 +1031,18 @@ class Ablauf(unittest.TestCase):
         r = sync.synchronisieren(self.b, self.ob, self.ziel)                     # ohne Passwort: nicht mehr gesperrt
         self.assertEqual((r["fehler"], r["gesperrt"]), (sync.UNGUELTIG, 0))
 
+    def test_fremder_schluessel_wird_je_lauf_einmal_gemerkt(self):
+        """Zwei Dateien mit demselben fremden Salz: Der Lauf merkt den Schlüssel bei der ersten und kennt ihn bei der zweiten schon (der Stand des
+        Geräts wird im Lauf ersetzt, sync._neue_datei_pruefen), statt ihn erneut aus dem Passwort abzuleiten und zu speichern."""
+        g = sicherung.geraet_lesen(self.oa)
+        eigener, salz = bytes.fromhex(g["schluessel"]), bytes.fromhex(g["salz"])
+        for geraet in (g["geraet"], "0123456789abcdef"):                         # zweites Gerät mit demselben Schlüssel
+            self.ziel.ablegen(sicherung.sync_name(geraet), sicherung.packen(sync.paket(self.a), "abgleich", eigener, salz, g["runden"], geraet, "2033-05-02T08:00:00"))
+        with mock.patch.object(sicherung, "fremden_schluessel_merken", wraps=sicherung.fremden_schluessel_merken) as merken:
+            r = sync.synchronisieren(self.b, self.ob, self.ziel, PASSWORT)
+        self.assertEqual((r["ok"], r["gesperrt"], r["geraete"]), (True, 0, 2))
+        self.assertEqual(merken.call_count, 1)
+
     def test_falsches_passwort_wird_gemeldet(self):
         self.a.tag_setzen(MO, 480, 0, "", "")
         sync.synchronisieren(self.a, self.oa, self.ziel)

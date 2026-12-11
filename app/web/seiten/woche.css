@@ -5,8 +5,18 @@ body[data-design=handy] .kw-kopf{white-space:nowrap;--zh:1.2;line-height:round(u
 .kw-kopf .kw-zeit{font-weight:400;color:var(--tx);white-space:nowrap}
 /* Wochenziel (Wunsch 22.11.2026): Balken Ist von Soll der Woche; die Zahl steht als Text daneben, die Farbe ist nur Zusatz */
 /* Ohne overflow:hidden: die Marke bei 0 % und 100 % ragt sonst halb aus dem Balken und war nur halb zu sehen (23.11.2026); der Balken rundet sich selbst */
-.wz{position:relative;height:10px;border-radius:999px;background:var(--line);margin:8px 0 2px}
+.wz{position:relative;height:10px;border-radius:var(--r-pille);background:var(--line);margin:8px 0 2px}
 /* Marke „Soll bis heute“: senkrechter Strich in Textfarbe, damit sie auf Grün und Grau sichtbar bleibt; etwas höher als der Balken, damit sie an den runden Enden ganz zu sehen ist */
-.wz-marke{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--tx)}
-.wz i{display:block;height:100%;background:var(--ok);border-radius:999px}
+.wz-marke{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px}
+.wz-marke::before{content:"";position:absolute;inset:0;background:var(--tx)}   /* Strich als eigene Fläche: das Etikett in der Marke liegt sonst auf seiner eigenen Farbe (Kontrastmessung 1,00) */
+.wz i{display:block;height:100%;background:var(--ok);border-radius:var(--r-pille)}
 body[data-design=handy] .kw-kopf .kw-zeit{white-space:normal}   /* Schrift 200 %: der Zeitraum ragte 66 px aus dem Kopf und lag auf „Heute“; er bricht am Leerzeichen um */
+/* Woche (Plan 09.12.2026, D19): Werte-Reihen der Karte 48 px statt 61 (keine Bedienflächen), Sammelzeile „Wochenende“, Etikett zum Strich „Soll bis heute“ */
+#woche-karte{--woche-zeile:48px}
+#woche-karte .zeile{min-height:var(--woche-zeile);padding-block:0}
+body[data-design] .tag.sammel .dat b{font-size:var(--schrift-3);overflow-wrap:anywhere}.tag.sammel .sammel-name{color:var(--tx-2)}   /* body[data-design] schlägt die Handy-Größe der Tageszeile; „21–22“ trägt einen Wortverbinder nach dem Strich, bei Schrift 200 % bricht es darum erst mit anywhere in der 44-px-Spalte */
+.wz:has(.wz-marke){--wz-etikett-platz:22px;margin-bottom:var(--wz-etikett-platz)}   /* Platz für das Etikett unter dem Strich, nur mit Marke (laufende Woche) */
+.wz-etikett{position:absolute;top:calc(100% + 2px);left:0;font-size:var(--schrift-1);font-weight:600;color:var(--tx);white-space:nowrap;line-height:16px}   /* Textfarbe wie der Strich: liegt im Balken (Hintergrund --line), --tx-2 erreichte dort nur 1,7:1 */
+.wz-marke[data-rechts] .wz-etikett{left:auto;right:0}
+.woche-erklaerung{margin:12px 0 0}.woche-erklaerung>.hinweis{margin:8px 0 0}
+.card>.woche-erklaerung{margin:var(--card-erklaerung-rand,12px 0 0)}

@@ -1,6 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Routen der Einstellungen (aus server.py geschnitten, Runde 1.4): GET /api/abschnitte, POST /api/abschnitt,
-DELETE /api/abschnitt/<id>, GET und PUT /api/konfig, DELETE /api/konfig/<JJJJ-MM-TT>, GET und POST /api/profile
+DELETE /api/abschnitt/<id>, GET und PUT /api/konfig, POST /api/konfig/vorschau (nur lesend), DELETE /api/konfig/<JJJJ-MM-TT>, GET und POST /api/profile
 mit /loeschen, /schalten, /import, /wahl, GET /api/profile/<nr>.json, GET und PUT /api/update, GET /api/feiertage/<J>,
 GET und PUT /api/startwerte, GET und PUT /api/kappung/<J> (GET/PUT /api/nachweiskopf: routen_export); davor die Sperren im Demo-Modus.
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
@@ -10,6 +10,7 @@ import json
 import os
 import re
 import threading
+import time
 from datetime import date, timedelta
 
 from daten import sync
@@ -17,10 +18,11 @@ from kern import bericht
 from kern import feiertage
 from daten import konfig
 from kern import regeln
+from kern import woche
 from daten import sicherung
 from daten import update
 from daten.db import Db, InzwischenGeaendert, UEBERNAHME_FEHLER
-from routen.eingabe import ADMIN_KOPF, ANMELDEDIENST, SERVER_ADMIN, Fehler, MIT_UPDATE_PRUEFUNG, NICHT_ADMIN, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _datum, _ganze_zahl, _text, _zahl, plattform
+from routen.eingabe import ADMIN_KOPF, ANMELDEDIENST, SERVER_ADMIN, Fehler, MIT_UPDATE_PRUEFUNG, NICHT_ADMIN, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _datum, _ganze_zahl, _text, _zahl, plattform, update_gesperrt
 from kern.feiertage import eigene_pruefen
 from kern.regeln import ABSCHNITT_ARTEN, Abschnitt, WT
 from kern.zeit import dauer_lesen, fmt_dauer
@@ -213,10 +215,43 @@ def startwerte_eingabe(p: dict) -> dict:
 
 UPDATE_FELDER = "Erwartet genau eins: an, auto oder gemeldet"
 KEIN_PAKET = "Es liegt keine geprüfte neue Version bereit."
+PRUEFLAUF_FRAGT_NICHT = "Diese Prüffassung fragt nicht nach Updates."
+JETZT_WARTEN = "Gerade erst gefragt. Bitte in einer Minute noch einmal."
+JETZT_ABSTAND_S = 60                                        # höchstens eine Abfrage „Jetzt auf Update prüfen“ je Minute und Dienst
+_JETZT = {"zuletzt": None}                                  # Zeitpunkt (Uhr _uhr) der letzten Abfrage per Knopf, für alle Anfragen dieses Dienstes
+_JETZT_SCHLOSS = threading.Lock()
+
+
+def _uhr() -> float:
+    """Stetige Uhr für die Rate (time.monotonic, erst beim Aufruf nachgeschlagen): eine verstellte Wanduhr hebt die Grenze nicht auf."""
+    return time.monotonic()
+
+
+def _jetzt_frei() -> bool:
+    """Ist die nächste Abfrage per Knopf erlaubt (die letzte liegt JETZT_ABSTAND_S oder länger zurück)? Merkt dann sofort den Zeitpunkt, damit
+    auch eine gescheiterte Abfrage zählt und zwei Anfragen zugleich nicht beide durchkommen."""
+    with _JETZT_SCHLOSS:
+        jetzt, zuletzt = _uhr(), _JETZT["zuletzt"]
+        if zuletzt is not None and jetzt - zuletzt < JETZT_ABSTAND_S:
+            return False
+        _JETZT["zuletzt"] = jetzt
+        return True
+
+
+VORSCHAU_PFAD = "/api/konfig/vorschau"
+
+
+def _regel_werte(b: dict) -> dict:
+    """Feld „werte“ eines Körpers für PUT /api/konfig und die Vorschau: ein Objekt (fehlt es, leer). Fehler 400 bei anderem Typ."""
+    werte = b.get("werte") or {}
+    if not isinstance(werte, dict):
+        raise Fehler("werte: Objekt mit Regeln erwartet")
+    return werte
 
 
 class EinstellungenRouten:
     """Routen für Abschnitte, Regeln (Konfig), Profile und die Update-Prüfung; Teil der Klasse Handler (Mixin)."""
+    update_jetzt = None                                     # server._update_jetzt (Knopf „Jetzt auf Update prüfen“)
     installieren = None                                     # Desktop: setzt desktop.lauf (App beenden, dann tauscht das Hilfsprogramm)
 
     def _routen_einstellungen(self, m, p, db, demo_an):
@@ -232,6 +267,8 @@ class EinstellungenRouten:
             return self._update(m)
         if p == "/api/update/installieren" and m == "POST" and self.daten_ordner:
             return self._update_installieren()
+        if p == "/api/update/pruefen" and m == "POST" and self.daten_ordner:
+            return self._update_jetzt()
         g = re.fullmatch(r"/api/feiertage/(\d{4})", p)
         if m == "GET" and g:
             return feiertage_json(db, int(g[1]))
@@ -244,14 +281,14 @@ class EinstellungenRouten:
             raise Fehler("Im Demo-Modus lassen sich die Regeln nicht ändern")
         if demo_an and p in PROFIL_PFADE and m != "GET":          # jede schreibende Methode, nicht nur POST
             raise Fehler(DEMO_PROFILE)
+        if p == VORSCHAU_PFAD and m == "POST":
+            return self._konfig_vorschau(db, self._body())
         if p == "/api/konfig":
             if m == "GET":
                 return self._konfig_antwort(db)
             if m == "PUT":                                    # {"werte": {...}, "modus": "ab_heute|ab_datum|rueckwirkend", "ab": "JJJJ-MM-TT"}
                 b = self._body()
-                werte = b.get("werte") or {}
-                if not isinstance(werte, dict):
-                    raise Fehler("werte: Objekt mit Regeln erwartet")
+                werte = _regel_werte(b)
                 ab_aus = self._sync_modul_wahl(werte)         # Modul „Sync“: gilt nur für dieses Gerät, steht nicht in den (synchronisierten) Regeln
                 if isinstance(werte.get("module_aus"), list) and self.daten_ordner:   # auch von der freigegebenen Oberfläche nie in die Regeln
                     werte = {**werte, "module_aus": [x for x in werte["module_aus"] if x != "abgleich"]}
@@ -345,6 +382,24 @@ class EinstellungenRouten:
         threading.Timer(0.4, self.installieren).start()     # erst die Antwort senden, dann beenden
         return {"ok": True}
 
+    def _update_jetzt(self) -> dict:
+        """POST /api/update/pruefen („Jetzt auf Update prüfen“): fragt sofort bei GitHub (Handler.update_jetzt, gesetzt in server.py) und antwortet
+        mit update.stand und „ergebnis“ (update.ERGEBNIS_NEU, _AKTUELL oder _FEHLER). Nur Windows- und Android-App und Server für Admins, sonst 404.
+        Fehler: 403 über den Fern-Anschluss (8794) und auf dem Server für andere Personen, 409 in Prüfläufen (es wird nie gefragt), 429 binnen
+        JETZT_ABSTAND_S nach der letzten Abfrage. Abgewiesene Anfragen verbrauchen die Rate nicht."""
+        if plattform() not in MIT_UPDATE_PRUEFUNG + ("server",):
+            raise Fehler("Nicht gefunden", 404)
+        if self.fern:
+            raise Fehler(NUR_AM_RECHNER, 403)
+        if plattform() == "server" and not self._update_erlaubt():
+            raise Fehler(NICHT_ADMIN, 403)
+        if update_gesperrt():
+            raise Fehler(PRUEFLAUF_FRAGT_NICHT, 409)
+        if not _jetzt_frei():
+            raise Fehler(JETZT_WARTEN, 429)
+        ergebnis = self.update_jetzt(self.daten_ordner, date.today())
+        return {**update.stand(self.daten_ordner, True), "ergebnis": ergebnis}
+
     def _update_erlaubt(self) -> bool:
         """Darf diese Anfrage die Update-Prüfung sehen und schalten? Windows- und Android-App (nicht über den Fern-Anschluss) immer; Server (Docker)
         nur hinter dem Anmeldedienst (Umgebung ANMELDEDIENST) und nur für Admins (ADMIN_KOPF "1"; setzt nur der Anmeldedienst, "0" für andere
@@ -366,13 +421,31 @@ class EinstellungenRouten:
 
     def _konfig_speichern(self, db, werte: dict, b: dict) -> None:
         """PUT /api/konfig ohne das Modul „Sync“: Feiertage und Regeln prüfen, als neue Version speichern. Fehler 400 mit der Meldung der Regel."""
+        self._konfig_aendern(db, werte, b)
+        konfig.speichern(db)
+
+    def _konfig_aendern(self, db, werte: dict, b: dict) -> None:
+        """Gemeinsamer Teil von Speichern und Vorschau: Feiertage und Regeln prüfen und im geltenden Regelstand ändern (noch nicht gespeichert).
+        Fehler 400 mit der Meldung der Regel; dann ist nichts geändert."""
         modus = _text(b.get("modus"), "Modus") or "ab_heute"
         try:
             self._feiertage_pruefen(werte, modus, b.get("ab"))
             konfig.aendern(werte, modus, b.get("ab"), db.abschnitte())
         except konfig.KonfigFehler as e:
             raise Fehler(str(e))
-        konfig.speichern(db)
+
+    def _konfig_vorschau(self, db, b: dict) -> dict:
+        """POST /api/konfig/vorschau (U15), Körper wie PUT /api/konfig: Was würde das Speichern bis heute ändern? Rechnet mit einer Kopie der Regeln
+        in diesem Thread (konfig.eigener_stand), schreibt nichts. Rückgabe {"tage": Tage mit anderem Gleitzeit-Saldo, "gleitzeit_min": Änderung des
+        Kontos am Ende von heute, "gleitzeit": dieselbe als Saldo im Zeitformat}. Fehler 400 wie beim Speichern."""
+        werte, heute = _regel_werte(b), date.today()
+        salden, konto = woche.tagessalden(db, heute), woche.konto(db, heute)
+        with konfig.eigener_stand(kopie=True):
+            self._konfig_aendern(db, werte, b)
+            neu_salden, neu_konto = woche.tagessalden(db, heute), woche.konto(db, heute)
+        aenderung = neu_konto - konto
+        return {"tage": sum(salden[d] != neu_salden[d] for d in salden), "gleitzeit_min": aenderung,
+                "gleitzeit": woche.fmt_saldo(aenderung, konfig.CFG["zeitformat"])}
 
     def _feiertage_pruefen(self, werte: dict, modus: str, ab) -> None:
         """M10: eigener jährlicher Feiertag auf einem gesetzlichen (feiertage.eigene_pruefen) gegen die Regeln, die am Tag der Änderung gelten.

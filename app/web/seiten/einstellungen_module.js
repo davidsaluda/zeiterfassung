@@ -1,20 +1,66 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Einstellungen, Unterseite „Module und Profile“: Module, Vorbelegung (Profile) und Werkseinstellungen.
-// Modul-Schalter nach Bereichen geordnet (aufbau.md 9); Zeit steht an zweiter Stelle, weil die Übersicht vorn steht.
+// Modul-Schalter nach Bereichen geordnet (aufbau.md 9); Zeit steht an zweiter Stelle, weil die Übersicht vorn steht. Die Dateiformate der Auswertung
+// (U9) sind eine eigene Gruppe mit einem Satz, was sie schalten.
 const MODUL_GRUPPEN = [["Übersicht", ["zutun"]], ["Zeit", ["woche", "monat", "stempel", "gleitzeit", "freizeit"]], ["Homeoffice", ["horest", "jahr"]],
   ["Abwesenheit", ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank", "dienstbefreiung"]],
-  ["Auswertung", ["monatsnachweis", "export", "ex_pdf", "ex_office", "ex_daten", "ex_kalender", "nachweis"]], ["Daten", ["sicherung", "abgleich", "github", "koppeln"]], ["Hilfe", ["hilfe"]]];
-// Karte „Module“: Schalter je Seite und Funktion; Abgeschaltetes zeigt die App nirgends mehr.
+  ["Auswertung", ["monatsnachweis", "export", "nachweis"]], ["Dateiformate", ["ex_pdf", "ex_office", "ex_daten", "ex_kalender"]],
+  ["Daten", ["sicherung", "abgleich", "github", "koppeln"]], ["Hilfe", ["hilfe"]]];
+const DATEIFORMATE_TEXT = "Schaltet die Formate unter „Export“ und im Monatsnachweis. Ohne ein Format fehlt nur dessen Knopf, die Daten bleiben.";
+// Voreinstellungen (U9): welche Module sie abschalten. Nur Ansichten und Dateiformate, nie ein Modul mit gezählten oder geplanten Einträgen
+// (Zeit, Abwesenheit samt Urlaubsplanung). Profile bleiben davon unabhängig.
+const MODUL_VORLAGEN = {Einfach: ["horest", "nachweis", "ex_office", "ex_daten", "ex_kalender"], "Üblich": ["ex_kalender"], Alles: []};
+// Die Voreinstellungen fragen den Homeoffice-Modus nicht ab (Prüfbefund 10.12.2026); was zum Modus passt, stellt ein Profil wieder ein.
+const VORLAGE_HO_TEXT = "Die Voreinstellung schaltet auch die Homeoffice-Seiten. Passend zu deinem Homeoffice-Modus stellt sie ein Profil unter „Vorbelegung (Profile)“ wieder ein.";
+const MODUL_SYNC = "abgleich";
+// Module, deren Stand eine Voreinstellung nie ändert: Synchronisieren gilt nur für dieses Gerät, GitHub und Koppeln gehören zu einem eingerichteten Sync.
+const MODUL_BLEIBT = [MODUL_SYNC, "github", "koppeln"];
+// Die Voreinstellung, die genau zur Auswahl passt (ohne MODUL_BLEIBT), sonst "".
+function modulVorlageGewaehlt() {
+  const aus = (KONFIG.module_aus || []).filter(n => !MODUL_BLEIBT.includes(n)).sort().join();
+  return Object.keys(MODUL_VORLAGEN).find(v => [...MODUL_VORLAGEN[v]].sort().join() === aus) || "";
+}
+// Kopfzeile einer Gruppe: Name und „n von m an“.
+const modulZaehler = liste => `${liste.filter(modulAn).length} von ${liste.length} an`;
+// Eine Gruppe der Karte „Module“, eingeklappt, mit Zähler; Dateiformate mit Satz darunter.
+function modulGruppe([g, l], namen, allein) {
+  const zeile = n => `<div class="zeile"><span>${esc(namen[n] || n)}${n === MODUL_SYNC && allein && !modulAn(n) ? "<br><small>von selbst abgeschaltet: kein anderes Gerät synchronisiert mehr</small>" : ""}</span><input type="checkbox" ${modulAn(n) ? "checked" : ""} data-wechsel="modulSchalten" data-name="${n}" aria-label="${esc(namen[n] || n)}"></div>`;
+  return `<details class="einst-gruppe" data-gruppe="${esc(g)}"><summary><span>${esc(g)}</span><small class="mo-zaehler">${modulZaehler(l)}</small></summary>`
+    + (g === "Dateiformate" ? `<p class="hinweis">${DATEIFORMATE_TEXT}</p>` : "") + l.map(zeile).join("") + "</details>";
+}
+// Knöpfe der Voreinstellungen; der zur Auswahl passende ist gedrückt.
+function modulVorlagenKnoepfe() {
+  const gewaehlt = modulVorlageGewaehlt();
+  return `<p class="hinweis" id="mo-vorlage-name">Voreinstellung: schaltet nur, was die App zeigt. Einträge zählen weiter.</p><div class="schnellwahl mo-vorlagen" role="group" aria-labelledby="mo-vorlage-name">`
+    + Object.keys(MODUL_VORLAGEN).map(v => `<button type="button" aria-pressed="${v === gewaehlt}" ${kl("modulVorlage", v)}>${v}</button>`).join("") + `</div><p class="hinweis">${VORLAGE_HO_TEXT}</p>`;
+}
+// Karte „Module“: Voreinstellungen, dann Schalter je Seite und Funktion in eingeklappten Gruppen; Abgeschaltetes zeigt die App nirgends mehr.
 function moduleKarte(namen, allein) {
   return `<div class="card" id="module-karte"><h2>Module</h2><p class="hinweis">Was du abschaltest, zeigt die App nirgends mehr an. Gerechnet wird unverändert, vorhandene Einträge bleiben erhalten. Die Auswahl gilt sofort, für alle Zeiträume, und wird auch synchronisiert. Jeder Reiter ist ein Modul, nur Übersicht, Tag und Einstellungen bleiben immer. Ohne „Sicherung“ erinnert die App auch nicht mehr ans Sichern. Ist „Synchronisieren“ aus, synchronisiert dieses Gerät nicht mehr: nicht von Hand, nicht automatisch und nicht als Speicherort für andere. „Synchronisieren“ gilt als einziges Modul nur für das Gerät, an dem du es schaltest. Beim Abschalten meldet sich das Gerät mit einem letzten Synchronisieren ab. Die anderen zählen mit: Solange noch mindestens zwei Geräte synchronisieren, geht das Synchronisieren dort weiter. Ist ein Gerät allein übrig, schaltet es das Synchronisieren von selbst ab. Ein Profil setzt auch die Module: „Büro + Homeoffice“ schaltet wieder alles ein, „Nur Büro“ und „Nur Homeoffice“ blenden nicht Gebrauchtes aus.</p>
-    ${MODUL_GRUPPEN.map(([g, l]) => `<h3 class="unter">${g}</h3>` + l.map(n => `<div class="zeile"><span>${esc(namen[n] || n)}${n === "abgleich" && allein && !modulAn(n) ? "<br><small>von selbst abgeschaltet: kein anderes Gerät synchronisiert mehr</small>" : ""}</span><input type="checkbox" ${modulAn(n) ? "checked" : ""} data-wechsel="modulSchalten" data-name="${n}" aria-label="${esc(namen[n] || n)}"></div>`).join("")).join("")}<div id="mo-fehler"></div></div>`;
+    ${modulVorlagenKnoepfe()}${MODUL_GRUPPEN.map(gr => modulGruppe(gr, namen, allein)).join("")}<div id="mo-fehler"></div></div>`;
+}
+// Zieht nach einem Schalter die Zähler und die gedrückte Voreinstellung nach, ohne neu zu zeichnen (die offene Gruppe bleibt offen).
+function modulStandZeigen() {
+  document.querySelectorAll("#module-karte details.einst-gruppe").forEach(d => {
+    const l = (MODUL_GRUPPEN.find(([g]) => g === d.dataset.gruppe) || [, []])[1];
+    d.querySelector(".mo-zaehler").textContent = modulZaehler(l);
+  });
+  const gewaehlt = modulVorlageGewaehlt();
+  document.querySelectorAll("#module-karte .mo-vorlagen button").forEach(b => b.setAttribute("aria-pressed", String(b.textContent === gewaehlt)));
 }
 // Schaltet ein Modul ein oder aus (wird auch synchronisiert); beim Abschalten des Syncs folgt der letzte Sync.
 async function modulSchalten(an, e) {
   const n = e.dataset.name, aus = (KONFIG.module_aus || []).filter(x => x !== n).concat(an ? [] : [n]);
-  try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; seitenCacheLeeren(); navAnpassen(); if (n === "abgleich" && !an && MIT_SYNC.includes(PLATTFORM)) await letzterSync(); syncSymbolLaden(); }
+  try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; seitenCacheLeeren(); navAnpassen(); modulStandZeigen(); if (n === MODUL_SYNC && !an && MIT_SYNC.includes(PLATTFORM)) await letzterSync(); syncSymbolLaden(); }
   catch (err) { e.checked = !an; $("#mo-fehler").innerHTML = meldung(err.message); }
+}
+// Wendet eine Voreinstellung an (U9): setzt nur module_aus, die Module aus MODUL_BLEIBT behalten ihren Stand; zeichnet danach neu.
+async function modulVorlage(name) {
+  const aus = MODUL_VORLAGEN[name].concat(MODUL_BLEIBT.filter(n => !modulAn(n)));
+  try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; }
+  catch (err) { $("#mo-fehler").innerHTML = meldung(err.message); return; }
+  seitenCacheLeeren(); navAnpassen(); toast(`Voreinstellung „${name}“ angewendet.`); zeigen();
 }
 let PROFILE = [];
 // Wendet ein Profil (Regeln, optional Akzentfarbe und Hell oder Dunkel) ab heute an, nach Rückfrage.

@@ -87,7 +87,7 @@ class Browser(unittest.TestCase):
     def test_verschluesselte_sicherung_als_datei_und_zurueck(self):
         """Im Browser gibt es keinen Cloud-Ordner: Die Sicherung entsteht im Speicher der App und wird als Datei herausgegeben."""
         self.js("PUT", "/api/tag", {"datum": "2027-02-01", "ho": "8:00", "dst": "", "art": "", "notiz": ""})
-        self.assertEqual(self.js("POST", "/api/handysicherung/passwort", {"passwort": "geheim-1234"})[0], 200)
+        self.assertEqual(self.js("POST", "/api/handysicherung/passwort", {"passwort": "geheim-123456"})[0], 200)
         status, stand = self.js("POST", "/api/handysicherung/jetzt", {})
         self.assertEqual((status, stand["ziel"], len(stand["sicherungen"])), (200, {"eingerichtet": True, "art": "browser", "erreichbar": True}, 1))
         name = stand["sicherungen"][0]["name"]
@@ -96,7 +96,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(dict(kopf)["Content-Disposition"], f'attachment; filename="{name}"')
         self.assertNotIn(b"SQLite format", datei)
         self.js("PUT", "/api/tag", {"datum": "2027-02-01", "ho": "1:00", "dst": "", "art": "", "notiz": ""})
-        hoch = {"bestaetigt": True, "daten": base64.b64encode(datei).decode(), "passwort": "geheim-1234"}
+        hoch = {"bestaetigt": True, "daten": base64.b64encode(datei).decode(), "passwort": "geheim-123456"}
         self.assertEqual(self.js("POST", "/api/handysicherung/wiederherstellen", {**hoch, "passwort": "falsch-1234"})[0], 400)
         self.assertEqual(self.js("POST", "/api/handysicherung/wiederherstellen", hoch)[0], 200)
         self.assertEqual(self.js("GET", "/api/monat/2027/2")[1]["tage"][0]["ho"], "08:00")

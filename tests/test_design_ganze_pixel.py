@@ -21,11 +21,11 @@ from test_gegen_leisten import MIT_CHROME, messen  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen, stile  # noqa: E402
 
-BREITEN = (375, 390, 430, 768, 1279, 1280, 1366, 1920)   # Prüfbreiten der Design-Prüfung, eine verbreitete Laptop-Breite und eine ungerade Web-Breite
+BREITEN = (375, 390, 430, 768, 1279, 1280, 1366, 1440, 1441, 1600, 1601, 1920)   # Prüfbreiten der Design-Prüfung, eine verbreitete Laptop-Breite, ungerade Web-Breiten und die Stufen der Layout-Token (1440, 1600)
 DESIGNS = ("handy", "web")
 KANTEN = ("l", "r", "t", "b", "w", "h")
 WEB_AB = 900                                                                 # px: darunter zeigt die App das Handy-Design (darstellung.js weitMq)
-TEILE = ("kopf", "seite", "nav", "kopfleiste", "heute", "menue", "schnell", "jahr", "fab")   # Rahmen, Leisten und Glas-Flächen der Mini-Seite (test_gegen_leisten.MESSUNG); Textknöpfe sind ausgenommen
+TEILE = ("kopf", "seite", "nav", "kopfleiste", "suche", "sync", "farbe", "menue", "jahr", "fab")   # Rahmen, Leisten und Glas-Flächen der Mini-Seite (test_gegen_leisten.MESSUNG); Textknöpfe sind ausgenommen
 TOLERANZ = 0.01                                                              # px: Rauschen der Layout-Einheiten
 FAKTOR = re.compile(r"line-height:\s*(\d*\.?\d+)\s*(?:!important)?\s*[;}]")   # Zeilenhöhe als bloße Zahl
 FONT_FAKTOR = re.compile(r"\bfont:[^;}]*?/\s*(\d*\.?\d+)\s*[\s;}]")              # Kurzform font: … Größe/Zahl …
@@ -75,7 +75,7 @@ class RahmenAufGanzenPixeln(unittest.TestCase):
     """Kopf, Hülle, Seitenleiste, Tableiste und Kopfknöpfe haben ganzzahlige Kanten, in jeder Prüfbreite und beiden Designs."""
 
     def test_kanten_ganzzahlig(self):
-        """Die Hülle neben der 308 px breiten Leiste ist bei ungeraden Fensterbreiten (1279) ungerade; die Mitte darf nie auf einem halben Pixel liegen."""
+        """Die Hülle neben der Leiste (--leiste-breite, 248 bzw. 272 px) ist bei ungeraden Fensterbreiten (1279) ungerade; die Mitte darf nie auf einem halben Pixel liegen."""
         for design in DESIGNS:
             for breite in BREITEN:
                 if design == "web" and breite < WEB_AB:
@@ -171,11 +171,12 @@ class HoehenOhneBruchteile(unittest.TestCase):
 class BlattMittigAufGanzenPixeln(unittest.TestCase):
     """Sichtung 08.12.2026 (1920 × 1080, Web-Design): Das Blatt „Urlaub planen“ stand mittig bei top 213,5 px (Fenster 1080 minus Blatt 653, halbiert);
     ein volles Blatt wäre mit max-height:92vh 993,6 px hoch. Die Höhe des Blatts ist gerade, sein Höchstmaß gerundet, und der Rahmen gleicht ein
-    ungerades Fenster mit einem Pixel unten aus."""
+    ungerades Fenster mit einem Pixel unten aus. Befund 10.12.2026 (Rückfrage bei 1280 px, left 372,5): Die Rinne der Bildlaufleiste
+    (scrollbar-gutter:stable) macht den Rahmen 1265 px breit; 100 % (nicht 100vw, das zählt die Rinne mit) gleicht ihn rechts aus."""
 
     def test_blatt_gerade_und_gerundet(self):
         text = re.sub(r"\s+", "", ohne_kommentare((pathlib.Path(WEB) / "grundlage.css").read_text(encoding="utf-8")))
-        self.assertIn("body[data-design=web]#blatt{align-items:center;padding-bottom:mod(100vh,2px)}", text)
+        self.assertIn("body[data-design=web]#blatt{align-items:center;padding-bottom:mod(100vh,2px);padding-right:mod(100%,2px)}", text)
         self.assertIn("height:calc-size(auto,round(up,size,2px))", "".join(re.findall(r"body\[data-design=web\]#blatt\.inh\{([^}]*)\}", text)))
         self.assertIn("max-height:round(down,92vh,2px)", "".join(re.findall(r"(?:^|\})#blatt\.inh\{([^}]*)\}", text)))
 

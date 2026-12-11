@@ -71,7 +71,7 @@ class ZeitGemeinsamesDatum(unittest.TestCase):
             self.assertNotIn("KOPF_SPIELRAUM", teil, kopf)
         grund = lesen("grundlage.js")
         baustein = grund[grund.index("const KOPF_ZEIT ="):grund.index("</div></div>`; };", grund.index("const kopfHtml ="))]
-        for teil_soll in ('kl("zeitBlaettern", r)', "a.blaettern(-1)", "a.blaettern(1)", 'kl("zeitKalender", ', 'heute: "zeitHeute"', 'datum: "zeitKalenderDatum"', "${kl(a.heute)}>Heute</button>"):
+        for teil_soll in ('kl("zeitBlaettern", r)', "a.blaettern(-1)", "a.blaettern(1)", 'kl("zeitKalender", ', 'heute: "zeitHeute"', 'datum: "zeitKalenderDatum"', "${kl(a.heute)}${a.kuerzel ? ` title=\"Zu heute springen (${a.kuerzel})\" aria-keyshortcuts=\"${a.kuerzel}\"` : \"\"}>Heute</button>", 'kuerzel: "T"'):
             self.assertIn(teil_soll, baustein)
         for alt in ("function wocheWechsel(", "function wocheHeute(", "function wocheDatum(", "function wocheKalender("):
             self.assertNotIn(alt, alles)
@@ -269,7 +269,7 @@ class TagReiter(unittest.TestCase):
         self.assertIn('api("GET", `/woche/${kj}/${kw}`)', tag)
         self.assertIn("window.monatDaten = {tage: w.tage};", tag)
         self.assertIn("tagKarteHtml(t, saldoKlasse, titel)", tag)
-        self.assertIn("tagZeileHtml(leer ? {...t, soll: \"\"} : t, heuteIso, saldoKlasse, true)", tag)          # einzeln: die Einträge stehen darunter (test_eintraege); mit Leerkarte ohne Leer-Satz (sichtfix 29.11.)
+        self.assertIn("tagHatEintrag(t) ? tagZeileHtml(t, heuteIso, saldoKlasse, true)", tag)          # einzeln: die Einträge stehen darunter (test_eintraege); mit Leerkarte ohne Leer-Satz (sichtfix 29.11.)
 
     def test_handy_bearbeiten_und_stempeluhr(self):
         tag = block(js(), "async function seiteTag()")
@@ -280,14 +280,16 @@ class TagReiter(unittest.TestCase):
     def test_bearbeiten_oeffnet_und_fokussiert_die_ueberschrift(self):
         navi = lesen("bausteine/zeitnavi.js")
         offen = block(navi, "async function zeitBearbeitenOeffnen(")
-        self.assertIn("await tagBearbeiten(d)", offen)
-        self.assertIn('h3.tabIndex = -1; ueberschriftFokus(h3, ', offen)   # Rahmen nur nach Tastatur (sichtfix 29.11.)
+        self.assertIn("await tagBearbeiten(d, false, nachtragNehmen(d))", offen)
+        self.assertIn("formularFokus()", offen)                                                      # ins Bild rollen (Fehler 09.12.2026)
+        self.assertIn('h3.tabIndex = -1; ueberschriftFokus(h3, ', block(navi, "function formularFokus("))   # Rahmen nur nach Tastatur (sichtfix 29.11.)
         self.assertIn('history.replaceState(history.state, "", zeitAdresse("tag", d))', offen)               # nach dem Speichern nicht wieder öffnen
 
     def test_woche_und_tag_nutzen_dieselbe_zeile(self):
         alles = js()
         self.assertIn("function tagZeileHtml(z, heuteIso, vorz, einzeln, rechtsSoll)", lesen("bausteine/tagblatt.js"))
-        self.assertIn("w.tage.map(z => tagZeileHtml(z, heuteIso, vorz) + ", block(alles, "async function seiteWoche()"))   # dahinter unter heute die Zeile „läuft“ (29.11.2026)
+        self.assertIn("wocheZeilenHtml(w.tage, heuteIso)", block(alles, "async function seiteWoche()"))
+        self.assertIn("tagZeileHtml(z, heuteIso, saldoKlasse) + (z.datum === heuteIso ? '<div id=\"tag-laufend\"></div>'", block(alles, "function wocheZeilenHtml("))   # dahinter unter heute die Zeile „läuft“ (29.11.2026)
         self.assertIn("function tagKarteHtml(t, vorz, titel)", lesen("bausteine/tagblatt.js"))
 
 

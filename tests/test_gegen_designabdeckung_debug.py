@@ -22,55 +22,14 @@ except ImportError:                                                # fehlt in de
     pruef_design = None
 NODE = shutil.which("node")
 OHNE_NODE = not os.path.exists(MJS) or not NODE
-STANDARD = re.compile(r"(handy|web)-\d+-(dunkel|hell)")             # gewöhnliche Kombinationen ohne Zusatz
-AKZENTE = ["handy-375-akzente-dunkel", "handy-375-akzente-hell", "web-1280-akzente-dunkel", "web-1280-akzente-hell"]
-NEUE_DIALOGE = ["urlaub/planen-aufteilung", "urlaub/elternzeit-gekuerzt", "tag/elternzeit-urlaub", "einstellungen/arbeitszeit-vorlage",
-                "leer/start-einrichtung-vorlage", "einstellungen/ueber-fehler", "einstellungen/ueber-leeren-rueckfrage", "leer/start-umzug",
-                "start/kuerzel-uebersicht", "woche/sichern-band", "woche/sichern-band-sync"]
+STANDARD = re.compile(r"(handy|web)-\d+-dunkel")             # gewöhnliche Kombinationen ohne Zusatz
+# Akzent-Zwillinge entfielen am 10.12.2026 (Entscheidung des Entwicklers: nur Dunkel, Standard-Akzent; tests/test_design_nur_dunkel_1012.py).
 
 
 def liste(*argumente) -> dict:
     """pruef_design.mjs --liste mit den Argumenten (ohne Chrome). -> JSON der Ausgabe."""
     aus = subprocess.run([NODE, MJS, "--liste", *argumente], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
     return json.loads(aus.stdout)
-
-
-def gewaehlte_kombis(muster: str, *argumente) -> list:
-    """Namen der Kombinationen, in denen --nur muster mindestens einen Zustand wählt."""
-    return sorted(k["name"] for k in liste("--nur", muster, *argumente)["kombis"] if k["gewaehlt"])
-
-
-@unittest.skipIf(OHNE_NODE, "nur im Quellprojekt mit Node")
-class AkzentZwillinge(unittest.TestCase):
-    """Zwillinge „<Zustand>/akzente“ der neuen Dialoge: nur Messung in den vier Akzente-Kombinationen, das Original bleibt unverändert."""
-
-    def test_jeder_zwilling_nur_in_den_akzente_kombinationen(self):
-        """Alle 11 Zwillinge laufen nur in den Akzente-Kombinationen der Designs ihres Originals (Tastenkürzel nur am Rechner),
-        auch mit --gate-bilder nirgends sonst."""
-        for schalter in ((), ("--gate-bilder",)):
-            for z in NEUE_DIALOGE:
-                with self.subTest(zustand=z, schalter=schalter):
-                    designs = {n.split("-")[0] for n in gewaehlte_kombis(f"^[^ ]+ {re.escape(z)}$", *schalter)}
-                    erwartet = [k for k in AKZENTE if k.split("-")[0] in designs]
-                    self.assertTrue(erwartet)
-                    self.assertEqual(gewaehlte_kombis(f"^[^ ]+ {re.escape(z)}/akzente$", *schalter), erwartet)
-
-    def test_original_laeuft_weiter_in_den_gewoehnlichen_kombinationen(self):
-        """Der Zwilling ersetzt das Original nicht: urlaub/planen-aufteilung läuft weiter bei 375 und 1280 px."""
-        gewaehlt = gewaehlte_kombis("^(handy-375|web-1280)-(dunkel|hell) urlaub/planen-aufteilung$")
-        self.assertEqual(gewaehlt, ["handy-375-dunkel", "handy-375-hell", "web-1280-dunkel", "web-1280-hell"])
-
-    def test_kein_zwilling_eines_zwillings(self):
-        """Kein Zustand endet auf „/akzente/akzente“, und es gibt genau einen Zwilling je neuem Dialog."""
-        namen = [z for n in liste()["phasen"].values() for z in n]
-        self.assertFalse([z for z in namen if z.endswith("/akzente/akzente")])
-        self.assertEqual(sorted(z for z in namen if z.endswith("/akzente")), sorted(z + "/akzente" for z in NEUE_DIALOGE))
-
-    def test_akzente_kombinationen_nehmen_keine_bilder_auf(self):
-        """Akzente-Kombinationen messen nur, auch im Gate keine Bilder."""
-        for schalter in ((), ("--gate-bilder",)):
-            with self.subTest(schalter=schalter):
-                self.assertFalse([k["name"] for k in liste(*schalter)["kombis"] if k["name"] in AKZENTE and k["bilder"]])
 
 
 @unittest.skipIf(OHNE_NODE, "nur im Quellprojekt mit Node")
@@ -84,14 +43,14 @@ class GateBilderSchalter(unittest.TestCase):
         self.assertEqual(ohne, mit)
 
     def test_sonder_kombinationen_nie_mit_bildern(self):
-        """Quer, Tastatur, Schrift, Zoom, Fensterhöhe, Akzente, Glas, Bewegung und Druck nehmen auch im Gate keine Bilder auf."""
+        """Quer, Tastatur, Schrift, Zoom, Fensterhöhe, Glas, Bewegung und Druck nehmen auch im Gate keine Bilder auf."""
         mit_bild = [k["name"] for k in liste("--gate-bilder")["kombis"] if k["bilder"] and not STANDARD.fullmatch(k["name"])]
         self.assertEqual(mit_bild, [])
 
     def test_360_px_auch_im_gate_ohne_bilder(self):
         """Die kleinste Breite 360 px bleibt ohne Bilder (nicht Teil der Entscheidung)."""
         b = {k["name"]: k["bilder"] for k in liste("--gate-bilder")["kombis"]}
-        self.assertFalse(b["handy-360-dunkel"] or b["handy-360-hell"])
+        self.assertFalse(b["handy-360-dunkel"])
 
     def test_nichts_beobachtet_im_gate(self):
         """Auch im Gate beobachtet keine Kombination: Schrift 200 % meldet Befunde, 288 px gibt es nicht (Runde 2, WCAG 1.4.4 und 1.4.10)."""

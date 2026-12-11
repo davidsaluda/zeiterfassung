@@ -619,7 +619,7 @@ def befreit_min(d: date, t, eigene, abschnitte, ab=None) -> int:
 
 BEFREIT_NUR_ARBEITSTAG = "Stunden Dienstbefreiung nur an Arbeitstagen"
 BEFREIT_ZAHL = "Stunden Dienstbefreiung: mindestens 1 Minute"
-BEFREIT_HOECHSTENS = "Stunden Dienstbefreiung höchstens {rest} (Tagessoll minus gearbeitete Zeit)"
+BEFREIT_HOECHSTENS = "Stunden Dienstbefreiung höchstens {rest} (Tagessoll minus gearbeitete Zeit). Der Rest zählt nicht."
 BEFREIT_GANZER_TAG = "Stunden Dienstbefreiung nicht zusammen mit {name}"
 
 

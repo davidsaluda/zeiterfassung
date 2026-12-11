@@ -3,7 +3,7 @@
 
 Geprüft werden gemessene Ergebnisse, nicht der Wortlaut eines Vorschlags: Chrome ohne Fenster zeichnet index.html ohne anlauf.js (Muster
 test_gegen_kacheln.py) mit allen echten Stilen und Skripten, je Fall in einem iframe der verlangten Breite (eigener Viewport, Medienabfragen wie am
-Gerät). Ein Chrome-Lauf misst alle Fälle. Statisch geprüft wird nur, was der Auftrag wörtlich festlegt (Schnell-Abstand 14 px, Zahl 5, --tx-3 in
+Gerät). Ein Chrome-Lauf misst alle Fälle. Statisch geprüft wird nur, was der Auftrag wörtlich festlegt (--tx-3 in
 Aurora hell bleibt) und was sich in der Mini-Seite nicht zeigen lässt (Prüfwerkzeug, Zustände, Doku, Schriftskala).
 
 Grenzfälle des Designs: Schwelle Handy/Web (900 px), 375 und 1920 px, Hell und Dunkel, 5 und 6 Schnell-Symbole (Server-Fassung zeigt zusätzlich
@@ -34,9 +34,6 @@ DOKU = os.path.join(WURZEL, "doku", "design-0812.md")
 # ---- Maße aus Auftrag und CLAUDE.md
 MIN_TIPP = 44                      # px Tippfläche (CLAUDE.md, gilt laut Auftrag auch im Web-Design)
 TIPP_HALB = 21                     # px vom Mittelpunkt: noch innerhalb einer 44-px-Fläche (Rand 22 nicht mitgezählt)
-SCHNELL_ABSTAND = 14               # px zwischen zwei Schnell-Symbolen (Auftrag Nr. 1)
-SCHNELL_ZAHL = 5                   # Plätze der Schnell-Leiste (Auftrag Nr. 1)
-MIN_ABSTAND_TIPPZIELE = 8          # px: darunter wirken Tippziele zusammengeklebt (Fund 1)
 MIN_KARTENRAND = 4                 # px vom unteren Kartenrand (doku/design_pruefung.js, Fund „stößt“)
 TOL = 0.01                         # px: Rauschen der Layout-Einheiten
 TX3_AURORA_HELL = "#4f5462"        # gemessen 6,59:1, E6 erfüllt: bleibt (Auftrag)
@@ -81,7 +78,7 @@ const __treffer = (e, halb) => { const b = e.getBoundingClientRect(), x = (b.lef
     // Seitenleiste: Logo, Schnell-Symbole (5, mit „Abmelden“ 6), Seitennavigation wie anlauf.js
     for (const id of ["titel-hilfe", "sync-symbol"]) document.getElementById(id).hidden = false;
     if (fall.sechs) document.getElementById("menue").insertAdjacentHTML("beforebegin", '<button id="abmelden-knopf" class="rund leiste" type="button" aria-label="Abmelden" title="Abmelden">A</button>');
-    schnellSymbole();
+    if (typeof schnellSymbole === "function") schnellSymbole();   // bis Plan 09.12.2026 (D15): Symbole unter dem Logo
     document.getElementById("seitennav").innerHTML = BEREICHE.map(([b]) => navLink(b)).join("");
     // Jahr-Navigation sichtbar wie auf der Seite Jahr
     document.body.dataset.seite = "jahr";
@@ -218,36 +215,10 @@ class MessungLaeuft(unittest.TestCase):
 # ---------------------------------------------------------------- Fund 1 und 8: Seitenleiste
 
 
-class SchnellLeisteVariablen(unittest.TestCase):
-    """Fund 1, wörtlich im Auftrag: --schnell-abstand 14px, --schnell-zahl 5 im Web-Design."""
-
-    def test_abstand_und_zahl(self):
-        """grundlage.css setzt im Web-Design --schnell-abstand:14px und --schnell-zahl:5."""
-        text = css("grundlage.css")
-        self.assertRegex(text, rf"--schnell-abstand:\s*{SCHNELL_ABSTAND}px")
-        self.assertRegex(text, rf"--schnell-zahl:\s*{SCHNELL_ZAHL}\b")
-
-
 @MIT_CHROME
-class SchnellSymboleSeitenleiste(unittest.TestCase):
-    """Fund 1: Schnell-Symbole im Web-Design mit sichtbarer Lücke, in einer Reihe, Leiste auf ganzen Pixeln, rechts kein großer Leerraum."""
-
-    def test_luecke_14_px(self):
-        """Fünf Symbole (ohne Anmeldedienst): jede Lücke genau 14 px."""
-        for name in ("1024-hell", "1280-hell", "1280-dunkel", "1920-dunkel"):
-            k = fall(name)["schnell"]
-            with self.subTest(fall=name):
-                self.assertEqual(len(k), SCHNELL_ZAHL)
-                self.assertEqual([round(b["l"] - a["r"], 2) for a, b in zip(k, k[1:])], [SCHNELL_ABSTAND] * (len(k) - 1))
-
-    def test_rechts_kein_leerer_platz(self):
-        """Hinter dem letzten Symbol bleibt bis zum Innenrand der Leiste weniger als ein Symbol mit Lücke frei (vorher 47 px)."""
-        for name in ("1024-hell", "1280-hell", "1920-dunkel"):
-            m = fall(name)
-            k, links = m["schnell"], m["schnell"][0]["l"] - m["seite"]["l"]
-            frei = (m["seite"]["r"] - links) - k[-1]["r"]
-            with self.subTest(fall=name, frei=frei):
-                self.assertLess(frei, SCHNELL_ABSTAND)
+class SeitenleisteGanzePixel(unittest.TestCase):
+    """Fund 1 (Teil, der bleibt): Die Seitenleiste liegt auf ganzen Pixeln. Die Reihe der Schnell-Symbole unter dem Logo (14 px Lücke, 5 bzw. 6 Plätze)
+    gibt es seit Plan 09.12.2026 (D12, D15) nicht mehr: Die Symbole stehen im Kopf, die Leiste ist 248 bzw. 272 px breit (test_kopf_leiste_0912)."""
 
     def test_seitenleiste_ganzzahlig(self):
         """Breite und Kanten der Seitenleiste sind ganze Pixel (Regel 02.12.2026)."""
@@ -256,36 +227,17 @@ class SchnellSymboleSeitenleiste(unittest.TestCase):
             with self.subTest(fall=name):
                 self.assertEqual([k for k in ("l", "r", "w") if bruch(s[k])], [], s)
 
-    def test_sechs_symbole_mit_abmelden(self):
-        """Grenzfall Server-Fassung hinter dem Anmeldedienst: „Abmelden“ ist das sechste Symbol. Alle bleiben in der Leiste, in einer Reihe,
-        mit mindestens 8 px Abstand, auf ganzen Pixeln."""
-        for name in ("1024-sechs", "1280-sechs", "1920-sechs"):
-            m = fall(name)
-            k, s = m["schnell"], m["seite"]
-            with self.subTest(fall=name):
-                self.assertEqual(len(k), SCHNELL_ZAHL + 1)
-                self.assertEqual(len({round(x["t"]) for x in k}), 1, "Symbole brechen in eine zweite Reihe um")
-                self.assertTrue(all(x["l"] >= s["l"] and x["r"] <= s["r"] for x in k), "Symbol ragt aus der Seitenleiste")
-                self.assertTrue(all(b["l"] - a["r"] >= MIN_ABSTAND_TIPPZIELE for a, b in zip(k, k[1:])), [round(b["l"] - a["r"], 2) for a, b in zip(k, k[1:])])
-                self.assertEqual([x["id"] for x in k if bruch(x["l"]) or bruch(x["w"])], [])
-
-    def test_symbole_44_px(self):
-        """Die Schnell-Symbole bleiben 44 × 44 px."""
-        for name in web_faelle():
-            for k in fall(name)["schnell"]:
-                with self.subTest(fall=name, knopf=k["id"]):
-                    self.assertGreaterEqual(min(k["w"], k["h"]), MIN_TIPP - TOL)
-
 
 @MIT_CHROME
 class EineLinkeFlucht(unittest.TestCase):
-    """Fund 8: Logo, Schnell-Symbole und Nav-Symbole hatten drei linke Kanten (22, 16, 30). Das Logo steht danach in einer Flucht mit einer der beiden."""
+    """Fund 8: Logo, Schnell-Symbole und Nav-Symbole hatten drei linke Kanten (22, 16, 30). Das Logo steht danach in einer Flucht mit einer der beiden
+    (seit Plan 09.12.2026 ohne Schnell-Symbole in der Leiste: mit den Nav-Symbolen)."""
 
     def test_logo_in_flucht(self):
-        """Linke Kante des Logos = linke Kante des ersten Schnell-Symbols oder des ersten Nav-Symbols."""
+        """Linke Kante des Logos = linke Kante des ersten Nav-Symbols."""
         for name in web_faelle():
             m = fall(name)
-            fluchten = {round(m["schnell"][0]["l"], 2), round(m["navSymbol"]["l"], 2)}
+            fluchten = {round(m["navSymbol"]["l"], 2)}
             with self.subTest(fall=name, logo=m["logo"]["l"], fluchten=fluchten):
                 self.assertIn(round(m["logo"]["l"], 2), fluchten)
 

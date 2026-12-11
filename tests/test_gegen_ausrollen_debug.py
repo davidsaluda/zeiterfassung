@@ -114,7 +114,8 @@ class Grundlage(unittest.TestCase):
     def starten(self, befehle, *schalter, status=200) -> tuple:
         """main mit Attrappen. status: fester HTTP-Status oder Funktion adresse -> Status. -> (Rückgabe, Ausgabe)."""
         aus = io.StringIO()
-        abrufen = status if callable(status) else (lambda adresse: status)
+        roh = status if callable(status) else (lambda adresse: status)
+        abrufen = lambda adresse: (lambda s: s if isinstance(s, tuple) else (s, ""))(roh(adresse))   # ABRUFEN: (Status, Version); nur Status = ohne Version
         with mock.patch.object(ausrollen, "LAUFEN", befehle), mock.patch.object(ausrollen, "ABRUFEN", abrufen), contextlib.redirect_stdout(aus):
             code = ausrollen.main(list(schalter))
         return code, aus.getvalue()
@@ -328,7 +329,7 @@ class NeustartUndGesundheit(Grundlage):
         fehler = urllib.error.HTTPError(GESUNDHEIT, 503, "Service Unavailable", {}, io.BytesIO(b""))
         self.addCleanup(fehler.close)
         with mock.patch.object(ausrollen.urllib.request, "urlopen", side_effect=fehler):
-            self.assertEqual(503, ausrollen.abrufen(GESUNDHEIT))
+            self.assertEqual((503, ""), ausrollen.abrufen(GESUNDHEIT))
 
     def test_204_ist_nicht_200(self):
         """204 ist nicht 200: kein ok (der Dienst liefert /health mit 200)."""

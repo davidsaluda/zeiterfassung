@@ -3,7 +3,8 @@
 // Karte „Art des Tages“ im Tag-Blatt (Entscheidung 26.11.2026): Knöpfe Art, Text, Punkt der Farbe. Ein Tipp belegt das Formular vor, gespeichert wird nur mit „Speichern“.
 // Urlaub, Gleittag und alle übrigen Arten stehen im Auswahlfeld hinter „Mehr“ (meist geplant und schon eingetragen).
 const SCHNELLWAHL = [["ho", "Homeoffice", "ho"], ["dst", "Büro", "ds"], ["krank", "Krank", "a-krank"]];
-const SCHNELL_ORT = ["ho", "dst"], SCHNELL_KRANK = ["krank", "krank_attest"];
+const SCHNELL_ORT = ["ho", "dst"];
+const KRANK_ARTEN = ["krank", "krank_attest"];   // wie regeln.KRANK: Kranktage (Schnellwahl „Krank“, Attest-Zeile, Attest der Seite Krank)
 const ART_MIT_ZEIT = ["", "krank_dienst"];   // Arten mit gearbeiteter Zeit; alle übrigen sind ganze Tage
 const KD_AUFGEFUELLT = "Krank im Dienst aufgefüllt";   // Wortwahl der Auffüllung in Zeile, Formular und Kachel (Kachel und Monat mit „davon“ davor)
 // Zerstörend abgesetzt von der Reihe (Auftrag 05.12.2026): „Leeren“ neben „Abbrechen“ leerte bei einem Tipp daneben den ganzen Tag.
@@ -27,14 +28,26 @@ const alterTagGrund = z => z.kein_werktag ? KEIN_WERKTAG : (z.ohne_stunden_urlau
 const ALTER_TAG_ZEICHEN = "!";
 const alterTagLegende = tage => [...new Set(tage.filter(alterTagHinweis).map(alterTagGrund))].map(g => `<span><b>${ALTER_TAG_ZEICHEN}</b> zählt nicht: ${esc(g)}</span>`);
 const KD_SATZ = "Die fehlende Zeit bis zur Sollzeit des Tages füllt die App auf. Für die Quote zählt nur die gearbeitete Zeit.";
+// Zeile unter dem Titel des Tagesblatts (Vorlage Blatt, D22): „Soll 08:00 · Ist 02:30 · Saldo −05:30“, nur aus Feldern des Kerns: Soll und Saldo fürs Konto
+// (/monat: soll_konto_min, saldo_konto_min wie die Wochenzeile; /woche: arbeit_min, saldo_min), Ist mit Auffüllung (ist_soll_min). Saldo nur bis heute und
+// nur mit Soll (ein freier Tag zählt aufs Freizeitkonto, nicht in die Gleitzeit); ohne Soll und ohne Ist keine Zeile ("").
+function tagblattUnter(z, heuteIso) {
+  const soll = z.soll_konto_min ?? z.arbeit_min ?? 0, ist = z.ist_soll_min || 0, saldoMin = z.saldo_konto_min ?? z.saldo_min ?? 0;
+  if (!soll && !ist) return "";
+  const saldo = soll && z.datum <= heuteIso ? ` · Saldo <span class="saldo ${saldoKlasse(saldoMin)}">${zeitText(saldoMin, true)}</span>` : "";
+  return `Soll ${zeitText(soll)} · Ist ${zeitText(ist)}${saldo}`;
+}
 const ZEHN_STUNDEN_MIN = 600;          // vor KAPPZEIT_AB gilt die feste Grenze von 10 Stunden (wie regeln.MAX_TAG_MIN)
 // Meldungen des Dienstes zu PUT /tag (routen_zeiten.py), die ein Feld eindeutig nennen: Textanfang und Feld (für formFehler)
 const TAG_FEHLER_FELD = [["Block", "#e-liste input"], ["Die Blöcke", "#e-liste input"], ["Kommen und Gehen", "#e-kommen"],["Mehr Homeoffice", "#e-ho"], ["Mehr als ", "#e-frei"], ["Konto", "#e-konto"],
   ["In der ", "#e-art"], ["Im ", "#e-art"], ["In einem ", "#e-art"], ["Stunden Dienstbefreiung", "#e-befreit"]];   // Sperre „… wird kein Urlaub gebraucht“ (regeln.ABSCHNITT_IM) betrifft die Art
 // Zeitfelder des Formulars: Lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen, markiert formFehler das erste unlesbare davon
 const TAG_ZEITFELDER = "#e-ho, #e-dst, #e-befreit, #e-kommen, #e-gehen, #e-pause, #e-hv, #e-hb, #e-dv, #e-db, #e-liste input";
-// Feld „Dienstbefreiung“ (stundenweise) im Tag-Blatt; bei abgeschaltetem Modul blendet CSS es aus, ein gespeicherter Wert bleibt sichtbar und änderbar.
-const befreitZeileHtml = z => `<div id="befreit-zeile"${z.befreit_eingetragen ? "" : md("dienstbefreiung")}><label for="e-befreit">${BEFREIT_NAME} <small>${befreitEtikett()}</small></label><input id="e-befreit" inputmode="numeric" placeholder="hh:mm" value="${z.befreit_eingetragen ? hhmm(z.befreit_eingetragen) : ""}"></div>`;
+// Ist die Pause im Feld f eine Pause von Hand? Leer nie; einmal von Hand bleibt sie es; sonst nur, wenn sie von der vorbelegten Regelpause
+// (dataset.regel) abweicht. Enter oder Tab durch das vorbelegte Feld darf sie nicht festschreiben, sonst folgt sie Gehen nicht mehr.
+const pauseVonHand = f => !!f.value && (!!f.dataset.eigen || dauerNorm(f.value) !== f.dataset.regel);
+// Feld „Dienstbefreiung“ (stundenweise, ein Stundenfeld: „2“ ist 02:00, nicht 00:02) im Tag-Blatt; bei abgeschaltetem Modul blendet CSS es aus, ein gespeicherter Wert bleibt sichtbar und änderbar.
+const befreitZeileHtml = z => `<div id="befreit-zeile"${z.befreit_eingetragen ? "" : md("dienstbefreiung")}><label for="e-befreit">${BEFREIT_NAME} <small>${befreitEtikett()}</small></label><input id="e-befreit" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${z.befreit_eingetragen ? hhmm(z.befreit_eingetragen) : ""}"></div>`;
 // Erklärung am Feld der stundenweisen Dienstbefreiung; „nicht in der Quote“ nur, wenn es eine Quote gibt (wie [[quote]] in der Hilfe).
 const befreitEtikett = () => `(Stunden frei vom Dienst; zählen im Ist${["grenze", "ohne"].includes(hoModus()) ? ", nicht in der Quote" : ""})`;
 // Gibt es den Knopf im Profil? Homeoffice und Büro nur, wenn der Ort erfasst wird (nicht bei „nur Büro“ bzw. „nur Homeoffice“), Krank nur mit seinem Modul.
@@ -45,9 +58,9 @@ function schnellwahlHtml(offen) {
   return `<div class="schnellwahl" role="group" aria-label="Art wählen">${knoepfe.join("")}<button type="button" class="leise" data-schnell="mehr" aria-expanded="${!!offen}" aria-controls="e-mehr">Mehr</button></div>`;
 }
 // Steht das Auswahlfeld beim Öffnen offen? Nur, wenn der Tag schon eine Art hat, die kein Knopf zeigt (etwa geplanter Urlaub).
-const mehrOffen = art => !!art && !SCHNELL_KRANK.includes(art);
+const mehrOffen = art => !!art && !KRANK_ARTEN.includes(art);
 // Welcher Knopf ist gewählt? art: Wert des Auswahlfelds, ort: zuletzt gewählter Ort ("ho", "dst" oder ""). Krank auch mit Attest; ein Ort nur ohne Art.
-const schnellGewaehlt = (art, ort) => SCHNELL_KRANK.includes(art) ? "krank" : art ? "" : ort;
+const schnellGewaehlt = (art, ort) => KRANK_ARTEN.includes(art) ? "krank" : art ? "" : ort;
 // Vorbelegung nach einem Tipp auf einen Knopf (nichts wird gespeichert). f: Felder jetzt {ho, dst, uhr} (uhr: Kommen–Gehen oder Blöcke stehen da),
 // soll: Tagessoll in Minuten (aus soll_zeit, Teilzeit und Abschnitte eingerechnet, auch an einem Urlaubstag), attest: Datum des Attests oder "".
 // Homeoffice/Büro: ohne Art; leere Stunden bekommen das Tagessoll, Stunden nur an einem Ort wechseln zum gewählten, ein gemischter Tag und Uhrzeiten bleiben.
@@ -127,7 +140,7 @@ function bloeckeAusTag(z) {
 function blockZeileHtml(b, i, vor = "e") {
   const id = `${vor}-b${i}`;
   const ort = einOrt() ? "" : `<div><label for="${id}-art">Ort</label><select id="${id}-art" data-feld="art">${BLOCK_ORTE.map(([k, t]) => `<option value="${k}"${k === b.art ? " selected" : ""}>${t}</option>`).join("")}</select></div>`;
-  const feld = (f, name, platz) => `<div><label for="${id}-${f}">${name}</label><input id="${id}-${f}" data-feld="${f}" inputmode="numeric" placeholder="${platz}" value="${esc(b[f] || "")}"></div>`;
+  const feld = (f, name, platz) => `<div><label for="${id}-${f}">${name}</label><input id="${id}-${f}" data-feld="${f}" data-zeit="${f === "kommen" || f === "gehen" ? "uhr" : f === "dauer" ? "stunden" : "dauer"}" inputmode="numeric" placeholder="${platz}" value="${esc(b[f] || "")}"></div>`;
   const felder = "dauer" in b ? feld("dauer", "Stunden ohne Uhrzeit", "02:00") : feld("kommen", "Kommen", "07:30") + feld("gehen", "Gehen", "12:00") + feld("pause", "Pause", "Regel");
   const echt = b.echt ? ` data-echt="${b.echt.join(",")},${esc(b.kommen)},${esc(b.gehen)}"` : "";   // echte Minuten am Tag einer Zeitumstellung (aufAchse)
   return `<div class="e-block" role="group" aria-label="Block ${i + 1}"${echt}><div class="e-kopf">${ort}<button type="button" class="leise" data-weg="${i}" aria-label="Block ${i + 1} löschen">Löschen</button></div>
@@ -136,10 +149,32 @@ function blockZeileHtml(b, i, vor = "e") {
 // Werte einer Zeile der Blockliste (Formular und Blatt eines Eintrags), Zeiten normalisiert; eine Zeile ohne Uhrzeit liefert {art, dauer}.
 function blockLesen(r) {
   const f = n => r.querySelector(`[data-feld="${n}"]`), art = f("art")?.value || einOrt() || "ho";
-  if (f("dauer")) return {art, dauer: zeitNorm(f("dauer").value)};
-  const b = {art, kommen: zeitNorm(f("kommen").value), gehen: zeitNorm(f("gehen").value), pause: f("pause").value.trim() ? pauseNorm(f("pause").value) : ""};
+  if (f("dauer")) return {art, dauer: feldWert(f("dauer"))};
+  const b = {art, kommen: feldWert(f("kommen")), gehen: feldWert(f("gehen")), pause: feldWert(f("pause"))};
   const [k, g, kommen, gehen] = (r.dataset?.echt || "").split(",");          // die echten Minuten gelten nur, solange die Uhrzeiten unverändert sind
   return kommen && kommen === b.kommen && gehen === b.gehen ? {...b, echt: [+k, +g]} : b;
+}
+// ---- Fehlende Tage nachtragen (U3, Plan 09.12.2026): Ein Tipp auf einen fehlenden Tag unter „Zu tun“ merkt die ganze Liste (nachtragMerken in start.js).
+// Das Tagesblatt bietet dann neben „Speichern“ den Sprung zum nächsten fehlenden Tag, statt über die Übersicht zurückzugehen.
+let nachtragTage = null;                       // gemerkte fehlende Tage (ISO) oder null; gilt nur für das nächste Öffnen
+const NACHTRAG_KNOPF = "Speichern und nächster fehlender Tag";
+const NACHTRAG_ADRESSE = /^#\/tag\/\d{4}-\d{2}-\d{2}\/bearbeiten$/;   // nur auf dem Weg zum Öffnen eines Tages gilt der Merker noch
+// Vergisst die gemerkten Tage, sobald eine andere Adresse gezeigt wird (Abbruch, anderer Weg); sonst nennte der Knopf später eine überholte Zahl.
+const nachtragVergessen = adresse => { if (!NACHTRAG_ADRESSE.test(adresse)) nachtragTage = null; };
+// Knopf mit der Zahl der übrigen fehlenden Tage; ohne weiteren Tag keiner.
+const nachtragKnopf = rest => rest.length ? `<button type="button" id="e-weiter">${NACHTRAG_KNOPF} (noch ${rest.length})</button>` : "";
+// Nächster Tag nach datum aus rest, nach dem letzten wieder der erste.
+const nachtragNaechster = (rest, datum) => rest.find(t => t > datum) || rest[0];
+// Übrige fehlende Tage, wenn das Blatt für datum über die gemerkte Liste geöffnet wird (sonst leer); der Merker gilt danach nicht mehr.
+function nachtragNehmen(datum) {
+  const liste = nachtragTage || [];
+  nachtragTage = null;
+  return liste.includes(datum) ? liste.filter(t => t !== datum) : [];
+}
+// Nach dem Speichern von datum: öffnet den nächsten fehlenden Tag zum Bearbeiten und reicht die übrigen weiter.
+function nachtragWeiter(datum, rest) {
+  nachtragTage = rest;
+  location.hash = `#/tag/${nachtragNaechster(rest, datum)}/bearbeiten`;
 }
 // Blatt zum Eintragen und Ändern eines Tages (Entscheidung 26.11.2026) mit zwei Karten: „Art des Tages“ (Knöpfe Homeoffice, Büro, Krank und „Mehr“ mit dem
 // Auswahlfeld aller Arten, dazu Attest, Konto und Hinweis je Art) und „Zeiten“ (Tageserfassung mit den Stunden, Einzelerfassung mit Kommen–Gehen–Pause und Blöcken,
@@ -148,7 +183,8 @@ function blockLesen(r) {
 // Blatt: Speichern schließt dann nichts, „Änderungen verwerfen“ setzt nach Rückfrage auf den gespeicherten Stand zurück, die erste Änderung merkt die Spalte als geändert.
 // Im Blatt fragt Schließen (Knopf, Esc, Tipp daneben, Zurück) nach der ersten Änderung dieselbe Rückfrage (blattWachen).
 // neu („+ neuer Eintrag“, Auftrag 29.11.2026): an einem Tag mit Zeit steht gleich ein leerer Block in der Einzelerfassung, wie nach „+ Block“.
-async function tagBearbeiten(datum, neu) {
+// nachtrag: übrige fehlende Tage (nachtragNehmen), dann steht „Speichern und nächster fehlender Tag“ neben „Speichern“.
+async function tagBearbeiten(datum, neu, nachtrag = []) {
   const ziel = zeitDaneben() ? document.querySelector("#tag-daneben") : null, w = ziel || document.querySelector("#blatt-inh");
   if (!ziel && document.querySelector("#tag-daneben")?.dataset.geparkt) zeitDanebenZu();   // das Blatt ersetzt eine am Handy geparkte Spalte, sonst käme deren älterer Stand am Rechner zurück
   const $ = s => w.querySelector(s);                     // alle Feldzugriffe über die Wurzel des Formulars: Spalte und Blatt stören sich nie
@@ -166,7 +202,8 @@ async function tagBearbeiten(datum, neu) {
   // Im Blatt steht „Tag leeren“ über der Reihe: „Schließen“ liegt dann ganz unten, wo danach „Weiter bearbeiten“ der Rückfrage steht, nicht ihr roter Knopf.
   // In der Spalte am Rechner bleibt er unter der festen Knopfleiste.
   const leeren = `<button type="button" class="leise gef knopf-weg${ziel ? "" : " ueber"}" id="e-leer">${TAG_LEEREN}</button>`;
-  zeigenIn(`<h3>${z.wt} ${z.tag}.${datum.slice(5, 7)}.${datum.slice(0, 4)}</h3>${alterTagHinweis(z) ? `<div class="fehler" role="status">${alterTagHinweis(z)}</div>` : ""}${z.feiertag ? `<div class="hinweis">${esc(z.feiertag)}</div>` : ""}${z.frei ? `<p class="hinweis">Arbeitszeit an diesem freien Tag kommt aufs <b>Freizeitkonto</b>, nicht in die Gleitzeit.</p>` : ""}
+  const unter = tagblattUnter(z, zeitHeuteIso());
+  zeigenIn(`<h3>${z.wt} ${z.tag}.${datum.slice(5, 7)}.${datum.slice(0, 4)}</h3>${unter ? `<p class="blatt-unter">${unter}</p>` : ""}${alterTagHinweis(z) ? `<div class="fehler" role="status">${alterTagHinweis(z)}</div>` : ""}${z.feiertag ? `<div class="hinweis">${esc(z.feiertag)}</div>` : ""}${z.frei ? `<p class="hinweis">Arbeitszeit an diesem freien Tag kommt aufs <b>Freizeitkonto</b>, nicht in die Gleitzeit.</p>` : ""}
     <section class="tb-karte" aria-labelledby="e-art-titel"><h4 id="e-art-titel">Art des Tages</h4>
     ${schnellwahlHtml(mehr)}
     <div id="e-mehr"${mehr ? "" : " hidden"}><label for="e-art">Weitere Arten</label><select id="e-art">${optArt}</select></div>
@@ -176,21 +213,21 @@ async function tagBearbeiten(datum, neu) {
     <div id="konto-zeile" data-stil="display:none"><label for="e-konto">Konto (Angesparter Urlaub)</label><select id="e-konto"></select></div></section>
     <section class="tb-karte" aria-labelledby="e-zeiten-titel"><h4 id="e-zeiten-titel">Zeiten</h4>
     <details class="auf e-tages" open><summary>Tageserfassung</summary>
-    <div class="reihe"><div${ortVersteckt("ho", z.ho)}><label for="e-ho">Stunden HO</label><input id="e-ho" inputmode="numeric" placeholder="hh:mm" value="${z.ho}"></div>
-    <div${ortVersteckt("dst", z.dst)}><label for="e-dst">Stunden Büro</label><input id="e-dst" inputmode="numeric" placeholder="hh:mm" value="${z.dst}"></div></div></details>
+    <div class="reihe"><div${ortVersteckt("ho", z.ho)}><label for="e-ho">Stunden HO</label><input id="e-ho" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${z.ho}"></div>
+    <div${ortVersteckt("dst", z.dst)}><label for="e-dst">Stunden Büro</label><input id="e-dst" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${z.dst}"></div></div></details>
     <details class="auf" id="e-einzel" ${z.kommen || z.eintraege?.length ? "open" : ""}><summary>Einzelerfassung</summary>
       <div id="e-klassisch">${einOrt() ? festerOrt("e-ort") : `<label id="e-ort-titel">Wo?</label>${segHtml([["ho", "Homeoffice"], ["dst", "Büro"], ["beides", "Beides"]], z.ho && z.dst ? "beides" : z.dst ? "dst" : "ho", {id: "e-ort", beschriftet: "e-ort-titel"})}`}
-      <div id="e-bloecke" data-stil="display:none"><div class="reihe"><div><label for="e-hv">Homeoffice von</label><input id="e-hv" inputmode="numeric" placeholder="07:30"></div><div><label for="e-hb">Homeoffice bis</label><input id="e-hb" inputmode="numeric" placeholder="11:00"></div></div>
-      <div class="reihe"><div><label for="e-dv">Büro von</label><input id="e-dv" inputmode="numeric" placeholder="12:00"></div><div><label for="e-db">Büro bis</label><input id="e-db" inputmode="numeric" placeholder="16:00"></div></div></div>
-      <div class="reihe"><div class="e-kg-feld"><label for="e-kommen">Kommen</label><input id="e-kommen" inputmode="numeric" placeholder="07:30" value="${z.kommen || ""}"></div><div class="e-kg-feld"><label for="e-gehen">Gehen</label><input id="e-gehen" inputmode="numeric" placeholder="16:00" value="${z.gehen || ""}"></div>
-      <div><label for="e-pause">Pause</label><input id="e-pause" inputmode="numeric" placeholder="hh:mm" value="${z.kommen ? z.pause_gebucht ?? z.pause : ""}" data-eigen="${z.kommen && minuten(z.pause_gebucht ?? z.pause) !== pauseAuto(minuten(z.gehen) - minuten(z.kommen)) ? 1 : ""}"></div></div></div>
+      <div id="e-bloecke" data-stil="display:none"><div class="reihe"><div><label for="e-hv">Homeoffice von</label><input id="e-hv" data-zeit="uhr" inputmode="numeric" placeholder="07:30"></div><div><label for="e-hb">Homeoffice bis</label><input id="e-hb" data-zeit="uhr" inputmode="numeric" placeholder="11:00"></div></div>
+      <div class="reihe"><div><label for="e-dv">Büro von</label><input id="e-dv" data-zeit="uhr" inputmode="numeric" placeholder="12:00"></div><div><label for="e-db">Büro bis</label><input id="e-db" data-zeit="uhr" inputmode="numeric" placeholder="16:00"></div></div></div>
+      <div class="reihe"><div class="e-kg-feld"><label for="e-kommen">Kommen</label><input id="e-kommen" data-zeit="uhr" inputmode="numeric" placeholder="07:30" value="${z.kommen || ""}"></div><div class="e-kg-feld"><label for="e-gehen">Gehen</label><input id="e-gehen" data-zeit="uhr" inputmode="numeric" placeholder="16:00" value="${z.gehen || ""}"></div>
+      <div><label for="e-pause">Pause</label><input id="e-pause" data-zeit="dauer" inputmode="numeric" placeholder="hh:mm" value="${z.kommen ? z.pause_gebucht ?? z.pause : ""}" data-eigen="${z.kommen && minuten(z.pause_gebucht ?? z.pause) !== pauseAuto(minuten(z.gehen) - minuten(z.kommen)) ? 1 : ""}"></div></div></div>
       <div id="e-liste"></div><button type="button" class="leise" id="e-plus">+ Block</button>
       <div id="e-kg" class="hinweis">Die Pause wird nach der Pausenregel vorbelegt (${pausenText()}, unter ${esc(weg("einstellungen", "arbeitszeit"))} einstellbar) und lässt sich ändern.</div></details>
     ${befreitZeileHtml(z)}
     <div id="frei-zeile"${freigabeNoetig(datum, z.ist_min || 0, z.freigabe) ? "" : " hidden"}><div class="zeile"><span>${freigabeText(datum)}<br><small>sonst verfällt Arbeitszeit über der Tagesgrenze als Kappzeit</small></span><input type="checkbox" id="e-frei" ${z.freigabe ? "checked" : ""} aria-label="${freigabeText(datum)}"></div></div>
     <label for="e-notiz">Anmerkung</label><input id="e-notiz" value="${esc(z.notiz)}"></section>
     <div id="e-fehler"></div>
-    ${ziel ? "" : leeren}<div class="knoepfe"><button class="prim" id="e-ok">Speichern</button><button id="e-zu">${ziel ? ZEIT_VERWERFEN_JA : TAG_SCHLIESSEN}</button></div>${ziel ? leeren : ""}`);
+    ${ziel ? "" : leeren}<div class="knoepfe"><button class="prim" id="e-ok">Speichern</button>${nachtragKnopf(nachtrag)}<button id="e-zu">${ziel ? ZEIT_VERWERFEN_JA : TAG_SCHLIESSEN}</button></div>${ziel ? leeren : ""}`);
   // Schreibt das Formular in die Spalte (eine Karte neben der Ansicht, ohne Blatt) oder ins Blatt.
   function zeigenIn(html) {
     if (!ziel) { blatt(html); blattWachen(() => zeitVerwerfenFrage(datum)); return; }
@@ -199,14 +236,11 @@ async function tagBearbeiten(datum, neu) {
     zeitDatum = datum; zeitMarkieren();                  // auch „Heute eintragen“: gemeinsames Datum und Markierung folgen der Spalte
     ziel.oninput = () => { ziel.dataset.geaendert = 1; };
   }
-  // Normalisiert ein Zeitfeld beim Verlassen zu hh:mm.
-  const norm = id => { const e = $(id); e.onblur = () => e.value = zeitNorm(e.value); };
-  norm("#e-ho"); norm("#e-dst"); norm("#e-befreit");
   // Zeigt je nach Art die Zeile für das Konto (Angesparter Urlaub) oder das Attest; die Konten werden erst bei Bedarf geladen.
   async function kontoZeigen() {
     const an = $("#e-art").value === "angespart";
     $("#konto-zeile").style.display = an ? "" : "none";
-    $("#attest-zeile").style.display = ["krank", "krank_attest"].includes($("#e-art").value) ? "" : "none";
+    $("#attest-zeile").style.display = KRANK_ARTEN.includes($("#e-art").value) ? "" : "none";
     $("#kd-hinweis").hidden = $("#e-art").value !== "krank_dienst";
     $("#befreit-zeile").hidden = !ART_MIT_ZEIT.includes($("#e-art").value);   // stundenweise Dienstbefreiung nur an einem Tag mit Arbeitszeit
     urlaubMinusZeigen();
@@ -244,11 +278,11 @@ async function tagBearbeiten(datum, neu) {
     const w = id => zeitNorm($(id).value), hv = w("#e-hv"), hb = w("#e-hb"), dv = w("#e-dv"), db = w("#e-db");
     if (!(hv && hb && dv && db)) return null;
     const eigen = !!$("#e-pause").dataset.eigen;
-    return {...beidesRechnen([minuten(hv), minuten(hb)], [minuten(dv), minuten(db)], eigen ? minuten(pauseNorm($("#e-pause").value)) : null, datum, $("#e-frei").checked), eigen};
+    return {...beidesRechnen([minuten(hv), minuten(hb)], [minuten(dv), minuten(db)], eigen ? minuten(dauerNorm($("#e-pause").value)) : null, datum, $("#e-frei").checked), eigen};
   };
   // Blendet den Haken der Freigabe (freigabeText) ein, sobald die Stunden HO und Büro die Grenze erreichen (freigabeNoetig). Einmal sichtbar bleibt er,
   // damit er beim Abwählen nicht unter dem Finger verschwindet.
-  const freiPruefen = () => { if (freigabeNoetig(datum, minuten(zeitNorm($("#e-ho").value)) + minuten(zeitNorm($("#e-dst").value)), $("#e-frei").checked)) $("#frei-zeile").hidden = false; };
+  const freiPruefen = () => { if (freigabeNoetig(datum, minuten(stundenNorm($("#e-ho").value)) + minuten(stundenNorm($("#e-dst").value)), $("#e-frei").checked)) $("#frei-zeile").hidden = false; };
   // Rechnet neu (kgRechnen) und führt danach den Haken der Freigabe nach.
   const kg = () => { kgRechnen(); freiPruefen(); };
   // Markiert „Gehen“ als fehlerhaft (aria-invalid, beschrieben vom Hinweis #e-kg, WCAG 3.3.1) bzw. hebt es wieder auf.
@@ -272,29 +306,29 @@ async function tagBearbeiten(datum, neu) {
       if (!b) { $("#e-kg").textContent = "Trag die Zeiten im Homeoffice und im Büro ein. Die Lücke dazwischen zählt als Pause."; return; }
       if (b.fehler) { $("#e-kg").innerHTML = meldung(b.fehler); return; }
       $("#e-kommen").value = b.kommen; $("#e-gehen").value = b.gehen;
-      if (!b.eigen) $("#e-pause").value = hhmm(b.pause);
+      if (!b.eigen) $("#e-pause").value = $("#e-pause").dataset.regel = hhmm(b.pause);
       $("#e-ho").value = hhmm(b.hoMin); $("#e-dst").value = hhmm(b.dstMin);
       $("#e-kg").textContent = `Arbeitszeit ${zeitText(b.hoMin + b.dstMin)} Std. (HO ${zeitText(b.hoMin)}, Büro ${zeitText(b.dstMin)}), ${b.kommen}–${b.gehen}, Pause ${zeitText(b.pause)} ${b.eigen ? "(selbst eingetragen)" : "(Lücke und Pausenregel)"}${b.kapp ? `, Kappzeit ${zeitText(b.kapp)} Std.` : ""}`;
       return;
     }
     const k = $("#e-kommen").value, g = $("#e-gehen").value;
     if (!k || !g) return;
-    const block = {k: minuten(zeitNorm(k)), g: minuten(zeitNorm(g)), p: $("#e-pause").dataset.eigen ? handEintrag(pauseNorm($("#e-pause").value)) : 0};
+    const block = {k: minuten(zeitNorm(k)), g: minuten(zeitNorm(g)), p: $("#e-pause").dataset.eigen ? handEintrag(dauerNorm($("#e-pause").value)) : 0};
     const spanne = block.g - block.k, eigen = !!$("#e-pause").dataset.eigen, ort = artWert("e-ort");
     const {kapp, pause} = spanne > 0 && block.p < spanne ? tagRechnen([block], 0, datum, $("#e-frei").checked) : {kapp: 0, pause: Math.max(0, block.p)}, arbeit = spanne > 0 ? block.m : 0;
-    if (!eigen && spanne > 0) $("#e-pause").value = hhmm(pause);
+    if (!eigen && spanne > 0) $("#e-pause").value = $("#e-pause").dataset.regel = hhmm(pause);
     if (spanne <= 0 || block.p >= spanne) { gehenUngueltig(true); $("#e-kg").innerHTML = meldung("„Gehen“ muss nach „Kommen“ liegen, und die Pause muss kürzer sein als die Zeit dazwischen (nach Mitternacht zum Beispiel 26:00)."); return; }
     if (ort === "ho") { $("#e-ho").value = hhmm(arbeit); $("#e-dst").value = ""; }
     else if (ort === "dst") { $("#e-dst").value = hhmm(arbeit); $("#e-ho").value = ""; }
-    else $("#e-dst").value = hhmm(Math.max(0, arbeit - minuten(zeitNorm($("#e-ho").value))));
+    else $("#e-dst").value = hhmm(Math.max(0, arbeit - minuten(stundenNorm($("#e-ho").value))));
     $("#e-kg").textContent = `Arbeitszeit ${zeitText(arbeit)} Std., Pause ${zeitText(pause)} ${block.p === PAUSE_AUS ? "(selbst eingetragen: keine Pflichtpause)" : eigen ? "(selbst eingetragen, mindestens nach Pausenregel)" : "(nach Pausenregel)"}${kapp ? `, Kappzeit ${zeitText(kapp)} Std.` : ""}${ort === "beides" ? " · „Stunden HO“ ist der HO-Anteil, der Rest zählt als Büro" : ""}`;
   };
-  ["#e-kommen", "#e-gehen"].forEach(id => $(id).onblur = e => { e.target.value = zeitNorm(e.target.value); kg(); });
-  $("#e-pause").onblur = e => { e.target.value = pauseNorm(e.target.value); e.target.dataset.eigen = e.target.value ? 1 : ""; kg(); };     // leeren: wieder nach Regel
+  ["#e-kommen", "#e-gehen"].forEach(id => $(id).onblur = kg);     // hh:mm schreibt feldNormieren (anlauf.js) schon davor
+  $("#e-pause").onblur = e => { e.target.dataset.eigen = pauseVonHand(e.target) ? 1 : ""; kg(); };     // leeren: wieder nach Regel
   $("#e-ho").addEventListener("blur", kg);
   $("#e-dst").addEventListener("blur", freiPruefen);
   $("#e-frei").addEventListener("change", kg);
-  ["#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => $(id).onblur = e => { e.target.value = zeitNorm(e.target.value); kg(); });
+  ["#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => $(id).onblur = kg);
   w.querySelectorAll("#e-ort button").forEach(b => b.addEventListener("click", kg));
   // Blockliste (Wunsch vom 24.11.2026): an einem Tag mit mehreren Einträgen gleich offen, sonst nach „+ Block“; dann gilt sie statt Kommen–Gehen oben.
   let blockModus = false;
@@ -315,7 +349,7 @@ async function tagBearbeiten(datum, neu) {
     blockModus = liste.length > 0;
     $("#e-liste").innerHTML = liste.map((b, i) => blockZeileHtml(b, i)).join("");
     if (!blockModus) { $("#e-ho").value = $("#e-dst").value = ""; }
-    $("#e-liste").querySelectorAll("input").forEach(e => e.onblur = () => { e.value = e.dataset.feld === "pause" ? pauseNorm(e.value) : zeitNorm(e.value); kg(); });
+    $("#e-liste").querySelectorAll("input").forEach(e => e.onblur = kg);
     $("#e-liste").querySelectorAll("select").forEach(e => e.onchange = kg);
     $("#e-liste").querySelectorAll("[data-weg]").forEach(b => b.onclick = () => {
       const l = blockZeilen(); l.splice(+b.dataset.weg, 1); blockZeigen(l); geaendert();
@@ -328,10 +362,10 @@ async function tagBearbeiten(datum, neu) {
   const blockAn = () => {
     const ort = artWert("e-ort"), oben = ort === "beides"
       ? [["ho", "#e-hv", "#e-hb"], ["dst", "#e-dv", "#e-db"]].map(([art, v, b]) => ({art, kommen: zeitNorm($(v).value), gehen: zeitNorm($(b).value), pause: ""})).filter(b => b.kommen)
-      : $("#e-kommen").value ? [{art: ort, kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen ? pauseNorm($("#e-pause").value) : ""}]
-      : [["ho", "#e-ho"], ["dst", "#e-dst"]].map(([art, id]) => ({art, dauer: zeitNorm($(id).value)})).filter(b => minuten(b.dauer) > 0);
+      : $("#e-kommen").value ? [{art: ort, kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen ? dauerNorm($("#e-pause").value) : ""}]
+      : [["ho", "#e-ho"], ["dst", "#e-dst"]].map(([art, id]) => ({art, dauer: stundenNorm($(id).value)})).filter(b => minuten(b.dauer) > 0);
     ["#e-kommen", "#e-gehen", "#e-pause", "#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => { $(id).value = ""; });
-    $("#e-pause").dataset.eigen = "";
+    $("#e-pause").dataset.eigen = $("#e-pause").dataset.regel = "";
     return oben;
   };
   $("#e-plus").onclick = () => {
@@ -349,14 +383,15 @@ async function tagBearbeiten(datum, neu) {
   if ((z.eintraege?.length || 0) > 1 && z.eintraege.some(e => e.kommen)) { blockAn(); blockZeigen(bloeckeAusTag(z)); } else kg();
   if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (!ziel) blattWache = null; }   // der leere Block ist im Blatt noch keine Änderung
   // Speichert den Tag, schließt das Blatt, bietet Rückgängig an (text: Meldung der Leiste), zeichnet neu und setzt den Fokus zurück auf den Tag.
-  // knopf: der sendende Knopf, an dem eine Meldung ohne Feld hängt (formFehler).
-  const senden = async (daten, text = "Gespeichert.", knopf = $("#e-ok")) => {
+  // knopf: der sendende Knopf, an dem eine Meldung ohne Feld hängt (formFehler). Rückgabe true, wenn gespeichert; bei einem Fehler bleiben Blatt und Eingaben.
+  const senden = async (daten, text = "Gespeichert.", knopf = $("#e-ok"), korb = false) => {
     try {
       const r = await api("PUT", "/tag", {datum, ...daten}); if (!ziel) blattZuOhneFrage();
-      rueckgaengigZeigen(r, text) || toast(text); await zeigen();
+      rueckgaengigZeigen(r, text, korb) || toast(text); await zeigen();
       if (ziel) await tagBearbeiten(datum);                                  // die Spalte zeigt den gespeicherten Stand
       const tag = [...document.querySelectorAll(`#inhalt [data-d="${datum}"]`)].find(e => e.offsetParent);
       tag?.focus({preventScroll: true}); rueckFreiRollen(tag, document.querySelector("#tag-knoepfe"));   // Tastatur und Screenreader bleiben beim Tag, die Leiste verdeckt weder ihn noch seine Knöpfe
+      return true;
     } catch (e) { fehlerZeigen(e.message); formFehler($("#e-fehler"), e.message, {felder: TAG_FEHLER_FELD, zeitfelder: TAG_ZEITFELDER, knopf}); }
   };
   // Öffnet vor der Meldung den Aufklapper (und die Zeile der Freigabe), in dem das genannte Feld steht, damit es sichtbar ist.
@@ -365,12 +400,15 @@ async function tagBearbeiten(datum, neu) {
     if (f?.closest("details")) f.closest("details").open = true;
     if (f?.closest("#frei-zeile")) $("#frei-zeile").hidden = false;
   };
-  $("#e-ok").onclick = gesperrt(() => {
+  // Werte des Formulars für PUT /tag (Zeiten normalisiert; Attest nur bei Krank, Dienstbefreiung nur an einem Tag mit Arbeitszeit).
+  const formWerte = () => {
     let art = $("#e-art").value; const attest = $("#e-attest").value;
     if (attest && art === "krank") art = "krank_attest";
-    return senden({ho: zeitNorm($("#e-ho").value), dst: zeitNorm($("#e-dst").value), kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen || (artWert("e-ort") === "beides" && $("#e-kommen").value) ? pauseNorm($("#e-pause").value) : "", ort: artWert("e-ort"), art, notiz: $("#e-notiz").value, konto: +($("#e-konto").value || 0), freigabe: $("#e-frei").checked, attest: ["krank", "krank_attest"].includes(art) ? attest : "", befreit: ART_MIT_ZEIT.includes(art) ? zeitNorm($("#e-befreit").value) : "", ...blockDaten()});
-  });
-  $("#e-leer").onclick = gesperrt(() => senden({ho: "", dst: "", art: "", notiz: ""}, "Tag geleert.", $("#e-leer")));
+    return {ho: stundenNorm($("#e-ho").value), dst: stundenNorm($("#e-dst").value), kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen || (artWert("e-ort") === "beides" && $("#e-kommen").value) ? dauerNorm($("#e-pause").value) : "", ort: artWert("e-ort"), art, notiz: $("#e-notiz").value, konto: +($("#e-konto").value || 0), freigabe: $("#e-frei").checked, attest: KRANK_ARTEN.includes(art) ? attest : "", befreit: ART_MIT_ZEIT.includes(art) ? stundenNorm($("#e-befreit").value) : "", ...blockDaten()};
+  };
+  $("#e-ok").onclick = gesperrt(() => senden(formWerte()));
+  if (nachtrag.length) $("#e-weiter").onclick = gesperrt(async () => { if (await senden(formWerte())) nachtragWeiter(datum, nachtrag); });
+  $("#e-leer").onclick = gesperrt(() => senden({ho: "", dst: "", art: "", notiz: ""}, "Tag geleert.", $("#e-leer"), true));
   // „Mehr“ klappt nur das Auswahlfeld aller Arten auf und zu; geöffnet steht der Fokus darin.
   const mehrSchalten = () => {
     const auf = $("#e-mehr").hidden;
@@ -380,13 +418,13 @@ async function tagBearbeiten(datum, neu) {
   // Leert Kommen, Gehen, Pause, die zwei Blöcke von „Beides“ und die Blockliste (Krank: ganzer Tag ohne Zeiten).
   const uhrLeeren = () => {
     ["#e-kommen", "#e-gehen", "#e-pause", "#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => { $(id).value = ""; });
-    $("#e-pause").dataset.eigen = "";
+    $("#e-pause").dataset.eigen = $("#e-pause").dataset.regel = "";
     if (blockModus) blockZeigen([]);
   };
   // Tipp auf Homeoffice, Büro oder Krank: belegt Art, Ort und Stunden vor (schnellVorbelegung), speichert nichts und merkt die Spalte als geändert.
   const schnellWaehlen = art => {
     if (art === "mehr") { mehrSchalten(); return; }
-    const f = {ho: zeitNorm($("#e-ho").value), dst: zeitNorm($("#e-dst").value), uhr: blockModus || !!$("#e-kommen").value};
+    const f = {ho: stundenNorm($("#e-ho").value), dst: stundenNorm($("#e-dst").value), uhr: blockModus || !!$("#e-kommen").value};
     const v = schnellVorbelegung(art, f, dauerMinuten(z.soll_zeit) || 0, $("#e-attest").value);   // Tagessoll, nicht Soll fürs Konto (an Urlaub 0)
     if (v.uhrLeeren) uhrLeeren();
     $("#e-art").value = v.art; $("#e-ho").value = v.ho; $("#e-dst").value = v.dst;
@@ -397,6 +435,12 @@ async function tagBearbeiten(datum, neu) {
 }
 // Zeile „Kappzeit 0:30 (über 10:00 Std.)“ der Karte des Tages (Auftrag vom 25.11.2026; Felder aus stempel.mit_eintraegen), leer ohne Kappzeit.
 const kappzeitZeile = t => t.kappzeit_min > 0 ? wertZeile("Kappzeit", `${esc(t.kappzeit)} <small>(${esc(t.kappzeit_grund)})</small>`, "", "zeile gr", "tag-kappzeit") : "";
+const BEFREIT_GEKAPPT = "Sie zählt nur bis zum Tagessoll.";   // U19: Kappung auf Tagessoll minus Arbeit (regeln.befreit_min)
+// Zeile zur stundenweisen Dienstbefreiung unter der Kachel: gekappt (bericht._zeile befreit_gekappt) mit gezählt und eingetragen, sonst „davon …“.
+function befreitHinweis(t) {
+  if (t.befreit_gekappt) return `<p class="hinweis">${BEFREIT_NAME} ${zeitText(t.befreit_min)} gezählt, ${zeitText(t.befreit_eingetragen)} eingetragen. ${BEFREIT_GEKAPPT}</p>`;
+  return t.befreit_min > 0 ? `<p class="hinweis">davon ${BEFREIT_NAME} ${esc(t.befreit)}</p>` : "";
+}
 // Kachel eines Tages (Ist, Soll, Saldo; Saldo nur bis heute) mit Titel, z. B. „Heute“ oder „Montag“ (Seite Tag); ohne Tag leer.
 function tagKarteHtml(t, vorz, titel) {
   if (!t) return "";
@@ -404,10 +448,11 @@ function tagKarteHtml(t, vorz, titel) {
   if (t.soll_min === 0 && t.arbeit_min === 0) return `<div class="card">${kopf}${wertZeile("Ist", zeitText(t.ist_min || 0))}
     ${wertZeile(t.feiertag ? esc(t.feiertag) : "Freier Tag", t.freizeit ? `<span class="saldo ${vorz(t.freizeit_min)}">Freizeit ${t.freizeit}</span>` : "kein Soll")}${kappzeitZeile(t)}</div>`;
   const saldo = t.ist_soll_min - t.arbeit_min;                 // Ist mit Auffüllung bei „Krank im Dienst“ (zählt für Soll und Ist, U3a); ein Tag nach heute zählt im Kern noch nicht zum Saldo
-  return `<div class="card">${kopf}${wertZeile("Ist", zeitText(t.ist_soll_min))}${wertZeile("Soll", zeitText(t.arbeit_min))}
-    ${t.zukunft ? "" : wertZeile("Saldo", zeitText(saldo, true), `saldo ${vorz(saldo)}`)}
+  // Ist, Soll und Saldo als drei Zahlen in einer Reihe (Plan 09.12.2026, D18); die Zeilen darunter (Art, Kappzeit, Hinweise) bleiben Zeilen
+  const zahl = (name, wert, klasse = "") => wertZeile(name, wert, klasse, "zahl");
+  return `<div class="card">${kopf}<div class="tag-zahlen">${zahl("Ist", zeitText(t.ist_soll_min))}${zahl("Soll", zeitText(t.arbeit_min))}${t.zukunft ? "" : zahl("Saldo", zeitText(saldo, true), `saldo ${vorz(saldo)}`)}</div>
     ${t.aufgefuellt_min > 0 ? `<p class="hinweis">davon ${KD_AUFGEFUELLT} ${esc(t.aufgefuellt)}</p>` : ""}
-    ${t.befreit_min > 0 ? `<p class="hinweis">davon ${BEFREIT_NAME} ${esc(t.befreit)}</p>` : ""}
+    ${befreitHinweis(t)}
     ${kappzeitZeile(t)}
     ${t.art ? wertZeile("Art", ARTEN[t.art]) : ""}</div>`;
 }
@@ -448,6 +493,8 @@ function tagLaufend() {
   }
 }
 const PROZENT_VOLL = 100;                                            // Balken voll (wie woche.PROZENT im Kern)
+// Etikett am Strich „Soll bis heute“ (D19): kurz an der Marke, keine eigene Zeile (die entfiel am 26.11.2026); ab der Mitte nach links, damit es im Balken bleibt
+const WZ_ETIKETT = "Soll", PROZENT_HALB = 50;
 // Wochenziel aus GET /api/woche (woche.wochenziel_balken im Kern): Balken Ist von Soll der ganzen Woche, in der laufenden Woche mit Marke
 // „Soll bis heute“; den Wert dazu nennt nur der Text für den Screenreader (Zeile darunter seit 26.11.2026 weg). Ohne Soll in der Woche (Elternzeit, Urlaubswoche) nichts.
 function wochenzielHtml(z, laufend) {
@@ -455,7 +502,7 @@ function wochenzielHtml(z, laufend) {
   const prozent = Math.min(PROZENT_VOLL, Math.max(0, Number(z.prozent) || 0)), marke = Math.min(PROZENT_VOLL, Math.max(0, Number(z.marke) || 0));
   const bisHeute = laufend ? `Soll bis heute ${esc(z.soll_heute)}` : "", text = `${esc(z.ist)} von ${esc(z.soll)}`;
   return `<div class="wz" role="progressbar" aria-label="Ist der Woche" aria-valuemin="0" aria-valuemax="${PROZENT_VOLL}" aria-valuenow="${prozent}" aria-valuetext="${text}, ${prozent} %${bisHeute ? `, ${bisHeute}` : ""}">
-      <i data-stil="width:${prozent}%"></i>${bisHeute ? `<b class="wz-marke" data-stil="left:${marke}%"></b>` : ""}</div>
+      <i data-stil="width:${prozent}%"></i>${bisHeute ? `<b class="wz-marke"${marke > PROZENT_HALB ? " data-rechts" : ""} data-stil="left:${marke}%"><span class="wz-etikett" aria-hidden="true">${WZ_ETIKETT}</span></b>` : ""}</div>
     ${wertZeile(text, `${prozent} %`, "", "zeile klein")}`;
 }
 // ---- Laufende Stempeluhr in der Karte „Diese Woche“ (Auftrag 29.11.2026): wie auf Tag zählen Ist, Saldo und Balken die Minuten von laufendeMinuten()
@@ -473,6 +520,26 @@ function wocheMitLaufend(w, m) {
 function wocheKarteHtml(w) {
   return `<h2>${w.heute_in_woche ? "Diese Woche" : `Woche ${w.kw}`}</h2>${wochenzielHtml(w.wochenziel, w.heute_in_woche)}${wertZeile("Ist", zeitText(w.ist_soll_min))}${wertZeile("Soll der ganzen Woche", zeitText(w.soll_woche_min))}
       ${wertZeile("Saldo der Woche", zeitText(w.saldo_woche_min, true), `saldo ${saldoKlasse(w.saldo_woche_min)}`)}`;
+}
+// ---- Tageszeilen der Woche (Plan 09.12.2026, D19): Freie Tage ohne Eintrag am Stück (Sa und So) stehen als eine Zeile „Wochenende“, sonst sieben gleich
+// hohe Zeilen, zwei davon leer. Feiertage (mit Namen) und heute bleiben eigene Zeilen; ein Tipp auf die Sammelzeile öffnet ihren ersten Tag.
+const WOCHENENDE = "Wochenende", FREIE_TAGE = "Freie Tage", WOCHENENDE_WT = ["Sa", "So"];
+const sammelbar = (z, heuteIso) => z.frei && !z.feiertag && z.datum !== heuteIso && !tagHatEintrag(z);
+// Eine Zeile für die freien Tage tage (mindestens zwei, am Stück): Spanne der Tage und Wochentage, „Wochenende“ oder „Freie Tage“.
+function sammelZeileHtml(tage) {
+  const [a, b] = [tage[0], tage.at(-1)], name = tage.every(z => WOCHENENDE_WT.includes(z.wt)) ? WOCHENENDE : FREIE_TAGE;
+  return `<div class="tag frei sammel" data-d="${a.datum}" data-bis="${b.datum}" aria-label="${name}, ${a.wt} ${a.tag}. bis ${b.wt} ${b.tag}., frei"><div class="dat"><b>${a.tag}–${b.tag}</b><small>${a.wt}–${b.wt}</small></div>
+      <div class="mitte"><div class="zeiten"><span class="sammel-name">${name}</span></div></div><div class="ist"></div></div>`;
+}
+// Tageszeilen der Woche (tage aus GET /woche) mit der Zeile der laufenden Uhr unter heute (#tag-laufend).
+function wocheZeilenHtml(tage, heuteIso) {
+  const gruppen = [];
+  for (const z of tage) {
+    const letzte = gruppen.at(-1);
+    if (sammelbar(z, heuteIso) && letzte?.sammel) letzte.tage.push(z); else gruppen.push({sammel: sammelbar(z, heuteIso), tage: [z]});
+  }
+  return gruppen.map(g => g.sammel && g.tage.length > 1 ? sammelZeileHtml(g.tage)
+    : g.tage.map(z => tagZeileHtml(z, heuteIso, saldoKlasse) + (z.datum === heuteIso ? '<div id="tag-laufend"></div>' : "")).join("")).join("");
 }
 // Bringt die Karte „Diese Woche“ auf den Stand der Uhr (nach dem Zeichnen, im Sekundentakt, nach Kommen und Gehen). Geschrieben wird nur,
 // wenn sich das HTML ändert (höchstens einmal je Minute), kein aria-live. Auf anderen Seiten und in anderen Wochen nichts.
@@ -494,9 +561,11 @@ function tagEintraegeHtml(t) {
 // Knopf „+ neuer Eintrag“ unter den Einträgen der Seite Tag (Datum d), auch an einem Tag, der schon Zeit hat.
 const eintragNeuHtml = d => `<button type="button" class="leise eintrag-neu" ${kl("eintragNeu", d)}>+ neuer Eintrag</button>`;
 // „+ neuer Eintrag“ (Auftrag 29.11.2026): dasselbe Formular wie „Bearbeiten“ mit einem leeren Block dazu, kein eigenes Blatt;
-// ungesicherte Änderungen der Spalte daneben fragen vorher.
+// ungesicherte Änderungen der Spalte daneben fragen vorher; danach steht das Formular im Bild (formularFokus).
 async function eintragNeu(datum) {
-  if (await zeitVerwerfenOk()) await tagBearbeiten(datum, true);
+  if (!(await zeitVerwerfenOk())) return;
+  await tagBearbeiten(datum, true);
+  formularFokus();
 }
 // Bindet auf der Seite Tag die Einträge an eintragBearbeiten (nach dem Zeichnen, window.nachher); d: Datum der Seite.
 function eintraegeBinden(d) {
@@ -529,20 +598,19 @@ async function eintragBearbeiten(datum, i) {
   blattWachen(() => zeitVerwerfenFrage(datum));
   const w = $("#blatt-inh"), zeile = w.querySelector(".e-block"), weg = zeile.querySelector("[data-weg]");
   zeile.querySelectorAll("input").forEach(e => e.onblur = () => {
-    e.value = e.dataset.feld === "pause" ? pauseNorm(e.value) : zeitNorm(e.value);
     if (e.dataset.feld === "pause" && $("#ei-pause-hinweis")) $("#ei-pause-hinweis").hidden = !!e.value;   // der Hinweis gilt nur für eine leere Pause
   });
-  const senden = async (block, text) => {
+  const senden = async (block, text, korb = false) => {
     const daten = eintragDaten(z, i, block), fehler = daten.eintraege && bloeckeRechnen(daten.eintraege, datum).fehler;   // wie im Formular: Fehler schon vor dem Senden
     if (fehler) { formFehler($("#ei-fehler"), fehler, {feld: zeile.querySelector("input")}); return; }
     try {
       const r = await api("PUT", "/tag", {datum, ...daten}); blattZuOhneFrage();
-      rueckgaengigZeigen(r, text) || toast(text); await zeigen();
+      rueckgaengigZeigen(r, text, korb) || toast(text); await zeigen();
       if (zeitDaneben()) await tagBearbeiten(datum);                       // die Spalte daneben zeigt den gespeicherten Stand
     } catch (e) { formFehler($("#ei-fehler"), e.message, {felder: EINTRAG_FEHLER_FELD, zeitfelder: "#blatt-inh .e-block input"}); }
   };
   $("#ei-ok").onclick = gesperrt(() => senden(blockLesen(zeile), "Eintrag gespeichert."));
-  weg.onclick = gesperrt(() => senden(null, "Eintrag gelöscht."));
+  weg.onclick = gesperrt(() => senden(null, "Eintrag gelöscht.", true));
   $("#ei-zu").onclick = blattZu;
 }
 // Woche und Monat (Wunsch vom 25.11.2026): Tippen oder Enter auf einen Tag öffnet die Seite Tag dieses Tages (dort jeder Eintrag einzeln) statt des Formulars.

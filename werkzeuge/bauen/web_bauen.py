@@ -31,17 +31,17 @@ from buendel import SKRIPT, STIL  # noqa: E402
 PYODIDE = "314.0.8"                                        # Python 3.14, ohne OpenSSL: AES-GCM und PBKDF2 rechnet dort pycryptodome (aes.py; seit 22.11.2026, vorher 0.29.5 mit OpenSSL 1.1.1w)
 KERN = (f"https://github.com/pyodide/pyodide/releases/download/{PYODIDE}/pyodide-core-{PYODIDE}.tar.bz2",
         "ff3e5f9d9bc8e98ff30b99515535fc24d375994f47a978c61975d653e162ca37")
-SQLITE = "3.54.1"                                          # SQLite im eigenen Kern-Bau (EIGENER_KERN); das offizielle Pyodide 314.0.8 hat 3.39.0 von 2022
+SQLITE = "3.55.0"                                          # SQLite im eigenen Kern-Bau (EIGENER_KERN); das offizielle Pyodide 314.0.8 hat 3.39.0 von 2022
 # Eigener Bau des Kerns aus den offiziellen Quellen von Pyodide 314.0.8, nur mit neuerer SQLite (werkzeuge/bauen/pyodide_sqlite_bauen.sh und pyodide_sqlite.patch).
 # Nicht im Netz: Das Archiv liegt unter build/ oder dort, wohin die Umgebungsvariable EIGENER_KERN_ORT zeigt. Name, SHA-256:
-EIGENER_KERN = (f"pyodide-core-{PYODIDE}-sqlite-{SQLITE}.tar.bz2", "1f6e02f4831700ec0b2b0aeee8182ac0ea6069691ee4e0e52341fcebee473dff")
+EIGENER_KERN = (f"pyodide-core-{PYODIDE}-sqlite-{SQLITE}.tar.bz2", "72887c9fb76fa6d052b4204b21f7d75d27994d44a20d9c9b37b26a2ff3061ffc")
 EIGENER_KERN_ORT = "PYODIDE_EIGENER_KERN"
 EIGENE_DATEIEN = ("pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip")   # aus EIGENER_KERN; die Lock-Datei bleibt die offizielle (Pakete)
 # Kern-Dateien aus den Archiven EIGENER_KERN und KERN -> SHA-256: bei jedem Bau gegen das Lager geprüft, nicht nur beim Auspacken
-KERN_SUMMEN = {"pyodide.mjs": "b2c081a9b7c8c5844ca78cae4aee1c39c6e8ff643aa0ce03ac2a88a99a6d5c60",
-               "pyodide.asm.mjs": "01092c42fa153502a095ba49d9571da6aadeeafd1c6838b72b6c86dcd4da6979",
-               "pyodide.asm.wasm": "efcb063d57a654e3a34f1e34a433a792981ffc36ed463820cd19483d6341fb5a",
-               "python_stdlib.zip": "df6df9ec9536a78a863e0b387275f89fb60bd6e0050ce97c2abfaa2d70c76229",
+KERN_SUMMEN = {"pyodide.mjs": "9fdbe4a27cd079a9a752d510862dbdcb47b8bb9f6811b07754c1b717f8601cd8",
+               "pyodide.asm.mjs": "663999743986be41965bef3480725dba513d8e5c08571f7b96d0b41bf5bffbc0",
+               "pyodide.asm.wasm": "bd8d316e0da58709fc2bd9c922a9e16517483a53f458bb397633c247a38834d9",
+               "python_stdlib.zip": "f16088098235ec65ee8809b6002618f0698559829b3e443332d01bfd31e9af93",
                "pyodide-lock.json": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010"}
 KERN_DATEIEN = tuple(KERN_SUMMEN)
 # Die offiziellen Kern-Dateien aus KERN (im Lager bis 30.11.2026): Solche Dateien tauscht pyodide_holen gegen den eigenen Kern, statt abzubrechen
@@ -49,6 +49,11 @@ OFFIZIELLER_KERN = {"pyodide.mjs": "1bb8cc14f9405aaa7cd4e00c12edd0a8539de9cc0266
                     "pyodide.asm.mjs": "22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972",
                     "pyodide.asm.wasm": "e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329",
                     "python_stdlib.zip": "2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28"}
+# Kern-Dateien des vorigen eigenen Baus (SQLite 3.54.1): Auch sie tauscht pyodide_holen, damit ein Lager von vor dem Anheben den Bau nicht abbricht
+FRUEHERER_EIGENER_KERN = {"pyodide.mjs": "b2c081a9b7c8c5844ca78cae4aee1c39c6e8ff643aa0ce03ac2a88a99a6d5c60",
+                          "pyodide.asm.mjs": "01092c42fa153502a095ba49d9571da6aadeeafd1c6838b72b6c86dcd4da6979",
+                          "pyodide.asm.wasm": "efcb063d57a654e3a34f1e34a433a792981ffc36ed463820cd19483d6341fb5a",
+                          "python_stdlib.zip": "df6df9ec9536a78a863e0b387275f89fb60bd6e0050ce97c2abfaa2d70c76229"}
 PYTHON_FUER_PYODIDE = "3.14"                               # die Python-Fassung von Pyodide 314; ihr Bytecode passt nur zu genau dieser Fassung
 BIBLIOTHEK = "pyodide/python_stdlib.zip"
 # Pfade, unter denen Pyodide die Module findet (Fehlerberichte nennen sie): die Bibliothek als Zip, die App so, wie kern.js app.zip auspackt (APP)
@@ -175,7 +180,7 @@ def pyodide_holen(lager: str) -> dict:
     """-> {Dateiname: Inhalt} aller Pyodide-Dateien der Seite. Holt nur, was im Lager fehlt (Kern aus EIGENER_KERN, Lock-Datei und Pakete aus dem Netz); Kern- und Paketdateien werden bei jedem Bau gegen ihre Summe
     geprüft (KERN_SUMMEN, PAKETE). Fehler: SystemExit, wenn eine Summe nicht stimmt."""
     os.makedirs(lager, exist_ok=True)
-    fehlt = {n for n in KERN_DATEIEN if not os.path.isfile(os.path.join(lager, n)) or _summe(lesen(os.path.join(lager, n))) == OFFIZIELLER_KERN.get(n)}
+    fehlt = {n for n in KERN_DATEIEN if not os.path.isfile(os.path.join(lager, n)) or _summe(lesen(os.path.join(lager, n))) in (OFFIZIELLER_KERN.get(n), FRUEHERER_EIGENER_KERN.get(n))}
     if fehlt & set(EIGENE_DATEIEN):
         _auspacken(_eigener_kern(), "", EIGENE_DATEIEN, lager)
     if fehlt - set(EIGENE_DATEIEN):
@@ -213,13 +218,17 @@ def paket_kuerzen(rad: bytes) -> bytes:
     return ziel.getvalue()
 
 
+# Nur die Windows-Fassung startet über desktop.py; die Web-App erreicht ihn nie (routen_oberflaeche lädt ihn erst bei plattform() "desktop"), er kostet rund 44 KB in app.zip.
+NICHT_IN_DER_WEB_APP = ("desktop.py",)
+
+
 def python_quellen(app: str) -> list:
-    """Alle .py unter app/ (auch in den Paket-Ordnern kern, daten, ausgabe, routen), sortiert; ohne __pycache__ und ohne die Oberfläche."""
+    """Alle .py unter app/ (auch in den Paket-Ordnern kern, daten, ausgabe, routen), sortiert; ohne __pycache__, ohne die Oberfläche und ohne NICHT_IN_DER_WEB_APP."""
     quellen = []
     for ordner, unter, dateien in os.walk(app):
         unter[:] = [u for u in unter if u not in ("__pycache__", "web")]
         quellen += [os.path.join(ordner, n) for n in dateien if n.endswith(".py")]
-    return sorted(quellen)
+    return sorted(q for q in quellen if os.path.relpath(q, app).replace(os.sep, "/") not in NICHT_IN_DER_WEB_APP)
 
 
 def app_zip() -> bytes:

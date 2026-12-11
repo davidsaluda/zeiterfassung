@@ -393,11 +393,11 @@ class UpdateOberflaeche(unittest.TestCase):
     """Prüfung Runde 2: Die Oberfläche nutzt die Brücke ganz: Erlaubnis-Hinweis mit „Einstellung öffnen“ und der Rückruf updateAntwort."""
 
     def setUp(self):
-        """Liest darstellung.js, anlauf.js, die Geräte-Seite und die Übersicht."""
+        """Liest darstellung.js, anlauf.js, die Seite „Über die App“ und die Übersicht."""
         web = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "web")
         self.darstellung = _lesen(web, "darstellung.js")
         self.anlauf = _lesen(web, "anlauf.js")
-        self.geraete = _lesen(web, "seiten", "einstellungen_geraete.js")
+        self.ueber = _lesen(web, "seiten", "einstellungen_ueber.js")          # Karte „Neue Version“ seit 09.12.2026 (U11)
         self.start = _lesen(web, "seiten", "start.js")
 
     def test_rueckruf_global(self):
@@ -409,15 +409,15 @@ class UpdateOberflaeche(unittest.TestCase):
         self.assertIn("updateErlaubt?.()", self.darstellung)
         self.assertIn('kl("updateErlaubnisOeffnen")', self.darstellung)
         self.assertIn("updateErlaubnisOeffnen", self.anlauf.split("const AKTIONEN = {")[1].split("};")[0])
-        self.assertIn('addEventListener("visibilitychange", updateErlaubnisPruefen)', self.anlauf)
+        self.assertIn('beimSichtwechsel(updateErlaubnisPruefen)', self.anlauf)
 
-    def test_hinweis_auf_geraete_seite_und_zu_tun(self):
-        self.assertIn("updateErlaubnisHinweis(u)", self.geraete)
+    def test_hinweis_auf_ueber_seite_und_zu_tun(self):
+        self.assertIn("updateErlaubnisHinweis(u)", self.ueber)
         # update-da und update-anderes-geraet tragen beide eine Version: eine eigene Zeile, nur einmal
         self.assertIn("${zutunErlaubnis(liste)}</ul>", self.start)
 
     def test_kein_hinweis_ohne_automatik(self):
-        """Prüfung Runde 3: Mit „Updates automatisch installieren“ aus installiert die App nichts selbst, also kein Erlaubnis-Hinweis auf der Geräte-Seite."""
+        """Prüfung Runde 3: Mit „Updates automatisch installieren“ aus installiert die App nichts selbst, also kein Erlaubnis-Hinweis auf der Seite „Über die App“."""
         self.assertIn('u?.art === "link" || u?.auto === false || !updateErlaubnisFehlt()', self.darstellung)
 
     def test_zu_tun_ohne_automatik_ohne_erlaubnis_zeile(self):

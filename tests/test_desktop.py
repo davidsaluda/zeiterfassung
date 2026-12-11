@@ -585,7 +585,8 @@ class HuellenFunde(Grundlage):
                 unittest.mock.patch.object(desktop, "startfehler_zeigen") as meldung, unittest.mock.patch.object(desktop.sys, "stderr", protokoll):
             self.assertEqual(desktop.main([]), 1)
         meldung.assert_called_once_with()
-        self.assertIn("INTERN", protokoll.getvalue())
+        self.assertIn("OSError", protokoll.getvalue())
+        self.assertNotIn("INTERN", protokoll.getvalue())             # S9: Meldungstext nur mit HO_DEBUG (protokoll.fehler_text)
         fehler = OSError("schon im Fenster gezeigt")
         fehler.gezeigt = True
         with unittest.mock.patch.object(desktop, "lauf", side_effect=fehler), unittest.mock.patch.object(desktop, "datenordner", return_value=self.daten), \
@@ -593,6 +594,22 @@ class HuellenFunde(Grundlage):
             self.assertEqual(desktop.main([]), 1)                   # vor dem Protokoll (Datenordner nicht beschreibbar): kein stderr, trotzdem kein Absturz
         meldung.assert_not_called()
         self.assertNotIn("{", desktop.STARTFEHLER)
+
+    def test_s9_fenster_meldungen_nur_mit_art(self):
+        """S9: Scheitert das App-Fenster, nennt das Protokoll nur die Art des Fehlers, nie seinen Text (kann Pfade enthalten)."""
+        with open(desktop.__file__, encoding="utf-8") as f:
+            self.assertNotIn("{e}", f.read())
+        echt = __import__
+
+        def laden(name, *args, **kwargs):
+            """Import wie sonst, nur webview scheitert mit einem Text, der nicht ins Protokoll darf."""
+            if name == "webview":
+                raise ImportError("INTERN-PFAD")
+            return echt(name, *args, **kwargs)
+        with unittest.mock.patch("builtins.__import__", side_effect=laden), unittest.mock.patch("sys.stdout", new_callable=io.StringIO) as aus:
+            self.assertFalse(desktop.app_fenster_da())
+        self.assertIn("ImportError", aus.getvalue())
+        self.assertNotIn("INTERN-PFAD", aus.getvalue())
 
     def test_fund4_zweiter_start_leert_das_protokoll_nicht(self):
         os.makedirs(self.daten)
@@ -660,6 +677,59 @@ class JetztInstallieren(Grundlage):
             faden.join(10)
         self.assertFalse(faden.is_alive())
         self.assertEqual((ergebnis["code"], getauscht), (0, [(self.daten, app)]))
+
+
+class Aufraeumen(Grundlage):
+    """Das Ende von lauf (desktop._aufraeumen): Dienst beenden, laeuft.json löschen, Sperre freigeben, danach bei Bedarf installieren, in dieser Folge."""
+
+    class Dienst:
+        """Ersatz für den httpd: merkt die Aufrufe in einer gemeinsamen Liste."""
+        def __init__(self, folge):
+            """folge: Liste aller Aufrufe in Reihenfolge."""
+            self.folge = folge
+
+        def shutdown(self):
+            """Wie httpd.shutdown."""
+            self.folge.append("shutdown")
+
+        def server_close(self):
+            """Wie httpd.server_close."""
+            self.folge.append("server_close")
+
+    class Sperre:
+        """Ersatz für desktop.Sperre: merkt das Freigeben."""
+        def __init__(self, folge):
+            """folge: Liste aller Aufrufe in Reihenfolge."""
+            self.folge = folge
+
+        def freigeben(self):
+            """Wie Sperre.freigeben."""
+            self.folge.append("freigeben")
+
+    def aufraeumen(self, dienst_felder: dict, laeuft_da: bool = True):
+        """_aufraeumen mit Ersatzteilen ausführen. -> (Folge der Aufrufe, dienst)"""
+        os.makedirs(self.daten)
+        if laeuft_da:
+            open(os.path.join(self.daten, desktop.LAEUFT), "w").close()
+        folge = []
+        dienst = {k: (self.Dienst(folge) if k == "httpd" else v) for k, v in dienst_felder.items()}
+        with unittest.mock.patch.object(desktop, "jetzt_installieren", lambda daten, app: folge.append(("installieren", daten, app))):
+            desktop._aufraeumen(self.daten, "APP", dienst, threading.Lock(), self.Sperre(folge))
+        return folge, dienst
+
+    def test_laufender_dienst_wird_beendet_und_alles_freigegeben(self):
+        folge, dienst = self.aufraeumen({"httpd": None, "port": 1234})
+        self.assertEqual(folge, ["shutdown", "server_close", "freigeben"])
+        self.assertTrue(dienst["ende"])
+        self.assertFalse(os.path.exists(os.path.join(self.daten, desktop.LAEUFT)))
+
+    def test_nicht_gestarteter_dienst_wird_nur_geschlossen(self):
+        folge, _ = self.aufraeumen({"httpd": None})
+        self.assertEqual(folge, ["server_close", "freigeben"])
+
+    def test_ohne_dienst_und_ohne_laufdatei_nur_freigeben(self):
+        folge, dienst = self.aufraeumen({}, laeuft_da=False)
+        self.assertEqual((folge, dienst), (["freigeben"], {"ende": True}))
 
 
 class NurWindows(unittest.TestCase):

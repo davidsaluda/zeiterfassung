@@ -43,7 +43,19 @@ export const DEMO_WOCHE = [
       return m === "GET" && String(p).startsWith("/gleitzeit/verlauf") ? {...r, minus_min: 0} : r; };
     await zeigen(); await __ruhig(); const k = document.querySelector("#inhalt .gz-verlauf");
     if (!k) throw new Error("Gleitzeit-Verlauf fehlt");
-    if (k.querySelectorAll(".grenze").length !== 1) throw new Error("Grenzlinien: " + k.querySelectorAll(".grenze").length + " statt 1");
+    const g = k.querySelectorAll(".grenze, .grenze-pfeil").length;   // D4: eine ferne Grenze steht als Pfeil am Rand statt als Linie
+    if (g !== 1) throw new Error("Grenzen: " + g + " statt 1");
+    k.scrollIntoView({block: "center"});`],
+  // D4: beide Grenzen fern (Konto 0 bis 3 h, Grenzen +40 h und −10 h) stehen als Pfeil über bzw. unter der Fläche; der Punkt „heute“ (letzter Wert am
+  // höchsten) liegt oben rechts und darf den Pfeiltext nicht decken (Antwort nur im Browser geändert)
+  ["woche/gleitzeit-verlauf-pfeil", "woche", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      return m === "GET" && String(p).startsWith("/gleitzeit/verlauf") ? {...r, plus_min: 2400, minus_min: 600, punkte: r.punkte.map((q, i, a) => ({...q, saldo_min: Math.round(180 * i / Math.max(1, a.length - 1))}))} : r; };
+    await zeigen(); await __ruhig(); const k = document.querySelector("#inhalt .gz-verlauf");
+    if (!k) throw new Error("Gleitzeit-Verlauf fehlt");
+    const pfeile = [...k.querySelectorAll(".grenze-pfeil")], h = k.querySelector("circle.heute").getBoundingClientRect();
+    if (pfeile.length !== 2 || k.querySelector(".grenze")) throw new Error("Pfeile: " + pfeile.length);
+    for (const p of pfeile) { const r = p.getBoundingClientRect();
+      if (r.left < h.right && h.left < r.right && r.top < h.bottom && h.top < r.bottom) throw new Error("Pfeiltext deckt den Punkt heute: " + p.textContent); }
     k.scrollIntoView({block: "center"});`],
   // Kappung der Gleitzeit (23.11.2026): „gekappt am …“ unter dem Verlauf; die Karte Gleitzeit-Konto gibt es hier seit 26.11.2026 nicht mehr (Antwort nur im Browser ergänzt)
   ["woche/gleitzeit-gekappt", "woche", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b); const t = "gekappt am 30.09.: 07:30 Std. verfallen";
@@ -99,15 +111,20 @@ export const DEMO_WOCHE = [
   ["woche/sichern-band-sync", "woche", `PLATTFORM = "browser"; DEMO = {...DEMO, aktiv: false, leer: false}; speicher.s("ho_gesichert", ""); sicherungSyncMerken({sync_eingerichtet: true}); await zeigen(); await __ruhig();
     if (document.querySelector("#sichern-band")) throw new Error("Band zur Sicherung trotz Synchronisieren");
     sicherungSyncMerken({sync_eingerichtet: false});`],
-  // Hilferunde 23.11.2026: „?“ bei den Schnell-Symbolen (Name „Hilfe zu Woche“); hin zur Hilfe und mit „Zurück zu Woche“ wieder da, an derselben Stelle
-  ["woche/hilfe-knopf", "woche", `const k = document.querySelector("#titel-hilfe");
-    if (!k || k.hidden || k.getAttribute("aria-label") !== "Hilfe zu Woche") throw new Error("Knopf „?“ fehlt oder ohne Namen");
-    scrollTo(0, 300); await __ruhig(); const y = scrollY; k.click(); await __ruhig();
-    document.querySelector('#inhalt button[data-klick="hilfeZurueck"]').click(); await __ruhig();
+  // Hilferunde 23.11.2026, seit Plan 09.12.2026 (D12) im Menü: „Hilfe zu Woche“; hin zur Hilfe und mit „Zurück zu Woche“ wieder da, an derselben Stelle
+  ["woche/hilfe-knopf", "woche", `const menueHilfe = () => { document.querySelector("#menue").click(); return document.querySelector("#menue-hilfe"); };
+    scrollTo(0, 300); await __ruhig(); const y = scrollY; let k = menueHilfe(); await __ruhig();
+    if (!k || k.textContent.trim() !== "Hilfe zu Woche›") throw new Error("Eintrag „Hilfe zu Woche“ fehlt im Menü: " + k?.textContent);
+    k.click(); await __ruhig(); document.querySelector('#inhalt button[data-klick="hilfeZurueck"]').click(); await __ruhig();
     if (!location.hash.startsWith("#/woche") || Math.abs(scrollY - y) > 2) throw new Error("Rückweg: " + location.hash + " bei " + scrollY + " statt " + y);
-    scrollTo(0, 0); await __ruhig(); document.querySelector("#titel-hilfe").focus();`, {fokus: true}],
+    scrollTo(0, 0); await __ruhig(); k = menueHilfe(); await __ruhig(); k.focus();`, {fokus: true, nur: "handy"}],
+  // D19 (Plan 09.12.2026): Wochenende ohne Eintrag als eine Zeile; Erklärung aufgeklappt (einklappbar, ab Werk zu)
+  ["woche/wochenende-erklaerung", "woche", `${ALLE_LEER} location.hash = zeitAdresse("woche", "${FEST}"); await __ruhig(); await zeigen(); await __ruhig();
+    if (document.querySelectorAll("#inhalt .tag.sammel").length !== 1) throw new Error("Wochenende nicht als eine Zeile");
+    const e = document.querySelector("#inhalt .woche-erklaerung"); if (!e || e.open) throw new Error("Erklärung nicht einklappbar oder schon offen");
+    e.querySelector("summary").click(); await __ruhig(); e.scrollIntoView({block: "center"});`],
 ];
-// Sonder-Kombinationen (Akzente, Glas aus, Bewegung, Druck): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
+// Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("woche")];
 // Auftrag 29.11. nachlauf3: Leere Woche wie ALLE_LEER, dazu die Karte der Woche ohne Ist (ALLE_LEER leert nur die Tage, die Summe der Woche kam
 // sonst aus der Demo). Saldo = minus Soll bis heute, wie bei einer wirklich leeren Woche.
@@ -120,7 +137,9 @@ const WOCHE_LEER = `${ALLE_LEER} const echtW = api; api = async (m, p, b) => { c
 export const DEMO_TAGLEER = [
   ["woche/andere-woche-leer", "woche", `${WOCHE_LEER} history.replaceState(history.state, "", zeitAdresse("woche", zeitBlaetternDatum("woche", zeitHeuteIso(), -1))); await zeigen(); await __ruhig();
     if (document.querySelector("#inhalt .zeit-leer, #inhalt .leer-tag")) throw new Error("Leer-Hinweis in einer früheren Woche");
-    if (document.querySelectorAll("#inhalt .tag[data-d]").length !== 7 || document.querySelector("#inhalt .tag[data-d] .chip")) throw new Error("Tage der Woche fehlen oder nicht leer");
+    // D19: freie Tage am Stück stehen als eine Sammelzeile (data-d bis data-bis), gezählt werden die Tage, nicht die Zeilen
+    const tage = [...document.querySelectorAll("#inhalt .tag[data-d]")].reduce((n, e) => n + (e.dataset.bis ? Math.round((Date.parse(e.dataset.bis) - Date.parse(e.dataset.d)) / 864e5) + 1 : 1), 0);
+    if (tage !== 7 || document.querySelector("#inhalt .tag[data-d] .chip")) throw new Error("Tage der Woche fehlen oder nicht leer");
     const ist = [...document.querySelectorAll("#woche-karte .zeile")].find(e => e.innerText.startsWith("Ist"));
     if (!ist || !ist.innerText.includes(zeitText(0))) throw new Error("Ist der Woche passt nicht zu den leeren Tagen: " + (ist && ist.innerText));`],
 ];
