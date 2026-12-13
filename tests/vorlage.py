@@ -5,6 +5,7 @@ Geräte je Lauf). Das Anlegen selbst prüfen test_db, test_sicherung (Gleichzeit
 import functools
 import os
 import shutil
+import socket
 import tempfile
 import threading
 from unittest import mock
@@ -69,3 +70,14 @@ def server_als_plattform_starten(test) -> None:
     test.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
     threading.Thread(target=test.httpd.serve_forever, daemon=True).start()
     test.port = test.httpd.server_address[1]
+
+
+def eigener_desktop_anschluss(test, desktop) -> None:
+    """Für setUp der Tests, die desktop.lauf echt starten: DESKTOP_ANSCHLUSS gilt für diesen Test als ein eben freier Port statt 8796. Parallele
+    Testläufe und Arbeitskopien teilen sich sonst den festen Port; belegt ihn einer zwischen zwei Starts, weicht der zweite aus (Neustart-Tests rot)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    ersatz = mock.patch.object(desktop, "DESKTOP_ANSCHLUSS", port)
+    ersatz.start()
+    test.addCleanup(ersatz.stop)

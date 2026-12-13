@@ -868,6 +868,15 @@ class DesignBildfundeA(unittest.TestCase):
         self.assertIn("margin-bottom:14px", "".join(bloecke(css, ".hinweis.nach-karten")))
         self.assertIn('<p class="hinweis nach-karten">Anspruch, Übertrag', lesen("seiten/urlaub.js"))
 
+    def test_brueckentag_kasten_mit_kartenrand_am_handy(self):
+        """Fund F7 (12.12.2026): Am Handy nimmt die Grundlage .zeile vom 16-px-Kartenrand aus; der umrandete Brückentag-Kasten lag so auf den Kartenkanten.
+        Er rückt um das Token --kasten-einzug ein (Handy --a-4, sonst 0) und wird um beide Ränder schmaler (Knopf mit width:auto schrumpft auf den Inhalt);
+        ein Token statt eines neuen Design-Schalters, weil deren Zahl nicht wachsen darf (D25)."""
+        regel = "".join(bloecke(norm(seiten_css(["urlaub"])), ".card>.zeile.bruecke"))
+        self.assertIn("margin-inline:var(--kasten-einzug,0px)", regel)
+        self.assertIn("width:calc(100%-2*var(--kasten-einzug,0px))", regel)
+        self.assertIn("--kasten-einzug:var(--a-4)", "".join(bloecke(norm(lesen("grundlage.css")), "body[data-design=handy]")))
+
 
 class KeineTotenRegeln(unittest.TestCase):
     """Funde 08.12.2026 Nr. 9 bis 12: Regeln für Klassen und IDs, die kein Skript erzeugt (.ring .zone, .farbe-eigen, .drei-sp, #pl-von/#pl-bis)."""

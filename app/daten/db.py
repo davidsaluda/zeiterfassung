@@ -306,11 +306,12 @@ class Db:
             finally:
                 self._aufnahme = None
 
-    def zuruecksetzen(self, aenderungen: dict, stempel: dict = None, stempel_neu: dict = None) -> int:
+    def zuruecksetzen(self, aenderungen: dict, stempel: dict = None, stempel_neu: dict = None, meta: dict = None) -> int:
         """Rückgängig in einer Transaktion: jeden Tag aus „aenderungen“ ({iso: (vorher, nachher)} aus aufnahme) auf „vorher“ setzen und, falls gegeben,
         die Stempeluhr {art, start} wieder laufen lassen (nach Gehen) bzw. die gestartete Uhr stempel_neu anhalten (nach Kommen); beide zusammen setzen
         die Uhr von stempel_neu auf stempel zurück (nach „Beginn korrigieren“). Nur wenn jeder Tag noch genau „nachher“ ist und keine bzw. genau die
-        Uhr stempel_neu läuft, sonst InzwischenGeaendert und nichts geändert. Die Tage sind eine
+        Uhr stempel_neu läuft, sonst InzwischenGeaendert und nichts geändert. meta ({Schlüssel: Text oder None}): Einstellungen, die in derselben
+        Transaktion auf den Stand davor gehen (die Einträge der Stempeluhr eines Tages, None = gelöscht). Die Tage sind eine
         neue Änderung (Fassung steigt, andere Geräte übernehmen sie); die Uhr bleibt auf dem Gerät. Rückgabe: Zahl der Tage."""
         with self._c() as c:
             if any(_tag_zeile(c, iso) != nachher for iso, (_, nachher) in aenderungen.items()):
@@ -322,6 +323,8 @@ class Db:
                 c.execute("DELETE FROM stempel WHERE id=1")
             for iso, (vorher, _) in aenderungen.items():
                 self._tag_schreiben(c, date.fromisoformat(iso), **(vorher or LEERER_TAG))
+            for k, v in (meta or {}).items():
+                self._meta_schreiben(c, k, v)
             if stempel:
                 c.execute("INSERT INTO stempel (id,art,start) VALUES (1,?,?)", _stempel_zeile(stempel))
         self._geaendert(min((date.fromisoformat(iso) for iso in aenderungen), default=KEIN_TAG))
@@ -769,6 +772,7 @@ class Db:
                 self._schema(sichern=False)
                 self._geaendert()
                 raise konfig.Meldung(SICHERUNG_FREMD)
+            self._rueckgaengig = None                        # sonst schriebe ein offenes Rückgängig alte Tage in den eingespielten Bestand (Fund F20)
             self._geaendert()
         alte_kopien_loeschen(ordner, VOR_WIEDERHERSTELLUNG, davor)
         return {"tage": n, "davor": os.path.basename(davor), "uhr_beendet": uhr}
@@ -783,10 +787,14 @@ class Db:
         return uhr["start"].isoformat(timespec="seconds") if uhr else ""
 
     def _fassungen(self) -> dict:
-        """{(art, schluessel): Fassung} des Bestands vor dem Ersetzen; leer, wenn er unlesbar ist (das darf das Wiederherstellen nicht verhindern)."""
+        """{(art, schluessel): Fassung} des Bestands vor dem Ersetzen samt der fremden Fassungen offener Konflikte (sonst kehrt der Konflikt
+        nach dem Ersetzen zurück); leer, wenn er unlesbar ist (das darf das Wiederherstellen nicht verhindern)."""
         try:
-            return {k: s["fassung"] for k, s in self.saetze().items()}
-        except (sqlite3.DatabaseError, ValueError, AttributeError, KeyError):
+            fassungen = {k: s["fassung"] for k, s in self.saetze().items()}
+            for k, fremd in self.konflikte().items():
+                fassungen[k] = vereinen(fassungen.get(k, {}), fremd["fassung"])
+            return fassungen
+        except (sqlite3.DatabaseError, ValueError, AttributeError, KeyError, TypeError):
             return {}
 
     def _neu_stempeln(self, vorher: dict) -> None:

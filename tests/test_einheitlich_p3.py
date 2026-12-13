@@ -92,6 +92,10 @@ class Karten(unittest.TestCase):
         self.assertAbschnitte(html)
         self.assertIn(">Monate 2026</h2>", html)
 
+    def test_jahr_summe_ohne_umbruch_vor_einheit(self):
+        """Fund F8 (12.12.2026): „96:00 HO · 96:00 Büro“ bricht wie im Monat nie zwischen Zahl und Einheit (geschütztes Leerzeichen)."""
+        self.assertIn("96:00\u00a0HO · 96:00\u00a0Büro<br>", jahr_seite())
+
     def test_krank(self):
         self.assertAbschnitte(node("seiten/krank.js", "seiteKrank()", {"GET /krank/2026": krank_antwort()}))
 
@@ -113,6 +117,21 @@ class Karten(unittest.TestCase):
             self.assertNotRegex(webtext.lesen(f"seiten/{s}.js"), r'class="gitter"', s)
 
 
+class GitterCss(unittest.TestCase):
+    """Fund D19: Karten-Gitter im Web nutzen den Karten-Abstand als Token, die letzte Karte einer ungeraden Reihe füllt ihre Reihe."""
+
+    def setUp(self):
+        """Liest das gemeinsame Stylesheet."""
+        self.css = webtext.lesen("grundlage.css")
+
+    def test_spaltenluecke_als_token(self):
+        self.assertIn("body[data-design=web] .gitter{display:grid;grid-template-columns:repeat(2,1fr);gap:0 var(--karte-luecke);", self.css)
+
+    def test_letzte_ungerade_karte_volle_breite(self):
+        self.assertIn("body[data-design=web] .gitter.paar>.card:last-child:nth-child(odd){grid-column:1/-1}", self.css)
+        self.assertNotIn(".gitter.paar>.card:only-child", self.css)
+
+
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class Titel(unittest.TestCase):
     """Jahr-im-Titel-Regel: Karten mit Werten eines Jahres nennen das Jahr im Titel, ohne Zähler in Klammern."""
@@ -132,14 +151,15 @@ class Titel(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class Kennzahlen(unittest.TestCase):
-    """Krank: Kennzahlen als Raster in einer Karte statt eigener Kacheln."""
+    """Krank: Kennzahlen als Name/Wert-Zeilen in einer Karte statt eigener Kacheln."""
 
-    def test_krank_raster(self):
+    def test_krank_wertzeilen(self):
+        """N11 (Auftrag 12.12.2026): Kennzahlen als Name/Wert-Zeilen (wertZeile) wie die Karte Erholungsurlaub, kein Raster."""
         html = node("seiten/krank.js", "seiteKrank()", {"GET /krank/2026": krank_antwort(kranktage=4, krank_start=1, attest=2, ohne_attest=2, im_dienst=1)})
         self.assertNotIn("krank-kacheln", html)
-        raster = re.search(r'<div class="raster">(.*?)</div></section>', html, re.S)[1]
-        for zahl, text in (("4", "Kranktage"), ("1", "aus Startwerten"), ("2", "mit Attest"), ("2", "ohne Attest"), ("1", "Krank im Dienst")):
-            self.assertIn(f"<b>{zahl}</b><span>{text}</span>", raster)
+        self.assertNotIn('class="raster"', html)
+        for zahl, text in (("4", "Kranktage"), ("1", "aus Startwerten"), ("2", "mit Attest"), ("2", "ohne Attest"), ("1", "Krank im Dienst <small>(kein Kranktag)</small>")):
+            self.assertIn(f'<div class="zeile gr"><span>{text}</span><b>{zahl}</b></div>', html)
 
     def test_krank_css_ohne_kacheln(self):
         self.assertNotIn("krank-kacheln", webtext.lesen("seiten/krank.css"))
@@ -149,6 +169,14 @@ class Kennzahlen(unittest.TestCase):
 class WertZeilen(unittest.TestCase):
     """Name/Wert-Zeilen über wertZeile im Standard „zeile gr“; eine Farbregel für Rest und Verfügbar."""
 
+    def test_steuer_leitzahl_neutral(self):
+        """D21: Quote und Erholungsurlaub der Seite Steuer haben keinen Ampelstatus, die Leitzahl steht neutral statt immer grün."""
+        html = node_auswertung("seiten/steuer.js", "seiteSteuer()", {"GET /steuer/2026": STEUER})
+        self.assertIn('<div class="spiel-kern neutral"><span>HO-Quote im Jahr</span>', html)
+        self.assertNotIn('<div class="spiel-kern">', html)
+        css = webtext.lesen("grundlage.css")
+        self.assertIn(".spiel-kern.neutral{background:linear-gradient(var(--frei),var(--frei))var(--card-fest)}.spiel-kern.neutral>b{color:var(--tx)}", css)
+
     def test_steuer_standard(self):
         html = node_auswertung("seiten/steuer.js", "seiteSteuer()", {"GET /steuer/2026": STEUER})
         self.assertIn('<div class="zeile gr"><span>HO-Stunden</span>', html)
@@ -156,8 +184,23 @@ class WertZeilen(unittest.TestCase):
 
     def test_urlaub_erweitert_mit_wertzeile(self):
         html = urlaub_seite("erweitert")
-        self.assertIn('<div class="zeile gr"><span>genommen</span><b>10</b></div>', html)
-        self.assertIn('<div class="zeile gr" data-modul="gleittage"><span>Gleittage genommen (höchstens 2 pro Jahr)</span><b>1 von 2</b></div>', html)
+        self.assertIn('<div class="zeile gr"><span>Verbraucht</span><b>10</b></div>', html)
+        self.assertIn('<div class="zeile gr" data-modul="gleittage"><span><span class="bez">Gleittage verbraucht<small>höchstens 2 pro Jahr</small></span></span><b>1 von 2</b></div>', html)
+
+    def test_urlaub_erweitert_erklaerung_als_unterzeile(self):
+        """Etiketten bleiben kurz; die Erklärung steht als Unterzeile (.bez small), nicht in Klammern im Etikett (Fund D18, 12.12.2026)."""
+        html = urlaub_seite("erweitert", familientage_aktiv=True, familientage=2, familientage_max=10, behalten_moeglich=True, frist="2026-03-31")
+        self.assertIn('<span class="bez">Resturlaub<small>Anspruch + Übertrag − Verbraucht</small></span>', html)
+        self.assertIn('<span class="bez">Resturlaub 2025 behalten<small>kein Verfall am 31.03., zum Beispiel ohne Hinweis des Arbeitgebers</small></span>', html)
+        self.assertIn('<span class="bez">Familientage nutzen<small>10 % der Arbeitszeit gegen zusätzliche Familientage getauscht, separat beantragt</small></span>', html)
+        self.assertIn('<span>Verbraucht</span><b>2 von 10</b>', html)
+        karten = "".join(re.findall(r'<section class="card[^"]*" aria-labelledby="ur-(?:erh|fam)-t".*?</section>', html, re.S))
+        self.assertNotIn("genommen", re.sub(r"<small>.*?</small>", "", karten))
+        self.assertNotIn("<small>(", karten)
+
+    def test_urlaub_erweitert_frist_vorbei_in_unterzeile(self):
+        html = urlaub_seite("erweitert", frist="2026-03-31", frist_offen=2, frist_vorbei=True, frist_verfallen=2)
+        self.assertIn('<span class="bez">Resturlaub<small>Anspruch + Übertrag − Verbraucht − nach der Frist weggefallen</small></span>', html)
 
     def test_rest_farbe_einheitlich(self):
         """Rest im Minus rot, sonst ohne Farbe, in beiden Ansichten gleich."""
@@ -248,6 +291,25 @@ class NachweisKopf(unittest.TestCase):
 
     def test_aktion_bekannt(self):
         self.assertRegex(webtext.lesen("anlauf.js"), r"const AKTIONEN = \{[^}]*\bnachweisMonatWaehlen\b")
+
+
+class UnterschriftLetzteZeile(unittest.TestCase):
+    """Fund D26 (12.12.2026): In der Karte „Unterschrift“ folgt der Zeile „Zweite Unterschrift“ immer das leere Fehlerfeld. Sie war darum nie
+    :last-child und trug eine Trennlinie direkt über dem Kartenrand; die letzte Listenzeile steht ohne Linie (Katalog Listenzeile)."""
+
+    def karte(self, zweite: str) -> str:
+        """HTML der Karte Unterschrift mit Schalter „Zweite Unterschrift“ aus ("") oder an ("1")."""
+        return node_auswertung("seiten/monatsnachweis.js", f"nachweisUnterschriftKarte({{zweite: '{zweite}'}})")
+
+    def test_fehlerfeld_folgt_der_zeile(self):
+        """Voraussetzung der Stilregel: ohne zweite Unterschrift steht das leere Fehlerfeld direkt hinter der Zeile, mit ihr das Namensfeld."""
+        self.assertRegex(self.karte(""), r'id="mn-u-zweite"[^>]*></div>\s*<div id="mn-u-fehler"></div></section>')
+        self.assertNotRegex(self.karte("1"), r'id="mn-u-zweite"[^>]*></div>\s*<div id="mn-u-fehler">')
+
+    def test_zeile_vor_leerem_fehlerfeld_ohne_linie(self):
+        """Die Zeile vor dem leeren, letzten Fehlerfeld steht ohne Trennlinie; mit Meldung oder Namensfeld bleibt sie."""
+        css = re.sub(r"\s+", "", webtext.ohne_kommentare(webtext.lesen("seiten/monatsnachweis.css")))
+        self.assertIn(".zeile:has(+#mn-u-fehler:empty:last-child){border-bottom:0}", css)
 
 
 if __name__ == "__main__":

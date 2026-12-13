@@ -619,6 +619,8 @@ BRUECKE_RAND = timedelta(days=14)                          # so weit über das J
 BRUECKE_TEXT = "Mit {n} Urlaubstag{e} {tage} hast du {frei} Tage frei ({von} bis {bis}{anlass})"
 BRUECKE_EINZELN = 2                                        # bis zu so vielen Urlaubstagen nennt der Satz jeden Tag („am Fr 07.05. und …“)
 BRUECKE_UEBER_REST, BRUECKE_OFFEN = "ueber_rest", "offen"   # Status, wie BRUECKE_STATUS in urlaub.js
+BRUECKE_GESCHENKT_EIN = "+1 Tag geschenkt durch {tag} ({name})"   # Zeile der Karte: was der Feiertag gegenüber einer normalen Woche dazugibt
+BRUECKE_GESCHENKT = "+{n} Tage geschenkt ({namen})"
 
 
 def _wt_tag(d: date) -> str:
@@ -634,7 +636,9 @@ def brueckentage(db, j: int, heute: date = None, rest=None) -> list:
     höchstens ur.BRUECKE_ANZAHL), angezeigt nach Datum (von, bis, erster Urlaubstag), damit die Liste sich wie ein Kalender liest; rang behält
     die Güte (0 = bester). rest: Rest des Erholungsurlaubs wie auf der Urlaubskarte, None = selbst aus urlaub_stand rechnen
     (die Route reicht ihn durch). Leer, wenn das Modul Urlaub aus ist.
-    Rückgabe: [{"urlaub": [JJJJ-MM-TT], "von", "bis", "tage", "frei", "anlass", "text", "name", "zeitraum", "sterne", "rang", "status"}]. Keine Fehler."""
+    geschenkt = Feiertage an Soll-Tagen im freien Block (namen ist darauf schon beschränkt), beste = bester Vorschlag je Feiertag (_bruecke_beste).
+    Rückgabe: [{"urlaub": [JJJJ-MM-TT], "von", "bis", "tage", "frei", "anlass", "text", "name", "zeitraum", "sterne", "geschenkt", "geschenkt_text",
+    "rang", "status", "beste"}]. Keine Fehler."""
     if "urlaub" in (konfig.CFG.get("module_aus") or []):
         return []
     heute = heute or date.today()
@@ -649,9 +653,21 @@ def brueckentage(db, j: int, heute: date = None, rest=None) -> list:
     tage = [start + timedelta(days=i) for i in range((ende - start).days + 1)]
     vorschlaege = ur.brueckentage(tage, partial(_bruecke_arbeitet, eigene=eigene, abschnitte=abschnitte), namen,
                                   lambda d: d.year == j and d >= heute and d not in arten, lambda d: regeln.ist_werktag(d, eigene))
-    r = [{**_bruecke(url, von, bis, namen), "rang": rang, "status": _bruecke_status(url, rest)}
+    vergeben = set()
+    r = [{**_bruecke(url, von, bis, namen), "rang": rang, "status": _bruecke_status(url, rest), "beste": _bruecke_beste(von, bis, namen, vergeben)}
          for rang, (url, von, bis) in enumerate(vorschlaege)]
     return sorted(r, key=lambda v: (v["von"], v["bis"], v["urlaub"][0]))
+
+
+def _bruecke_beste(von: date, bis: date, namen: dict, vergeben: set) -> bool:
+    """True für den besten Vorschlag je Feiertag: keiner seiner geschenkten Tage gehört schon einem besseren (Aufruf in der Reihenfolge rang).
+    Nach Datum statt Namen, damit Neujahr j und j + 1 (BRUECKE_RAND) getrennt bleiben; über Tage statt Hauptnamen, damit Ostern vor und nach
+    den Feiertagen nur einmal oben steht (Entscheidung des Entwicklers 13.12.2026). Merkt die Tage des besten in vergeben."""
+    tage = {d for d in namen if von <= d <= bis}
+    if tage & vergeben:
+        return False
+    vergeben |= tage
+    return True
 
 
 def _bruecke_status(url: list, rest) -> str:
@@ -668,7 +684,8 @@ def _bruecke_arbeitet(d: date, eigene, abschnitte):
 
 def _bruecke(url: list, von: date, bis: date, namen: dict) -> dict:
     """Ein Vorschlag als Antwort mit Satz für die Karte; anlass = die Namen der freien Tage im Zeitraum, name = der Tag, den die Brücke spart
-    (_bruecke_hauptname), zeitraum = die Urlaubstage mit Wochentag, sterne = ur.bruecke_sterne."""
+    (_bruecke_hauptname), zeitraum = die Urlaubstage mit Wochentag, geschenkt = die benannten Tage im Zeitraum mit Zeile _bruecke_geschenkt,
+    sterne = ur.bruecke_sterne nach geschenkten Tagen."""
     tage = [d for d in sorted(namen) if von <= d <= bis]
     benannt = list(dict.fromkeys(namen[d] for d in tage))
     anlass = ", ".join(benannt)
@@ -676,7 +693,15 @@ def _bruecke(url: list, von: date, bis: date, namen: dict) -> dict:
     text = BRUECKE_TEXT.format(n=len(url), e="en" if len(url) > 1 else "", tage=_bruecke_tage(url), frei=frei,
                                von=_wt_tag(von), bis=_wt_tag(bis), anlass=f", {anlass}" if anlass else "")
     return {"urlaub": [d.isoformat() for d in url], "von": von.isoformat(), "bis": bis.isoformat(), "tage": len(url), "frei": frei, "anlass": anlass,
-            "text": text, "name": namen[_bruecke_hauptname(tage, url)] if tage else "", "zeitraum": _bruecke_zeitraum(url), "sterne": ur.bruecke_sterne(len(url), frei)}
+            "text": text, "name": namen[_bruecke_hauptname(tage, url)] if tage else "", "zeitraum": _bruecke_zeitraum(url),
+            "sterne": ur.bruecke_sterne(len(url), len(tage)), "geschenkt": len(tage), "geschenkt_text": _bruecke_geschenkt(tage, namen, anlass)}
+
+
+def _bruecke_geschenkt(tage: list, namen: dict, anlass: str) -> str:
+    """Zeile „+1 Tag geschenkt durch Mo 01.11. (Allerheiligen)“ bzw. „+2 Tage geschenkt (Karfreitag, Ostermontag)“; leer ohne geschenkten Tag."""
+    if len(tage) == 1:
+        return BRUECKE_GESCHENKT_EIN.format(tag=_wt_tag(tage[0]), name=namen[tage[0]])
+    return BRUECKE_GESCHENKT.format(n=len(tage), namen=anlass) if tage else ""
 
 
 def _bruecke_hauptname(benannt: list, url: list) -> date:
@@ -1006,7 +1031,9 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
             "familientage_aktiv": familientage_aktiv(db, j), "heute_in_woche": montag <= heute_ <= sonntag, "vor": list(vor.isocalendar()[:2]), "nach": list(nach.isocalendar()[:2])}
 
 
-TAGESZIEL_LEER = {"satz": "", "gehen": "", "saldo_heute": "", "saldo_heute_min": 0, "soll_tag": "", "soll_tag_min": 0, "freizeit": False}
+TAGESZIEL_LEER = {"satz": "", "gehen": "", "saldo_heute": "", "saldo_heute_min": 0, "soll_tag": "", "soll_tag_min": 0, "freizeit": False,
+                  "naechster": None, "abwesend_bis": ""}
+NAECHSTER_TAGE_MAX = 400                                   # so weit sucht die Kachel „Heute“ den nächsten Arbeitstag (Elternzeit ohne Stunden: keiner)
 
 
 def _tagesziel(db, z: dict, frei: bool, jetzt, zeitformat: str) -> dict:
@@ -1016,8 +1043,33 @@ def _tagesziel(db, z: dict, frei: bool, jetzt, zeitformat: str) -> dict:
     beginn, lauf, gehen = stempel.tagesziel(db, jetzt, date.fromisoformat(z["datum"]))
     soll = z["arbeit_min"]
     ziel = wo.tagesziel_satz(soll - z["ist_soll_min"], lauf, gehen, zeitformat) if soll > 0 else TAGESZIEL_LEER
+    ohne_arbeit = _ohne_arbeit(db, date.fromisoformat(z["datum"]), zeitformat) if soll <= 0 else {"naechster": None, "abwesend_bis": ""}
     return {"satz": ziel["satz"], "gehen": ziel["gehen"], "saldo_heute": z["saldo"], "saldo_heute_min": z["saldo_min"],
-            "soll_tag": fmt_dauer(soll, zeitformat), "soll_tag_min": soll, "freizeit": frei and (z["freizeit_min"] > 0 or beginn is not None)}
+            "soll_tag": fmt_dauer(soll, zeitformat), "soll_tag_min": soll, "freizeit": frei and (z["freizeit_min"] > 0 or beginn is not None), **ohne_arbeit}
+
+
+def _ohne_arbeit(db, d: date, zeitformat: str) -> dict:
+    """Felder des Tagesziels an einem Tag ohne zu arbeitende Zeit (frei, Teilzeit, Abwesenheit; N17 a): naechster = der nächste Tag nach d mit
+    Tagessoll und ohne ganztägige Abwesenheit als {"tag": "Mo 14.12.", "datum", "soll" (Zeitformat), "soll_min"} oder None (keiner innerhalb
+    NAECHSTER_TAGE_MAX Tagen); abwesend_bis = letzter Tag der Abwesenheit von heute als „Fr 18.12.“, freie Tage ohne Eintrag dazwischen gehören
+    dazu, eine andere Art beendet sie; leer ohne Abwesenheit oder wenn sie heute endet. Keine Fehler."""
+    jahre = range(d.year, (d + timedelta(days=NAECHSTER_TAGE_MAX)).year + 1)
+    eigene, abschnitte = eigene_frei(db, jahre), db.abschnitte()
+    tage = {t.datum: t for y in jahre for t in db.tage(y)}
+    art = getattr(tage.get(d), "art", "")
+    bis, naechster, offen = d, None, art in regeln.ABWESEND
+    for x in (d + timedelta(days=i) for i in range(1, NAECHSTER_TAGE_MAX + 1)):
+        t = tage.get(x)
+        x_art = t.art if t else ""
+        if offen and x_art == art:
+            bis = x
+        elif offen and (x_art or regeln.ist_soll_tag(x, eigene, abschnitte)):
+            offen = False
+        soll = 0 if x_art in regeln.ABWESEND else wo.soll_tag(x, t, eigene, abschnitte)
+        if soll > 0:
+            naechster = {"tag": _wt_tag(x), "datum": x.isoformat(), "soll": fmt_dauer(soll, zeitformat), "soll_min": soll}
+            break
+    return {"naechster": naechster, "abwesend_bis": _wt_tag(bis) if bis > d else ""}
 
 
 def gleitzeit(db, zeitformat: str = "hhmm") -> dict:

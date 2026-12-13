@@ -20,14 +20,19 @@ function planenZeigen() {
   const knopf = $("#inhalt .pl-neu");
   knopf?.scrollIntoView({block: "center"}); knopf?.focus();
 }
+// Sprungziel der Adresse (letzter Teil): „planung“ zum Knopf „Urlaub planen“.
+function urlaubZiel() {
+  const ziel = hashTeile().at(-1);
+  if (ziel === "planung") planenZeigen();
+}
 // Seite „Urlaub & Gleittage“ (ohne Gleittage „Urlaub“): Urlaubskarten, darunter (Modul „planung“) die Urlaubsplanung als Abschnitt mit eigenem Ladezustand.
 async function seiteUrlaub() {
   const html = await urlaubKarten();
-  window.nachher = urlaubBinden;
+  window.nachher = () => { urlaubBinden(); urlaubZiel(); };
   if (!modulAn("planung")) return html;
   window.nachher = async () => {
     urlaubBinden();
-    if (hashTeile().at(-1) === "planung") planenZeigen();
+    urlaubZiel();
     const mein = zeigenZaehler, ziel = $("#planung");
     try {
       const h = await seitePlanung(), binden = window.nachher;
@@ -61,6 +66,8 @@ function fristHinweis(u) {
 }
 // Meldung, wenn eine Eingabe der gemerkten Seite aus einem anderen Jahr stammt als die gerade ladende Seite.
 const SEITE_LAEDT_NOCH = "Seite lädt noch, bitte gleich noch einmal.";
+// Etikett mit Erklärung als Unterzeile (.zeile .bez in grundlage.css): Etikett kurz und gut zu überfliegen, Erklärung klein darunter.
+const bezUnter = (titel, unter) => `<span class="bez">${titel}<small>${unter}</small></span>`;
 // Farbe von Rest und Verfügbar (eine Regel für beide Ansichten): im Minus rot, sonst ohne Farbe.
 const restKlasse = n => n < 0 ? "rot" : "";
 // Karten der Urlaub-Seite: einfache Ansicht mit Verbrauch und Rest, erweiterte mit Anspruch, Übertrag, Konten „Angesparter Urlaub“ und freien Tagen.
@@ -73,8 +80,8 @@ async function urlaubKarten() {
   const ansicht = speicher.l("ho_urlaub_ansicht", "einfach");
   const umschalter = segHtml([["einfach", "Einfach"], ["erweitert", "Erweitert"]], ansicht, {klasse: "segmitte keindruck", label: "Ansicht", klick: "urlaubAnsicht"});
   if (ansicht === "einfach") {
-    return `${umschalter}<div class="gitter paar">${karteMitTitel("ur-tage-t", `Erholungsurlaub ${jahr}`, `${wertZeile("Gesamt", komma(u.anspruch + u.uebertrag))}${zusatzZeile(u, wertZeile)}${kuerzungZeile(u, wertZeile)}
-      <p class="hinweis">Gesamt = Jahresanspruch ${komma(u.anspruch)} + Übertrag ${komma(u.uebertrag)} aus ${jahr - 1}.</p>${wertZeile("Verbraucht", komma(u.genommen))}${fristZeilen(u, wertZeile)}${wertZeile("Verfügbar", komma(u.rest), restKlasse(u.rest))}${minusHinweis(u)}${planenKnopf(jahr)}`)}
+    return `${umschalter}<div class="gitter paar">${karteMitTitel("ur-tage-t", `Erholungsurlaub ${jahr}`, `${wertZeile(`<span class="bez">Gesamt<small>Jahresanspruch ${komma(u.anspruch)} + Übertrag ${komma(u.uebertrag)} aus ${jahr - 1}</small></span>`, komma(u.anspruch + u.uebertrag))}${zusatzZeile(u, wertZeile)}${kuerzungZeile(u, wertZeile)}
+      ${wertZeile("Verbraucht", komma(u.genommen))}${fristZeilen(u, wertZeile)}${wertZeile("Verfügbar", komma(u.rest), restKlasse(u.rest))}${minusHinweis(u)}${planenKnopf(jahr)}`)}
       ${karteMitTitel("ur-gleit-t", `Gleittage ${jahr}`, `${wertZeile("Verbraucht", u.gleittage)}${wertZeile("Verfügbar", `${u.gleittage_rest} von ${u.gleittage_max}`, u.gleittage_rest === 0 ? "rot" : "")}`, {mehr: md("gleittage")})}
       ${u.familientage_aktiv ? karteMitTitel("ur-fam-t", `Familientage ${jahr}`, `${wertZeile("Verbraucht", u.familientage)}${wertZeile("Verfügbar", `${u.familientage_rest} von ${u.familientage_max}`, u.familientage_rest === 0 ? "rot" : "")}`, {mehr: md("familientage")}) : ""}</div>
       <p class="hinweis nach-karten">Anspruch, Übertrag und „Angesparter Urlaub“ änderst du unter „Erweitert“.</p>${bruecken}`;
@@ -82,21 +89,21 @@ async function urlaubKarten() {
   const verlauf = u.verlauf.map(v => `<tr><td>${v.monat.slice(0, 3)}</td><td>${v.genommen || ""}</td><td${md("angespart")}>${v.angespart || ""}</td><td${md("gleittage")}>${v.gleittage || ""}</td><td>${komma(v.rest_nach)}</td></tr>`).join("");
   return `${umschalter}${karteMitTitel("ur-erh-t", `Erholungsurlaub ${jahr}`, `
     <div class="zeile"><span class="bez">Jahresanspruch<small>Tage pro Jahr</small></span><span class="eingabe">${stepper("u-anspruch", u.erholung, 1, 0, "Jahresanspruch in Tagen")}<button ${kl("anspruchSpeichern", jahr)}>Speichern</button></span></div>
-    ${zusatzZeile(u, (t, v) => wertZeile("Zusatzurlaub<br><small>aus den Regeln, zählt zum Anspruch</small>", v))}
+    ${zusatzZeile(u, (t, v) => wertZeile(bezUnter("Zusatzurlaub", "aus den Regeln, zählt zum Anspruch"), v))}
     <div class="zeile"><span class="bez">Übertrag aus ${jahr - 1}<small>${u.uebertrag_hand ? "von Hand" : "automatisch"}</small></span>
       <span class="eingabe">${stepper("u-uebertrag", u.uebertrag, 1, 0, "Resturlaub aus dem Vorjahr in Tagen")}<button ${kl("uebertragSpeichern", jahr)}>Speichern</button></span></div>
     ${u.uebertrag_hand ? `<div class="zeile"><span><small>Automatisch wären ${tage(u.uebertrag_auto)}</small></span><button ${kl("uebertragAuto", jahr)}>Automatisch</button></div>` : ""}
-    ${wertZeile("genommen", komma(u.genommen))}${fristZeilen(u, wertZeile)}
-    ${wertZeile(`Resturlaub (Anspruch + Übertrag − genommen${u.frist_vorbei ? " − nach der Frist weggefallen" : ""})`, komma(u.rest), restKlasse(u.rest))}${minusHinweis(u)}
+    ${wertZeile("Verbraucht", komma(u.genommen))}${fristZeilen(u, wertZeile)}
+    ${wertZeile(bezUnter("Resturlaub", `Anspruch + Übertrag − Verbraucht${u.frist_vorbei ? " − nach der Frist weggefallen" : ""}`), komma(u.rest), restKlasse(u.rest))}${minusHinweis(u)}
     <p class="hinweis">Der Resturlaub eines Jahres wird automatisch ins nächste Jahr übernommen (nie unter 0). Stimmt der Wert nicht, trage ihn hier von Hand ein. Die Folgejahre rechnen dann damit weiter.</p>${fristHinweis(u)}
-    ${u.behalten_moeglich ? `<div class="zeile"><span>Resturlaub ${jahr - 1} behalten <small>(kein Verfall am ${u.frist ? de(u.frist).slice(0, 6) : "31.03."}, zum Beispiel ohne Hinweis des Arbeitgebers)</small></span>
+    ${u.behalten_moeglich ? `<div class="zeile">${bezUnter(`Resturlaub ${jahr - 1} behalten`, `kein Verfall am ${u.frist ? de(u.frist).slice(0, 6) : "31.03."}, zum Beispiel ohne Hinweis des Arbeitgebers`)}
       <input type="checkbox" ${u.resturlaub_behalten ? "checked" : ""} id="u-behalten" aria-label="Resturlaub ${jahr - 1} behalten"></div>` : ""}
-    ${wertZeile(`Gleittage genommen (höchstens ${u.gleittage_max} pro Jahr)`, `${u.gleittage} von ${u.gleittage_max}`, "", "zeile gr", "", md("gleittage"))}
-    ${wertZeile("Angesparter Urlaub genommen", u.angespart_genommen_jahr, "", "zeile gr", "", md("angespart"))}${planenKnopf(jahr)}`)}
+    ${wertZeile(bezUnter("Gleittage verbraucht", `höchstens ${u.gleittage_max} pro Jahr`), `${u.gleittage} von ${u.gleittage_max}`, "", "zeile gr", "", md("gleittage"))}
+    ${wertZeile("Angesparter Urlaub verbraucht", u.angespart_genommen_jahr, "", "zeile gr", "", md("angespart"))}${planenKnopf(jahr)}`)}
   ${karteMitTitel("ur-fam-t", `Familientage ${jahr}`, `
-    <div class="zeile"><span>Familientage nutzen <small>(10 % der Arbeitszeit gegen zusätzliche Familientage getauscht, separat beantragt)</small></span>
+    <div class="zeile">${bezUnter("Familientage nutzen", "10 % der Arbeitszeit gegen zusätzliche Familientage getauscht, separat beantragt")}
       <input type="checkbox" ${u.familientage_aktiv ? "checked" : ""} data-wechsel="familientageSchalten" aria-label="Familientage nutzen"></div>
-    ${u.familientage_aktiv ? wertZeile("genommen", `${u.familientage} von ${u.familientage_max}`) : ""}
+    ${u.familientage_aktiv ? wertZeile("Verbraucht", `${u.familientage} von ${u.familientage_max}`) : ""}
     <div id="fam-fehler"></div>
     <p class="hinweis">Standardmäßig aus. Ist es eingeschaltet, erscheint „Familientag“ im Tag unter „Mehr“ (höchstens ${u.familientage_max} pro Jahr, ohne Sollzeit wie Urlaub).</p>`, {mehr: md("familientage")})}
   ${karteMitTitel("ur-verlauf-t", `Verlauf ${jahr}`, tabelleHtml(["Monat", "Url.", ["Angespart", md("angespart")], ["Gleittag", md("gleittage")], "Rest"], verlauf, {label: `Urlaub je Monat ${jahr}`}))}
@@ -112,30 +119,22 @@ const BRUECKE_ALLE = "ho_bruecken_alle";                // Speicher: Liste „Al
 const BRUECKE_STERNE_MAX = 3;                             // höchste Bewertung, gleich der obersten Stufe von urlaub.BRUECKE_STERNE
 // Status des Servers (bericht._bruecke_status) als Zeichen und Text; „offen“ braucht keinen. Schon belegte Vorschläge liefert der Server nicht.
 const BRUECKE_STATUS = {ueber_rest: ["!", "mehr als dein Resturlaub"]};
-// Karte „Brückentage <j>“ (nur das gezeigte Jahr): oben die BRUECKE_TOP besten, möglichst ohne gemeinsamen Urlaubstag
+// Karte „Brückentage <j>“ (nur das gezeigte Jahr): oben die BRUECKE_TOP besten, je Feiertag nur einer
 // (brueckeTop), darunter eingeklappt alle nach Monat gruppiert (brueckeMonate). Vorschläge kommen aus GET /urlaub/<J> (Feld brueckentage, nur ab heute).
 // Mit Urlaubsplanung öffnet ein Vorschlag deren Blatt mit diesen Tagen.
 function brueckenKarte(j, liste) {
   const plan = modulAn("planung") && artAn("urlaub");
   const top = brueckeTop(liste);
   const zeilen = nums => nums.map(i => brueckeZeile(liste[i], plan)).join("");
-  const oben = top.length ? zeilen(top) : leerHtml(`Keine Brückentage mehr in ${j}.`);
+  const oben = top.length ? zeilen(top) : liste.length ? "" : leerHtml(`Keine Brückentage mehr in ${j}.`);
   const alle = liste.length > top.length ? `<details class="auf br-alle" data-merken="${BRUECKE_ALLE}"${speicher.l(BRUECKE_ALLE, "") === "1" ? " open" : ""}><summary>Alle ${liste.length} Vorschläge</summary>${brueckeMonate(liste, zeilen)}</details>` : "";
   return karteMitTitel(`ur-br-${j}-t`, `Brückentage ${j}`, `${oben}${plan && top.length ? `<p class="hinweis">Tippe auf einen Vorschlag, um den Urlaub einzutragen.</p>` : ""}${alle}`, {klasse: "keindruck"});   // Vorschläge sind Bedienung, kein Stand: im Druck füllten sie Seiten (Abnahme 30.11.2026)
 }
-// Nummern der BRUECKE_TOP besten Vorschläge (rang des Servers). Zuerst die ohne gemeinsamen Urlaubstag mit einem schon
-// gewählten (sonst stünden oben drei Varianten derselben Brücke); reichen die nicht, füllen die nächstbesten auf, auch mit Überschneidung
-// (Entscheidung des Entwicklers 06.12.2026: immer 3, wenn es 3 gibt).
+// Nummern der BRUECKE_TOP besten Vorschläge nach rang des Servers, nur die mit beste (der Server wählt je Feiertag einen, bericht._bruecke_beste);
+// Varianten desselben Feiertags nur unter „Alle Vorschläge“, auch wenn oben dann weniger stehen (Entscheidung des Entwicklers 13.12.2026,
+// ersetzt das Auffüllen auf drei vom 06.12.2026: dort stand Allerheiligen zweimal oben).
 function brueckeTop(liste) {
-  const nachRang = liste.map((b, i) => i).sort((a, b) => liste[a].rang - liste[b].rang);
-  const belegt = new Set(), top = [];
-  for (const i of nachRang) {
-    if (top.length === BRUECKE_TOP) break;
-    if (liste[i].urlaub.some(d => belegt.has(d))) continue;
-    liste[i].urlaub.forEach(d => belegt.add(d));
-    top.push(i);
-  }
-  return [...top, ...nachRang.filter(i => !top.includes(i))].slice(0, BRUECKE_TOP);
+  return liste.map((b, i) => i).filter(i => liste[i].beste).sort((a, b) => liste[a].rang - liste[b].rang).slice(0, BRUECKE_TOP);
 }
 // „Alle Vorschläge“ nach Monat des ersten Urlaubstags (er liegt immer im Jahr der Karte, die freien Tage davor auch mal im Vorjahr), je Monat
 // eine Überschrift „Dezember 2026“, Monate aufsteigend, innerhalb in der Reihenfolge des Servers (Datum); zeilen(nummern) zeichnet die Zeilen.
@@ -147,7 +146,8 @@ function brueckeMonate(liste, zeilen) {
   }
   return [...monate].map(([m, nums]) => `<h3 class="unter br-monat">${MONATE[+m.slice(5) - 1]} ${m.slice(0, 4)}</h3>${zeilen(nums)}`).join("");
 }
-// Eine Zeile eines Vorschlags: Name (ohne Namen der Zeitraum, dann nicht doppelt), Sterne (mit Text für den Screenreader), Zeitraum der Urlaubstage, Urlaubstage → freie Tage, Status.
+// Eine Zeile eines Vorschlags: Name (ohne Namen der Zeitraum, dann nicht doppelt), Sterne (mit Text für den Screenreader), Zeitraum der Urlaubstage,
+// „3 Urlaubstage · 10 Tage am Stück“, die geschenkten Tage (Text des Servers, grün nur zusätzlich zum „+“), Status.
 // Antippbar nur mit Urlaubsplanung; „mehr als dein Resturlaub“ bleibt antippbar, das Blatt warnt selbst
 // (Angesparter Urlaub oder Gleittage sind dort wählbar). Der Knopf trägt erste und letzte Urlaubstage selbst, denn die gemerkte Seite (ho_seite_…)
 // steht schon da, bevor die frische gezeichnet ist (Befund Debugging 05.12.2026).
@@ -156,7 +156,7 @@ function brueckeZeile(b, plan) {
   const sterne = `<span class="br-sterne" aria-hidden="true">${"★".repeat(b.sterne)}${"☆".repeat(Math.max(0, BRUECKE_STERNE_MAX - b.sterne))}</span><span class="sr">, ${b.sterne} von ${BRUECKE_STERNE_MAX} Sternen</span>`;
   const status = statusText ? `<span class="br-status ${b.status}">${zeichen ? `<span aria-hidden="true">${zeichen}</span> ` : ""}${statusText}</span>` : "";
   const inhalt = `<span class="br-kopf"><b>${esc(b.name || b.zeitraum)}</b>${sterne}</span>${b.name ? `<span class="br-zeit">${esc(b.zeitraum)}</span>` : ""}
-    <span class="br-ertrag">${b.tage} Urlaubstag${b.tage > 1 ? "e" : ""} <span aria-hidden="true">→</span><span class="sr">, dafür</span> ${b.frei} Tage frei</span>${status}`;
+    <span class="br-ertrag">${b.tage} Urlaubstag${b.tage > 1 ? "e" : ""} · ${b.frei} Tage am Stück</span>${b.geschenkt_text ? `<span class="br-geschenkt">${esc(b.geschenkt_text)}</span>` : ""}${status}`;
   return plan ? `<button type="button" class="zeile bruecke" ${kl("brueckeEintragen", b.urlaub[0], b.urlaub.at(-1))}>${inhalt}</button>` : `<div class="zeile bruecke">${inhalt}</div>`;
 }
 // Öffnet das Blatt „Urlaub planen“ mit Art Urlaub vom ersten (von) bis zum letzten Urlaubstag (bis, JJJJ-MM-TT) eines Brückentage-Vorschlags.

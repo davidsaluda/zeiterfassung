@@ -620,7 +620,7 @@ class Brueckentage(unittest.TestCase):
 
 class BrueckentageAnzeige(unittest.TestCase):
     """Felder je Vorschlag für die Karte (Auftrag 05.12.2026): name (erster benannter Tag im Zeitraum), zeitraum (Urlaubstage mit Wochentag),
-    sterne nach freien Tagen je Urlaubstag (ur.BRUECKE_STERNE), rang (Güte wie der Kern, 0 = bester) und status (offen oder
+    sterne nach geschenkten Tagen je Urlaubstag (ur.BRUECKE_STERNE, seit 13.12.2026; vorher freie Tage je Urlaubstag), rang (Güte wie der Kern, 0 = bester) und status (offen oder
     ueber_rest: mehr Urlaubstage als der Rest des Erholungsurlaubs; schon belegte Vorschläge kommen nicht vor). Kalender von Hand wie in Brueckentage."""
 
     def setUp(self):
@@ -638,23 +638,24 @@ class BrueckentageAnzeige(unittest.TestCase):
         self.assertTrue(v["text"].startswith("Mit 1 Urlaubstag am Fr 07.05."))
 
     def test_rang_nach_guete(self):
-        """rang wie der Kern: zuerst 4 je Tag (07.05. vor 28.05. nach Datum), dann 7 für 2 (3,5 je Tag)."""
+        """rang wie der Kern (seit 13.12.2026 nach geschenkten Tagen je Urlaubstag): zuerst 3 geschenkt für 2 am Jahreswechsel, dann je 1 für 1
+        (07.05. vor 28.05., gleich lange Blöcke, nach Datum)."""
         r = self.je_tage(2027, date(2026, 11, 26))
-        self.assertEqual([r[k]["rang"] for k in (("2027-05-07", "2027-05-07"), ("2027-05-28", "2027-05-28"), ("2027-01-04", "2027-01-05"))], [0, 1, 2])
+        self.assertEqual([r[k]["rang"] for k in (("2027-01-04", "2027-01-05"), ("2027-05-07", "2027-05-07"), ("2027-05-28", "2027-05-28"))], [0, 1, 2])
         self.assertEqual(sorted(v["rang"] for v in r.values()), list(range(len(r))))
 
     def test_sterne_grenzen(self):
-        """Grenzen genau: 4 je Tag drei Sterne, 3,5 und genau 3 zwei, 2,5 und 2 einer (2026 am 01.01.)."""
+        """Grenzen genau (geschenkt je Urlaubstag, 2026 am 01.01.): 1 für 1 und 3 für 2 drei Sterne, 2 für 3 und genau 2 für 4 zwei, 1 für 3 einer."""
         r = self.je_tage(2026, date(2026, 1, 1))
-        faelle = {("2026-05-15", "2026-05-15"): 3, ("2026-01-02", "2026-01-05"): 2, ("2026-12-21", "2026-12-23"): 2,
-                  ("2026-03-30", "2026-04-02"): 1, ("2026-01-07", "2026-01-09"): 1}
+        faelle = {("2026-05-15", "2026-05-15"): 3, ("2026-01-02", "2026-01-05"): 3, ("2026-12-21", "2026-12-23"): 2,
+                  ("2026-03-30", "2026-04-02"): 2, ("2026-01-07", "2026-01-09"): 1}
         self.assertEqual({k: r[k]["sterne"] for k in faelle}, faelle)
 
     def test_jahreswechsel_24_12_bis_3_1(self):
         """Mo 28.–Mi 30.12.2026 bringt Do 24.12.2026 bis So 03.01.2027 (11 für 3): Name ist Silvester (Abstand 1 zum letzten Urlaubstag,
-        Heiligabend 4), Zeitraum über die Teilstücke."""
+        Heiligabend 4), Zeitraum über die Teilstücke; 4 geschenkt (24., 25., 31.12., 01.01.) für 3 Urlaubstage, drei Sterne."""
         v = self.je_tage(2026, date(2026, 12, 1))["2026-12-28", "2026-12-30"]
-        self.assertEqual((v["name"], v["zeitraum"], v["von"], v["bis"], v["sterne"]), ("Silvester", "Mo 28.12.–Mi 30.12.", "2026-12-24", "2027-01-03", 2))
+        self.assertEqual((v["name"], v["zeitraum"], v["von"], v["bis"], v["sterne"]), ("Silvester", "Mo 28.12.–Mi 30.12.", "2026-12-24", "2027-01-03", 3))
 
     def test_mehrere_namen_gleichstand_spaeterer(self):
         """Zwei Teilstücke mit eigenen freien Tagen Mi 10.11. „Ausflug“ und Do 11.11.2027 „Martini“ dazwischen, je 1 Tag entfernt (Ostern 2027
@@ -670,10 +671,10 @@ class BrueckentageAnzeige(unittest.TestCase):
         self.assertEqual((v["name"], v["zeitraum"], v["sterne"], v["status"]), ("Schalttag", "Mo 28.02.", 3, "offen"))
 
     def test_teilzeit_zeitraum_ohne_freien_freitag(self):
-        """Teilzeit Mo–Do: Di 26.–Do 28.05.2026 bringt Fr 22.05. bis So 31.05. (10 für 3, zwei Sterne)."""
+        """Teilzeit Mo–Do: Di 26.–Do 28.05.2026 bringt Fr 22.05. bis So 31.05. (10 für 3), aber nur Pfingstmontag geschenkt: ein Stern."""
         self.db.abschnitt_speichern(Abschnitt(date(2025, 1, 1), date(2026, 12, 31), 32.0, "teilzeit", "Mo,Di,Mi,Do"))
         v = self.je_tage(2026, date(2026, 1, 1))["2026-05-26", "2026-05-28"]
-        self.assertEqual((v["name"], v["zeitraum"], v["frei"], v["sterne"]), ("Pfingstmontag", "Di 26.05.–Do 28.05.", 10, 2))
+        self.assertEqual((v["name"], v["zeitraum"], v["frei"], v["sterne"]), ("Pfingstmontag", "Di 26.05.–Do 28.05.", 10, 1))
 
     def test_elternzeit_grenze_alle_offen(self):
         """Elternzeit (0 h) ab Di 27.04.2027: Vorschläge davor tragen ganz normale Felder, keiner liegt in der Elternzeit."""
@@ -703,6 +704,91 @@ class BrueckentageAnzeige(unittest.TestCase):
         """Ein eingetragener Brückentag vor heute erscheint nicht (vorbei)."""
         self.db.tag_setzen(date(2026, 5, 15), 0, 0, "urlaub", "")
         self.assertFalse([v for v in bericht.brueckentage(self.db, 2026, date(2026, 5, 16)) if v["urlaub"][0] <= "2026-05-15"])
+
+
+class BrueckentageGeschenkt(unittest.TestCase):
+    """Geschenkte Tage je Vorschlag (Entscheidung des Entwicklers 13.12.2026): benannte freie Tage im freien Block, die auf einen Soll-Tag der
+    Person fallen, also das, was der Feiertag gegenüber denselben Urlaubstagen in einer normalen Woche dazugibt. Felder geschenkt (Zahl),
+    geschenkt_text (Zeile der Karte) und beste (je Feiertag nur der beste Vorschlag oben). Sterne nach geschenkten Tagen je Urlaubstag.
+    Kalender von Hand wie in Brueckentage; 2027: Karfreitag 26.03., Ostermontag 29.03., Allerheiligen Mo 01.11., 1.11.2026 ist ein Sonntag."""
+
+    def setUp(self):
+        """Regeln ab Werk (auch nach dem Test) und eine leere Wegwerf-Datenbank."""
+        self.db = vorlage.standard_db(self)
+
+    def je_tage(self, j, heute):
+        """Vorschläge als {(erster, letzter Urlaubstag): Vorschlag}."""
+        return {(v["urlaub"][0], v["urlaub"][-1]): v for v in bericht.brueckentage(self.db, j, heute)}
+
+    def teilzeit_mo_do(self):
+        """Teilzeit Mo–Do 2025 bis 2028 (freitags kein Soll)."""
+        self.db.abschnitt_speichern(Abschnitt(date(2025, 1, 1), date(2028, 12, 31), 32.0, "teilzeit", "Mo,Di,Mi,Do"))
+
+    def test_einzelner_tag_mit_datum(self):
+        """Fr 07.05.2027 nach Christi Himmelfahrt: 1 geschenkt, Text mit Datum und Namen, drei Sterne."""
+        v = self.je_tage(2027, date(2026, 11, 26))["2027-05-07", "2027-05-07"]
+        self.assertEqual((v["geschenkt"], v["geschenkt_text"], v["sterne"]), (1, "+1 Tag geschenkt durch Do 06.05. (Christi Himmelfahrt)", 3))
+
+    def test_ostern_zwei_feiertage(self):
+        """Mo 22.–Do 25.03.2027: Karfreitag und Ostermontag sind Soll-Tage, 2 geschenkt für 4 Urlaubstage, zwei Sterne."""
+        v = self.je_tage(2027, date(2026, 11, 26))["2027-03-22", "2027-03-25"]
+        self.assertEqual((v["geschenkt"], v["geschenkt_text"], v["frei"], v["sterne"]), (2, "+2 Tage geschenkt (Karfreitag, Ostermontag)", 10, 2))
+
+    def test_teilzeit_freier_freitag_nicht_geschenkt(self):
+        """Teilzeit Mo–Do: Karfreitag fällt auf den freien Freitag und ist nicht geschenkt, nur Ostermontag; 1 für 4 ist ein Stern."""
+        self.teilzeit_mo_do()
+        v = self.je_tage(2027, date(2026, 11, 26))["2027-03-22", "2027-03-25"]
+        self.assertEqual((v["geschenkt"], v["geschenkt_text"], v["sterne"]), (1, "+1 Tag geschenkt durch Mo 29.03. (Ostermontag)", 1))
+
+    def test_feiertag_am_wochenende_nichts_geschenkt(self):
+        """Allerheiligen So 01.11.2026 schenkt nichts: kein Vorschlag nennt ihn, jeder Vorschlag hat mindestens einen geschenkten Tag."""
+        r = bericht.brueckentage(self.db, 2026, date(2026, 1, 1))
+        self.assertFalse([v for v in r if "Allerheiligen" in v["geschenkt_text"]])
+        self.assertTrue(all(v["geschenkt"] >= 1 for v in r))
+
+    def test_jahreswechsel(self):
+        """Mo 04.–Di 05.01.2027: Do 31.12.2026 (Silvester, frei ab Werk), Fr 01.01. und Mi 06.01. sind Soll-Tage, 3 für 2, drei Sterne, bester
+        Vorschlag des Jahres (rang 0)."""
+        v = self.je_tage(2027, date(2026, 11, 26))["2027-01-04", "2027-01-05"]
+        self.assertEqual((v["geschenkt"], v["geschenkt_text"], v["sterne"], v["rang"]),
+                         (3, "+3 Tage geschenkt (Silvester, Neujahr, Heilige Drei Könige)", 3, 0))
+
+    def test_je_feiertag_nur_der_beste(self):
+        """Teilzeit Mo–Do 2027 (Bildschirmfoto): Allerheiligen Di 02.–Do 04.11. (1 für 3) ist der beste, Mo 25.–Do 28.10. (1 für 4) nicht."""
+        self.teilzeit_mo_do()
+        r = self.je_tage(2027, date(2026, 11, 26))
+        self.assertEqual((r["2027-11-02", "2027-11-04"]["beste"], r["2027-10-25", "2027-10-28"]["beste"]), (True, False))
+
+    def test_beste_ohne_gemeinsamen_geschenkten_tag(self):
+        """Je geschenktem Tag genau ein bester Vorschlag: die besten teilen keinen geschenkten Tag, jeder andere teilt einen mit einem besten,
+        der mindestens so gut ist (rang kleiner). Ostern 2027 erscheint nur einmal."""
+        r = bericht.brueckentage(self.db, 2027, date(2026, 11, 26))
+        tage = {id(v): {d for d in self.geschenkte_tage(v)} for v in r}
+        beste = [v for v in r if v["beste"]]
+        for a in beste:
+            for b in beste:
+                self.assertTrue(a is b or not tage[id(a)] & tage[id(b)])
+        for v in r:
+            if not v["beste"]:
+                self.assertTrue([b for b in beste if tage[id(b)] & tage[id(v)] and b["rang"] < v["rang"]])
+        self.assertEqual(len([v for v in beste if "Ostermontag" in v["geschenkt_text"]]), 1)
+
+    def geschenkte_tage(self, v):
+        """Die Soll-Tage mit Feiertag im freien Block eines Vorschlags (von Hand: Mo–Fr und Name im Anlass)."""
+        namen = bericht.tag_namen(self.db, (2026, 2027, 2028))
+        von, bis = date.fromisoformat(v["von"]), date.fromisoformat(v["bis"])
+        return [d for d in namen if von <= d <= bis and d.weekday() < 5]
+
+    def test_sterne_nach_geschenkten_je_urlaubstag(self):
+        """Ganzzahlig: geschenkt mindestens Urlaubstage drei Sterne, mindestens die Hälfte zwei, sonst einer."""
+        self.assertEqual([ur.bruecke_sterne(u, g) for u, g in ((1, 1), (2, 3), (2, 1), (4, 2), (3, 1), (5, 2), (6, 1))], [3, 3, 2, 2, 1, 1, 1])
+
+    def test_rang_nach_ersparnis(self):
+        """rang absteigend nach geschenkten Tagen je Urlaubstag, dann längerer Block, dann weniger Urlaubstage; Sterne fallen nie mit dem Rang."""
+        r = sorted(bericht.brueckentage(self.db, 2027, date(2026, 11, 26)), key=lambda v: v["rang"])
+        schluessel = [(-v["geschenkt"] / v["tage"], -v["frei"], v["tage"]) for v in r]
+        self.assertEqual(schluessel, sorted(schluessel))
+        self.assertEqual([v["sterne"] for v in r], sorted((v["sterne"] for v in r), reverse=True))
 
 
 class BrueckentageKern(unittest.TestCase):

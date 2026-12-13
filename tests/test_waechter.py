@@ -66,6 +66,7 @@ ERLAUBTE_KANTEN = {
     ("rueckgaengig", "regeln"): "Tag des Stands davor für stempel.eintraege: Rückgängig prüft die Einträge, die nach dem Zurücksetzen gelten",
     ("db", "regeln"): "Arten und Prüfregeln beim Speichern",
     ("sync", "regeln"): "Arten und Prüfregeln für eingehende Einträge",       # heute sync.py, ab Runde 1.5 sync.py
+    ("sync", "zeit"): "Minuten als HH:MM in Konflikttexten (fmt_hhmm statt eigener Kopie, Fund F16)",
     ("db", "urlaub"): "Urlaubskonto und Vorgabe",
     ("demo", "feiertage"): "Beispieltage nur an Arbeitstagen",
     ("demo", "regeln"): "Grenzen und Gleittage der Beispieltage nach den Regeln",

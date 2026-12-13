@@ -5,7 +5,7 @@ ohne den Code des bauenden Zweigs.
 (U1)  Uhrzeit tolerant: Die Oberfläche macht beim Verlassen eines Felds aus „830“, „8“, „8.30“, „8,30“, „1745“ eine Uhrzeit hh:mm; Dauerfelder
       (Pause) lesen „30“ als 0:30, „1,5“/„1.5“ und „130“ als 1:30, Stunden HO/Büro und Dienstbefreiung (Nacharbeit Runde 2) „8“ als 08:00. Was keine Lesart hat, bleibt keine gültige Zeit,
       die Meldung nennt eine Kurzform und nie die Eingabe. Der Kern (kern/zeit.parse_hhmm) und die Routen bleiben streng.
-(U3)  Tagesblatt über einen Link aus „Zu tun“: Knopf „Speichern und nächster fehlender Tag (noch n)“; n sinkt je Tag, beim letzten fehlt der Knopf;
+(U3)  Tagesblatt über einen Link aus „Zu tun“: Knopf „Speichern und weiter (noch n)“ zum nächsten fehlenden Tag; n sinkt je Tag, beim letzten fehlt der Knopf;
       ein Fehler beim Speichern lässt Blatt, Tag und Eingabe stehen.
 (U6)  Krank: Phasen „Attest fehlt“ und „ohne Attest“ bekommen den Knopf „Attest-Datum eintragen“ (ein Datum, gilt für alle Tage der Phase);
       die Warnkarte verlinkt die betroffene Phase. „Krank mit Attest“ ohne Datum gilt als Attest.
@@ -49,7 +49,7 @@ LAUF_MAX_S = 600                                    # Sekunden je Chrome-Lauf
 HANDY, HOEHE = 390, 844                             # Prüfbreite (CLAUDE.md) und Höhe
 UHRZEIT = re.compile(r"^(\d{1,2}):([0-5]\d)$")      # gültige Schreibweise nach dem Verlassen des Felds
 KURZFORM = re.compile(r"(?<![\d:.,])\d{3,4}(?![\d:.,])")   # eine Kurzform ohne Trenner (etwa „830“) in der Meldung
-KNOPF_NAECHSTER = "nächster fehlender Tag"
+KNOPF_NAECHSTER = "Speichern und weiter"   # sichtbarer Text, kurz seit Fund D5 (Ziel steht im aria-label)
 KNOPF_NOCH = re.compile(r"\(noch (\d+)\)")
 KNOPF_ATTEST = "Attest-Datum eintragen"
 
@@ -644,7 +644,7 @@ class U3NaechsterTag(unittest.TestCase):
 
     @staticmethod
     def knopf(schritt):
-        """Text des Knopfs „… nächster fehlender Tag …“ im Blatt oder None."""
+        """Text des Knopfs „Speichern und weiter …“ im Blatt oder None."""
         return next((k for k in schritt["knoepfe"] if KNOPF_NAECHSTER in k), None)
 
     def test_kontrolle(self):

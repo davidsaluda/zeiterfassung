@@ -83,7 +83,7 @@ class SperrlisteGrenzen(unittest.TestCase):
                 self.assertTrue(fund("-----BEGIN " + art + "PRIVATE" + " KEY-----"))
 
     def test_ula_und_home_arpa_sind_funde(self):
-        for text in ("fd12" + ":3456:789a::1", "FC00" + "::1", "nas.home" + ".arpa"):
+        for text in ("fd12" + ":3456:789a::1", "FC00" + "::1", "nas.ho" + "me.arpa"):
             with self.subTest(text=text):
                 self.assertTrue(fund(text))
 

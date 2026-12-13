@@ -600,5 +600,25 @@ class DesignPruefungImWebBau(unittest.TestCase):
                 web_bauen.main([os.path.join(tempfile.gettempdir(), "web-attrappe")])
         self.assertIn("nicht dabei", " ".join(str(a) for a in ausgabe.call_args_list))
 
+
+PRIVATES_NETZ = re.compile(r"\b(?:" + "192" + r"\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+|" + "Disk" + "station|" + re.escape(HEIMNETZ), re.I)
+
+
+@unittest.skipIf(weitergabe_bauen is None or GIT is None, "nur im Quellprojekt mit git")
+class DokuOhneHeimnetz(unittest.TestCase):
+    """Fund F2 (12.12.2026): doku/ und tasks/ gehen nicht in die Weitergabe, stehen aber im Git; private Adressen und der NAS-Name
+    gehören auch dort nicht hinein (CLAUDE.md „keine Heimnetz-Angaben … in Logs, Berichten“)."""
+
+    def test_versionierte_doku_ohne_private_adressen(self):
+        """Keine Datei unter doku/ oder tasks/ im Git nennt eine private IPv4 (192.168/172.16-31), den NAS-Namen oder die Heimnetz-Domäne."""
+        dateien = subprocess.run([GIT, "ls-files", "-z", "--", "doku/*.md", "tasks/*.md"], cwd=weitergabe_bauen.QUELLE,
+                                 capture_output=True, check=True).stdout.decode("utf-8").split("\0")
+        funde = []
+        for name in filter(None, dateien):
+            with open(os.path.join(weitergabe_bauen.QUELLE, name), encoding="utf-8", errors="replace") as f:
+                funde += [f"{name}:{nr}" for nr, zeile in enumerate(f, 1) if PRIVATES_NETZ.search(zeile)]
+        self.assertEqual(funde, [])
+
+
 if __name__ == "__main__":
     unittest.main()

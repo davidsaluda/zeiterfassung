@@ -21,3 +21,4 @@ body[data-design=web] .knoepfe+#app-pruefen-ergebnis>.fehler{margin-top:16px}   
 body[data-design=handy] :is(#pruefen-ergebnis,#app-pruefen-ergebnis,#papierkorb-liste):not(:empty){margin-bottom:14px}
 /* Handy: Die Liste hat schon den Rand der Karte (16 px); die Zeilen darin stehen bündig mit Überschrift und Text statt doppelt eingerückt */
 body[data-design=handy] #papierkorb-liste .zeile{padding-left:0;padding-right:0}
+#papierkorb-liste>.zeile+.fehler{margin:var(--a-2) 0;font-size:var(--schrift-3)}   /* Meldung zur Zeile darüber (D9): so klein wie ihr Zusatz, mit Luft zu beiden Zeilen */

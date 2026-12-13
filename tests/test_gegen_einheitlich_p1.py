@@ -357,7 +357,8 @@ class SchreibwegeGeschuetzt(unittest.TestCase):
 
     def test_wege_gefunden(self):
         wege = schreibwege()
-        for erwartet in (("PUT", "/abgleich"), ("POST", "/abgleich/jetzt"), ("POST", "/sicherung/wiederherstellen"), ("POST", "/papierkorb/wiederherstellen")):
+        for erwartet in (("PUT", "/abgleich"), ("POST", "/abgleich/jetzt"), ("POST", "/sicherung/wiederherstellen"), ("POST", "/papierkorb/wiederherstellen"),
+                         ("POST", "/papierkorb/loeschen")):
             self.assertIn(erwartet, wege)
 
     def test_ohne_json_kopf_abgelehnt(self):

@@ -10,13 +10,10 @@ body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;heig
 #sync-karte ul.hinweis{margin-bottom:12px}
 #sync-karte p.hinweis+.zeile{margin-top:8px}
 #sync-karte details.auf{margin-bottom:12px}
-/* Web wie Handy: Luft zwischen Schrittzeile und Überschrift (deren Fokusrahmen) und zwischen Knopf und Fehlerkasten */
-body[data-design=web] .sync-schritt>.hinweis:first-child{margin-bottom:14px}
-.sync-schritt>.hinweis:first-child{margin-top:0}
-body[data-design=handy] .sync-schritt>.hinweis:first-child{margin-top:14px}   /* Karte am Handy ohne Innenabstand: sonst klebt die Zeile am oberen Rand */
+/* Web wie Handy: Luft zwischen Knopf und Fehlerkasten */
 /* Überschrift des Schritts: Ziel für Skript und Screenreader (tabindex=-1) wie #ei-titel. Rahmen nur nach Tastatur, rund und eng um den Text statt eckig über die
    volle Breite; am Handy Rand statt Innenabstand, sonst schnitt der Kartenrand (overflow:hidden) den Rahmen ab */
-#sync-schritt-titel{width:fit-content}
+#sync-schritt-titel{width:fit-content;margin:var(--a-3) 0 var(--a-1);font-size:var(--schrift-10);font-weight:600;color:var(--tx);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px)}   /* Frage des Schritts als Titelstufe in --tx (D36) */
 #sync-schritt-titel:focus{outline:none}
 #sync-schritt-titel:focus-visible{outline:var(--fokus-ring);outline-offset:4px;border-radius:var(--r-klein)}
 body[data-design=handy] #sync-schritt-titel{padding:0;margin:14px 16px 4px}
@@ -39,3 +36,9 @@ body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
 .sync-ampel.offen{background:var(--line);color:var(--tx)}
 #sync-karte details.sync-andere{margin-top:14px}
 .sync-wege{padding:12px 16px 4px}   /* Wege im Aufklapper stehen ohne Karte: Rand wie der Text in den Karten */
+/* Geräteliste als Liste (D30): Text, Namensfeld und Knopf untereinander in einer Zeile mit Linie; der Name bricht um (.zeile b ist sonst nowrap) */
+.sync-eintrag{flex-wrap:wrap}
+.sync-eintrag>*{flex:1 1 100%;min-width:0}
+.sync-eintrag>.sync-geraet{margin:0}
+.sync-eintrag>.sync-geraet b{white-space:normal}
+.sync-eintrag>.knoepfe{margin:0}

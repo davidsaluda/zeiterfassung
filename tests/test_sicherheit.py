@@ -4,6 +4,7 @@ import contextlib
 import base64
 import hashlib
 import http.client
+import ipaddress
 import json
 import os
 import tempfile
@@ -1587,6 +1588,19 @@ class Wiederherstellen(unittest.TestCase):
         self.assertIn(r["davor"], namen)
         self.assertEqual(self.js("GET", "/api/sicherung/info")[1]["davor"]["name"], r["davor"])
 
+    def test_rueckgaengig_nach_wiederherstellen_abgelaufen(self):
+        """Fund F20 (12.12.2026): Ein offenes Rückgängig (etwa aus einem zweiten Tab) schreibt nach dem Wiederherstellen keine alten Tage
+        in den eingespielten Bestand, sondern antwortet 410."""
+        import base64
+        tag = "2027-03-01"
+        daten = base64.b64encode(self.db.sicherung_bytes()).decode()          # Sicherung ohne den Tag
+        self.assertEqual(self.js("PUT", "/api/tag", {"datum": tag, "ho": "8:00"})[0], 200)
+        s, r = self.js("PUT", "/api/tag", {"datum": tag, "ho": ""})           # leeren: „nachher“ = None wie in der Sicherung
+        self.assertEqual(s, 200, r)
+        self.assertEqual(self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": daten})[0], 200)
+        self.assertEqual(self.js("POST", "/api/rueckgaengig", {"id": r["rueckgaengig"]["id"]})[0], 410)
+        self.assertNotIn(tag, {t.datum.isoformat() for t in self.db.tage_alle()})
+
     def test_wiederherstellen_nennt_nur_den_beginn_der_beendeten_uhr(self):
         """Fund 09.12.2026: Die Antwort nennt die beendete Uhr nur mit ihrem Beginn (keine Art, kein Pfad), danach läuft keine Uhr mehr."""
         import base64
@@ -2622,7 +2636,7 @@ class RoutenJeBereich(unittest.TestCase):
                 dienst.wait(10)
 
 
-class SynchronisierungImDienst(unittest.TestCase):
+class SynchronisierenImDienst(unittest.TestCase):
     """Übergaben der Prüfung „Sicherheit Synchronisierung“ an den Dienst (19.11.2026): Passwort, Wiederherstellen und Werkseinstellungen
     laufen unter sync._SCHLOSS (Reihenfolge erst _SCHLOSS, dann db.lock), damit eine laufende Synchronisierung ihre Änderungen an geraet.json
     nicht mit ihrem alten Stand überschreibt; danach liest die Synchronisierung alles neu; die Werkseinstellungen leeren auch die Gerätedatei."""
@@ -4015,7 +4029,7 @@ class AnmeldedienstKopfzeilenTest(AnmeldedienstBasis):
 # Antwort eines Unterdienstes, wie sie beim Anmeldedienst ankommt: echte Schutz-Kopfzeilen der App, dazu Köpfe, die nie nach außen dürfen
 UNTERDIENST_SCHUTZ = {"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff",
                       "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin"}
-UNTERDIENST_GEFAELSCHT = {anmeldedienst.PERSON_KOPF: "Mallory", anmeldedienst.ADMIN_KOPF: "1", anmeldedienst.CODE_KOPF: "fremd",
+UNTERDIENST_GEFAELSCHT = {anmeldedienst.PERSON_KOPF: "Mallory", anmeldedienst.ADMIN_KOPF: "1", anmeldedienst.CODE_KOPF: "fremd", anmeldedienst.MAIL_KOPF: "boese@example.org",
                           anmeldedienst.KOPF_DIENST: "anmeldung", anmeldedienst.KOPF_DIENST_ALT: "anmeldung"}
 UNTERDIENST_INTERN = "X-Nur-Intern"                       # nennt der Unterdienst in Connection: hop-by-hop, bleibt drinnen
 
@@ -4111,8 +4125,8 @@ class AnmeldedienstEinmalCodeTest(AnmeldedienstBasis):
         for _ in range(anmeldedienst.Sperre.GRENZE):
             self.assertEqual(self.geraet("ben", AD_NEU_PW, AD_ADRESSE_A), 401)
         self.assertEqual(self.geraet("ben", AD_NEU_PW, AD_ADRESSE_A), 429)
-        self.assertEqual(self.anmelden(self.ids["ben"], AD_NEU_PW, AD_ADRESSE_A)[0], 429)
-        self.assertEqual(self.anmelden(self.ids["ben"], AD_NEU_PW, AD_ADRESSE_A, passwort2=AD_NEU_PW, code=code)[0], 200)
+        self.assertEqual(self.anmelden(self.ids["ben"], AD_NEU_PW, AD_ADRESSE_A, benutzer="ben")[0], 429)       # Sperre je Name und Adresse
+        self.assertEqual(self.anmelden(self.ids["ben"], AD_NEU_PW, AD_ADRESSE_A, benutzer="ben", passwort2=AD_NEU_PW, code=code)[0], 200)
 
     def test_code_steht_nie_im_klartext_in_der_liste(self):
         """Gespeichert wird nur der sha256 des Codes."""
@@ -4236,12 +4250,18 @@ class AnmeldedienstSperreJeAdresseTest(AnmeldedienstBasis):
         self.assertEqual(self.geraet("anna", ad_passwort("anna"), AD_ADRESSE_A), 429)
         self.assertEqual(self.geraet("anna", ad_passwort("anna"), AD_ADRESSE_B), 200)
 
-    def test_unbekannte_ids_fuellen_die_sperrliste_nicht(self):
-        """Fund klein: Versuche mit unbekannten, gültig geformten IDs zählen unter einem gemeinsamen Schlüssel je Adresse."""
+    def test_unbekannte_namen_nur_als_hash_in_der_sperrliste(self):
+        """N14 (ersetzt „gemeinsamer Schlüssel für unbekannte IDs“): Seit man Namen eintippt, zählt jeder unbekannte Name unter eigenem Schlüssel wie
+        ein bekannter; ein gemeinsamer wäre nach GRENZE Versuchen gesperrt und verriete, welche Namen es gibt. In der Liste steht nur der Hash,
+        ihre Größe begrenzt Sperre.MAX_EINTRAEGE (AnmeldedienstSperrlisteTest)."""
         self.starten("anna")
-        for _ in range(3):
-            self.assertEqual(self.anmelden(anmeldedienst.neue_id([]), "falsch-falsch")[0], 401)
-        self.assertEqual(len(self.pf.sperre_person.eintraege), 1)
+        namen = [anmeldedienst.neue_id([]), "niemand", "niemand@example.org"]
+        for name in namen:
+            self.assertEqual(self.anfrage("POST", "/anmelden", {"benutzer": name, "passwort": "falsch-falsch"})[0], 401)
+        schluessel = " ".join(self.pf.sperre_person.eintraege)
+        self.assertEqual(len(self.pf.sperre_person.eintraege), len(namen))
+        for name in namen:
+            self.assertNotIn(name, schluessel)
 
 
 class AnmeldedienstSperrlisteTest(unittest.TestCase):
@@ -5333,6 +5353,20 @@ class AltesGeraetEntfernen(MitDienstK2):
         self.assertEqual((s, r["andere_geraete"], r["geraete_aktiv"]), (200, [], 1), r)
         self.assertNotIn(self.FREMD, self.ziel.dateien)
 
+    def test_server_nicht_erreichbar_entfernt_nirgends(self):
+        """F23: Ist der eigene Server gerade nicht erreichbar oder ruht seine Anmeldung, wird er nicht still übersprungen: „nicht erreichbar“,
+        nichts gelöscht, das Gerät bleibt in der Liste (sonst käme es vom Server zurück und belegte weiter einen Platz)."""
+        from daten import sicherung
+        for fehler in ("", "anmeldung"):
+            with self.subTest(ablage_fehler=fehler):
+                sicherung.geraet_aendern(self.ordner, ablage_adresse="https://server.example", ablage_schluessel="s" * 43, ablage_fehler=fehler)
+                with (unittest.mock.patch.dict(os.environ, HO_PLATTFORM="desktop"),
+                      unittest.mock.patch.object(sicherung.NetzZiel, "sync_namen", side_effect=OSError("nicht erreichbar"))):
+                    s, r = self.js("POST", "/api/abgleich/entfernen", {"name": self.FREMD})
+                self.assertEqual((s, r.get("fehler")), (503, sicherung.ZIEL_WEG), r)
+                self.assertIn(self.FREMD, self.ziel.dateien)
+                self.assertEqual([g["name"] for g in self.js("GET", "/api/abgleich")[1]["andere_geraete"]], [self.FREMD])
+
 
 class GeraetNameSchutz(MitDienstK2):
     """Liste der Geräte (01.12.2026): PUT /api/abgleich mit „geraet_name“ nur mit JSON-Kopf von der eigenen Seite; Länge und Steuerzeichen geprüft,
@@ -5909,6 +5943,29 @@ class PapierkorbSchutz(MitDienstK2):
         self.assertFalse(any(x in r["fehler"] for x in INTERN), r["fehler"])
         self.assertEqual(len(self.js("GET", "/api/papierkorb")[1]["eintraege"]), 1)
 
+    def test_endgueltig_loeschen_nur_mit_json_kopf_und_von_der_eigenen_seite(self):
+        """N13: Endgültig löschen ist ein Schreibzugriff wie Wiederherstellen."""
+        for kopf in ({"Content-Type": "text/plain"}, {"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"},
+                     {"Content-Type": "application/json", "Origin": "https://boese.example"}):
+            with self.subTest(kopf=kopf):
+                self.assertIn(self.roh("POST", "/api/papierkorb/loeschen", {"id": self.eintrag["id"]}, kopf)[0], (403, 415))
+        self.assertEqual(len(self.js("GET", "/api/papierkorb")[1]["eintraege"]), 1)
+        self.assertEqual(self.js("POST", "/api/papierkorb/loeschen", {"id": self.eintrag["id"]}), (200, {"ok": True, "datum": "2031-01-08"}))
+        self.assertEqual(self.js("GET", "/api/papierkorb")[1]["eintraege"], [])
+        self.assertEqual(self.db.tage(2031), [])
+
+    def test_endgueltig_loeschen_ungueltige_nummer_ohne_interne_details(self):
+        for nr in ("'; DROP TABLE tag;--", "1", -1, 0, 10 ** 30, 1.5, True, None, [1], {"a": 1}):
+            with self.subTest(nr=nr):
+                self.abgelehnt("POST", "/api/papierkorb/loeschen", {"id": nr})
+        for daten in ([1], "x", None):
+            with self.subTest(daten=daten):
+                self.assertEqual(self.js("POST", "/api/papierkorb/loeschen", daten)[0], 400)
+        s, r = self.js("POST", "/api/papierkorb/loeschen", {"id": self.eintrag["id"] + 1})
+        self.assertEqual(s, 404)
+        self.assertFalse(any(x in r["fehler"] for x in INTERN), r["fehler"])
+        self.assertEqual(len(self.js("GET", "/api/papierkorb")[1]["eintraege"]), 1)
+
     def test_neu_belegt_meldet_409_und_ueberschreibt_nicht(self):
         self.js("PUT", "/api/tag", {"datum": "2031-01-08", "dst": "2:00"})
         s, r = self.js("POST", "/api/papierkorb/wiederherstellen", {"id": self.eintrag["id"]})
@@ -5981,7 +6038,7 @@ class PruefenIgnorierenSchutz(MitDienstK2):
         self.assertEqual(self.roh("GET", self.PFAD)[0], 404)
 
 
-class EintraegeInDerSynchronisierungGeprueft(unittest.TestCase):
+class EintraegeImSynchronisierenGeprueft(unittest.TestCase):
     """Einträge je Tag in der Synchronisierung und beim Wiederherstellen (seit 25.11.2026): nur Schlüssel mit gültigem Datum, nur Text bis zur Grenze.
     Den Inhalt prüft stempel.eintraege beim Lesen; ein kaputter Wert gibt dort keine Einträge und keinen Fehler."""
 
@@ -7139,7 +7196,7 @@ class OffenesKontoVerraetSichNicht(AnmeldedienstBasis):
         self.starten("anna", proxy=AD_PROXY)
 
     def roh_anmelden(self, kennung: str, felder: dict, formular: bool, adresse: str = AD_ADRESSE_A):
-        """POST /anmelden als Formular oder JSON -> (Status, Körper als Text ohne die Markierung der gewählten Person)."""
+        """POST /anmelden als Formular oder JSON -> (Status, Körper als Text ohne den eingegebenen Namen, den das Formular stehen lässt)."""
         kopf = {"X-Forwarded-For": adresse}
         if formular:
             kopf["Content-Type"] = "application/x-www-form-urlencoded"
@@ -7151,7 +7208,7 @@ class OffenesKontoVerraetSichNicht(AnmeldedienstBasis):
         try:
             v.request("POST", "/anmelden", body=koerper, headers=kopf)
             r = v.getresponse()
-            return r.status, r.read().decode().replace(" checked", "")
+            return r.status, r.read().decode().replace(f'value="{kennung}"', 'value=""')
         finally:
             v.close()
 
@@ -7587,8 +7644,8 @@ class SyncFundeServer0812(unittest.TestCase):
     """Server-Funde 08.12.2026 Nr. 15, 16, 19, 20 und 26 (Ablage, Sync, Sicherung): Kopplung je Absender, Geräte-Grenze erst nach dem Nachweis,
     Werkseinstellungen leeren erst zuletzt, Einstellungen erst ganz prüfen, eine Base64-Entpackung für alle Routen."""
 
-    setUp = SynchronisierungImDienst.setUp
-    js = SynchronisierungImDienst.js
+    setUp = SynchronisierenImDienst.setUp
+    js = SynchronisierenImDienst.js
 
     def put_8793(self, port: int, daten: bytes) -> int:
         """PUT /api/ablage/koppeln auf dem Anschluss der Freigabe wie ein anderes Gerät -> Status."""
@@ -7973,3 +8030,345 @@ class EineDateiwahlSchutz(unittest.TestCase):
         self.assertIn('if (ZSICH_FASSUNGEN.includes(s.plattform)) zsichErlauben();', js)
         self.assertIn('const ZSICH_FASSUNGEN = ["android", "browser"];', js)
 
+
+
+AD_MAIL = "anna.a@example.org"                             # Test-Adressen nur unter example.org (RFC 2606)
+
+
+class AnmeldenMitNameOderMailTest(AnmeldedienstBasis):
+    """N14 (Auftrag 12.12.2026): Anmelden und Geräte-Anmeldung mit Benutzername oder E-Mail. Freiwilliges Feld „mail“ je Person, eindeutig über
+    alle Benutzernamen und Adressen (ohne Groß/klein, Unicode-Varianten wie _vergleichbar). Keine Aufzählung von Konten über Text, Status oder Zeit."""
+
+    def falsch(self, name: str, pw: str = "falsch-falsch", adresse: str = "") -> tuple:
+        """POST /anmelden mit Name statt ID -> (Status, Körper)."""
+        kopf = {"X-Forwarded-For": adresse} if adresse else {}
+        status, _, text = self.anfrage("POST", "/anmelden", {"benutzer": name, "passwort": pw}, kopf)
+        return status, text
+
+    def formular(self, felder: dict) -> tuple:
+        """POST /anmelden als Formular von der eigenen Seite -> (Status, Seite als Text)."""
+        v = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        try:
+            v.request("POST", "/anmelden", urllib.parse.urlencode(felder).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
+            r = v.getresponse()
+            return r.status, r.read().decode()
+        finally:
+            v.close()
+
+    def mit_name(self, name: str, pw: str) -> int:
+        """POST /anmelden mit Name -> Status."""
+        return self.anfrage("POST", "/anmelden", {"benutzer": name, "passwort": pw})[0]
+
+    def test_mail_pruefen_klein_und_vergleichbar(self):
+        self.assertEqual(anmeldedienst.mail_pruefen(" Anna.A@Example.ORG "), AD_MAIL)
+        self.assertEqual(anmeldedienst.mail_pruefen("ａｎｎａ.a@example.org"), AD_MAIL)          # Vollbreite wie _vergleichbar
+        self.assertEqual(anmeldedienst.mail_pruefen(""), "")                                     # leer: keine Adresse
+        for falsch in ("anna", "<a>@example.org", "a@b", "a" * 80 + "@example.org", "p0000beef", 5, None, ["a@example.org"]):
+            with self.assertRaises(anmeldedienst.Ungueltig, msg=repr(falsch)):
+                anmeldedienst.mail_pruefen(falsch)
+
+    def test_mail_eindeutig_ueber_namen_und_adressen(self):
+        self.anlegen("anna", mail=AD_MAIL)
+        self.anlegen("carla@example.org")
+        for benutzer, mail in (("ben", "ANNA.A@example.org"), ("ben", "ａｎｎａ.a@example.org"), (AD_MAIL, ""), ("ben", "Carla@Example.org")):
+            with self.assertRaises(anmeldedienst.Ungueltig, msg=(benutzer, mail)):
+                self.anlegen(benutzer, mail=mail)
+        with self.assertRaises(anmeldedienst.Ungueltig):
+            anmeldedienst.mail_setzen(self.liste, self.ids["carla@example.org"], AD_MAIL.upper())
+        with self.assertRaises(anmeldedienst.Ungueltig):
+            anmeldedienst.benutzer_setzen(self.liste, self.ids["carla@example.org"], AD_MAIL)
+        with self.assertRaises(anmeldedienst.Ungueltig):
+            anmeldedienst.mail_setzen(self.liste, self.ids["anna"], "carla@example.org")
+        self.assertEqual(anmeldedienst.mail_setzen(self.liste, self.ids["carla@example.org"], "carla@example.org")["mail"], "carla@example.org")   # eigener Name
+        self.assertNotIn("mail", anmeldedienst.mail_setzen(self.liste, self.ids["anna"], "")) # leer nimmt sie wieder weg
+
+    def test_kaputtes_feld_mail_von_hand_stoert_nicht(self):
+        """Von Hand in pfoertner.json eingetragenes mail: kein Text wird übergangen (kein TypeError für alle), Großbuchstaben treffen trotzdem."""
+        personen = [{"kennung": "a", "benutzer": "anna", "mail": ["x@example.org"]}, {"kennung": "b", "benutzer": "ben", "mail": {"a": 1}},
+                    {"kennung": "c", "benutzer": "carla", "mail": "Carla@Example.ORG"}]
+        self.assertEqual(anmeldedienst.person_zum_namen(personen, "ben")["kennung"], "b")
+        self.assertEqual(anmeldedienst.person_zum_namen(personen, anmeldedienst.anmeldename("CARLA@example.org"))["kennung"], "c")
+        self.assertIsNone(anmeldedienst.person_zum_namen(personen, "x@example.org"))
+        self.assertEqual(anmeldedienst.neue_mail(personen, "neu@example.org"), "neu@example.org")
+
+    def test_alte_liste_ohne_mail_bleibt_gueltig(self):
+        self.anlegen("anna")
+        self.anlegen("ben")
+        self.starten()
+        self.assertNotIn("mail", anmeldedienst.personen_lesen(self.liste)[0])
+        self.assertEqual(self.mit_name("ANNA", ad_passwort("anna")), 200)
+        status, _, text = self.anfrage("GET", "/pfoertner/personen", sitzung=self.anmelden(self.ids["anna"], ad_passwort("anna"))[1])
+        self.assertEqual((status, [p["mail"] for p in json.loads(text)["personen"]]), (200, ["", ""]))
+
+    def test_anmelden_mit_name_oder_mail(self):
+        self.anlegen("anna", mail=AD_MAIL)
+        self.starten()
+        for name in ("anna", " Anna ", AD_MAIL, AD_MAIL.upper(), "ａｎｎａ"):
+            self.assertEqual(self.mit_name(name, ad_passwort("anna")), 200, name)
+        self.assertEqual(self.anfrage("POST", "/anmelden", {"benutzer": AD_MAIL, "passwort": ad_passwort("anna")[:-1]})[0], 401)
+
+    def test_gleiche_antwort_fuer_unbekannt_falsch_und_gesperrt(self):
+        self.anlegen("anna", mail=AD_MAIL)
+        self.anlegen("ben")
+        self.starten()
+        anmeldedienst.sperre_setzen(self.liste, self.ids["ben"], True)
+        antworten = {(s, t) for s, t in (self.falsch("anna"), self.falsch(AD_MAIL), self.falsch("niemand"), self.falsch("ben@example.org"),
+                                         self.falsch("ben", ad_passwort("ben")))}
+        self.assertEqual(len(antworten), 1, antworten)
+        status, text = antworten.pop()
+        self.assertEqual((status, json.loads(text)), (401, {"fehler": anmeldedienst.TEXT_FALSCH}))
+        self.assertEqual(anmeldedienst.TEXT_FALSCH, "Benutzername/E-Mail oder Passwort falsch.")
+
+    def test_gleiche_rechenarbeit_fuer_unbekannte_namen(self):
+        """Gegen Zeitmessung: ein unbekannter Name rechnet genau einen Hash wie ein falsches Passwort (Attrappe)."""
+        self.anlegen("anna")
+        self.starten()
+        echt = anmeldedienst._ableiten
+        for name in ("anna", "niemand", "niemand@example.org", ""):
+            with mock.patch.object(anmeldedienst, "_ableiten", side_effect=echt) as rechnen:
+                self.falsch(name)
+            self.assertEqual(rechnen.call_count, 1, name)
+
+    def test_sperre_je_name_gleich_fuer_bekannt_und_unbekannt(self):
+        """Die Sperre zählt je eingegebenem Namen und Adresse: Nach GRENZE Fehlversuchen ist genau dieser Name gesperrt, ein anderer Name derselben
+        Person verhält sich wie ein fremder Name (keine Verbindung zwischen Benutzername und Adresse erkennbar). Die Adresse zählt weiter alle."""
+        self.anlegen("anna", mail=AD_MAIL)
+        self.starten(proxy=AD_PROXY)
+        for name in ("anna", "niemand"):
+            for _ in range(anmeldedienst.Sperre.GRENZE):
+                self.assertEqual(self.falsch(name, adresse=AD_ADRESSE_A)[0], 401, name)
+            self.assertEqual(self.falsch(name, adresse=AD_ADRESSE_A)[0], 429, name)
+            self.assertEqual(self.falsch(name, ad_passwort("anna"), adresse=AD_ADRESSE_A)[0], 429, name)
+        self.assertEqual(self.falsch(AD_MAIL, adresse=AD_ADRESSE_A)[0], 401)
+        self.assertEqual(self.falsch("noch-wer", adresse=AD_ADRESSE_A)[0], 401)
+        self.assertEqual(self.falsch("anna", adresse=AD_ADRESSE_B)[0], 401)                      # andere Adresse: nicht gesperrt
+        for _ in range(anmeldedienst.ADRESSE_GRENZE):
+            self.falsch(f"wer-{_}", adresse=AD_ADRESSE_B)
+        self.assertEqual(self.falsch(AD_MAIL, ad_passwort("anna"), adresse=AD_ADRESSE_B)[0], 429)   # Sperre je Adresse bleibt
+
+    def test_eingaben_begrenzt_und_maskiert(self):
+        self.anlegen("anna")
+        self.starten()
+        self.assertEqual(self.anfrage("POST", "/anmelden", {"benutzer": "a" * 900, "passwort": "x"})[0], 401)   # größere Körper: schon 413
+        for name in (5, None, ["anna"], {"x": 1}):                                                # kein Text: 400 vor jeder Suche, unabhängig vom Konto
+            self.assertEqual(self.anfrage("POST", "/anmelden", {"benutzer": name, "passwort": "x"})[0], 400, repr(name))
+        boese = '"><script>alert(1)</script>'
+        status, text = self.formular({"benutzer": boese, "passwort": "x"})
+        self.assertEqual(status, 401)
+        self.assertNotIn("<script>", text)
+        self.assertIn("&quot;&gt;&lt;script&gt;", text)
+        self.assertNotIn("b" * (anmeldedienst.BENUTZER_MAX + 1), self.formular({"benutzer": "b" * 5000, "passwort": "x"})[1])
+
+    def test_anmeldeseite_ohne_liste_der_personen(self):
+        self.anlegen("anna", anzeige="Anna Prüf")
+        self.anlegen("ben")
+        self.starten()
+        text = self.anfrage("GET", "/anmelden")[2].decode()
+        self.assertNotIn('type="radio"', text)
+        self.assertNotIn("Anna Prüf", text)
+        self.assertNotIn(self.ids["anna"], text)
+        for teil in ('name="benutzer"', 'autocomplete="username"', 'autocapitalize="none"', "Benutzername oder E-Mail", 'autocomplete="current-password"'):
+            self.assertIn(teil, text)
+
+    def test_geraet_mit_mail(self):
+        self.anlegen("anna", mail=AD_MAIL)
+        self.starten()
+        self.assertEqual(self.geraet(AD_MAIL.upper(), ad_passwort("anna")), 200)
+        self.assertEqual(self.geraet("unbekannt@example.org", ad_passwort("anna")), 401)
+
+    def test_mail_setzen_selbst_und_als_admin(self):
+        self.anlegen("anna")
+        self.anlegen("ben", admin=False)
+        self.anlegen("carla@example.org", admin=False)
+        self.starten()
+        anna, ben = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1], self.anmelden(self.ids["ben"], ad_passwort("ben"))[1]
+        status, _, text = self.anfrage("POST", "/pfoertner/mail", {"mail": "Ben@Example.org"}, sitzung=ben)
+        self.assertEqual((status, json.loads(text)), (200, {"ok": True, "mail": "ben@example.org"}))
+        self.assertEqual(self.anfrage("POST", "/pfoertner/mail", {"mail": "CARLA@example.org"}, sitzung=ben)[0], 400)
+        self.assertEqual(self.anfrage("POST", "/pfoertner/mail", {"mail": "x@example.org"})[0], 401)
+        self.assertEqual(self.anfrage("POST", "/pfoertner/mail", {"mail": "x@example.org"}, {"Sec-Fetch-Site": "cross-site"}, ben)[0], 403)
+        self.assertEqual(self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["anna"], "mail": "x@example.org"}, sitzung=ben)[0], 403)
+        status, _, text = self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["ben"], "mail": "neu.ben@example.org"}, sitzung=anna)
+        self.assertEqual(status, 200, text)
+        liste = json.loads(self.anfrage("GET", "/pfoertner/personen", sitzung=anna)[2])["personen"]
+        self.assertEqual({p["benutzer"]: p["mail"] for p in liste}["ben"], "neu.ben@example.org")
+        self.assertEqual(self.mit_name("NEU.BEN@example.org", ad_passwort("ben")), 200)
+        self.assertEqual(self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["ben"], "mail": "<b>@example.org"}, sitzung=anna)[0], 400)
+
+    def test_neu_anlegen_mit_mail_verraet_keine_vergebene(self):
+        self.anlegen("anna", mail=AD_MAIL)
+        self.starten()
+        anmeldedienst.liste_schreiben(self.liste, {**anmeldedienst.liste_lesen(self.liste), "neu_anlegen_offen": True})
+        felder = {"benutzer": "eva", "anzeige": "", "passwort": AD_NEU_PW, "passwort2": AD_NEU_PW}
+        status, _, text = self.anfrage("POST", "/neu", {**felder, "mail": AD_MAIL.upper()})
+        self.assertEqual(status, 400)
+        self.assertNotIn("gibt es schon", json.loads(text)["fehler"])
+        self.assertEqual(json.loads(text)["fehler"], anmeldedienst.TEXT_MAIL_NICHT_FREI)
+        self.assertIn('name="mail"', self.anfrage("GET", "/neu")[2].decode())
+
+    def test_eigener_name_und_mail_ohne_aufzaehlung(self):
+        """Angemeldete erfahren über /pfoertner/mail und /pfoertner/benutzer nicht, ob es einen Namen oder eine Adresse schon gibt:
+        Meldung wie beim Neu anlegen („kann man nicht nehmen“), jede Fehlanfrage zählt je Adresse, ab der Grenze 429."""
+        self.anlegen("anna")
+        self.anlegen("ben", admin=False, mail=AD_MAIL)
+        self.starten()
+        anna = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
+        for weg, feld, vergeben, text in (("/pfoertner/mail", "mail", AD_MAIL, anmeldedienst.TEXT_MAIL_NICHT_FREI),
+                                          ("/pfoertner/benutzer", "benutzer", "ben", anmeldedienst.TEXT_BENUTZER_NICHT_FREI)):
+            self.pf.sperre_neu_fehler = anmeldedienst.Sperre(2)
+            status, _, antwort = self.anfrage("POST", weg, {feld: vergeben}, sitzung=anna)
+            self.assertEqual((status, json.loads(antwort)["fehler"]), (400, text), weg)
+            self.assertEqual(self.anfrage("POST", weg, {feld: vergeben}, sitzung=anna)[0], 400, weg)
+            status, _, antwort = self.anfrage("POST", weg, {feld: "frei-" + vergeben}, sitzung=anna)
+            self.assertEqual((status, json.loads(antwort)["fehler"]), (429, anmeldedienst.TEXT_GESPERRT), weg)
+
+    def test_mail_kopf_kommt_nur_vom_anmeldedienst(self):
+        self.assertIn(anmeldedienst.MAIL_KOPF.lower(), anmeldedienst.EIGENE_KOEPFE)
+
+
+class AnmeldedienstMailSicherheitTest(unittest.TestCase):
+    """N15 (E-Mails aus dem Anmeldedienst, Entscheidung des Entwicklers 12.12.2026): Links nur aus der eingetragenen https-Adresse, keine Kopfzeilen
+    aus Eingaben, SMTP-Passwort nie an die Dienste der Personen. Abläufe mit SMTP-Attrappe: tests/test_anmeldedienst_mail.py."""
+
+    def test_basis_nur_https_ohne_zusatz(self):
+        """Die Basis der Links ist eine https-Adresse ohne Benutzer, Pfad und Abfrage; alles andere schaltet den Versand ab (Ungueltig)."""
+        self.assertEqual(anmeldedienst.basis_pruefen("https://zeit.example.org/"), "https://zeit.example.org")
+        for falsch in ("http://zeit.example.org", "https://a@example.org", "https://zeit.example.org/x", "https://zeit.example.org?t=1",
+                       "javascript:alert(1)", "https://zeit.example.org:abc", "https://zeit.example.org\r\nX-Kopf: 1", "https://zeit.exa mple.org", "//zeit.example.org"):
+            with self.subTest(falsch=falsch), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.basis_pruefen(falsch)
+
+    def test_keine_kopfzeilen_aus_der_adresse(self):
+        """mail_bauen nimmt genau eine geprüfte Adresse: Zeilenumbruch, zweiter Empfänger oder Leerraum am Rand werden abgelehnt."""
+        einst = {"absender": "zeit@example.org"}
+        for an in ("a@example.org\r\nBcc: b@example.org", "a@example.org,b@example.org", " a@example.org", "a@example.org\n", "<a@example.org>"):
+            with self.subTest(an=an), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.mail_bauen(einst, an, "Betreff", "Text")
+        self.assertEqual(anmeldedienst.mail_bauen(einst, "a@example.org", "Betreff", "Text")["To"], "a@example.org")
+
+    def test_smtp_nur_aus_der_verwaltung(self):
+        """N15c: Der Anmeldedienst liest keine SMTP-Angabe aus der Umgebung (einziger Weg: Verwaltung, Datei smtp.json im Datenordner);
+        das Passwort liegt dort nur verschlüsselt, der Schlüssel in eigener Datei, beide nur für den Besitzer."""
+        with open(os.path.join(WURZEL_PROJEKT, "anmeldedienst", "anmeldedienst.py"), encoding="utf-8") as f:
+            quelle = f.read()
+        self.assertNotRegex(quelle, r'umgebung_wert\("(SMTP_|BASIS_URL)')
+        self.assertNotIn("PFOERTNER_SMTP", quelle)
+        daten = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, daten, True)
+        geheim = "smtp-sicherheit-9c1e"
+        anmeldedienst.smtp_speichern(daten, {"host": "smtp.example.org", "port": 465, "verschluesselung": "ssl", "benutzer": "zeit@example.org",
+                                             "absender": "zeit@example.org", "basis": "https://zeit.example.org", "passwort": geheim})
+        with open(os.path.join(daten, anmeldedienst.SMTP_DATEI), encoding="utf-8") as f:
+            self.assertNotIn(geheim, f.read())
+        self.assertEqual(anmeldedienst.smtp_laden(daten)[0]["passwort"], geheim)
+        self.assertNotIn(geheim, json.dumps(anmeldedienst.smtp_anzeige(daten)))
+        self.assertTrue(os.path.exists(os.path.join(daten, anmeldedienst.SMTP_SCHLUESSEL_DATEI)))
+
+    def test_smtp_einrichtung_prueft_eingaben(self):
+        """N15c: Host ohne Schema, Pfad und Zeilenumbruch, Port als Zahl aus SMTP_PORTE, Basis nur https ohne Pfad, keine Steuerzeichen in Benutzer,
+        Absender und Passwort; nichts davon wird gespeichert."""
+        daten = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, daten, True)
+        gut = {"host": "smtp.example.org", "port": 587, "verschluesselung": "starttls", "benutzer": "zeit@example.org", "absender": "",
+               "basis": "https://zeit.example.org", "passwort": "x"}
+        for feld, wert in (("host", "https://smtp.example.org"), ("host", "smtp.example.org/x"), ("host", "a\r\nb"), ("port", 0), ("port", 70000),
+                           ("basis", "http://zeit.example.org"), ("basis", "https://zeit.example.org/a"), ("benutzer", "a\nb"),
+                           ("absender", "a@example.org\r\nBcc: b@example.org"), ("passwort", "a\x00b"), ("verschluesselung", "none")):
+            with self.subTest(feld=feld, wert=wert), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.smtp_speichern(daten, {**gut, feld: wert})
+        self.assertFalse(os.path.exists(os.path.join(daten, anmeldedienst.SMTP_DATEI)))
+
+    def test_smtp_ziel_ohne_ssrf(self):
+        """N8: Der SMTP-Server darf nicht auf diesen Rechner, Link-Local (auch Cloud-Metadaten), 0.0.0.0/:: oder Multicast zeigen, der Port nur
+        SMTP_PORTE (25, 465, 587, 2525) sein; private LAN-Adressen bleiben erlaubt (eigenes Relay). Gilt beim Speichern und für Vorlagen."""
+        daten = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, daten, True)
+        gut = {"host": "smtp.example.org", "port": 587, "verschluesselung": "starttls", "benutzer": "zeit@example.org", "absender": "",
+               "basis": "https://zeit.example.org", "passwort": "x"}
+        for host in ("localhost", "LocalHost", "mail.localhost", "localhost.", "127.0.0.1", "127.8.9.1", "::1", str(ipaddress.ip_address(0xA9FEA9FE)), str(ipaddress.ip_address((0xFE80 << 112) | 1)),   # Cloud-Metadaten und Link-Local als Zahl (Sperrliste der Weitergabe)
+                    
+                     "0.0.0.0", "::", "224.0.0.1", "ff02::1", "::ffff:127.0.0.1"):
+            with self.subTest(host=host), self.assertRaises(anmeldedienst.Ungueltig) as fehler:
+                anmeldedienst.smtp_speichern(daten, {**gut, "host": host})
+            self.assertEqual(str(fehler.exception), anmeldedienst.TEXT_SMTP_ZIEL)
+        for port in (26, 2587, 8080, 6379):
+            with self.subTest(port=port), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.smtp_speichern(daten, {**gut, "port": port})
+        self.assertFalse(os.path.exists(os.path.join(daten, anmeldedienst.SMTP_DATEI)))
+        # private LAN-Adressen als Zahl, nicht als Text: die Weitergabe-Prüfung meldet jede ausgeschriebene 10.x- oder 172.16.x-Adresse
+        for host in (str(ipaddress.ip_address(0x0A000019)), str(ipaddress.ip_address(0xAC100019)), str(ipaddress.ip_address((0xFD00 << 112) | 0x25)), "smtp.example.org"):
+            for port in (25, 465, 587, 2525):
+                anmeldedienst.smtp_speichern(daten, {**gut, "host": host, "port": port})
+        vorlage = {"id": "firma", "name": "Firma", "host": "smtp.example.org", "port": 2525, "verschluesselung": "starttls"}
+        self.assertEqual(anmeldedienst.smtp_vorlage_pruefen(vorlage)["port"], 2525)
+        for falsch in ({"port": 2526}, {"host": "127.0.0.1"}, {"host": "localhost"}):
+            with self.subTest(vorlage=falsch), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.smtp_vorlage_pruefen({**vorlage, **falsch})
+
+    def test_vorlagen_nur_geprueft(self):
+        """N15b: Eine Vorlage (auch aus der eigenen Datei des Admins) kommt nur geprüft in die Oberfläche: Host ohne Schema, Pfad, Leerraum und
+        Zeilenumbruch, nur ssl oder starttls, Port aus SMTP_PORTE, Texte begrenzt; weiter gehen nur die bekannten Felder."""
+        gut = {"id": "firma", "name": "<b>Firma</b>", "host": "smtp.example.org", "port": 465, "verschluesselung": "ssl", "quelle": "x", "geheim": "y"}
+        self.assertEqual(set(anmeldedienst.smtp_vorlage_pruefen(gut)), {"id", "name", "host", "port", "verschluesselung", "benutzer", "hinweis", "nutzbar"})
+        for feld, wert in (("host", "smtp.example.org\r\nBcc: a@example.org"), ("host", "https://smtp.example.org"), ("host", "smtp.example.org/x"),
+                           ("verschluesselung", "none"), ("port", 25.0), ("port", -1), ("hinweis", "x" * 1000)):
+            with self.subTest(feld=feld, wert=wert), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.smtp_vorlage_pruefen({**gut, feld: wert})
+
+    def test_einrichtung_zeigt_vorlagen_ohne_html(self):
+        """Die Einrichtung in der Verwaltung setzt Namen, Hinweise der Vorlagen und gespeicherte Angaben nur maskiert (esc) ein; das Passwortfeld
+        ist nie vorbelegt (nur schreibbar, autocomplete off)."""
+        with open(os.path.join(WURZEL_PROJEKT, "app", "web", "seiten", "einstellungen_geraete.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn("esc(v.name)", js)
+        self.assertIn("esc(v.hinweis)", js)
+        self.assertIn('value="${esc(wert)}"', js)                      # gespeicherte Angaben (smtp_anzeige) nur maskiert in die Felder
+        self.assertNotRegex(js, r'value="\$\{s\.')
+        feld = re.search(r'<input type="password" id="ad-spw"[^>]*>', js)
+        self.assertIsNotNone(feld)
+        self.assertNotIn("value=", feld.group(0))
+        self.assertIn('autocomplete="off"', feld.group(0))             # fremdes Passwort: Browser füllt weder die eigene Anmeldung ein noch ein „starkes Passwort“ (Safari)
+        self.assertNotIn("PFOERTNER_SMTP", js)
+
+    def test_smtp_felder_ohne_anmeldedaten_der_app(self):
+        """N7: Benutzer und Passwort des SMTP-Servers bekommen weder die gespeicherte Anmeldung der App noch ein „starkes Passwort“: eigene
+        name-Attribute, autocomplete off (kein new-password, Safari), und schreibbar erst beim Fokus (readonly füllen Browser und
+        Passwort-Manager nicht still ein; sonst ginge das App-Passwort beim Speichern als SMTP-Passwort hinaus)."""
+        with open(os.path.join(WURZEL_PROJEKT, "app", "web", "seiten", "einstellungen_geraete.js"), encoding="utf-8") as f:
+            js = f.read()
+        with open(os.path.join(WURZEL_PROJEKT, "app", "web", "anlauf.js"), encoding="utf-8") as f:
+            anlauf = f.read()
+        self.assertIn(""""ad-sb", "Benutzer", s.benutzer, ' maxlength="300" name="smtp-benutzer" readonly data-erst-fokus'""", js)
+        feld = re.search(r'<input type="password" id="ad-spw"[^>]*>', js).group(0)
+        for teil in ('name="smtp-passwort"', 'autocomplete="off"', " readonly", " data-erst-fokus"):
+            self.assertIn(teil, feld)
+        self.assertNotIn('autocomplete="new-password"', js)
+        self.assertIn('document.addEventListener("focusin", erstBeimFokus);', anlauf)
+        self.assertIn('e.target.matches?.("[data-erst-fokus]")', anlauf)
+
+
+class AusweichenDesDienstes(unittest.TestCase):
+    """server.erstellen mit ausweichen (Desktop, N2 12.12.2026): Der Dienst weicht auf einen freien Port aus, bleibt auf 127.0.0.1, und HO_HOSTS
+    lässt nur den wirklich belegten Port zu, nie den belegten gemerkten."""
+
+    def test_hosts_nennen_den_echten_port(self):
+        with tempfile.TemporaryDirectory() as t, socket.socket() as fremd:
+            fremd.bind(("127.0.0.1", 0))
+            fremd.listen()
+            belegt = fremd.getsockname()[1]
+            httpd, _ = server.erstellen(t, belegt, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", "geheim", True)
+            try:
+                host, echt = httpd.server_address[:2]
+                erlaubt = httpd.RequestHandlerClass.erlaubte_hosts
+            finally:
+                httpd.server_close()
+        self.assertEqual(host, "127.0.0.1")
+        self.assertNotEqual(echt, belegt)
+        self.assertEqual(erlaubt, frozenset({f"127.0.0.1:{echt}", f"localhost:{echt}"}))
+
+    def test_ohne_ausweichen_bleibt_der_fehler(self):
+        with tempfile.TemporaryDirectory() as t, socket.socket() as fremd:
+            fremd.bind(("127.0.0.1", 0))
+            fremd.listen()
+            with self.assertRaises(OSError):
+                server.erstellen(t, fremd.getsockname()[1], "127.0.0.1", "", "geheim")

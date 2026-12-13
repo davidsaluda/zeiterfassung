@@ -117,12 +117,28 @@ class RingGrenzmarke(unittest.TestCase):
         for grenze in range(50, 101, 5):
             with self.subTest(grenze=grenze):
                 html = ring_html(grenze)
-                text = re.search(r'<polygon [^>]*/><text x="([\d.]+)" y="([\d.]+)" text-anchor="(start|middle|end)">(\d+) %</text>', html)
+                text = re.search(r'<polygon [^>]*/><text x="([\d.]+)" y="([\d.]+)" text-anchor="(start|middle|end)"(?: dominant-baseline="text-(?:before|after)-edge")?>(\d+) %</text>', html)
                 self.assertTrue(text and text[4] == str(grenze), html)
                 x, y = float(text[1]), float(text[2])
                 self.assertTrue(0 <= x <= 128 and 0 <= y <= 128, (x, y))
                 self.assertGreater(math.hypot(x - 64, y - 64), 53)
                 self.assertIn(f'<span class="sr">, Grenze {grenze} %</span>', html)
+
+
+class RingZahlWaechstNachInnen(unittest.TestCase):
+    """N17 c (Bild der Gruppe Übersicht 13.12.2026): Bei Schrift 200 % (Text-Zoom des Geräts vergrößert auch die Zahl der Zeichnung) ragte „80 %“ oben über
+    das Quadrat an den Kartenrand. Die Zahl liegt darum mit ihrem ganzen Schriftkasten an der Kante des Quadrats, an der sie steht, und wächst nur nach
+    innen: oben dominant-baseline „text-before-edge“ an y nahe 0, unten „text-after-edge“ an y nahe 128; seitlich am Rand ausgerichtet (text-anchor)."""
+
+    def test_waechst_nach_innen(self):
+        for grenze in range(50, 101, 5):
+            with self.subTest(grenze=grenze):
+                html = ring_html(grenze)
+                x, y, anker, kante = re.search(r'<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)" dominant-baseline="([\w-]+)">', html).groups()
+                x, y = float(x), float(y)
+                self.assertEqual(anker, "start" if x < 64 else "end")
+                self.assertEqual(kante, "text-before-edge" if y < 64 else "text-after-edge")
+                self.assertTrue(y <= 2 or y >= 126, y)
 
 
 class RingStil(unittest.TestCase):
@@ -267,6 +283,36 @@ class Layoutblock(unittest.TestCase):
     def test_kartentitel_zwei_stufen(self):
         """D23: Etikett der Kachel wie Kartentitel (.card h2): --schrift-5, 600, --tx-2."""
         self.assertRegex(css_start(), r"\.dash\.kachel>span\{order:-1;font-size:var\(--schrift-5\);font-weight:600;")
+
+
+class GrossOhneAmpelfarbe(unittest.TestCase):
+    """Fund D3 (13.12.2026): Der Titel der Hauptkarte (.gross, etwa „Noch nichts eingetragen“) stand immer in Grün, auch neben einem roten Saldo.
+    Grün bedeutet Ampel oder Plus-Saldo; .gross trägt deshalb die Textfarbe, Grün und Rot nur mit Bedeutung (.saldo.plus, .rot)."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Liest grundlage.css ohne Leerraum."""
+        cls.css = "".join(lesen("grundlage.css").split())
+
+    def test_gross_in_textfarbe(self):
+        regel = re.search(r"(?<![\w.-])\.gross\{([^}]*)\}", self.css).group(1)
+        self.assertIn("color:var(--tx)", regel)
+        self.assertNotIn("--ok", regel)
+
+    def test_farbe_nur_mit_bedeutung(self):
+        self.assertIn(".gross.saldo.plus{color:var(--ok-t,var(--ok))}", self.css)
+        self.assertIn(".gross.rot{color:var(--rot-t,var(--rot))}", self.css)
+
+
+class KartentitelOhneHandyRand(unittest.TestCase):
+    """D4 (Prüfung 12.12.2026): Die Grundlage gibt .card>h2 am Handy padding:14px 16px 4px. In den Kacheln „Zu tun“ und „Jahreswechsel“ kam das
+    zum Innenrand der Kachel hinzu, der Titel stand 16 px weiter rechts als alle anderen Kacheltitel. Wie #einrichtung>h2 setzt die Regel padding:0,
+    mit body[data-design] davor, sonst gewänne die Grundlage (höhere Spezifität)."""
+
+    def test_zutun_und_jahreswechsel_ohne_padding(self):
+        regel = re.search(r"body\[data-design\]\.dash:is\(\.zutun,\.jahreswechsel\)h2\{([^}]*)\}", css_start())
+        self.assertIsNotNone(regel)
+        self.assertIn("padding:0;", regel.group(1) + ";")
 
 
 if __name__ == "__main__":

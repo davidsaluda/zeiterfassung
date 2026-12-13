@@ -143,9 +143,18 @@ document.addEventListener("focusin", blattFokusGewechselt);
 if (!history.state) history.replaceState({tiefe: 0}, "");          // erster Eintrag der App in diesem Tab
 verlaufMerken();
 const OHNE_SPERRE = ["syncScannen"];                                // derselbe Knopf beendet das Lesen des QR-Codes
-// Sekundentakt: Ohne laufende Uhr steht alles still (den Wechsel beim Kommen und Gehen zeichnet stempelAnzeige). Bei verborgener App nur die Prüfung
-// der Regelarbeitszeit; gezeichnet wird wieder mit dem ersten Takt nach dem Zurückkommen.
+// Neuer Kalendertag bei sichtbarer App: gemerkte Seiten verwerfen, Stempel-Taste, Pausen-Band und Seite neu zeichnen, damit alles den neuen Tag
+// zeigt. Über eine offene Eingabe wird die Seite nicht gezeichnet (sie ginge verloren); die nächste Seite zeigt den neuen Tag.
+function tagWechselPruefen() {
+  if (document.hidden || !heuteNachziehen()) return;
+  seitenCacheLeeren();
+  stempelAnzeige();
+  if (!eingabeOffen()) zeigen();
+}
+// Sekundentakt: erst der Tageswechsel, sonst steht ohne laufende Uhr alles still (den Wechsel beim Kommen und Gehen zeichnet stempelAnzeige). Bei
+// verborgener App nur die Prüfung der Regelarbeitszeit; gezeichnet wird wieder mit dem ersten Takt nach dem Zurückkommen.
 function sekundenTakt() {
+  tagWechselPruefen();
   if (!stempelDaten || !stempelDaten.laeuft) return;
   regelzeitPruefen();
   if (document.hidden) return;
@@ -158,7 +167,7 @@ setInterval(quoteAmpelLaufend, QUOTE_AMPEL_TAKT);                    // Quote-Am
 setInterval(syncStatusLaufend, SYNC_STATUS_TAKT);                  // Statuszeile der Seite Synchronisieren (darstellung.js)
 if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     // die Übersicht fragt den Stand selbst ab
 // Zurück in der App (alle Fassungen): Stand der Uhr neu holen und, wenn „Gehen“ vergessen scheint, noch einmal fragen
-beimSichtwechsel(() => { if (!document.hidden) { quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
+beimSichtwechsel(() => { if (!document.hidden) { tagWechselPruefen(); quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
 beimSichtwechsel(lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
 beimSichtwechsel(updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
 
@@ -180,6 +189,11 @@ function feldFreiHolen(e) {
   if (e.target.matches?.(FELDER) && !e.target.closest("#blatt")) e.target.scrollIntoView({block: "nearest", inline: "nearest"});
 }
 document.addEventListener("focusin", feldFreiHolen);
+// Felder mit data-erst-fokus (Zugang zum SMTP-Server) werden erst beim Fokus schreibbar: Browser füllen readonly-Felder nicht still mit gespeicherten Anmeldungen.
+function erstBeimFokus(e) {
+  if (e.target.matches?.("[data-erst-fokus]")) e.target.readOnly = false;
+}
+document.addEventListener("focusin", erstBeimFokus);
 // Zeit- und Dauerfelder (data-zeit) beim Verlassen auf hh:mm schreiben (U1: Kurzformen wie 830 oder 1,5). In der Fangphase, damit die eigenen
 // blur-Handler der Formulare (Vorschau, Freigabe) schon den geschriebenen Wert lesen.
 function feldNormieren(e) {
@@ -207,8 +221,8 @@ document.addEventListener("keydown", e => {
 
 api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; die Übersicht fragt selbst
 
-const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, selbstLoeschen, adminLoeschen, adminPasswort, adminSperren, adminRolle, adminNeuAnlegen, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
-const WECHSEL = {abmeldeFrageSchalten, kuerzelSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
+const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminPasswort, adminSperren, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
+const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
 document.addEventListener("click", ev => {
   const e = ev.target.closest && ev.target.closest("[data-klick]");
   if (!e || e.disabled || beschaeftigt(e)) return;

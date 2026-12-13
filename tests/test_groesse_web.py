@@ -394,10 +394,11 @@ GRENZE_GESAMT = 9_400_000
 # die Leitung): gemessen 1 203 421 und 204 258 gzip nach dem Merge von ze-sicherung-0912 (Sicherung ordnen, Sync-Statuszeile),
 # ze-ablage-0912 (Lese-Nachweis, Heimnetz-Frage, verbundene Handys) und ze-tagblatt-0912 (Kurzform der Zeiten, Enter, Attest nachtragen);
 # Inhalt nur Quellen/Bytecode der App bzw. eigene Oberfläche, Abstand rund 3 bzw. 5 %.
+# buendel.css 28 500 -> 29 500 (Release 13.12.2026, Zuwachs aus gewollten Funktionen: Krank-Seite N11, Papierkorb N13, Anmeldung/Mail N14/N15, Brückentage N16, Übersicht N17, Design D1–D40): gemessen 28 613 gzip (doku/messwerte.md, Ladezeit 13.12.); Ladezeit nicht schlechter.
 # buendel.css 26 000 -> 28 500 (Merge 10.12.2026, Zuwachs aus gewollten Funktionen): gemessen 24 346 -> 26 913 gzip nach dem Merge von
 # ze-design-seiten-0912 (Monat, Woche, Tag, Jahr nach Skizze) und 27 124 mit der dreispaltigen Übersicht ab 1600 px (D21); eigene Oberfläche,
 # Abstand rund 5 %. app.zip 1 211 219 und buendel.js 206 693 bleiben unter ihren Grenzen.
-GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_240_000, "buendel.js": 215_000, "buendel.css": 28_500,
+GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_240_000, "buendel.js": 215_000, "buendel.css": 29_500,
            "pyodide/pycryptodome-": 380_000}
 SPERRE_QUELLE = "raise RuntimeError('Quelle statt Bytecode gelesen')\n"
 # Läuft in Pyodide: ersetzt jede Quelle der App durch eine, die abbricht, und startet dann den Rechenkern. Gelingt der Selbsttest, kam alles aus dem Bytecode.

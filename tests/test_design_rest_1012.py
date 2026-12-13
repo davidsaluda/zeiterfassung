@@ -49,8 +49,14 @@ class Befunde(unittest.TestCase):
     def test_datum_im_dateinamen_bricht_nicht_um(self):
         """Schrift 200 %: Der Dateiname unter dem Titel brach in „2026-11- | 18“ um; Bindestriche zwischen Ziffern sind geschützt (U+2011)."""
         js = lesen("seiten/sicherung.js")
-        self.assertIn('const dateiNameAmStueck = name => String(name).replace(/(\\d)-(?=\\d)/g, "$1\\u2011");', js)
+        self.assertIn('const dateiNameAmStueck = name => String(name).replace(/(\\d)-(?=\\d)/g, "$1\\u2011");', lesen("grundlage.js"))   # auch für den Papierkorb der Personen
         self.assertEqual(js.count("Datei: „${dateiNameAmStueck(datei.name)}“"), 2)
+
+    def test_name_im_papierkorb_der_personen_bricht_nicht_um(self):
+        """Pflege 12.12.2026: Die Liste im Papierkorb der Personen zeigt Namen wie „2026-11-18_1200_c3“; bei 200 % Schrift brach er in
+        „2026-11- | 18“ um (Ausnahme in ERLAUBT, gemessen mit --ohne-ausnahme). Wie in der Rückfrage sind die Bindestriche geschützt."""
+        zeile = next(z for z in lesen("seiten/einstellungen_geraete.js").splitlines() if "const korb = (d.papierkorb" in z)
+        self.assertIn("${esc(dateiNameAmStueck(k.name))}", zeile)
 
     def test_blattkopf_im_druck_nicht_fest(self):
         """Druck: Ein fester (sticky) Blattkopf stand auf jeder Seite über dem Inhalt."""

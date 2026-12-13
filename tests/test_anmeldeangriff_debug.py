@@ -160,12 +160,12 @@ class GeraetOffenesKontoTest(AnmeldedienstBasis):
         self.assertEqual(self.geraet(f"offen{konten}", "falsch-123", AD_ADRESSE_A), 429)
 
     def test_person_gesperrt_wie_jedes_konto(self):
-        """Nach Sperre.GRENZE Versuchen ist die Person an dieser Adresse gesperrt (429), wie bei einem Konto mit Passwort."""
-        kennung = self.anlegen("offen", passwort=None)
+        """Nach Sperre.GRENZE Versuchen ist der eingegebene Name an dieser Adresse gesperrt (429), wie bei einem Konto mit Passwort (N14: Sperre je Name)."""
+        self.anlegen("offen", passwort=None)
         self.starten(proxy=AD_PROXY)
         status = [s for s, _ in self.versuche("offen")]
         self.assertEqual(status, [401] * anmeldedienst.Sperre.GRENZE + [429])
-        self.assertTrue(self.pf.sperre_person.gesperrt(kennung + "@" + AD_ADRESSE_A))
+        self.assertTrue(self.pf.sperre_person.gesperrt(anmeldedienst.schluessel_hash("offen") + "@" + AD_ADRESSE_A))
 
     def test_antworten_gleich_offen_fest_unbekannt(self):
         """Offenes Konto, Konto mit Passwort und unbekannter Name: dieselben Antworten (Status und Körper) in derselben Folge."""

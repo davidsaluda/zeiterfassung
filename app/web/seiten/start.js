@@ -32,13 +32,15 @@ function zutunAlleTage() {
 // Knopf zum Ziel eines Eintrags: Seite der App oder genau die Release-Seite bzw. eine Datei daraus aus ZUTUN_RELEASE_DATEIEN (neues Fenster, ohne Opener
 // und Referrer, die Adresse kommt aus der Konstante, nie aus der Antwort); sonst keiner.
 // Einträge zu einer neuen Version (mit e.version) bekommen dazu „Was ist neu?“: Seite der Version im Wiki, bei unlesbarer Nummer die Übersicht.
-function zutunKnopf(e) {
+// Hauptknopf (prim) nur mit haupt: höchstens einer je Karte (Design-Fund D1), sonst Nebenknopf.
+function zutunKnopf(e, haupt) {
   if (!e.knopf) return "";
+  const art = haupt ? "btn prim" : "btn";
   const neu = "version" in e ? wikiLink("Was ist neu?", "/" + (typeof e.version === "string" && ZUTUN_VERSION.test(e.version) ? "Neu-in-" + e.version : "Neuigkeiten"), ' class="btn"') : "";
   const fremd = [ZUTUN_RELEASE, ...ZUTUN_RELEASE_DATEIEN].find(z => z === e.ziel);
-  if (fremd) return `<a class="btn prim" href="${fremd}" target="_blank" rel="noopener noreferrer">${esc(e.knopf)}</a>` + neu;
+  if (fremd) return `<a class="${art}" href="${fremd}" target="_blank" rel="noopener noreferrer">${esc(e.knopf)}</a>` + neu;
   const merken = Array.isArray(e.fehlend) && e.fehlend.length ? ' data-klick="nachtragMerken"' : "";   // „Nachtragen“ öffnet einen fehlenden Tag (U3)
-  return (ZUTUN_ZIEL.test(e.ziel || "") ? `<a class="btn prim" href="${esc(e.ziel)}"${merken}>${esc(e.knopf)}</a>` : "") + neu;
+  return (ZUTUN_ZIEL.test(e.ziel || "") ? `<a class="${art}" href="${esc(e.ziel)}"${merken}>${esc(e.knopf)}</a>` : "") + neu;
 }
 // Menü „Ausblenden“ eines Eintrags (UX-Prüfung 05.12.2026: sonst drei Knöpfe je Eintrag): natives details mit „Später“ und „Nicht mehr zeigen“
 // (das gibt es nicht für rote Einträge); der Name nennt den Eintrag, weil jede Zeile ein solches Menü hat.
@@ -46,13 +48,18 @@ function zutunMehr(e) {
   return `<details class="zt-mehr"><summary aria-label="Ausblenden: ${esc(e.text)}">Ausblenden</summary><div class="knoepfe">`
     + `<button ${kl("zutunSpaeter", e.id)}>Später</button>${e.stufe !== "rot" ? `<button ${kl("zutunAus", e.id)}>Nicht mehr zeigen</button>` : ""}</div></details>`;
 }
-// Karte „Zu tun“: je Eintrag Stufe (Farbe und Text für den Screenreader), Text, ein Hauptknopf zum Ziel und das Menü „Ausblenden“; bei einer neuen
+// Stufe vor dem Text eines Eintrags: Rot und Gelb mit sichtbarem Etikett (Farbe nie allein, D2), „Hinweis“ nur für den Screenreader (sonst ein Etikett an jeder Zeile).
+function zutunStufe(stufe) {
+  return stufe === "info" ? `<span class="sr">${ZUTUN_STUFEN.info}: </span>` : `<span class="zt-stufe">${ZUTUN_STUFEN[stufe]}<span class="sr">:</span></span> `;
+}
+// Karte „Zu tun“: je Eintrag Stufe (Farbe und Etikett, zutunStufe), Text, ein Knopf zum Ziel (Hauptknopf nur beim ersten roten Eintrag) und das Menü „Ausblenden“; bei einer neuen
 // Version dazu einmal die Zeile zur Erlaubnis der Android-App (zutunErlaubnis). Ohne Einträge leer.
 function zutunKarte(antwort) {
   const liste = zutunSichtbar(antwort);
   if (!liste.length) return "";
-  const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"><p><span class="sr">${ZUTUN_STUFEN[e.stufe]}: </span>${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
-    + `${zutunKnopf(e)}${zutunMehr(e)}</div></li>`;
+  const erstRot = liste.find(e => e.stufe === "rot");
+  const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"><p>${zutunStufe(e.stufe)}${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
+    + `${zutunKnopf(e, e === erstRot)}${zutunMehr(e)}</div></li>`;
   return `<section class="card kachel breit zutun" id="zutun" aria-labelledby="zutun-titel"><h2 id="zutun-titel">Zu tun</h2><ul>${liste.map(zeile).join("")}${zutunErlaubnis(liste)}</ul></section>`;
 }
 // Eigene Zeile unter „Zu tun“, solange eine neue Version ansteht (Einträge mit version), „Updates automatisch installieren“ an ist (Feld auto)
@@ -60,8 +67,8 @@ function zutunKarte(antwort) {
 // mit der Erlaubnis (updateErlaubnisPruefen in darstellung.js).
 function zutunErlaubnis(liste) {
   if (!liste.some(e => "version" in e && e.auto !== false) || !updateErlaubnisFehlt()) return "";
-  return `<li class="zt-info update-erlaubnis"><p><span class="sr">${ZUTUN_STUFEN.info}: </span>${UPDATE_ERLAUBNIS_FEHLT}</p>`
-    + `<div class="knoepfe"><button type="button" class="prim" ${kl("updateErlaubnisOeffnen")}>Einstellung öffnen</button></div></li>`;
+  return `<li class="zt-info update-erlaubnis"><p>${zutunStufe("info")}${UPDATE_ERLAUBNIS_FEHLT}</p>`
+    + `<div class="knoepfe"><button type="button" ${kl("updateErlaubnisOeffnen")}>Einstellung öffnen</button></div></li>`;
 }
 // Nimmt einen Eintrag aus der Karte (ohne Neuladen), den letzten samt Karte; der Fokus geht zum nächsten Eintrag. Die Zahl am Symbol sinkt ohne neue Anfrage.
 function zutunWeg(id) {
@@ -104,16 +111,17 @@ async function jahreswechselErledigt(id) {
 }
 
 // ---- Kacheln Heute, Diese Woche, Gleitzeit und Urlaub (Entscheidung des Entwicklers 24.11.2026): eine Angabe je Zeile, Zahl und Einheit nie getrennt
-const HEUTE_KEIN_DIENST = "Heute abwesend", KEIN_ARBEITSTAG = "Kein Arbeitstag", ZAEHLT_FREIZEIT = "zählt zum Freizeitkonto", FREIZEIT_TEXT = "Arbeit an Wochenende und Feiertag";
+const HEUTE_KEIN_DIENST = "Heute abwesend", KEIN_ARBEITSTAG = "Kein Arbeitstag", HEUTE_FREI = "Frei", ZAEHLT_FREIZEIT = "zählt zum Freizeitkonto", FREIZEIT_TEXT = "Arbeit an Wochenende und Feiertag";
 // Saldo mit Vorzeichen in seiner Farbe; id und data-min (ohne laufende Uhr) braucht uebersichtLaufend zum Weiterzählen.
 const saldoLive = (id, min) => `<span id="${id}" class="saldo ${saldoKlasse(min + laufendeMinuten())}" data-min="${min}">${zeitText(min + laufendeMinuten(), true)}</span>`;
 // Gebuchte Minuten mit laufender Uhr, Element mit id und data-min (gleitzeitLaufend zählt weiter).
 const istLive = (id, min) => `<span id="${id}" data-min="${min}">${zeitText(min + laufendeMinuten())}</span>`;
-// Zeichen des längsten Worts: Die Schrift der Art in der Kachel richtet sich danach (start.css), damit kein Wort mitten umbricht.
-const laengstesWort = text => Math.max(...String(text).split(/\s+/).map(w => w.length));
+// Zeichen des längsten Stücks der Art (Wort, an der Fuge mit Trennstrich): Die Schrift in der Kachel richtet sich danach (start.css), damit
+// kein Stück mitten umbricht; meist bleibt sie so groß wie „Frei“.
+const laengstesStueck = art => Math.max(...ARTEN[art].replace(ART_FUGE, "$1- $2").split(/\s+/).map(w => w.length));
 // Art groß mit weichem Trennzeichen an der Wortfuge („Freizeit-|ausgleich“): Bei großer Schrift passt das Wort nicht in die Karte; die Silbentrennung
 // des Browsers (hyphens:auto) fehlt ohne Wörterbuch, der Notbruch (overflow-wrap) trennte sonst mitten in der Silbe (Debugging 30.11.2026).
-const ART_FUGE = /(Erholungs|Freizeit|Sonder)(urlaub|ausgleich)/;
+const ART_FUGE = /(Erholungs|Freizeit|Sonder|Familien|Dienst|Ange)(urlaub|ausgleich|tag|befreiung|sparter)/;
 const artGross = art => esc(ARTEN[art]).replace(ART_FUGE, "$1\u00ad$2");
 // Ist der Tag eine Abwesenheit mit eigener Art (Urlaub, Gleittag, Krank …)? „Krank im Dienst“ ist ein Arbeitstag mit Auffüllung.
 const tagAbwesend = t => !!t.art && t.art !== "krank_dienst" && t.art in ARTEN;
@@ -128,14 +136,21 @@ function fortschritt(ist, soll, live) {
   if (!(soll > 0)) return "";
   return `<div class="k-balken" aria-hidden="true" data-min="${ist}" data-soll="${soll}"${live ? " data-live" : ""}><i data-stil="${fortschrittBreite(ist + (live ? laufendeMinuten() : 0), soll)}"></i></div>`;
 }
+// Zeilen „Nächster Arbeitstag“ und „Mo 14.12. · Soll 08:00“ (am Stück, bricht nie mitten) aus dem Feld naechster des Tagesziels (Server, N17 a);
+// leer ohne nächsten Arbeitstag.
+const naechsterZeile = z => z?.naechster ? `Nächster Arbeitstag<br><span class="am-stueck">${esc(z.naechster.tag)} · Soll ${esc(z.naechster.soll)}</span>` : "";
+// Freier Tag ohne Arbeit und ohne Uhr seit heute: „Frei“ groß statt „00:00“ (N17 a), sonst zählt die Kachel die Zeit wie an einem Arbeitstag.
+const freiOhneArbeit = t => !t.ist_min && !(stempelDaten?.laeuft && stempelDaten.start_datum === t.datum);
 // Kachel „Heute“ (Ziel: Zeit › Tag heute). t: Tag heute aus GET /woche, z: „tagesziel“ derselben Antwort.
-// Abwesenheit: Art groß; Wochenende/Feiertag: gearbeitet groß, kein Saldo; Arbeitstag: gearbeitet, Tagessoll, Saldo heute, Satz des Kerns. Saldo nur
+// Abwesenheit: Art groß, „bis Fr 18.12.“ und der nächste Arbeitstag; freier Tag ohne Arbeit und Uhr: „Frei“, Feiertag, nächster Arbeitstag mit Soll
+// (N17 a); Wochenende/Feiertag mit Arbeit oder Uhr: gearbeitet groß, kein Saldo; Arbeitstag: gearbeitet, Tagessoll, Saldo heute, Satz des Kerns. Saldo nur
 // mit Modul Gleitzeit. Gearbeitet und Saldo zählen mit der laufenden Uhr, an Arbeitstagen auch der Balken zum Tagessoll (Skizze 09.12.2026); der Balken
 // zählt wie Saldo und Satz mit Auffüllung „Krank im Dienst“ und Dienstbefreiung (ist_soll_min).
 function heuteKachel(t, z) {
   const gz = modulAn("gleitzeit");
   let wert, zeilen;
-  if (tagAbwesend(t)) [wert, zeilen] = [`<span class="k-art" data-stil="--zeichen:${laengstesWort(ARTEN[t.art])}">${artGross(t.art)}</span>`, []];
+  if (tagAbwesend(t)) [wert, zeilen] = [`<span class="k-art" data-stil="--zeichen:${laengstesStueck(t.art)}">${artGross(t.art)}</span>`, [z?.abwesend_bis ? `bis ${esc(z.abwesend_bis)}` : "", naechsterZeile(z)]];
+  else if (!t.soll_min && freiOhneArbeit(t)) [wert, zeilen] = [HEUTE_FREI, [t.feiertag ? esc(t.feiertag) : "", naechsterZeile(z) || KEIN_ARBEITSTAG]];
   else if (!t.soll_min) [wert, zeilen] = [istLive("gz-tag", t.ist_min || 0), [modulAn("freizeit") && z?.freizeit ? `${KEIN_ARBEITSTAG} · ${ZAEHLT_FREIZEIT}` : KEIN_ARBEITSTAG, gz && !t.frei && !t.vor_beginn && t.ist_min ? saldoHeute(t) : ""]];
   else [wert, zeilen] = [istLive("gz-tag", t.ist_min || 0), [`von ${einheitFest(zeitText(t.arbeit_min || 0))} Tagessoll`, gz ? saldoHeute(t) : "", zielSatz(t, z)]];
   const balken = !tagAbwesend(t) && t.soll_min ? fortschritt(t.ist_soll_min ?? t.ist_min ?? 0, t.arbeit_min, true) : "";
@@ -155,8 +170,9 @@ function wocheKachel(wo, kw) {
 // gv: gleitzeitVerlauf("woche", …, true), null ohne Bild). Bild (aria-hidden) als eigenes Kind #gz-kachel, Satz für den Screenreader im Zusatz.
 function gleitzeitKachel(gz, gv) {
   const [bild, text] = gv ? gzKachelBild(gv) : ["", ""];
-  const [verlauf, satz] = bild ? [`<div class="mv" id="gz-kachel">${bild}</div>`, `<span class="sr">${text}</span>`] : ["", ""];
-  return kachel("Gleitzeit", `<span class="saldo ${saldoKlasse(gz.konto_min)}">${gz.konto}</span>`, `Stand heute${gz.kappung ? `<br>${esc(gz.kappung.text)}` : ""}${satz}`, WOCHE_GLEITZEIT, "k-gleitzeit", "gleitzeit", verlauf);
+  const [verlauf, satz] = bild ? [`<div class="mv" id="gz-kachel">${bild}</div>`, `<span class="sr" id="gz-kachel-satz">${text}</span>`] : ["", ""];
+  const konto = gz.konto_min + laufendesKonto();                  // läuft mit der Uhr wie „Heute“ (gzKachelLaufend)
+  return kachel("Gleitzeit", `<span id="gz-konto" class="saldo ${saldoKlasse(konto)}" data-min="${Number(gz.konto_min)}" data-gezeigt="${Number(konto)}">${laufendesKonto() ? gzSaldo(konto) : esc(gz.konto)}</span>`, `Stand heute${gz.kappung ? `<br>${esc(gz.kappung.text)}` : ""}${satz}`, WOCHE_GLEITZEIT, "k-gleitzeit", "gleitzeit", verlauf);
 }
 // Kachel „Urlaub“: Rest groß, „von 39 übrig“, Gleittage und Familientage je eine Zeile (nur mit ihrem Modul).
 function urlaubKachel(u) {
@@ -189,26 +205,30 @@ const QUOTE_KACHEL_NAME = "HO-Quote";                                   // Name 
 const QUOTE_TRENNER = " · ";
 // Karte eines Zeitraums (art „monat“ oder „jahr“; Klasse q-<art>: Spalte in start.css): Ring links (nur mit zwei Orten; Anteil, Text, rot, Grenze),
 // daneben Titel als Link (Titel, Ziel, Name für den Screenreader), Ampel (Wort mit Zeichen und Satz, nur mit Grenze, quoteAmpelHtml) und die Zahlen in
-// einer Zeile mit Trennern; Ampel und Zahlen beschreiben den Link (aria-describedby). Mit einem Ort leer (ohne Ring; die Ampel gibt es nur mit Grenze, also zwei Orten). Die Ringfarbe folgt der Ampel
+// kurzen Zeilen (quoteZeilen, N17 c); Ampel und Zahlen beschreiben den Link (aria-describedby). Mit einem Ort leer (ohne Ring; die Ampel gibt es nur mit Grenze, also zwei Orten). Die Ringfarbe folgt der Ampel
 // (grundlage.css), auch wenn der Takt sie umstellt. Den Ring hat mit zwei Orten auch die Jahreskarte ohne Prognose (jahr_prognose null, wenn
 // hochrechnung keine liefert): Die Ist-Quote steht auch ohne Hochrechnung fest, wie im Monat (vorher nur mit Prognose).
 function quoteKarte(art, [titel, ziel, name], ampel, zahlen, [q, quote, rot, grenze]) {
   if (einOrt()) return "";
   const id = `qk-${art}`, kopf = `${kachelKopf(titel, ziel, id, name)}<div id="${id}-w">${ampel}</div>`;
-  return `<div class="card kachel klickbar quote q-${art}">${quoteKopfHtml(q, quote, rot, kopf, `<small id="${id}-z">${zahlen.filter(Boolean).join(QUOTE_TRENNER)}</small>`, "", true, grenze)}</div>`;
+  return `<div class="card kachel klickbar quote q-${art}">${quoteKopfHtml(q, quote, rot, kopf, `<small id="${id}-z">${quoteZeilen(zahlen)}</small>`, "", true, grenze)}</div>`;
 }
-// Zahlen der Monatskarte: HO und Büro (mit zwei Orten), mit Grenze dazu, wie viel HO noch möglich ist (Dauer, in Klammern Tage und Stunden).
+// Zahlen einer Quote-Karte als kurze Zeilen (N17 c): je Zeile ihre Angaben mit Trennern, leere Zeilen fallen weg.
+const quoteZeilen = zeilen => zeilen.map(z => z.filter(Boolean).join(QUOTE_TRENNER)).filter(Boolean).join("<br>");
+// Zahlen der Monatskarte als Zeilen (quoteZeilen): HO und Büro (mit zwei Orten), mit Grenze darunter, wie viel HO noch möglich ist (Dauer, in Klammern
+// Tage und Stunden).
 function quoteZahlenMonat(mo, ho) {
-  const rest = mitGrenze() ? [`noch ${einheitFest(ho.monat_block.rest)} HO möglich (${einheitFest(tage(ho.monat_block.rest_tage))} und ${einheitFest(ho.monat_block.rest_tage_std)})`] : [];
-  return [...(einOrt() ? [] : [`${einheitFest(mo.text.ho)} HO`, `${einheitFest(mo.text.dst)} Büro`]), ...rest];
+  const rest = mitGrenze() ? `noch ${einheitFest(ho.monat_block.rest)} HO möglich (${einheitFest(tage(ho.monat_block.rest_tage))} und ${einheitFest(ho.monat_block.rest_tage_std)})` : "";
+  return [einOrt() ? [] : [`${einheitFest(mo.text.ho)} HO`, `${einheitFest(mo.text.dst)} Büro`], [rest]];
 }
-// Zahlen der Jahreskarte: mit Prognose und Grenze die Quote am Jahresende und die Luft bis zur Grenze (oder zu viel HO), sonst HO und Büro.
+// Zahlen der Jahreskarte als Zeilen (quoteZeilen): mit Prognose und Grenze die Quote am Jahresende, darunter die Luft bis zur Grenze (oder zu viel HO),
+// sonst HO und Büro.
 function quoteZahlenJahr(ja) {
   const jp = ja.jahr_prognose;
-  if (!jp || !mitGrenze()) return einOrt() ? [] : [`${einheitFest(ja.text.ho)} HO`, `${einheitFest(ja.text.dst)} Büro`];
-  const ende = `Prognose Jahresende <b class="${jp.status === "ueber" ? "rot" : ""}">${einheitFest(jp.quote_ende)}</b>`;
-  if (jp.status === "ueber") return [ende, `${einheitFest(jp.reserve + " Std.")} zu viel HO`];
-  return [ende, `${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})`, `Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\u00a0%`];
+  if (!jp || !mitGrenze()) return [einOrt() ? [] : [`${einheitFest(ja.text.ho)} HO`, `${einheitFest(ja.text.dst)} Büro`]];
+  const ende = [`Prognose Jahresende <b class="${jp.status === "ueber" ? "rot" : ""}">${einheitFest(jp.quote_ende)}</b>`];
+  if (jp.status === "ueber") return [ende, [`${einheitFest(jp.reserve + " Std.")} zu viel HO`]];
+  return [ende, [`${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})`, `Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\u00a0%`]];
 }
 // Gruppen der Übersicht (Plan 09.12.2026, D1): direkt aufeinander folgende Kacheln einer Gruppe stehen in einer Hülle, die start.css (Block „Layout
 // der Übersicht“) als Reihe setzt: Kennzahlen Heute, Woche, Gleitzeit; Quote Monat und Jahr; Konten Urlaub, Krank, Freizeitkonto als eine Karte.
@@ -227,7 +247,8 @@ function uebersichtReihe(teile, stand) {
     if (!g) { html.push(teile[ids[i]]); continue; }
     let ende = i;
     while (ende < ids.length && gruppeVon(ids[ende]) === g) ende++;
-    html.push(`<div class="${[GRUPPE_KARTE[g], "kachelreihe", "kachelreihe-" + g].filter(Boolean).join(" ")}" data-stil="--anzahl:${ende - i}">${ids.slice(i, ende).map(id => teile[id]).join("")}</div>`);
+    const teil = ids.slice(i, ende);
+    html.push(`<div class="${[GRUPPE_KARTE[g], "kachelreihe", "kachelreihe-" + g].filter(Boolean).join(" ")}" data-stil="--anzahl:${ende - i}">${teil.map(id => teile[id]).join("")}</div>`);
     i = ende - 1;
   }
   return html.join("");
@@ -283,15 +304,15 @@ function einrichtungSeitHtml(wahl) {
     <div class="knoepfe"><button type="button" ${kl("einrichtungFertig", EI_ZU_STARTWERTEN)}>Fertig, dann zu den Startwerten</button></div>`;
 }
 // Karte „Erster Start“ für den aktuellen Schritt: Titel, Zähler „Schritt 2 von 5“ (ohne Schritt 0) als Hinweis, die Frage des Schritts (Fokus beim Wechsel),
-// Knöpfe in der Folge der Schritt-Dialoge: Weiter bzw. Fertig, Zurück, Überspringen.
+// Kopf und Knöpfe wie „Synchronisieren einrichten“ (D36): Zurück und Überspringen als Textknöpfe, Weiter bzw. Fertig als Hauptknopf zuletzt (im Web rechts).
 function einrichtungKarte() {
   const s = EINRICHTUNG.schritt, folge = einrichtungSchritte(), nr = folge.indexOf(s) + 1, [titel, felder] = einrichtungInhalt(s);
   const weiter = s === 1 && !EINRICHTUNG.pr?.gewaehlt ? "" : s === folge.at(-1) ? `<button class="prim" ${kl("einrichtungFertig")}>Fertig</button>` : `<button class="prim" ${kl("einrichtungWeiter")}>Weiter</button>`;
   return `<section class="card kachel breit einrichtung" id="einrichtung" aria-labelledby="ei-kopf"><h2 id="ei-kopf">Erster Start</h2>${nr ? `<p class="hinweis">Schritt ${nr} von ${folge.length}</p>` : ""}
-    <div><b class="gross" id="ei-titel" tabindex="-1">${titel}</b>${felder}</div><div id="ei-fehler"></div>
-    <div class="knoepfe">${nr > 0 ? `${weiter}<button ${kl("einrichtungZurueck")}>Zurück</button>` : ""}<button class="leise" ${kl("einrichtungUeberspringen")}>Überspringen</button></div></section>`;
+    <div><p id="ei-titel" tabindex="-1">${titel}</p>${felder}</div><div id="ei-fehler"></div>
+    <div class="knoepfe">${nr > 0 ? `<button class="leise" ${kl("einrichtungZurueck")}>Zurück</button>` : ""}<button class="leise" ${kl("einrichtungUeberspringen")}>Überspringen</button>${nr > 0 ? weiter : ""}</div></section>`;
 }
-// Holt die Karte, wenn der Dienst die Einrichtung anbietet (leere App, keine Demo, keine Synchronisierung, noch nicht erledigt); sonst leer.
+// Holt die Karte, wenn der Dienst die Einrichtung anbietet (leere App, keine Demo, kein Synchronisieren, noch nicht erledigt); sonst leer.
 async function einrichtungHtml() {
   if (!DEMO?.leer || DEMO.aktiv) return "";
   if (!await einrichtungOffen()) { EINRICHTUNG = null; return ""; }
@@ -393,7 +414,7 @@ async function seiteStart() {
   const [mo, ja, ho, wo, gz, kr, st, he, zt, jwAntwort, gv, dm] = await Promise.all([api("GET", `/monat/${j}/${m}`), api("GET", `/jahr/${j}`), api("GET", `/horest/${j}/${m}`),
     api("GET", `/woche/${kwJ}/${kw}`), api("GET", "/gleitzeit"), api("GET", `/krank/${j}`), api("GET", "/stempel"), api("GET", "/heute"), zutunLaden(),
     api("GET", "/jahreswechsel").catch(() => null), gleitzeitVerlauf("woche", zeitHeuteIso(), true),   // nur Zusatz: ohne sie bleibt die Übersicht
-    api("GET", "/demo").catch(() => DEMO)]);                           // jedes Mal neu: nach dem ersten Eintrag stimmen Demo-Karte und Einrichtung
+    api("GET", "/demo").catch(() => DEMO)]);   // jedes Mal neu: nach dem ersten Eintrag stimmen Demo-Karte und Einrichtung
   if (mein !== zeigenZaehler) return "";                              // zeigen() verwirft die Seite ohnehin
   DEMO = dm;
   const stempelZiel = hashTeile()[1] === "stempel";                    // Ziel „Gehen nachtragen“ aus „Zu tun“

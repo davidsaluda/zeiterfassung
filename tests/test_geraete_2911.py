@@ -146,9 +146,17 @@ class GeraeteSeite(unittest.TestCase):
                 html = node(f"eigenesGeraetKarte({{plattform: '{plattform}', dieses_geraet: {json.dumps(E)}}})")
                 self.assertIn("<h2>Dieses Gerät</h2>", html)
                 self.assertIn('href="#/sync/geraet"', html)
-                self.assertIn(">012345</a>", html)
+                self.assertIn('<a class="zeile ziel" href="#/sync/geraet"', html)   # D31: ganze Zeile als Ziel, Wert fett wie Name und Fassung
+                self.assertIn("<span>Geräte-ID</span><b>012345</b></a>", html)
+                self.assertNotIn('class="btn"', html)
                 self.assertIn("Gerät 012345", html)
                 self.assertIn(f"<b>{fassung}</b>", html)
+
+    def test_ziel_zeile_mit_pfeil(self):
+        """D31: Die Zeile „Geräte-ID“ ist als Ziel erkennbar (Pfeil ›), Schrift und Linie wie die übrigen Zeilen."""
+        css = re.sub(r"\s+", "", webtext.lesen("seiten/einstellungen.css"))
+        self.assertIn("a.zeile.ziel{color:var(--tx);text-decoration:none}", css)
+        self.assertIn('a.zeile.ziel>b::after{content:"›"', css)
 
     def test_name_beim_server_wenn_angemeldet(self):
         html = node(f"eigenesGeraetKarte({{plattform: 'android', dieses_geraet: {json.dumps(E)}, server_anmeldung: {{angemeldet: true, geraet: 'android Handy'}}}})")

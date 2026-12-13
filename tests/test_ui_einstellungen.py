@@ -385,7 +385,7 @@ class ArbeitszeitAusGemerkterSeite(unittest.TestCase):
     STUBS = """const FELD = () => new Proxy({style: {}, dataset: {}, classList: {add() {}, remove() {}, toggle() {}}}, {get: (t, k) => k in t ? t[k] : "", set: (t, k, v) => (t[k] = v, true)});
 const $ = s => FELD(); const document = {querySelectorAll: () => [], querySelector: () => FELD()};
 let BLATT = "", MELDUNG = ""; const blatt = h => { BLATT = h; }; const toast = t => { MELDUNG = t; }; const toastFehler = t => { MELDUNG = "FEHLER " + t; };
-const formFehler = (b, t) => { MELDUNG = "FEHLER " + t; }; const zutunSicherungTage = k => 0, zutunSaldoGrenze = k => 0, zutunSaldoMinus = k => 0, kappungTag = t => "", blattZu = () => {}, blattWachen = f => {}, eingabenVerwerfenFrage = () => {};"""
+const formFehler = (b, t) => { MELDUNG = "FEHLER " + t; }; const zutunSicherungTage = k => 0, zutunSaldoGrenze = k => 0, zutunSaldoMinus = k => 0, kappungTag = t => "", blattZu = () => {}, blattWachen = f => {}, eingabenVerwerfenFrage = () => {}, gesperrt = f => f;"""
     STANDARD = {"bundesland": "BY", "heiligabend_frei": True, "silvester_frei": True, "himmelfahrt_frei": False, "urlaub_tage": 30, "zusatzurlaub_art": "keiner",
                 "zusatzurlaub_tage": 0, "elternzeit_kuerzen": True, "wochenstunden": 40, "arbeitstage": "0,1,2,3,4", "fasching_std": None, "ho_grenze": 80,
                 "ho_modus": "grenze", "gleittage_max": 12, "familientage_max": 0, "stempel_mitternacht": False, "pausen": [[360, 30]], "regelzeit_an": True,
@@ -408,6 +408,31 @@ const formFehler = (b, t) => { MELDUNG = "FEHLER " + t; }; const zutunSicherungT
         """Ohne Verbindung zeigen beide Knöpfe die Fehlermeldung statt eines Skriptfehlers."""
         for aufruf in ("regelnStandard()", "abschnittBearbeiten(0)"):
             self.assertEqual(self.lauf(f"(async () => {{ await {aufruf}; return MELDUNG; }})()", {}), "FEHLER keine Antwort: GET " + ("/konfig" if aufruf.startswith("regeln") else "/abschnitte"))
+
+
+class AbschnittSpeichernGesperrt(unittest.TestCase):
+    """Fund F26 (12.12.2026): „Speichern“ im Blatt „Neuer Abschnitt“ legte bei Doppelklick zwei Abschnitte an (id 0 = INSERT)."""
+
+    def test_speichern_mit_sperre(self):
+        """Der Knopf ist wie die anderen Speichern-Knöpfe mit gesperrt() verpackt; ein zweiter Tipp während der Anfrage zählt nicht."""
+        self.assertIn('$("#a-ok").onclick = gesperrt(() => abschnittSpeichern(id));', datei("arbeitszeit"))
+
+
+class ListenRandlosAmHandy(unittest.TestCase):
+    """D28: Listen-Hüllen in Karten (Feiertage, Kacheln anpassen, Profile) rücken am Handy nicht zusätzlich ein; ihre Zeilen laufen randlos wie alle Listen."""
+
+    def setUp(self):
+        """Liest einstellungen.css ohne Kommentare und Leerraum."""
+        self.css = re.sub(r"\s+", "", re.sub(r"/\*.*?\*/", "", lesen("seiten/einstellungen.css"), flags=re.S))
+
+    def test_huellen_ohne_einzug(self):
+        """#ft-liste, .anordnen und .profil als Kartenkind bekommen am Handy keinen Rand (die ID im :is schlägt grundlage.css)."""
+        self.assertIn(".card>:is(#ft-liste,.anordnen,.profil)){margin-left:0;margin-right:0}", self.css)
+
+    def test_profil_inhalt_behaelt_einzug(self):
+        """Knöpfe, Beschriftung und Eingabe in .profil rücken weiter 16 px ein, Eingaben bleiben im Rahmen."""
+        self.assertIn("body[data-design=handy]:is(details.einst-gruppe>*:not(summary),.card>.profil>*):not(.zeile){margin-left:var(--a-4);margin-right:var(--a-4)}", self.css)
+        self.assertIn("body[data-design=handy]:is(details.einst-gruppe,.card>.profil)>:is(select,input){width:calc(100%-2*var(--a-4))}", self.css)
 
 
 if __name__ == "__main__":

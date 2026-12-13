@@ -143,7 +143,7 @@ function blockZeileHtml(b, i, vor = "e") {
   const feld = (f, name, platz) => `<div><label for="${id}-${f}">${name}</label><input id="${id}-${f}" data-feld="${f}" data-zeit="${f === "kommen" || f === "gehen" ? "uhr" : f === "dauer" ? "stunden" : "dauer"}" inputmode="numeric" placeholder="${platz}" value="${esc(b[f] || "")}"></div>`;
   const felder = "dauer" in b ? feld("dauer", "Stunden ohne Uhrzeit", "02:00") : feld("kommen", "Kommen", "07:30") + feld("gehen", "Gehen", "12:00") + feld("pause", "Pause", "Regel");
   const echt = b.echt ? ` data-echt="${b.echt.join(",")},${esc(b.kommen)},${esc(b.gehen)}"` : "";   // echte Minuten am Tag einer Zeitumstellung (aufAchse)
-  return `<div class="e-block" role="group" aria-label="Block ${i + 1}"${echt}><div class="e-kopf">${ort}<button type="button" class="leise" data-weg="${i}" aria-label="Block ${i + 1} löschen">Löschen</button></div>
+  return `<div class="e-block" role="group" aria-label="Block ${i + 1}"${echt}><div class="e-kopf">${ort}<button type="button" class="leise gef" data-weg="${i}" aria-label="Block ${i + 1} löschen">Löschen</button></div>
     <div class="reihe">${felder}</div></div>`;
 }
 // Werte einer Zeile der Blockliste (Formular und Blatt eines Eintrags), Zeiten normalisiert; eine Zeile ohne Uhrzeit liefert {art, dauer}.
@@ -157,12 +157,13 @@ function blockLesen(r) {
 // ---- Fehlende Tage nachtragen (U3, Plan 09.12.2026): Ein Tipp auf einen fehlenden Tag unter „Zu tun“ merkt die ganze Liste (nachtragMerken in start.js).
 // Das Tagesblatt bietet dann neben „Speichern“ den Sprung zum nächsten fehlenden Tag, statt über die Übersicht zurückzugehen.
 let nachtragTage = null;                       // gemerkte fehlende Tage (ISO) oder null; gilt nur für das nächste Öffnen
-const NACHTRAG_KNOPF = "Speichern und nächster fehlender Tag";
+const NACHTRAG_KNOPF = "Speichern und weiter";            // kurz: steht im Fuß des Blatts in einer Zeile (Fund D5); das Ziel nennt der Name
+const NACHTRAG_ZIEL = "zum nächsten fehlenden Tag";
 const NACHTRAG_ADRESSE = /^#\/tag\/\d{4}-\d{2}-\d{2}\/bearbeiten$/;   // nur auf dem Weg zum Öffnen eines Tages gilt der Merker noch
 // Vergisst die gemerkten Tage, sobald eine andere Adresse gezeigt wird (Abbruch, anderer Weg); sonst nennte der Knopf später eine überholte Zahl.
 const nachtragVergessen = adresse => { if (!NACHTRAG_ADRESSE.test(adresse)) nachtragTage = null; };
-// Knopf mit der Zahl der übrigen fehlenden Tage; ohne weiteren Tag keiner.
-const nachtragKnopf = rest => rest.length ? `<button type="button" id="e-weiter">${NACHTRAG_KNOPF} (noch ${rest.length})</button>` : "";
+// Knopf mit der Zahl der übrigen fehlenden Tage (Name beginnt mit dem sichtbaren Text, WCAG 2.5.3); ohne weiteren Tag keiner.
+const nachtragKnopf = rest => rest.length ? `<button type="button" id="e-weiter" aria-label="${NACHTRAG_KNOPF} (noch ${rest.length}), ${NACHTRAG_ZIEL}">${NACHTRAG_KNOPF} (noch ${rest.length})</button>` : "";
 // Nächster Tag nach datum aus rest, nach dem letzten wieder der erste.
 const nachtragNaechster = (rest, datum) => rest.find(t => t > datum) || rest[0];
 // Übrige fehlende Tage, wenn das Blatt für datum über die gemerkte Liste geöffnet wird (sonst leer); der Merker gilt danach nicht mehr.
@@ -176,34 +177,20 @@ function nachtragWeiter(datum, rest) {
   nachtragTage = rest;
   location.hash = `#/tag/${nachtragNaechster(rest, datum)}/bearbeiten`;
 }
-// Blatt zum Eintragen und Ändern eines Tages (Entscheidung 26.11.2026) mit zwei Karten: „Art des Tages“ (Knöpfe Homeoffice, Büro, Krank und „Mehr“ mit dem
-// Auswahlfeld aller Arten, dazu Attest, Konto und Hinweis je Art) und „Zeiten“ (Tageserfassung mit den Stunden, Einzelerfassung mit Kommen–Gehen–Pause und Blöcken,
-// Freigabe über der Tagesgrenze nur bei Bedarf, Anmerkung). Ein Knopf belegt nur vor; gespeichert wird mit PUT /tag erst über „Speichern“, danach steht die
-// Rückgängig-Leiste da. Fehler erscheinen im Blatt, die Eingaben bleiben. Am Rechner steht das Formular im Bereich Zeit rechts daneben (#tag-daneben) statt im
-// Blatt: Speichern schließt dann nichts, „Änderungen verwerfen“ setzt nach Rückfrage auf den gespeicherten Stand zurück, die erste Änderung merkt die Spalte als geändert.
-// Im Blatt fragt Schließen (Knopf, Esc, Tipp daneben, Zurück) nach der ersten Änderung dieselbe Rückfrage (blattWachen).
-// neu („+ neuer Eintrag“, Auftrag 29.11.2026): an einem Tag mit Zeit steht gleich ein leerer Block in der Einzelerfassung, wie nach „+ Block“.
-// nachtrag: übrige fehlende Tage (nachtragNehmen), dann steht „Speichern und nächster fehlender Tag“ neben „Speichern“.
-async function tagBearbeiten(datum, neu, nachtrag = []) {
-  const ziel = zeitDaneben() ? document.querySelector("#tag-daneben") : null, w = ziel || document.querySelector("#blatt-inh");
-  if (!ziel && document.querySelector("#tag-daneben")?.dataset.geparkt) zeitDanebenZu();   // das Blatt ersetzt eine am Handy geparkte Spalte, sonst käme deren älterer Stand am Rechner zurück
-  const $ = s => w.querySelector(s);                     // alle Feldzugriffe über die Wurzel des Formulars: Spalte und Blatt stören sich nie
-  // Der Tag kommt aus der zuletzt gezeigten Monats- oder Wochenseite. Kennt die ihn nicht (Aufruf von der Übersicht, anderer Monat, andere Woche),
-  // wird sein Monat geholt: sonst öffnete sich nichts oder ein leeres Formular über einem Tag, der schon Einträge hat.
-  let z = ((window.monatDaten || {}).tage || []).find(x => x.datum === datum);
-  if (!z) {
-    try { const m = await api("GET", `/monat/${+datum.slice(0, 4)}/${+datum.slice(5, 7)}`); window.famAktiv = m.familientage_aktiv; z = m.tage.find(x => x.datum === datum); }
-    catch (e) { toastFehler(e.message); return; }
-  }
-  z = z || {datum, tag: +datum.slice(8), wt: "", ho: "", dst: "", art: "", notiz: "", konto: 0, feiertag: "", soll_zeit: ""};
-  achseMerken(z);                                       // Vorschau am Tag einer Zeitumstellung auf der Achse des Dienstes
-  const optArt = Object.entries(ARTEN).filter(([k]) => (artAn(k) || z.art === k) && (k !== "familientag" || z.art === "familientag" || window.famAktiv) && (k !== "freizeit" || z.art === "freizeit" || !z.frei)).map(([k, v]) => `<option value="${k}" ${z.art === k ? "selected" : ""}>${v}</option>`).join("");
+// Auswahl „Weitere Arten“ des Tages z: die eingeschalteten Arten und die schon gewählte; Familientag nur, wenn aktiv, Freizeitausgleich nicht an freien Tagen.
+function tagArtOptionen(z) {
+  return Object.entries(ARTEN).filter(([k]) => (artAn(k) || z.art === k) && (k !== "familientag" || z.art === "familientag" || window.famAktiv) && (k !== "freizeit" || z.art === "freizeit" || !z.frei)).map(([k, v]) => `<option value="${k}" ${z.art === k ? "selected" : ""}>${v}</option>`).join("");
+}
+// HTML des Tagesblatts für den Tag z (Karten „Art des Tages“ und „Zeiten“, Knöpfe), rein aus den Werten, ohne Ereignisse; tagBearbeiten bindet es.
+// ziel: die Spalte am Rechner oder null (Blatt); nachtrag: übrige fehlende Tage für „Speichern und weiter“.
+function tagFormularHtml(z, datum, ziel, nachtrag) {
+  const optArt = tagArtOptionen(z);
   const mehr = mehrOffen(z.art);
   // Im Blatt steht „Tag leeren“ über der Reihe: „Schließen“ liegt dann ganz unten, wo danach „Weiter bearbeiten“ der Rückfrage steht, nicht ihr roter Knopf.
   // In der Spalte am Rechner bleibt er unter der festen Knopfleiste.
   const leeren = `<button type="button" class="leise gef knopf-weg${ziel ? "" : " ueber"}" id="e-leer">${TAG_LEEREN}</button>`;
   const unter = tagblattUnter(z, zeitHeuteIso());
-  zeigenIn(`<h3>${z.wt} ${z.tag}.${datum.slice(5, 7)}.${datum.slice(0, 4)}</h3>${unter ? `<p class="blatt-unter">${unter}</p>` : ""}${alterTagHinweis(z) ? `<div class="fehler" role="status">${alterTagHinweis(z)}</div>` : ""}${z.feiertag ? `<div class="hinweis">${esc(z.feiertag)}</div>` : ""}${z.frei ? `<p class="hinweis">Arbeitszeit an diesem freien Tag kommt aufs <b>Freizeitkonto</b>, nicht in die Gleitzeit.</p>` : ""}
+  return `<h3>${z.wt} ${z.tag}.${datum.slice(5, 7)}.${datum.slice(0, 4)}</h3>${unter ? `<p class="blatt-unter">${unter}</p>` : ""}${alterTagHinweis(z) ? `<div class="fehler" role="status">${alterTagHinweis(z)}</div>` : ""}${z.feiertag ? `<div class="hinweis">${esc(z.feiertag)}</div>` : ""}${z.frei ? `<p class="hinweis">Arbeitszeit an diesem freien Tag kommt aufs <b>Freizeitkonto</b>, nicht in die Gleitzeit.</p>` : ""}
     <section class="tb-karte" aria-labelledby="e-art-titel"><h4 id="e-art-titel">Art des Tages</h4>
     ${schnellwahlHtml(mehr)}
     <div id="e-mehr"${mehr ? "" : " hidden"}><label for="e-art">Weitere Arten</label><select id="e-art">${optArt}</select></div>
@@ -227,7 +214,87 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
     <div id="frei-zeile"${freigabeNoetig(datum, z.ist_min || 0, z.freigabe) ? "" : " hidden"}><div class="zeile"><span>${freigabeText(datum)}<br><small>sonst verfällt Arbeitszeit über der Tagesgrenze als Kappzeit</small></span><input type="checkbox" id="e-frei" ${z.freigabe ? "checked" : ""} aria-label="${freigabeText(datum)}"></div></div>
     <label for="e-notiz">Anmerkung</label><input id="e-notiz" value="${esc(z.notiz)}"></section>
     <div id="e-fehler"></div>
-    ${ziel ? "" : leeren}<div class="knoepfe"><button class="prim" id="e-ok">Speichern</button>${nachtragKnopf(nachtrag)}<button id="e-zu">${ziel ? ZEIT_VERWERFEN_JA : TAG_SCHLIESSEN}</button></div>${ziel ? leeren : ""}`);
+    ${ziel ? "" : leeren}<div class="knoepfe"><button class="prim" id="e-ok">Speichern</button>${nachtragKnopf(nachtrag)}<button id="e-zu">${ziel ? ZEIT_VERWERFEN_JA : TAG_SCHLIESSEN}</button></div>${ziel ? leeren : ""}`;
+}
+// Leert Kommen, Gehen, Pause und die zwei Blöcke von „Beides“ samt Pausen-Merkern; eine Liste für „+ Block“ (blockAn) und Krank (uhrLeeren).
+function uhrFelderLeeren($) {
+  ["#e-kommen", "#e-gehen", "#e-pause", "#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => { $(id).value = ""; });
+  $("#e-pause").dataset.eigen = $("#e-pause").dataset.regel = "";
+}
+// Blockliste der Einzelerfassung (Wunsch vom 24.11.2026): an einem Tag mit mehreren Einträgen gleich offen, sonst nach „+ Block“; dann gilt sie statt
+// Kommen–Gehen oben. $ und w: Feldzugriff und Wurzel des Formulars, kg: neu rechnen, geaendert: merkt Spalte und Blatt als geändert.
+// Rückgabe: aktiv() (gilt die Liste gerade), hinweis, zeigen, an und daten (für PUT /tag); bindet dazu „+ Block“.
+function blocklisteBinden($, w, datum, kg, geaendert) {
+  let blockModus = false;
+  // Alle Zeilen der Liste (auch leere, zum Neuzeichnen) bzw. nur die ausgefüllten (Rechnen, Speichern); Zeiten wie die übrigen Felder normalisiert.
+  const blockZeilen = () => [...w.querySelectorAll(".e-block")].map(blockLesen);
+  const bloeckeVoll = () => blockZeilen().filter(b => b.kommen || b.gehen || b.dauer);
+  // Hinweis unter der Liste: Arbeitszeit und Pause wie der Dienst sie rechnet, oder der Fehler; die Stunden HO und Büro folgen den Blöcken.
+  const blockHinweis = () => {
+    const l = bloeckeVoll(), r = l.length ? bloeckeRechnen(l, datum, $("#e-frei").checked) : null;
+    if (!r) { $("#e-kg").textContent = "Trag je Block Kommen und Gehen ein. Die Lücke zwischen den Blöcken ist keine Pause."; return; }
+    if (r.fehler) { $("#e-kg").innerHTML = meldung(r.fehler); return; }
+    $("#e-ho").value = r.hoMin ? hhmm(r.hoMin) : ""; $("#e-dst").value = r.dstMin ? hhmm(r.dstMin) : "";
+    $("#e-kg").textContent = `Arbeitszeit ${zeitText(r.hoMin + r.dstMin)} Std. in ${l.length} ${l.length === 1 ? "Block" : "Blöcken"}, Pause ${zeitText(r.pause)} (Lücken zählen an)${r.kapp ? `, Kappzeit ${zeitText(r.kapp)} Std.` : ""}`;
+  };
+  // Zeichnet die Liste neu und bindet ihre Felder; ohne Zeile gilt wieder Kommen–Gehen oben (leer, die Stunden ebenso).
+  const blockZeigen = liste => {
+    blockModus = liste.length > 0;
+    $("#e-liste").innerHTML = liste.map((b, i) => blockZeileHtml(b, i)).join("");
+    if (!blockModus) { $("#e-ho").value = $("#e-dst").value = ""; }
+    $("#e-liste").querySelectorAll("input").forEach(e => e.onblur = kg);
+    $("#e-liste").querySelectorAll("select").forEach(e => e.onchange = kg);
+    $("#e-liste").querySelectorAll("[data-weg]").forEach(b => b.onclick = () => {
+      const l = blockZeilen(); l.splice(+b.dataset.weg, 1); blockZeigen(l); geaendert();
+      (w.querySelector(".e-block input") || $("#e-plus")).focus();
+    });
+    kg();
+  };
+  // Kommen–Gehen oben als Blöcke (bei „Beides“ die zwei Blöcke, ohne Kommen die Stunden als Blöcke ohne Uhrzeit); danach sind die Felder oben leer,
+  // damit nach dem Löschen aller Blöcke nichts Altes bleibt.
+  const blockAn = () => {
+    const ort = artWert("e-ort"), oben = ort === "beides"
+      ? [["ho", "#e-hv", "#e-hb"], ["dst", "#e-dv", "#e-db"]].map(([art, v, b]) => ({art, kommen: zeitNorm($(v).value), gehen: zeitNorm($(b).value), pause: ""})).filter(b => b.kommen)
+      : $("#e-kommen").value ? [{art: ort, kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen ? dauerNorm($("#e-pause").value) : ""}]
+      : [["ho", "#e-ho"], ["dst", "#e-dst"]].map(([art, id]) => ({art, dauer: stundenNorm($(id).value)})).filter(b => minuten(b.dauer) > 0);
+    uhrFelderLeeren($);
+    return oben;
+  };
+  $("#e-plus").onclick = () => {
+    const l = blockModus ? blockZeilen() : blockAn();
+    blockZeigen([...l, {art: l.length ? l[l.length - 1].art : einOrt() || "ho", kommen: "", gehen: "", pause: ""}]);
+    w.querySelector(`#e-b${l.length}-kommen`).focus(); geaendert();
+  };
+  // Angaben der Liste für PUT /tag: ein Block mit Uhrzeit wie bisher als Kommen–Gehen mit Ort, mehrere oder einer ohne Uhrzeit als „eintraege“; ohne Liste nichts.
+  const blockDaten = () => {
+    if (!blockModus) return {};
+    const liste = bloeckeVoll(), [b] = liste;
+    return liste.length > 1 || b?.dauer ? {eintraege: liste} : b ? {kommen: b.kommen, gehen: b.gehen, pause: b.pause, ort: b.art} : {kommen: "", gehen: "", pause: ""};
+  };
+  return {aktiv: () => blockModus, hinweis: blockHinweis, zeigen: blockZeigen, an: blockAn, daten: blockDaten};
+}
+// Blatt zum Eintragen und Ändern eines Tages (Entscheidung 26.11.2026) mit zwei Karten: „Art des Tages“ (Knöpfe Homeoffice, Büro, Krank und „Mehr“ mit dem
+// Auswahlfeld aller Arten, dazu Attest, Konto und Hinweis je Art) und „Zeiten“ (Tageserfassung mit den Stunden, Einzelerfassung mit Kommen–Gehen–Pause und Blöcken,
+// Freigabe über der Tagesgrenze nur bei Bedarf, Anmerkung). Ein Knopf belegt nur vor; gespeichert wird mit PUT /tag erst über „Speichern“, danach steht die
+// Rückgängig-Leiste da. Fehler erscheinen im Blatt, die Eingaben bleiben. Am Rechner steht das Formular im Bereich Zeit rechts daneben (#tag-daneben) statt im
+// Blatt: Speichern schließt dann nichts, „Änderungen verwerfen“ setzt nach Rückfrage auf den gespeicherten Stand zurück, die erste Änderung merkt die Spalte als geändert.
+// Im Blatt fragt Schließen (Knopf, Esc, Tipp daneben, Zurück) nach der ersten Änderung dieselbe Rückfrage (blattWachen).
+// neu („+ neuer Eintrag“, Auftrag 29.11.2026): an einem Tag mit Zeit steht gleich ein leerer Block in der Einzelerfassung, wie nach „+ Block“.
+// nachtrag: übrige fehlende Tage (nachtragNehmen), dann steht „Speichern und weiter“ (zum nächsten fehlenden Tag) bei „Speichern“.
+async function tagBearbeiten(datum, neu, nachtrag = []) {
+  const ziel = zeitDaneben() ? document.querySelector("#tag-daneben") : null, w = ziel || document.querySelector("#blatt-inh");
+  if (!ziel && document.querySelector("#tag-daneben")?.dataset.geparkt) zeitDanebenZu();   // das Blatt ersetzt eine am Handy geparkte Spalte, sonst käme deren älterer Stand am Rechner zurück
+  const $ = s => w.querySelector(s);                     // alle Feldzugriffe über die Wurzel des Formulars: Spalte und Blatt stören sich nie
+  // Der Tag kommt aus der zuletzt gezeigten Monats- oder Wochenseite. Kennt die ihn nicht (Aufruf von der Übersicht, anderer Monat, andere Woche),
+  // wird sein Monat geholt: sonst öffnete sich nichts oder ein leeres Formular über einem Tag, der schon Einträge hat.
+  let z = ((window.monatDaten || {}).tage || []).find(x => x.datum === datum);
+  if (!z) {
+    try { const m = await api("GET", `/monat/${+datum.slice(0, 4)}/${+datum.slice(5, 7)}`); window.famAktiv = m.familientage_aktiv; z = m.tage.find(x => x.datum === datum); }
+    catch (e) { toastFehler(e.message); return; }
+  }
+  z = z || {datum, tag: +datum.slice(8), wt: "", ho: "", dst: "", art: "", notiz: "", konto: 0, feiertag: "", soll_zeit: ""};
+  achseMerken(z);                                       // Vorschau am Tag einer Zeitumstellung auf der Achse des Dienstes
+  zeigenIn(tagFormularHtml(z, datum, ziel, nachtrag));
   // Schreibt das Formular in die Spalte (eine Karte neben der Ansicht, ohne Blatt) oder ins Blatt.
   function zeigenIn(html) {
     if (!ziel) { blatt(html); blattWachen(() => zeitVerwerfenFrage(datum)); return; }
@@ -295,9 +362,9 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   // Rechnet aus Kommen, Gehen und Pause (bei „Beides“ aus den beiden Blöcken) die Arbeitszeit und füllt Felder und Hinweis.
   const kgRechnen = () => {
     gehenUngueltig(false);
-    $("#e-klassisch").hidden = blockModus;
-    $("#e-ho").readOnly = $("#e-dst").readOnly = blockModus;          // mit Blockliste rechnet die App die Stunden
-    if (blockModus) { blockHinweis(); return; }
+    $("#e-klassisch").hidden = blockliste.aktiv();
+    $("#e-ho").readOnly = $("#e-dst").readOnly = blockliste.aktiv();          // mit Blockliste rechnet die App die Stunden
+    if (blockliste.aktiv()) { blockliste.hinweis(); return; }
     const mitBloecken = artWert("e-ort") === "beides";
     $("#e-bloecke").style.display = mitBloecken ? "" : "none";
     w.querySelectorAll(".e-kg-feld").forEach(e => e.style.display = mitBloecken ? "none" : "");
@@ -330,57 +397,10 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   $("#e-frei").addEventListener("change", kg);
   ["#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => $(id).onblur = kg);
   w.querySelectorAll("#e-ort button").forEach(b => b.addEventListener("click", kg));
-  // Blockliste (Wunsch vom 24.11.2026): an einem Tag mit mehreren Einträgen gleich offen, sonst nach „+ Block“; dann gilt sie statt Kommen–Gehen oben.
-  let blockModus = false;
   const geaendert = () => w.oninput?.();                // auch Änderungen ohne Eingabe-Ereignis (Knöpfe, Blöcke) merken Spalte und Blatt
-  // Alle Zeilen der Liste (auch leere, zum Neuzeichnen) bzw. nur die ausgefüllten (Rechnen, Speichern); Zeiten wie die übrigen Felder normalisiert.
-  const blockZeilen = () => [...w.querySelectorAll(".e-block")].map(blockLesen);
-  const bloeckeVoll = () => blockZeilen().filter(b => b.kommen || b.gehen || b.dauer);
-  // Hinweis unter der Liste: Arbeitszeit und Pause wie der Dienst sie rechnet, oder der Fehler; die Stunden HO und Büro folgen den Blöcken.
-  const blockHinweis = () => {
-    const l = bloeckeVoll(), r = l.length ? bloeckeRechnen(l, datum, $("#e-frei").checked) : null;
-    if (!r) { $("#e-kg").textContent = "Trag je Block Kommen und Gehen ein. Die Lücke zwischen den Blöcken ist keine Pause."; return; }
-    if (r.fehler) { $("#e-kg").innerHTML = meldung(r.fehler); return; }
-    $("#e-ho").value = r.hoMin ? hhmm(r.hoMin) : ""; $("#e-dst").value = r.dstMin ? hhmm(r.dstMin) : "";
-    $("#e-kg").textContent = `Arbeitszeit ${zeitText(r.hoMin + r.dstMin)} Std. in ${l.length} ${l.length === 1 ? "Block" : "Blöcken"}, Pause ${zeitText(r.pause)} (Lücken zählen an)${r.kapp ? `, Kappzeit ${zeitText(r.kapp)} Std.` : ""}`;
-  };
-  // Zeichnet die Liste neu und bindet ihre Felder; ohne Zeile gilt wieder Kommen–Gehen oben (leer, die Stunden ebenso).
-  const blockZeigen = liste => {
-    blockModus = liste.length > 0;
-    $("#e-liste").innerHTML = liste.map((b, i) => blockZeileHtml(b, i)).join("");
-    if (!blockModus) { $("#e-ho").value = $("#e-dst").value = ""; }
-    $("#e-liste").querySelectorAll("input").forEach(e => e.onblur = kg);
-    $("#e-liste").querySelectorAll("select").forEach(e => e.onchange = kg);
-    $("#e-liste").querySelectorAll("[data-weg]").forEach(b => b.onclick = () => {
-      const l = blockZeilen(); l.splice(+b.dataset.weg, 1); blockZeigen(l); geaendert();
-      (w.querySelector(".e-block input") || $("#e-plus")).focus();
-    });
-    kg();
-  };
-  // Kommen–Gehen oben als Blöcke (bei „Beides“ die zwei Blöcke, ohne Kommen die Stunden als Blöcke ohne Uhrzeit); danach sind die Felder oben leer,
-  // damit nach dem Löschen aller Blöcke nichts Altes bleibt.
-  const blockAn = () => {
-    const ort = artWert("e-ort"), oben = ort === "beides"
-      ? [["ho", "#e-hv", "#e-hb"], ["dst", "#e-dv", "#e-db"]].map(([art, v, b]) => ({art, kommen: zeitNorm($(v).value), gehen: zeitNorm($(b).value), pause: ""})).filter(b => b.kommen)
-      : $("#e-kommen").value ? [{art: ort, kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen ? dauerNorm($("#e-pause").value) : ""}]
-      : [["ho", "#e-ho"], ["dst", "#e-dst"]].map(([art, id]) => ({art, dauer: stundenNorm($(id).value)})).filter(b => minuten(b.dauer) > 0);
-    ["#e-kommen", "#e-gehen", "#e-pause", "#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => { $(id).value = ""; });
-    $("#e-pause").dataset.eigen = $("#e-pause").dataset.regel = "";
-    return oben;
-  };
-  $("#e-plus").onclick = () => {
-    const l = blockModus ? blockZeilen() : blockAn();
-    blockZeigen([...l, {art: l.length ? l[l.length - 1].art : einOrt() || "ho", kommen: "", gehen: "", pause: ""}]);
-    w.querySelector(`#e-b${l.length}-kommen`).focus(); geaendert();
-  };
-  // Angaben der Liste für PUT /tag: ein Block mit Uhrzeit wie bisher als Kommen–Gehen mit Ort, mehrere oder einer ohne Uhrzeit als „eintraege“; ohne Liste nichts.
-  const blockDaten = () => {
-    if (!blockModus) return {};
-    const liste = bloeckeVoll(), [b] = liste;
-    return liste.length > 1 || b?.dauer ? {eintraege: liste} : b ? {kommen: b.kommen, gehen: b.gehen, pause: b.pause, ort: b.art} : {kommen: "", gehen: "", pause: ""};
-  };
+  const blockliste = blocklisteBinden($, w, datum, kg, geaendert);
   // Liste gleich offen mit mehreren Einträgen, davon einer mit Uhrzeit (nur Stunden ohne Uhrzeit bleiben in den Feldern „Stunden“ oben)
-  if ((z.eintraege?.length || 0) > 1 && z.eintraege.some(e => e.kommen)) { blockAn(); blockZeigen(bloeckeAusTag(z)); } else kg();
+  if ((z.eintraege?.length || 0) > 1 && z.eintraege.some(e => e.kommen)) { blockliste.an(); blockliste.zeigen(bloeckeAusTag(z)); } else kg();
   if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (!ziel) blattWache = null; }   // der leere Block ist im Blatt noch keine Änderung
   // Speichert den Tag, schließt das Blatt, bietet Rückgängig an (text: Meldung der Leiste), zeichnet neu und setzt den Fokus zurück auf den Tag.
   // knopf: der sendende Knopf, an dem eine Meldung ohne Feld hängt (formFehler). Rückgabe true, wenn gespeichert; bei einem Fehler bleiben Blatt und Eingaben.
@@ -404,7 +424,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   const formWerte = () => {
     let art = $("#e-art").value; const attest = $("#e-attest").value;
     if (attest && art === "krank") art = "krank_attest";
-    return {ho: stundenNorm($("#e-ho").value), dst: stundenNorm($("#e-dst").value), kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen || (artWert("e-ort") === "beides" && $("#e-kommen").value) ? dauerNorm($("#e-pause").value) : "", ort: artWert("e-ort"), art, notiz: $("#e-notiz").value, konto: +($("#e-konto").value || 0), freigabe: $("#e-frei").checked, attest: KRANK_ARTEN.includes(art) ? attest : "", befreit: ART_MIT_ZEIT.includes(art) ? stundenNorm($("#e-befreit").value) : "", ...blockDaten()};
+    return {ho: stundenNorm($("#e-ho").value), dst: stundenNorm($("#e-dst").value), kommen: zeitNorm($("#e-kommen").value), gehen: zeitNorm($("#e-gehen").value), pause: $("#e-pause").dataset.eigen || (artWert("e-ort") === "beides" && $("#e-kommen").value) ? dauerNorm($("#e-pause").value) : "", ort: artWert("e-ort"), art, notiz: $("#e-notiz").value, konto: +($("#e-konto").value || 0), freigabe: $("#e-frei").checked, attest: KRANK_ARTEN.includes(art) ? attest : "", befreit: ART_MIT_ZEIT.includes(art) ? stundenNorm($("#e-befreit").value) : "", ...blockliste.daten()};
   };
   $("#e-ok").onclick = gesperrt(() => senden(formWerte()));
   if (nachtrag.length) $("#e-weiter").onclick = gesperrt(async () => { if (await senden(formWerte())) nachtragWeiter(datum, nachtrag); });
@@ -417,14 +437,13 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   };
   // Leert Kommen, Gehen, Pause, die zwei Blöcke von „Beides“ und die Blockliste (Krank: ganzer Tag ohne Zeiten).
   const uhrLeeren = () => {
-    ["#e-kommen", "#e-gehen", "#e-pause", "#e-hv", "#e-hb", "#e-dv", "#e-db"].forEach(id => { $(id).value = ""; });
-    $("#e-pause").dataset.eigen = $("#e-pause").dataset.regel = "";
-    if (blockModus) blockZeigen([]);
+    uhrFelderLeeren($);
+    if (blockliste.aktiv()) blockliste.zeigen([]);
   };
   // Tipp auf Homeoffice, Büro oder Krank: belegt Art, Ort und Stunden vor (schnellVorbelegung), speichert nichts und merkt die Spalte als geändert.
   const schnellWaehlen = art => {
     if (art === "mehr") { mehrSchalten(); return; }
-    const f = {ho: stundenNorm($("#e-ho").value), dst: stundenNorm($("#e-dst").value), uhr: blockModus || !!$("#e-kommen").value};
+    const f = {ho: stundenNorm($("#e-ho").value), dst: stundenNorm($("#e-dst").value), uhr: blockliste.aktiv() || !!$("#e-kommen").value};
     const v = schnellVorbelegung(art, f, dauerMinuten(z.soll_zeit) || 0, $("#e-attest").value);   // Tagessoll, nicht Soll fürs Konto (an Urlaub 0)
     if (v.uhrLeeren) uhrLeeren();
     $("#e-art").value = v.art; $("#e-ho").value = v.ho; $("#e-dst").value = v.dst;

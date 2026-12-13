@@ -4,7 +4,8 @@
 Der Anmeldedienst lauscht auf HOST:PORT (Vorgabe 0.0.0.0:8000), meldet Personen an (Auswahl aus der Liste der Anzeigenamen und Passwort) und leitet
 jede Anfrage mit gültiger Sitzung an den unveränderten Dienst dieser Person weiter (`python -u /app/server.py`, eigener Datenordner, nur 127.0.0.1).
 Neue Personen legen sich auf der Anmeldeseite selbst an („Neu anlegen“); ihr Dienst startet sofort.
-Nur Python-Standardbibliothek, keine Verbindungen nach außen, es werden keine E-Mails verschickt.
+Nur Python-Standardbibliothek, keine Verbindungen nach außen außer zum SMTP-Server, den der Admin selbst einträgt (Bestätigung der Adresse beim
+Neu anlegen, „Passwort vergessen“; ohne SMTP-Server werden keine E-Mails verschickt).
 
 Befehle (im Container per `docker exec -it`):
   python anmeldedienst.py                                         Dienst starten
@@ -24,17 +25,22 @@ PFOERTNER_INTERN_HOST (Adresse der internen Anschlüsse, Vorgabe 127.0.0.1),
 PFOERTNER_INTERN_TOKEN (optional: die internen Anschlüsse nehmen dann nur Anfragen mit „Authorization: Bearer <Token>“),
 PFOERTNER_UEBERNAHME (beim Start anlegen: „benutzer=ordner[@anschluss][!admin],…“, Ordner unter /uebernahme oder PFOERTNER_PERSONEN),
 PFOERTNER_PAPIERKORB (Daten gelöschter Personen, Vorgabe /ablage/papierkorb; auf demselben Mount wie PFOERTNER_PERSONEN),
-PFOERTNER_PROXY (Adresse des eigenen Proxys: von ihm gilt der letzte Eintrag von X-Forwarded-For für Sperren).
+PFOERTNER_PROXY (Adresse des eigenen Proxys: von ihm gilt der letzte Eintrag von X-Forwarded-For für Sperren),
+Den E-Mail-Versand richtet nur die Verwaltung der App ein (Datei smtp.json im Datenordner, siehe smtp_speichern), nie die Umgebung.
 Jeder PFOERTNER_-Name gilt auch als ANMELDEDIENST_<gleiche Endung>; ist dieser gesetzt, gewinnt er.
 """
 import base64
 import concurrent.futures
 import contextlib
+import email.message
+import email.utils
 import errno
 import filecmp
+import functools
 import getpass
 import hashlib
 import hmac
+import importlib.util
 import html
 import http.client
 import io
@@ -42,12 +48,15 @@ import ipaddress
 import json
 import os
 import pathlib
+import queue
 import re
 import secrets
 import shutil
 import signal
+import smtplib
 import socket
 import sqlite3
+import ssl
 import stat
 import string
 import subprocess
@@ -88,6 +97,7 @@ KORB_ZEIT = "%Y-%m-%d_%H%M"                                # Name im Papierkorb:
 KORB_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})_(?:" + ID_MUSTER.pattern + ")")
 ADMIN_ZUSATZ = "!admin"                                    # in PFOERTNER_UEBERNAHME: dieser Eintrag wird Admin
 BENUTZER_MIN, BENUTZER_MAX = 3, 80
+EINGABE_MAX = 4 * BENUTZER_MAX                             # längere Eingaben im Anmeldefeld treffen niemanden: Normalform nur über kurzem Text
 BENUTZER_NAME = re.compile(r"[a-z0-9._-]+")
 BENUTZER_MAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 ANZEIGENAME_MAX = 80                                       # so lang wie ein Benutzername: der ist die Vorgabe für den Anzeigenamen
@@ -109,6 +119,7 @@ BEKANNT_MARKE_DAUER = 90 * 24 * 3600                       # Inhaber-Token ohne 
 BEKANNT_MARKE = re.compile(r"([0-9]{1,12})\.([0-9a-f]{64})")
 PERSON_KOPF = "X-Zeiterfassung-Person"                     # Anzeigename (URL-codiert) auf Antworten mit Sitzung: die App zeigt dann „Abmelden“
 BENUTZER_KOPF = "X-Zeiterfassung-Benutzer"                 # Benutzername (URL-codiert), damit die App ihn zum Ändern zeigen kann
+MAIL_KOPF = "X-Zeiterfassung-Mail"                         # E-Mail-Adresse zum Anmelden (URL-codiert), nur wenn gesetzt: die App zeigt sie zum Ändern
 ADMIN_KOPF = "X-Zeiterfassung-Admin"                       # "1", wenn die angemeldete Person Admin ist (die App zeigt dann die Verwaltung)
 # Einmal-Code nach Zurücksetzen oder Wiederherstellen, nur für den Admin; als Kopf, weil der Körper dieser Wege {"ok": true} bleibt (Alt-Vertrag)
 CODE_KOPF = "X-Zeiterfassung-Code"
@@ -116,13 +127,52 @@ CODE_FELD = "code"
 CODE_BYTES = 12                                            # secrets.token_urlsafe: 16 Zeichen
 CODE_DAUER = 72 * 3600                                     # so lange gilt ein Einmal-Code; danach gibt ein Admin oder der Befehl einmal-code einen neuen
 # Auf jeder 401 des Dienstes beide mit demselben Wert: die App unterscheidet so Anmeldung und abgemeldetes Gerät; installierte Apps lesen nur den alten
+# E-Mail (Entscheidung des Entwicklers 12.12.2026, N15): nur über den SMTP-Server des Admins, nur verschlüsselt, nur Bestätigung und Zurücksetzen
+SMTP_ARTEN = {"ssl": 465, "starttls": 587}                     # Verschlüsselung -> Vorgabe-Anschluss; unverschlüsselt gibt es nicht
+SMTP_PORTE = frozenset({25, 465, 587, 2525})                   # nur SMTP-Anschlüsse (N8): sonst taugte der Versand zum Abtasten anderer Dienste
+SMTP_DATEI = "smtp.json"                                       # im Datenordner (N15c): Einrichtung aus der Verwaltung, Passwort nur verschlüsselt
+SMTP_SCHLUESSEL_BYTES = 32                                     # AES-256
+SMTP_SCHLUESSEL_DATEI = ".smtp_schluessel"                     # daneben, eigene Datei: AES-256-Schlüssel des Passworts (hex), nur für den Besitzer
+SMTP_PASSWORT_MAX = 256
+SMTP_KOPF_FELDER = ("host", "port", "art", "benutzer")         # das Passwort gilt nur zusammen mit diesen Angaben (geprüft beim Entschlüsseln)
+AES_DATEI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "daten", "aes.py")   # Repo: ../app, Container: /app
+TESTMAIL_ABSTAND = 30.0                                        # Sekunden: höchstens eine Test-Mail je Admin in dieser Zeit
+SMTP_HOST_MUSTER = re.compile(r"[A-Za-z0-9.:-]{1,253}")        # Name oder IP, nie Leerraum oder Zeilenumbruch
+MAIL_ZEIT = 20                                                 # Sekunden je Schritt mit dem SMTP-Server
+MAIL_WARTESCHLANGE = 100                                       # so viele Aufträge warten höchstens auf den Versand; mehr fallen weg (Flut)
+LINK_BYTES = 32                                                # secrets.token_urlsafe(32): 43 Zeichen, Form wie GERAET_SCHLUESSEL
+ZURUECKSETZEN_DAUER = 3600                                     # so lange gilt ein Link „Passwort vergessen“
+VERGESSEN_GRENZE, VERGESSEN_DAUER = 3, 3600.0                  # höchstens 3 Anfragen je Adresse und je Person in einer Stunde
+FELD_ZURUECKSETZEN = "zuruecksetzen"                           # in der Person: Liste von {"hash": sha256 des Links, "bis": Unix-Zeit} (alt: ein Objekt)
+ZURUECKSETZEN_LINKS = 2                                        # so viele Links „Passwort vergessen“ gelten zugleich; ein neuer ersetzt keinen gültigen
+WEG_ZURUECKSETZEN = "zuruecksetzen"
+BESTAETIGEN_DAUER = 24 * 3600                                  # so lange gilt ein Link zum Bestätigen der Adresse
+# SMTP-Vorlagen (N15b): mitgeliefert neben dieser Datei, eigene gleichnamig im Datenordner (ergänzen oder ersetzen per id)
+SMTP_VORLAGEN_DATEI = "smtp_vorlagen.json"
+SMTP_VORLAGEN_MITGELIEFERT = os.path.join(os.path.dirname(os.path.abspath(__file__)), SMTP_VORLAGEN_DATEI)
+VORLAGE_ID_MUSTER = re.compile(r"[a-z0-9_-]{1,40}")
+VORLAGE_NAME_MAX, VORLAGE_TEXT_MAX = 80, 300                    # Zeichen für name bzw. benutzer und hinweis (Fremdtext aus der eigenen Datei)
+VORLAGE_FELDER = ("id", "name", "host", "port", "verschluesselung", "benutzer", "hinweis", "nutzbar")   # nur diese gehen an die Oberfläche
+SMTP_EHLO_NAME = "localhost"                                   # EHLO ohne eigenen Rechnernamen: verrät keine interne Adresse, keine Namensauflösung ohne Zeitlimit
+ERNEUT_NACH = 300                                              # frühestens dann geht an dieselbe Adresse ein neuer Bestätigungslink
+AUSSTEHEND = "ausstehend"                                      # in der Liste: Anlagen, die auf ihre Bestätigung warten (keine Personen)
+ANLAGEN_JE_ADRESSE = 3                                         # so viele Anlagen mit verschiedenen Angaben warten je Adresse (N4: keine fremde blockiert sie)
+AUSSTEHEND_MAX = 2 * MAX_PERSONEN                              # so viele warten höchstens zugleich; sie verfallen nach BESTAETIGEN_DAUER
+AUFRAEUMEN_TAKT = 3600.0                                       # so oft räumt die Post abgelaufene Anlagen weg (auch wenn nichts zu senden ist)
+FELD_LINK = "link"                                             # in einer ausstehenden Anlage: {"hash", "bis"} wie FELD_ZURUECKSETZEN
+WEG_BESTAETIGEN = "bestaetigen"
+FELD_MAIL_BESTAETIGT = "mail_bestaetigt"                       # in der Person: Merker, die Adresse ist per Link bestätigt (nur dorthin gehen Mails)
+FELD_MAIL_NEU = "mail_neu"                                     # in der Person: neue Adresse bis zum Link {"adresse", "hash", "bis", "gesendet", "fehler"}
+MAIL_NEU_FEHLER_MAX = 5                                        # so viele falsche Passwörter am Link einer neuen Adresse, dann ist sie verworfen
+LINK_FELD = "t"                                                # Abfrage- und Formularfeld mit dem Token eines Links
 KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst"
 KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner"
-EIGENE_KOEPFE = frozenset(k.lower() for k in (PERSON_KOPF, BENUTZER_KOPF, ADMIN_KOPF, CODE_KOPF, KOPF_DIENST, KOPF_DIENST_ALT))   # kommen nie vom Dienst
+EIGENE_KOEPFE = frozenset(k.lower() for k in (PERSON_KOPF, BENUTZER_KOPF, MAIL_KOPF, ADMIN_KOPF, CODE_KOPF, KOPF_DIENST, KOPF_DIENST_ALT))   # kommen nie vom Dienst
 NICHT_WEITERGEBEN = EIGENE_KOEPFE | {"server"}                 # Server nennt sonst, was der Dienst dahinter ist (z. B. „BaseHTTP Python/3.15.2“)
 SITZUNG_DAUER = 30 * 24 * 3600
 SITZUNGEN_JE_PERSON = 20                                   # mehr Geräte hat niemand; die älteste Sitzung der Person fällt weg
 SITZUNGEN_DATEI = "sitzungen.json"                         # neben der Liste: Anmeldungen überleben einen Neustart (nur sha256 der Cookie-Werte)
+UMZUG_DATEIEN = (SITZUNGEN_DATEI, SMTP_DATEI, SMTP_SCHLUESSEL_DATEI)   # Dateien neben der Liste, die der Umzug mitnimmt (Versand geht danach weiter)
 SPERREN_DATEI = "sperren.json"                             # daneben (seit 10.12.2026, S16): gesetzte Sperren gegen Raten überleben einen Neustart
 SITZUNG_SCHLUESSEL = re.compile(r"[0-9a-f]{64}")           # sha256-hex eines Cookie-Werts
 VERLAENGERN_NACH = 24 * 3600                               # gleitende Verlängerung höchstens einmal am Tag (so oft wird die Datei geschrieben)
@@ -188,9 +238,12 @@ HSTS = "max-age=31536000"                                  # ohne includeSubDoma
 CSP = "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 CSS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "anmeldedienst.css")
 
-TEXT_FALSCH = "Das Passwort stimmt nicht."
+# Anmelden und Geräte-Anmeldung: immer derselbe Text, ob es den Namen gibt, die Person gesperrt oder das Passwort falsch ist (keine Aufzählung)
+TEXT_FALSCH = "Benutzername/E-Mail oder Passwort falsch."
+TEXT_PASSWORT_FALSCH = "Das Passwort stimmt nicht."         # Bestätigung mit dem eigenen Passwort (angemeldet, der Name steht fest)
 TEXT_KEINE_PERSON = "Gerade kann sich hier niemand anmelden."
 TEXT_ERSTE_PERSON = "Erste Person anlegen: sie wird Admin."
+TEXT_NEU_MAIL_GESTOERT = "E-Mail-Versand gestört – Passwort neu eintragen"
 TEXT_NEU_ZU = "Neu anlegen ist gerade abgeschaltet. Bitte bei einer Person melden, die hier verwaltet."
 TEXT_KEIN_ADMIN = "Das dürfen nur Admins."
 TEXT_LETZTER_ADMIN = "Das ist der letzte Admin. Bitte vorher eine andere Person zum Admin machen."
@@ -227,9 +280,16 @@ TEXT_HOSTS_LEER = ("Anmeldedienst: HO_HOSTS ist leer, die Seite antwortet nur un
 TEXT_NICHT_GEFUNDEN = "Nicht gefunden"
 TEXT_BENUTZER = (f"Der Benutzername braucht {BENUTZER_MIN} bis {BENUTZER_MAX} Zeichen: nur a\u2060–\u2060z, 0\u2060–\u20609, Punkt, Unterstrich und Bindestrich, "
                  "oder eine E-Mail-Adresse.")
+TEXT_BENUTZER_MIT_VERSAND = (f"Der Benutzername braucht {BENUTZER_MIN} bis {BENUTZER_MAX} Zeichen: nur a\u2060–\u2060z, 0\u2060–\u20609, Punkt, Unterstrich "
+                             "und Bindestrich. Deine E-Mail-Adresse kommt in das eigene Feld.")   # Neu anlegen mit Versand: kein @ (TEXT_BENUTZER_OHNE_AT)
+LABEL_BENUTZER, LABEL_BENUTZER_MIT_VERSAND = "Benutzername oder E-Mail", "Benutzername"
 TEXT_BENUTZER_DOPPELT = "Diesen Benutzernamen gibt es schon. Bitte einen anderen wählen."
 # Neu anlegen ist ohne Anmeldung offen: dort nie sagen, dass ein Name vergeben ist (Benutzernamen können E-Mail-Adressen sein)
+TEXT_BENUTZER_OHNE_AT = "Bitte einen Benutzernamen ohne @ wählen. Deine E-Mail-Adresse gehört in das Feld E-Mail."   # Neu anlegen mit Versand
 TEXT_BENUTZER_NICHT_FREI = "Diesen Benutzernamen kann man nicht nehmen. Bitte einen anderen wählen."
+TEXT_MAIL = f"Die E-Mail-Adresse braucht ein @ mit einem Namen davor und einer Domain mit Punkt dahinter, höchstens {BENUTZER_MAX} Zeichen."
+TEXT_MAIL_DOPPELT = "Diese E-Mail-Adresse oder diesen Benutzernamen hat schon eine andere Person. Bitte eine andere Adresse wählen."
+TEXT_MAIL_NICHT_FREI = "Diese E-Mail-Adresse kann man nicht nehmen. Bitte eine andere wählen."   # Neu anlegen: nie sagen, dass sie vergeben ist
 TEXT_VOLL = "Es sind schon {anzahl} Personen angelegt, mehr geht nicht."
 TEXT_NAME_DOPPELT = "Diesen Anzeigenamen gibt es schon. Bitte einen anderen wählen."
 TEXT_NAME_LAENGE = f"Der Anzeigename braucht 1 bis {ANZEIGENAME_MAX} Zeichen."
@@ -245,6 +305,79 @@ TEXT_BESCHAEFTIGT = "Gerade viel zu tun. Bitte gleich noch einmal versuchen."
 TEXT_NUR_LESEN = "Hier geht nur Lesen."
 TEXT_INTERN_TOKEN = "Für diesen Anschluss fehlt das Token (Authorization: Bearer, siehe PFOERTNER_INTERN_TOKEN)."
 TEXT_INTERN = "Interner Fehler"
+LOG_SMTP_KAPUTT = "Anmeldedienst: E-Mail-Versand aus: {grund}"
+LOG_SMTP_AUS = "Anmeldedienst: E-Mail-Versand ausgeschaltet"
+LOG_VORLAGEN = "Anmeldedienst: SMTP-Vorlagen in {datei} nicht gelesen ({grund}), sie fehlen in der Auswahl."
+TEXT_VORLAGE = "Vorlage ungültig: {feld}"
+LOG_MAIL_AN = "Anmeldedienst: E-Mail-Versand eingerichtet ({art} zu {host}:{port})"
+LOG_MAIL_FEHLER = "Anmeldedienst: E-Mail nicht verschickt ({fehler})"
+LOG_AUSSTEHEND_VOLL = "Anmeldedienst: zu viele Anlagen warten auf ihre Bestätigung, die älteste verdrängt"
+LOG_MAIL_VOLL = "Anmeldedienst: zu viele E-Mails auf einmal, ein Auftrag verworfen"
+TEXT_SMTP_ART = "Die Verschlüsselung muss SSL/TLS oder STARTTLS sein."
+TEXT_SMTP_HOST = "Der SMTP-Server braucht einen Namen oder eine IP-Adresse, ohne https://, Pfad und Leerzeichen."
+TEXT_SMTP_PORT = f"Der Port muss {', '.join(map(str, sorted(SMTP_PORTE)[:-1]))} oder {max(SMTP_PORTE)} sein."
+TEXT_SMTP_ZIEL = "Dieser SMTP-Server ist nicht erlaubt: nicht dieser Rechner, keine Link-Local- oder Multicast-Adresse."
+TEXT_SMTP_BENUTZER = f"Der Benutzer darf höchstens {VORLAGE_TEXT_MAX} Zeichen haben, ohne Zeilenumbruch."
+TEXT_SMTP_ABSENDER = "Absender fehlt oder ist keine E-Mail-Adresse (leer: der Benutzer, wenn er eine Adresse ist)."
+TEXT_SMTP_PASSWORT = f"Das Passwort darf höchstens {SMTP_PASSWORT_MAX} Zeichen haben, ohne Zeilenumbruch."
+TEXT_SMTP_PASSWORT_NEU = "Server, Port, Verschlüsselung oder Benutzer geändert: Bitte das Passwort neu eintragen."
+TEXT_SMTP_PASSWORT_KAPUTT = "Das gespeicherte Passwort lässt sich nicht mehr lesen. Bitte das Passwort neu eintragen."
+TEXT_SMTP_DATEI_KAPUTT = "Die gespeicherte Einrichtung ist nicht lesbar. Bitte die Angaben neu speichern."
+TEXT_SMTP_OHNE_AES = "Auf diesem Server fehlt die Verschlüsselung (OpenSSL). Das Passwort lässt sich nicht sicher speichern."
+TEXT_BASIS = "Die öffentliche Adresse muss mit https:// beginnen, ohne Pfad, Abfrage und Benutzer (z. B. https://zeit.example)."
+TEXT_LINK_UNGUELTIG = "Dieser Link gilt nicht (mehr): abgelaufen, schon benutzt oder unvollständig."
+TEXT_VERGESSEN_GESENDET = ("Wenn es zu dieser Angabe ein Konto mit bestätigter E-Mail-Adresse gibt, ist eine Mail mit einem Link unterwegs. "
+                           f"Er gilt {ZURUECKSETZEN_DAUER // 60} Minuten. Bitte auch im Spam-Ordner nachsehen.")
+TEXT_PASSWORT_GEAENDERT = "Dein Passwort ist geändert. Angemeldete Browser und Geräte müssen sich neu anmelden."
+TITEL_VERGESSEN = "Passwort vergessen"
+TITEL_BESTAETIGEN = "Konto bestätigen"
+TEXT_BESTAETIGEN_KONTO = ("Fast fertig: Gib zur Sicherheit das Passwort ein, das du beim Neu anlegen gewählt hast. Dann ist dein Konto aktiv, "
+                          "und du bist angemeldet.")
+KNOPF_BESTAETIGEN_KONTO = "Konto bestätigen und anmelden"
+TEXT_BESTAETIGEN_MAIL = "Gib zur Sicherheit dein Passwort ein. Dann gilt deine neue E-Mail-Adresse."
+KNOPF_BESTAETIGEN_MAIL = "E-Mail-Adresse bestätigen"
+TEXT_MAIL_BESTAETIGT = "Deine neue E-Mail-Adresse gilt jetzt, auch zum Anmelden."
+TEXT_ERNEUT_WARTEN = f"Gerade ist schon ein Link unterwegs. Ein neuer geht frühestens nach {ERNEUT_NACH // 60} Minuten."
+BETREFF_MAIL_NEU = "Zeiterfassung: neue E-Mail-Adresse bestätigen"
+MAIL_NEU = string.Template("""Hallo,
+
+du möchtest diese E-Mail-Adresse für die Zeiterfassung nutzen. Bitte bestätige sie über diesen Link:
+
+$link
+
+Der Link gilt $stunden Stunden und nur einmal. Warst du das nicht, ignoriere diese Mail; dann bleibt alles, wie es ist.
+""")
+TEXT_KEIN_VERSAND = "Der E-Mail-Versand ist nicht eingerichtet."
+TEXT_TESTMAIL_WARTEN = f"Gerade ist eine Test-Mail unterwegs. Die nächste geht nach {int(TESTMAIL_ABSTAND)} Sekunden."
+TEXT_TESTMAIL_OHNE_ADRESSE = "Für die Test-Mail braucht dein Konto eine bestätigte E-Mail-Adresse."
+TEXT_TESTMAIL_FEHLER = "Der SMTP-Server hat die Test-Mail nicht angenommen. Einzelheiten stehen im Protokoll des Containers."
+BETREFF_TESTMAIL = "Zeiterfassung: Test-Mail"
+MAIL_TEST = string.Template("""Hallo $name,
+
+das ist die Test-Mail aus der Verwaltung der Zeiterfassung. Der E-Mail-Versand funktioniert.
+""")
+TEXT_MAIL_PFLICHT = "Bitte eine E-Mail-Adresse eingeben: Dorthin kommt der Link, mit dem du dein Konto bestätigst."
+TEXT_NEU_GESENDET = ("Fast geschafft: Wir haben eine Mail an {mail} geschickt, falls die Adresse noch nicht verwendet wird. Bitte den Link darin "
+                     f"innerhalb von {BESTAETIGEN_DAUER // 3600} Stunden öffnen; erst dann ist dein Konto aktiv. Bitte auch im Spam-Ordner nachsehen.")
+BETREFF_BESTAETIGEN = "Zeiterfassung: E-Mail-Adresse bestätigen"
+MAIL_BESTAETIGEN = string.Template("""Hallo,
+
+bitte bestätige deine E-Mail-Adresse für die Zeiterfassung. Erst danach ist dein Konto aktiv:
+
+$link
+
+Der Link gilt $stunden Stunden und nur einmal. Hast du dich nicht angemeldet, ignoriere diese Mail; dann entsteht kein Konto.
+""")
+TITEL_ZURUECKSETZEN = "Neues Passwort"
+BETREFF_ZURUECKSETZEN = "Zeiterfassung: Passwort zurücksetzen"
+MAIL_ZURUECKSETZEN = string.Template("""Hallo $name,
+
+für dein Konto bei der Zeiterfassung wurde ein neues Passwort angefordert. Über diesen Link legst du es fest:
+
+$link
+
+Der Link gilt $minuten Minuten und nur einmal. Hast du nichts angefordert, ignoriere diese Mail; dein Passwort bleibt dann, wie es ist.
+""")
 TEXT_PROXY_LEER = ("Anmeldedienst: PFOERTNER_PROXY ist nicht gesetzt. Steht ein Proxy davor, seine Adresse eintragen: sonst zählen Sperren "
                    "für alle zusammen und /health nennt auch von innen nur Status und Version.")
 TEXT_PROXY_FEHLT = ("Anmeldedienst: Anfragen kommen über einen Proxy, PFOERTNER_PROXY ist aber nicht gesetzt. "
@@ -308,9 +441,9 @@ $inhalt
 </html>
 """)
 ANMELDEN = string.Template("""$meldung<form method="post" action="/anmelden">
-<fieldset>
-<legend>Wer bist du?</legend>
-$namen</fieldset>
+<label for="benutzer">Benutzername oder E-Mail</label>
+<input id="benutzer" name="benutzer" value="$benutzer" autocomplete="username" autocapitalize="none"
+ spellcheck="false" maxlength="$max" required$benutzer_extra>
 <label for="passwort">Passwort</label>
 <p class="hinweis" id="$hinweis_id">$hinweis</p>
 <input id="passwort" name="passwort" type="password" autocomplete="current-password"$passwort_extra>
@@ -323,7 +456,6 @@ NIEMAND_NEU = '<p><a class="knopf" href="/neu">Neu anlegen</a></p>'
 NEU_ZU = f"""<p>{TEXT_NEU_ZU}</p>
 <p><a href="/anmelden">Zurück zur Anmeldung</a></p>"""
 ERSTE = f'<p class="hinweis-gross">{TEXT_ERSTE_PERSON}</p>\n'
-NAME = string.Template('<label class="person"><input type="radio" name="kennung" value="$kennung"$gewaehlt required> $name</label>\n')
 PASSWOERTER = string.Template("""<label for="passwort">Passwort (mindestens $min Zeichen)</label>
 <input id="passwort" name="passwort" type="password" autocomplete="new-password" minlength="$min" required$passwort_extra>
 <label for="passwort2">Passwort wiederholen</label>
@@ -331,22 +463,55 @@ PASSWOERTER = string.Template("""<label for="passwort">Passwort (mindestens $min
 """)
 FESTLEGEN = string.Template("""$meldung<p>Für $name ist noch kein Passwort festgelegt. Bitte jetzt eines festlegen.</p>
 <form method="post" action="/anmelden">
-<input type="hidden" name="kennung" value="$kennung">
+<input type="hidden" name="benutzer" value="$benutzer">
 <input type="hidden" name="code" value="$code">
 $passwoerter<button type="submit">Passwort festlegen und anmelden</button>
 </form>
-<p><a href="/anmelden">Andere Person wählen</a></p>""")
+<p><a href="/anmelden">Zurück zur Anmeldung</a></p>""")
 NEU = string.Template("""$erste$meldung<form method="post" action="/neu">
-<label for="benutzer">Benutzername oder E-Mail</label>
+<label for="benutzer">$benutzer_label</label>
 <p class="hinweis" id="$hinweis_id">$hinweis</p>
 <input id="benutzer" name="benutzer" value="$benutzer" autocomplete="username" autocapitalize="none"
  spellcheck="false" maxlength="$max" required$benutzer_extra>
 <label for="anzeige">Anzeigename (freiwillig)</label>
 <input id="anzeige" name="anzeige" value="$anzeige" autocomplete="nickname" maxlength="$max"$anzeige_extra>
-$passwoerter<button type="submit">Anlegen und anmelden</button>
+<label for="mail">$mail_label</label>
+<input id="mail" name="mail" type="email" value="$mail" autocomplete="email" autocapitalize="none"
+ spellcheck="false" maxlength="$max"$mail_extra>
+$passwoerter<button type="submit">$knopf</button>
 </form>
 $zurueck""")
 ZURUECK = '<p><a href="/anmelden">Zurück zur Anmeldung</a></p>'
+MAIL_FREIWILLIG = "E-Mail-Adresse (freiwillig, zum Anmelden)"
+MAIL_PFLICHT = "E-Mail-Adresse (dorthin kommt der Link zum Bestätigen)"
+KNOPF_NEU, KNOPF_NEU_MAIL = "Anlegen und anmelden", "Anlegen und Link schicken"
+VERGESSEN_LINK = '<p><a href="/passwort-vergessen">Passwort vergessen?</a></p>\n'
+VERGESSEN = string.Template("""$meldung<p>Gib deinen Benutzernamen oder deine E-Mail-Adresse ein. Hat dein Konto eine bestätigte E-Mail-Adresse,
+schicken wir dorthin einen Link für ein neues Passwort.</p>
+<form method="post" action="/passwort-vergessen">
+<label for="benutzer">Benutzername oder E-Mail</label>
+<input id="benutzer" name="benutzer" value="$benutzer" autocomplete="username" autocapitalize="none"
+ spellcheck="false" maxlength="$max" required$benutzer_extra>
+<button type="submit">Link schicken</button>
+</form>
+""" + ZURUECK)
+VERGESSEN_GESENDET = f'<p role="status">{TEXT_VERGESSEN_GESENDET}</p>\n' + ZURUECK
+ZURUECKSETZEN = string.Template(f"""$meldung<p>Bitte ein neues Passwort festlegen.</p>
+<form method="post" action="/{WEG_ZURUECKSETZEN}">
+<input type="hidden" name="{LINK_FELD}" value="$token">
+$passwoerter<button type="submit">Passwort speichern</button>
+</form>
+""" + ZURUECK)
+BESTAETIGEN = string.Template(f"""$meldung<p>$text</p>
+<form method="post" action="/{WEG_BESTAETIGEN}">
+<input type="hidden" name="{LINK_FELD}" value="$token">
+<label for="passwort">Passwort</label>
+<input id="passwort" name="passwort" type="password" autocomplete="current-password" required$passwort_extra>
+<button type="submit">$knopf</button>
+</form>
+""")
+MAIL_BESTAETIGT = f'<p role="status">{TEXT_MAIL_BESTAETIGT}</p>\n<p><a class="knopf" href="/">Zur Zeiterfassung</a></p>'
+PASSWORT_GEAENDERT = f'<p role="status">{TEXT_PASSWORT_GEAENDERT}</p>\n<p><a class="knopf" href="/anmelden">Zur Anmeldung</a></p>'
 
 GEMEINSAM_FELD = "gemeinsam"                               # Häkchen beim Abmelden: auch die Marke „bekannter Browser“ löschen
 SPEICHER_LOESCHEN = '"storage"'                            # Clear-Site-Data beim Abmelden am gemeinsamen Rechner (nur unter HTTPS wirksam), auch für andere Personen in diesem Browser
@@ -361,8 +526,11 @@ MELDUNG = string.Template(f'<p class="meldung" role="alert" id="{MELDUNG_ID}">$t
 BENUTZER_HINWEIS_ID = "benutzer-hinweis"
 PASSWORT_HINWEIS_ID = "passwort-hinweis"
 # Feld, an dem eine Meldung beim Neu anlegen hängt (Fokus, aria-invalid); alle übrigen Meldungen betreffen den Benutzernamen.
+# Neu anlegen ist ohne Anmeldung offen: dort heißt „vergeben“ nur „kann man nicht nehmen“ (keine Aufzählung von Namen und Adressen)
+NICHT_FREI = {TEXT_BENUTZER_DOPPELT: TEXT_BENUTZER_NICHT_FREI, TEXT_MAIL_DOPPELT: TEXT_MAIL_NICHT_FREI}
 FEHLER_FELD = {TEXT_PASSWORT_KURZ: "passwort", TEXT_PASSWORT_UNGLEICH: "passwort",
-               TEXT_NAME_DOPPELT: "anzeige", TEXT_NAME_LAENGE: "anzeige", TEXT_NAME_ZEICHEN: "anzeige"}
+               TEXT_NAME_DOPPELT: "anzeige", TEXT_NAME_LAENGE: "anzeige", TEXT_NAME_ZEICHEN: "anzeige",
+               TEXT_MAIL: "mail", TEXT_MAIL_NICHT_FREI: "mail", TEXT_MAIL_PFLICHT: "mail"}
 
 
 class Eingabefehler(Exception):
@@ -542,7 +710,7 @@ def name_pruefen(name) -> str:
 
 
 def _name_frei(personen: list, name: str, ausser: str = "") -> None:
-    """Die Anmeldeseite zeigt die Anzeigenamen zur Auswahl: keiner darf doppelt vorkommen (auch nicht in anderer Schreibweise). ausser: ID der Person selbst."""
+    """Anzeigenamen stehen in der Verwaltung und beim Abmelden: keiner darf doppelt vorkommen (auch nicht in anderer Schreibweise). ausser: ID der Person selbst."""
     if any(_vergleichbar(p["anzeigename"]) == _vergleichbar(name) and p["kennung"] != ausser for p in personen):
         raise Ungueltig(TEXT_NAME_DOPPELT)
 
@@ -550,6 +718,65 @@ def _name_frei(personen: list, name: str, ausser: str = "") -> None:
 def _vergleichbar(name: str) -> str:
     """Name zum Vergleichen: Unicode-Normalform NFKC und ohne Groß/klein (Vollbreite, ß/ss und zusammengesetzte Umlaute sehen gleich aus)."""
     return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold())
+
+
+def mail_pruefen(mail) -> str:
+    """Freiwillige E-Mail-Adresse zum Anmelden, vergleichbar gemacht (_vergleichbar: klein, Vollbreite und andere Unicode-Varianten wie ASCII).
+    Leer: keine Adresse. Sonst Form BENUTZER_MAIL, höchstens BENUTZER_MAX Zeichen, nie in Form einer ID. Kein Text oder Regelverstoß: Ungueltig."""
+    if not isinstance(mail, str):
+        raise Ungueltig(TEXT_MAIL)
+    mail = _vergleichbar(mail.strip())
+    if mail and (len(mail) > BENUTZER_MAX or not BENUTZER_MAIL.fullmatch(mail) or ID_MUSTER.fullmatch(mail)):
+        raise Ungueltig(TEXT_MAIL)
+    return mail
+
+
+def _anmeldenamen(person: dict) -> set:
+    """Die Namen, mit denen sich die Person anmeldet: Benutzername und, wenn gesetzt, E-Mail-Adresse (vergleichbar gemacht).
+    Ein von Hand in die Liste geschriebenes mail, das kein Text ist, zählt nicht (sonst scheiterte jede Anmeldung aller Personen)."""
+    mail = person.get("mail")
+    return {person["benutzer"], _vergleichbar(mail) if isinstance(mail, str) and mail else person["benutzer"]}
+
+
+def _anmeldename_frei(personen: list, namen: set, text: str, ausser: str = "") -> None:
+    """Keiner der namen ist Benutzername oder E-Mail-Adresse einer anderen Person (sonst träfe eine Anmeldung zwei Personen).
+    ausser: ID der Person selbst. Sonst Ungueltig(text)."""
+    if any(namen & _anmeldenamen(p) for p in personen if p["kennung"] != ausser):
+        raise Ungueltig(text)
+
+
+def mail_pflicht(mail) -> str:
+    """Adresse, die es geben muss (Neu anlegen mit E-Mail-Versand): gültig (mail_pruefen) und nicht leer, sonst Ungueltig(TEXT_MAIL_PFLICHT).
+    Ob sie frei ist, prüft erst die Post (keine Aufzählung)."""
+    adresse = mail_pruefen(mail)
+    if not adresse:
+        raise Ungueltig(TEXT_MAIL_PFLICHT)
+    return adresse
+
+
+def neue_mail(personen: list, mail, ausser: str = "") -> str:
+    """E-Mail-Adresse einer Person: gültig (mail_pruefen) und frei (_anmeldename_frei). -> die Adresse, "" für keine; Ungueltig bei Regelverstoß."""
+    mail = mail_pruefen(mail)
+    if mail:
+        _anmeldename_frei(personen, {mail}, TEXT_MAIL_DOPPELT, ausser)
+    return mail
+
+
+def anmeldename(eingabe) -> str:
+    """Eingegebener Name (Benutzername, E-Mail-Adresse oder ID) zum Suchen und als Sperrschlüssel: ohne Leerraum am Rand, vergleichbar
+    (_vergleichbar). Kein Text oder länger als EINGABE_MAX: "" (trifft niemanden, die Normalform rechnet nie über langen Eingaben)."""
+    if not isinstance(eingabe, str) or len(eingabe) > EINGABE_MAX:
+        return ""
+    return _vergleichbar(eingabe.strip())
+
+
+def person_zum_namen(personen: list, name: str):
+    """Die Person zum Namen aus anmeldename: ID, Benutzername oder E-Mail-Adresse; None ohne Treffer. Die ID gewinnt: Ein alter Benutzername,
+    der wie die ID einer anderen Person aussieht, trifft nie diese Person."""
+    if not name:
+        return None
+    return (next((p for p in personen if p["kennung"] == name), None)
+            or next((p for p in personen if name in _anmeldenamen(p)), None))
 
 
 def neue_id(personen: list, geloescht=()) -> str:
@@ -564,25 +791,27 @@ def neue_namen(personen: list, benutzer, anzeige: str) -> tuple:
     """Benutzer- und Anzeigename einer neuen Person: gültig (benutzer_pruefen, name_pruefen; Anzeigename Vorgabe = Benutzername) und noch frei.
     -> (Benutzername, Anzeigename); Ungueltig bei Regelverstoß."""
     name = benutzer_pruefen(benutzer)
-    if any(p["benutzer"] == name for p in personen):
-        raise Ungueltig(TEXT_BENUTZER_DOPPELT)
+    _anmeldename_frei(personen, {name}, TEXT_BENUTZER_DOPPELT)
     anzeigename = name_pruefen(anzeige.strip() or name)
     _name_frei(personen, anzeigename)
     return name, anzeigename
 
 
 def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str = "", port: int = None, runden: int = RUNDEN,
-                   intern: int = None, kennung: str = None, belegt: frozenset = frozenset(), admin: bool = None, einmal_hash: str = None) -> dict:
+                   intern: int = None, kennung: str = None, belegt: frozenset = frozenset(), admin: bool = None, einmal_hash: str = None,
+                   mail: str = "", bestaetigt: bool = False) -> dict:
     """Legt eine Person an (ID im Feld „kennung“, neu erzeugt, wenn nicht gegeben). Benutzername eindeutig, Anzeigename Vorgabe = ganzer Benutzername,
     Datenordner absolut und noch keiner anderen Person zugeordnet, höchstens MAX_PERSONEN. passwort None: erst beim ersten Anmelden festlegen.
     intern: optionaler Anschluss ohne Anmeldung (z. B. für Home Assistant), darf keinen anderen Anschluss doppeln.
     belegt: weitere Anschlüsse, die nicht in der Liste stehen (laufende Dienste schon gelöschter Personen).
     admin: True/False ausdrücklich; None = Admin nur, wenn es die erste Person ist (sonst gäbe es niemanden, der verwaltet).
     einmal_hash: nur mit passwort None, sha256 des Einmal-Codes, ohne den sich das Passwort nicht festlegen lässt (Wiederherstellen).
-    -> die neue Person; Ungueltig bei Regelverstoß."""
-    if passwort is not None:
+    mail: freiwillige E-Mail-Adresse zum Anmelden (neue_mail); bestaetigt: sie ist per Link bestätigt (mail_bestaetigt).
+    passwort darf auch der fertige Hash sein (dict aus passwort_hash, aufbewahrt bis zur Bestätigung per Mail). -> die neue Person; Ungueltig bei Regelverstoß."""
+    if isinstance(passwort, str):
         passwort_gueltig(passwort)
-    geheim = passwort_hash(passwort, runden) if passwort is not None else {"passwort_offen": True}   # rechnen vor der Sperre: sie hält nur kurz
+    geheim = ({"passwort_offen": True} if passwort is None else dict(passwort) if isinstance(passwort, dict)
+              else passwort_hash(passwort, runden))       # rechnen vor der Sperre: sie hält nur kurz
     if passwort is None and einmal_hash:
         geheim.update(code_felder(einmal_hash))
 
@@ -594,6 +823,7 @@ def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str
         if len(personen) >= MAX_PERSONEN:
             raise Ungueltig(TEXT_VOLL.format(anzahl=MAX_PERSONEN))
         name, anzeigename = neue_namen(personen, benutzer, anzeige)
+        adresse = neue_mail(personen, mail)
         if not os.path.isabs(ordner):
             raise Ungueltig("Der Datenordner muss ein absoluter Pfad sein.")
         if any(os.path.normpath(p["ordner"]) == os.path.normpath(ordner) for p in personen):
@@ -606,6 +836,9 @@ def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str
                   "port": anschluss, **geheim}
         if intern is not None:
             person["intern"] = intern
+        if adresse:
+            person["mail"] = adresse
+            _merker(person, FELD_MAIL_BESTAETIGT, bestaetigt)
         if admin or (admin is None and not personen):
             person["admin"] = True
         personen.append(person)
@@ -715,11 +948,87 @@ def passwort_eintragen(pfad: str, kennung: str, neu: dict, nur_offen: bool = Fal
             raise Ungueltig(TEXT_FALSCH)
         if nur_offen:
             code_pruefen(person, code)
-        person.pop("passwort_offen", None)
-        person.pop("einmal_hash", None)
-        person.pop("einmal_bis", None)
-        person.update(neu)
+        _passwort_ersetzen(person, neu)
     return _aendern(pfad, kennung, aendern)
+
+
+def _passwort_ersetzen(person: dict, neu: dict) -> None:
+    """Trägt den fertigen Hash ein; offener Merker, Einmal-Code und ein Link „Passwort vergessen“ fallen weg (jedes neue Passwort entwertet ihn)."""
+    for feld in ("passwort_offen", "einmal_hash", "einmal_bis", FELD_ZURUECKSETZEN):
+        person.pop(feld, None)
+    person.update(neu)
+
+
+def passwort_per_link(pfad: str, token: str, neu: dict) -> dict:
+    """Neues Passwort (fertiger Hash) über den Link „Passwort vergessen“: geprüft auf der frisch gelesenen Liste (person_zum_link, nicht gesperrt).
+    Danach gilt der Link nicht mehr, das neue Salz beendet Sitzungen, Geräte-Schlüssel und die Marke „bekannter Browser“. -> die Person;
+    Ungueltig(TEXT_LINK_UNGUELTIG), wenn der Link nicht (mehr) gilt."""
+    def aendern(daten):
+        """Unter der Sperrdatei: Person zum Link suchen und das Passwort ersetzen."""
+        person = person_zum_link(daten["personen"], FELD_ZURUECKSETZEN, token)
+        if person is None or person.get("gesperrt"):
+            raise Ungueltig(TEXT_LINK_UNGUELTIG)
+        _passwort_ersetzen(person, neu)
+        return person
+    return _liste_aendern(pfad, aendern)
+
+
+def link_neu() -> tuple:
+    """Neuer Link-Token (LINK_BYTES Zufall) -> (Token für die Mail, sha256 für die Liste). Gespeichert wird nur der Hash."""
+    token = secrets.token_urlsafe(LINK_BYTES)
+    return token, schluessel_hash(token)
+
+
+def link_felder(link_hash: str, dauer: int) -> dict:
+    """Eintrag eines Links in der Person: sha256 und Frist (jetzt plus dauer, Sekunden seit 1970)."""
+    return {"hash": link_hash, "bis": int(time.time()) + dauer}
+
+
+def gueltige_links(eintrag) -> list:
+    """Die noch gültigen Links eines Feldes: ein Objekt {"hash", "bis"} (alte Listen, FELD_LINK, FELD_MAIL_NEU) oder eine Liste davon
+    (FELD_ZURUECKSETZEN seit N5). Alles andere zählt nicht."""
+    jetzt = time.time()
+    return [link for link in (eintrag if isinstance(eintrag, list) else [eintrag])
+            if isinstance(link, dict) and isinstance(link.get("hash"), str) and link.get("bis", 0) > jetzt]
+
+
+def person_zum_link(personen: list, feld: str, token) -> dict:
+    """Die Person, deren Link im Feld feld zum token passt und noch gilt (gueltige_links, zeitkonstant verglichen), sonst None. Ein token
+    ohne die Form eines Links trifft nie (kein Hash über beliebige Eingaben)."""
+    if not isinstance(token, str) or not GERAET_SCHLUESSEL.fullmatch(token):
+        return None
+    h = schluessel_hash(token)
+    return next((p for p in personen if any(hmac.compare_digest(link["hash"], h) for link in gueltige_links(p.get(feld)))), None)
+
+
+def _ausstehende(daten: dict) -> list:
+    """Unter der Sperrdatei: die wartenden Anlagen, deren Link noch gilt; abgelaufene fallen aus daten weg. -> die Liste in daten."""
+    jetzt = time.time()
+    daten[AUSSTEHEND] = [a for a in daten.get(AUSSTEHEND, []) if a.get(FELD_LINK, {}).get("bis", 0) > jetzt]
+    return daten[AUSSTEHEND]
+
+
+def _ausstehend_einloesen(daten: dict, token: str):
+    """Unter der Sperrdatei: nimmt die wartende Anlage zum Link heraus (gilt damit nur einmal), dazu alle anderen mit derselben Adresse
+    (N4: wer zuerst bestätigt, bekommt sie). -> die Anlage oder None."""
+    offen = _ausstehende(daten)
+    eintrag = person_zum_link(offen, FELD_LINK, token)
+    if eintrag is not None:
+        offen[:] = [a for a in offen if a["mail"] != eintrag["mail"]]
+    return eintrag
+
+
+def _still(arbeit) -> None:
+    """Führt arbeit() in der Post aus; ein Fehler kommt nur als Art ins Protokoll (die Antwort ist längst gesendet, die Post läuft weiter)."""
+    try:
+        arbeit()
+    except Exception as e:
+        melden_gedrosselt(LOG_MAIL_FEHLER.format(fehler=type(e).__name__))
+
+
+def mail_ziel(person) -> bool:
+    """Darf an die Person eine Mail gehen? Nur mit bestätigter Adresse (mail_bestaetigt) und nicht gesperrt."""
+    return bool(person and person.get("mail") and person.get(FELD_MAIL_BESTAETIGT) and not person.get("gesperrt"))
 
 
 def code_passt(person: dict, code) -> bool:
@@ -854,13 +1163,83 @@ def benutzer_setzen(pfad: str, kennung: str, benutzer) -> dict:
 
     def aendern(person, personen):
         """Setzt den Benutzernamen (nicht doppelt); war der Anzeigename gleich, zieht er mit."""
-        if any(p["benutzer"] == benutzer and p["kennung"] != kennung for p in personen):
-            raise Ungueltig(TEXT_BENUTZER_DOPPELT)
+        _anmeldename_frei(personen, {benutzer}, TEXT_BENUTZER_DOPPELT, ausser=kennung)
         if person["anzeigename"] == person["benutzer"]:
             _name_frei(personen, benutzer, ausser=kennung)
             person["anzeigename"] = benutzer
         person["benutzer"] = benutzer
     return _aendern(pfad, kennung, aendern)
+
+
+def mail_setzen(pfad: str, kennung: str, mail, bestaetigt: bool = False) -> dict:
+    """Neue E-Mail-Adresse zum Anmelden (neue_mail: gültig, über alle Benutzernamen und Adressen eindeutig); leer nimmt sie weg.
+    bestaetigt: Die Adresse gilt als bestätigt (Merker mail_bestaetigt, nur dorthin gehen Mails „Passwort vergessen“); sonst fällt der Merker weg.
+    -> die geänderte Person; Ungueltig bei Regelverstoß oder unbekannter ID."""
+    def aendern(person, personen):
+        """Setzt oder entfernt das Feld mail und den Merker auf der frisch gelesenen Liste."""
+        adresse = neue_mail(personen, mail, ausser=kennung)
+        if adresse:
+            person["mail"] = adresse
+        else:
+            person.pop("mail", None)
+        _merker(person, FELD_MAIL_BESTAETIGT, bestaetigt and bool(adresse))
+        person.pop(FELD_MAIL_NEU, None)                         # ein älterer Link an eine andere Adresse gilt nicht mehr
+        person.pop(FELD_ZURUECKSETZEN, None)                    # ein Link „Passwort vergessen“ an die alte Adresse auch nicht
+    return _aendern(pfad, kennung, aendern)
+
+
+def mail_neu_vormerken(pfad: str, kennung: str, mail, link_hash: str) -> str:
+    """Neue eigene Adresse mit E-Mail-Versand: nur die Form wird geprüft (mail_pruefen), ob sie frei ist, erst beim Versand (mail_frei) und beim
+    Link (mail_neu_bestaetigen); so verrät die Antwort nicht, ob es die Adresse gibt. Gültig erst nach dem Link (FELD_MAIL_NEU, BESTAETIGEN_DAUER);
+    bis dahin bleibt die alte. Ein neuer Link frühestens ERNEUT_NACH nach dem letzten, geprüft auf der frisch gelesenen Person (N1: sonst kämen
+    gleichzeitige Anfragen alle durch). -> die neue Adresse; Ungueltig(TEXT_ERNEUT_WARTEN) zu früh, Ungueltig(TEXT_MAIL) ohne gültige Form."""
+    def aendern(person, _personen):
+        """Unter der Sperrdatei: Wartezeit und Form prüfen, dann die neue Adresse mit dem Link merken (ein älterer gilt nicht mehr)."""
+        if (person.get(FELD_MAIL_NEU) or {}).get("gesendet", 0) + ERNEUT_NACH > time.time():
+            raise Ungueltig(TEXT_ERNEUT_WARTEN)
+        adresse = mail_pruefen(mail)
+        if not adresse:
+            raise Ungueltig(TEXT_MAIL)
+        person[FELD_MAIL_NEU] = {"adresse": adresse, **link_felder(link_hash, BESTAETIGEN_DAUER), "gesendet": int(time.time())}
+    return _aendern(pfad, kennung, aendern)[FELD_MAIL_NEU]["adresse"]
+
+
+def mail_neu_fehlversuch(pfad: str, kennung: str) -> None:
+    """Falsches Passwort am Link der neuen Adresse: zählt im Eintrag FELD_MAIL_NEU mit; ab MAIL_NEU_FEHLER_MAX ist die Adresse verworfen
+    (sonst ließe sich ein abgefangener Link über viele Adressen hinweg gegen das Passwort durchprobieren)."""
+    def aendern(person, _personen):
+        """Unter der Sperrdatei: Zähler erhöhen, an der Grenze die vorgemerkte Adresse entfernen."""
+        neu = person.get(FELD_MAIL_NEU)
+        if not isinstance(neu, dict):
+            return
+        neu["fehler"] = neu.get("fehler", 0) + 1
+        if neu["fehler"] >= MAIL_NEU_FEHLER_MAX:
+            person.pop(FELD_MAIL_NEU)
+    _aendern(pfad, kennung, aendern)
+
+
+def mail_frei(pfad: str, mail: str, kennung: str) -> bool:
+    """Gehört die Adresse noch keiner anderen Person als kennung (als Benutzername oder Adresse)? Nur für die Post vor dem Versand."""
+    try:
+        neue_mail(personen_lesen(pfad), mail, ausser=kennung)
+    except Ungueltig:
+        return False
+    return True
+
+
+def mail_neu_bestaetigen(pfad: str, token: str) -> dict:
+    """Link an die neue Adresse: Sie wird die Adresse der Person (bestätigt), wenn sie noch frei ist. -> die Person;
+    Ungueltig(TEXT_LINK_UNGUELTIG), wenn der Link nicht (mehr) gilt oder die Person gesperrt ist, sonst Ungueltig wie bei neue_mail."""
+    def aendern(daten):
+        """Unter der Sperrdatei: Person zum Link suchen, Adresse erneut prüfen und setzen."""
+        person = person_zum_link(daten["personen"], FELD_MAIL_NEU, token)
+        if person is None or person.get("gesperrt"):
+            raise Ungueltig(TEXT_LINK_UNGUELTIG)
+        person["mail"] = neue_mail(daten["personen"], person.pop(FELD_MAIL_NEU)["adresse"], ausser=person["kennung"])
+        person[FELD_MAIL_BESTAETIGT] = True
+        person.pop(FELD_ZURUECKSETZEN, None)                    # ein Link an die alte Adresse gilt nicht mehr
+        return person
+    return _liste_aendern(pfad, aendern)
 
 
 def admin_setzen(pfad: str, wer: str) -> dict:
@@ -1008,7 +1387,7 @@ def passwort_oeffnen(pfad: str, kennung: str, einmal_hash: str) -> dict:
     zu einmal_hash (sonst könnte das jeder, der die Anmeldeseite erreicht). Alte Sitzungen gelten damit nicht mehr."""
     def aendern(person, _personen):
         """Löscht Hash, Salz und Runden und merkt den Einmal-Code für das neue Passwort."""
-        for feld in ("salz", "hash", "runden"):
+        for feld in ("salz", "hash", "runden", FELD_ZURUECKSETZEN):
             person.pop(feld, None)
         person.update(passwort_offen=True, **code_felder(einmal_hash))
     return _aendern(pfad, kennung, aendern)
@@ -1080,6 +1459,399 @@ def umgebung(person: dict, hosts: str, aussen_port: int) -> dict:
     return env
 
 
+# --- E-Mail (N15) ---------------------------------------------------------------------------------------------------------------
+
+def smtp_speichern(daten: str, eingabe) -> None:
+    """Einrichtung aus der Verwaltung prüfen (_smtp_pruefen) und atomar nach daten/smtp.json schreiben (nur für den Besitzer lesbar).
+    eingabe: {host, port, verschluesselung, benutzer, absender, basis, passwort}. Das Passwort steht dort nur verschlüsselt (_smtp_verschluesseln);
+    leer behält das alte, aber nur, wenn Server, Port, Verschlüsselung und Benutzer gleich bleiben (sonst ginge es an einen anderen Server).
+    Ungueltig mit dem Grund; dann bleibt die Datei, wie sie war."""
+    if not isinstance(eingabe, dict):
+        raise Ungueltig(TEXT_UNGUELTIG)
+    neu = _smtp_pruefen({**eingabe, "art": eingabe.get("verschluesselung")})
+    passwort = eingabe.get("passwort", "")
+    if not isinstance(passwort, str) or len(passwort) > SMTP_PASSWORT_MAX or _steuerzeichen(passwort):
+        raise Ungueltig(TEXT_SMTP_PASSWORT)
+    pfad = os.path.join(daten, SMTP_DATEI)
+    with liste_sperre(pfad):
+        if passwort:
+            neu["passwort"] = _smtp_verschluesseln(daten, passwort, neu)
+        else:
+            alt = _smtp_datei_lesen(pfad)
+            if isinstance(alt, dict) and "passwort" in alt:
+                if any(alt.get(k) != neu[k] for k in SMTP_KOPF_FELDER):
+                    raise Ungueltig(TEXT_SMTP_PASSWORT_NEU)
+                neu["passwort"] = alt["passwort"]
+        liste_schreiben(pfad, neu)
+    print(LOG_MAIL_AN.format(art=neu["art"], host=neu["host"], port=neu["port"]), flush=True)
+
+
+def smtp_passwort_entfernen(daten: str) -> None:
+    """Entfernt das gespeicherte Passwort aus smtp.json; die übrigen Angaben bleiben. Ohne Einrichtung: nichts zu tun."""
+    pfad = os.path.join(daten, SMTP_DATEI)
+    with liste_sperre(pfad):
+        alt = _smtp_datei_lesen(pfad)
+        if isinstance(alt, dict) and "passwort" in alt:
+            del alt["passwort"]
+            liste_schreiben(pfad, alt)
+
+
+def smtp_ausschalten(daten: str) -> None:
+    """E-Mail-Versand aus: löscht smtp.json und den Schlüssel; danach alles wie ohne SMTP. Fehlt etwas davon, ist das kein Fehler."""
+    pfad = os.path.join(daten, SMTP_DATEI)
+    with liste_sperre(pfad):
+        for datei in (pfad, os.path.join(daten, SMTP_SCHLUESSEL_DATEI)):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(datei)
+    print(LOG_SMTP_AUS, flush=True)
+
+
+def smtp_anzeige(daten: str, gelesen: tuple = None) -> dict:
+    """Was die Verwaltung zeigen darf: die Angaben, „Passwort gesetzt“ ja/nein und ein Fehlertext; nie Passwort, Einmalwert oder Chiffrat.
+    gelesen: schon gelesenes Ergebnis von smtp_laden (sonst liest die Funktion selbst)."""
+    einst, fehler = gelesen if gelesen is not None else smtp_laden(daten)
+    angaben = _smtp_angaben(_smtp_datei_lesen(os.path.join(daten, SMTP_DATEI)))
+    return {"eingerichtet": angaben is not None, "host": angaben["host"] if angaben else "", "port": angaben["port"] if angaben else 0,
+            "verschluesselung": angaben["art"] if angaben else "", "benutzer": angaben["benutzer"] if angaben else "",
+            "absender": angaben["absender"] if angaben else "", "basis": angaben["basis"] if angaben else "",
+            "passwort_gesetzt": bool(angaben and angaben["passwort"]), "fehler": fehler}
+
+
+def smtp_laden(daten: str) -> tuple:
+    """Die Einrichtung für mail_senden -> (dict mit host, port, art, benutzer, passwort, absender, basis, ""); ohne smtp.json (None, "").
+    Ist die Datei kaputt oder passt das Passwort nicht zum Schlüssel (fehlt, falsch, Angaben verändert): (None, Text für die Verwaltung),
+    also kein Versand wie ohne SMTP."""
+    roh = _smtp_datei_lesen(os.path.join(daten, SMTP_DATEI))
+    if roh is None:
+        return None, ""
+    angaben = _smtp_angaben(roh)
+    if angaben is None:
+        return None, TEXT_SMTP_DATEI_KAPUTT
+    if not angaben["passwort"]:
+        return {**angaben, "passwort": ""}, ""
+    try:
+        return {**angaben, "passwort": _smtp_entschluesseln(daten, angaben["passwort"], angaben)}, ""
+    except Ungueltig:
+        return None, TEXT_SMTP_PASSWORT_KAPUTT
+
+
+def _smtp_datei_lesen(pfad: str):
+    """Inhalt von smtp.json: None ohne Datei, False bei unlesbarem JSON, sonst der gelesene Wert (ungeprüft)."""
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return False
+
+
+def _smtp_angaben(roh):
+    """Gelesene smtp.json geprüft -> Angaben (passwort: das gespeicherte {einmal, geheim} oder None); None, wenn sie fehlt oder ungültig ist."""
+    if not isinstance(roh, dict):
+        return None
+    try:
+        angaben = _smtp_pruefen(roh)
+    except Ungueltig:
+        return None
+    geheim = roh.get("passwort")
+    if geheim is not None and not (isinstance(geheim, dict) and all(isinstance(geheim.get(k), str) for k in ("einmal", "geheim"))):
+        return None
+    return {**angaben, "passwort": geheim}
+
+
+def _smtp_pruefen(d: dict) -> dict:
+    """Prüft host, port, art, benutzer, absender, basis -> geprüfte Angaben (Basis ohne Schrägstrich am Ende); Ungueltig mit dem Grund.
+    Host wie in den Vorlagen (ohne Schema, Pfad, Leerraum, nicht gesperrt: _smtp_host_erlaubt), Port aus SMTP_PORTE, Texte ohne Steuerzeichen
+    (keine Kopfzeilen oder SMTP-Befehle aus Eingaben)."""
+    host, port, art, benutzer = d.get("host"), d.get("port"), d.get("art"), d.get("benutzer", "")
+    if not isinstance(host, str) or not SMTP_HOST_MUSTER.fullmatch(host):
+        raise Ungueltig(TEXT_SMTP_HOST)
+    if not _smtp_host_erlaubt(host):
+        raise Ungueltig(TEXT_SMTP_ZIEL)
+    if type(port) is not int or port not in SMTP_PORTE:
+        raise Ungueltig(TEXT_SMTP_PORT)
+    if art not in SMTP_ARTEN:
+        raise Ungueltig(TEXT_SMTP_ART)
+    if not isinstance(benutzer, str) or len(benutzer) > VORLAGE_TEXT_MAX or _steuerzeichen(benutzer):
+        raise Ungueltig(TEXT_SMTP_BENUTZER)
+    absender = d.get("absender", "")
+    if not isinstance(absender, str) or not isinstance(d.get("basis"), str):
+        raise Ungueltig(TEXT_SMTP_ABSENDER if not isinstance(absender, str) else TEXT_BASIS)
+    return {"host": host, "port": port, "art": art, "benutzer": benutzer.strip(), "absender": _absender(absender.strip() or benutzer.strip()),
+            "basis": basis_pruefen(d["basis"])}
+
+
+def _smtp_ip_erlaubt(ip: str) -> bool:
+    """Darf der Versand zu dieser IP gehen (N8, gegen SSRF)? Nicht zu diesem Rechner (Loopback), Link-Local (auch Cloud-Metadaten-Adresse),
+    0.0.0.0/:: und Multicast, auch nicht in IPv6 verpackt; private LAN-Adressen ja (eigenes Relay im Heimnetz). Keine IP: nein."""
+    try:
+        adresse = ipaddress.ip_address(ip.split("%")[0])
+    except ValueError:
+        return False
+    if adresse.version == 6 and adresse.ipv4_mapped:
+        adresse = adresse.ipv4_mapped
+    return not (adresse.is_loopback or adresse.is_link_local or adresse.is_unspecified or adresse.is_multicast)
+
+
+def _smtp_host_erlaubt(host: str) -> bool:
+    """Beim Speichern (ohne Namensauflösung): kein „localhost“ (auch *.localhost) und keine gesperrte IP (_smtp_ip_erlaubt). Namen prüft
+    _smtp_oeffnen nach der Auflösung."""
+    name = host.lower().rstrip(".")
+    if name == "localhost" or name.endswith(".localhost"):
+        return False
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return True
+    return _smtp_ip_erlaubt(name)
+
+
+def _datei_stand(pfad: str):
+    """Merkmal einer Datei für den Zwischenspeicher (Änderungszeit, Größe, Inode) oder None, wenn sie fehlt."""
+    try:
+        st = os.stat(pfad)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size, st.st_ino
+
+
+def _steuerzeichen(text: str) -> bool:
+    """Enthält text ein Steuerzeichen (Zeilenumbruch, NUL …)?"""
+    return any(unicodedata.category(z) == "Cc" for z in text)
+
+
+@functools.cache
+def _aes():
+    """Das AES-Modul der App (app/daten/aes.py, AES-256-GCM über OpenSSL der Python-Fassung) oder None, wenn es fehlt oder nicht rechnen kann.
+    Geladen über den Pfad: Der Anmeldedienst hat die App neben sich (Repo ../app, Container /app), aber nicht auf seinem Suchpfad."""
+    try:
+        spec = importlib.util.spec_from_file_location("zeiterfassung_aes", AES_DATEI)
+        modul = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modul)
+    except (OSError, ImportError):
+        return None
+    return modul if modul.verfuegbar() else None
+
+
+def _smtp_kopf(angaben: dict) -> bytes:
+    """Zusatzdaten für AES-GCM: Das Passwort gilt nur zu genau diesem Server, Port, dieser Art und diesem Benutzer."""
+    return json.dumps([angaben[k] for k in SMTP_KOPF_FELDER]).encode()
+
+
+def _smtp_schluessel(daten: str, anlegen: bool) -> bytes:
+    """AES-Schlüssel aus daten/.smtp_schluessel (64 Hex-Zeichen). anlegen (nur beim Speichern eines neuen Passworts): fehlt er oder ist er kaputt,
+    einen neuen zufälligen atomar anlegen (_smtp_schluessel_anlegen); ein kaputter schützt ohnehin kein lesbares Passwort mehr (N6).
+    Ungueltig, wenn er ohne anlegen fehlt oder kaputt ist; OSError, wenn das Anlegen scheitert."""
+    pfad = os.path.join(daten, SMTP_SCHLUESSEL_DATEI)
+    try:
+        return _smtp_schluessel_lesen(pfad)
+    except Ungueltig:
+        if not anlegen:
+            raise
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(pfad)
+    _smtp_schluessel_anlegen(pfad)
+    return _smtp_schluessel_lesen(pfad)
+
+
+def _smtp_schluessel_lesen(pfad: str) -> bytes:
+    """Der Schlüssel aus der Datei -> SMTP_SCHLUESSEL_BYTES Bytes; Ungueltig(TEXT_SMTP_PASSWORT_KAPUTT), wenn sie fehlt, kein Hex ist oder
+    die Länge nicht stimmt."""
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            schluessel = bytes.fromhex(f.read().strip())
+    except (OSError, ValueError):
+        raise Ungueltig(TEXT_SMTP_PASSWORT_KAPUTT)
+    if len(schluessel) != SMTP_SCHLUESSEL_BYTES:
+        raise Ungueltig(TEXT_SMTP_PASSWORT_KAPUTT)
+    return schluessel
+
+
+def _smtp_schluessel_anlegen(pfad: str) -> None:
+    """Neuen zufälligen Schlüssel atomar anlegen (N6): erst ganz in eine Temp-Datei daneben (nur Besitzer, fsync), dann per os.link exklusiv
+    unter dem echten Namen; so liegt nie ein halber Schlüssel da. Hat ihn inzwischen ein anderer angelegt, gilt dessen. Die Temp-Datei fällt
+    immer weg. Fehler: OSError."""
+    fd, temp = tempfile.mkstemp(dir=os.path.dirname(pfad), prefix=SMTP_SCHLUESSEL_DATEI + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(secrets.token_bytes(SMTP_SCHLUESSEL_BYTES).hex())
+            f.flush()
+            os.fsync(f.fileno())
+        with contextlib.suppress(FileExistsError):
+            os.link(temp, pfad)
+    finally:
+        os.remove(temp)
+    os.chmod(pfad, 0o600)
+
+
+def _smtp_verschluesseln(daten: str, passwort: str, angaben: dict) -> dict:
+    """Passwort mit AES-256-GCM, neuem Einmalwert und den Angaben als Zusatzdaten -> {"einmal", "geheim"} (hex, geheim mit Prüfmarke).
+    Ungueltig(TEXT_SMTP_OHNE_AES) ohne AES: dann wird nie im Klartext gespeichert."""
+    aes = _aes()
+    if aes is None:
+        raise Ungueltig(TEXT_SMTP_OHNE_AES)
+    einmal = secrets.token_bytes(aes.EINMAL)
+    geheim = aes.verschluesseln(_smtp_schluessel(daten, anlegen=True), einmal, passwort.encode("utf-8"), _smtp_kopf(angaben))
+    return {"einmal": einmal.hex(), "geheim": geheim.hex()}
+
+
+def _smtp_entschluesseln(daten: str, gespeichert: dict, angaben: dict) -> str:
+    """Gegenstück zu _smtp_verschluesseln -> das Passwort; Ungueltig(TEXT_SMTP_PASSWORT_KAPUTT), wenn Schlüssel, Angaben oder Chiffrat nicht passen."""
+    aes = _aes()
+    if aes is None:
+        raise Ungueltig(TEXT_SMTP_PASSWORT_KAPUTT)
+    try:
+        klar = aes.entschluesseln(_smtp_schluessel(daten, anlegen=False), bytes.fromhex(gespeichert["einmal"]), bytes.fromhex(gespeichert["geheim"]),
+                                  _smtp_kopf(angaben))
+        return klar.decode("utf-8")
+    except (aes.Ungueltig, ValueError, RuntimeError):
+        raise Ungueltig(TEXT_SMTP_PASSWORT_KAPUTT)
+
+
+def _absender(wert: str) -> str:
+    """Absender der Mails: eine gültige Adresse (mail_pruefen) ohne Leerraum am Rand, sonst Ungueltig(TEXT_SMTP_ABSENDER)."""
+    try:
+        adresse = mail_pruefen(wert)
+    except Ungueltig:
+        adresse = ""
+    if not adresse:
+        raise Ungueltig(TEXT_SMTP_ABSENDER)
+    return adresse
+
+
+def basis_pruefen(wert: str) -> str:
+    """Öffentliche Adresse für die Links in den Mails: nur https, Host (mit Anschluss), ohne Benutzer, Pfad, Abfrage und Leerraum -> „https://host“.
+    Die Links kommen nur von hier, nie aus dem Host-Kopf einer Anfrage (sonst schickte ein gefälschter Kopf den Link an eine fremde Seite)."""
+    wert = wert.strip()
+    try:
+        teile = urllib.parse.urlsplit(wert)
+        _ = teile.port                                     # wirft ValueError bei einem kaputten Anschluss
+    except ValueError:
+        raise Ungueltig(TEXT_BASIS)
+    if (teile.scheme != "https" or not teile.hostname or "@" in teile.netloc or teile.path not in ("", "/") or teile.query or teile.fragment
+            or any(z.isspace() for z in wert)):
+        raise Ungueltig(TEXT_BASIS)
+    return f"https://{teile.netloc}"
+
+
+def smtp_vorlage_pruefen(v) -> dict:
+    """Eine SMTP-Vorlage prüfen -> nur die Felder aus VORLAGE_FELDER (nutzbar ohne Angabe: True, Texte ohne Angabe: leer).
+    Host wie in der Einrichtung (ohne Schema, Pfad, Leerraum, nicht gesperrt), nur ssl oder starttls, Port aus SMTP_PORTE, Texte begrenzt. Ungueltig mit dem Feld:
+    Die Vorlagen kommen auch aus einer Datei des Admins und landen in der Oberfläche."""
+    if not isinstance(v, dict):
+        raise Ungueltig(TEXT_VORLAGE.format(feld="Eintrag"))
+    pruefungen = {"id": lambda w: isinstance(w, str) and VORLAGE_ID_MUSTER.fullmatch(w),
+                  "name": lambda w: isinstance(w, str) and 0 < len(w.strip()) and len(w) <= VORLAGE_NAME_MAX,
+                  "host": lambda w: isinstance(w, str) and SMTP_HOST_MUSTER.fullmatch(w) and _smtp_host_erlaubt(w),
+                  "port": lambda w: type(w) is int and w in SMTP_PORTE,
+                  "verschluesselung": lambda w: w in SMTP_ARTEN,
+                  "benutzer": lambda w: isinstance(w, str) and len(w) <= VORLAGE_TEXT_MAX,
+                  "hinweis": lambda w: isinstance(w, str) and len(w) <= VORLAGE_TEXT_MAX,
+                  "nutzbar": lambda w: isinstance(w, bool)}
+    vorgaben = {"benutzer": "", "hinweis": "", "nutzbar": True}
+    aus = {}
+    for feld in VORLAGE_FELDER:
+        wert = v.get(feld, vorgaben.get(feld))
+        if not pruefungen[feld](wert):
+            raise Ungueltig(TEXT_VORLAGE.format(feld=feld))
+        aus[feld] = wert
+    return aus
+
+
+def _vorlagen_lesen(pfad: str) -> list:
+    """Vorlagen einer Datei ({"vorlagen": [...]}) -> geprüfte Liste; fehlt die Datei: None. Ungueltig bei kaputtem JSON oder einem ungültigen Eintrag
+    (dann gilt die ganze Datei nicht: eine halb gelesene wäre schwerer zu finden)."""
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            daten = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        raise Ungueltig("kein lesbares JSON")
+    if not isinstance(daten, dict) or not isinstance(daten.get("vorlagen"), list):
+        raise Ungueltig("„vorlagen“ ist keine Liste")
+    return [smtp_vorlage_pruefen(v) for v in daten["vorlagen"]]
+
+
+def smtp_vorlagen(daten: str) -> list:
+    """Alle SMTP-Vorlagen für die Einrichtung: die mitgelieferten, dann die eigenen aus daten/smtp_vorlagen.json (gleiche id ersetzt, neue hinten).
+    Eine kaputte oder fehlende mitgelieferte Datei und eine kaputte eigene melden sich mit einer Zeile im Protokoll und fallen weg; der Start geht weiter."""
+    vorlagen = {}
+    for pfad, muss in ((SMTP_VORLAGEN_MITGELIEFERT, True), (os.path.join(daten, SMTP_VORLAGEN_DATEI), False)):
+        try:
+            liste = _vorlagen_lesen(pfad)
+            if liste is None and muss:
+                raise Ungueltig("Datei fehlt")
+        except Ungueltig as e:
+            print(LOG_VORLAGEN.format(datei=pfad, grund=e), flush=True)
+            continue
+        vorlagen.update({v["id"]: v for v in liste or ()})
+    return list(vorlagen.values())
+
+
+def _smtp_adressen(host: str, port: int) -> list:
+    """Alle IP-Adressen, zu denen host für TCP aufgelöst wird (socket.getaddrinfo). Fehler: OSError."""
+    return [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+
+
+def _smtp_ziel_pruefen(adressen: list) -> None:
+    """Ungueltig(TEXT_SMTP_ZIEL), wenn keine Adresse da ist oder eine davon gesperrt ist (_smtp_ip_erlaubt)."""
+    if not adressen or not all(_smtp_ip_erlaubt(ip) for ip in adressen):
+        raise Ungueltig(TEXT_SMTP_ZIEL)
+
+
+def _smtp_oeffnen(einst: dict) -> smtplib.SMTP:
+    """Verbindung zum SMTP-Server, nur verschlüsselt: SMTPS oder STARTTLS, beide mit ssl.create_default_context() (Zertifikat und Hostname geprüft).
+    Vorher müssen alle Adressen aus der Namensauflösung erlaubt sein, nach dem Verbinden auch die Gegenstelle (N8: smtplib löst den Namen selbst
+    noch einmal auf, DNS-Rebinding); erst danach geht EHLO hinaus, das nur SMTP_EHLO_NAME nennt (N3). Bietet der Server kein STARTTLS an, Fehler
+    (SMTPNotSupportedError) statt Klartext. Fehler: Ungueltig (gesperrtes Ziel), OSError, smtplib.SMTPException."""
+    _smtp_ziel_pruefen(_smtp_adressen(einst["host"], einst["port"]))
+    kontext = ssl.create_default_context()
+    if einst["art"] == "ssl":
+        smtp = smtplib.SMTP_SSL(einst["host"], einst["port"], local_hostname=SMTP_EHLO_NAME, timeout=MAIL_ZEIT, context=kontext)
+    else:
+        smtp = smtplib.SMTP(einst["host"], einst["port"], local_hostname=SMTP_EHLO_NAME, timeout=MAIL_ZEIT)
+    try:
+        _smtp_ziel_pruefen([smtp.sock.getpeername()[0]])
+        if einst["art"] != "ssl":
+            smtp.starttls(context=kontext)
+    except BaseException:
+        smtp.close()
+        raise
+    return smtp
+
+
+def mail_bauen(einst: dict, an, betreff: str, text: str) -> email.message.EmailMessage:
+    """Text-Mail (kein HTML) vom Absender an genau eine Adresse. Die Adresse muss mail_pruefen bestehen und darf keinen Leerraum am Rand tragen
+    (kein Zeilenumbruch, kein zweiter Empfänger: keine Kopfzeilen aus Eingaben). Sonst Ungueltig."""
+    adresse = mail_pruefen(an) if isinstance(an, str) and an == an.strip() else ""
+    if not adresse:
+        raise Ungueltig(TEXT_MAIL)
+    nachricht = email.message.EmailMessage()
+    nachricht["From"], nachricht["To"], nachricht["Subject"] = einst["absender"], adresse, betreff
+    nachricht["Date"] = email.utils.formatdate(localtime=True)
+    nachricht["Message-ID"] = email.utils.make_msgid(domain=einst["absender"].rpartition("@")[2])
+    nachricht["Auto-Submitted"] = "auto-generated"
+    nachricht.set_content(text)
+    return nachricht
+
+
+def mail_senden(einst: dict, an, betreff: str, text: str) -> bool:
+    """Schickt eine Text-Mail über den SMTP-Server (_smtp_oeffnen, Anmeldung nur mit Benutzer) -> True, wenn er sie angenommen hat. Fehler landen
+    nur als Art im Protokoll (nie Adresse, Passwort oder Antwort des Servers)."""
+    try:
+        nachricht = mail_bauen(einst, an, betreff, text)
+        with _smtp_oeffnen(einst) as smtp:
+            if einst["benutzer"]:
+                smtp.login(einst["benutzer"], einst["passwort"])
+            smtp.send_message(nachricht)
+    except (Ungueltig, OSError, smtplib.SMTPException, ValueError) as e:
+        melden_gedrosselt(LOG_MAIL_FEHLER.format(fehler=type(e).__name__))
+        return False
+    return True
+
+
 # --- Sperre nach Fehlversuchen und Massenanlage ---------------------------------------------------------------------------------------
 
 def adresse_kuerzen(wert: str) -> str:
@@ -1104,10 +1876,11 @@ class Sperre:
     VERGESSEN = 24 * 3600.0                                # so lange ohne Versuch: Zähler beginnt neu
     MAX_EINTRAEGE = 10000
 
-    def __init__(self, grenze: int = GRENZE, basis: float = BASIS, hoechstens: float = HOECHSTENS, gemerkt=None):
+    def __init__(self, grenze: int = GRENZE, basis: float = BASIS, hoechstens: float = HOECHSTENS, gemerkt=None, vergessen: float = VERGESSEN):
         """Leere Liste; uhr ist austauschbar für Tests. gemerkt: Aufruf ohne Argumente, wenn eine Sperre neu gesetzt oder aufgehoben wurde (der
-        Anmeldedienst schreibt dann SPERREN_DATEI); mit ihm gilt die Wanduhr, damit die Zeitpunkte einen Neustart überleben."""
-        self.grenze, self.basis, self.hoechstens, self.gemerkt = grenze, basis, hoechstens, gemerkt
+        Anmeldedienst schreibt dann SPERREN_DATEI); mit ihm gilt die Wanduhr, damit die Zeitpunkte einen Neustart überleben.
+        vergessen: so viele Sekunden ohne Versuch, dann beginnt der Zähler neu."""
+        self.grenze, self.basis, self.hoechstens, self.gemerkt, self.vergessen = grenze, basis, hoechstens, gemerkt, vergessen
         self.eintraege, self.lock, self.uhr = {}, threading.Lock(), time.time if gemerkt else time.monotonic
 
     def fehlversuch(self, schluessel: str) -> None:
@@ -1116,7 +1889,7 @@ class Sperre:
         jetzt = self.uhr()
         with self.lock:
             anzahl, alt_bis, letzter = self.eintraege.get(schluessel, (0, 0.0, jetzt))
-            anzahl = 1 if jetzt - letzter > self.VERGESSEN else anzahl + 1
+            anzahl = 1 if jetzt - letzter > self.vergessen else anzahl + 1
             bis = jetzt + min(self.basis * 2 ** min(anzahl - self.grenze, 20), self.hoechstens) if anzahl >= self.grenze else 0.0
             if len(self.eintraege) >= self.MAX_EINTRAEGE:
                 self._aufraeumen(jetzt)
@@ -1127,7 +1900,7 @@ class Sperre:
     def _aufraeumen(self, jetzt: float) -> None:
         """Unter lock bei voller Liste: Vergessenes fällt weg; ist sie dann noch voll, bleibt die Hälfte, gesperrte und Zähler mit den meisten
         Versuchen zuerst. So löscht eine Flut neuer Schlüssel keinen laufenden Zähler, und die Liste bleibt begrenzt."""
-        frisch = {k: e for k, e in self.eintraege.items() if e[1] > jetzt or jetzt - e[2] <= self.VERGESSEN}
+        frisch = {k: e for k, e in self.eintraege.items() if e[1] > jetzt or jetzt - e[2] <= self.vergessen}
         if len(frisch) >= self.MAX_EINTRAEGE:
             rang = sorted(frisch, key=lambda k: (frisch[k][1] > jetzt, frisch[k][0], frisch[k][2]), reverse=True)
             frisch = {k: frisch[k] for k in rang[:self.MAX_EINTRAEGE // 2]}
@@ -1228,6 +2001,7 @@ class Anmeldedienst:
                  intern_host: str = INTERN_HOST, personen_ordner: str = PERSONEN_VORGABE, profile: str = "", proxy: str = "",
                  papierkorb: str = PAPIERKORB_VORGABE, intern_token: str = ""):
         """Liest die Personenliste und belegt den Anschluss; Unterprozesse und interne Anschlüsse startet erst starten().
+        E-Mail-Versand: self.smtp liest die Einrichtung aus daten/smtp.json bei jeder Änderung neu (wirkt ohne Neustart); die Post läuft immer im Hintergrund.
         proxy: Adresse des eigenen Proxys; nur von ihm gilt X-Forwarded-For für Sperren und Ratenbegrenzung.
         papierkorb: Ordner für die Daten gelöschter Personen. self.personen: Personen, deren Dienst läuft (gesperrte nicht).
         intern_token: leer oder das Token, das die internen Anschlüsse verlangen (PFOERTNER_INTERN_TOKEN, S14)."""
@@ -1249,11 +2023,36 @@ class Anmeldedienst:
         self.sperre_anlage = Sperre(ANLAGE_GRENZE, ANLAGE_BASIS, ANLAGE_HOECHSTENS)
         self.sperre_neu_fehler = Sperre(ADRESSE_GRENZE)                # Fehlanfragen beim Neu anlegen je Adresse, wie Anmeldeversuche
         self.rechnen = threading.BoundedSemaphore(GLEICHZEITIG_RECHNEN)
+        # vergessen=VERGESSEN_DAUER: nach einer Stunde ohne Anfrage wieder 3 (sonst nach der ersten Sperre nur 1 je Stunde)
+        self.sperre_vergessen_adresse = Sperre(VERGESSEN_GRENZE, VERGESSEN_DAUER, VERGESSEN_DAUER, vergessen=VERGESSEN_DAUER)
+        self.sperre_vergessen_person = Sperre(VERGESSEN_GRENZE, VERGESSEN_DAUER, VERGESSEN_DAUER, vergessen=VERGESSEN_DAUER)
+        self.sperre_link = Sperre(ADRESSE_GRENZE)                     # falsche Links je Adresse, wie Anmeldeversuche
+        self.daten, self.post = daten, queue.Queue(MAIL_WARTESCHLANGE)
+        self.smtp_merker, self.smtp_lock, self.testmail_zeit = (None, (None, "")), threading.Lock(), {}
+        self.smtp_vorlagen = smtp_vorlagen(daten)
+        threading.Thread(target=self._post_arbeiten, daemon=True).start()
         self.gross, self.anlage_lock, self.proxy = threading.BoundedSemaphore(GROSS_GLEICHZEITIG), threading.Lock(), proxy
         self.prozesse, self.halt, self.intern, self.intern_host = {}, threading.Event(), {}, intern_host
         self.httpd = Server((host, port), type("H", (Handler,), {"pf": self}), proxy)
         self.hosts_roh = hosts
         self.hosts = frozenset(_hosts(hosts, self.httpd.server_address[1]))
+
+    @property
+    def smtp(self):
+        """Die geltende SMTP-Einrichtung (smtp_laden) oder None: kein Versand, keine Mail-Wege. Neu gelesen, sobald sich smtp.json oder der Schlüssel
+        ändert (Speichern in der Verwaltung wirkt sofort). Ein Fehler kommt einmal je Stand als Zeile ins Protokoll, ohne Interna."""
+        return self.smtp_gelesen()[0]
+
+    def smtp_gelesen(self) -> tuple:
+        """(Einstellungen oder None, Fehlertext) wie smtp_laden, zwischengespeichert bis zur nächsten Änderung der beiden Dateien."""
+        stand = tuple(_datei_stand(os.path.join(self.daten, n)) for n in (SMTP_DATEI, SMTP_SCHLUESSEL_DATEI))
+        with self.smtp_lock:
+            if self.smtp_merker[0] != stand:
+                gelesen = smtp_laden(self.daten)
+                if gelesen[1]:
+                    print(LOG_SMTP_KAPUTT.format(grund=gelesen[1]), flush=True)
+                self.smtp_merker = (stand, gelesen)
+            return self.smtp_merker[1]
 
     def _gemerkte_sperren(self) -> dict:
         """Die Sperren, die einen Neustart überleben: Name in SPERREN_DATEI -> Sperre."""
@@ -1280,7 +2079,8 @@ class Anmeldedienst:
                 print(LOG_SPERREN_NICHT_GESCHRIEBEN.format(fehler=type(e).__name__), flush=True)
 
     def starten(self) -> None:
-        """Startet die Dienste aller Personen aus der Liste."""
+        """Räumt abgelaufene wartende Anlagen weg (danach erledigt das die Post stündlich) und startet die Dienste aller Personen aus der Liste."""
+        self.aufraeumen()
         for person in list(self.personen):
             self._person_starten(person)
 
@@ -1392,7 +2192,8 @@ class Anmeldedienst:
         if von is not None and not _aktiver_admin(next((p for p in personen_lesen(self.liste) if p["kennung"] == von), None)):
             raise KeinAdmin(TEXT_KEIN_ADMIN)
 
-    def _neue_person(self, benutzer: str, passwort, daten_holen, anzeige: str = "", von=None, einmal_hash: str = None) -> dict:
+    def _neue_person(self, benutzer: str, passwort, daten_holen, anzeige: str = "", von=None, einmal_hash: str = None, mail: str = "",
+                     bestaetigt: bool = False) -> dict:
         """Neue Person mit neuer ID und Datenordner <personen_ordner>/<id> (nie woanders): Eintrag, dann daten_holen(ordner), dann Dienst starten.
         Scheitert daten_holen (OSError, Ungueltig), fällt der Eintrag wieder weg. von: ID des ausführenden Admins (siehe _admin_pruefen). einmal_hash: siehe person_anlegen.
         -> die Person; Ungueltig bei Regelverstoß."""
@@ -1403,7 +2204,8 @@ class Anmeldedienst:
             ordner = os.path.join(self.personen_ordner, kennung)
             with self.lock:
                 laufend = _belegte_ports(self.personen)
-            person = person_anlegen(self.liste, benutzer, ordner, passwort, anzeige=anzeige, kennung=kennung, belegt=laufend, einmal_hash=einmal_hash)
+            person = person_anlegen(self.liste, benutzer, ordner, passwort, anzeige=anzeige, kennung=kennung, belegt=laufend, einmal_hash=einmal_hash,
+                                    mail=mail, bestaetigt=bestaetigt)
             try:
                 daten_holen(ordner)
             except (OSError, Ungueltig):
@@ -1412,20 +2214,93 @@ class Anmeldedienst:
         self.dienst_starten(person)
         return person
 
-    def person_neu(self, benutzer: str, anzeige: str, passwort: str) -> dict:
-        """Legt eine Person auf der Anmeldeseite an: leerer Datenordner mit den Profilen aus der Vorlage, Dienst sofort starten
-        (bereit() wartet auf ihn). -> die Person; Ungueltig bei Regelverstoß."""
+    def person_neu(self, benutzer: str, anzeige: str, passwort, mail: str = "", bestaetigt: bool = False) -> dict:
+        """Legt eine Person auf der Anmeldeseite an (mail: freiwillige E-Mail-Adresse, bestaetigt: per Link bestätigt; passwort auch als fertiger
+        Hash): leerer Datenordner mit den Profilen aus der Vorlage, Dienst sofort starten (bereit() wartet auf ihn). -> die Person; Ungueltig bei Regelverstoß."""
         def ordner_anlegen(ordner):
             """Legt den Datenordner an und kopiert die Profile hinein (vor dem Start des Dienstes)."""
             os.makedirs(ordner, exist_ok=True)
             profile_kopieren(self.profile, ordner)              # vor dem Start: die App liest Profile nur beim Start
-        return self._neue_person(benutzer, passwort, ordner_anlegen, anzeige)
+        return self._neue_person(benutzer, passwort, ordner_anlegen, anzeige, mail=mail, bestaetigt=bestaetigt)
+
+    def anlage_vormerken(self, benutzer: str, anzeige: str, mail: str, geheim: dict, passwort: str) -> None:
+        """Post „Neu anlegen“ mit E-Mail-Versand: Die Anlage (Namen, Adresse, fertiger Passwort-Hash) wartet unter AUSSTEHEND auf den Link, sie
+        ist keine Person (kein Dienst, nicht anmeldbar). Gehört die Adresse schon einer Person, geschieht nichts. Wartet schon eine Anlage mit
+        demselben Benutzernamen und Passwort (_anlage_gleich), bekommt sie frühestens nach ERNEUT_NACH einen neuen Link (der alte gilt nicht mehr).
+        Andere Angaben ersetzen keine wartende Anlage (N4), sie warten daneben mit eigenem Link, höchstens ANLAGEN_JE_ADRESSE je Adresse; wer zuerst
+        bestätigt, bekommt die Adresse (_ausstehend_einloesen). Der Knopf hinter dem Link verlangt das Passwort der Anlage: So bestätigt niemand ein
+        Konto mit fremdem Passwort. Höchstens AUSSTEHEND_MAX warten zugleich, eine neue verdrängt die älteste."""
+        token, link_hash = link_neu()
+        gleich = self._anlage_gleich(benutzer, mail, passwort)
+
+        def vormerken(daten):
+            """Unter der Sperrdatei: abgelaufene wegräumen, dann eintragen oder erneuern. -> die Anlage, an die die Mail geht, oder None."""
+            jetzt, offen = time.time(), _ausstehende(daten)
+            if any(mail in _anmeldenamen(p) for p in daten["personen"]):
+                return None
+            gleiche_adresse = [a for a in offen if a["mail"] == mail]
+            eintrag = next((a for a in gleiche_adresse if gleich is not None and a["geheim"] == gleich), None)
+            if eintrag is None:
+                if len(gleiche_adresse) >= ANLAGEN_JE_ADRESSE:
+                    return None
+                if len(offen) >= AUSSTEHEND_MAX:
+                    offen.remove(min(offen, key=lambda a: a["gesendet"]))
+                    melden_gedrosselt(LOG_AUSSTEHEND_VOLL)
+                eintrag = {"benutzer": benutzer, "anzeigename": anzeige, "mail": mail, "geheim": geheim, "gesendet": 0}
+                offen.append(eintrag)
+            if eintrag["gesendet"] + ERNEUT_NACH > jetzt:
+                return None
+            eintrag.update({"anzeigename": anzeige, FELD_LINK: link_felder(link_hash, BESTAETIGEN_DAUER), "gesendet": jetzt})
+            return eintrag
+        with self.liste_lock:
+            eintrag = _liste_aendern(self.liste, vormerken)
+        if eintrag:
+            text = MAIL_BESTAETIGEN.substitute(link=self.link(WEG_BESTAETIGEN, token), stunden=BESTAETIGEN_DAUER // 3600)
+            self.versenden(mail, BETREFF_BESTAETIGEN, text)
+
+    def _anlage_gleich(self, benutzer: str, mail: str, passwort: str):
+        """Wartet zu mail eine Anlage mit demselben Benutzernamen und Passwort? -> ihr Passwort-Hash, sonst None. Läuft in der Post vor der
+        Sperrdatei (der Hash kostet Zeit, die Antwort ist schon gesendet); vormerken sucht unter der Sperre die Anlage mit diesem Hash."""
+        for anlage in self.liste_gelesen().get(AUSSTEHEND, []):
+            if anlage.get("mail") == mail and anlage.get("benutzer") == benutzer:
+                with self.rechnen:
+                    if passwort_pruefen(anlage["geheim"], passwort):
+                        return anlage["geheim"]
+        return None
+
+    def konto_bestaetigen(self, token: str, geheim: dict) -> dict:
+        """Knopf hinter dem Bestätigungslink, nach geprüftem Passwort: Die wartende Anlage zum Link wird eine Person (bestätigte Adresse, Passwort
+        aus der Anlage, Dienst startet). geheim: der Hash, gegen den das Passwort geprüft wurde (wurde die Anlage inzwischen ersetzt, gilt der Link
+        nicht). -> die Person; Ungueltig(TEXT_LINK_UNGUELTIG), wenn der Link nicht (mehr) gilt, Ungueltig(TEXT_NEU_ZU), wenn „Neu anlegen“
+        inzwischen zu ist, sonst Ungueltig wie beim Anlegen (Name vergeben, voll)."""
+        if person_zum_link(self.liste_gelesen().get(AUSSTEHEND, []), FELD_LINK, token) is None:   # falsche Links schreiben die Liste nicht
+            raise Ungueltig(TEXT_LINK_UNGUELTIG)
+        if not self.neu_offen():
+            raise Ungueltig(TEXT_NEU_ZU)
+        with self.liste_lock:
+            eintrag = _liste_aendern(self.liste, lambda daten: _ausstehend_einloesen(daten, token))
+        if eintrag is None or eintrag["geheim"] != geheim:
+            raise Ungueltig(TEXT_LINK_UNGUELTIG)
+        return self.person_neu(eintrag["benutzer"], eintrag["anzeigename"], eintrag["geheim"], mail=eintrag["mail"], bestaetigt=True)
+
+    def aufraeumen(self) -> None:
+        """Entfernt abgelaufene wartende Anlagen aus der Liste (nur wenn es welche gibt: sonst kein Schreiben)."""
+        jetzt = time.time()
+        if any(a.get(FELD_LINK, {}).get("bis", 0) <= jetzt for a in self.liste_gelesen().get(AUSSTEHEND, [])):
+            with self.liste_lock:
+                _liste_aendern(self.liste, _ausstehende)
 
     def neu_offen(self) -> bool:
         """Darf man sich gerade selbst anlegen? Ohne Personen immer (sonst käme niemand hinein), danach nach dem Schalter der Admins.
         Nie gesetzt (Listen von vor dem 21.11.2026): offen wie bisher; neue Einrichtungen setzen ihn mit der ersten Person auf zu (person_anlegen)."""
         liste = self.liste_gelesen()
-        return not liste["personen"] or liste.get("neu_anlegen_offen", True)
+        return not liste["personen"] or (liste.get("neu_anlegen_offen", True) and not self.mail_gestoert())
+
+    def mail_gestoert(self) -> bool:
+        """Ist der Versand eingerichtet, aber unbrauchbar (smtp.json kaputt, Schlüssel fehlt oder falsch)? Dann bleibt Neu anlegen zu: ohne Mail
+        gäbe es Konten ohne Bestätigung der Adresse. Ohne smtp.json (nie eingerichtet oder ausgeschaltet) nie gestört."""
+        einst, fehler = self.smtp_gelesen()
+        return einst is None and bool(fehler)
 
     def neu_schalten(self, offen: bool, von=None) -> None:
         """Schalter „Neu anlegen“ der Admins."""
@@ -1518,11 +2393,126 @@ class Anmeldedienst:
         self.sitzungen_beenden(kennung)
         return code
 
+    def mail(self, kennung: str, mail, von=None) -> str:
+        """E-Mail-Adresse einer Person setzen oder entfernen (mail_setzen). -> die Adresse, "" für keine."""
+        with self.liste_lock:
+            self._admin_pruefen(von)
+            return mail_setzen(self.liste, kennung, mail, bestaetigt=True).get("mail", "")   # vom Admin gesetzt: gilt als bestätigt
+
     def rolle(self, kennung: str, admin: bool, von=None) -> None:
         """Admin-Recht geben oder nehmen (nie dem letzten nicht gesperrten Admin)."""
         with self.liste_lock:
             self._admin_pruefen(von)
             rolle_setzen(self.liste, kennung, admin)
+
+    def auftrag(self, arbeit) -> None:
+        """Hängt arbeit (Aufruf ohne Argumente) an die Post im Hintergrund: Suchen, Link schreiben und Versand laufen nach der Antwort, so verrät
+        ihre Dauer nichts. Ist die Warteschlange voll, fällt der Auftrag weg (Zeile im Protokoll)."""
+        try:
+            self.post.put_nowait(arbeit)
+        except queue.Full:
+            melden_gedrosselt(LOG_MAIL_VOLL)
+
+    def _post_arbeiten(self) -> None:
+        """Thread der Post: erledigt die Aufträge nacheinander; ein Fehler kommt nur als Art ins Protokoll."""
+        while True:
+            try:
+                arbeit = self.post.get(timeout=AUFRAEUMEN_TAKT)
+            except queue.Empty:                                 # nichts zu tun: abgelaufene Anlagen wegräumen
+                _still(self.aufraeumen)
+                continue
+            _still(arbeit)
+            self.post.task_done()
+
+    def link(self, weg: str, token: str) -> str:
+        """Link für eine Mail: eingetragene Basis-Adresse, Weg und Token (nie aus dem Host-Kopf der Anfrage). Ungueltig, wenn der Versand
+        inzwischen aus ist."""
+        einst = self.smtp
+        if not einst:
+            raise Ungueltig(TEXT_KEIN_VERSAND)
+        return f"{einst['basis']}/{weg}?{LINK_FELD}={token}"
+
+    def versenden(self, an: str, betreff: str, text: str) -> bool:
+        """Schickt eine Mail über den eingetragenen SMTP-Server (mail_senden) -> True, wenn er sie angenommen hat; False, wenn der Versand aus ist."""
+        einst = self.smtp
+        return bool(einst) and mail_senden(einst, an, betreff, text)
+
+    def test_mail(self, von: str) -> None:
+        """Test-Mail eines Admins an die eigene bestätigte Adresse, gleich (nicht über die Post: die Antwort sagt, ob es ging), höchstens eine je
+        TESTMAIL_ABSTAND und Admin. Ungueltig ohne Versand oder ohne bestätigte Adresse, KeinAdmin ohne Recht, Eingabefehler 429 zu früh,
+        502, wenn der Server sie nicht annimmt."""
+        if not self.smtp:
+            raise Ungueltig(TEXT_KEIN_VERSAND)
+        with self.liste_lock:
+            self._admin_pruefen(von)
+            person = _person(personen_lesen(self.liste), von)
+        if not mail_ziel(person):
+            raise Ungueltig(TEXT_TESTMAIL_OHNE_ADRESSE)
+        self._testmail_begrenzen(von)
+        if not self.versenden(person["mail"], BETREFF_TESTMAIL, MAIL_TEST.substitute(name=person["anzeigename"])):
+            raise Eingabefehler(TEXT_TESTMAIL_FEHLER, 502)
+
+    def _testmail_begrenzen(self, von: str) -> None:
+        """Merkt die Zeit der Test-Mail des Admins von; Eingabefehler 429, wenn die letzte weniger als TESTMAIL_ABSTAND zurückliegt."""
+        jetzt = time.monotonic()
+        with self.smtp_lock:
+            if jetzt - self.testmail_zeit.get(von, -TESTMAIL_ABSTAND) < TESTMAIL_ABSTAND:
+                raise Eingabefehler(TEXT_TESTMAIL_WARTEN, 429)
+            self.testmail_zeit[von] = jetzt
+
+    def smtp_einrichten(self, eingabe, von: str) -> dict:
+        """Admin speichert die Einrichtung (smtp_speichern) -> Anzeige (smtp_anzeige). KeinAdmin ohne Recht, Ungueltig bei falscher Eingabe."""
+        with self.liste_lock:
+            self._admin_pruefen(von)
+        smtp_speichern(self.daten, eingabe)
+        return smtp_anzeige(self.daten, self.smtp_gelesen())
+
+    def smtp_passwort_weg(self, von: str) -> dict:
+        """Admin entfernt das gespeicherte SMTP-Passwort -> Anzeige."""
+        with self.liste_lock:
+            self._admin_pruefen(von)
+        smtp_passwort_entfernen(self.daten)
+        return smtp_anzeige(self.daten, self.smtp_gelesen())
+
+    def smtp_aus(self, von: str) -> None:
+        """Admin schaltet den E-Mail-Versand aus (smtp_ausschalten)."""
+        with self.liste_lock:
+            self._admin_pruefen(von)
+        smtp_ausschalten(self.daten)
+
+    def zuruecksetzen_schicken(self, eingabe) -> None:
+        """Post „Passwort vergessen“: Zum eingegebenen Namen (Benutzername, E-Mail oder ID) und nur bei bestätigter Adresse und nicht gesperrt
+        (mail_ziel) einen weiteren Link eintragen und schicken, höchstens VERGESSEN_GRENZE je Person und Stunde. Gültige Links bleiben (N5: sonst
+        machte jede fremde Anfrage den Link der echten Person ungültig); gelten schon ZURUECKSETZEN_LINKS, geht keiner mehr hinaus.
+        Sonst still nichts: Die Antwort ist schon gesendet und für jede Eingabe gleich."""
+        token, link_hash = link_neu()
+
+        def eintragen(p, _personen):
+            """Unter der Sperrdatei: abgelaufene Links weg, den neuen dazu, wenn noch Platz ist."""
+            links = gueltige_links(p.get(FELD_ZURUECKSETZEN))
+            p[FELD_ZURUECKSETZEN] = links + [link_felder(link_hash, ZURUECKSETZEN_DAUER)] if len(links) < ZURUECKSETZEN_LINKS else links
+        with self.liste_lock:
+            person = person_zum_namen(personen_lesen(self.liste), anmeldename(eingabe))
+            if not mail_ziel(person) or self._vergessen_begrenzt(person["kennung"]):
+                return
+            if link_hash not in (link["hash"] for link in _aendern(self.liste, person["kennung"], eintragen)[FELD_ZURUECKSETZEN]):
+                return
+        text = MAIL_ZURUECKSETZEN.substitute(name=person["anzeigename"], link=self.link(WEG_ZURUECKSETZEN, token), minuten=ZURUECKSETZEN_DAUER // 60)
+        self.versenden(person["mail"], BETREFF_ZURUECKSETZEN, text)
+
+    def _vergessen_begrenzt(self, kennung: str) -> bool:
+        """Hat die Person ihre Grenze für „Passwort vergessen“ erreicht? Sonst zählt diese Anfrage mit."""
+        if self.sperre_vergessen_person.gesperrt(kennung):
+            return True
+        self.sperre_vergessen_person.fehlversuch(kennung)
+        return False
+
+    def passwort_neu_per_link(self, token: str, neu: dict) -> dict:
+        """Neues Passwort über den Link (passwort_per_link) und alle Sitzungen der Person beenden. -> die Person; Ungueltig, wenn der Link nicht gilt."""
+        with self.liste_lock:
+            person = passwort_per_link(self.liste, token, neu)
+        self.sitzungen_beenden(person["kennung"])
+        return person
 
     def bereit(self, person: dict) -> None:
         """Wartet höchstens START_WARTEN, bis der eigene Dienst der Person erreichbar ist (_erreichbar)."""
@@ -1578,6 +2568,11 @@ class Anmeldedienst:
         if kennung not in self._laufend():
             return None
         return next((dict(p) for p in self.liste_gelesen()["personen"] if p["kennung"] == kennung), None)
+
+    def person_zur_anmeldung(self, name: str):
+        """Die anmeldbare Person (anmeldbar) zum Namen aus anmeldename, sonst None (unbekannt, gesperrt oder ohne laufenden Dienst: von außen gleich).
+        Gesperrt zählt auch, solange ihr Dienst noch läuft (Liste von einem Befehl in einem anderen Prozess geändert)."""
+        return person_zum_namen([p for p in self.anmeldbar() if not p.get("gesperrt")], name)
 
     def anmeldbar(self) -> list:
         """Personen, die sich anmelden können (ihr Dienst läuft, Eintrag noch vorhanden), in der Reihenfolge der Liste."""
@@ -1753,35 +2748,60 @@ def _passwortfelder(fokus: bool = False, fehler: bool = False) -> str:
     return PASSWOERTER.substitute(min=PASSWORT_MIN, passwort_extra=_feld_extra(fokus or fehler, fehler))
 
 
-def anmeldeformular(personen: list, gewaehlt: str = "", meldung: str = "", neu_offen: bool = True) -> str:
-    """Anmeldeformular: Anzeigenamen als Auswahl (Wert ist die ID, der Benutzername steht nicht darin), danach das Passwort.
-    Eine einzige Person ist vorausgewählt; nach einem Fehler bleibt die Auswahl stehen. Ohne anmeldbare Personen nur der Hinweis
-    (und der Weg zum Neu anlegen, wenn offen)."""
+def anmeldeformular(personen: list, benutzer: str = "", meldung: str = "", neu_offen: bool = True, vergessen: bool = False) -> str:
+    """Anmeldeformular: Benutzername oder E-Mail und Passwort. personen sagt nur, ob sich jemand anmelden kann; Namen stehen nie darin
+    (eine Auswahl verriete, wer ein Konto hat). Nach einem Fehler bleibt der eingegebene Name stehen (maskiert, gekürzt), Fokus am Passwort.
+    Ohne anmeldbare Personen nur der Hinweis (und der Weg zum Neu anlegen, wenn offen). vergessen: Link „Passwort vergessen?“ (nur mit E-Mail-Versand)."""
     if not personen:
         return _meldung(meldung) + NIEMAND + (NIEMAND_NEU if neu_offen else "")
-    if len(personen) == 1:
-        gewaehlt = personen[0]["kennung"]
-    namen = "".join(NAME.substitute(kennung=html.escape(p["kennung"]), name=html.escape(p["anzeigename"]),
-                                    gewaehlt=" checked" if p["kennung"] == gewaehlt else "") for p in personen)
-    return ANMELDEN.substitute(meldung=_meldung(meldung), namen=namen, passwort_extra=_feld_extra(bool(gewaehlt), bool(meldung), PASSWORT_HINWEIS_ID),
-                               hinweis=html.escape(TEXT_CODE_HINWEIS), hinweis_id=PASSWORT_HINWEIS_ID, neu_link=NEU_LINK if neu_offen else "")
+    return ANMELDEN.substitute(meldung=_meldung(meldung), benutzer=html.escape(benutzer.strip()[:BENUTZER_MAX]), max=BENUTZER_MAX,
+                               benutzer_extra=_feld_extra(not benutzer), passwort_extra=_feld_extra(bool(benutzer), bool(meldung), PASSWORT_HINWEIS_ID),
+                               hinweis=html.escape(TEXT_CODE_HINWEIS), hinweis_id=PASSWORT_HINWEIS_ID,
+                               neu_link=(VERGESSEN_LINK if vergessen else "") + (NEU_LINK if neu_offen else ""))
 
 
-def festlegeformular(person: dict, meldung: str = "", code: str = "") -> str:
-    """Formular „Passwort festlegen“ für eine Person, die noch keines hat, erst nach dem gültigen Einmal-Code (code, geht verdeckt mit);
-    mit Weg zurück zur Auswahl. Fokus am ersten Passwortfeld, bei einer Meldung dort markiert."""
-    return FESTLEGEN.substitute(meldung=_meldung(meldung), name=html.escape(person["anzeigename"]), kennung=html.escape(person["kennung"]),
+def vergessenformular(meldung: str = "", benutzer: str = "") -> str:
+    """Formular „Passwort vergessen“: Benutzername oder E-Mail; nach einer Meldung bleibt die Eingabe stehen (maskiert, gekürzt)."""
+    return VERGESSEN.substitute(meldung=_meldung(meldung), benutzer=html.escape(benutzer[:BENUTZER_MAX]), max=BENUTZER_MAX,
+                                benutzer_extra=_feld_extra(True, bool(meldung)))
+
+
+def zuruecksetzformular(token: str, meldung: str = "") -> str:
+    """Formular „Neues Passwort“ zum Link (token geht verdeckt mit, seine Form ist schon geprüft); Fokus und Markierung am ersten Passwortfeld."""
+    return ZURUECKSETZEN.substitute(meldung=_meldung(meldung), token=html.escape(token), passwoerter=_passwortfelder(fokus=True, fehler=bool(meldung)))
+
+
+def bestaetigenformular(art: str, token: str, meldung: str = "") -> str:
+    """Seite hinter einem Bestätigungslink: Text und Knopf je nach art („konto“ oder „mail“), Passwortfeld (Fokus, bei einer Meldung markiert)."""
+    text, knopf = (TEXT_BESTAETIGEN_KONTO, KNOPF_BESTAETIGEN_KONTO) if art == "konto" else (TEXT_BESTAETIGEN_MAIL, KNOPF_BESTAETIGEN_MAIL)
+    return BESTAETIGEN.substitute(meldung=_meldung(meldung), text=text, token=html.escape(token), knopf=knopf,
+                                  passwort_extra=_feld_extra(True, bool(meldung)))
+
+
+def link_ungueltig_seite(vergessen: bool = False) -> str:
+    """Seite für einen Link, der nicht (mehr) gilt; mit E-Mail-Versand dazu der Weg zu einem neuen Link."""
+    return _meldung(TEXT_LINK_UNGUELTIG) + (VERGESSEN_LINK if vergessen else "") + ZURUECK
+
+
+def festlegeformular(person: dict, meldung: str = "", code: str = "", benutzer: str = "") -> str:
+    """Formular „Passwort festlegen“ für eine Person, die noch keines hat, erst nach dem gültigen Einmal-Code (code, geht verdeckt mit, ebenso
+    der eingegebene Name benutzer); mit Weg zurück zur Anmeldung. Fokus am ersten Passwortfeld, bei einer Meldung dort markiert."""
+    return FESTLEGEN.substitute(meldung=_meldung(meldung), name=html.escape(person["anzeigename"]), benutzer=html.escape(benutzer.strip()[:BENUTZER_MAX]),
                                 code=html.escape(code), passwoerter=_passwortfelder(fokus=True, fehler=bool(meldung)))
 
 
-def neuformular(meldung: str = "", benutzer: str = "", anzeige: str = "", erste: bool = False) -> str:
-    """Formular „Neu anlegen“; Benutzername und Anzeigename bleiben bei Fehlern stehen, Passwörter nie. Fokus und Markierung am Feld mit dem Fehler.
-    erste: noch niemand angelegt, Hinweis, dass diese Person Admin wird, und kein Weg zurück (die Anmeldeseite führte wieder hierher)."""
+def neuformular(meldung: str = "", benutzer: str = "", anzeige: str = "", erste: bool = False, mail: str = "", pflicht: bool = False) -> str:
+    """Formular „Neu anlegen“; Benutzername, Anzeigename und E-Mail-Adresse bleiben bei Fehlern stehen, Passwörter nie. Fokus und Markierung am Feld mit dem Fehler.
+    erste: noch niemand angelegt, Hinweis, dass diese Person Admin wird, und kein Weg zurück (die Anmeldeseite führte wieder hierher).
+    pflicht: mit E-Mail-Versand ist die Adresse Pflicht (required, eigene Beschriftung), der Benutzername ohne E-Mail-Adresse (Beschriftung, Hinweis)."""
     feld = FEHLER_FELD.get(meldung, "benutzer")
     return NEU.substitute(erste=ERSTE if erste else "", zurueck="" if erste else ZURUECK, meldung=_meldung(meldung), benutzer=html.escape(benutzer), anzeige=html.escape(anzeige), max=BENUTZER_MAX,
-                          hinweis=html.escape(TEXT_BENUTZER), hinweis_id=BENUTZER_HINWEIS_ID,
+                          hinweis=html.escape(TEXT_BENUTZER_MIT_VERSAND if pflicht else TEXT_BENUTZER), hinweis_id=BENUTZER_HINWEIS_ID,
+                          benutzer_label=LABEL_BENUTZER_MIT_VERSAND if pflicht else LABEL_BENUTZER,
                           benutzer_extra=_feld_extra(feld == "benutzer", bool(meldung) and feld == "benutzer", BENUTZER_HINWEIS_ID),
                           anzeige_extra=_feld_extra(feld == "anzeige", feld == "anzeige"),
+                          mail=html.escape(mail), mail_extra=_feld_extra(feld == "mail", feld == "mail") + (" required" if pflicht else ""),
+                          mail_label=MAIL_PFLICHT if pflicht else MAIL_FREIWILLIG, knopf=KNOPF_NEU_MAIL if pflicht else KNOPF_NEU,
                           passwoerter=_passwortfelder(feld == "passwort", feld == "passwort"))
 
 
@@ -2051,9 +3071,12 @@ class Handler(BaseHTTPRequestHandler):
         eigen = {("GET", "/health"): self._health, ("GET", "/pfoertner.css"): self._css, ("GET", "/anmelden"): self._anmeldeseite,
                  ("POST", "/anmelden"): self._anmelden, ("GET", "/abmelden"): self._abmeldeseite, ("POST", "/abmelden"): self._abmelden,
                  ("GET", "/neu"): self._neuseite, ("POST", "/neu"): self._neu, ("POST", "/pfoertner/name"): self._name_aendern,
-                 ("POST", "/pfoertner/benutzer"): self._benutzer_aendern, ("GET", "/pfoertner/personen"): self._admin_liste,
+                 ("POST", "/pfoertner/benutzer"): self._benutzer_aendern, ("POST", "/pfoertner/mail"): self._mail_aendern, ("GET", "/pfoertner/personen"): self._admin_liste,
                  ("POST", "/pfoertner/selbst-loeschen"): self._selbst_loeschen, ("POST", "/pfoertner/geraet"): self._geraet_anmelden,
-                 ("GET", "/pfoertner/geraete"): self._geraete_liste, ("POST", "/pfoertner/geraet-entfernen"): self._geraet_entfernen}
+                 ("GET", "/pfoertner/geraete"): self._geraete_liste, ("POST", "/pfoertner/geraet-entfernen"): self._geraet_entfernen,
+                 ("GET", "/passwort-vergessen"): self._vergessen_seite, ("POST", "/passwort-vergessen"): self._vergessen,
+                 ("GET", "/" + WEG_ZURUECKSETZEN): self._zuruecksetzen_seite, ("POST", "/" + WEG_ZURUECKSETZEN): self._zuruecksetzen,
+                 ("GET", "/" + WEG_BESTAETIGEN): self._bestaetigen_seite, ("POST", "/" + WEG_BESTAETIGEN): self._bestaetigen}
         if (m, pfad) in eigen:
             return eigen[(m, pfad)](person)
         if m == "POST" and pfad in ADMIN_AKTIONEN:
@@ -2251,13 +3274,23 @@ class Handler(BaseHTTPRequestHandler):
             print(TEXT_PROXY_FEHLT, flush=True)
 
     def _versuch_schluessel(self, kennung: str) -> str:
-        """Sperrschlüssel für Anmeldeversuche: Person und Adresse zusammen. So sperren Fremde mit falschen Passwörtern nur sich selbst aus,
-        nicht die Person an ihren eigenen Geräten; sperre_adresse begrenzt weiter alle Versuche einer Adresse."""
+        """Sperrschlüssel für Anmeldeversuche: wer (eingegebener Name als Hash, bei selbst-loeschen die ID) und Adresse zusammen. So sperren Fremde
+        mit falschen Passwörtern nur sich selbst aus, nicht die Person an ihren eigenen Geräten; sperre_adresse begrenzt weiter alle Versuche einer Adresse."""
         return kennung + self._adresse()
 
-    def _einloggen(self, person: dict, formular: bool) -> None:
-        """Neue Sitzung und Cookies; Formular weiter zur App, JSON {"ok": true}."""
-        self._erfolg(person["kennung"])
+    def _name_und_schluessel(self, eingabe, personen=None) -> tuple:
+        """Zum eingegebenen Namen (anmeldename): die Person (aus personen, sonst die anmeldbaren), wer für die Sperre über alle Adressen
+        (ID; unbekannt: eigener Schlüssel je Name, sonst wäre ein gemeinsamer nach GRENZE Versuchen gesperrt und verriete, welche Namen es gibt)
+        und der Sperrschlüssel je Name und Adresse. Benutzername und E-Mail derselben Person zählen getrennt wie zwei fremde Namen.
+        Gespeichert wird nur der Hash des Namens. -> (Person oder None, wer, Sperrschlüssel)."""
+        name = anmeldename(eingabe)
+        person = person_zum_namen(personen, name) if personen is not None else self.pf.person_zur_anmeldung(name)
+        name_hash = schluessel_hash(name)
+        return person, person["kennung"] if person else UNBEKANNT + name_hash, self._versuch_schluessel(name_hash)
+
+    def _einloggen(self, person: dict, formular: bool, schluessel: str = "") -> None:
+        """Neue Sitzung und Cookies; Formular weiter zur App, JSON {"ok": true}. schluessel: Sperrschlüssel des Versuchs (siehe _erfolg)."""
+        self._erfolg(person["kennung"], schluessel)
         kopf = self._cookies(self.pf.sitzung_neu(person, self._https()), person["kennung"], SITZUNG_DAUER)
         if self._https():                                       # ohne TLS ginge die langlebige Marke im Klartext übers Netz
             kopf["Set-Cookie"].append(self._bekannt_keks(person))
@@ -2265,10 +3298,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._umleiten("/", kopf)
         self._json(200, {"ok": True}, kopf)
 
-    def _erfolg(self, kennung: str) -> None:
-        """Richtiges Passwort: Zähler dieser Person an dieser Adresse zurück, die Adresse gilt als bekannt. sperre_gesamt bleibt bewusst
-        stehen: sonst bekäme ein Angreifer nach jeder echten Anmeldung wieder GESAMT_GRENZE Versuche."""
-        self.pf.sperre_person.erfolg(self._versuch_schluessel(kennung))
+    def _erfolg(self, kennung: str, schluessel: str = "") -> None:
+        """Richtiges Passwort: Zähler des Sperrschlüssels (eingegebener Name an dieser Adresse) zurück, die Adresse gilt als bekannt. sperre_gesamt
+        bleibt bewusst stehen: sonst bekäme ein Angreifer nach jeder echten Anmeldung wieder GESAMT_GRENZE Versuche."""
+        if schluessel:
+            self.pf.sperre_person.erfolg(schluessel)
         self.pf.bekannt_merken(kennung, self._adresse())
 
     # --- eigene Seiten ---
@@ -2296,28 +3330,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._umleiten("/")
         if not personen_lesen(self.pf.liste):
             return self._umleiten("/neu")
-        self._seite(200, "Anmelden", anmeldeformular(self.pf.anmeldbar(), neu_offen=self.pf.neu_offen()))
+        self._seite(200, "Anmelden", anmeldeformular(self.pf.anmeldbar(), neu_offen=self.pf.neu_offen(), vergessen=bool(self.pf.smtp)))
 
     def _anmelden(self, _person) -> None:
-        """Prüft Herkunft, Sperre und Passwort; ein Konto ohne Passwort geht über _offen_anmelden (von außen nicht zu unterscheiden).
-        Bei Erfolg neue Sitzung und weiter zur App."""
+        """Prüft Herkunft, Sperre und Passwort zum eingegebenen Namen (Feld „benutzer“: Benutzername oder E-Mail; ältere Apps und Formulare
+        schicken die ID im Feld „kennung“). Unbekannt, gesperrt und falsch antworten gleich (TEXT_FALSCH, gleiche Rechenzeit über die Attrappe).
+        Ein Konto ohne Passwort geht über _offen_anmelden (von außen nicht zu unterscheiden). Bei Erfolg neue Sitzung und weiter zur App."""
         self._herkunft_pruefen()
         formular, d = not self._ist_json(), self._felder()
-        kennung = d.get("kennung", "")
-        kennung = kennung if ID_MUSTER.fullmatch(kennung) else ""
-        person = self.pf.person_aktuell(kennung)
-        wer = person["kennung"] if person else UNBEKANNT        # unbekannte IDs füllen die Sperrliste nicht
-        schluessel = self._versuch_schluessel(wer)
+        eingabe = d.get("benutzer", d.get("kennung", ""))        # _felder: nur Text
+        person, wer, schluessel = self._name_und_schluessel(eingabe)
         if person and person.get("passwort_offen"):
-            return self._offen_anmelden(person, d, formular, schluessel)
+            return self._offen_anmelden(person, d, formular, schluessel, eingabe)
         if self._gesperrt(schluessel, wer):
-            return self._abgelehnt(formular, 429, TEXT_GESPERRT, kennung)
+            return self._abgelehnt(formular, 429, TEXT_GESPERRT, eingabe)
         ok = self._passwort_versuch(person, schluessel, wer, d.get("passwort", ""))
         if ok is None:
-            return self._abgelehnt(formular, 429, TEXT_GESPERRT, kennung)
+            return self._abgelehnt(formular, 429, TEXT_GESPERRT, eingabe)
         if not ok:
-            return self._abgelehnt(formular, 401, TEXT_FALSCH, kennung)
-        self._einloggen(person, formular)
+            return self._abgelehnt(formular, 401, TEXT_FALSCH, eingabe)
+        self._einloggen(person, formular, schluessel)
 
     def _gesperrt(self, schluessel: str, wer: str) -> bool:
         """Gesperrt? Der Sperrschlüssel (siehe _versuch_schluessel; bei selbst-loeschen die ID), die Adresse, oder wer (ID bzw. Schlüssel
@@ -2349,11 +3381,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._fehlversuch(schluessel, wer)
         return ok
 
-    def _abgelehnt(self, formular: bool, status: int, text: str, kennung: str) -> None:
-        """Abgelehnte Anmeldung: Formular mit Meldung (Auswahl bleibt stehen) oder JSON-Fehler."""
-        self._antwort_fuer(formular, status, text, "Anmelden", anmeldeformular(self.pf.anmeldbar(), kennung, text, self.pf.neu_offen()))
+    def _abgelehnt(self, formular: bool, status: int, text: str, eingabe: str) -> None:
+        """Abgelehnte Anmeldung: Formular mit Meldung (der eingegebene Name bleibt stehen) oder JSON-Fehler."""
+        self._antwort_fuer(formular, status, text, "Anmelden", anmeldeformular(self.pf.anmeldbar(), eingabe, text, self.pf.neu_offen(), bool(self.pf.smtp)))
 
-    def _offen_anmelden(self, person: dict, d: dict, formular: bool, schluessel: str) -> None:
+    def _offen_anmelden(self, person: dict, d: dict, formular: bool, schluessel: str, eingabe: str) -> None:
         """Anmelden an einem Konto ohne Passwort (Entscheidung des Entwicklers 30.11.2026: der Zustand bleibt verborgen). Der Einmal-Code steht
         im Feld „passwort“ (erster Schritt) oder im Feld „code“ (Festlegen, mit „passwort2“). Passt er nicht, ist es ein falsches Passwort:
         Attrappe gegen die Rechenzeit, Fehlversuch, 429 bei Sperre, sonst 401, dieselbe Seite wie bei jedem Konto. Passt er, hält keine Sperre
@@ -2361,31 +3393,118 @@ class Handler(BaseHTTPRequestHandler):
         code = d.get(CODE_FELD, "") if "passwort2" in d else d.get("passwort", "")
         passt = code_passt(person, code)
         if not passt and self._gesperrt(schluessel, person["kennung"]):     # vor `rechnen` wie beim festen Konto: gleiche Wartezeit bei Sperre
-            return self._abgelehnt(formular, 429, TEXT_GESPERRT, person["kennung"])
+            return self._abgelehnt(formular, 429, TEXT_GESPERRT, eingabe)
         if not passt:
             ok = self._passwort_versuch(None, schluessel, person["kennung"], code if isinstance(code, str) else "")
-            return self._abgelehnt(formular, *((429, TEXT_GESPERRT) if ok is None else (401, TEXT_FALSCH)), person["kennung"])
+            return self._abgelehnt(formular, *((429, TEXT_GESPERRT) if ok is None else (401, TEXT_FALSCH)), eingabe)
         if "passwort2" not in d:
             if not formular:
                 raise Eingabefehler(TEXT_FESTLEGEN, 409)
-            return self._seite(200, "Passwort festlegen", festlegeformular(person, code=code))
-        self._festlegen(person, d, formular, code)
+            return self._seite(200, "Passwort festlegen", festlegeformular(person, code=code, benutzer=eingabe))
+        self._festlegen(person, d, formular, code, (schluessel, eingabe))
 
-    def _festlegen(self, person: dict, d: dict, formular: bool, code: str) -> None:
+    def _festlegen(self, person: dict, d: dict, formular: bool, code: str, versuch: tuple) -> None:
         """Nach gültigem Einmal-Code: das zweimal eingegebene Passwort speichern und anmelden. Ungleich oder zu kurz: 400 mit dem Formular
-        (Code geht wieder verdeckt mit). Ist der Code inzwischen verbraucht oder ersetzt (Prüfung auf der frisch gelesenen Liste): wie falsch, 401."""
+        (Code geht wieder verdeckt mit). Ist der Code inzwischen verbraucht oder ersetzt (Prüfung auf der frisch gelesenen Liste): wie falsch, 401.
+        versuch: (Sperrschlüssel, eingegebener Name)."""
+        schluessel, eingabe = versuch
         try:
             passwort = neues_passwort(d.get("passwort", ""), d["passwort2"])
         except Ungueltig as e:
-            return self._antwort_fuer(formular, 400, str(e), "Passwort festlegen", festlegeformular(person, str(e), code))
+            return self._antwort_fuer(formular, 400, str(e), "Passwort festlegen", festlegeformular(person, str(e), code, eingabe))
         with self.pf.rechnen:                                    # nur der Hash; die Liste ändert passwort_eintragen danach kurz unter liste_lock
             neu = passwort_hash(passwort)
         try:
             with self.pf.liste_lock:
                 person = passwort_eintragen(self.pf.liste, person["kennung"], neu, nur_offen=True, code=code)
         except Ungueltig:
-            return self._abgelehnt(formular, 401, TEXT_FALSCH, person["kennung"])
-        self._einloggen(person, formular)
+            return self._abgelehnt(formular, 401, TEXT_FALSCH, eingabe)
+        self._einloggen(person, formular, schluessel)
+
+    # --- Mail-Wege (N15): nur mit E-Mail-Versand ---
+
+    def _ohne_mail(self) -> bool:
+        """Ohne E-Mail-Versand gibt es die Mail-Wege nicht: GET geht zur Anmeldung, sonst 404. -> True, wenn damit schon geantwortet ist."""
+        if self.pf.smtp:
+            return False
+        if self.command != "GET":
+            raise Eingabefehler(TEXT_NICHT_GEFUNDEN, 404)
+        self._umleiten("/anmelden")
+        return True
+
+    def _link_token(self) -> str:
+        """Der Token aus der Abfrage (?t=…) eines Links, leer ohne."""
+        return urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get(LINK_FELD, [""])[0]
+
+    def _link_gesperrt(self, formular: bool, titel: str) -> bool:
+        """Zu viele falsche Links von dieser Adresse? Dann 429 (Seite oder JSON). -> True, wenn damit geantwortet ist."""
+        if not self.pf.sperre_link.gesperrt(self._adresse()):
+            return False
+        self._antwort_fuer(formular, 429, TEXT_GESPERRT, titel, _meldung(TEXT_GESPERRT) + ZURUECK)
+        return True
+
+    def _link_falsch(self, formular: bool, titel: str) -> None:
+        """Falscher oder abgelaufener Link: zählt je Adresse (gegen Durchprobieren), 400 mit der Seite „ungültig“."""
+        self.pf.sperre_link.fehlversuch(self._adresse())
+        self._antwort_fuer(formular, 400, TEXT_LINK_UNGUELTIG, titel, link_ungueltig_seite(vergessen=True))
+
+    def _vergessen_seite(self, _person) -> None:
+        """GET /passwort-vergessen: das Formular."""
+        if not self._ohne_mail():
+            self._seite(200, TITEL_VERGESSEN, vergessenformular())
+
+    def _vergessen(self, _person) -> None:
+        """POST /passwort-vergessen {benutzer}: von der eigenen Seite, höchstens VERGESSEN_GRENZE je Adresse und Stunde (sonst 429). Die Antwort ist
+        für jede Eingabe gleich und kommt sofort; Suchen und Versand erledigt die Post (zuruecksetzen_schicken)."""
+        if self._ohne_mail():
+            return
+        self._herkunft_pruefen()
+        formular, d = not self._ist_json(), self._felder()
+        eingabe, adresse = d.get("benutzer", ""), self._adresse()
+        if self.pf.sperre_vergessen_adresse.gesperrt(adresse):
+            return self._antwort_fuer(formular, 429, TEXT_GESPERRT, TITEL_VERGESSEN, vergessenformular(TEXT_GESPERRT, eingabe))
+        self.pf.sperre_vergessen_adresse.fehlversuch(adresse)
+        self.pf.auftrag(lambda: self.pf.zuruecksetzen_schicken(eingabe))
+        if formular:
+            return self._seite(200, TITEL_VERGESSEN, VERGESSEN_GESENDET)
+        self._json(200, {"ok": True})
+
+    def _zuruecksetzen_seite(self, _person) -> None:
+        """GET /zuruecksetzen?t=…: gilt der Link, das Formular für das neue Passwort (der Link bleibt dabei gültig: Mail-Scanner rufen Links ab),
+        sonst 400 „ungültig“; nach zu vielen falschen 429."""
+        if self._ohne_mail() or self._link_gesperrt(True, TITEL_ZURUECKSETZEN):
+            return
+        token = self._link_token()
+        person = person_zum_link(self.pf.liste_gelesen()["personen"], FELD_ZURUECKSETZEN, token)
+        if person is None or person.get("gesperrt"):
+            return self._link_falsch(True, TITEL_ZURUECKSETZEN)
+        self._seite(200, TITEL_ZURUECKSETZEN, zuruecksetzformular(token))
+
+    def _zuruecksetzen(self, _person) -> None:
+        """POST /zuruecksetzen {t, passwort, passwort2}: von der eigenen Seite; erst den Link prüfen, dann die Passwortregeln (400 mit Formular),
+        dann unter der Sperre der Liste speichern (passwort_neu_per_link: Link verbraucht, Sitzungen beendet). 200 „geändert“, sonst 400 „ungültig“."""
+        if self._ohne_mail():
+            return
+        self._herkunft_pruefen()
+        formular, d = not self._ist_json(), self._felder()
+        if self._link_gesperrt(formular, TITEL_ZURUECKSETZEN):
+            return
+        token = d.get(LINK_FELD, "")
+        if person_zum_link(self.pf.liste_gelesen()["personen"], FELD_ZURUECKSETZEN, token) is None:
+            return self._link_falsch(formular, TITEL_ZURUECKSETZEN)
+        try:
+            passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""))
+        except Ungueltig as e:
+            return self._antwort_fuer(formular, 400, str(e), TITEL_ZURUECKSETZEN, zuruecksetzformular(token, str(e)))
+        with self.pf.rechnen:
+            neu = passwort_hash(passwort)
+        try:
+            self.pf.passwort_neu_per_link(token, neu)
+        except Ungueltig:
+            return self._link_falsch(formular, TITEL_ZURUECKSETZEN)
+        if formular:
+            return self._seite(200, TITEL_ZURUECKSETZEN, PASSWORT_GEAENDERT)
+        self._json(200, {"ok": True})
 
     def _neuseite(self, person) -> None:
         """Formular „Neu anlegen“; angemeldet geht es gleich zur App."""
@@ -2393,31 +3512,120 @@ class Handler(BaseHTTPRequestHandler):
             return self._umleiten("/")
         if not self.pf.neu_offen():
             return self._seite(200, "Neu anlegen", NEU_ZU)
-        self._seite(200, "Neu anlegen", neuformular(erste=not personen_lesen(self.pf.liste)))
+        self._seite(200, "Neu anlegen", neuformular(erste=not personen_lesen(self.pf.liste), pflicht=bool(self.pf.smtp)))
 
     def _neu(self, _person) -> None:
         """Neue Person von der Anmeldeseite (frei für alle, die sie erreichen): Herkunft, Ratenbegrenzung je Adresse, Regeln wie beim Befehl.
-        Danach läuft ihr Dienst und sie ist angemeldet. Fehler: Formular mit Meldung (Eingaben außer Passwort bleiben) bzw. JSON {"fehler": …}."""
+        Danach läuft ihr Dienst und sie ist angemeldet. Fehler: Formular mit Meldung (Eingaben außer Passwort bleiben) bzw. JSON {"fehler": …}.
+        Mit E-Mail-Versand ist die Adresse Pflicht und die Anlage wartet auf den Link (anlage_vormerken in der Post, 200 bzw. JSON 202): Ob die
+        Adresse frei ist, prüft erst die Post, die Antwort ist für jede Adresse gleich."""
         self._herkunft_pruefen()
         formular, d = not self._ist_json(), self._felder()
-        benutzer, anzeige = d.get("benutzer", ""), d.get("anzeige", "")
+        benutzer, anzeige, mail = d.get("benutzer", ""), d.get("anzeige", ""), d.get("mail", "")
         with self.pf.anlage_lock:                                # prüfen, anlegen und zählen in einem Schritt: gleichzeitige Anfragen überholen die Grenze nicht
             if not self.pf.neu_offen():
                 return self._antwort_fuer(formular, 403, TEXT_NEU_ZU, "Neu anlegen", NEU_ZU)
             if gesperrt := self._anlage_gesperrt():
-                return self._antwort_fuer(formular, 429, gesperrt, "Neu anlegen", neuformular(gesperrt, benutzer, anzeige))
+                return self._antwort_fuer(formular, 429, gesperrt, "Neu anlegen", neuformular(gesperrt, benutzer, anzeige, mail=mail, pflicht=bool(self.pf.smtp)))
             try:
                 passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""))
-                neue_namen(self.pf.liste_gelesen()["personen"], benutzer, anzeige)   # billig vor dem Hash; person_anlegen prüft unter der Sperre erneut
+                if self.pf.smtp and isinstance(benutzer, str) and "@" in benutzer:
+                    raise Ungueltig(TEXT_BENUTZER_OHNE_AT)        # sonst verriete „nicht frei“, ob eine Person diese Adresse hat
+                personen = self.pf.liste_gelesen()["personen"]
+                namen = neue_namen(personen, benutzer, anzeige)  # billig vor dem Hash; person_anlegen prüft unter der Sperre erneut
+                if self.pf.smtp:
+                    return self._neu_vormerken(formular, namen, mail_pflicht(mail), passwort)
+                neue_mail(personen, mail)
                 with self.pf.rechnen:                            # nur der Passwort-Hash, das Warten auf den Dienst danach
-                    person = self.pf.person_neu(benutzer, anzeige, passwort)
+                    person = self.pf.person_neu(benutzer, anzeige, passwort, mail=mail)
             except Ungueltig as e:
                 self.pf.sperre_neu_fehler.fehlversuch(self._adresse())   # jede Fehlanfrage zählt: sonst ließen sich vergebene Namen unbegrenzt raten
-                text = TEXT_BENUTZER_NICHT_FREI if str(e) == TEXT_BENUTZER_DOPPELT else str(e)
-                return self._antwort_fuer(formular, 400, text, "Neu anlegen", neuformular(text, benutzer, anzeige))
+                text = NICHT_FREI.get(str(e), str(e))
+                return self._antwort_fuer(formular, 400, text, "Neu anlegen", neuformular(text, benutzer, anzeige, mail=mail, pflicht=bool(self.pf.smtp)))
             self.pf.sperre_anlage.fehlversuch(self._adresse())    # zählt Anlagen (Massenanlage); Fehler zählt sperre_neu_fehler
         self.pf.bereit(person)
         self._einloggen(person, formular)
+
+    def _neu_vormerken(self, formular: bool, namen: tuple, mail: str, passwort: str) -> None:
+        """Läuft in _neu unter anlage_lock: Passwort-Hash rechnen (auch bei vergebener Adresse, gleiche Laufzeit), als Anlage zählen, die Post vormerken lassen
+        und antworten, dass eine Mail unterwegs ist, falls die Adresse frei ist."""
+        with self.pf.rechnen:
+            geheim = passwort_hash(passwort)
+        self.pf.sperre_anlage.fehlversuch(self._adresse())
+        self.pf.auftrag(lambda: self.pf.anlage_vormerken(*namen, mail, geheim, passwort))
+        text = TEXT_NEU_GESENDET.format(mail=mail)
+        if formular:
+            return self._seite(200, "Neu anlegen", f'<p role="status">{html.escape(text)}</p>\n' + ZURUECK)
+        self._json(202, {"ok": True, "hinweis": text})
+
+    def _bestaetigen_seite(self, _person) -> None:
+        """GET /bestaetigen?t=…: gilt der Link, eine Seite mit Knopf (erst der Knopf legt das Konto an: Mail-Scanner rufen Links ab); sonst 400."""
+        if self._ohne_mail() or self._link_gesperrt(True, TITEL_BESTAETIGEN):
+            return
+        token = self._link_token()
+        art, _ = self._bestaetigen_art(token)
+        if art is None:
+            return self._link_falsch(True, TITEL_BESTAETIGEN)
+        self._seite(200, TITEL_BESTAETIGEN, bestaetigenformular(art, token))
+
+    def _bestaetigen_art(self, token) -> tuple:
+        """Wozu gehört der Link? -> ("konto", wartende Anlage), ("mail", nicht gesperrte Person mit neuer Adresse) oder (None, None)."""
+        liste = self.pf.liste_gelesen()
+        if (anlage := person_zum_link(liste.get(AUSSTEHEND, []), FELD_LINK, token)) is not None:
+            return "konto", anlage
+        if (person := person_zum_link(liste["personen"], FELD_MAIL_NEU, token)) is not None and not person.get("gesperrt"):
+            return "mail", person
+        return None, None
+
+    def _bestaetigen(self, _person) -> None:
+        """POST /bestaetigen {t, passwort}: von der eigenen Seite, mit dem Passwort der Anlage bzw. der Person (_bestaetigen_passwort: falsch 401, gesperrt 429).
+        Link einer neuen Adresse: sie gilt (mail_neu_bestaetigen), 200. Sonst legt er die Person aus der wartenden Anlage an (konto_bestaetigen),
+        wartet auf ihren Dienst und meldet sie an. Falscher oder abgelaufener Link 400; Name oder Adresse inzwischen vergeben, kein Platz mehr oder
+        „Neu anlegen“ zu: 409 mit der Meldung."""
+        if self._ohne_mail():
+            return
+        self._herkunft_pruefen()
+        formular, d = not self._ist_json(), self._felder()
+        if self._link_gesperrt(formular, TITEL_BESTAETIGEN):
+            return
+        token, passwort = d.get(LINK_FELD, ""), d.get("passwort", "")
+        art, wer = self._bestaetigen_art(token)
+        if art is None:
+            return self._link_falsch(formular, TITEL_BESTAETIGEN)
+        if status := self._bestaetigen_passwort(art, wer, passwort if isinstance(passwort, str) else ""):
+            text = TEXT_GESPERRT if status == 429 else TEXT_PASSWORT_FALSCH
+            return self._antwort_fuer(formular, status, text, TITEL_BESTAETIGEN, bestaetigenformular(art, token, text))
+        try:
+            if art == "mail":
+                with self.pf.liste_lock:
+                    mail_neu_bestaetigen(self.pf.liste, token)
+                return self._seite(200, TITEL_BESTAETIGEN, MAIL_BESTAETIGT) if formular else self._json(200, {"ok": True})
+            person = self.pf.konto_bestaetigen(token, wer["geheim"])
+        except Ungueltig as e:
+            if str(e) == TEXT_LINK_UNGUELTIG:
+                return self._link_falsch(formular, TITEL_BESTAETIGEN)
+            text = NICHT_FREI.get(str(e), str(e))
+            return self._antwort_fuer(formular, 409, text, TITEL_BESTAETIGEN, _meldung(text) + ZURUECK)
+        self.pf.bereit(person)
+        self._einloggen(person, formular)
+
+    def _bestaetigen_passwort(self, art: str, wer: dict, passwort: str) -> int:
+        """Passwort am Knopf hinter dem Link -> 0 (richtig), 401 (falsch) oder 429 (gesperrt). Wartende Anlage: zählt je Adresse (sperre_link).
+        Neue Adresse einer Person (M1): dieselbe Sperre wie beim Anmelden (_passwort_versuch, je Person über alle Adressen), dazu
+        mail_neu_fehlversuch, damit der Link nach MAIL_NEU_FEHLER_MAX falschen Passwörtern nicht mehr gilt."""
+        if art == "konto":
+            with self.pf.rechnen:
+                richtig = passwort_pruefen(wer["geheim"], passwort)
+            if not richtig:
+                self.pf.sperre_link.fehlversuch(self._adresse())
+            return 0 if richtig else 401
+        ok = self._passwort_versuch(wer, wer["kennung"], wer["kennung"], passwort)
+        if ok is None:
+            return 429
+        if not ok:
+            with self.pf.liste_lock:
+                mail_neu_fehlversuch(self.pf.liste, wer["kennung"])
+        return 0 if ok else 401
 
     def _anlage_gesperrt(self) -> str:
         """Ist Neu anlegen für diese Adresse gesperrt? -> Meldung (zu viele Anlagen bzw. zu viele Fehlanfragen) oder leer."""
@@ -2461,6 +3669,19 @@ class Handler(BaseHTTPRequestHandler):
         except Ungueltig as e:
             raise Eingabefehler(str(e))
 
+    def _gezaehlt(self, auftrag):
+        """Eigenen Benutzernamen oder eigene Adresse setzen, mit Fehlerzählung je Adresse wie beim Neu anlegen (sperre_neu_fehler):
+        sonst ließe sich über „hat schon eine andere Person“ unbegrenzt prüfen, welche Namen es gibt. Vergeben heißt wie dort nur „kann man nicht nehmen“.
+        Gesperrt: 429, sonst wie _regeln."""
+        if self.pf.sperre_neu_fehler.gesperrt(self._adresse()):
+            raise Eingabefehler(TEXT_GESPERRT, 429)
+        try:
+            with self.pf.liste_lock:
+                return self._regeln(auftrag)
+        except Eingabefehler as e:
+            self.pf.sperre_neu_fehler.fehlversuch(self._adresse())
+            raise Eingabefehler(NICHT_FREI.get(str(e), str(e)), e.status, e.kopf) from None
+
     def _name_aendern(self, person) -> None:
         """POST /pfoertner/name {"name": …}: eigener Anzeigename, nur mit Sitzung und von der eigenen Seite (JSON Pflicht).
         200 {"ok": true, "name": …}; 400 bei ungültigem Namen, 401 ohne Sitzung, 403 fremde Seite, 415 ohne JSON. Geht nie an den Dienst."""
@@ -2471,24 +3692,60 @@ class Handler(BaseHTTPRequestHandler):
 
     def _benutzer_aendern(self, person) -> None:
         """POST /pfoertner/benutzer {"benutzer": …}: eigener Benutzername (Regeln wie beim Anlegen), Antworten wie bei /pfoertner/name.
-        Die Sitzung bleibt (sie hängt an der ID). 200 {"ok": true, "benutzer": …}."""
+        Die Sitzung bleibt (sie hängt an der ID). 200 {"ok": true, "benutzer": …}. Mit E-Mail-Versand kein @ (N2, wie in _neu): sonst würde der
+        Name zur Anmelde-Adresse ohne Bestätigung."""
         daten = self._json_auftrag(person)
-        with self.pf.liste_lock:
-            neu = self._regeln(lambda: benutzer_setzen(self.pf.liste, person["kennung"], daten.get("benutzer")))
+        benutzer = daten.get("benutzer")
+
+        def setzen():
+            """Unter liste_lock (_gezaehlt): @ ablehnen, sonst benutzer_setzen."""
+            if self.pf.smtp and isinstance(benutzer, str) and "@" in benutzer:
+                raise Ungueltig(TEXT_BENUTZER_OHNE_AT)
+            return benutzer_setzen(self.pf.liste, person["kennung"], benutzer)
+        neu = self._gezaehlt(setzen)
         self._json(200, {"ok": True, "benutzer": neu["benutzer"]})
 
+    def _mail_aendern(self, person) -> None:
+        """POST /pfoertner/mail {"mail": …}: eigene E-Mail-Adresse zum Anmelden (leer: keine), Antworten wie bei /pfoertner/name.
+        200 {"ok": true, "mail": …}; 400 ungültig oder vergeben."""
+        daten = self._json_auftrag(person)
+        if self.pf.smtp and isinstance(daten.get("mail"), str) and daten["mail"].strip():
+            return self._mail_vormerken(person, daten["mail"])
+        neu = self._gezaehlt(lambda: mail_setzen(self.pf.liste, person["kennung"], daten.get("mail")))
+        self._json(200, {"ok": True, "mail": neu.get("mail", "")})
+
+    def _mail_vormerken(self, person: dict, mail: str) -> None:
+        """Mit E-Mail-Versand: neue eigene Adresse erst nach dem Link (mail_neu_vormerken), Mail über die Post nur, wenn die Adresse frei ist (mail_frei).
+        Ein neuer Link frühestens nach ERNEUT_NACH (sonst 429, geprüft unter der Sperre), auch nach einer vergebenen Adresse; die Mail geht erst danach
+        in die Post. 200 {"ok", "mail" (die bisherige), "ausstehend" (die neue)}, gleich für freie und vergebene Adressen (keine Aufzählung);
+        400 nur bei ungültiger Form."""
+        token, link_hash = link_neu()
+        try:
+            with self.pf.liste_lock:
+                adresse = mail_neu_vormerken(self.pf.liste, person["kennung"], mail, link_hash)
+        except Ungueltig as e:
+            raise Eingabefehler(str(e), 429 if str(e) == TEXT_ERNEUT_WARTEN else 400)
+        text = MAIL_NEU.substitute(link=self.pf.link(WEG_BESTAETIGEN, token), stunden=BESTAETIGEN_DAUER // 3600)
+        self.pf.auftrag(lambda: mail_frei(self.pf.liste, adresse, person["kennung"]) and self.pf.versenden(adresse, BETREFF_MAIL_NEU, text))
+        self._json(200, {"ok": True, "mail": person.get("mail", ""), "ausstehend": adresse})
+
     def _admin_liste(self, person) -> None:
-        """GET /pfoertner/personen (nur Admins, eigene Seite): {"personen": [{id, benutzer, anzeige, admin, gesperrt, passwort_offen, geraete (Anzahl)}],
-        "neu_anlegen_offen": bool, "papierkorb": [{name, datum, groesse}]}. Keine Pfade, Anschlüsse oder Hashes."""
+        """GET /pfoertner/personen (nur Admins, eigene Seite): {"personen": [{id, benutzer, mail ("" ohne), anzeige, admin, gesperrt, passwort_offen, geraete (Anzahl),
+        mail_bestaetigt}], "neu_anlegen_offen": bool, "neu_anlegen_grund": "" oder Text, "papierkorb": [{name, datum, groesse}], "mail_versand": bool, "smtp_vorlagen": [smtp_vorlage_pruefen],
+        "smtp": smtp_anzeige}. Keine Pfade, Anschlüsse der Personen, Hashes und nie das SMTP-Passwort (nur „gesetzt“ ja/nein)."""
         if not person:
             raise Eingabefehler(TEXT_KEINE_SITZUNG, 401)
         self._herkunft_pruefen()
         if not _aktiver_admin(person):
             raise Eingabefehler(TEXT_KEIN_ADMIN, 403)
-        personen = [{"id": p["kennung"], "benutzer": p["benutzer"], "anzeige": p["anzeigename"], "admin": bool(p.get("admin")),
-                     "gesperrt": bool(p.get("gesperrt")), "passwort_offen": bool(p.get("passwort_offen")), "geraete": len(gueltige_geraete(p))}
+        personen = [{"id": p["kennung"], "benutzer": p["benutzer"], "mail": p["mail"] if isinstance(p.get("mail"), str) else "", "anzeige": p["anzeigename"], "admin": bool(p.get("admin")),
+                     "gesperrt": bool(p.get("gesperrt")), "passwort_offen": bool(p.get("passwort_offen")), "geraete": len(gueltige_geraete(p)),
+                     "mail_bestaetigt": bool(p.get(FELD_MAIL_BESTAETIGT))}
                     for p in personen_lesen(self.pf.liste)]
-        self._json(200, {"personen": personen, "neu_anlegen_offen": self.pf.neu_offen(), "papierkorb": self.pf.papierkorb_liste()})
+        gelesen = self.pf.smtp_gelesen()
+        self._json(200, {"personen": personen, "neu_anlegen_offen": self.pf.neu_offen(),
+                         "neu_anlegen_grund": TEXT_NEU_MAIL_GESTOERT if self.pf.mail_gestoert() else "", "papierkorb": self.pf.papierkorb_liste(),
+                         "mail_versand": bool(gelesen[0]), "smtp_vorlagen": self.pf.smtp_vorlagen, "smtp": smtp_anzeige(self.pf.daten, gelesen)})
 
     def _admin(self, person, aktion: str) -> None:
         """POST /pfoertner/admin/…: Sitzung, eigene Seite, JSON, Admin (sonst 401/403/415/403); dann die Aktion.
@@ -2541,6 +3798,26 @@ class Handler(BaseHTTPRequestHandler):
         """{offen}: Schalter „Neu anlegen“."""
         self.pf.neu_schalten(self._schalter(d, "offen"), von)
 
+    def _admin_mail(self, d: dict, von: str) -> dict:
+        """{id, mail}: E-Mail-Adresse einer Person setzen oder entfernen (leer)."""
+        return {"mail": self.pf.mail(self._id(d), d.get("mail"), von)}
+
+    def _admin_test_mail(self, _d: dict, von: str) -> None:
+        """{}: Test-Mail an die eigene bestätigte Adresse (test_mail)."""
+        self.pf.test_mail(von)
+
+    def _admin_smtp(self, d: dict, von: str) -> dict:
+        """{host, port, verschluesselung, benutzer, absender, basis, passwort}: E-Mail-Versand einrichten -> {"smtp": smtp_anzeige}."""
+        return {"smtp": self.pf.smtp_einrichten(d, von)}
+
+    def _admin_smtp_passwort_weg(self, _d: dict, von: str) -> dict:
+        """{}: gespeichertes SMTP-Passwort entfernen -> {"smtp": smtp_anzeige}."""
+        return {"smtp": self.pf.smtp_passwort_weg(von)}
+
+    def _admin_smtp_aus(self, _d: dict, von: str) -> None:
+        """{}: E-Mail-Versand ausschalten."""
+        self.pf.smtp_aus(von)
+
     def _admin_rolle(self, d: dict, von: str) -> None:
         """{id, admin}: Admin-Recht geben oder nehmen."""
         self.pf.rolle(self._id(d), self._schalter(d, "admin"), von)
@@ -2554,12 +3831,12 @@ class Handler(BaseHTTPRequestHandler):
         if ok is None:
             raise Eingabefehler(TEXT_GESPERRT, 429)
         if not ok:
-            raise Eingabefehler(TEXT_FALSCH, 403)
+            raise Eingabefehler(TEXT_PASSWORT_FALSCH, 403)
         hinweis = self._regeln(lambda: self.pf.loeschen(person["kennung"]))
         self._json(200, {"ok": True, **({"hinweis": hinweis} if hinweis else {})}, self._cookies("", "", 0))
 
     def _geraet_anmelden(self, _person) -> None:
-        """POST /pfoertner/geraet {"benutzer" (Name oder ID), "passwort", "name"}: Geräte-Schlüssel für das Synchronisieren. Herkunft wie beim Anmelden,
+        """POST /pfoertner/geraet {"benutzer" (Benutzername, E-Mail-Adresse oder ID), "passwort", "name"}: Geräte-Schlüssel für das Synchronisieren. Herkunft wie beim Anmelden,
         JSON Pflicht (415), Gerätename 400. Dieselben Sperren wie das Anmelden (429); unbekannt, falsch oder Passwort noch offen 401
         mit gleicher Rechenzeit, jeweils als Fehlversuch für Person, Adresse und gesamt; gesperrte Person 403 (erst nach richtigem Passwort). 200 {"schluessel", "id"}; gespeichert wird nur der Hash."""
         self._herkunft_pruefen()
@@ -2567,12 +3844,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Eingabefehler(TEXT_JSON, 415)
         d = self._felder()
         name = self._regeln(lambda: geraet_name_pruefen(d.get("name")))
-        benutzer = d.get("benutzer", "").strip().lower()
-        person = self._person_zum_namen(benutzer)
-        # Ein unbekannter Name zählt unter eigenem Schlüssel wie ein bekannter: Ein gemeinsamer Schlüssel wäre nach GRENZE Versuchen gesperrt
-        # und verriete so, welche Namen es gibt. Gespeichert wird nur sein Hash.
-        wer = person["kennung"] if person else UNBEKANNT + schluessel_hash(benutzer)
-        schluessel = self._versuch_schluessel(wer)
+        person, wer, schluessel = self._name_und_schluessel(d.get("benutzer", ""), personen_lesen(self.pf.liste))   # auch gesperrte: 403 erst nach dem Passwort
         if self._gesperrt(schluessel, wer):
             raise Eingabefehler(TEXT_GESPERRT, 429)
         # Offenes Konto wie falsches Passwort (gegen die Attrappe, zählt für Person, Adresse und gesamt): sonst verriete die fehlende Sperre
@@ -2590,15 +3862,8 @@ class Handler(BaseHTTPRequestHandler):
                 geraet_schluessel, geraet_id = geraet_anlegen(self.pf.liste, person["kennung"], name, person["salz"])
         except PasswortGeaendert:
             raise Eingabefehler(TEXT_FALSCH, 401)
-        self._erfolg(person["kennung"])
+        self._erfolg(person["kennung"], schluessel)
         self._json(200, {"schluessel": geraet_schluessel, "id": geraet_id})
-
-    def _person_zum_namen(self, name: str):
-        """Die Person (auch gesperrt) zur ID oder zum Benutzernamen (klein geschrieben) aus der aktuellen Liste, None ohne Treffer.
-        Die ID gewinnt: Ein alter Benutzername, der wie die ID einer anderen Person aussieht, trifft nie diese Person."""
-        personen = personen_lesen(self.pf.liste)
-        return (next((p for p in personen if p["kennung"] == name), None)
-                or next((p for p in personen if name and p["benutzer"] == name), None))
 
     def _geraete_liste(self, person) -> None:
         """GET /pfoertner/geraete (Sitzung, eigene Seite): {"geraete": [{"id", "name", "seit"}]} der eigenen gültigen Geräte, nie Hash oder Salz."""
@@ -2673,6 +3938,8 @@ class Handler(BaseHTTPRequestHandler):
             if mit_person:
                 self.send_header(PERSON_KOPF, urllib.parse.quote(person["anzeigename"]))
                 self.send_header(BENUTZER_KOPF, urllib.parse.quote(person["benutzer"]))
+                if isinstance(mail := person.get("mail"), str) and mail:   # von Hand eingetragenes Nicht-Text-Feld: Kopf weglassen statt Abbruch
+                    self.send_header(MAIL_KOPF, urllib.parse.quote(mail))
                 if _aktiver_admin(person):
                     self.send_header(ADMIN_KOPF, "1")
                 for keks in self._verlaengerung().get("Set-Cookie", []):
@@ -2695,7 +3962,9 @@ class Handler(BaseHTTPRequestHandler):
 
 ADMIN_AKTIONEN = {"/pfoertner/admin/loeschen": "_admin_loeschen", "/pfoertner/admin/papierkorb/leeren": "_admin_korb_leeren",
                   "/pfoertner/admin/papierkorb/zurueck": "_admin_korb_zurueck", "/pfoertner/admin/passwort-zuruecksetzen": "_admin_passwort",
-                  "/pfoertner/admin/sperren": "_admin_sperren", "/pfoertner/admin/neu-anlegen": "_admin_neu_anlegen", "/pfoertner/admin/rolle": "_admin_rolle"}
+                  "/pfoertner/admin/sperren": "_admin_sperren", "/pfoertner/admin/neu-anlegen": "_admin_neu_anlegen", "/pfoertner/admin/rolle": "_admin_rolle",
+                  "/pfoertner/admin/mail": "_admin_mail", "/pfoertner/admin/test-mail": "_admin_test_mail", "/pfoertner/admin/smtp": "_admin_smtp",
+                  "/pfoertner/admin/smtp/passwort-entfernen": "_admin_smtp_passwort_weg", "/pfoertner/admin/smtp/aus": "_admin_smtp_aus"}
 # Neuer Name -> alter Weg. Genau diese Paare, keine Vorsilben-Regel: alles andere unter /anmeldedienst geht wie jeder fremde Weg an die App.
 # Die alten Wege bleiben ohne Frist: installierte Apps (POST /pfoertner/geraet) und offene Seiten mit altem app.js rufen sie auf.
 WEGE_NEU = {"/anmeldedienst.css": "/pfoertner.css", "/anmeldedienst/name": "/pfoertner/name", "/anmeldedienst/benutzer": "/pfoertner/benutzer",
@@ -2706,7 +3975,10 @@ WEGE_NEU = {"/anmeldedienst.css": "/pfoertner.css", "/anmeldedienst/name": "/pfo
             "/anmeldedienst/admin/papierkorb/zurueck": "/pfoertner/admin/papierkorb/zurueck",
             "/anmeldedienst/admin/passwort-zuruecksetzen": "/pfoertner/admin/passwort-zuruecksetzen",
             "/anmeldedienst/admin/sperren": "/pfoertner/admin/sperren", "/anmeldedienst/admin/neu-anlegen": "/pfoertner/admin/neu-anlegen",
-            "/anmeldedienst/admin/rolle": "/pfoertner/admin/rolle"}
+            "/anmeldedienst/admin/rolle": "/pfoertner/admin/rolle", "/anmeldedienst/mail": "/pfoertner/mail",
+            "/anmeldedienst/admin/mail": "/pfoertner/admin/mail", "/anmeldedienst/admin/test-mail": "/pfoertner/admin/test-mail",
+            "/anmeldedienst/admin/smtp": "/pfoertner/admin/smtp", "/anmeldedienst/admin/smtp/passwort-entfernen": "/pfoertner/admin/smtp/passwort-entfernen",
+            "/anmeldedienst/admin/smtp/aus": "/pfoertner/admin/smtp/aus"}
 
 
 class InternHandler(Handler):
@@ -2838,10 +4110,9 @@ def _sqlite_heil(pfad: str) -> bool:
 
 
 def _umzug_ausfuehren(quelle: str, liste: dict, plan: list, ablage: str, ziel: str, neue_liste: str) -> None:
-    """Erst alle Ordner nach <id>.teil kopieren und prüfen, dann unter der Sperre: Liste unverändert?, umbenennen, sitzungen.json kopieren,
-    zuletzt die neue Liste atomar schreiben. Scheitert etwas, fällt alles weg, was dieser Lauf angelegt hat; das Alte war nie berührt."""
+    """Erst alle Ordner nach <id>.teil kopieren und prüfen, dann unter der Sperre: Liste unverändert?, umbenennen, UMZUG_DATEIEN kopieren
+    (Rechte 0600), zuletzt die neue Liste atomar schreiben. Scheitert etwas, fällt alles weg, was dieser Lauf angelegt hat; das Alte war nie berührt."""
     angelegt, ablage_neu = [], not os.path.isdir(ablage)
-    sitzungen_alt, sitzungen_neu = os.path.join(os.path.dirname(quelle), SITZUNGEN_DATEI), os.path.join(ziel, SITZUNGEN_DATEI)
     try:
         for _, alt, neu, dateien in plan:
             angelegt.append(neu + TEIL_ENDUNG)
@@ -2854,11 +4125,12 @@ def _umzug_ausfuehren(quelle: str, liste: dict, plan: list, ablage: str, ziel: s
                 os.replace(neu + TEIL_ENDUNG, neu)
                 angelegt.append(neu)
                 person["ordner"] = neu
-            if os.path.exists(sitzungen_alt):
-                os.makedirs(ziel, exist_ok=True)
-                angelegt.append(sitzungen_neu)
-                shutil.copyfile(sitzungen_alt, sitzungen_neu)
-                os.chmod(sitzungen_neu, 0o600)
+            for name in UMZUG_DATEIEN:
+                if os.path.exists(alt_datei := os.path.join(os.path.dirname(quelle), name)):
+                    os.makedirs(ziel, exist_ok=True)
+                    angelegt.append(neu_datei := os.path.join(ziel, name))
+                    shutil.copyfile(alt_datei, neu_datei)
+                    os.chmod(neu_datei, 0o600)
             liste_schreiben(neue_liste, liste)
     except BaseException:
         if os.path.exists(neue_liste):                         # festgeschrieben (Fehler danach, z. B. chmod oder Sperre): die Liste zeigt auf die neuen Ordner

@@ -111,6 +111,9 @@ export const DEMO = [
   // Debugging 29.11. wiederherstellen: Anleitung „Wiederherstellen Schritt für Schritt“ offen (nummerierte Liste, Absatz zum Üben)
   ["hilfe/wiederherstellen", "hilfe", `${OFFEN("wiederherstellen")}
     if (d.querySelectorAll("ol > li").length < 5) throw new Error("Schritte fehlen"); d.scrollIntoView({block: "start"});`],
+  // Hilfe-Lücken 12.12. (N3): „Was zeigt die Karte „Zu tun“?“ offen, Einträge als Liste (Nachtsicherung, Gerätedatei, Kappung …)
+  ["hilfe/zutun-liste", "hilfe", `${OFFEN("zutun")}
+    if (d.querySelectorAll("ul > li").length < 5) throw new Error("Einträge nicht als Liste"); d.scrollIntoView({block: "start"});`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("hilfe")];

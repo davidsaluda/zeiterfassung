@@ -297,7 +297,7 @@ def beispiel_geraete(zufall, eigene_fassung: str, heute: date) -> list:
 
 
 def sync_stand(stand: dict, andere: list) -> dict:
-    """Stand der Synchronisierung für die Demo: die Beispielgeräte andere, mitgezählt dieses Gerät; ein erfolgreicher letzter Lauf hat sie gelesen
+    """Stand des Synchronisierens für die Demo: die Beispielgeräte andere, mitgezählt dieses Gerät; ein erfolgreicher letzter Lauf hat sie gelesen
     (sonst nannte die Statuszeile 0 gelesene neben der Liste). Fehlgeschlagener oder fehlender Lauf bleibt; der echte Stand wird nicht verändert."""
     letzter = stand.get("letzter")
     if isinstance(letzter, dict) and letzter.get("ok"):

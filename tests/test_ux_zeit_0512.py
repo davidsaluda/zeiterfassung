@@ -49,7 +49,7 @@ def bruecken(liste: list, offen: str = "", planung: bool = True) -> str:
 
 def _vorschlag(tag: str, rang: int) -> dict:
     """Ein Vorschlag wie GET /urlaub/<J> (Feld brueckentage) mit einem Urlaubstag am tag."""
-    return {"urlaub": [tag], "von": tag, "bis": tag, "tage": 1, "frei": 4, "name": f"Fest {tag}", "zeitraum": tag, "sterne": 3, "rang": rang, "status": "offen"}
+    return {"urlaub": [tag], "von": tag, "bis": tag, "tage": 1, "frei": 4, "name": f"Fest {tag}", "zeitraum": tag, "sterne": 3, "rang": rang, "status": "offen", "beste": True}
 
 
 VORSCHLAEGE = [_vorschlag(f"2027-0{m}-07", m) for m in range(3, 8)]     # fünf ohne gemeinsamen Urlaubstag: 3 oben, alle unter „Alle 5 Vorschläge“
@@ -123,7 +123,8 @@ class UrlaubPlanenOben(unittest.TestCase):
     def test_link_planung_zum_knopf(self):
         """Links aus „Zu tun“ (#/urlaub/planung, auch mit Jahr #/urlaub/<J>/planung) scrollen zum Knopf „Urlaub planen“ und fokussieren ihn, nicht zur Liste „Geplant“."""
         seite = block(self.js, "async function seiteUrlaub(")
-        self.assertIn('if (hashTeile().at(-1) === "planung") planenZeigen();', seite)
+        self.assertIn("urlaubZiel();", seite)                               
+        self.assertIn('if (ziel === "planung") planenZeigen();', block(self.js, "function urlaubZiel("))
         self.assertNotIn("ziel.scrollIntoView", seite)
         zeigen = block(self.js, "function planenZeigen(")
         self.assertIn('$("#inhalt .pl-neu")', zeigen)

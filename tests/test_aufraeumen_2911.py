@@ -179,6 +179,13 @@ class RundgangNeuEntfaellt(unittest.TestCase):
         self.assertIn("NEU_WIKI", karte)
         self.assertIn('data-wechsel="neuSchalten"', karte)
 
+    def test_wiki_link_hat_44_px_tippflaeche(self):
+        """Der Link steht als Knopf in .knoepfe (min-height var(--h)), nicht als Textzeile in <p> (Fund D29)."""
+        karte = block(lesen("darstellung.js"), "function neuKarte(")
+        self.assertNotIn("<p>${wikiLink(", karte)
+        self.assertIn("""<div class="knoepfe">${wikiLink("Neuigkeiten im Wiki", NEU_WIKI, ' class="btn"')}</div>""", karte)
+        self.assertRegex(lesen("grundlage.css"), r"\.knoepfe>\.btn[^{]*\{[^}]*min-height:var\(--h\)")
+
     def test_zustaende(self):
         self.assertNotIn("start/neu-in-version", zustaende("start.mjs"))
         self.assertRegex(zustaende("hilfe.mjs"), r'\["hilfe/was-ist-neu",')

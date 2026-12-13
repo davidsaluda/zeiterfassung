@@ -8,10 +8,19 @@ const $ = s => document.querySelector(s);
 // Maskiert & < > " ' als HTML-Zeichen. Jeder Text aus Daten, Eingaben oder vom Server geht hier durch, bevor er in innerHTML landet:
 // So kann kein fremdes HTML oder Skript in die Seite gelangen (Schutz gegen XSS).
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// Dateiname (Rückfrage Wiederherstellen, Papierkorb der Personen): Bindestriche zwischen Ziffern geschützt (U+2011), sonst brach ein Datum im Namen
+// bei großer Schrift in „2026-11- | 18“ um
+const dateiNameAmStueck = name => String(name).replace(/(\d)-(?=\d)/g, "$1\u2011");
 // Bedienung ohne Inline-Handler (die Seite erlaubt keine eingebetteten Skripte): kl("name", …) schreibt die Aktion als Daten an das Element,
 // die zentrale Behandlung am Ende der Datei ruft die gleichnamige Funktion aus AKTIONEN auf.
 const kl = (name, ...args) => `data-klick="${name}"` + (args.length ? ` data-arg="${esc(JSON.stringify(args))}"` : "");
 const heute = new Date();
+// Stellt heute auf den Kalendertag von jetzt (App über Mitternacht offen, F24); true nur beim Wechsel des Tages.
+function heuteNachziehen(jetzt = new Date()) {
+  if (jetzt.toDateString() === heute.toDateString()) return false;
+  heute.setTime(jetzt.getTime());
+  return true;
+}
 let KONFIG = {ho_grenze: 80, gleittage_max: 20, familientage_max: 10, fasching_std: 4, bundesland: "BY", heiligabend_frei: true, silvester_frei: true, wochenstunden: 40, arbeitstage: "Mo,Di,Mi,Do,Fr", pausen: [[360, 30]], urlaub_tage: 30, zutun_sicherung_tage: 60, sicherung_rot_tage: 180, zutun_saldo_grenze: 40, zutun_saldo_minus: 40, kind_krank_dienst: "gesetzlich", dienstverhaeltnis: "angestellt", zusatzurlaub_art: "keiner", zusatzurlaub_tage: 0, elternzeit_kuerzen: false, zeitformat: "hhmm"};
 let jahr = heute.getFullYear(), monat = heute.getMonth() + 1;
 // Liegt die Seite in einem Unterordner (die Web-App ohne Server unter …/mobil/ auf dem eigenen Server), teilt sie sich den Speicher mit der
@@ -76,6 +85,7 @@ const MIT_SYNC = ["desktop", "android", "browser", "server"];  // die eigenstän
 // Kopf jeder 401 des Anmeldedienstes, alter Name (ein alter Dienst schickt nur ihn, wie sicherung.ANMELDEDIENST_KOEPFE) und Wert ohne Sitzung
 const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner", DIENST_ANMELDUNG = "anmeldung";
 const RUECKGAENGIG_ENDE = "/rueckgaengig/ende";                      // läuft von selbst, wenn der Rückgängig-Hinweis abläuft: speichert keine Eingabe
+const VORSCHAU_ENDE = "/vorschau";                                    // POST …/vorschau rechnet nur (Regeln, Planung, Krank): speichert keine Eingabe
 // Eine Eingabe ist gespeichert: Merker „geaendert“ weg (anlauf.js), damit der nächste Sync wieder neu zeichnet statt „Neuer Stand“ zu melden.
 function eingabeGespeichert() {
   delete $("#inhalt").dataset.geaendert;
@@ -94,6 +104,8 @@ async function api(methode, pfad, body) {
   if (person) ADMIN = r.headers.get("X-Zeiterfassung-Admin") === "1";   // nur Anzeige: jede Admin-Aktion prüft der Anmeldedienst selbst
   const benutzer = r.headers.get("X-Zeiterfassung-Benutzer");      // Anmeldename beim Anmeldedienst (in der Karte „Person“ änderbar)
   if (benutzer && !BENUTZER) { try { BENUTZER = decodeURIComponent(benutzer); } catch (e) { BENUTZER = benutzer; } }
+  const mail = r.headers.get("X-Zeiterfassung-Mail");              // E-Mail-Adresse zum Anmelden, nur wenn gesetzt (Karte „Person“)
+  if (person) { try { MAIL = mail ? decodeURIComponent(mail) : ""; } catch (e) { MAIL = mail; } }   // jede Antwort, damit eine geänderte oder entfernte Adresse sofort gilt
   const version = r.headers.get("X-Version");
   if (version && GELADEN && version !== GELADEN && !NEUE_VERSION) neueVersionMelden();
   const d = await r.json().catch(() => ({}));
@@ -104,7 +116,7 @@ async function api(methode, pfad, body) {
     throw e;
   }
   if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();
-  if (schreibt && !pfad.startsWith("/abgleich") && pfad !== RUECKGAENGIG_ENDE) eingabeGespeichert();   // Sync speichert keine Eingabe
+  if (schreibt && !pfad.startsWith("/abgleich") && pfad !== RUECKGAENGIG_ENDE && !pfad.endsWith(VORSCHAU_ENDE)) eingabeGespeichert();   // Sync speichert keine Eingabe
   return d;
 }
 const COOKIE_SICHER = location.protocol === "https:" ? "; Secure" : "";
@@ -175,8 +187,8 @@ function dateiBase64(datei) {
 function handGesichert() { speicher.s("ho_gesichert", new Date().toISOString()); sichInfo(); }
 // Was die App zu `server_anmeldung.fehler` zeigt (Server hinter dem Anmeldedienst).
 const SERVER_ANMELDUNG_FEHLER = {
-  anmeldung: "Der Server verlangt eine Anmeldung: Benutzername und Passwort eintragen und „Adresse speichern“ wählen.",
-  "geraet-ungueltig": "Dieses Gerät ist beim Server abgemeldet (Passwort geändert oder Gerät entfernt). Bitte mit Benutzername und Passwort neu anmelden.",
+  anmeldung: "Der Server verlangt eine Anmeldung: Benutzername oder E-Mail und Passwort eintragen und „Adresse speichern“ wählen.",
+  "geraet-ungueltig": "Dieses Gerät ist beim Server abgemeldet (Passwort geändert oder Gerät entfernt). Bitte mit Benutzername oder E-Mail und Passwort neu anmelden.",
   gesperrt: "Zu viele Anmeldeversuche. Bitte später noch einmal versuchen.",
   zertifikat: "Dem Zertifikat des Servers vertraut dieses Gerät nicht. Adresse prüfen oder das Zertifikat auf diesem Gerät einrichten.",
 };
@@ -246,7 +258,7 @@ async function syncModulPruefen(s) {
   if (s.allein) toast("Synchronisieren abgeschaltet: Kein anderes Gerät synchronisiert mehr.");
   if (!navWeg(seitenName()) && seitenName() === "einstellungen") zeigen();
 }
-// Merkt aus einem Stand der Synchronisierung, ob sie eingerichtet ist; dann verschwindet das Band zur Sicherung sofort. Ohne das Feld bleibt alles, wie es ist.
+// Merkt aus einem Stand des Synchronisierens, ob es eingerichtet ist; dann verschwindet das Band zur Sicherung sofort. Ohne das Feld bleibt alles, wie es ist.
 function sicherungSyncMerken(s) {
   if (typeof s?.sync_eingerichtet !== "boolean") return;
   SYNC_EINGERICHTET = s.sync_eingerichtet;
@@ -510,7 +522,7 @@ function personPruefen(person) {
   speicher.s("ho_person", person);
   if (vorher) seitenCacheLeeren();
 }
-let PERSON = "", BENUTZER = "", ADMIN = false;
+let PERSON = "", BENUTZER = "", MAIL = "", ADMIN = false;
 // Hinter dem Anmeldedienst: „Abmelden“ als Symbol im Kopf (sichtbar nur, wenn das Token --kopf-abmelden es zeigt), im Menü und
 // in der Seitenleiste. Der Name kommt URL-codiert vom Anmeldedienst und wird maskiert. Danach kommt die Anmeldeseite, dort wechselt man die Person.
 function abmeldenKnopf(roh) {
@@ -537,7 +549,9 @@ async function personAbmelden() {
   seitenCacheLeeren(); location.reload();
 }
 // Desktop-Fassung: „App beenden“ in der Fußzeile (wichtig, wenn die App als gewöhnlicher Tab läuft und kein eigenes Fenster hat)
+// und Schalter data-plattform für die CSS (Text wie in einer App nicht markierbar; pywebviews eigener Stilblock verstieße gegen die CSP)
 function beendenKnopf() {
+  document.documentElement.dataset.plattform = "desktop";
   const f = $(".fuss"); if (!f || $("#app-beenden")) return;
   f.insertAdjacentHTML("beforeend", `<span class="fuss-strich"> · </span><button type="button" id="app-beenden" class="link" ${kl("appBeenden")}>App beenden</button>`);
   $("#seitennav").insertAdjacentHTML("beforeend", `<button type="button" id="nav-beenden" ${kl("appBeenden")}>App beenden</button>`);
@@ -634,7 +648,7 @@ function wartendeBeobachten(reg) {
 }
 // Hinweise über jeder Seite: Demo-Modus, veraltete Oberfläche im offenen Tab, offene Konflikte nach einem Sync (nur lokale Fassungen)
 // Eigenständige Web-App: Die Daten liegen nur im Speicher des Browsers, und den darf das Gerät leeren. Deshalb erinnert die App an die Sicherung.
-let SYNC_EINGERICHTET = false;                                         // aus dem Stand der Synchronisierung (Maßstab des Kerns); dann erinnert das Synchronisieren
+let SYNC_EINGERICHTET = false;                                         // aus dem Stand des Synchronisierens (Maßstab des Kerns); dann erinnert das Synchronisieren
 // Tage seit der letzten Sicherung von Hand (null, wenn noch nie).
 function tageSeitSicherung() { const t = Date.parse(speicher.l("ho_gesichert", "")); return isNaN(t) ? null : Math.floor((Date.now() - t) / 864e5); }
 // Eigenständige Web-App: Ist die Sicherung fällig (noch nie oder seit der Grenze der Regel nicht, wirksame Zahl aus GET /konfig wie die Karte „Zu tun“)?

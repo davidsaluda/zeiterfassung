@@ -163,6 +163,17 @@ class ZerstoerendAbgesetzt(unittest.TestCase):
         self.assertIn('</button></div>${ziel ? leeren : ""}`', tb)                                       # Spalte am Rechner: unter der festen Knopfleiste
         self.assertIn('TAG_LEEREN = "Tag leeren"', tb)
 
+    def test_block_loeschen_als_gefahr(self):
+        """Fund D10 (13.12.2026): „Löschen“ eines Blocks zerstört wie „Tag leeren“ und steht deshalb in der Gefahr-Schrift, nicht grau."""
+        zeile = block(lesen("bausteine/tagblatt.js"), "function blockZeileHtml(")
+        self.assertIn('<button type="button" class="leise gef" data-weg="${i}"', zeile)
+
+    def test_leise_gef_ist_rot(self):
+        """D10 nachgeprüft (Bild): button.leise steht nach button.gef und färbte jeden Gefahr-Textknopf grau. Die Kombination muss danach rot sein."""
+        css = lesen("grundlage.css")
+        rot = css.index("button.leise.gef,.btn.leise.gef{color:var(--rot-t)}")
+        self.assertGreater(rot, css.index("button.leise,.btn.leise,button.text,.btn.text{"))
+
     def test_abstand_ueber_der_reihe(self):
         self.assertIn("#blatt .knopf-weg.ueber{margin:var(--a-5) 0 0;padding:0;border-top:1px solid var(--line)", lesen("grundlage.css"))   # Vorlage Blatt (D22): Abstand und Linie
 
@@ -352,6 +363,23 @@ class VerwerfenMitRueckgaengig(unittest.TestCase):
     def test_route_nutzt_den_weg(self):
         with open(os.path.join(os.path.dirname(HIER), "app", "routen", "routen_zeiten.py"), encoding="utf-8") as f:
             self.assertIn("return verwerfen_mit_rueckgaengig(db, jetzt)", f.read())
+
+
+
+class RueckfrageText(unittest.TestCase):
+    """D38: Die Folgen einer Rückfrage sind ihr Haupttext: lesbar groß in --tx-2 (nicht Fußnote .hinweis), am Handy mittig wie der Titel."""
+
+    def test_eigene_klasse_statt_hinweis(self):
+        """frage() setzt den Text als p.frage-text; die Kennungen frage-text-n für aria-describedby bleiben."""
+        js = block(lesen("bausteine/blatt.js"), "function frage(")
+        self.assertIn('`<p class="frage-text" id="frage-text-${i}">', js)
+        self.assertNotIn('<p class="hinweis" id="frage-text-', js)
+
+    def test_groesse_farbe_und_handy_mittig(self):
+        """Schrift --schrift-5 in --tx-2, am Handy text-align:center wie #blatt h3."""
+        css = lesen("grundlage.css").replace(" ", "")
+        self.assertIn("#blatt.frage-text{font-size:var(--schrift-5);color:var(--tx-2)", css)
+        self.assertIn("body[data-design=handy]#blatt.frage-text{text-align:center}", css)
 
 
 if __name__ == "__main__":

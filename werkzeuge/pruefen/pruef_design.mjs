@@ -137,8 +137,8 @@ for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", 
 for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", "mehr-kontrast", {mehrKontrast: true});
 const STANDARD_KOMBI = /^(handy|web)-\d+-dunkel$/;   // Name einer Kombination aus Design × Breite × Farbe, ohne Zusatz
 const OHNE_TABLET = /^(?!\w+-768-)/;                      // Bild-Schalter: keine Bilder bei 768 px (seit 25.11.2026 nur Messungen, Verschlankung)
-// Leisten, die ein Wiki-Bild ohne leiste: true nie zeigt: untere Navigation (mit runder Taste), Seitenleiste, obere Symbolleiste, Bänder, Fußzeile
-const FUSSZEILE = "footer.fuss", WIKI_LEISTEN = `#nav, #seite, header .kopfleiste, .demo-band, ${FUSSZEILE}`;
+// Leisten, die ein Wiki-Bild ohne leiste: true nie zeigt: untere Navigation (mit runder Taste), Seitenleiste, obere Symbolleiste, Bänder, klebende Leiste „Regeln speichern“, Fußzeile
+const FUSSZEILE = "footer.fuss", WIKI_LEISTEN = `#nav, #seite, header .kopfleiste, .demo-band, .regeln-leiste, ${FUSSZEILE}`;
 // Version eines anderen Geräts in der Geräteliste (darstellung.js: „, Version <span class="geraet-version">…</span>“): messen() maskiert sie als
 // „Prüfung“; ein Wiki-Bild ist öffentlich und zeigt die Zeile darum ohne Version (__ausschnitt blendet sie aus, __ausschnittEnde stellt sie wieder her)
 const GERAET_VERSION = ".geraet-version", GERAET_VERSION_VOR = ", Version ";
@@ -264,7 +264,7 @@ const AUSWAHL_ZU_BREIT = [
   ["r-za", "Schwerbehinderung", 259, 282], ["r-bl", "Baden-Württemberg", 259, 292], ["ei-bl", "Baden-Württemberg", 259, 292],
   ["kk-dienst", "Gesetzlich (§ 45 SGB V)", 259, 323], ["dv-wahl", "Angestellte und andere", 259, 329], ["ei-dv", "Angestellte und andere", 259, 329],
   ["s-art", "Angesparter Urlaub", 259, 276], ["e-art", "Angesparter Urlaub", 257, 276], ["a-art", "Altersteilzeit (Arbeitsphase)", 287, 385],
-  ["hs-behalten", "die letzten 3 Sicherungen", 259, 358], ["hs-rhythmus", "bei jeder Änderung", 259, 273], ["hs-datei", "18.11.2026, 07:00, 51 KB", 259, 339],
+  ["hs-behalten", "die letzten 3 Sicherungen", 259, 358], ["hs-rhythmus", "bei jeder Änderung", 259, 273], ["hs-datei", "18.11.2026, 07:00, 51 KB", 259, 339], ["ad-sv", "Gmail / Google Workspace", 259, 378],
 ];
 // Ausnahme aus einer Zeile von AUSWAHL_ZU_BREIT, nur bei Schrift 200 %.
 const auswahlAusnahme = ([feld, name, platz, breite]) => [new RegExp(`abgeschnitten: Auswahlfeld zu schmal: select#${feld} `),
@@ -275,24 +275,24 @@ const ERLAUBT_ALLE = [
   [/tipp: 3[46]×4[46] input#u-(anspruch|uebertrag)/, "Zahl im Zähler bei 375 px (vorher 34 × 44, mit dem Umriss nach innen 2 px größer): Plus und Minus sind 44 px breit, für ein breiteres Feld fehlt neben dem Etikett der Platz"],
   [/hilfe.* stoesst: summary(#hf-\w+)? .* Kartenrand/, "Fragen der Hilfe sind eine Liste, die erste und letzte Zeile schließt mit der Karte ab"],
   [/rand3: [\d.]+ Fokus Rand div#blatt-inh/, "Blatt-Dialog (tabindex=-1) bekommt den Fokus nur per Skript, damit Screenreader ihn ansagen; kein Tastatur-Ziel, darum ohne Fokus-Ring (grundlage.css #blatt-inh:focus)"],
-  [/abgeschnitten: \w+\.sr /, "Text nur für Screenreader (Klasse sr): gewollt 1 × 1 px und unsichtbar, wird vorgelesen"],
+  [/abgeschnitten: \w+(#[\w-]+)?\.sr /, "Text nur für Screenreader (Klasse sr, auch mit id wie #gz-kachel-satz): gewollt 1 × 1 px und unsichtbar, wird vorgelesen"],
   [/abgeschnitten: span\.band-lang /, "Langtext der Banner am Handy nur für Screenreader (Plan 09.12.2026, D12: Banner einzeilig): gewollt 1 × 1 px und unsichtbar, wird vorgelesen"],
   [/stoesst: button „(Helle Darstellung|Dunkle Darstellung|Zum heutigen Tag›)“ ↓ button(#menue-hilfe)? „/, "Menü am Handy, Gruppe „Ansicht und Hilfe“ (D12): eine Liste mit Trennlinien wie die Links darüber, die Zeilen schließen ohne Lücke aneinander"],
   [/abgeschnitten: span „Abmelden \(/, "Eintrag „Abmelden (Name)“ der Seitenleiste bei 1280 px: ein langer Name endet gewollt einzeilig mit „…“, der title zeigt ihn ganz (navAbmeldenInhalt in grundlage.js)", /^web-1280-/],
   [/abgeschnitten: div\.info/, "Lange Anmerkung in der Tagesliste endet gewollt mit Punkten, der ganze Text steht im Blatt des Tages"],
   [/^(leer\/|rot\/)?(monat|horest)\S* abgeschnitten: h2 „\w+ \d{4}“/, "Monatsname im Kopf (Monat und HO-Spielraum, derselbe Kopf) endet bei 130 % und 200 % Schrift am Handy mit Punkten (einzeilig, die Pfeile daneben bleiben bedienbar)", /schrift130/],
   // Debugging 29.11. designabdeckung: bekannte Grenzen bei Schrift 200 % am Handy (WCAG 1.4.4), je Ursache eng
-  [/abgeschnitten: Eingabefeld zu schmal: input#(hilfe-suche|sync-code|sync-server) /, "Platzhalter (Beispiel, kein Inhalt) eines Felds in ganzer Kartenbreite: Bei 200 % Schrift ist „XXXX-XXXX-XXXX-XXXX“, „Adresse wie im Browser“ bzw. „z. B. Urlaub, Pause, Sync“ breiter als das Handy; der eingegebene Text rollt im Feld, die Beschriftung darüber nennt, was hinein gehört (Design-Abschluss 30.11.2026)", /schrift200/],
+  [/abgeschnitten: Eingabefeld zu schmal: input#(hilfe-suche|sync-code|sync-server|ad-sb) /, "Platzhalter (Beispiel, kein Inhalt) eines Felds in ganzer Kartenbreite: Bei 200 % Schrift ist „XXXX-XXXX-XXXX-XXXX“, „Adresse wie im Browser“, „ganze E-Mail-Adresse“ (Benutzer beim Mail-Anbieter) bzw. „z. B. Urlaub, Pause, Sync“ breiter als das Handy; der eingegebene Text rollt im Feld, die Beschriftung darüber nennt, was hinein gehört (Design-Abschluss 30.11.2026)", /schrift200/],
   [/umbruch: Titel bricht im Wort: h1#titel „\p{L}+“/u, "Ein Wort im Seitentitel („Einstellungen“, „Homeoffice“) ist bei 200 % Schrift (68 px) breiter als das Handy; es bricht um (overflow-wrap), statt aus dem Bild zu ragen", /schrift200/],
   ...AUSWAHL_ZU_BREIT.map(auswahlAusnahme),
   [/ueberlappt: „(KW \d+|\d\d\.\d\d\.)“ auf „(KW \d+|\d\d\.\d\d\.)“ \(text \/ text\)/, "Achsentexte des Gleitzeit-Verlaufs (Bild, aria-hidden; dieselben Werte in der Tabelle darunter): Die Prüfung vergrößert sie erst nach dem Zeichnen. Mit großer Schrift von Anfang an dünnt gzBildSvg die Marken aus (Tests test_ui_zeit.test_marken_stossen_nicht_aneinander, test_designabdeckung_debug.JahresachseBeiGrosserSchrift)", /schrift200/],
   [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: button\.zeile\.abschnitt-zeile span „[\d.]+ – \| [\d.]+“/, "Zeitraum eines Abschnitts bricht bei 200 % Schrift nach dem Strich um („01.01.2026 –“ / „31.12.2026“), jedes Datum bleibt ganz", /schrift200/],
-  [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: (div\.zeile span|div#blatt-inh\.inh h3|div\.blatt-kopf h3) „\d{4}-\d\d- \| \d\d/, "Name einer Sicherung im Papierkorb ist ein Dateiname (2026-11-18_1200_…), bei großer Schrift bricht er am Bindestrich; seit der Blattvorlage (D22) steht der Titel im Blattkopf neben dem X, darum schon bei 130 %", /schrift(130|200)/],
   [/gequetscht: .*(b „Kotlin-Standardbibliothe|small „Sync-Datei [a-z]+-)/, "Name eines fremden Bausteins bzw. Name der Sync-Datei ist ein langes Wort; bei 200 % Schrift bricht er über die ganze verfügbare Breite um", /schrift200/],
   [/^(leer\/|rot\/)?monat\S* abgeschnitten: Text ragt \d+ px aus div\.card: b „\d{1,2}“/, "Kalender des Monats: sieben Spalten zu je 44 px. Bei 200 % Schrift sind die Tage breiter, der Sonntag ragt bis 12 px über den Kartenrand (im Bild, lesbar); gleich breite Spalten ließen die Zeiten in den Tagen aufeinanderliegen (Lauf 30.11.2026). Dieselben Tage stehen in der Liste", /schrift200/],
   [/umbruch: Zahl und Einheit über einen Zeilenumbruch getrennt: (div\.fehler „0\sbis\s999:59\sStunde \| n“|div\.zeile\.zeitraum span „[\d.]+\sbis\s[\d.]+ \| \d+“)/, "Angabe, die festText mit geschützten Leerzeichen am Stück hält („0 bis 999:59 Stunden“, „30.10.2026 bis 30.10.2026“): Bei 200 % Schrift ist sie allein breiter als Kasten bzw. Karte und bricht an deren Rand, statt hinauszuragen", /schrift200/],
   [/gequetscht: .*td\.anm „/, "Monatsnachweis: Die Spalte Anmerkung ist bei 200 % Schrift neben Datum und Zeiten schmal (114 px); lange Wörter wie „Überstundenabbau“ brechen, der Text bleibt ganz lesbar", /schrift200/],
   [/^(leer\/|rot\/)?jahr\S* abgeschnitten: aus dem Bild: tr\.klick/, "Jahrestabelle bei 200 % Schrift breiter als das Handy: Sie rollt waagrecht in ihrer Hülle (.tbl overflow-x:auto, .jahr-tbl); Tabellen nimmt WCAG 1.4.10 aus", /schrift200/],
+  [/^jahr\/quote-grosse-schrift abgeschnitten: aus dem Bild: tr\.klick/, "Der Zustand verdoppelt die Schrift der Jahrestabelle samt Hülle in jeder Kombination (wie 200 % Schrift, N8): Sie rollt dann waagrecht in ihrer Hülle (.tbl overflow-x:auto); Tabellen nimmt WCAG 1.4.10 aus"],
   [/umbruch: .*getrennt: pre\.lizenz-text „/, "Lizenztexte fremder Bausteine stehen wörtlich wie geliefert (Jahreszahlen wie „1991-1995“), ihre Umbrüche gehören nicht zur App"],
   [FEHLER_400,"Die Fehler-Zustände und der Rundgang (drückt jeden Knopf, auch die, die die Demo ablehnt) lösen mit Absicht eine abgelehnte Eingabe aus"],
 ];
@@ -710,8 +710,9 @@ const IN_DER_SEITE = `(() => {
     return clip;
   };
   window.__ausschnittEnde = () => {
-    (window.__ausgeblendet || []).forEach(([n, alt]) => sichtbarkeit(n, alt)); window.__ausgeblendet = null;
+    // umgekehrt wie in __ausschnitt: Leisten, die auch Nachbarn waren (#seite, #nav), merkten dort schon „hidden“ als alten Wert (Befund 11.12.2026)
     (window.__nachbarn || []).forEach(([n, alt]) => sichtbarkeit(n, alt)); window.__nachbarn = null;
+    (window.__ausgeblendet || []).forEach(([n, alt]) => sichtbarkeit(n, alt)); window.__ausgeblendet = null;
     (window.__marken || []).forEach(m => m.remove()); window.__marken = null;
     wikiVersionZeigen(window.__versionAus || []); window.__versionAus = null;
     window.__fokusAlt?.focus?.({preventScroll: true}); window.__fokusAlt = null;
@@ -832,7 +833,7 @@ const IN_DER_SEITE = `(() => {
 })()`;
 
 // ---- Auswahl: welche Zustände und Kombinationen dieser Lauf prüft
-const ZUSTAENDE = [...LEER, ...DEMO, ...ROT, ...anmeldedienst.ANMELDEDIENST, ...anmeldung.ANMELDUNG];
+const ZUSTAENDE = [...LEER, ...DEMO, ...ROT, ...anmeldedienst.ANMELDEDIENST, ...anmeldung.ANMELDUNG, ...anmeldung.MAIL];
 // Seite eines Zustands: der Teil vor dem ersten Schrägstrich.
 const seiteVon = z => z[1].split("/")[0];
 // Jede Datei zustaende/<Seite>.mjs enthält nur Zustände ihrer Seite (je Runde gehört sie dem Team dieser Seite), ihr Name beginnt (nach leer/ bzw. rot/)
@@ -855,7 +856,8 @@ const rundgangSeiten = k => k.klicks && !NUR ? SEITEN.filter(s => (!SEITEN_WAHL 
 // Phasen einer Kombination: leer (ohne Daten), Demo, rot (laufender Monat über der HO-Grenze); demo: Daten zusätzlich zur Demo
 const PHASEN = [{name: "leer", zustaende: LEER}, {name: "demo", zustaende: DEMO, demo: ""}, {name: "rot", zustaende: ROT, demo: ROT_DATEN},
   {name: "anmeldedienst", zustaende: anmeldedienst.ANMELDEDIENST, anmeldedienst: true},   // Seiten des Anmeldedienstes: eigener Dienst, eigene Farbwahl
-  {name: "anmeldung", zustaende: anmeldung.ANMELDUNG, anmeldedienst: "einmal-code"}];   // dazu eine Person mit Einmal-Code (pruef_design.py ANMELDEDIENST_MIT_CODE)
+  {name: "anmeldung", zustaende: anmeldung.ANMELDUNG, anmeldedienst: "einmal-code"},   // dazu eine Person mit Einmal-Code (pruef_design.py ANMELDEDIENST_MIT_CODE)
+  {name: "mail", zustaende: anmeldung.MAIL, anmeldedienst: "mail"}];   // mit E-Mail-Versand (N15, pruef_design.py ANMELDEDIENST_MIT_MAIL), versendet wird nichts
 // Die Phasen mit den gewählten Zuständen in Laufreihenfolge (mit --umgekehrt je Phase rückwärts).
 const phasenVon = k => PHASEN.map(p => ({...p, liste: (UMGEKEHRT ? [...p.zustaende].reverse() : p.zustaende).filter(z => gewaehlt(k, z))}));
 const AUSWAHL = KOMBIS.filter(k => (!SCHNELL || k.klicks) && (!KOMBI_WAHL || KOMBI_WAHL.includes(k.name)) && (ZUSTAENDE.some(z => gewaehlt(k, z)) || rundgangSeiten(k).length));
@@ -1332,13 +1334,14 @@ async function bisGleich(nehmen, versuche = RASTER_VERSUCHE, name = "") {
 }
 // Wiki-Ausschnitt a (Eintrag aus WIKI_AUSSCHNITT) zum Wiki-Bild name: eigenes Referenzbild (wikiName), höchstens WIKI.breite px breit (verkleinert),
 // stärker komprimiert (WIKI_QUALITAET), ohne Text-Abdruck. Ohne abweichendes Feld (abweichung()) gilt er als unverändert, und --erneuern lässt die
-// Referenz byte-gleich (dann bleibt auch das Bild im Wiki, wiki_bilder.py kopiert nur abweichende Dateien). Höher als WIKI.hoehe ist ein Befund.
+// Referenz byte-gleich (dann bleibt auch das Bild im Wiki, wiki_bilder.py kopiert nur abweichende Dateien). Höher als WIKI.hoehe oder niedriger als WIKI.hoehe_min (fast leer) ist ein Befund.
 async function wikiAusschnitt(k, zustand, name, a) {
   const datei = wikiName(dateiName(k, zustand), name), ref = new URL(datei, REFERENZ), wahl = {...a, breite: WIKI.breite};
   let neu = await aufnehmen(WIKI_QUALITAET, wahl, datei);
   bilder++;
   const [, hoehe] = await js("return __wikiMasse;");
   if (hoehe > WIKI.hoehe) melden(k, zustand, "wiki", `Wiki-Ausschnitt ${datei} ist ${hoehe} px hoch (höchstens ${WIKI.hoehe}): kleineren Bereich wählen`);
+  if (hoehe < WIKI.hoehe_min) melden(k, zustand, "wiki", `Wiki-Ausschnitt ${datei} ist nur ${hoehe} px hoch (mindestens ${WIKI.hoehe_min}): fast leer, Selektor im Zustand prüfen`);
   const ohneRand = await js("return __wikiOhneRand;");
   if (ohneRand.length) melden(k, zustand, "wiki", `Wiki-Ausschnitt ${datei} ohne Rand: Inhalt berührt die Bildkante (${ohneRand.join(", ")})`);
   writeFileSync(new URL(datei, RUNDE), Buffer.from(neu, "base64"));
@@ -1425,7 +1428,8 @@ async function frisch(k, p, seite, vorbedingung, schalter = {}) {
     if (schalter.angemeldet) await anmeldenVonAussen(PW);
     await ladenAnmeldedienst(k, schalter.pfad);
     if (schalter.fehler) await cdp("Page.setDocumentContent", {frameId: (await cdp("Page.getFrameTree")).frameTree.frame.id, html: (await anmeldenVonAussen(PW_FALSCH)).html});
-    if (schalter.festlegen) await seiteErsetzen(k, await festlegenVonAussen(schalter.festlegen, schalter.status));
+    if (schalter.festlegen) await seiteErsetzen(k, await festlegenVonAussen(schalter.festlegen, schalter.status, schalter.pfad));
+    if (schalter.aussen) await seiteErsetzen(k, await anfrageVonAussen(schalter.aussen));
     return;
   }
   if (!dienst) throw new DienstWeg(`Der Prüf-Dienst läuft nicht mehr (${dienstFehler}), Teil abgebrochen`);
@@ -1577,33 +1581,39 @@ async function laden(k, seite = "start") { return gestoppt("laden", async () => 
 }); }
 
 const PW_FALSCH = "falsches-passwort-1";
-// Meldet die erste Person des Anmeldedienstes mit dem Passwort an, wie das Formular (Origin der eigenen Seite), ohne die Seite im Browser: Der Anmeldedienst
+// Meldet die erste Person des Anmeldedienstes (anmeldedienst.ERSTE_PERSON) mit dem Passwort an, wie das Formular (Origin der eigenen Seite), ohne die Seite im Browser: Der Anmeldedienst
 // lässt Skripte der Seite keine Anfragen schicken (CSP). Bei Erfolg übernimmt Chrome die Cookies der Sitzung. Rückgabe: Antwort-Seite (html) und Status.
 async function anmeldenVonAussen(passwort) {
   const kopf = {"Content-Type": "application/x-www-form-urlencoded", Origin: ADRESSE};
-  const kennung = /name="kennung" value="([^"]+)"/.exec(await (await fetch(`${ADRESSE}/anmelden`)).text())?.[1];
-  if (!kennung) throw new Error("Anmeldeseite zeigt keine Person");
-  const r = await fetch(`${ADRESSE}/anmelden`, {method: "POST", redirect: "manual", headers: kopf, body: new URLSearchParams({kennung, passwort})});
+  if (!(await (await fetch(`${ADRESSE}/anmelden`)).text()).includes('name="benutzer"')) throw new Error("Anmeldeseite ohne Feld für den Namen");
+  const r = await fetch(`${ADRESSE}/anmelden`, {method: "POST", redirect: "manual", headers: kopf, body: new URLSearchParams({benutzer: anmeldedienst.ERSTE_PERSON, passwort})});
   for (const c of r.headers.getSetCookie()) { const [name, wert] = c.split(";")[0].split("="); await cdp("Network.setCookie", {name, value: wert, url: ADRESSE, httpOnly: /;\s*HttpOnly/i.test(c)}); }
   if (passwort === PW && r.status !== 303) throw new Error(`Anmeldung geht nicht (${r.status})`);
   return {html: await r.text(), status: r.status};
 }
-// Schickt für die Person mit Einmal-Code (anmeldung.CODE_PERSON) die Felder an POST /anmelden wie das Formular und gibt die Antwort-Seite zurück;
+// Schickt für die Person mit Einmal-Code (anmeldung.CODE_PERSON) die Felder an POST pfad (/anmelden, /neu) wie das Formular und gibt die Antwort-Seite zurück;
 // status ist die erwartete Antwort (Code richtig: „Passwort festlegen“ 200, falsch: Anmeldeseite 401). Von außen aus demselben Grund wie anmeldenVonAussen.
-async function festlegenVonAussen(felder, status = 200) {
-  const seite = await (await fetch(`${ADRESSE}/anmelden`)).text();
-  const kennung = new RegExp(`name="kennung" value="([^"]+)"[^>]*> ${anmeldung.CODE_PERSON}<`).exec(seite)?.[1];
-  if (!kennung) throw new Error("Anmeldeseite zeigt die Person mit Einmal-Code nicht");
-  const r = await fetch(`${ADRESSE}/anmelden`, {method: "POST", redirect: "manual", headers: {"Content-Type": "application/x-www-form-urlencoded", Origin: ADRESSE},
-    body: new URLSearchParams({kennung, ...felder})});
-  if (r.status !== status) throw new Error(`Passwort festlegen antwortet ${r.status} statt ${status}`);
+async function festlegenVonAussen(felder, status = 200, pfad = "/anmelden") {
+  const r = await fetch(`${ADRESSE}${pfad}`, {method: "POST", redirect: "manual", headers: {"Content-Type": "application/x-www-form-urlencoded", Origin: ADRESSE},
+    body: new URLSearchParams({benutzer: anmeldung.CODE_PERSON, ...felder})});
+  if (r.status !== status) throw new Error(`${pfad} antwortet ${r.status} statt ${status}`);
+  return await r.text();
+}
+// Anfrage an den Anmeldedienst von außen (Mail-Seiten, N15): felder als Formular per POST (Origin der eigenen Seite), ohne felder GET; wirft, wenn der Status
+// nicht status ist. Rückgabe: die Antwort-Seite.
+async function anfrageVonAussen({pfad, felder, status = 200}) {
+  const r = await fetch(`${ADRESSE}${pfad}`, felder ? {method: "POST", redirect: "manual", headers: {"Content-Type": "application/x-www-form-urlencoded", Origin: ADRESSE},
+    body: new URLSearchParams(felder)} : {redirect: "manual"});
+  if (r.status !== status) throw new Error(`${pfad} antwortet ${r.status} statt ${status}`);
   return await r.text();
 }
 // Ersetzt das Dokument der Seite durch html (Antwort einer Anfrage von außen); body[data-design] wie in ladenAnmeldedienst, sonst misst
 // designMessen() am Handy die 44 px nicht (das neue Dokument hat das Merkmal nicht mehr).
 async function seiteErsetzen(k, html) {
   await cdp("Page.setDocumentContent", {frameId: (await cdp("Page.getFrameTree")).frameTree.frame.id, html});
-  await js(`document.body.dataset.design = "${k.design}"; scrollTo(0, 0);`);
+  // Das neue Dokument lädt sein Stylesheet erst jetzt; ohne Warten maß die Prüfung ab und zu die Seite ohne Stil (Kontrast 1.00) und flackerte
+  await js(`await Promise.all([...document.querySelectorAll("link[rel=stylesheet]")].map(l => l.sheet ? 0 : new Promise(r => { l.addEventListener("load", r, {once: true}); l.addEventListener("error", r, {once: true}); })));
+    document.body.dataset.design = "${k.design}"; scrollTo(0, 0);`);
 }
 // Öffnet eine Seite des Anmeldedienstes (pfad) und wartet auf ihren Hauptteil; body[data-design] wie in der App (Handy: Tippflächen messen).
 async function ladenAnmeldedienst(k, pfad) {

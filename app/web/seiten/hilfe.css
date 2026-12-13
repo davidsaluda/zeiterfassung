@@ -31,7 +31,7 @@ body[data-design=web] #blatt .inh:has(.lizenz-text){max-width:min(760px, calc(10
 .lizenz-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0;font-size:var(--schrift-5);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px);font-family:inherit}
 /* Hilferunde 23.11.2026: Rückweg oben, Suchfeld, Gruppen, Weg und Wiki-Link je Abschnitt */
 .hilfe-rueck{margin:0 0 8px}
-.card>.ueber-app{margin:0 16px 8px}   /* Karte „Über diese App“: Version und Lizenzen eingerückt wie die Zeilen der Hilfe */
+.card>.ueber-app{margin:0 var(--kasten-einzug,0px) var(--a-2)}   /* Karte „Über diese App“: am Handy (Karte ohne Innenabstand) eingerückt wie die Zeilen der Hilfe, im Web bündig mit dem Titel (D39) */
 body[data-design=handy] .card>.hilfe-rueck{margin-top:12px}   /* Handy-Karten haben oben keinen Innenabstand */
 .hilfe-suche{margin:4px 0 8px}
 .hilfe-suche label{margin-top:0}

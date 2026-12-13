@@ -4,6 +4,8 @@ import http.client
 import io
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -17,16 +19,17 @@ from daten import konfig
 import server
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.test_desktop“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
-from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.vorlage import SERVER_TAKT, eigener_desktop_anschluss  # noqa: E402
 
 
 class Grundlage(unittest.TestCase):
     """Gemeinsamer Rahmen: eigener Datenordner im Temp-Ordner, HO_PLATTFORM und Einstellungen danach wie vorher."""
     def setUp(self):
-        """Leeren Temp-Ordner anlegen und HO_PLATTFORM merken."""
+        """Leeren Temp-Ordner anlegen und HO_PLATTFORM merken; ein eigener freier Port statt DESKTOP_ANSCHLUSS (parallele Läufe)."""
         self.t = tempfile.TemporaryDirectory()
         self.daten = os.path.join(self.t.name, "daten")
         self.alt = os.environ.get("HO_PLATTFORM")
+        eigener_desktop_anschluss(self, desktop)
 
     def tearDown(self):
         """HO_PLATTFORM und Einstellungen wie vorher, Temp-Ordner weg."""
@@ -409,6 +412,95 @@ class Starter(Grundlage):
         self.assertFalse(faden.is_alive())
         self.assertTrue(fenster.beendet)
 
+    def beenden(self, faden, halt):
+        """Beendet eine mit starten() gestartete App und wartet auf ihr Ende."""
+        halt.set()
+        faden.join(10)
+        self.assertFalse(faden.is_alive())
+
+    def test_neustart_behaelt_den_ursprung(self):
+        """N2 (Auftrag 12.12.2026): „Zu tun“ › „Ausblenden“ › „Nicht mehr zeigen“ merkt sich die Oberfläche im Speicher des Fensters (localStorage), und der gilt
+        je Ursprung samt Port. Mit einem freien Port je Start war er nach jedem Neustart leer, der Hinweis kam wieder. Derselbe Datenordner bekommt
+        darum beim nächsten Start denselben Port."""
+        faden, e, halt, geoeffnet = self.starten()
+        erster = e["port"]
+        self.beenden(faden, halt)
+        faden, e, halt, wieder = self.starten()
+        self.beenden(faden, halt)
+        self.assertEqual(e["port"], erster)
+        self.assertEqual(wieder[0].split("/?")[0], geoeffnet[0].split("/?")[0])        # gleicher Ursprung, nur das Geheimnis ist neu
+
+    def test_belegter_anschluss_weicht_nur_einmal_aus(self):
+        """Ist der gemerkte Port belegt (anderes Programm), startet die App auf einem freien, merkt sich aber weiter den alten: Der nächste
+        Start kehrt zu ihm und damit zu den Merkern der Person zurück."""
+        faden, e, halt, _ = self.starten()
+        erster = e["port"]
+        self.beenden(faden, halt)
+        with socket.socket() as fremd:
+            fremd.bind(("127.0.0.1", erster))
+            fremd.listen()
+            faden, e, halt, _ = self.starten()
+            self.beenden(faden, halt)
+        self.assertNotEqual(e["port"], erster)
+        self.assertEqual(desktop.anschluss_lesen(self.daten), erster)
+
+    def test_zwei_datenordner_zugleich_zwei_anschluesse(self):
+        """Zwei Apps mit verschiedenen Datenordnern (zwei Personen am Rechner) laufen zugleich: Die zweite teilt sich den Port nie mit der ersten
+        (unter Windows kein SO_REUSEADDR), sie weicht aus und merkt sich ihren."""
+        erste = self.starten()
+        try:
+            self.daten = os.path.join(self.t.name, "zweite")
+            zweite = self.starten()
+            self.beenden(zweite[0], zweite[2])
+        finally:
+            self.beenden(erste[0], erste[2])
+        self.assertNotEqual(zweite[1]["port"], erste[1]["port"])
+        self.assertEqual(desktop.anschluss_lesen(self.daten), zweite[1]["port"])
+
+    def test_anschluss_nicht_schreibbar(self):
+        """Scheitert das Merken des Ports (OSError), startet der Dienst trotzdem; gemerkt wird beim nächsten Start."""
+        import types
+        os.makedirs(self.daten)
+        dienst = types.SimpleNamespace(server_address=("127.0.0.1", 8796))
+        server = types.SimpleNamespace(erstellen=lambda *a: (dienst, "db"))
+        with unittest.mock.patch("builtins.open", side_effect=OSError("voll")):
+            self.assertEqual(desktop._dienst_erstellen(server, self.daten, "geheim"), (dienst, "db"))
+        self.assertFalse(os.path.exists(os.path.join(self.daten, desktop.ANSCHLUSS)))
+
+    def test_ausweichen_oeffnet_die_datenbank_einmal(self):
+        """Ist der gemerkte Port belegt, öffnet der Start die Datenbank nur einmal und bindet nur neu (die erste bliebe sonst offen). Ein anderer
+        Fehler beim Öffnen (etwa Rechte) läuft nicht ein zweites Mal."""
+        os.makedirs(self.daten)
+        with socket.socket() as fremd:
+            fremd.bind(("127.0.0.1", 0))
+            fremd.listen()
+            belegt = fremd.getsockname()[1]
+            with open(os.path.join(self.daten, desktop.ANSCHLUSS), "w", encoding="ascii") as f:
+                f.write(str(belegt))
+            with unittest.mock.patch.object(server, "Db", wraps=server.Db) as db_klasse:
+                httpd, _ = desktop._dienst_erstellen(server, self.daten, "geheim")
+            try:
+                self.assertEqual(db_klasse.call_count, 1)
+                self.assertNotEqual(httpd.server_address[1], belegt)
+                self.assertEqual(httpd.server_address[0], "127.0.0.1")
+            finally:
+                httpd.server_close()
+        with unittest.mock.patch.object(server, "handler_erstellen", side_effect=PermissionError("Rechte")) as handler, \
+                self.assertRaises(PermissionError):
+            desktop._dienst_erstellen(server, self.daten, "geheim")
+        self.assertEqual(handler.call_count, 1)
+
+    def test_gemerkter_anschluss_unsinn(self):
+        """Fehlt die Datei oder steht Unsinn darin (kein Port über 1023, ein Port der Freigaben), gilt der feste Port der Desktop-Fassung, nie 8793/8794 (Freigaben)."""
+        os.makedirs(self.daten)
+        self.assertEqual(desktop.anschluss_lesen(self.daten), desktop.DESKTOP_ANSCHLUSS)
+        self.assertNotIn(desktop.DESKTOP_ANSCHLUSS, (8793, 8794, 8795))
+        for inhalt in ("", "abc", "80", "70000", "-1", "8793", "8794"):
+            with open(os.path.join(self.daten, desktop.ANSCHLUSS), "w", encoding="ascii") as f:
+                f.write(inhalt)
+            self.assertEqual(desktop.anschluss_lesen(self.daten), desktop.DESKTOP_ANSCHLUSS, inhalt)
+        self.assertIn(desktop.ANSCHLUSS, desktop.APP_NAMEN)                   # gehört der App: zieht beim Umzug des Datenordners mit
+
     def test_datenordner_schuetzen_randfaelle(self):
         """Prüfung 18.11.2026: Fehlende Zwischenordner entstehen, ein vorhandener Ordner behält seinen Inhalt. Liegt an der Stelle eine Datei,
         bricht der Start mit einem Fehler ab, statt die Datei zu ersetzen."""
@@ -448,6 +540,20 @@ class Server(Grundlage):
         text = webtext.lesen("app.js")
         self.assertIn('if (d.plattform === "desktop" && !d.fern) beendenKnopf();', text)
         self.assertIn("App beenden", text)
+
+    def test_text_nur_in_eingaben_markierbar(self):
+        """Statt pywebview (text_select=False hängt einen <style>-Block an, den die CSP sperrt) setzt die eigene CSS im Desktop-Fenster
+        Text unmarkierbar und den Pfeil; Eingabefelder bleiben markierbar. Der Schalter data-plattform kommt nur am Desktop ohne fern."""
+        self.assertIn('document.documentElement.dataset.plattform = "desktop"', webtext.block(webtext.lesen("app.js"), "function beendenKnopf("))
+        css = webtext.ohne_kommentare(webtext.lesen("grundlage.css"))
+        regel = re.search(r'\[data-plattform="desktop"\] body\{([^}]*)\}', css)
+        self.assertIsNotNone(regel)
+        self.assertIn("user-select:none", regel.group(1))
+        self.assertIn("-webkit-user-select:none", regel.group(1))
+        self.assertIn("cursor:default", regel.group(1))
+        eingaben = re.search(r'\[data-plattform="desktop"\] :is\(input,textarea,select,\[contenteditable\]\)\{([^}]*)\}', css)
+        self.assertIsNotNone(eingaben)
+        self.assertIn("user-select:text", eingaben.group(1))
 
 
 @unittest.skipUnless(os.name == "nt", "Die Markierung aus dem Internet gibt es nur unter Windows (NTFS)")
@@ -730,6 +836,169 @@ class Aufraeumen(Grundlage):
     def test_ohne_dienst_und_ohne_laufdatei_nur_freigeben(self):
         folge, dienst = self.aufraeumen({}, laeuft_da=False)
         self.assertEqual((folge, dienst), (["freigeben"], {"ende": True}))
+
+
+class Fenstergroesse(unittest.TestCase):
+    """N9 (Auftrag 12.12.2026): Das App-Fenster öffnet so breit, dass die Übersicht die Kennzahlen (Heute, Woche, Gleitzeit) zu dritt nebeneinander zeigt,
+    nie größer als die Arbeitsfläche (ohne Taskleiste), in logischen Pixeln wie pywebview."""
+    CSS = os.path.join(os.path.dirname(os.path.abspath(desktop.__file__)), "web", "seiten", "start.css")
+
+    def test_breite_folgt_der_stufe_im_css(self):
+        """Die Stufe für drei Kacheln steht in start.css (Container „uebersicht“, --start-kennzahlen:3); ändert sie sich, muss die Startbreite folgen."""
+        with open(self.CSS, encoding="utf-8") as f:
+            css = f.read()
+        stufe = re.search(r"@container uebersicht \(min-width:(\d+)px\)\{\.dash>\*\{[^}]*--start-kennzahlen:3", css)
+        self.assertIsNotNone(stufe)
+        self.assertEqual(desktop.UEBERSICHT_DREI_KACHELN, int(stufe.group(1)))
+        self.assertEqual(desktop.FENSTER_BREITE, desktop.UEBERSICHT_DREI_KACHELN + desktop.NEBEN_DER_UEBERSICHT + desktop.FENSTER_RAHMEN
+                         + desktop.SPIELRAUM)
+        self.assertGreater(desktop.FENSTER_BREITE, desktop.BISHERIGE_VORGABE[0])     # breiter als die bisherige Vorgabe (zwei Kacheln)
+
+    def test_groesse_je_bildschirm(self):
+        """Großer Bildschirm: die Vorgabe in der Mitte der Arbeitsfläche; kleiner: höchstens die Arbeitsfläche."""
+        b, h = desktop.FENSTER_BREITE, desktop.FENSTER_HOEHE
+        self.assertEqual(desktop.startgroesse((0, 0, 2560, 1400), 1.0), ((2560 - b) // 2, (1400 - h) // 2, b, h))
+        self.assertEqual(desktop.startgroesse((0, 0, 1366, 728), 1.0), ((1366 - b) // 2, 0, b, 728))      # Laptop: Höhe bis zur Taskleiste
+        self.assertEqual(desktop.startgroesse((0, 0, 1024, 720), 1.0), (0, 0, 1024, 720))                 # schmaler als die Vorgabe: ganze Arbeitsfläche
+        self.assertEqual(desktop.startgroesse((60, 48, 1860, 1032), 1.0)[:2], (60 + (1860 - b) // 2, 48 + (1032 - h) // 2))   # Taskleiste links/oben
+
+    def test_skalierung(self):
+        """Physische Pixel der Arbeitsfläche werden logische (skala = DPI / 96), abgerundet: nie größer als die Fläche."""
+        b = desktop.FENSTER_BREITE
+        self.assertEqual(desktop.startgroesse((0, 0, 1920, 1032), 1.5), ((1280 - b) // 2, 0, b, 688))            # 150 %
+        self.assertEqual(desktop.startgroesse((0, 0, 3840, 2080), 2.0)[2:], (b, desktop.FENSTER_HOEHE))           # 4K, 200 %
+        self.assertEqual(desktop.startgroesse((0, 0, 1366, 728), 1.25), (0, 0, 1092, 582))                         # 125 %
+
+    def test_gespeicherte_groesse(self):
+        """Die von der Person gezogene Größe bleibt, außer sie ist kleiner als die bisherige Vorgabe (1180 × 860) oder Unsinn;
+        größer als die Arbeitsfläche wird sie begrenzt."""
+        flaeche, b, h = (0, 0, 1920, 1040), desktop.FENSTER_BREITE, desktop.FENSTER_HOEHE
+        self.assertEqual(desktop.startgroesse(flaeche, 1.0, (1500, 1000))[2:], (1500, 1000))
+        self.assertEqual(desktop.startgroesse(flaeche, 1.0, desktop.BISHERIGE_VORGABE)[2:], desktop.BISHERIGE_VORGABE)
+        for kleiner in ((1000, 700), (1500, 800), (900, 1000), (0, 0), (-5, 900)):
+            self.assertEqual(desktop.startgroesse(flaeche, 1.0, kleiner)[2:], (b, h), kleiner)
+        self.assertEqual(desktop.startgroesse(flaeche, 1.0, (2500, 1400)), (0, 0, 1920, 1040))
+
+    def test_gespeicherte_groesse_auf_kleinem_bildschirm(self):
+        """Ist die Arbeitsfläche kleiner als die bisherige Vorgabe (1366 × 768 bei 100 %, 1920 × 1080 bei 150 %), bleibt eine gezogene Größe, die
+        sie je Achse ausfüllt; verglichen wird je Achse mit dem kleineren Wert aus Vorgabe und Arbeitsfläche."""
+        self.assertEqual(desktop.startgroesse((0, 0, 1366, 728), 1.0, (1300, 728))[2:], (1300, 728))
+        self.assertEqual(desktop.startgroesse((0, 0, 1920, 1032), 1.5, (1200, 688))[2:], (1200, 688))
+        self.assertEqual(desktop.startgroesse((0, 0, 1366, 728), 1.0, (1100, 728))[2:], (desktop.FENSTER_BREITE, 728))   # schmaler als die Vorgabe
+
+    def test_groesse_lesen_und_schreiben(self):
+        """Die Größe liegt als JSON im Datenordner (gehört der App); fehlt die Datei oder ist sie kaputt: None, kein Fehler."""
+        self.assertIn(desktop.FENSTER_GROESSE, desktop.APP_NAMEN)
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIsNone(desktop.groesse_lesen(t))
+            desktop.groesse_schreiben(t, (1300, 900))
+            self.assertEqual(desktop.groesse_lesen(t), (1300, 900))
+            for kaputt in ('{"breite": "x", ', '[1, 2]', '{"breite": 1300}', '{"breite": true, "hoehe": 900}', '{"breite": 1e9, "hoehe": 900}',
+                           '{"breite": 40000, "hoehe": 900}'):
+                with open(os.path.join(t, desktop.FENSTER_GROESSE), "w", encoding="utf-8") as f:
+                    f.write(kaputt)
+                self.assertIsNone(desktop.groesse_lesen(t), kaputt)
+
+    @unittest.skipUnless(os.name == "nt", "Die Arbeitsfläche liest nur Windows")
+    def test_arbeitsflaeche_unter_windows(self):
+        """Echte Messung: Fläche (links, oben, Breite, Höhe) mit positiver Breite und Höhe, Skala ab 1."""
+        flaeche, skala = desktop.arbeitsflaeche()
+        self.assertTrue(all(isinstance(x, int) for x in flaeche) and min(flaeche[2:]) > 0, flaeche)
+        self.assertGreaterEqual(skala, 1.0)
+
+    def test_app_fenster_merkt_keine_unveraenderte_groesse(self):
+        """Meldet pywebview beim Öffnen nur die Startgröße (resized ohne Ziehen), schreibt die App nichts: Gemerkt wird nur, was die Person wählt."""
+        with tempfile.TemporaryDirectory() as t:
+            self.fenster_oeffnen(t, (desktop.FENSTER_BREITE, 728))
+            self.assertIsNone(desktop.groesse_lesen(t))
+
+    def test_app_fenster_merkt_keine_startgroesse_bei_skalierung(self):
+        """Bei 125 % und 150 % rechnet pywebview die Startgröße in physische Pixel und zurück (je abgerundet) und meldet etwa 1228 statt 1229:
+        Auch das ist keine gewählte Größe."""
+        for skala in (1.25, 1.5, 1.75):
+            with tempfile.TemporaryDirectory() as t:
+                flaeche = ((0, 0, int(1920 * skala), int(1040 * skala)), skala)
+                hin_und_zurueck = (int(int(desktop.FENSTER_BREITE * skala) / skala), int(int(desktop.FENSTER_HOEHE * skala) / skala))
+                self.fenster_oeffnen(t, hin_und_zurueck, flaeche=flaeche)
+                self.assertIsNone(desktop.groesse_lesen(t), skala)
+
+    def test_app_fenster_merkt_nur_normales_fenster(self):
+        """Maximiert (größer als die Arbeitsfläche, samt Rahmen) oder minimiert (kleiner als FENSTER_MIN) geschlossen: Es bleibt die zuletzt
+        gezogene Größe im normalen Fenster, ohne eine solche wird nichts gemerkt."""
+        maximiert, minimiert = (1366 + 16, 728 + 16), (160, 28)               # gemessen mit pywebview 6.2.1 (100 %): Fläche + 16, 160 × 28
+        for gemeldet, erwartet in (((1300, 700), (1300, 700)), ((maximiert,), None), ((minimiert,), None), (((1300, 700), maximiert), (1300, 700)),
+                                   (((1300, 700), minimiert), (1300, 700)), (((1300, 700), maximiert, (1250, 710)), (1250, 710))):
+            gemeldet = gemeldet if isinstance(gemeldet[0], tuple) else (gemeldet,)
+            with tempfile.TemporaryDirectory() as t:
+                self.fenster_oeffnen(t, *gemeldet)
+                self.assertEqual(desktop.groesse_lesen(t), erwartet, gemeldet)
+
+    def test_app_fenster_nimmt_die_groesse_beim_schliessen(self):
+        """pywebview ruft jeden resized-Handler in einem eigenen Faden: Eine ältere Größe kann zuletzt ankommen. Gemerkt wird darum die Größe,
+        die das Fenster beim Schließen hat (closing läuft gesperrt im Fenster-Faden); ist es da maximiert, die letzte gemeldete normale."""
+        for gemeldet, am_ende, erwartet in ((((1250, 710), (1300, 700)), (1250, 710), (1250, 710)),
+                                            (((1300, 700),), (1366 + 16, 728 + 16), (1300, 700)),
+                                            ((), (desktop.FENSTER_BREITE, 728), None)):
+            with tempfile.TemporaryDirectory() as t:
+                self.fenster_oeffnen(t, *gemeldet, am_ende=am_ende)
+                self.assertEqual(desktop.groesse_lesen(t), erwartet, (gemeldet, am_ende))
+
+    def test_app_fenster_merkt_die_groesse(self):
+        """app_fenster legt das Fenster mit startgroesse an (Mitte der Arbeitsfläche) und merkt die zuletzt gezogene Größe beim Schließen."""
+        with tempfile.TemporaryDirectory() as t:
+            angelegt = self.fenster_oeffnen(t, (1350, 720))                # im normalen Fenster höchstens die Arbeitsfläche
+            self.assertEqual(desktop.groesse_lesen(t), (1350, 720))
+        b = desktop.FENSTER_BREITE
+        self.assertEqual((angelegt["x"], angelegt["y"], angelegt["width"], angelegt["height"]), ((1366 - b) // 2, 0, b, 728))
+
+    def test_text_markieren_regelt_die_eigene_css(self):
+        """text_select=True: Sonst hängt pywebview einen <style>-Block an, den die CSP (style-src 'self') mit einem Konsolen-Fehler sperrt."""
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIs(self.fenster_oeffnen(t).get("text_select"), True)
+
+    def fenster_oeffnen(self, daten: str, *gezogen: tuple, flaeche=((0, 0, 1366, 728), 1.0), am_ende=None) -> dict:
+        """Öffnet app_fenster mit falschem webview auf der Arbeitsfläche flaeche (ab Werk 1366 × 728, 100 %); pywebview meldet resized
+        nacheinander mit jeder Größe aus gezogen, danach closing mit der Größe am_ende (None: kein closing). -> Angaben an create_window"""
+        import types
+        falsch, angelegt = types.ModuleType("webview"), {}
+        falsch.settings = {}
+
+        class Ereignis(list):
+            """Ersatz für ein Ereignis von pywebview: += meldet an, ausloesen ruft."""
+            def __iadd__(self, f):
+                """Meldet f an."""
+                self.append(f)
+                return self
+
+        fenster = types.SimpleNamespace(load_url=lambda a: None, load_html=lambda h: None, destroy=lambda: None, restore=lambda: None,
+                                        show=lambda: None, width=0, height=0,
+                                        events=types.SimpleNamespace(resized=Ereignis(), closing=Ereignis(), shown=threading.Event()))
+
+        def create_window(titel, **kw):
+            """Ersatz für webview.create_window: merkt die Angaben."""
+            angelegt.update(kw)
+            return fenster
+
+        def start(wache, **kw):
+            """Ersatz für webview.start: Die Person zieht das Fenster, dann läuft der Wächter."""
+            fenster.events.shown.set()
+            for groesse in gezogen:
+                for f in fenster.events.resized:
+                    f(*groesse)
+            wache()
+            if am_ende:
+                fenster.width, fenster.height = am_ende
+                for f in fenster.events.closing:
+                    self.assertIsNot(f(), False)                              # False brächte pywebview dazu, das Schließen abzubrechen
+        falsch.create_window, falsch.start = create_window, start
+        alt = sys.modules.get("webview")
+        sys.modules["webview"] = falsch
+        self.addCleanup(lambda: sys.modules.pop("webview") if alt is None else sys.modules.__setitem__("webview", alt))
+        halt = threading.Event()
+        halt.set()                                                            # der Wächter endet gleich nach dem Laden
+        with unittest.mock.patch.object(desktop, "arbeitsflaeche", return_value=flaeche):
+            self.assertTrue(desktop.app_fenster(lambda: "http://127.0.0.1:1/", daten, halt))
+        return angelegt
 
 
 class NurWindows(unittest.TestCase):

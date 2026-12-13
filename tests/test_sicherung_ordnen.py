@@ -108,6 +108,8 @@ SEITE_ATTRAPPE = """const FELDER = {"#wh-fehler": {innerHTML: ""}, "#wh-pw": {va
 const $ = s => FELDER[s]; let FRAGEN = []; const frage = async t => { FRAGEN.push(t); return true; };
 const dateiBase64 = async () => "QUJD", seitenCacheLeeren = () => {}, nachDemLaden = () => {};
 const datei = name => { FELDER["#wh-datei"].files = [{name, size: 10}]; };"""
+# dateiNameAmStueck liegt in grundlage.js (lädt vor den Seiten); die echte Zeile übernehmen statt nachbauen.
+SEITE_ATTRAPPE += "\n" + next(z for z in lesen("grundlage.js").splitlines() if z.startswith("const dateiNameAmStueck ="))
 
 
 @MIT_NODE

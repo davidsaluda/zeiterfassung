@@ -15,5 +15,9 @@
 .plan-raster button.kein-werktag{box-shadow:inset 0 0 0 2px var(--rot-t,var(--rot))}.plan-raster button.kein-werktag.gewaehlt{box-shadow:inset 0 0 0 2px var(--acc-t)}.plan-raster button small{font-size:var(--schrift-1);font-weight:700;--zh:1;line-height:round(up,calc(var(--zh) * 1em),1px)}   /* alter Tag, der nicht zählt: roter Rand innen (die outline bleibt dem Fokus-Ring) und „!“, wie im Monats-Raster; gewählt in --acc-t, Rot hätte auf der Knopffarbe unter 3:1 */
 .feld-titel{display:block;font-size:var(--schrift-3);color:var(--mut);margin-bottom:6px}
 /* Art-Schalter im Planen-Blatt: Knöpfe so breit wie ihr Text, bei wenig Platz (Handy, 130 % Schrift) zweite Reihe statt abgeschnittenem „Sonderurlaub“ */
-#pl-art{flex-wrap:wrap;row-gap:var(--a-2)}
 #pl-art button{flex:1 1 auto}
+#pl-art{flex-wrap:wrap;row-gap:var(--a-2);display:var(--plan-art-raster,flex);grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr))}   /* am Handy (Token --plan-art-raster) 2 gleiche Spalten, bei großer Schrift eine: sonst brach es 3+1 um und „Sonderurlaub“ stand allein über die volle Breite wie eine eigene Hauptwahl (D16); 9em hält „Erholungsurlaub“ in seiner Spalte. Im Web eine Reihe */
+/* Der Fuß des Planen-Blatts klebt nicht (Sichtung 13.12.2026): Art, Monat, Raster, Legende und „Tippe auf den ersten Tag.“ füllen bei 375 × 812 px
+   allein das Blatt (744 px), ein klebender Fuß (133 px) verdeckte Legende und Satz, bis man rollt; ebenso im Web bei Zoom 200 %. Im Fluss stehen
+   die Knöpfe nach dem Inhalt; wo das Blatt nicht rollt (Web 1280), sieht es gleich aus. */
+#blatt .inh:has(.plan-raster)>.blatt-fuss{position:static}

@@ -11,8 +11,9 @@ function hilfe(id, text, thema) {
     <div id="h-${id}" popover class="hilfe-pop" role="dialog" aria-label="Erklärung: ${thema}"><p>${text}</p><button type="button" popovertarget="h-${id}" popovertargetaction="hide">Schließen</button></div></span>`;
 }
 // Karte „HO-Spielraum“ für einen Monat oder das Jahr: oben der Quote-Ring wie auf Monat (gemeinsamer Kopf), darunter wie viel Homeoffice noch möglich ist, mit Erklärungen und Rechenweg.
-// b: Block aus /api/horest (monat_block, jahr_block); p: Prognose desselben Zeitraums (monat_prognose, jahr_prognose) oder null.
-function restKarte(b, id, p) {
+// b: Block aus /api/horest (monat_block, jahr_block); p: Prognose desselben Zeitraums (monat_prognose, jahr_prognose) oder null;
+// wahl: Abschnitt „Büro pro Woche“ zeigen (nur die Jahr-Karte, die Annahme gilt fürs Jahr; Plan 12.12.2026, D14: kein eigener Kasten neben den Karten).
+function restKarte(b, id, p, wahl = false) {
   const ueber = b.ueberschritten_min > 0, g = p?.grenze ?? KONFIG.ho_grenze;
   const thema = t => `${t} (${esc(b.titel)})`;                    // Thema eines „?“ mit Zeitraum: Monat und Jahr stehen auf einer Seite
   // Zeile mit Name, Wert und optional einem „?“-Hilfe-Knopf.
@@ -30,6 +31,8 @@ function restKarte(b, id, p) {
         ? zeile("Büro noch nötig", "nicht mehr möglich", ["dst", `Auch mit Büro an allen restlichen Tagen bleibt die Quote über ${g} %.`], "rot")
         : zeile("Büro noch nötig", `${p.noetig} · ${tage(p.noetig_tage)}`, ["dst", `So viel Zeit im Büro braucht es mindestens noch, damit die Quote unter ${g} % bleibt.`]))
       + zeile("Wenn alles Restliche HO wäre", p.varianten[0].quote, ["nurho", "Die Quote am Ende, wenn du an allen restlichen Soll-Tagen im Homeoffice arbeitest."]) : ""}
+    ${p && wahl ? `<div class="buero-wahl" role="group" aria-labelledby="rest-${id}-buero"><h3 class="unter" id="rest-${id}-buero">Büro pro Woche</h3>
+      <p class="hinweis">Quote am Jahresende, wenn du in den restlichen ${anzahl(p.restwochen, "Woche", "Wochen")} so oft im Büro bist. Antippen, um die Annahme zu wählen.</p>${bueroWahlHtml(p)}</div>` : ""}
     <details class="auf"><summary>So wird gerechnet</summary>
       <div class="zeile"><span>bisher gearbeitet (HO + Büro)</span><b>${b.ist}</b></div>
       <div class="zeile"><span>noch geplant (Soll der restlichen Tage)</span><b>${b.geplant}</b></div>
@@ -38,10 +41,10 @@ function restKarte(b, id, p) {
       <div class="zeile"><span>bisher HO</span><b>${b.ho}</b></div>
       <p class="hinweis">Soll-Tage sind deine Arbeitstage (${esc(String(KONFIG.arbeitstage).replace(/,/g, ", "))}, bei einem Abschnitt dessen Tage) ohne ${aufzaehlung(["Feiertage", "freie Tage", modulAn("urlaub") && "Urlaub", modulAn("gleittage") && "Gleittage", modulAn("krank") && "Krank"])}, im Stundenumfang deines Abschnitts (zum Beispiel Teilzeit).</p></details></section>`;
 }
-// Seite „HO-Spielraum“: Karten für Monat und Jahr und die Jahres-Prognose.
+// Seite „HO-Spielraum“: Karten für Monat und Jahr, in der Jahr-Karte die Annahme „Büro pro Woche“.
 async function seiteHoRest() {
   const r = await api("GET", `/horest/${jahr}/${monat}`);
   return `${kopfHtml("monat", `${MONATE[monat - 1]} ${jahr}`, "h-kal", `${jahr}-${pad(monat)}-01`, KOPF_SPIELRAUM)}
-    <div class="gitter paar">${restKarte(r.monat_block, "m", r.monat_prognose)}${restKarte(r.jahr_block, "j", r.jahr_prognose)}</div>${jahresPrognoseHtml(r.jahr_prognose)}`;
+    <div class="gitter paar">${restKarte(r.monat_block, "m", r.monat_prognose)}${restKarte(r.jahr_block, "j", r.jahr_prognose, true)}</div>`;
 }
 

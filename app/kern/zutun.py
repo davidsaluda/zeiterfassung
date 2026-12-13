@@ -80,11 +80,6 @@ def _datum(text):
         return None
 
 
-def _de(d: date) -> str:
-    """Datum als TT.MM.JJJJ."""
-    return d.strftime("%d.%m.%Y")
-
-
 def eintraege(db, heute: date, stand: dict) -> list:
     """Alle Einträge der Karte, rot vor gelb vor info. heute: date oder datetime (mit Uhrzeit gilt für die Stempeluhr STEMPEL_OFFEN, nicht die Tagesgrenze).
     stand: Stand von Synchronisieren und Sicherung (wie GET /api/abgleich, dazu plattform, letzte_sicherung, admin); fehlende Schlüssel melden nichts.
@@ -134,7 +129,7 @@ def _tagessoll(db, heute: date) -> list:
         return [_eintrag("tagessoll", "gelb", TAGESSOLL_BESTAND, "Ändern", ARBEITSZEIT_ZIEL)]
     offen = [a for a in konfig.abschnitte_ueber_tagessoll(db.abschnitte()) if a.bis >= heute]
     if offen:
-        return [_eintrag("tagessoll", "gelb", TAGESSOLL_ABSCHNITT.format(von=_de(offen[0].von), bis=_de(offen[0].bis)), "Ändern", ARBEITSZEIT_ZIEL)]
+        return [_eintrag("tagessoll", "gelb", TAGESSOLL_ABSCHNITT.format(von=bericht.de(offen[0].von), bis=bericht.de(offen[0].bis)), "Ändern", ARBEITSZEIT_ZIEL)]
     return []
 
 
@@ -232,14 +227,14 @@ def _sicherung(db, heute: date, stand: dict) -> list:
     if d is None:
         return []
     alter = (heute - d).days
-    return _sicherung_eintrag("sicherung-alt", alter, f"Letzte Sicherung am {_de(d)}, vor {_tagen(alter)}.", heute)
+    return _sicherung_eintrag("sicherung-alt", alter, f"Letzte Sicherung am {bericht.de(d)}, vor {_tagen(alter)}.", heute)
 
 
 def _nachtsicherung(stand: dict) -> list:
     """sicherung-nacht, rot und sofort (nicht erst nach der Frist): Die letzte Nachtsicherung ist gescheitert. stand["nachtsicherung_fehler"]:
     Zeitpunkt (ISO) des Versuchs; fehlt er oder ist er unlesbar, nichts. Auch mit Synchronisieren: die Sicherung im Datenordner fehlt trotzdem."""
     d = _datum(stand.get("nachtsicherung_fehler") or "")
-    return [_eintrag("sicherung-nacht", "rot", TEXT_NACHT_FEHLER.format(datum=_de(d)), "Zur Sicherung", "#/sicherung")] if d else []
+    return [_eintrag("sicherung-nacht", "rot", TEXT_NACHT_FEHLER.format(datum=bericht.de(d)), "Zur Sicherung", "#/sicherung")] if d else []
 
 
 def _geraet_kaputt(heute: date, stand: dict) -> list:
@@ -248,7 +243,7 @@ def _geraet_kaputt(heute: date, stand: dict) -> list:
     d = _datum(stand.get("geraet_kaputt") or "")
     if not d or (heute - d).days > GERAET_KAPUTT_TAGE:
         return []
-    return [_eintrag("geraet-kaputt", "rot", GERAET_KAPUTT_TEXT.format(datum=_de(d)), "Zum Synchronisieren", "#/sync")]
+    return [_eintrag("geraet-kaputt", "rot", GERAET_KAPUTT_TEXT.format(datum=bericht.de(d)), "Zum Synchronisieren", "#/sync")]
 
 
 def _sync_eingerichtet(stand: dict) -> bool:
@@ -281,7 +276,7 @@ def _sync(heute: date, stand: dict) -> list:
         r.append(_eintrag("abgleich-konflikte", "rot", f"{'Ein Konflikt' if n == 1 else f'{n} Konflikte'} nach dem Synchronisieren.", "Entscheiden", "#/sync"))
     zuletzt = _datum(letzter.get("zeit")) if letzter.get("ok") else None
     if zuletzt and (heute - zuletzt).days >= SYNC_ALT_TAGE:
-        r.append(_eintrag("abgleich-alt", "gelb", f"Seit {_tagen((heute - zuletzt).days)} nicht synchronisiert (zuletzt am {_de(zuletzt)}).", "Synchronisieren", "#/sync"))
+        r.append(_eintrag("abgleich-alt", "gelb", f"Seit {_tagen((heute - zuletzt).days)} nicht synchronisiert (zuletzt am {bericht.de(zuletzt)}).", "Synchronisieren", "#/sync"))
     return r
 
 
@@ -332,7 +327,7 @@ def _laufende_uhr(db, heute) -> list:
     """laufende-uhr (rot): Ein Tag schneidet die laufende Stempeluhr bis jetzt (stempel.tage_an_der_uhr; nach Synchronisieren).
     heute mit Uhrzeit gilt als jetzt, sonst die Uhr der Datenbank."""
     jetzt = heute if isinstance(heute, datetime) else db.uhr()
-    return [_eintrag(LAUFENDE_UHR_ID, "rot", LAUFENDE_UHR_TEXT.format(datum=_de(d)), "Tag ändern", ZIEL_TAG.format(d.isoformat()))
+    return [_eintrag(LAUFENDE_UHR_ID, "rot", LAUFENDE_UHR_TEXT.format(datum=bericht.de(d)), "Tag ändern", ZIEL_TAG.format(d.isoformat()))
             for d, _ in stempel.tage_an_der_uhr(db, jetzt)]
 
 
@@ -399,7 +394,7 @@ def _verfall(db, heute: date) -> list:
         bis = ur.verfaellt_am(herkunft)
         noch = (bis - heute).days
         if noch <= VERFALL_TAGE:
-            text = VERFALL_TEXT.format(rest=_tage(rest), herkunft=herkunft, verb="verfällt" if rest == 1 else "verfallen", bis=_de(bis),
+            text = VERFALL_TEXT.format(rest=_tage(rest), herkunft=herkunft, verb="verfällt" if rest == 1 else "verfallen", bis=bericht.de(bis),
                                        wann=f"in {_tagen(noch)}" if noch else "heute")
             r.append(_eintrag(f"urlaub-verfaellt-{herkunft}", "rot" if noch <= FRIST_ROT_TAGE else "gelb", text, "Urlaub planen", "#/urlaub/planung"))
     return r[:1]

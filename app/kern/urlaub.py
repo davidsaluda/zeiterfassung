@@ -201,15 +201,17 @@ def naechstes_konto(verfuegbar: dict):
 BRUECKE_URLAUB_MAX = 6
 BRUECKE_MIN_FAKTOR = 2   # mindestens so viele freie Tage je Urlaubstag; eine Woche Urlaub ohne Feiertag (9 für 5) lohnt sich nicht
 BRUECKE_ANZAHL = 25      # höchstens so viele Vorschläge: Bayern hat 2026 22 und 2027 17 sinnvolle (bei höchstens 6 Urlaubstagen), alle sollen sichtbar sein
-# Sterne eines Vorschlags nach freien Tagen je Urlaubstag (mindestens freie Tage = Faktor × Urlaubstage), sonst ein Stern: ab 4 je Tag ist es der
-# klassische einzelne Brückentag (1 für 4), ab 3 je Tag eine gute Woche um Feiertage (3 für 9); BRUECKE_MIN_FAKTOR (2) ist der schwächste Vorschlag
-BRUECKE_STERNE = ((4, 3), (3, 2))
+# Sterne eines Vorschlags nach geschenkten Tagen (Feiertage an Soll-Tagen im freien Block) je Urlaubstag: (Teiler, Sterne) gilt, wenn
+# geschenkt × Teiler mindestens die Urlaubstage sind, sonst ein Stern. Ein geschenkter Tag je Urlaubstag (Brückentag 1 für 1, Jahreswechsel 3 für 2)
+# drei Sterne, je zwei Urlaubstage einer (Ostern 2 für 4) zwei. Bis 13.12.2026 zählten freie Tage je Urlaubstag; die enthalten Wochenenden, die
+# ohnehin frei sind, und hoben 1 Feiertag für 3 Urlaubstage (10 frei) über Ostern mit 2 Feiertagen (Entscheidung des Entwicklers 13.12.2026)
+BRUECKE_STERNE = ((1, 3), (2, 2))
 
 
-def bruecke_sterne(urlaubstage: int, frei: int) -> int:
+def bruecke_sterne(urlaubstage: int, geschenkt: int) -> int:
     """Bewertung eines Brückentage-Vorschlags als 1 bis 3 Sterne nach BRUECKE_STERNE, ganzzahlig gerechnet (kein Runden).
-    Eingaben: Urlaubstage ab 1, freie Tage. Rückgabe: 1, 2 oder 3. Keine Fehler."""
-    return next((sterne for faktor, sterne in BRUECKE_STERNE if frei >= faktor * urlaubstage), 1)
+    Eingaben: Urlaubstage ab 1, geschenkte Tage. Rückgabe: 1, 2 oder 3. Keine Fehler."""
+    return next((sterne for teiler, sterne in BRUECKE_STERNE if geschenkt * teiler >= urlaubstage), 1)
 
 
 def brueckentage(tage, arbeitet, namen: dict, buchbar, werktag) -> list:
@@ -222,12 +224,12 @@ def brueckentage(tage, arbeitet, namen: dict, buchbar, werktag) -> list:
     29.11.2026), namen {Tag: Name}, buchbar(Tag) -> bool (Urlaub dort möglich), werktag(Tag) -> bool (Werktag, an dem Urlaub zählt; ein
     freier Werktag, z. B. der freie Tag in Teilzeit, darf nicht zwischen zwei Teilstücken liegen, sonst buchte das Blatt „Urlaub planen“
     ihn mit).
-    Rückgabe: höchstens BRUECKE_ANZAHL (Urlaubstage, erster freier Tag, letzter freier Tag), nach freien Tagen je Urlaubstag absteigend,
-    dann nach mehr freien Tagen, dann nach Datum. Keine Fehler."""
+    Rückgabe: höchstens BRUECKE_ANZAHL (Urlaubstage, erster freier Tag, letzter freier Tag), nach geschenkten (benannten) Tagen je Urlaubstag
+    absteigend (wie bruecke_sterne), dann längerer freier Block, dann weniger Urlaubstage, dann Datum. Keine Fehler."""
     bloecke = _bloecke(tage, arbeitet)
     alle = [k for i, (a, _) in enumerate(bloecke) if a is False for k in _ketten(bloecke, i, namen, buchbar, werktag)]
     r = [k for k in alle if not any(_dominiert(k, b) for b in alle)]
-    r.sort(key=lambda k: (-k[4] / len(k[0]), -k[4], k[0][0]))
+    r.sort(key=lambda k: (-len(k[3]) / len(k[0]), -k[4], len(k[0]), k[0][0]))
     return [(url, von, bis) for url, von, bis, _, _ in r[:BRUECKE_ANZAHL]]
 
 

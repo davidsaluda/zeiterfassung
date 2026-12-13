@@ -296,10 +296,40 @@ def treffer_fuer(pfad, bezug):
     return treffer
 
 
+_NENNER_GEMERKT = {}
+NENNER_ENDUNGEN = (".py", ".js", ".mjs")                             # Dateien, die eine andere Datei beim Namen nennen können
+NENNER_UNTEN = ("app", "werkzeuge", "anmeldedienst", "mobil")        # dazu die Dateien im Stammordner; nie tests/, doku/ und NICHT_IM_STAND
+
+
+def nenner_texte():
+    """(Pfad mit /, Text) aller Nenner-Dateien im Repo, einmal je Prozess und Wurzel gemerkt (das Lesen kostet; Tests ersetzen REPO)."""
+    if REPO not in _NENNER_GEMERKT:
+        liste = []
+        for unten in ("",) + NENNER_UNTEN:
+            for ordner, unter, dateien in os.walk(os.path.join(REPO, unten)):
+                unter[:] = [] if not unten else [u for u in unter if u not in NICHT_IM_STAND and u != "node_modules"]
+                for name in dateien:
+                    if name.endswith(NENNER_ENDUNGEN):
+                        voll = os.path.join(ordner, name)
+                        with open(voll, encoding="utf-8", errors="replace") as f:
+                            liste.append((os.path.relpath(voll, REPO).replace("\\", "/"), f.read()))
+        _NENNER_GEMERKT[REPO] = liste
+    return _NENNER_GEMERKT[REPO]
+
+
+def nennende_dateien(pfad):
+    """Pfade der Dateien im Repo, die den Dateinamen von pfad nennen (mit Endung; bei Python/JS auch als ganzes Wort ohne Endung), ohne pfad selbst.
+    Andere Endungen nur mit Endung, sonst träfe ein Wort wie „unbekannt“ halb Repo."""
+    name, stamm = os.path.basename(pfad), os.path.splitext(os.path.basename(pfad))[0]
+    muster = re.compile(r"(?<![\w])" + re.escape(stamm) + r"(?![\w])") if pfad.endswith(NENNER_ENDUNGEN) else None
+    return [p for p, text in nenner_texte() if p != pfad and (name in text or (muster and muster.search(text)))]
+
+
 def betroffene_tests(geaendert, alle=None):
     """Testmodule zu den geänderten Pfaden (Schreibweise wie git, mit /).
-    Eine geänderte Testdatei läuft selbst mit, eine gelöschte nicht, eine mit Syntaxfehler immer. Ist eine Datei keiner Testdatei zuzuordnen, laufen alle.
-    shortcut: nur direkte Bezüge (Import, Dateiname); was über ein anderes Modul durchschlägt, fängt der volle Lauf vor dem Bau."""
+    Eine geänderte Testdatei läuft selbst mit, eine gelöschte nicht, eine mit Syntaxfehler immer. Ist eine Datei keiner Testdatei zuzuordnen, gelten die Tests der Dateien, die sie
+    beim Namen nennen (eine Stufe, nennende_dateien); bleibt auch das leer, laufen alle.
+    shortcut: nur Bezüge über Import, Dateiname und eine Nenn-Stufe; was weiter durchschlägt, fängt der volle Lauf vor dem Bau."""
     alle = testdateien() if alle is None else alle
     bezug, kaputt = {}, set()
     for t in alle:
@@ -314,6 +344,9 @@ def betroffene_tests(geaendert, alle=None):
             wahl |= {name[:-3]} & set(alle)
             continue
         treffer = treffer_fuer(pfad, bezug)
+        if not treffer and not (pfad.endswith(OHNE_TESTBEZUG) or pfad.startswith(REFERENZ_ORDNER)):
+            for nenner in nennende_dateien(pfad):
+                treffer |= treffer_fuer(nenner, bezug)
         if not treffer:
             if pfad.endswith(OHNE_TESTBEZUG) or pfad.startswith(REFERENZ_ORDNER):
                 continue

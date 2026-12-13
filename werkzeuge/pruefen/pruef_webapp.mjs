@@ -138,7 +138,7 @@ async function mitDaten() {
   }
 }
 
-// Leere App (Erststart): Bänder, Tag speichern, Sicherung und Synchronisierung über Dateien, Neustart, Überlauf je Breite, Synchronisierung mit dem Server.
+// Leere App (Erststart): Bänder, Tag speichern, Sicherung und Synchronisieren über Dateien, Neustart, Überlauf je Breite, Synchronisieren mit dem Server.
 async function leer() {
   pruefe("Band „Als App ablegen“ am iPhone im Tab", (await text()).includes("Als App ablegen"));
   pruefe("leere App: noch kein Sicherungs-Band", !(await text()).includes("nicht gesichert") && !(await text()).includes("Noch nie gesichert"));
@@ -172,7 +172,7 @@ async function leer() {
     aus.falsch = (await holen("POST", "api/handysicherung/wiederherstellen", {...hoch, passwort: "falsches-passwort"}))[0];
     aus.zurueck = (await holen("POST", "api/handysicherung/wiederherstellen", hoch))[0];
     aus.ho = (await holen("GET", "api/monat/2027/2"))[1].tage[0].ho;
-    const [sa, ab] = await holen("POST", "api/abgleich/jetzt", {});       // Synchronisierung über Dateien: eigene Datei entsteht und lässt sich abholen
+    const [sa, ab] = await holen("POST", "api/abgleich/jetzt", {});       // Synchronisieren über Dateien: eigene Datei entsteht und lässt sich abholen
     aus.sync = sa + " " + (ab.letzter && ab.letzter.ok);
     aus.abDatei = new TextDecoder().decode((await holen("GET", "api/abgleich/datei"))[1].slice(0, 8));
     return aus;
@@ -183,10 +183,10 @@ async function leer() {
   pruefe("Wiederherstellen mit falschem Passwort abgelehnt", rund.falsch === 400, rund.falsch);
   pruefe("Wiederherstellen aus der Datei", rund.zurueck === 200 && rund.ho === "08:00", `${rund.zurueck} ${rund.ho}`);
 
-  pruefe("Synchronisierung: eigene Datei erstellt und verschlüsselt abholbar", rund.sync === "200 true" && rund.abDatei === "ZEITSICH", `${rund.sync} ${rund.abDatei}`);
+  pruefe("Synchronisieren: eigene Datei erstellt und verschlüsselt abholbar", rund.sync === "200 true" && rund.abDatei === "ZEITSICH", `${rund.sync} ${rund.abDatei}`);
   await laden("sync");
-  pruefe("Synchronisierung: Karte mit Gerätezahl", /\b\d+ Geräte?\b|Geräte beim Synchronisieren/.test(await js(`document.querySelector("#sync-karte")?.innerText || ""`)));   // eingerichtet in der Statuszeile
-  pruefe("Synchronisierung: Karte mit Datei-Knöpfen", (await text()).includes("Meine Sync-Datei speichern") && (await text()).includes("Datei eines anderen Geräts einlesen"));
+  pruefe("Synchronisieren: Karte mit Gerätezahl", /\b\d+ Geräte?\b|Geräte beim Synchronisieren/.test(await js(`document.querySelector("#sync-karte")?.innerText || ""`)));   // eingerichtet in der Statuszeile
+  pruefe("Synchronisieren: Karte mit Datei-Knöpfen", (await text()).includes("Meine Sync-Datei speichern") && (await text()).includes("Datei eines anderen Geräts einlesen"));
   await laden("start");                                       // Neustart: Daten bleiben im Gerät
   pruefe("Daten nach Neustart noch da", (await js(`${HOLEN} holen("GET", "api/monat/2027/2").then(a => a[1].tage[0].ho)`)) === "08:00");
   for (const breite of [375, 430, 768, 1280]) {
@@ -210,7 +210,7 @@ async function leer() {
       aus.app = !!(await netzSync("pruef-passwort-1"));
       const eigene = /filename="([^"]+)"/.exec((await fetch("api/abgleich/datei")).headers.get("Content-Disposition"))[1];
       aus.oben = (await ablage()).includes(eigene);
-      // der Server als zweites Gerät: eigener Tag, Synchronisierung; danach holt die App seinen Tag
+      // der Server als zweites Gerät: eigener Tag, Synchronisieren; danach holt die App seinen Tag
       aus.serverTag = await server("PUT", "tag", {datum: "2027-03-01", ho: "6:30", dst: "", art: "", notiz: "vom Server"});
       aus.serverAb = await server("POST", "abgleich/jetzt", {passwort: "pruef-passwort-1"});
       aus.zwei = (await ablage()).length;
@@ -220,7 +220,7 @@ async function leer() {
       return aus;
     })()`);
     pruefe("Server: App synchronisiert selbst, eigene Datei liegt in der Ablage", netz.app && netz.oben, JSON.stringify(netz));
-    pruefe("Server: synchronisiert als Gerät (Passwort, Tag, Synchronisierung)", netz.serverPw === 200 && netz.serverTag === 200 && netz.serverAb === 200 && netz.zwei === 2, JSON.stringify(netz));
+    pruefe("Server: synchronisiert als Gerät (Passwort, Tag, Synchronisieren)", netz.serverPw === 200 && netz.serverTag === 200 && netz.serverAb === 200 && netz.zwei === 2, JSON.stringify(netz));
     pruefe("Server → App: Tag des Servers kommt in der App an", netz.geholt === "06:30", netz.geholt);
     pruefe("App → Server: Tag der App steht auf dem Server", netz.serverHat === "08:00", netz.serverHat);
   }

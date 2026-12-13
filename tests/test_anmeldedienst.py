@@ -239,23 +239,19 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertEqual(self.anfrage("PUT", "/api/ablage/abgleich-00000000000000aa.zsich", {"daten": ""}, GLEICH)[0], 401)
 
     def test_anmeldeseite(self):
-        """Auswahl der Anzeigenamen (Wert ist die ID, sichtbar nur der Name) und Passwort, Weg zum Neu anlegen; nichts zum Eintippen des Namens."""
+        """N14: Feld „Benutzername oder E-Mail“ und Passwort, Weg zum Neu anlegen; keine Auswahl, die verrät, wer ein Konto hat."""
         text = self.anfrage("GET", "/")[2].decode()
-        self.assertIn('type="radio"', text)
+        self.assertNotIn('type="radio"', text)
         self.assertIn('autocomplete="current-password"', text)
         self.assertIn('href="/neu"', text)
-        self.assertNotIn('autocomplete="username"', text)
-        self.assertIn("Anna Ä", text)
-        self.assertNotIn(">anna<", text)                                                     # Benutzername nur, wenn er der Anzeigename ist
+        self.assertIn('name="benutzer"', text)
+        self.assertIn('autocomplete="username"', text)
+        self.assertNotIn("Anna Ä", text)
         for kennung in self.ids.values():
-            self.assertIn(f'value="{kennung}"', text)
-            self.assertNotIn(f">{kennung}<", text)
-        self.assertNotIn("checked", text)
-        eine = anmeldedienst.anmeldeformular([{"kennung": "p00000000", "anzeigename": "Anna"}])
-        self.assertIn('value="p00000000" checked', eine)
-        zwei = anmeldedienst.anmeldeformular([{"kennung": "p00000000", "anzeigename": "<B>"}, {"kennung": "p00000001", "anzeigename": "C"}])
-        self.assertIn("&lt;B&gt;", zwei)
-        self.assertNotIn("checked", zwei)
+            self.assertNotIn(kennung, text)
+        eine = anmeldedienst.anmeldeformular([{"kennung": "p00000000", "anzeigename": "Anna"}], "<B>")
+        self.assertIn('value="&lt;B&gt;"', eine)
+        self.assertNotIn("Anna", eine)
 
     def test_anmelden_per_formular(self):
         """Formular-Anmeldung leitet auf / um und setzt das Cookie streng; über HTTPS mit Secure."""
@@ -295,16 +291,16 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertFalse(anmeldedienst.bekannt_marke_gueltig(person, anmeldedienst.bekannt_marke(person, jetzt + anmeldedienst.BEKANNT_MARKE_DAUER + 60)))
 
     def test_falsches_passwort(self):
-        """Falsches Passwort und unbekannte ID: gleiche Antwort, keine Sitzung; die Auswahl bleibt im Formular stehen."""
+        """Falsches Passwort und unbekannte ID: gleiche Antwort, keine Sitzung; der eingegebene Name bleibt im Formular stehen."""
         s1, w1, *_ = self.anmelden("ben@example.org", "falsch-falsch")
         s2, w2, *_ = self.anmelden("niemand", "falsch-falsch")
         self.assertEqual((s1, w1), (401, None))
         self.assertEqual((s2, w2), (401, None))
         self.assertEqual(self.anfrage("POST", "/anmelden", {"kennung": self.ids["ben@example.org"], "passwort": "x"}, GLEICH)[2],
                          self.anfrage("POST", "/anmelden", {"kennung": "p00000000", "passwort": "x"}, GLEICH)[2])
-        status, _, text = self.formular_senden("/anmelden", kennung=self.ids["ben@example.org"], passwort="falsch")
+        status, _, text = self.formular_senden("/anmelden", benutzer="Ben@example.org", passwort="falsch")
         self.assertEqual(status, 401)
-        self.assertIn(f'value="{self.ids["ben@example.org"]}" checked', text)
+        self.assertIn('value="Ben@example.org"', text)
         self.assertNotIn('value="falsch"', text)
 
     def test_sperre_nach_fehlversuchen(self):
@@ -467,7 +463,7 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertIn("Passwort festlegen", text)
         self.assertIn('autocomplete="new-password"', text)
         self.assertIn('name="passwort2"', text)
-        self.assertIn(f'name="kennung" value="{dora}"', text)
+        self.assertIn(f'name="benutzer" value="{dora}"', text)
         for eins, zwei in (("neu-geheim-1", "neu-geheim-2"), ("kurz", "kurz")):
             status, kopf, text = self.formular_senden("/anmelden", kennung=dora, passwort=eins, passwort2=zwei, code=self.dora_code)
             self.assertEqual(status, 400)
@@ -734,8 +730,8 @@ class KleinBasis(unittest.TestCase):
         return (keks.split(";")[0].split("=", 1)[1] or None) if keks else None
 
     def anmelden(self, benutzer, pw=None):
-        """Meldet per JSON an -> Sitzungswert (None ohne Erfolg)."""
-        _, kopf, _ = self.anfrage("POST", "/anmelden", {"kennung": self.ids.get(benutzer, benutzer), "passwort": pw or passwort(benutzer)}, GLEICH)
+        """Meldet per JSON mit dem Benutzernamen an (N14: wie das Formular) -> Sitzungswert (None ohne Erfolg)."""
+        _, kopf, _ = self.anfrage("POST", "/anmelden", {"benutzer": benutzer, "passwort": pw or passwort(benutzer)}, GLEICH)
         return self.sitzung_aus(kopf)
 
     def parallel(self, anzahl, aufgabe):
@@ -776,7 +772,7 @@ class KleinTest(KleinBasis):
         self.starten("anna")
         angelegt = []
 
-        def neu(benutzer, anzeige, pw):
+        def neu(benutzer, anzeige, pw, mail=""):
             """Ersatz für das Anlegen einer Person: merkt den Benutzer, wartet kurz und liefert einen erfundenen Eintrag."""
             angelegt.append(benutzer)
             time.sleep(0.1)
@@ -1126,6 +1122,28 @@ class AdminTest(KleinBasis):
         self.assertEqual(self.anfrage("GET", weg, sitzung=a)[0], 200)                         # GET geht an den Dienst, nie an den Anmeldedienst-Weg
         self.assertEqual(json.loads(self.anfrage("GET", weg, sitzung=a)[2])["methode"], "GET")
 
+    def test_mail_von_hand_kein_text_stoert_den_proxy_nicht(self):
+        """Ein von Hand eingetragenes mail, das kein Text ist: Seiten über den Proxy bleiben 200 ohne Mail-Kopf, die Admin-Liste zeigt "" (kein TypeError)."""
+        self.starten("anna")
+        a = self.anmelden("anna")
+        anmeldedienst._liste_aendern(self.liste, lambda liste: liste["personen"][0].update(mail=["x@example.org"]))
+        status, kopf, _ = self.anfrage("GET", "/api/x", sitzung=a)
+        self.assertEqual(status, 200)
+        self.assertNotIn(anmeldedienst.MAIL_KOPF, dict(kopf))
+        self.assertEqual([p["mail"] for p in self.personen(a)["personen"]], [""])
+
+    def test_name_und_mail_aendern_fehlanfragen_zaehlen(self):
+        """Keine Aufzählung von Konten: Fehlanfragen an /pfoertner/mail und /pfoertner/benutzer zählen je Adresse wie beim Neu anlegen;
+        ab der Grenze 429, auch mit gültigen Angaben."""
+        self.starten("anna", ("ben", {"mail": "ben@example.org"}))
+        a = self.anmelden("anna")
+        for weg, feld, vergeben, frei in (("/pfoertner/mail", "mail", "ben@example.org", "anna@example.org"), ("/pfoertner/benutzer", "benutzer", "ben", "anna2")):
+            self.pf.sperre_neu_fehler = anmeldedienst.Sperre(2)
+            for _ in range(2):
+                self.assertEqual(self.post(a, weg, {feld: vergeben})[0], 400, weg)
+            status, antwort, _ = self.post(a, weg, {feld: frei})
+            self.assertEqual((status, antwort["fehler"]), (429, anmeldedienst.TEXT_GESPERRT), weg)
+
     def test_leer_fuehrt_zum_anlegen_und_erste_person_wird_admin(self):
         """Ohne Personen führt die Anmeldeseite zu „Neu anlegen“ (auch wenn der Schalter zu ist) mit Hinweis; die erste Person wird Admin."""
         os.makedirs(os.path.dirname(self.liste))
@@ -1174,7 +1192,8 @@ class AdminTest(KleinBasis):
         self.starten("anna", "ben")
         a, b = self.anmelden("anna"), self.anmelden("ben")
         wege = ["/pfoertner/admin/loeschen", "/pfoertner/admin/papierkorb/leeren", "/pfoertner/admin/papierkorb/zurueck",
-                "/pfoertner/admin/passwort-zuruecksetzen", "/pfoertner/admin/sperren", "/pfoertner/admin/neu-anlegen", "/pfoertner/admin/rolle"]
+                "/pfoertner/admin/passwort-zuruecksetzen", "/pfoertner/admin/sperren", "/pfoertner/admin/neu-anlegen", "/pfoertner/admin/rolle",
+                "/pfoertner/admin/test-mail", "/pfoertner/admin/smtp", "/pfoertner/admin/smtp/passwort-entfernen", "/pfoertner/admin/smtp/aus"]
         daten = {"id": self.ids["anna"], "name": "x", "benutzer": "x-y", "gesperrt": True, "offen": False, "admin": False}
         for weg in wege:
             self.assertEqual(self.anfrage("POST", weg, daten, GLEICH)[0], 401, weg)
@@ -1185,11 +1204,12 @@ class AdminTest(KleinBasis):
         self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf={"Sec-Fetch-Site": "cross-site"}, sitzung=a)[0], 403)
         self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH)[0], 401)
         liste = self.personen(a)
-        self.assertEqual(set(liste), {"personen", "neu_anlegen_offen", "papierkorb"})
-        self.assertEqual(liste["personen"][0], {"id": self.ids["anna"], "benutzer": "anna", "anzeige": "anna", "admin": True, "gesperrt": False,
-                                                "passwort_offen": False, "geraete": 0})
+        self.assertEqual(set(liste), {"personen", "neu_anlegen_offen", "neu_anlegen_grund", "papierkorb", "mail_versand", "smtp_vorlagen", "smtp"})
+        self.assertEqual(liste["personen"][0], {"id": self.ids["anna"], "benutzer": "anna", "mail": "", "anzeige": "anna", "admin": True, "gesperrt": False,
+                                                "passwort_offen": False, "geraete": 0, "mail_bestaetigt": False})
         self.assertEqual(liste["personen"][1]["admin"], False)
         text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=a)[2].decode()
+        text = text.split(', "smtp_vorlagen": ')[0]            # die Vorlagen nennen die Ports der Mail-Anbieter (N15b), nie einen eigenen
         for geheim in ("ordner", "hash", "salz", "port", self.tmp.replace("\\", "\\\\")):
             self.assertNotIn(geheim, text)
         self.assertEqual(dict(self.anfrage("GET", "/api/x", sitzung=a)[1]).get(anmeldedienst.ADMIN_KOPF), "1")
@@ -1499,6 +1519,12 @@ class SeitenTest(unittest.TestCase):
         self.assertIn(anmeldedienst.TEXT_CODE_HINWEIS, anmelden)
         with open(anmeldedienst.CSS, encoding="utf-8") as f:
             self.assertRegex(f.read(), r"input, button \{ min-height: 44px;")
+
+    def test_name_erst_ohne_leerraum_gekuerzt(self):
+        """Ein Name mit viel Leerraum vorn bleibt nach dem Kürzen erhalten (sonst trifft der verdeckt mitgeschickte Name niemanden mehr)."""
+        name = " " * anmeldedienst.BENUTZER_MAX + "anna"
+        self.assertIn('value="anna"', anmeldedienst.festlegeformular(self.PERSON, code="c", benutzer=name))
+        self.assertIn('value="anna"', anmeldedienst.anmeldeformular([self.PERSON], name, anmeldedienst.TEXT_FALSCH))
 
     def test_festlegen_hat_weg_zurueck(self):
         """Wer die falsche Person gewählt hat, kommt von „Passwort festlegen“ zurück zur Auswahl."""
@@ -2114,13 +2140,19 @@ WEGE_PAARE = (("POST", "/anmeldedienst/name", "/pfoertner/name"), ("POST", "/anm
               ("POST", "/anmeldedienst/admin/papierkorb/zurueck", "/pfoertner/admin/papierkorb/zurueck"),
               ("POST", "/anmeldedienst/admin/passwort-zuruecksetzen", "/pfoertner/admin/passwort-zuruecksetzen"),
               ("POST", "/anmeldedienst/admin/sperren", "/pfoertner/admin/sperren"),
-              ("POST", "/anmeldedienst/admin/neu-anlegen", "/pfoertner/admin/neu-anlegen"), ("POST", "/anmeldedienst/admin/rolle", "/pfoertner/admin/rolle"))
+              ("POST", "/anmeldedienst/admin/neu-anlegen", "/pfoertner/admin/neu-anlegen"), ("POST", "/anmeldedienst/admin/rolle", "/pfoertner/admin/rolle"),
+              ("POST", "/anmeldedienst/mail", "/pfoertner/mail"), ("POST", "/anmeldedienst/admin/mail", "/pfoertner/admin/mail"),
+              ("POST", "/anmeldedienst/admin/test-mail", "/pfoertner/admin/test-mail"),                    # N15
+              ("POST", "/anmeldedienst/admin/smtp", "/pfoertner/admin/smtp"),                              # N15c
+              ("POST", "/anmeldedienst/admin/smtp/passwort-entfernen", "/pfoertner/admin/smtp/passwort-entfernen"),
+              ("POST", "/anmeldedienst/admin/smtp/aus", "/pfoertner/admin/smtp/aus"))
 CSS_PAAR = ("/anmeldedienst.css", "/pfoertner.css")
 OHNE_SITZUNG_WEG = "/anmeldedienst/geraet"                 # der einzige eigene Weg ohne Sitzung (Geräte-Anmeldung)
 NUR_ADMIN = tuple(w for w in WEGE_PAARE if "/admin/" in w[1] or w[1].endswith("/personen"))
 KOPF_NEU, KOPF_ALT = "X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner"
 FREMD = {"Sec-Fetch-Site": "cross-site"}
 UMGEBUNG_ENDUNGEN = {"DATEN", "APP", "PERSONEN", "PROFILE", "SICHER", "INTERN_HOST", "INTERN_TOKEN", "UEBERNAHME", "PAPIERKORB", "PROXY"}
+# N15c: den E-Mail-Versand richtet nur die Verwaltung ein, nie die Umgebung
 
 
 def ohne_dienst_umgebung(**werte) -> dict:
@@ -2151,7 +2183,7 @@ class ZweiNamenTest(KleinBasis):
         self.assertNotIn(self.tmp, antwort["fehler"], weg)
 
     def test_genau_die_festen_paare(self):
-        """14 Wege und das CSS, keine Vorsilben-Regel: die Tabelle im Dienst ist genau diese."""
+        """16 Wege und das CSS, keine Vorsilben-Regel: die Tabelle im Dienst ist genau diese."""
         self.assertEqual(anmeldedienst.WEGE_NEU, {neu: alt for _, neu, alt in WEGE_PAARE} | {CSS_PAAR[0]: CSS_PAAR[1]})
 
     def test_ohne_sitzung_401_mit_beiden_koepfen(self):
@@ -2436,6 +2468,24 @@ class UmzugTest(unittest.TestCase):
         self.assertEqual({k: v for k, v in nachher.items() if k in vorher}, vorher)
         self.assertEqual(nachher[os.path.join("neu", anmeldedienst.SITZUNGEN_DATEI)], b"{}")
         self.assertEqual(anmeldedienst.personen_datei(self.b["ziel"]), os.path.join(self.b["ziel"], anmeldedienst.PERSONEN_DATEI))
+
+    def test_umzug_nimmt_versand_mit(self):
+        """smtp.json und .smtp_schluessel kommen mit (Rechte erhalten, Inhalt gleich), nie in den Meldungen."""
+        inhalte = {}
+        for name, inhalt in ((anmeldedienst.SMTP_DATEI, b'{"host": "geheim-host"}'), (anmeldedienst.SMTP_SCHLUESSEL_DATEI, b"ab" * 32)):
+            pfad = os.path.join(self.b["daten"], name)
+            with open(pfad, "wb") as f:
+                f.write(inhalt)
+            os.chmod(pfad, 0o600)
+            inhalte[name] = inhalt
+        meldungen = "\n".join(self.umziehen())
+        for name, inhalt in inhalte.items():
+            neu = os.path.join(self.b["ziel"], name)
+            with open(neu, "rb") as f:
+                self.assertEqual(f.read(), inhalt)
+            if os.name != "nt":
+                self.assertEqual(os.stat(neu).st_mode & 0o777, 0o600)
+        self.assertNotIn("geheim-host", meldungen)
 
     def test_probe_aendert_nichts(self):
         """--probe nennt, was passieren würde (beide Personen, die neue Liste), und legt nichts an."""

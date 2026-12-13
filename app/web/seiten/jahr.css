@@ -2,9 +2,10 @@
 .tbl{overflow-x:auto}
 tr.klick{cursor:pointer}
 /* Jahres-Balken */
-.balken{display:flex;align-items:flex-end;gap:6px;height:150px;position:relative;padding:0 2px;margin-top:6px}
-.balken .linie{position:absolute;left:0;right:0;border-top:2px dashed var(--rot);opacity:.55}
-.balken .linie small{position:absolute;right:0;top:-18px;font-size:var(--schrift-1);color:var(--rot-t,var(--rot))}
+.balken{display:flex;align-items:flex-end;height:150px;position:relative;padding:0 2px;margin-top:6px}
+/* Nur der Strich wird blass: opacity traf auch das Etikett „80 %“ (3,3:1 statt AA 4,5:1, Fund D23 12.12.2026) */
+.balken .linie{position:absolute;left:0;right:0;border-top:2px dashed color-mix(in srgb,var(--rot) 55%,transparent)}
+.balken .linie small{position:absolute;right:0;top:-18px;font-size:var(--schrift-2);color:var(--tx-2)}
 .balken a{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;text-decoration:none;color:var(--mut);min-width:0}
 .balken i{display:block;width:100%;max-width:34px;border-radius:10px 10px 3px 3px;background:var(--ok);min-height:3px}
 .balken i.rot{background:var(--rot)}.balken i.nix{background:var(--line)}
@@ -25,6 +26,7 @@ body[data-design] tr.klick td{height:44px}
    Büro 1 % von T Büro (drei Ziffern): seit die Schrift auf ganze Pixel aufrundet (360 px: 12 statt 11,16 px), lag „1359:59“ über „1360:00“ */
 table.jahr-tab{table-layout:fixed;width:100%;font-size:round(up,clamp(11px,3.1vw,14px),1px)}
 table.jahr-tab{min-width:19em}   /* Schrift 200 %: die festen Spalten ohne Polster stießen mit 0 px aneinander (18em: „Summe“ 0,7 px an „100,00 %“ bei langen Werten); in em wächst die Tabelle nur mit der Schrift und rollt dann in ihrer Hülle (bis 130 % bleibt sie schmaler als das Handy) */
+@container jahrtab (min-width:600px){table.jahr-tab{min-width:round(up,26em,1px)}}   /* N8: Tablet und Rechner mit Schrift 200 %: 14 % von 662 px waren 93 px, „Summe“ braucht 98 px und lag über „100,00 %“; ab 600 px Hülle rollt die Tabelle dann ein wenig (bis 130 % greift die Grenze nie) */
 table.jahr-tab th,table.jahr-tab td{padding-left:0;padding-right:0;overflow:hidden;text-overflow:clip}
 table.jahr-tab td{white-space:normal}
 table.jahr-tab th{font-size:round(up,clamp(11px,2.9vw,12px),1px);letter-spacing:0;white-space:nowrap;--zh:1.15;line-height:round(up,calc(var(--zh) * 1em),1px);vertical-align:bottom}

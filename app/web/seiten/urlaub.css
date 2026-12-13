@@ -19,10 +19,12 @@
 /* Brückentage: Vorschlag als ganze Zeile zum Antippen (mind. 44 px), Text links und umbrechend */
 /* Zeile eines Vorschlags (Auftrag 05.12.2026): Name und Sterne oben, darunter Zeitraum, Ertrag und Status untereinander */
 .zeile.bruecke{width:100%;min-height:44px;text-align:left;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;white-space:normal;padding-inline:12px}   /* am Rechner klebte der Text am Rand des Kastens (Prüfbefund 24.11.2026) */
+.card>.zeile.bruecke{margin-inline:var(--kasten-einzug,0px);width:calc(100% - 2*var(--kasten-einzug,0px))}   /* am Handy nimmt die Grundlage .zeile vom Kartenrand aus (randlose Wertzeilen); der umrandete Kasten lag so auf den Kartenkanten (Fund F7 12.12.2026) */
 .zeile.bruecke+.zeile.bruecke{margin-top:6px}   /* Vorschläge stießen bündig aneinander (Design-Prüfung, Zustand urlaub/resturlaub-frist) */
 .br-kopf{display:flex;align-items:baseline;gap:var(--a-2);width:100%}
 .br-sterne{margin-left:auto;white-space:nowrap;letter-spacing:1px}
 .br-zeit,.br-ertrag{font-size:var(--schrift-4)}
 .br-status{font-size:var(--schrift-3);font-weight:600}
+.br-geschenkt{font-size:var(--schrift-3);font-weight:600;color:var(--ok-t,var(--ok))}   /* Gewinn wie ein Plus-Saldo; die Aussage trägt der Text mit „+“ */
 .br-status.ueber_rest{color:var(--rot-t,var(--rot))}
 details.br-alle>.br-monat{margin:12px 0 6px}   /* Monats-Überschrift über den Vorschlägen des Monats (Entscheidung des Entwicklers 06.12.2026) */

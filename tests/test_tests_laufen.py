@@ -60,6 +60,30 @@ class Auswahl(unittest.TestCase):
         for pfad in ("app/routen/routen_zeiten.py", "app/routen/eingabe.py", "app/routen/anschluesse.py", "app/routen/kopplung.py", "app/routen/ziele.py"):
             self.assertLessEqual(server, set(self.waehle(pfad)), pfad)
 
+    def test_unbenannte_datei_trifft_die_tests_dessen_der_sie_nennt(self):
+        """Eine neue Datei ohne direkten Testbezug (webview_js.mjs) trifft die Tests der Datei, die sie nennt (pruef_windows_app), nicht alle."""
+        if not os.path.isfile(os.path.join(tests_laufen.REPO, "werkzeuge", "pruefen", "pruef_windows_app.py")):
+            self.skipTest("Quelltext-Kopie ohne pruef_windows_app (weitergabe_bauen)")
+        wahl = self.waehle("werkzeuge/pruefen/webview_js.mjs")
+        self.assertTrue(set(self.waehle("werkzeuge/pruefen/pruef_windows_app.py")) <= set(wahl))
+        self.assertLess(len(wahl), len(ALLE))
+
+    def test_nennende_dateien_im_kunstrepo(self):
+        """Gefunden werden Python-/JS-/MJS-Dateien in app, werkzeuge, anmeldedienst, mobil und im Stamm, die den Namen (mit oder ohne Endung) nennen;
+        nicht die Datei selbst, nicht tests/, build/, doku/ und nicht ein längerer Name, der ihn nur enthält."""
+        with tempfile.TemporaryDirectory() as wurzel:
+            for pfad, text in {"werkzeuge/a.py": "lade('probe.mjs')", "app/b.js": "// probe", "mobil/c.mjs": "probeabc", "tests/d.py": "probe",
+                               "build/e.py": "probe", "doku/f.js": "probe", "f.py": "probe_js", "probe.mjs": "probe", "g.md": "probe", "h.py": "x"}.items():
+                os.makedirs(os.path.dirname(os.path.join(wurzel, pfad)) or wurzel, exist_ok=True)
+                with open(os.path.join(wurzel, pfad), "w", encoding="utf-8") as f:
+                    f.write(text)
+            with mock.patch.object(tests_laufen, "REPO", wurzel), mock.patch.dict(tests_laufen._NENNER_GEMERKT, clear=True):
+                self.assertEqual(["app/b.js", "werkzeuge/a.py"], sorted(tests_laufen.nennende_dateien("probe.mjs")))
+
+    def test_ohne_jeden_bezug_laufen_weiter_alle(self):
+        """Das Sicherheitsnetz bleibt: eine Datei, die niemand nennt, startet alle Tests."""
+        self.assertEqual(ALLE, self.waehle("werkzeuge/pruefen/gibt_es_nicht_xyz.mjs"))
+
     def test_modul_im_stammordner(self):
         """Skripte im Stammordner zählen wie Module: test_fertige_apps bindet fertige_apps ein."""
         self.assertIn("test_fertige_apps", self.waehle("werkzeuge/bauen/fertige_apps.py"))

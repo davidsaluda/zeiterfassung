@@ -27,11 +27,13 @@ const ZURUECK_ZUR_LISTE = `await __ruhig(); const z = document.querySelector("#z
     if (history.length > eintraege) throw new Error("Zurück legt einen Verlaufseintrag an (der Pfeil der Liste am Handy pendelte zur Unterseite)");
     if (location.hash !== "#/einstellungen" || !document.querySelector(".einst-liste")) throw new Error("Zurück führt nicht zur Liste: " + location.hash);
     if (document.body.dataset.design === "web" && z.getBoundingClientRect().width) throw new Error("Zurück-Knopf auf der Liste der Web-Darstellung");`;
+// Update-Zustände zeigen immer die Prüfversion, auch im gestempelten Release-Baum (Wiki-Bilder nach dem Versionsstempel, Release 11.12.2026)
+const ALS_PRUEFVERSION = "APP_VERSION = neuVorher = PRUEFVERSION; versionZeigen(); ";
 // Selbst-Update (Schnittstelle U, 08.12.2026): Antwort von GET /api/update mit Schalter, bereitem Paket, Fehler oder Link (felder überschreibt die Vorgabe)
-const UPDATE_SELBST = (felder, pruefung) => `PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: true, zuletzt: "2026-11-10", neueste: "20261208.1200", eigene: APP_VERSION, neuer: true, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}} : {ok: true}) : echt(m, p, b); await zeigen(); ${pruefung}`;
+const UPDATE_SELBST = (felder, pruefung) => `${ALS_PRUEFVERSION}PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: true, zuletzt: "2026-11-10", neueste: "20261208.1200", eigene: APP_VERSION, neuer: true, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}} : {ok: true}) : echt(m, p, b); await zeigen(); ${pruefung}`;
 // „Jetzt auf Update prüfen“ (T6b, 10.12.2026): GET /update wie UPDATE_SELBST, POST /update/pruefen liefert antwort (Ausdruck, darf stand ändern
 // oder werfen); danach Klick auf den Knopf und die Prüfung des Ergebnisses
-const UPDATE_JETZT = (felder, antwort, pruefung) => `PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api;
+const UPDATE_JETZT = (felder, antwort, pruefung) => `${ALS_PRUEFVERSION}PLATTFORM = (${felder}).art === "link" ? "server" : "desktop"; const echt = api;
     const stand = {verfuegbar: true, an: true, zuletzt: "2026-11-10", neueste: "20261101.1200", eigene: APP_VERSION, neuer: false, auto: true, bereit: null, fehler: "", installiert: "", art: "still", ...${felder}};
     api = async (m, p, b) => p === "/update/pruefen" ? ${antwort} : p === "/update" ? (m === "GET" ? stand : {ok: true}) : echt(m, p, b); await zeigen();
     const k = document.querySelector("[data-klick=updateJetzt]"); if (!k) throw new Error("Knopf „Jetzt auf Update prüfen“ fehlt"); k.click(); await __ruhig(); ${pruefung} ${UPDATE_STAND_FEST}`;
@@ -43,16 +45,20 @@ const UPDATE_NEU = `(Object.assign(stand, {neueste: "20261215.0800", neuer: true
 const ERGEBNIS_HAT = text => `if (!document.querySelector("#up-ergebnis")?.textContent.includes(${JSON.stringify(text)})) throw new Error("Ergebnis ohne „${text}“: " + document.querySelector("#up-ergebnis")?.textContent);`;
 // Was die neu gezeichnete Karte schon sagt, steht nicht noch einmal unter dem Knopf
 const ERGEBNIS_OHNE = text => `if (document.querySelector("#up-ergebnis")?.textContent.includes(${JSON.stringify(text)})) throw new Error("Ergebnis wiederholt „${text}“ aus der Karte");`;
-const UPDATE_ALS = an => `const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: ${an}, zuletzt: "2026-11-01", neueste: "20261101.1200", eigene: APP_VERSION, neuer: false} : {ok: true}) : echt(m, p, b); await zeigen(); if (!document.querySelector("#up-an")) throw new Error("Karte „Neue Version“ fehlt");`;
+const UPDATE_ALS = an => `${ALS_PRUEFVERSION}const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: ${an}, zuletzt: "2026-11-01", neueste: "20261101.1200", eigene: APP_VERSION, neuer: false} : {ok: true}) : echt(m, p, b); await zeigen(); if (!document.querySelector("#up-an")) throw new Error("Karte „Neue Version“ fehlt");`;
 
+// Sichtung 13.12.2026: Der Beispiel-Benutzername steht neben dem Hinweis „ohne @“, darum selbst ohne @ (die Mail gehört ins Mail-Feld)
+const BENUTZER_OHNE_AT = `if (document.querySelector("#ps-benutzer")?.value.includes("@")) throw new Error("Benutzername mit @ neben dem Hinweis „ohne @“");`;
 export const LEER_PERSON = [
-  ["leer/einstellungen-person", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna@example.org"; await zeigen();`, {vorher: EINGERICHTET}],
+  ["leer/einstellungen-person", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); ${BENUTZER_OHNE_AT}`, {vorher: EINGERICHTET}],
+  // N14: eigene E-Mail-Adresse zum Anmelden gesetzt (Kopf X-Zeiterfassung-Mail), Benutzername ohne @
+  ["leer/einstellungen-person-mail", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; MAIL = "anna.b@example.org"; await zeigen();`, {vorher: EINGERICHTET}],
   ["leer/einstellungen-geraete-leer", "einstellungen/geraete", `${GERAETE_STUB("[]")}abmeldenKnopf("Anna%20Beispiel"); await zeigen();`, {vorher: EINGERICHTET}],
   // Wiki (23.11.2026): Rückfrage vor dem Entfernen eines Geräts (nicht bestätigt)
-  ["leer/einstellungen-geraet-entfernen-rueckfrage", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna@example.org"; await zeigen(); await __ruhig();
+  ["leer/einstellungen-geraet-entfernen-rueckfrage", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); await __ruhig(); ${BENUTZER_OHNE_AT}
     document.querySelector("[data-klick=geraetEntfernen]").click(); await __ruhig();
     if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Gerät entfernen")) throw new Error("Rückfrage vor dem Entfernen fehlt");`, {vorher: EINGERICHTET, fokus: true}],
-  // Runde 2.5: Unterseiten der leeren App; die Demo-Karte unter der Liste nur ohne Synchronisierung
+  // Runde 2.5: Unterseiten der leeren App; die Demo-Karte unter der Liste nur ohne Synchronisieren
   // Einheitlichkeit P1 (26.11.2026): Die Karte „Regeln“ ist geteilt, jede Karte hat höchstens einen Hauptknopf (Regeln, Dienstverhältnis, Kind krank, Übernahme)
   ["leer/einstellungen-arbeitszeit", "einstellungen/arbeitszeit", `await __ruhig(); for (const k of document.querySelectorAll("#inhalt .card")) if (k.querySelectorAll("button.prim").length > 1) throw new Error("Mehr als ein Hauptknopf in " + (k.querySelector("h2") || {}).textContent);
     for (const id of ["#dv-speichern", "#kk-speichern", "#kp-speichern"]) if (!document.querySelector(id + ".prim")) throw new Error(id + " ist kein Hauptknopf");`],
@@ -82,7 +88,7 @@ export const LEER_PERSON = [
     if (Object.keys(gesendet?.werte || {}).join() !== "module_aus") throw new Error("Voreinstellung schickt mehr als module_aus");
     if (document.querySelector('#module-karte .mo-vorlagen [aria-pressed="true"]')?.textContent !== "Einfach") throw new Error("Voreinstellung nicht gedrückt");`],
   ["leer/einstellungen-demo", "einstellungen", `DEMO = {...DEMO, angebot: true}; await zeigen(); if (!document.querySelector("[data-klick=demoStart]")) throw new Error("Demo-Karte fehlt");`],
-  ["leer/einstellungen-mit-sync", "einstellungen", `if (document.querySelector("[data-klick=demoStart]")) throw new Error("Demo-Karte trotz Synchronisierung");`, {vorher: EINGERICHTET}],
+  ["leer/einstellungen-mit-sync", "einstellungen", `if (document.querySelector("[data-klick=demoStart]")) throw new Error("Demo-Karte trotz Synchronisieren");`, {vorher: EINGERICHTET}],
   // Arbeitszeit und Regeln: Kind krank, Gleitzeit-Grenzen (Minus 1000 ist zu groß), Feiertage (25.12. ist schon frei), Abschnitte (M4)
   ["einstellungen/regeln-kind-krank-limit", "einstellungen/arbeitszeit", `if (!document.querySelector("#kk-dienst") || !document.querySelector("#kk-gilt").textContent) throw new Error("Kind krank fehlt");`],
   // Fehler 22.11.: Die Wahl zeigt das Dienstverhältnis des gewählten Jahres (GET /urlaub/<J>), nicht das von heute (die Demo ändert keine Regeln, daher der Stub)
@@ -199,6 +205,8 @@ export const LEER_PERSON = [
   ["einstellungen/geraete-update-an", "einstellungen/ueber", UPDATE_ALS(true)],
   ["einstellungen/geraete-update-aus", "einstellungen/ueber", UPDATE_ALS(false)],
   ["einstellungen/geraete-update-bereit", "einstellungen/ueber", UPDATE_SELBST(`{bereit: "20261208.1200"}`, `if (!document.querySelector("#up-auto")?.checked || !document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter „Updates automatisch installieren“ oder „Jetzt installieren“ fehlt"); if (document.querySelector("#inhalt").textContent.includes("lädt die neue Version im Hintergrund.")) throw new Error("Geladenes Paket als „lädt“ beschrieben");`)],
+  // Wiki-Bilder (11.12.2026): Windows- und Android-App mit beiden Schaltern an, keine neuere Version (kein „lädt“, kein „Jetzt installieren“)
+  ["einstellungen/geraete-update-selbst-an", "einstellungen/ueber", UPDATE_SELBST(`{neuer: false, neueste: "20261101.1200"}`, `if (!document.querySelector("#up-an")?.checked || !document.querySelector("#up-auto")?.checked || document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Beide Schalter an ohne „Jetzt installieren“ erwartet");`)],
   ["einstellungen/geraete-update-fehler", "einstellungen/ueber", UPDATE_SELBST(`{fehler: "Die Signatur des Pakets passt nicht. Nicht installiert."}`, `if (!document.querySelector("#up-fehler .fehler")?.textContent.includes("Signatur")) throw new Error("Fehler des Selbst-Updates nicht sichtbar");`)],
   ["einstellungen/geraete-update-auto-aus", "einstellungen/ueber", UPDATE_SELBST(`{auto: false, neuer: false, neueste: "20261201.1200"}`, `if (document.querySelector("#up-auto")?.checked !== false || document.querySelector("[data-klick=updateInstallieren]")) throw new Error("Schalter aus erwartet, ohne „Jetzt installieren“");`)],
   ["einstellungen/geraete-update-link", "einstellungen/ueber", UPDATE_SELBST(`{art: "link"}`, `if (document.querySelector("#up-auto")) throw new Error("Server und Web-App haben keinen Schalter fürs Installieren");`)],
@@ -243,12 +251,55 @@ export const LEER_PERSON = [
 ];
 // Anmeldedienst einer Admin-Person: zwei Personen, ein Eintrag im Papierkorb; „Passwort zurücksetzen“ liefert einen erfundenen Einmal-Code im Kopf
 // offen: „Neu anlegen“ ist frei; rolle409: POST pfoertner/admin/rolle lehnt ab wie der Anmeldedienst beim letzten Admin (TEXT_LETZTER_ADMIN);
+// mail400: POST pfoertner/admin/mail lehnt die Adresse ab (TEXT_MAIL); versand: E-Mail-Versand eingerichtet (mail_versand, N15);
+// smtp: gespeicherte Einrichtung (smtp_anzeige, N15c, JSON); smtp400: POST pfoertner/admin/smtp lehnt den Server ab (TEXT_SMTP_HOST); test-mail antwortet ok;
 // geraete: Liste der eigenen Geräte (JavaScript), ZWEI_GERAETE passt zu Annas „2 Geräte“ in der Personenliste (Wiki-Bilder)
 const LETZTER_ADMIN = "Das ist der letzte Admin. Bitte vorher eine andere Person zum Admin machen.";
-const ADMIN_ALS = ({offen = true, rolle409 = false, geraete = "[]"} = {}) => `const holen = fetch; window.fetch = (u, o) => ${rolle409 ? `String(u).startsWith("pfoertner/admin/rolle") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(LETZTER_ADMIN)}}), {status: 409})) : ` : ""}String(u).startsWith("pfoertner/admin/passwort-zuruecksetzen") ? Promise.resolve(new Response('{"ok": true}', {status: 200, headers: {"X-Zeiterfassung-Code": "k3Vq-Zt8Lw_x2NpA"}})) : String(u).startsWith("pfoertner/geraete") ? Promise.resolve(new Response(JSON.stringify({geraete: ${geraete}}), {status: 200})) : String(u).startsWith("pfoertner/personen") ? Promise.resolve(new Response(JSON.stringify({personen: [{id: "a1", benutzer: "anna@example.org", anzeige: "Anna Beispiel", admin: true, gesperrt: false, passwort_offen: false, geraete: 2}, {id: "b2", benutzer: "ben", anzeige: "ben", admin: false, gesperrt: true, passwort_offen: true}], neu_anlegen_offen: ${offen}, papierkorb: [{name: "2026-11-18_1200_c3", datum: "2026-11-18T12:00", groesse: 1258291}]}), {status: 200})) : holen(u, o); abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna@example.org"; ADMIN = true; await zeigen();`;
+const MAIL_UNGUELTIG = "Die E-Mail-Adresse braucht ein @ mit einem Namen davor und einer Domain mit Punkt dahinter, höchstens 80 Zeichen.";   // anmeldedienst.TEXT_MAIL
+const SMTP_HOST_FALSCH = "Der SMTP-Server braucht einen Namen oder eine IP-Adresse, ohne https://, Pfad und Leerzeichen.";   // anmeldedienst.TEXT_SMTP_HOST
+const ADMIN_ALS = ({offen = true, rolle409 = false, mail400 = false, geraete = "[]", versand = false, vorlagen = "[]", smtp = "null", smtp400 = false} = {}) => `const holen = fetch; window.fetch = (u, o) => ${smtp400 ? `String(u).startsWith("pfoertner/admin/smtp") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(SMTP_HOST_FALSCH)}}), {status: 400})) : ` : ""}String(u).startsWith("pfoertner/admin/test-mail") ? Promise.resolve(new Response('{"ok": true}', {status: 200})) : ${rolle409 ? `String(u).startsWith("pfoertner/admin/rolle") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(LETZTER_ADMIN)}}), {status: 409})) : ` : ""}${mail400 ? `String(u).startsWith("pfoertner/admin/mail") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(MAIL_UNGUELTIG)}}), {status: 400})) : ` : ""}String(u).startsWith("pfoertner/admin/passwort-zuruecksetzen") ? Promise.resolve(new Response('{"ok": true}', {status: 200, headers: {"X-Zeiterfassung-Code": "k3Vq-Zt8Lw_x2NpA"}})) : String(u).startsWith("pfoertner/geraete") ? Promise.resolve(new Response(JSON.stringify({geraete: ${geraete}}), {status: 200})) : String(u).startsWith("pfoertner/personen") ? Promise.resolve(new Response(JSON.stringify({personen: [{id: "a1", benutzer: "anna", mail: "anna@example.org", anzeige: "Anna Beispiel", admin: true, gesperrt: false, passwort_offen: false, geraete: 2}, {id: "b2", benutzer: "ben", mail: "ben.b@example.org", anzeige: "ben", admin: false, gesperrt: true, passwort_offen: true}], neu_anlegen_offen: ${offen}, mail_versand: ${versand}, smtp_vorlagen: ${vorlagen}, smtp: ${smtp}, papierkorb: [{name: "2026-11-18_1200_c3", datum: "2026-11-18T12:00", groesse: 1258291}]}), {status: 200})) : holen(u, o); abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; ADMIN = true; await zeigen(); ${BENUTZER_OHNE_AT}`;
 const ADMIN_STUB = ADMIN_ALS();
+// N15b: zwei Vorlagen wie in anmeldedienst/smtp_vorlagen.json, eine davon nicht nutzbar (ausgegraut mit Grund)
+const SMTP_PROBE = JSON.stringify([{id: "gmail", name: "Gmail / Google Workspace", host: "smtp.gmail.com", port: 465, verschluesselung: "ssl", benutzer: "ganze E-Mail-Adresse",
+  hinweis: "App-Passwort nötig (Google-Konto mit 2-Schritt-Bestätigung). Das normale Passwort geht nicht.", nutzbar: true},
+  {id: "outlook", name: "Microsoft Outlook.com", host: "smtp-mail.outlook.com", port: 587, verschluesselung: "starttls", benutzer: "ganze E-Mail-Adresse",
+  hinweis: "Outlook.com verlangt Anmeldung mit OAuth2. Mit Benutzername und Passwort geht der Versand hier nicht.", nutzbar: false}]);
+// N15c: gespeicherte Einrichtung wie smtp_anzeige des Anmeldedienstes (nie das Passwort, nur „gesetzt“)
+const SMTP_GESPEICHERT = JSON.stringify({eingerichtet: true, host: "smtp.example.org", port: 465, verschluesselung: "ssl", benutzer: "zeit@example.org",
+  absender: "zeit@example.org", basis: "https://zeit.example.org", passwort_gesetzt: true, fehler: ""});
+const SMTP_KAPUTT = JSON.stringify({...JSON.parse(SMTP_GESPEICHERT), fehler: "Das gespeicherte Passwort lässt sich nicht mehr lesen. Bitte das Passwort neu eintragen."});
 export const LEER_ADMIN = [
   ["leer/einstellungen-admin", "einstellungen/geraete", ADMIN_STUB, {vorher: EINGERICHTET}],
+  // N15: mit E-Mail-Versand (mail_versand): Knopf „Test-Mail an mich“, bei ben „E-Mail unbestätigt“
+  ["leer/einstellungen-admin-mail-versand", "einstellungen/geraete", `${ADMIN_ALS({versand: true})}
+    if (!document.querySelector("[data-klick=adminTestMail]") || !document.querySelector("#inhalt").innerText.includes("E-Mail unbestätigt")) throw new Error("Test-Mail oder „E-Mail unbestätigt“ fehlt");`, {vorher: EINGERICHTET}],
+  // N15b/N15c: E-Mail-Versand einrichten (leer) mit Anbieter Gmail: Felder gefüllt, Hinweis des Anbieters, Outlook.com ausgegraut, Passwortfeld leer,
+  // keine Zeilen für compose.yaml mehr (die Verwaltung speichert selbst)
+  ["leer/einstellungen-admin-mail-einrichten", "einstellungen/geraete", `${ADMIN_ALS({vorlagen: SMTP_PROBE})} const s = document.querySelector("#ad-sv"); s.closest("details").open = true;
+    s.value = "gmail"; s.dispatchEvent(new Event("change", {bubbles: true})); await __ruhig(); s.focus();
+    if (document.querySelector("#ad-sh").value !== "smtp.gmail.com" || document.querySelector("#ad-spw").value !== "" || document.querySelector("#ad-sz")
+      || !document.querySelector("#ad-sv option[value=outlook]").disabled || !document.querySelector("#ad-sv-hinweis").textContent.includes("App-Passwort")
+      || !document.querySelector("[data-klick=smtpSpeichern]") || document.querySelector("[data-klick=smtpAus]")) throw new Error("Einrichtung mit Vorlage unvollständig");`, {vorher: EINGERICHTET, fokus: true}],
+  // N15c: gespeichert mit Passwort: Felder aus smtp_anzeige, Passwortfeld leer mit „Passwort gespeichert“, Knöpfe Passwort entfernen und Ausschalten
+  ["leer/einstellungen-admin-mail-gespeichert", "einstellungen/geraete", `${ADMIN_ALS({versand: true, vorlagen: SMTP_PROBE, smtp: SMTP_GESPEICHERT})} document.querySelector("#ad-sv").closest("details").open = true; await __ruhig();
+    if (document.querySelector("#ad-sh").value !== "smtp.example.org" || document.querySelector("#ad-spw").value !== "" || !document.querySelector("#ad-spw-hinweis").textContent.includes("Passwort gespeichert")
+      || !document.querySelector("[data-klick=smtpPasswortEntfernen]") || !document.querySelector("[data-klick=smtpAus]")) throw new Error("Gespeicherte Einrichtung unvollständig");`, {vorher: EINGERICHTET}],
+  // N15c: gespeichertes Passwort nicht mehr lesbar (Schlüssel fehlt): Meldung „Passwort neu eintragen“, Einrichtung offen, Versand aus
+  ["leer/einstellungen-admin-mail-kaputt", "einstellungen/geraete", `${ADMIN_ALS({vorlagen: SMTP_PROBE, smtp: SMTP_KAPUTT})} await __ruhig();
+    if (!document.querySelector("#ad-sv").closest("details").open || !document.querySelector("#inhalt").innerText.includes("Passwort neu eintragen")) throw new Error("Hinweis Passwort neu eintragen fehlt");`, {vorher: EINGERICHTET}],
+  // N15c: Speichern abgelehnt (Server mit https://): Meldung in der Einrichtung, Fokus und Markierung am Feld SMTP-Server, Eingaben bleiben
+  ["leer/einstellungen-admin-mail-einrichten-fehler", "einstellungen/geraete", `${ADMIN_ALS({vorlagen: SMTP_PROBE, smtp400: true})} const f = document.querySelector("#ad-sh"); f.closest("details").open = true;
+    f.value = "https://smtp.example.org"; document.querySelector("#ad-spw").value = "geheim"; document.querySelector("[data-klick=smtpSpeichern]").click(); await __ruhig();
+    if (document.activeElement !== f || f.getAttribute("aria-invalid") !== "true" || !document.querySelector("#ad-smtp-meldung")?.innerText.includes("SMTP-Server") || f.value !== "https://smtp.example.org") throw new Error("Fehler nicht am Feld");`, {vorher: EINGERICHTET}],
+  // N15c: Test-Mail gesendet: Meldung „Test-Mail verschickt“
+  ["leer/einstellungen-admin-mail-test", "einstellungen/geraete", `${ADMIN_ALS({versand: true, vorlagen: SMTP_PROBE, smtp: SMTP_GESPEICHERT})} document.querySelector("[data-klick=adminTestMail]").click(); await __ruhig();
+    if (!document.body.innerText.includes("Test-Mail verschickt")) throw new Error("Meldung Test-Mail fehlt");`, {vorher: EINGERICHTET}],
+  // N14: E-Mail-Adresse einer Person setzen (aufgeklappt, mit Fokus im Feld)
+  ["leer/einstellungen-admin-mail", "einstellungen/geraete", `${ADMIN_STUB} const d = document.querySelector("#ad-m-1").closest("details"); d.open = true; d.querySelector("input").focus(); await __ruhig();
+    if (d.querySelector("input").value !== "ben.b@example.org") throw new Error("E-Mail-Adresse fehlt");`, {vorher: EINGERICHTET}],
+  // N14 Nacharbeit: abgelehnte Adresse; Fokus und Markierung am Feld, die Meldung am Ende der Karte (#ad-meldung) hängt per aria-describedby daran
+  ["leer/einstellungen-admin-mail-fehler", "einstellungen/geraete", `${ADMIN_ALS({mail400: true})} const f = document.querySelector("#ad-m-1"); f.closest("details").open = true; f.value = "ben.b@example"; f.closest("details").querySelector("[data-klick=adminMail]").click(); await __ruhig();
+    if (document.activeElement !== f || f.getAttribute("aria-invalid") !== "true" || !document.querySelector("#ad-meldung")?.innerText.includes("braucht ein @") || f.value !== "ben.b@example") throw new Error("Fehler nicht am Feld");`, {vorher: EINGERICHTET}],
   // Sperre aus b75df3d: Einmal-Code nach „Passwort zurücksetzen“ einmal im Blatt, mit Kopierknopf
   ["leer/einstellungen-admin-code", "einstellungen/geraete", `${ADMIN_STUB} document.querySelector("[data-klick=adminPasswort]").click(); await __ruhig(); if (!document.querySelector("#ad-code")?.textContent) throw new Error("Einmal-Code fehlt");`,
     {vorher: EINGERICHTET, fokus: true}],

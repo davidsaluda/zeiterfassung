@@ -3,8 +3,6 @@
 // Ladezeile, solange Wiederherstellen oder das Passwort der Handy-Sicherung auf ein laufendes Synchronisieren warten (W1, bis zu 45 s)
 const SICHERUNG_ERSETZEN_JA = "Alles ersetzen";
 // Rückfrage vor jedem Wiederherstellen: Das Einspielen bekommt neue Fassungen (Db.wiederherstellen, neuester_stand) und gewinnt beim Synchronisieren.
-// Dateiname in der Rückfrage: Bindestriche zwischen Ziffern geschützt (U+2011), sonst brach ein Datum im Namen bei großer Schrift in „2026-11- | 18“ um
-const dateiNameAmStueck = name => String(name).replace(/(\d)-(?=\d)/g, "$1\u2011");
 const WIEDERHERSTELLEN_FOLGEN = "Der jetzige Stand wird vorher gesichert. Mit Synchronisieren gilt dieser Stand danach auf allen Geräten.";
 // Satz zur laufenden Stempeluhr, die das Wiederherstellen ohne Buchung beendet hat (uhr_beendet: Beginn, ISO, auch mit Zeitzone wie vom Dienst; gelesen werden nur Datum und Uhrzeit); heute nur die Uhrzeit
 const uhrBeendetText = start => start ? ` Die laufende Stempeluhr (seit ${start.slice(0, 10) === zeitHeuteIso() ? start.slice(11, 16) + " Uhr" : zeitpunktText(start)}) ist beendet. Bitte die Zeit seit dem Kommen nachtragen.` : "";
@@ -34,6 +32,11 @@ const PRUEFEN_LAUFENDE_UHR = "Einträge in der Zeit der laufenden Stempeluhr, ";
 const PAPIERKORB_TEXT = "Geleerte Tage und gelöschte Einträge bleiben hier 30 Tage, danach löscht die App sie von selbst. Der Papierkorb gilt nur auf diesem Gerät.";
 const PAPIERKORB_LEER = "Der Papierkorb ist leer.";
 const PAPIERKORB_WEG = "wird am {datum} entfernt";                  // je Eintrag: der Tag, ab dem die App ihn endgültig löscht (Feld weg)
+// N13 (12.12.2026): einen Eintrag sofort endgültig löschen statt 30 Tage zu warten, nur nach Rückfrage
+const PAPIERKORB_LOESCHEN = "Endgültig löschen";
+const PAPIERKORB_LOESCHEN_JA = "Eintrag endgültig löschen";       // Knopf der Rückfrage: Verb und Gegenstand (U23)
+const PAPIERKORB_GELOESCHT = "Eintrag vom {datum} endgültig gelöscht.";
+const PAPIERKORB_LOESCHEN_FRAGE = "Eintrag vom {datum} endgültig löschen?\n\nDer Eintrag verschwindet aus dem Papierkorb. Das lässt sich nicht rückgängig machen.";
 // Seite „Sicherung“ in der Reihenfolge der Tätigkeit (U4, 10.12.2026): drei Karten Sichern, Wiederherstellen, Prüfen. Die verschlüsselte Sicherung
 // (Handy, Web-App) setzt handySicherung als Teile in die Karten Sichern und Wiederherstellen; „App prüfen“ steht hinter „Erweitert“.
 function seiteSicherung() {
@@ -127,17 +130,24 @@ function pruefZeile(f, knopfText, an) {
 }
 // Zeitpunkt (ISO mit Zone) als Datum TT.MM.JJJJ in der Zeit des Geräts.
 const tagText = t => new Date(t).toLocaleDateString("de-DE", {day: "2-digit", month: "2-digit", year: "numeric"});
-// Lädt den Papierkorb (GET /api/papierkorb) in die Karte, davor eine Meldung (html, schon maskiert). Die Knöpfe bindet die Karte selbst (data-korb),
-// weil ihre Nummern aus der Antwort kommen.
-async function papierkorbLaden(vorne = "") {
-  let html;
+// Lädt den Papierkorb (GET /api/papierkorb) in die Karte. fehler ({id, text}) meldet ein gescheitertes Wiederherstellen mit Datum direkt unter
+// der Zeile dieses Eintrags, damit klar ist, welcher Tag gemeint ist; fehlt die Zeile inzwischen, steht die Meldung über der Liste.
+// Die Knöpfe bindet die Karte selbst (data-korb), weil ihre Nummern aus der Antwort kommen.
+async function papierkorbLaden(fehler = null) {
+  let html, vorne = fehler ? meldung(fehler.text) : "";
   try {
     const r = await api("GET", "/papierkorb");
-    html = r.eintraege.length ? r.eintraege.map(papierkorbZeile).join("") : leerHtml(PAPIERKORB_LEER);
+    const zeile = e => papierkorbZeile(e) + (fehler?.id === Number(e.id) ? meldung(`${de(e.datum)}: ${fehler.text}`) : "");
+    if (r.eintraege.some(e => Number(e.id) === fehler?.id)) vorne = "";
+    html = r.eintraege.length ? r.eintraege.map(zeile).join("") : leerHtml(PAPIERKORB_LEER);
   } catch (e) { html = meldung(e.message); }
   const box = $("#papierkorb-liste"); if (!box) return;            // die Seite kann inzwischen gewechselt sein
   box.innerHTML = vorne + html; beschriften(box);
-  box.onclick = ev => { const b = ev.target.closest("button[data-korb]"); if (b) papierkorbZurueck(Number(b.dataset.korb), b); };
+  box.onclick = ev => {
+    const b = ev.target.closest("button[data-korb]"), w = ev.target.closest("button[data-korb-weg]");
+    if (b) papierkorbZurueck(Number(b.dataset.korb), b);
+    if (w) papierkorbLoeschen(Number(w.dataset.korbWeg), w.dataset.datum, w);
+  };
 }
 // Eine Zeile: Datum, was der Tag hatte (Art, Zeit je Ort, Zahl der Einträge, Notiz), wann gelöscht und wann endgültig entfernt; alle Werte maskiert.
 function papierkorbZeile(e) {
@@ -145,7 +155,8 @@ function papierkorbZeile(e) {
   const was = [e.art && ARTEN[e.art], e.ho || e.dst ? orteText(zeit(e.ho), zeit(e.dst)) : "", e.eintraege > 1 ? `${e.eintraege} Einträge` : "", e.notiz]
     .filter(Boolean).join(" · ");
   return `<div class="zeile"><span class="bez">${esc(de(e.datum))}<small>${esc(was ? was + " · " : "")}gelöscht ${esc(zeitpunktText(e.zeit))} · ${esc(PAPIERKORB_WEG.replace("{datum}", tagText(e.weg)))}</small></span>
-    <button type="button" data-korb="${Number(e.id)}" aria-label="${esc(de(e.datum))} wiederherstellen">Wiederherstellen</button></div>`;
+    <span class="knoepfe"><button type="button" data-korb="${Number(e.id)}" aria-label="${esc(de(e.datum))} wiederherstellen">Wiederherstellen</button>
+    <button type="button" class="leise gef" data-korb-weg="${Number(e.id)}" data-datum="${esc(e.datum)}" aria-label="${esc(de(e.datum))} endgültig löschen">${PAPIERKORB_LOESCHEN}</button></span></div>`;
 }
 // Holt einen Tag aus dem Papierkorb zurück. Ist er inzwischen neu belegt, meldet der Dienst das (409), und nichts ändert sich.
 async function papierkorbZurueck(id, knopf) {
@@ -153,6 +164,15 @@ async function papierkorbZurueck(id, knopf) {
   try {
     const r = await api("POST", "/papierkorb/wiederherstellen", {id});
     seitenCacheLeeren(); toast(`${de(r.datum)} wiederhergestellt.`); papierkorbLaden();
+  } catch (e) { papierkorbLaden({id, text: e.message}); }
+}
+// Löscht einen Eintrag nach Rückfrage sofort endgültig aus dem Papierkorb (POST /api/papierkorb/loeschen); der Tag selbst bleibt, wie er ist.
+async function papierkorbLoeschen(id, datum, knopf) {
+  if (!await frage(PAPIERKORB_LOESCHEN_FRAGE.replace("{datum}", de(datum)), PAPIERKORB_LOESCHEN_JA, true)) return;
+  knopf.disabled = true;
+  try {
+    const r = await api("POST", "/papierkorb/loeschen", {id});
+    toast(PAPIERKORB_GELOESCHT.replace("{datum}", de(r.datum))); papierkorbLaden();
   } catch (e) { papierkorbLaden(meldung(e.message)); }
 }
 // Zeigt die Ladezeile (W1) im Meldungsfeld einer Karte.

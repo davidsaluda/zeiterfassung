@@ -7,10 +7,12 @@
 .am-wort>.hilfe-pop{white-space:normal}
 /* Spielraum: rote Werte in den Zeilen der Rest-Karte (die Regel .zeile.gr b.rot trifft hier nicht, die Zeilen haben kein .gr) */
 .spiel .zeile b.rot{color:var(--rot-t,var(--rot))}
-/* Kasten „Jahr 2026“ (Entscheidung des Entwicklers 24.11.2026): Etikett oben, Text über die volle Breite; Werte („556:01 Std.“, „00:00 · 0 Tage“) am Stück */
-body[data-seite=horest] .prognose{flex-direction:column;align-items:stretch;gap:var(--a-1)}
-body[data-seite=horest] .prognose b{white-space:nowrap}
+/* Werte der Zeilen („00:00 · 0 Tage“) am Stück */
 .spiel .zeile>b{white-space:nowrap}
+/* Abschnitt „Büro pro Woche“ in der Jahr-Karte statt eines eigenen Kastens (Plan 12.12.2026, D14). Die Kacheln richten ihre Spalten nach der
+   Breite des Abschnitts (@container in grundlage.css); am Handy rückt er wie der Kasten .prognose 16 px ein (grundlage.css). */
+.buero-wahl{container-type:inline-size}
+.buero-wahl>.hinweis{margin:var(--a-1) 0 var(--a-2)}
 /* Quote-Kopf der Karten (Auftrag 26.11.2026): Der Titel steht als Überschrift neben dem Ring, in Größe und Farbe wie der Name im Kopf der Seite Monat */
 .spiel .hero .txt h2{margin:0 0 4px;padding:0;font-size:var(--schrift-7);font-weight:700;color:var(--tx)}
 .spiel>.hero{margin-bottom:8px}

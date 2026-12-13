@@ -266,7 +266,8 @@ def _laufend(belegt: list, art: str, k: int, g: int) -> list:
 
 def _live(db, b: datetime, art: str) -> dict:
     """Live-Angaben der laufenden Uhr mit Beginn b (mit oder ohne Versatz; Pausenregel Punkt 7): live = Stücke [echte Minute ab Beginn, Zuwachs, Steigung 0 oder 1], aus denen
-    die Oberfläche den Zuwachs des Tagesist für jede Minute abliest (was „Gehen“ jetzt buchen würde); soll_erreicht_um (Tagessoll des Tages des
+    die Oberfläche den Zuwachs des Tagesist für jede Minute abliest (was „Gehen“ jetzt buchen würde); konto_live = Stücke ebenso für die Änderung des
+    Gleitzeit-Kontos (woche.konto_zuwachs, Kachel „Gleitzeit“ der Übersicht); soll_erreicht_um (Tagessoll des Tages des
     Beginns mit Auffüllung „Krank im Dienst“, leer an Tagen ohne Soll) und grenze_10h_um (netto an der Tagesgrenze, vor regeln.KAPPZEIT_AB
     10 Stunden) als ISO-Zeitpunkt der Wanduhr ohne Versatz; schon erreicht = Beginn, leer, wenn nicht mehr erreichbar (Ende der Regelarbeitszeit, 23:59 ohne Regel
     stempel_mitternacht, Tagesgrenze aus). Keine Fehler."""
@@ -277,7 +278,7 @@ def _live(db, b: datetime, art: str) -> dict:
     eigene, abschnitte = db.eigene_frei_tage(tag.year), db.abschnitte()
     grenze = regeln.tagesgrenze(tag)
     soll = woche.soll_tag(tag, t, eigene, abschnitte) > 0
-    return {"live": _stuecke(zuwachs), "soll_erreicht_um": _erreicht_um(b, zuwachs, -woche.saldo_tag(tag, t, eigene, abschnitte)) if soll else "",
+    return {"live": _stuecke(zuwachs), "konto_live": _stuecke(woche.konto_zuwachs(db, tag, zuwachs)), "soll_erreicht_um": _erreicht_um(b, zuwachs, -woche.saldo_tag(tag, t, eigene, abschnitte)) if soll else "",
             "grenze_10h_um": _erreicht_um(b, zuwachs, grenze - gebucht) if grenze else "", "pflichtpause": _pflicht_stufen(db, b, art)}
 
 

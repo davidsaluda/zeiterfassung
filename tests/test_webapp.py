@@ -253,7 +253,7 @@ let sek = 3600; const stempelSekunden = () => sek;
 const el = {textContent: "", set innerHTML(h) { this.html = h; this.textContent = h.replace(/<[^>]+>/g, ""); }};
 const $ = s => s === "#b-ziel" ? el : null;"""
         namen = ("ZAHL_VOR_PROZENT", "ZAHL_VOR_EINHEIT", "WERTPAAR", "SPANNE", "ORDNUNGSZAHL", "STUNDEN_GRENZE", "festText",   # festText seit 09.12.2026 (Band und Kachel)
-                 "KAPPZEIT_AB", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName", "feierabendGrenze",       # Name der Grenze (R3, 29.11.2026)
+                 "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName", "feierabendGrenze",       # Name der Grenze (R3, 29.11.2026)
                  "FEIERABEND_SOLL", "feierabendTeil", "feierabendTeile", "feierabendText", "feierabendHtml", "grenzeKachelHtml", "feierabendLaufend")
         stueck, GRENZE_FEST = '<span class="am-stueck">', "10‑Stunden‑Grenze"   # festText: Wortverbinder ohne Umbruch
         self.assertEqual(js_ausfuehren(namen, vorab, "feierabendHtml()"),
@@ -288,7 +288,7 @@ const blattOffen = () => {json.dumps(blatt_offen)};
 const hashTeile = () => ["start", {json.dumps(ziel)}].filter(Boolean);
 const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
         teile = [js_auszug(self.js, n) for n in ("pad", "iso", "hhmm", "pauseAuto", "STEMPEL_VERGESSEN_S", "stempelFrueher", "stempelSekunden",
-                                                  "GEHEN_SPAETER", "sitzung", "minuten", "KAPPZEIT_AB", "kappRegeln", "nachRegelzeit", "gehenVergessen", "liveErreicht", "gehenVorschlag", "gehenSoll", "gehenVergessenPruefen")]
+                                                  "GEHEN_SPAETER", "sitzung", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "nachRegelzeit", "gehenVergessen", "liveErreicht", "gehenVorschlag", "gehenSoll", "gehenVergessenPruefen")]
         prog = "\n".join([attrappen, 'let gehenGefragt = "";', *teile,
                           f"(async () => {{ const wert = await ({aufruf}); console.log(JSON.stringify({{log, wert}})); }})();"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
@@ -637,6 +637,11 @@ class BenutzernameInDerApp(unittest.TestCase):
         self.assertIn('id="ps-benutzer"', f)
         self.assertIn('autocomplete="username"', f)
         self.assertIn("esc(BENUTZER)", f)
+        # N2: mit E-Mail-Versand nimmt der Anmeldedienst kein @ im Benutzernamen; das Feld sagt das, statt eine Adresse anzubieten
+        self.assertIn('<label for="ps-benutzer">Benutzername</label>', f)
+        self.assertIn('aria-describedby="ps-benutzer-hinweis"', f)
+        self.assertIn('<p class="hinweis" id="ps-benutzer-hinweis">${BENUTZER_HINWEIS}</p>', f)
+        self.assertIn("ohne @", js[js.index("const BENUTZER_HINWEIS"):][:300])
         g = js[js.index("async function benutzerAendern("):]
         g = g[:g.index("\n}\n")]
         self.assertIn('anAnmeldedienst("pfoertner/benutzer"', g)
@@ -862,7 +867,7 @@ const ziel = {{matches: s => s.split(/,\\s*/).some(t => {json.dumps(list(kennzei
 
     def speichern_dann_zeichnen(self, methode: str, pfad: str, status: int) -> dict:
         """Getippte Eingabe (Merker gesetzt), dann api(methode, pfad) mit Antwort status, dann neuZeichnen(): Merker danach, neu gezeichnet?"""
-        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KEINE_VERBINDUNG_LADEN", "RUECKGAENGIG_ENDE", "eingabeGespeichert", "api",
+        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KEINE_VERBINDUNG_LADEN", "RUECKGAENGIG_ENDE", "VORSCHAU_ENDE", "eingabeGespeichert", "api",
                                                          "NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
         vorab = f"""let SCHREIBEN_OFFEN = 0, gezeichnet = 0, KONFIG = {{}}; const SERVERFEHLER_AB = 500, NICHT_BEREIT_STATUS = 503;
 const abmeldenKnopf = () => {{}}, syncBald = () => {{}}, fehlerMerken = () => {{}}, seitenCacheLeeren = () => {{}}, blattOffen = () => false;
@@ -895,6 +900,11 @@ globalThis.fetch = async () => ({{ok: {status} < 400, status: {status}, json: as
         """Ein abgelehntes Speichern und Schreibzugriffe, die von selbst laufen (Sync, Ende des Rückgängig-Hinweises), lassen die Eingabe geschützt."""
         for methode, pfad, status in (("PUT", "/person/nachweis", 400), ("POST", "/abgleich/jetzt", 200), ("POST", "/rueckgaengig/ende", 200)):
             self.assertEqual(self.speichern_dann_zeichnen(methode, pfad, status), {"merker": True, "r": False, "gezeichnet": 0}, pfad)
+
+    def test_vorschau_laesst_merker(self):
+        """F25: Eine Vorschau speichert nichts (Rückfrage beim Speichern der Regeln, Planblatt): Nach „Zurück“ bleiben die Eingaben geschützt."""
+        for pfad in ("/konfig/vorschau", "/planung/vorschau", "/krank/vorschau"):
+            self.assertEqual(self.speichern_dann_zeichnen("POST", pfad, 200), {"merker": True, "r": False, "gezeichnet": 0}, pfad)
 
     def test_ohne_eingabe_wird_neu_gezeichnet(self):
         e = self.neu_zeichnen(False)
@@ -1295,7 +1305,7 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
     def jahres_prognose(self, **anders):
         """Die Jahres-Prognose als HTML, mit node aus app.js gezeichnet."""
         p = {**self.PROGNOSE, **anders}
-        return js_ausfuehren(("jahresPrognoseHtml",), "const KONFIG = {ho_grenze: 80};", f"jahresPrognoseHtml({json.dumps(p)})")
+        return js_ausfuehren(("bueroWahlHtml", "jahresPrognoseHtml"), "const KONFIG = {ho_grenze: 80};", f"jahresPrognoseHtml({json.dumps(p)})")
 
     @staticmethod
     def gewaehlt(html: str) -> list:
@@ -1353,10 +1363,10 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
         monat = self.monats_prognose(**self.UEBER)
         self.assertIn("Schon jetzt zu viel Homeoffice. Auch mit Büro an allen restlichen Tagen bleibt es über 80 % (dann 90,00 %).", monat)
         self.assertNotIn("Damit es unter", monat)
-        jahr = js_ausfuehren(("jahresPrognoseHtml",), "const KONFIG = {ho_grenze: 80};", f"jahresPrognoseHtml({json.dumps(self.UEBER)})")
+        jahr = js_ausfuehren(("bueroWahlHtml", "jahresPrognoseHtml"), "const KONFIG = {ho_grenze: 80};", f"jahresPrognoseHtml({json.dumps(self.UEBER)})")
         self.assertIn("zu viel HO. Auch mit Büro an allen restlichen Tagen bleibt es über 80 % (dann 90,00 %).", jahr)
         self.assertNotIn("Es fehlen noch", jahr)
-        self.assertIn("Es fehlen noch mindestens 2 Tage Büro", js_ausfuehren(("jahresPrognoseHtml",), "const KONFIG = {ho_grenze: 80};",
+        self.assertIn("Es fehlen noch mindestens 2 Tage Büro", js_ausfuehren(("bueroWahlHtml", "jahresPrognoseHtml"), "const KONFIG = {ho_grenze: 80};",
                       f"jahresPrognoseHtml({json.dumps({**self.PROGNOSE, 'status': 'ueber', 'noetig_tage': 2})})"))
         self.assertNotIn("Jahres-Prognose über ${KONFIG.ho_grenze}", lesen("app.js"))   # Warnkarte der Übersicht entfällt (Auftrag 29.11.2026, Jahres-Ampel)
 
@@ -1421,7 +1431,7 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
     def test_spielraum_liest_die_prognose_des_zeitraums(self):
         """R7: HO-Spielraum bekommt monat_prognose bzw. jahr_prognose; die Blöcke tragen keine eigene Prognose mehr."""
         js = lesen("app.js")
-        self.assertIn('restKarte(r.monat_block, "m", r.monat_prognose)}${restKarte(r.jahr_block, "j", r.jahr_prognose)}', js)
+        self.assertIn('restKarte(r.monat_block, "m", r.monat_prognose)}${restKarte(r.jahr_block, "j", r.jahr_prognose, true)}', js)
         self.assertFalse("b.prognose" in js)
         block = {"titel": "Jahr 2026", "ueberschritten_min": 0, "rot": False, "rest": "46:00", "rest_tage": 5, "rest_tage_std": "06:00", "tag_laenge": "08:00",
                  "quote": "60,00 %", "ist": "1:00", "geplant": "2:00", "gesamt": "3:00", "grenze80": "2:24", "ho": "0:36"}
@@ -2168,6 +2178,14 @@ class UeberallHhMm(unittest.TestCase):
         self.assertEqual([woche.fmt_saldo(m) for m in (378, -102, 0, -2400, 6000)], ["+06:18", "−01:42", "+00:00", "−40:00", "+100:00"])
         self.assertEqual(sync._hhmm(465), "07:45")
 
+    def test_sync_nutzt_gemeinsames_hhmm(self):
+        """Fund F16: sync formatiert hh:mm nicht selbst, sondern über kern.zeit.fmt_hhmm; Ausgabe wie die alte Kopie, auch für 0 und negativ."""
+        from daten import sync
+        from kern import zeit
+        self.assertIs(sync._hhmm, zeit.fmt_hhmm)
+        for m, text in ((0, "00:00"), (1, "00:01"), (465, "07:45"), (6000, "100:00"), (-1, "-1:59"), (-30, "-1:30"), (-60, "-1:00")):
+            self.assertEqual(sync._hhmm(m), text)
+
     def test_meldungen_nennen_zeiten_zweistellig(self):
         for name in ("daten/konfig.py", "kern/regeln.py"):
             for meldung in re.findall(r'raise \w+\("([^"]*)"', lesen(name, os.path.join(WEB, ".."))):
@@ -2704,13 +2722,15 @@ class ZuTunKarte(unittest.TestCase):
         karte = karte[:karte.index("\n}\n")]
         self.assertIn("esc(e.text)", karte)
         knopf = block(self.js, "function zutunKnopf(")
-        self.assertIn("zutunKnopf(e)", karte)
+        self.assertIn("zutunKnopf(e, ", karte)
         self.assertIn("esc(e.knopf)", knopf)
         self.assertIn("ZUTUN_ZIEL.test(", knopf)                     # kein javascript: im Link
-        self.assertIn("ZUTUN_STUFEN", karte)
+        self.assertIn("zutunStufe(e.stufe)", karte)
+        stufe = block(self.js, "function zutunStufe(")                  # Etikett aus festen Texten, nie aus Serverdaten (D2)
+        self.assertIn("ZUTUN_STUFEN", stufe)
         self.assertIn("zutunMehr(e)", karte)
         self.assertIn('e.stufe !== "rot"', block(self.js, "function zutunMehr("))   # rote Einträge ohne „Nicht mehr zeigen“ (Menü „Ausblenden“ seit 05.12.2026)
-        self.assertIn('class="sr"', karte)                              # Stufe auch für den Screenreader
+        self.assertIn('class="sr"', stufe)                              # Stufe auch für den Screenreader
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_knopf_zur_release_seite_nur_fuer_genau_diese_adresse(self):
@@ -2721,7 +2741,7 @@ class ZuTunKarte(unittest.TestCase):
         def karte(ziel):
             """Liefert das HTML der Zu-tun-Karte mit einem Update-Hinweis auf das Ziel."""
             eintrag = {"id": "update-da", "stufe": "info", "text": "Neu", "knopf": "Zum Download", "ziel": ziel}
-            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunVersteckt", "zutunSichtbar", "zutunErlaubnis", "zutunKarte"],
+            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "zutunStufe", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunVersteckt", "zutunSichtbar", "zutunErlaubnis", "zutunKarte"],
                                  'const speicher = {l: () => ""};', f"zutunKarte({{eintraege: [{json.dumps(eintrag)}]}})")
         self.assertIn(f'href="{update.RELEASE_SEITE}" target="_blank" rel="noopener noreferrer"', karte(update.RELEASE_SEITE))
         self.assertIn('href="#/hilfe">', karte("#/hilfe"))
@@ -2974,7 +2994,9 @@ const wechsel = (d, adressen) => { heute = new Date(d + "T12:00:00"); jahr = heu
 
     def test_planung_mit_jahr_scrollt(self):
         """Zu tun „Urlaub <J+1> planen“ führt nach #/urlaub/<J+1>/planung: die Seite springt auch mit Jahr in der Adresse zu „Urlaub planen“."""
-        self.assertIn('if (hashTeile().at(-1) === "planung") planenZeigen();', block(self.js, "async function seiteUrlaub("))
+        self.assertIn("urlaubZiel();", block(self.js, "async function seiteUrlaub("))
+        self.assertIn('if (ziel === "planung") planenZeigen();', block(self.js, "function urlaubZiel("))
+        self.assertIn('const ziel = hashTeile().at(-1);', block(self.js, "function urlaubZiel("))
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_heute_knopf_nur_im_laufenden_jahr_hervorgehoben(self):

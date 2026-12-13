@@ -349,3 +349,47 @@ class ListeInDerOberflaeche(unittest.TestCase):
         self.assertNotIn("placeholder=", html)
         self.assertIn('<div id="sync-name-meldung" role="status"></div>', html)
         self.assertNotIn("<img", html)
+
+
+class GeraeteAlsListe(unittest.TestCase):
+    """D30: Jedes Gerät ist eine Listenzeile (.zeile mit Linie, die letzte ohne), Knopf unter dem Text (Platz bei 375 px)."""
+    html, geraet = ListeInDerOberflaeche.html, ListeInDerOberflaeche.geraet
+
+    def test_jedes_geraet_eine_zeile(self):
+        """Andere Geräte und dieses Gerät stehen je in einer .zeile.sync-eintrag, der Knopf „Gerät entfernen“ in derselben Zeile."""
+        e = {"name": "abgleich-0123456789abcdef.zsich", "kurz": "012345", "eigener_name": "", "fassung": "server", "modell": "", "name_max": 40}
+        html = self.html([self.geraet(), self.geraet(kurz="a1b2c3")], e)
+        self.assertEqual(html.count('<div class="zeile sync-eintrag">'), 3)
+        self.assertRegex(html, r'<div class="zeile sync-eintrag"><p class="sync-geraet">.*?</p>\s*<div class="knoepfe"><button[^>]*>Gerät entfernen</button></div></div>')
+
+    def test_handys_als_zeilen(self):
+        """Verbundene Handys an der Oberflächen-Freigabe folgen demselben Muster."""
+        from tests.test_gegen_geraete_2911 import node
+        h = {"id": "x1", "name": "iPhone", "seit": "2026-11-18T08:30:00", "zuletzt": "2026-11-19T08:30:00"}
+        from tests import webtext
+        handys = webtext.block(webtext.lesen("darstellung.js"), "function syncHandysHtml(")
+        self.assertEqual(node(f"syncHandysHtml([{json.dumps(h)}])", handys).count('<div class="zeile sync-eintrag">'), 1)
+
+    def test_css_zeile_mit_knopf_darunter(self):
+        """Text und Knopf brechen in der Zeile um; der Name darf umbrechen (.zeile b ist sonst nowrap)."""
+        css = re.sub(r"\s+", "", open(os.path.join(os.path.dirname(__file__), "..", "app", "web", "seiten", "sync.css"), encoding="utf-8").read())
+        self.assertIn(".sync-eintrag{flex-wrap:wrap", css)
+        self.assertIn(".sync-eintrag>.sync-geraetb{white-space:normal}", css)
+
+
+class DemoJetztNeutral(unittest.TestCase):
+    """D37: „Jetzt synchronisieren“ im Demo-Modus ist kein Fehler: neutraler Hinweis statt roter Meldung, ohne Anfrage an den Dienst."""
+
+    def test_hinweis_statt_fehler(self):
+        """syncJetzt zeigt im Demo-Modus SYNC_DEMO als p.hinweis und fragt den Dienst nicht."""
+        from tests import webtext
+        from tests.testhilfen import node_json
+        js = webtext.lesen("seiten/sync.js")
+        demo = re.search(r"^const SYNC_DEMO = .*$", js, re.M)[0]
+        prog = "\n".join([demo, 'const DEMO = {aktiv: true}, PLATTFORM = "server", EIGEN = false, box = {innerHTML: ""}, $ = () => box; let gesendet = 0;',
+                          "const syncSenden = () => { gesendet++; };", re.search(r"^function syncDemoHinweis\(.*$", js, re.M)[0], webtext.block(js, "async function syncJetzt("),
+                          "syncJetzt().then(() => console.log(JSON.stringify([box.innerHTML, gesendet])));"])
+        html, gesendet = node_json(prog)
+        self.assertEqual(gesendet, 0)
+        self.assertTrue(html.startswith('<p class="hinweis">Im Demo-Modus wird nichts synchronisiert.'), html)
+        self.assertNotIn("fehler", html)

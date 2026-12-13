@@ -121,7 +121,7 @@ function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN) {
     // Steht schon ein Blatt offen (Stempeluhr, Abschnitt), bleibt es bei nein samt Eingaben stehen: Knoten merken statt neu zeichnen
     const inh = $("#blatt-inh"), vorher = $("#blatt").classList.contains("auf") ? {knoten: [...inh.childNodes], name: inh.getAttribute("aria-label"), fokus: document.activeElement, wache: blattWache, eingabe: inh.oninput} : null;
     const [titel, ...rest] = text.split("\n\n");
-    blatt(`<h3>${esc(titel)}</h3>${rest.map((x, i) => `<p class="hinweis" id="frage-text-${i}">${esc(x).replace(/\n/g, "<br>")}</p>`).join("")}${haken ? `<label class="frage-haken"><input type="checkbox" id="frage-haken">${esc(haken.text)}</label>` : ""}
+    blatt(`<h3>${esc(titel)}</h3>${rest.map((x, i) => `<p class="frage-text" id="frage-text-${i}">${esc(x).replace(/\n/g, "<br>")}</p>`).join("")}${haken ? `<label class="frage-haken"><input type="checkbox" id="frage-haken">${esc(haken.text)}</label>` : ""}
       <div class="knoepfe frage-knoepfe"><button type="button" class="${gefahr ? "gef" : "prim"}" id="frage-ja">${esc(ja)}</button><button type="button" id="frage-nein">${esc(nein)}</button></div>`);
     inh.setAttribute("role", "alertdialog");
     if (rest.length) inh.setAttribute("aria-describedby", rest.map((x, i) => "frage-text-" + i).join(" "));   // mit dem Titel liest der Screenreader auch die Folgen vor

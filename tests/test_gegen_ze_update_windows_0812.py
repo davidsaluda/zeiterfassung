@@ -1005,7 +1005,7 @@ class Release(unittest.TestCase):
         """Ein Schritt der Vorbedingungen nennt den Update-Signaturschlüssel und bricht ohne Variable bzw. ohne Datei ab."""
         from werkzeuge.bauen import release
         for wert in (None, os.path.join(tempfile.gettempdir(), "gibt-es-nicht-0812.txt")):
-            with self.subTest(wert=wert), mock.patch.dict(os.environ):
+            with self.subTest(wert=wert), mock.patch.dict(os.environ),                     mock.patch.object(release, "SIGNATUR_VORGABE", os.path.join(tempfile.gettempdir(), "keine-vorgabe-1212.hex")):   # nie der echte Schlüssel
                 os.environ.pop("ZEITERFASSUNG_SIGNATUR", None)
                 if wert:
                     os.environ["ZEITERFASSUNG_SIGNATUR"] = wert

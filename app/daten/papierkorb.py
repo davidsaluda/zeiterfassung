@@ -4,6 +4,7 @@ wiederherstellen, zusätzlich zum Rückgängig der letzten Minute.
 
 Abgelegt wird der ganze Tag vor dem Speichern (alle TAG_FELDER und die Einträge der Stempeluhr) samt dem Stand danach. Wiederherstellen geht nur,
 solange der Tag noch genau diesen Stand danach hat; ist er inzwischen neu belegt, meldet die App das (409), statt etwas zu überschreiben.
+Ein einzelner Eintrag lässt sich auch sofort endgültig löschen (N13, 12.12.2026), wie das Entfernen nach TAGE: Der Tag selbst bleibt, wie er ist.
 Der Papierkorb bleibt auf dem Gerät: Das Synchronisieren überträgt das Löschen des Tages schon selbst, und ein fremder Papierkorb könnte auf einem anderen
 Gerät einen Stand zurückholen, den dort niemand gelöscht hat. Eine eingespielte Sicherung bringt deshalb auch keinen Papierkorb mit (Db._eingespielt_umstellen).
 Vor dem Wiederherstellen laufen die Zählregeln des Speicherns (Jahreslimits, ganze Tage, Konten des angesparten Urlaubs); die Prüfung meldet
@@ -18,13 +19,13 @@ TAGE = 30                                                   # so lange bleibt ei
 MAX = 500                                                   # mehr Einträge verdrängen die ältesten (Schutz vor endlosem Wachsen)
 NUMMER_MAX = 2 ** 63 - 1                                    # größte Zahl, die SQLite als Nummer kennt
 UNGUELTIG = "Papierkorb: ungültige Nummer"
-NICHT_DA = "Der Eintrag ist nicht mehr im Papierkorb (nach 30 Tagen gelöscht oder schon wiederhergestellt)."
+NICHT_DA = "Der Eintrag ist nicht mehr im Papierkorb (gelöscht oder schon wiederhergestellt)."
 OHNE_PRUEFUNG = "Wiederherstellen geht gerade nicht."
 BELEGT = "Der Tag ist inzwischen neu belegt. Erst den Tag leeren oder so ändern, wie er nach dem Löschen war, dann wiederherstellen."
 
 
 class PapierkorbFehler(Exception):
-    """Wiederherstellen geht nicht. status: 400 (Nummer ungültig), 404 (nicht mehr da), 409 (Tag neu belegt); der Text geht an die Person."""
+    """Wiederherstellen oder endgültig Löschen geht nicht. status: 400 (Nummer ungültig), 404 (nicht mehr da), 409 (Tag neu belegt); der Text geht an die Person."""
     def __init__(self, text: str, status: int):
         """Merkt sich Meldetext und HTTP-Status."""
         super().__init__(text)
@@ -83,7 +84,7 @@ def _faellig(db, zeilen, jetzt: datetime) -> set:
 
 
 def aufraeumen(db, jetzt: datetime = None) -> None:
-    """Löscht die fälligen Einträge (_faellig). Nur beim Schreiben (ablegen, wiederherstellen, Rückgängig), vor jeder Sicherung (Db.sicherung, Db.sicherung_bytes, sync.vor_sync_sichern) beim Start (server.handler_erstellen) und einmal am Tag in der Automatik (server._lokale_automatik, auch ohne Tage),
+    """Löscht die fälligen Einträge (_faellig). Nur beim Schreiben (ablegen, wiederherstellen, endgueltig_loeschen, Rückgängig), vor jeder Sicherung (Db.sicherung, Db.sicherung_bytes, sync.vor_sync_sichern) beim Start (server.handler_erstellen) und einmal am Tag in der Automatik (server._lokale_automatik, auch ohne Tage),
     nie beim Lesen: GET bleibt ohne Änderung."""
     with db.lock:
         with db._c() as c:
@@ -149,3 +150,19 @@ def wiederherstellen(db, nr, jetzt: datetime = None) -> dict:
         with db._c() as c:
             c.execute("DELETE FROM papierkorb WHERE id=?", (nr,))
     return {"ok": True, "datum": z["datum"]}
+
+
+def endgueltig_loeschen(db, nr) -> dict:
+    """POST /api/papierkorb/loeschen {id}: entfernt genau diesen Eintrag sofort und unwiderruflich, wie das Entfernen nach TAGE. Der Tag selbst bleibt,
+    wie er ist, und das Synchronisieren sieht nichts davon (der Papierkorb gilt nur auf diesem Gerät).
+    Rückgabe {"ok": True, "datum", "nachher"} (nachher: abgelegter Stand danach wie _stand, nur für rueckgaengig.tag_vergessen, nicht für den Browser).
+    Fehler: PapierkorbFehler 400 (Nummer ungültig), 404 (nicht mehr da, auch schon abgelaufen)."""
+    nr = _nummer(nr)
+    with db.lock:
+        aufraeumen(db)                                     # Abgelaufenes ist schon weg, wie beim Wiederherstellen
+        with db._c() as c:
+            z = c.execute("SELECT datum, nachher FROM papierkorb WHERE id=?", (nr,)).fetchone()
+            if z is None:
+                raise PapierkorbFehler(NICHT_DA, 404)
+            c.execute("DELETE FROM papierkorb WHERE id=?", (nr,))
+    return {"ok": True, "datum": z["datum"], "nachher": _stand(z["nachher"])}

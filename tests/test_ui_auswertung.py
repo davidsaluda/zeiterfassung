@@ -342,6 +342,17 @@ class Steuer(unittest.TestCase):
         """HTML der Seite Steuer."""
         return node("seiten/steuer.js", "seiteSteuer()", {"GET /steuer/2026": {**STEUER, **mehr}}, konfig)
 
+    def test_werte_nur_einmal(self):
+        """D22: Die Leitzahl trägt nur Zahl und Etikett; Stunden und Gleittage stehen nur in den Zeilen, nicht noch einmal im Kasten."""
+        html = self.seite()
+        kerne = "".join(re.findall(r'<div class="spiel-kern[^"]*">.*?</div>', html, re.S))
+        self.assertIn("73,2 %", kerne)
+        for doppelt in ("620:00", "227:00", "Std.", "Gleittag"):
+            self.assertNotIn(doppelt, kerne)
+        self.assertEqual(html.count("620:00"), 1)
+        self.assertEqual(html.count("227:00"), 1)
+        self.assertIn("<span>Gleittage</span><b>1</b>", html)
+
     def test_liest_keine_alten_listen(self):
         js = webtext.lesen("seiten/steuer.js")
         self.assertNotIn("krank_liste", js)

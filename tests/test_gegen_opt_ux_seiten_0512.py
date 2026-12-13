@@ -251,6 +251,19 @@ class ZutunKompakt(unittest.TestCase):
             with self.subTest(li[:60]):
                 self.assertLessEqual(len(re.findall(r'class="[^"]*\bprim\b', li)), 1)
 
+    def test_hoechstens_ein_hauptknopf_je_karte(self):
+        """Design-Fund D1 (12.12.2026): Nur der erste rote Eintrag bekommt den Hauptknopf, die anderen Ziele sind Nebenknöpfe; sonst stehen bis zu fünf blaue Vollknöpfe in der Karte."""
+        self.assertEqual(len(re.findall(r'class="[^"]*\bprim\b', self.html)), 1)
+        self.assertRegex(self.zeile("d"), r'class="btn prim"')
+
+    def test_erlaubnis_zeile_ohne_hauptknopf(self):
+        """Die Zeile „Einstellung öffnen“ (Android-Erlaubnis) steht neben einem roten Eintrag: sonst zwei Hauptknöpfe in der Karte."""
+        self.assertNotIn('class="prim"', webtext.block(webtext.lesen("seiten/start.js"), "function zutunErlaubnis("))
+
+    def test_ohne_roten_eintrag_kein_hauptknopf(self):
+        html = zutun_html([zutun_eintrag("a"), zutun_eintrag("b")])
+        self.assertNotRegex(html, r'class="[^"]*\bprim\b')
+
     def test_sichtbar_hoechstens_zwei_bedienelemente(self):
         """Sichtbar: Hauptknopf und höchstens ein Knopf für weitere Wahl („⋯“); vorher drei Knöpfe je Eintrag (9 für 3)."""
         for li in zeilen(self.html):

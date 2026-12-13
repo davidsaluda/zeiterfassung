@@ -71,8 +71,8 @@ function tageKurz(tage) {
 }
 // Kurzwert „Pause und Kappzeit“: Regelarbeitszeit und Tagesgrenze, soweit an.
 function kappzeitKurz(k) {
-  const [beginn, ende] = k.regelzeit || [360, 1200];
-  return [k.regelzeit_an !== false ? `${hhmm(beginn)}–${hhmm(ende)}` : "", k.tagesgrenze_an !== false ? `höchstens ${hhmm(k.tagesgrenze_min || 600)} Std.` : ""].filter(Boolean).join(" · ");
+  const [beginn, ende] = k.regelzeit || REGELZEIT_VORGABE;
+  return [k.regelzeit_an !== false ? `${hhmm(beginn)}–${hhmm(ende)}` : "", k.tagesgrenze_an !== false ? `höchstens ${hhmm(k.tagesgrenze_min || TAGESGRENZE_VORGABE)} Std.` : ""].filter(Boolean).join(" · ");
 }
 // Gruppe „Arbeitszeit“: Bundesland und Feiertage, Vorlagen, Wochenstunden, Arbeitstage, Faschingsdienstag.
 function arbeitszeitGruppe(k) {
@@ -108,7 +108,7 @@ function pauseGruppe(k) {
     ${kappzeitTeil(k)}
     <div class="zeile"${md("stempel")}><span>Stempeluhr über Mitternacht erlauben<br><small>Aus: Ende spätestens 23:59 am Starttag</small></span><input type="checkbox" data-wechsel="mitternachtKappHinweis" id="r-sm" aria-label="Stempeluhr über Mitternacht erlauben"${k.stempel_mitternacht ? " checked" : ""}></div>
     <p class="hinweis"${md("stempel")}>Läuft die Uhr ohne Haken über 0 Uhr, fragt die App beim nächsten Öffnen „Gehen vergessen?“; gebucht wird nichts von selbst. Mit Haken zählt Gehen nach Mitternacht für den Tag des Kommens.</p>
-    <div${md("stempel")}><p class="hinweis" id="r-sm-kapp" role="status"${k.stempel_mitternacht && k.regelzeit_an !== false ? "" : " hidden"}>${mitternachtKappText(hhmm((k.regelzeit || [360, 1200])[1]))}</p></div>`);
+    <div${md("stempel")}><p class="hinweis" id="r-sm-kapp" role="status"${k.stempel_mitternacht && k.regelzeit_an !== false ? "" : " hidden"}>${mitternachtKappText(hhmm((k.regelzeit || REGELZEIT_VORGABE)[1]))}</p></div>`);
 }
 // Gruppe „Hinweise“ (Modul „Zu tun“): Erinnerung an die Sicherung und Grenzen des Gleitzeit-Kontos.
 function hinweiseGruppe(k) {
@@ -156,13 +156,13 @@ function regelnKarte(kf, u, kj) {
 }
 // Kappzeit (Auftrag vom 25.11.2026): Regelarbeitszeit Beginn–Ende und Tagesgrenze netto, je an/aus; gespeichert mit den anderen Regeln (gilt ab).
 function kappzeitTeil(k) {
-  const [beginn, ende] = k.regelzeit || [360, 1200];
+  const [beginn, ende] = k.regelzeit || REGELZEIT_VORGABE;
   return `<h3 class="unter" id="kappzeit-regeln">Regelarbeitszeit und Tagesgrenze</h3>
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
     <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" data-zeit="uhr" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" data-zeit="uhr" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
     <div class="zeile"${md("stempel")}><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
     <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
-    <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || 600)}">`;
+    <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || TAGESGRENZE_VORGABE)}">`;
 }
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
 // Hinweis unter „Stempeluhr über Mitternacht erlauben“ (Entscheidung des Entwicklers vom 26.11.2026): mit Regelarbeitszeit kappt die App auch nachts ab deren Ende.
@@ -376,7 +376,7 @@ async function abschnittBearbeiten(id) {
   $("#a-art").onchange = abschnittArtWahl;
   WERKTAGE.forEach(t => { $(`#a-t-${t}`).oninput = wochenstundenNurAnzeige; });
   wochenstundenNurAnzeige();
-  $("#a-ok").onclick = () => abschnittSpeichern(id);
+  $("#a-ok").onclick = gesperrt(() => abschnittSpeichern(id));
   if (id) $("#a-del").onclick = async () => { if (await frage(`${ABSCHNITT_LOESCHEN}?`, ABSCHNITT_LOESCHEN, true, null, FRAGE_ZURUECK)) { try { await api("DELETE", `/abschnitt/${id}`); zeigen(); } catch (e) { toastFehler(e.message); } } };
 }
 // Speichert den Abschnitt aus dem Blatt; Stunden je Tag nur bei Teilzeit-Arten. Bei einem Fehler (auch teilweise ausgefüllte Stunden) bleibt das Blatt mit allen Eingaben offen.

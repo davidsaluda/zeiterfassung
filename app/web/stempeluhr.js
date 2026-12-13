@@ -120,10 +120,14 @@ const stempelOrt = () => stempelDaten.art === "ho" ? "HO" : "Büro";
 // Minuten, um die „Gehen“ jetzt das Ist des Tages erhöhen würde (Tagesrechnung des Dienstes: Pflichtpause, Kappzeit; Stücke „live“ von GET /api/stempel),
 // für die Kacheln der Übersicht und die Seite Tag. Minute = Ende-Minute minus Beginn-Minute, Sekunden fallen weg (K4). 0, wenn keine Uhr läuft oder
 // sie seit einem früheren Tag läuft (die Zeit gehört dann zu jenem Tag).
-function laufendeMinuten() {
-  if (!stempelHeute()) return 0;
-  const i = stempelMinuten();                                  // Beginn ohne Sekunden (K4)
-  const [von, wert, steigung] = (stempelDaten.live || []).reduce((s, x) => x[0] <= i ? x : s, [0, 0, 1]);
+function laufendeMinuten() { return stempelHeute() ? stueckWert(stempelDaten.live) : 0; }
+// Minuten, um die „Gehen“ jetzt das Gleitzeit-Konto ändert (Stücke „konto_live“ von GET /api/stempel, woche.konto_zuwachs: freie Tage, Auffüllung
+// „Krank im Dienst“, Dienstbefreiung, Beginn des Kontos und Kappung schon gerechnet), für die Kachel „Gleitzeit“; 0 wie laufendeMinuten und ohne Stücke
+// (älterer Dienst): stueckWert zählte sonst jede Minute, auch an freien Tagen.
+const laufendesKonto = () => stempelHeute() && stempelDaten.konto_live ? stueckWert(stempelDaten.konto_live) : 0;
+// Wert der Stücke [Minute ab Beginn, Wert, Steigung] in der Minute der laufenden Uhr (Beginn ohne Sekunden, K4); ohne Stücke zählt jede Minute.
+function stueckWert(stuecke) {
+  const i = stempelMinuten(), [von, wert, steigung] = (stuecke || []).reduce((s, x) => x[0] <= i ? x : s, [0, 0, 1]);
   return wert + steigung * (i - von);
 }
 // Zählt die laufende Uhr in Ist und Saldo der Woche mit (Kachel der Übersicht und Karte der Seite Woche)? tage: Tage aus GET /woche. Nein, wenn heute
@@ -132,10 +136,11 @@ function uhrZaehltInWoche(tage) {
   const heute = tage.find(t => t.datum === zeitHeuteIso());
   return !!heute && !heute.frei && !heute.vor_beginn;
 }
-// Hält „Heute“ und „Diese Woche“ der Übersicht (Ist, Saldo, Balken, „Läuft seit“), die Karte der Seite Tag, die Karte „Diese Woche“ und den Hinweis zur Pflichtpause mit der laufenden Uhr aktuell.
+// Hält „Heute“, „Diese Woche“ und „Gleitzeit“ der Übersicht (Ist, Saldo, Konto, Bild, Balken, „Läuft seit“), die Karte der Seite Tag, die Karte „Diese Woche“ und den Hinweis zur Pflichtpause mit der laufenden Uhr aktuell.
 function gleitzeitLaufend() {
   [$("#gz-tag"), $("#gz-kw")].forEach(e => { if (e) e.textContent = zeitText(+e.dataset.min + laufendeMinuten()); });
   uebersichtLaufend();
+  gzKachelLaufend();
   fortschrittLaufend();
   tagLaufend();
   wocheLaufend();

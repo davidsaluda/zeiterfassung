@@ -284,7 +284,7 @@ window.designMessen = function () {
   const menue = document.querySelector(".kopfleiste #menue"), kopfSymbole = [...document.querySelectorAll(".kopfleiste > button.leiste")].filter(sichtbar);
   if (handy && menue && sichtbar(menue)) inZeile(menue, [...menue.parentElement.children].filter(e => e !== menue && !e.matches(".jahr, .titel-allein") && sichtbar(e)));
   if (!handy && kopfSymbole.length) inZeile(kopfSymbole[0], kopfSymbole.slice(1));
-  // Am Rechner beginnt der Inhalt rechts der Seitenleiste (Gate 26.11.2026: Daten/Synchronisierung lag bei 1280 px darunter, Überschrift weg);
+  // Am Rechner beginnt der Inhalt rechts der Seitenleiste (Gate 26.11.2026: Daten/Synchronisieren lag bei 1280 px darunter, Überschrift weg);
   // die Meldung nennt Lage und Bildlauf, damit sich die Ursache zeigt
   const seite = document.querySelector("#seite"), haupt = document.querySelector("#inhalt");
   if (!handy && seite && haupt && sichtbar(seite) && sichtbar(haupt)) { const s = seite.getBoundingClientRect(), h = haupt.getBoundingClientRect();
@@ -293,14 +293,18 @@ window.designMessen = function () {
   const rueck = document.querySelector("#rueck"), blattInh = document.querySelector("#blatt.auf #blatt-inh");
   if (rueck && blattInh && sichtbar(rueck)) { const a = rueck.getBoundingClientRect(), b = blattInh.getBoundingClientRect();
     if (Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)) f.verdeckt.push("Rückgängig-Leiste liegt über dem offenen Blatt"); }
+  // Im Druck ist der Fuß ausgeblendet (.knoepfe): ohne sichtbar() lag sein leeres Rechteck bei 0 und „verdeckte“ die letzte Zeile.
   // Fester Kopf und Fuß des Blatts dürfen im Ruhezustand nichts verdecken (Sichtung 10.12.2026: Chrome klebt sticky am Innenrand der Bildlaufzone,
   // der Kopf mit top:0 lag um das Polster über der ersten Zeile, etwa „Es wird nichts gebucht.“). Gemessen ohne Bildlauf (Kopf) bzw. ohne Überlauf (Fuß).
   const bKopf = blattInh?.querySelector(":scope>.blatt-kopf"), bFuss = blattInh?.querySelector(":scope>.blatt-fuss");
   const bInhalt = blattInh ? [...blattInh.children].filter(e => e !== bKopf && e !== bFuss && sichtbar(e)) : [];
   if (bKopf && bInhalt.length && blattInh.scrollTop === 0) { const ueber = bKopf.getBoundingClientRect().bottom - bInhalt[0].getBoundingClientRect().top;
     if (ueber > 0.5) f.verdeckt.push(`Blattkopf verdeckt die erste Zeile ${kurz(bInhalt[0])} um ${Math.round(ueber)} px`); }
-  if (bFuss && bInhalt.length && blattInh.scrollHeight <= blattInh.clientHeight) { const ueber = bInhalt.at(-1).getBoundingClientRect().bottom - bFuss.getBoundingClientRect().top;
+  if (bFuss && sichtbar(bFuss) && bInhalt.length && blattInh.scrollHeight <= blattInh.clientHeight) { const ueber = bInhalt.at(-1).getBoundingClientRect().bottom - bFuss.getBoundingClientRect().top;
     if (ueber > 0.5) f.verdeckt.push(`Blattfuß verdeckt die letzte Zeile ${kurz(bInhalt.at(-1))} um ${Math.round(ueber)} px`); }
+  // Rückfrage nur mit Titel (Sichtung 13.12.2026, „Gerät entfernen“): zwischen Kopf und Fuß stand ein leerer Streifen zwischen zwei Linien
+  if (bKopf && bFuss && sichtbar(bFuss) && !bInhalt.length) { const luecke = bFuss.getBoundingClientRect().top - bKopf.getBoundingClientRect().bottom;
+    if (luecke > 0.5) f.leiste.push(`Leerer Streifen von ${Math.round(luecke)} px zwischen Blattkopf und Blattfuß`); }
   const kompakt = {}; for (const k in f) if (Array.isArray(f[k]) ? f[k].length : f[k]) kompakt[k] = Array.isArray(f[k]) ? [...new Set(f[k])] : f[k];
   return kompakt;
 };

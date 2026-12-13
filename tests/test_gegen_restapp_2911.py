@@ -278,7 +278,7 @@ class GegenLiveWerte(unittest.TestCase):
 
 # ---- R3: Name der Tagesgrenze und Meldung
 
-GRENZE_TEILE = ("KAPPZEIT_AB", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName", "freigabeText")
+GRENZE_TEILE = ("KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName", "freigabeText")
 
 
 def js_grenze(aufruf: str, minuten: int) -> str:
@@ -375,6 +375,22 @@ R6_DATEIEN = ("app/daten/db.py", "app/daten/konfig.py", "app/daten/sync.py", "ap
               "app/routen/routen_ablage.py", "app/routen/routen_zeiten.py")
 R6_ZEICHENKETTEN = ("daten/sync.py", "daten/sicherung.py", "kern/zutun.py", "routen/routen_sync.py", "routen/routen_ablage.py", "server.py")
 
+# N5 (Auftrag 12.12.2026): der ganze Code ohne „Synchronisierung“, auch Kommentare in JavaScript, Werkzeuge und Prüfzustände
+N5_ORDNER = ("app", "anmeldedienst", "mobil", "werkzeuge")
+N5_DATEIEN = ("doku/design_pruefung.js",)
+N5_ENDUNGEN = (".py", ".js", ".mjs", ".java", ".kt", ".css", ".html")
+N5_UEBERSPRINGEN = {"build", ".gradle", "node_modules", "__pycache__"}
+
+
+def n5_dateien() -> list:
+    """Quelltext-Dateien (relativ zur Wurzel) aus N5_ORDNER und N5_DATEIEN, ohne Bau- und Zwischenordner."""
+    dateien = [d for d in N5_DATEIEN if os.path.isfile(os.path.join(WURZEL, d))]
+    for ordner in N5_ORDNER:
+        for wurzel, unter, namen in os.walk(os.path.join(WURZEL, ordner)):
+            unter[:] = [u for u in unter if u not in N5_UEBERSPRINGEN]
+            dateien += [os.path.relpath(os.path.join(wurzel, n), WURZEL) for n in namen if n.endswith(N5_ENDUNGEN)]
+    return dateien
+
 
 def kommentare_und_docstrings(pfad: str) -> list:
     """(Zeile, Text) aller Kommentare und Docstrings (Zeichenkette als ganze Anweisung) einer Python-Datei."""
@@ -405,6 +421,18 @@ class GegenSynchronisierenImKommentar(unittest.TestCase):
         """Meldungen, Protokolltexte und die Commit-Nachricht auf GitHub (Zeichenketten ohne Docstrings) sagen „Synchronisieren“ (ab-wortwahl, 01.12.2026)."""
         from test_texte2_debug import python_texte
         funde = [(datei, t) for datei in R6_ZEICHENKETTEN for t in python_texte(datei) if "Synchronisierung" in t]
+        self.assertEqual(funde, [])
+
+    def test_kein_synchronisierung_im_ganzen_code(self):
+        """N5: Kein Quelltext (App, Werkzeuge, Prüfzustände, auch JavaScript-Kommentare) sagt „Synchronisierung“; erlaubt ist nur das Zitat „…“.
+        Der Wiki-Anker in hilfe.js ist klein geschrieben."""
+        funde = []
+        for datei in n5_dateien():
+            with open(os.path.join(WURZEL, datei), encoding="utf-8", errors="replace") as f:
+                for nr, zeile in enumerate(f, 1):
+                    rest = zeile.replace("„Synchronisierung“", "")
+                    if "Synchronisierung" in rest:
+                        funde.append(f"{datei}:{nr}")
         self.assertEqual(funde, [])
 
     def test_schluessel_der_sync_datei_bleiben(self):

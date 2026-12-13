@@ -141,7 +141,8 @@ def sekundentakt() -> str:
     takte = [m.group(0) for m in re.finditer(r"\nsetInterval\([^\n]*\);(?=\n)|\nsetInterval\([^\n]*\n(?:[ \t][^\n]*\n)*?\}[^\n]*\);(?=\n)", js)]
     if not any(f"setInterval(sekundenTakt, {ZEIT_TAKT_MS});" in t for t in takte):
         raise AssertionError("Sekundentakt in anlauf.js nicht gefunden")
-    return "\n".join([block(js, "function sekundenTakt("), *takte])
+    # Tageswechsel als Attrappe: eigener Test (test_heute_mitternacht_1212)
+    return "\n".join(["const tagWechselPruefen = () => {};", block(js, "function sekundenTakt("), *takte])
 
 
 def oberflaeche(aufruf: str, fest: str, hash_: str, stempel_: dict, antworten: dict, konfig_: dict = None) -> dict:

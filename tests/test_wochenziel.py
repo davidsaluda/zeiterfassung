@@ -7,12 +7,13 @@ import unittest
 from datetime import date, datetime
 
 from daten import konfig
-from kern import bericht, woche
+from kern import bericht, regeln, woche
 from kern.regeln import Abschnitt
 from tests.vorlage import frisch
 
 FR = date(2038, 3, 5)                                   # Freitag der KW 9/2038 (01.03. bis 07.03., ohne Feiertag)
-LEER = {"satz": "", "gehen": "", "saldo_heute": "", "saldo_heute_min": 0, "soll_tag": "", "soll_tag_min": 0, "freizeit": False}
+LEER = {"satz": "", "gehen": "", "saldo_heute": "", "saldo_heute_min": 0, "soll_tag": "", "soll_tag_min": 0, "freizeit": False, "naechster": None, "abwesend_bis": ""}
+MO_0803 = {"tag": "Mo 08.03.", "datum": "2038-03-08", "soll": "08:00", "soll_min": 480}   # nächster Arbeitstag nach dem Wochenende der KW 9/2038
 
 
 def satz(fehlt, lauf=0, gehen="15:00", zeitformat="hhmm"):
@@ -92,7 +93,8 @@ class InDerWoche(unittest.TestCase):
 
     def test_montag_uhr_aus(self):
         self.assertEqual(self.ziel(2038, 9, datetime(2038, 3, 1, 8, 0)),
-                         {"satz": noch("08:00"), "gehen": "", "saldo_heute": "−08:00", "saldo_heute_min": -480, "soll_tag": "08:00", "soll_tag_min": 480, "freizeit": False})
+                         {"satz": noch("08:00"), "gehen": "", "saldo_heute": "−08:00", "saldo_heute_min": -480, "soll_tag": "08:00", "soll_tag_min": 480, "freizeit": False,
+                          "naechster": None, "abwesend_bis": ""})
 
     def test_nur_der_heutige_tag_zaehlt(self):
         self.tage((date(2038, 3, 1), 540, 0, ""), (date(2038, 3, 2), 300, 0, ""))      # Plus und Minus der Woche ändern das Tagesziel nicht
@@ -163,7 +165,7 @@ class InDerWoche(unittest.TestCase):
         self.assertEqual((z["satz"], z["soll_tag_min"], z["saldo_heute_min"], z["freizeit"]), ("", 0, -480, False))   # Saldo: der Gleittag kostet sein Soll
 
     def test_samstag_und_feiertag(self):
-        self.assertEqual(self.ziel(2038, 9, datetime(2038, 3, 6, 12, 0)), {**LEER, "soll_tag": "00:00"})
+        self.assertEqual(self.ziel(2038, 9, datetime(2038, 3, 6, 12, 0)), {**LEER, "soll_tag": "00:00", "naechster": MO_0803})
         self.assertEqual(self.ziel(2024, 18, datetime(2024, 5, 1, 12, 0))["satz"], "")
 
     def test_freizeit_bei_arbeit_am_wochenende(self):
@@ -195,6 +197,89 @@ class InDerWoche(unittest.TestCase):
     def test_dezimal(self):
         z = bericht.woche(self.db, 2038, 9, "dezimal", jetzt=datetime(2038, 3, 5, 8, 0))["tagesziel"]
         self.assertEqual((z["satz"], z["saldo_heute"], z["soll_tag"]), (noch("8,00"), "−8,00", "8,00"))
+
+
+class FreierTag(unittest.TestCase):
+    """N17 a (Entscheidung des Entwicklers 13.12.2026): an Tagen ohne Arbeit nennt das Tagesziel den nächsten Arbeitstag mit Tagessoll („naechster“)
+    und bei einer ganztägigen Abwesenheit ihren letzten Tag („abwesend_bis“, über freie Tage hinweg); an Arbeitstagen beides leer."""
+
+    def setUp(self):
+        """Legt eine frische Testdatenbank an und setzt die Einstellungen nach dem Test zurück."""
+        self.db = frisch()
+        self.addCleanup(konfig.zuruecksetzen)
+
+    def art(self, art, *tage):
+        """Trägt die Art ganztägig an den Tagen ein."""
+        for d in tage:
+            self.db.tag_setzen(d, 0, 0, art, "")
+
+    def ziel(self, d: date) -> dict:
+        """Das Tagesziel am Tag d um 9 Uhr."""
+        j, kw, _ = d.isocalendar()
+        return bericht.woche(self.db, j, kw, jetzt=datetime(d.year, d.month, d.day, 9, 0))["tagesziel"]
+
+    def test_wochenende(self):
+        self.assertEqual(self.ziel(date(2038, 3, 7))["naechster"], MO_0803)
+        self.assertEqual(self.ziel(date(2038, 3, 7))["abwesend_bis"], "")
+
+    def test_arbeitstag_ohne_angabe(self):
+        z = self.ziel(FR)
+        self.assertEqual((z["naechster"], z["abwesend_bis"]), (None, ""))
+
+    def test_feiertag(self):
+        self.assertEqual(self.ziel(date(2024, 5, 1))["naechster"]["tag"], "Do 02.05.")
+
+    def test_jahreswechsel(self):
+        """Do 31.12.2026 ab Werk frei, Fr 01.01.2027 Neujahr, dann Wochenende: Mo 04.01.2027."""
+        self.assertEqual(self.ziel(date(2026, 12, 31))["naechster"]["datum"], "2027-01-04")
+
+    def test_urlaub_ueber_wochenende(self):
+        self.art("urlaub", date(2038, 3, 3), date(2038, 3, 4), FR, date(2038, 3, 8))
+        z = self.ziel(date(2038, 3, 3))
+        self.assertEqual((z["abwesend_bis"], z["naechster"]["tag"]), ("Mo 08.03.", "Di 09.03."))
+
+    def test_urlaub_ueber_jahreswechsel(self):
+        self.art("urlaub", date(2026, 12, 29), date(2026, 12, 30), date(2027, 1, 4))
+        z = self.ziel(date(2026, 12, 29))
+        self.assertEqual((z["abwesend_bis"], z["naechster"]["tag"]), ("Mo 04.01.", "Di 05.01."))
+
+    def test_andere_art_beendet(self):
+        """Krank nach Urlaub: „bis“ endet beim letzten Urlaubstag, der nächste Arbeitstag kommt nach dem Kranktag."""
+        self.art("urlaub", date(2038, 3, 3), date(2038, 3, 4))
+        self.art("krank", FR)
+        z = self.ziel(date(2038, 3, 3))
+        self.assertEqual((z["abwesend_bis"], z["naechster"]), ("Do 04.03.", MO_0803))
+
+    def test_nur_heute_ohne_bis(self):
+        self.art("gleittag", FR)
+        z = self.ziel(FR)
+        self.assertEqual((z["abwesend_bis"], z["naechster"]), ("", MO_0803))
+
+    def test_dienstbefreiung_ganztags(self):
+        """Ganztägige Dienstbefreiung (Art mit Soll im Konto, nicht in woche.ENTFALLEN) zählt als Abwesenheit: „bis“ und nächster Arbeitstag."""
+        self.art(regeln.DIENSTBEFREIUNG, date(2038, 3, 4), FR)
+        z = self.ziel(date(2038, 3, 4))
+        self.assertEqual((z["abwesend_bis"], z["naechster"]), ("Fr 05.03.", MO_0803))
+
+    def test_schaltjahr(self):
+        """Urlaub Mo 28.02. und Di 29.02.2028 (Faschingsdienstag), danach Mi 01.03. mit Soll 08:00."""
+        self.art("urlaub", date(2028, 2, 28), date(2028, 2, 29))
+        z = self.ziel(date(2028, 2, 28))
+        self.assertEqual((z["abwesend_bis"], z["naechster"]["tag"], z["naechster"]["soll"]), ("Di 29.02.", "Mi 01.03.", "08:00"))
+
+    def test_teilzeit_freier_tag(self):
+        """Teilzeit Mo–Mi: Do und Fr ohne Soll, nächster Arbeitstag Mo mit 08:00 (24 Std. auf 3 Tage)."""
+        self.db.abschnitt_speichern(Abschnitt(date(2038, 3, 1), date(2038, 12, 31), 24.0, "teilzeit", "Mo,Di,Mi"))
+        self.assertEqual(self.ziel(FR)["naechster"], MO_0803)
+
+    def test_elternzeit_ohne_stunden(self):
+        """Elternzeit ohne Stunden über die Suchgrenze hinaus: kein nächster Arbeitstag."""
+        self.db.abschnitt_speichern(Abschnitt(date(2038, 3, 1), date(2040, 12, 31), 0.0, "elternzeit", "Mo,Di,Mi,Do,Fr"))
+        self.assertIsNone(self.ziel(date(2038, 3, 6))["naechster"])
+
+    def test_dezimal(self):
+        z = bericht.woche(self.db, 2038, 9, "dezimal", jetzt=datetime(2038, 3, 6, 9, 0))["tagesziel"]
+        self.assertEqual(z["naechster"]["soll"], "8,00")
 
 
 if __name__ == "__main__":

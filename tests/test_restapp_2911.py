@@ -209,7 +209,7 @@ class LaufendeUhrNachDemSynchronisieren(unittest.TestCase):
 
 
 NACH_STICHTAG = date(2027, 1, 4)                         # nach regeln.KAPPZEIT_AB: die Tagesgrenze der Regeln gilt
-GRENZE_TEILE = ("KAPPZEIT_AB", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName")
+GRENZE_TEILE = ("KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName")
 
 
 def grenze_js(minuten, datum: str = NACH_STICHTAG.isoformat(), an: bool = True) -> str:

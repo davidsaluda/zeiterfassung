@@ -132,12 +132,15 @@ const uhrText = (z, einzeln) => einzeln && z.eintraege?.length ? (z.kommen ? `${
 const pauseAuto = dauer => (KONFIG.pausen || []).reduce(([p, vorher], [ab, pause]) => [dauer > ab ? Math.max(p, Math.min(pause, dauer - ab + vorher)) : p, pause], [0, 0])[0];
 // Kappzeit (Auftrag vom 25.11.2026): gilt ab diesem Tag, wie regeln.KAPPZEIT_AB (tests/test_kappzeit.py hält beide gleich)
 const KAPPZEIT_AB = "2026-11-26";
+// Regelarbeitszeit (Beginn, Ende in Minuten) und Tagesgrenze ab Werk, wie konfig.REGELZEIT_VORGABE und TAGESGRENZE_VORGABE (tests/test_kappzeit.py hält sie gleich)
+const REGELZEIT_VORGABE = [360, 1200];
+const TAGESGRENZE_VORGABE = 600;
 // Pause von Hand ausdrücklich 0 (wie regeln.PAUSE_AUS, Entscheidung des Entwicklers 02.12.2026): dieser Block bekommt keine Pflichtpause; leer = Regel
 const PAUSE_AUS = -1;
 // Pause von Hand eines Blocks aus dem Feld (hh:mm) in Minuten, wie stempel.hand_eintrag: leer 0 (Regel), „00:00“ PAUSE_AUS.
 const handEintrag = text => !text ? 0 : minuten(text) === 0 ? PAUSE_AUS : minuten(text);
 // [Regelarbeitszeit [Beginn, Ende] oder null, Tagesgrenze in Minuten oder null] am Tag datum (ISO), wie regeln.kappzeit_regeln mit den heutigen Regeln.
-const kappRegeln = datum => !datum || datum < KAPPZEIT_AB ? [null, null] : [KONFIG.regelzeit_an === false ? null : KONFIG.regelzeit || [360, 1200], KONFIG.tagesgrenze_an === false ? null : KONFIG.tagesgrenze_min || 600];
+const kappRegeln = datum => !datum || datum < KAPPZEIT_AB ? [null, null] : [KONFIG.regelzeit_an === false ? null : KONFIG.regelzeit || REGELZEIT_VORGABE, KONFIG.tagesgrenze_an === false ? null : KONFIG.tagesgrenze_min || TAGESGRENZE_VORGABE];
 // Wanduhr-Sprung je Tag einer Zeitumstellung {Datum: [ab Wanduhr-Minute, Minuten]} aus der Tagesantwort (Feld achse, stempel.wandsprung), für tagRechnen.
 const ACHSE_TAGE = {};
 // Merkt den Wanduhr-Sprung des Tages z (Tageszeile aus GET /monat oder /woche), wenn er einen hat.
@@ -197,7 +200,7 @@ const SYM = {
   urlaub: '<path d="M3 20h18M12 20V9"/><path d="M12 9c-4-1-7 1-8 4 3-1 6 0 8-4zM12 9c4-1 7 1 8 4-3-1-6 0-8-4zM12 9c0-3 2-5 5-5-1 3-3 5-5 5z"/>',
   krank: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>',
   steuer: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
-  einstellungen: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>',
+  einstellungen: '<circle cx="12" cy="12" r="3"/><path d="M18.7 10.4 20.9 10.7 20.9 13.3 18.7 13.6 17.9 15.7 19.2 17.4 17.4 19.2 15.7 17.9 13.6 18.7 13.3 20.9 10.7 20.9 10.4 18.7 8.3 17.9 6.6 19.2 4.8 17.4 6.1 15.7 5.3 13.6 3.1 13.3 3.1 10.7 5.3 10.4 6.1 8.3 4.8 6.6 6.6 4.8 8.3 6.1 10.4 5.3 10.7 3.1 13.3 3.1 13.6 5.3 15.7 6.1 17.4 4.8 19.2 6.6 17.9 8.3z" stroke-linejoin="round"/>',
   woche: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 14h8"/>',
   planung: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17M8 15l2.5 2.5L16 13"/>',
   export: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 16v4h16v-4"/>',
@@ -268,7 +271,7 @@ const AURORA_BEZUG = {dunkel: 0.14, hell: 0.14}, AURORA_MAX = 40;
 const VERLAUF_BEZUG = {dunkel: 0.12, hell: 0.14}, VERLAUF_MAX = {dunkel: 25, hell: AURORA_MAX};
 const AKZENT_TOENUNG = 0.14, AKZENT_ZIEL = 4.6, BEDIEN_ZIEL = 3.1;   // stärkste Tönung (--acc-bg); Ziele mit Zuschlag über WCAG 4,5 (Text) und 3 (Bedienelement)
 // Name der gespeicherten Akzentfarbe: ein Name aus AKZENTE bleibt, der Hex-Wert einer dieser Farben wird ihr Name. Alles andere (eine bis 25.11.2026
-// wählbare Farbe, ein eigener Hex-Wert aus Sicherung, Synchronisierung oder Profil) wird still Blau (hasOwn: Namen wie „toString“ zählen nicht).
+// wählbare Farbe, ein eigener Hex-Wert aus Sicherung, Synchronisieren oder Profil) wird still Blau (hasOwn: Namen wie „toString“ zählen nicht).
 function akzentName(a) {
   if (Object.hasOwn(AKZENTE, a)) return a;
   const hex = String(a).toLowerCase();
@@ -467,19 +470,19 @@ function geraetName(g) {
 // kommen aus der App und werden maskiert; tage: Grenze für „veraltet“ (sync.VERALTET_TAGE, Feld veraltet_tage der Sync-Antwort). Im Demo-Modus ohne Namensfeld und ohne Knopf (der Server lehnt beides ab). Ohne eigenes und andere Geräte: "".
 function syncGeraeteHtml(liste, tage, eigenes) {
   if (!liste.length && !eigenes) return "";
-  // Knopf unter dem Text statt in der Zeile: Der lange Text des Knopfs ließe bei 375 px für die Angaben keinen Platz
+  // Je Gerät eine Listenzeile (D30); Knopf darin unter dem Text: Der lange Text des Knopfs ließe bei 375 px neben den Angaben keinen Platz
   const zeile = g => {
     const name = geraetName(g), vorgabe = g.eigener_name && !g.alt ? geraetVorgabe(g) : "";   // mit eigenem Namen steht die Vorgabe (Fassung, Gerät) darunter
-    return `<p class="sync-geraet"><b>${esc(name)}</b><br><small>${vorgabe ? esc(vorgabe) + "<br>" : ""}${g.erstellt ? "zuletzt synchronisiert " + esc(zeitpunktText(g.erstellt)) : "Stand unbekannt"}<br>Kennung ${esc(g.kurz)}${g.app ? `, Version <span class="geraet-version">${esc(versionText(g.app))}</span>` : ""}${g.abgemeldet ? ", abgemeldet" : ""}${g.veraltet ? `, <b>seit über ${esc(tage)} Tagen nichts Neues: entfernen?</b>` : ""}</small></p>
-    ${DEMO?.aktiv ? "" : `<div class="knoepfe"><button type="button" class="gef" ${kl("syncGeraetEntfernen", g.name, name, g.kurz)} aria-label="${esc(name)} (${esc(g.kurz)}) entfernen">Gerät entfernen</button></div>`}`;
+    return `<div class="zeile sync-eintrag"><p class="sync-geraet"><b>${esc(name)}</b><br><small>${vorgabe ? esc(vorgabe) + "<br>" : ""}${g.erstellt ? "zuletzt synchronisiert " + esc(zeitpunktText(g.erstellt)) : "Stand unbekannt"}<br>Kennung ${esc(g.kurz)}${g.app ? `, Version <span class="geraet-version">${esc(versionText(g.app))}</span>` : ""}${g.abgemeldet ? ", abgemeldet" : ""}${g.veraltet ? `, <b>seit über ${esc(tage)} Tagen nichts Neues: entfernen?</b>` : ""}</small></p>
+    ${DEMO?.aktiv ? "" : `<div class="knoepfe"><button type="button" class="gef" ${kl("syncGeraetEntfernen", g.name, name, g.kurz)} aria-label="${esc(name)} (${esc(g.kurz)}) entfernen">Gerät entfernen</button></div>`}</div>`;
   };
   return `<h3 class="unter">Geräte</h3>${DEMO?.aktiv && liste.length ? `<p class="hinweis">${SYNC_BEISPIEL}</p>` : ""}${eigenes ? syncEigenesHtml(eigenes, !DEMO?.aktiv) : ""}${liste.map(zeile).join("")}${liste.length ? `<p class="hinweis">${SYNC_GERAET_NEU}</p>` : ""}`;
 }
 // Liste „Verbundene Handys“ an der Oberflächen-Freigabe (8794, seit 10.12.2026): Name grob (iPhone, iPad, Android-Handy), seit und zuletzt benutzt,
 // je Handy ein Knopf zum Abmelden; ohne Handy ein Hinweis. Alle Werte kommen aus der App und werden maskiert.
 function syncHandysHtml(liste) {
-  const zeile = h => `<p class="sync-geraet"><b>${esc(h.name)}</b><br><small>verbunden seit ${esc(zeitpunktText(h.seit))}<br>zuletzt benutzt ${esc(zeitpunktText(h.zuletzt))}</small></p>
-    <div class="knoepfe"><button type="button" class="gef" ${kl("syncHandyEntfernen", h.id, h.name)} aria-label="${esc(h.name)}, verbunden seit ${esc(zeitpunktText(h.seit))}, abmelden">Handy abmelden</button></div>`;
+  const zeile = h => `<div class="zeile sync-eintrag"><p class="sync-geraet"><b>${esc(h.name)}</b><br><small>verbunden seit ${esc(zeitpunktText(h.seit))}<br>zuletzt benutzt ${esc(zeitpunktText(h.zuletzt))}</small></p>
+    <div class="knoepfe"><button type="button" class="gef" ${kl("syncHandyEntfernen", h.id, h.name)} aria-label="${esc(h.name)}, verbunden seit ${esc(zeitpunktText(h.seit))}, abmelden">Handy abmelden</button></div></div>`;
   return `<h3 class="unter">Verbundene Handys</h3>${liste.length ? liste.map(zeile).join("") : `<p class="hinweis">Noch kein Handy verbunden.</p>`}`;
 }
 // ---- Sync mit anderen Geräten (nur in den lokalen Fassungen: Desktop, Android, iPhone)
@@ -711,13 +714,13 @@ async function lokalesNetzErlauben() {
   if (await lokalesNetzSichern()) { lokalesNetzHinweiseWeg(); return; }
   lokalesNetzEinstellungen();
 }
-// Karte „Eigener Server als Speicherort“ (Desktop, Android): Adresse, Anmeldung mit Benutzername und Passwort (das Passwort behält die App nicht), Abmelden.
+// Karte „Eigener Server als Speicherort“ (Desktop, Android): Adresse, Anmeldung mit Benutzername oder E-Mail und Passwort (das Passwort behält die App nicht), Abmelden.
 function syncServerKarte(s) {
   const anm = s.server_anmeldung || {};
   return `<div class="card"><h2>Eigener Server als Speicherort</h2>
       <label for="sync-server">Adresse des Servers</label><input type="url" id="sync-server" autocomplete="off" spellcheck="false" placeholder="Adresse wie im Browser" value="${esc(s.server || "")}">
       <p class="hinweis">Optional: Adresse der Zeiterfassung im Heimnetz, so wie im Browser. Geht auch mit IP und Port, auch über VPN.</p>
-      <label for="sync-s-benutzer">Benutzername (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label for="sync-s-benutzer">Benutzername oder E-Mail (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
       <label for="sync-s-passwort">Passwort beim Server (wird nicht gespeichert)</label><input type="password" id="sync-s-passwort" autocomplete="current-password">
       ${anm.fehler ? meldung(SERVER_ANMELDUNG_FEHLER[anm.fehler] || SERVER_ANMELDUNG_FEHLER.anmeldung) : ""}
       <div id="sync-srv-meldung" role="status"></div><div class="knoepfe"><button class="prim" ${kl("syncServer")}>Adresse speichern</button></div>
@@ -764,7 +767,7 @@ const WEGE = {
   browser: ["<b>Sync-Dateien von Hand</b> austauschen, zum Beispiel über iCloud Drive"],
   server: ["<b>Dieser Server ist der Speicherort:</b> Windows-App, Android-App und die Web-App fürs Handy synchronisieren über ihn"],
   fern: [],
-  anmeldedienst: ["<b>Windows-App und Android-App</b> synchronisieren mit diesem Server: dort unter „Synchronisieren“ Adresse, Benutzername und Passwort eintragen. Die Geräte stehen in den Einstellungen unter „Geräte und Anmeldung“, Karte „Meine Geräte“", "<b>iPhone und iPad</b>: in Safari die Adresse dieses Servers mit <b>/mobil/</b> am Ende öffnen, anmelden und „Zum Home-Bildschirm“ wählen. Diese Web-App synchronisiert über diesen Server"],
+  anmeldedienst: ["<b>Windows-App und Android-App</b> synchronisieren mit diesem Server: dort unter „Synchronisieren“ Adresse, Benutzername oder E-Mail und Passwort eintragen. Die Geräte stehen in den Einstellungen unter „Geräte und Anmeldung“, Karte „Meine Geräte“", "<b>iPhone und iPad</b>: in Safari die Adresse dieses Servers mit <b>/mobil/</b> am Ende öffnen, anmelden und „Zum Home-Bildschirm“ wählen. Diese Web-App synchronisiert über diesen Server"],
 };
 const WEGE_NICHT = {netz: "Direkt mit der Windows-App oder per Code geht es in der Web-App nicht: Der Browser lässt das nicht zu.", browser: "Per Code, Cloud-Ordner oder direkt mit der Windows-App geht es in der Web-App nicht: Der Browser lässt das nicht zu.",
   fern: "Du bedienst hier die Zeiterfassung auf deinem Rechner. Alles, was du einträgst, steht sofort dort: Es gibt nichts zu synchronisieren. Das Synchronisieren mit weiteren Geräten richtest du am Rechner ein."};
@@ -894,7 +897,7 @@ function neuSchalten(an) { speicher.s(NEU_ZEIGEN, an ? "" : NEU_AUS); }
 // Karte „Neu in dieser Version“ (Einstellungen, Aussehen): Schalter für dieses Gerät und Link auf die Neuigkeiten im Wiki.
 function neuKarte() {
   const an = speicher.l(NEU_ZEIGEN, "") !== NEU_AUS;
-  return `<div class="card"><h2>Neu in dieser Version</h2><div class="zeile"><span>Nach einem Update zeigen<br><small>kurzer Hinweis auf die Neuigkeiten, gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="neuSchalten" data-nur-geraet aria-label="Neu in dieser Version nach einem Update zeigen"></div><p>${wikiLink("Neuigkeiten im Wiki", NEU_WIKI)}</p></div>`;
+  return `<div class="card"><h2>Neu in dieser Version</h2><div class="zeile"><span>Nach einem Update zeigen<br><small>kurzer Hinweis auf die Neuigkeiten, gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="neuSchalten" data-nur-geraet aria-label="Neu in dieser Version nach einem Update zeigen"></div><div class="knoepfe">${wikiLink("Neuigkeiten im Wiki", NEU_WIKI, ' class="btn"')}</div></div>`;
 }
 // ---- Hilfen: Art-Wahl (Homeoffice ist vorausgewählt), Toast
 function artWahl(id, wert, frage) {
@@ -939,12 +942,12 @@ function jahresPrognoseHtml(p) {
     ? `Auch mit Büro an allen restlichen Tagen bleibt es über ${p.grenze ?? KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
     : `Es fehlen noch mindestens ${tage(p.noetig_tage)} Büro (etwa ${komma(p.noetig_je_woche)} pro Woche).`}`;
   else satz = `<b>${p.quote_ende}</b> am Jahresende. Noch <b>${p.reserve} Std.</b> (${tage(p.reserve_tage)}) HO-Luft bis ${p.grenze ?? KONFIG.ho_grenze} %.`;
-  // Markiert ist die Kachel, die genau die angezeigte Rechnung ist: von Hand gewählt oder Automatisch mit ganzer Zahl (gleiche Rechnung, gleiche Quote).
-  const kacheln = p.varianten.map(v => `<button type="button" class="${v.rot ? "rot" : ""} ${v.rate === p.rate ? "gew" : ""}" ${kl("bueroSetzen", String(v.rate))} aria-label="${tage(v.rate)} Büro pro Woche annehmen, Quote ${v.quote}${v.rot ? ", über der Grenze" : ""}"><b>${v.quote}</b><small>${tage(v.rate)}</small></button>`).join("");
   return `<div class="prognose ${p.status}"><span>Jahr ${p.jahr}</span><div>${satz}<br><small>Annahme: ${anzahl(p.restwochen, "Woche", "Wochen")} Rest, ${tage(p.rate)} Büro pro Woche${p.rate_hand ? "" : " (automatisch)"}, Rest Homeoffice.</small>
-    <span class="var-titel">Büro pro Woche (antippen, um die Annahme zu wählen):</span><div class="varianten">${kacheln}</div>
-    <button type="button" class="auto-knopf ${p.rate_hand ? "" : "gew"}" ${kl("bueroSetzen", "")}>Automatisch (${tage(p.rate_auto)} Büro, nach deinem Jahr)</button></div></div>`;
+    <span class="var-titel">Büro pro Woche (antippen, um die Annahme zu wählen):</span>${bueroWahlHtml(p)}</div></div>`;
 }
+// Kacheln „Büro pro Woche“ mit der Quote am Jahresende je Annahme und Knopf „Automatisch“ (Jahres-Prognose p; Monat im Kasten, Spielraum in der Jahr-Karte).
+// Markiert ist die Kachel, die genau die angezeigte Rechnung ist: von Hand gewählt oder Automatisch mit ganzer Zahl (gleiche Rechnung, gleiche Quote).
+const bueroWahlHtml = p => `<div class="varianten">${p.varianten.map(v => `<button type="button" class="${v.rot ? "rot" : ""} ${v.rate === p.rate ? "gew" : ""}" ${kl("bueroSetzen", String(v.rate))} aria-label="${tage(v.rate)} Büro pro Woche annehmen, Quote ${v.quote}${v.rot ? ", über der Grenze" : ""}"><b>${v.quote}</b><small>${tage(v.rate)}</small></button>`).join("")}</div><button type="button" class="auto-knopf ${p.rate_hand ? "" : "gew"}" ${kl("bueroSetzen", "")}>Automatisch (${tage(p.rate_auto)} Büro, nach deinem Jahr)</button>`;
 // Wählt die Annahme „Büro pro Woche“ der Jahres-Prognose (leer = automatisch).
 async function bueroSetzen(w) { try { await api("PUT", "/buero", {rate: w}); zeigen(); } catch (e) { toastFehler(e.message); } }
 
@@ -960,16 +963,20 @@ function ring(q, text, rot, grenze = KONFIG.ho_grenze) {
   const pt = (r, q2 = 0) => `${(64 + r * sx + q2 * nx).toFixed(1)},${(64 + r * sy + q2 * ny).toFixed(1)}`;
   // Zahl der Grenze (Sichtung 10.12.2026: Bedeutung nicht nur über die Form, WCAG 1.4.1) in der Ecke des Quadrats, die der Marke am nächsten liegt und
   // das Dreieck nicht trifft: Nur in den Ecken ist zwischen Bahn und Rand Platz für eine Zeile, und so ragt sie nie über den Rand einer schmalen Karte.
-  // Ecken als Grundlinie, Text am Rand ausgerichtet; RING_ZAHL_HALB und RING_ZAHL_HOCH: halbe Breite und Höhe von „100 %“ samt Luft.
-  const RING_ZAHL_HALB = 15, RING_ZAHL_HOCH = 11, RING_ZAHL_LUFT = 3, RING_ECKEN = [[1, 9, "start"], [127, 9, "end"], [1, 126, "start"], [127, 126, "end"]];
+  // Text am Rand ausgerichtet und mit seinem Schriftkasten an der Kante des Quadrats, an der er steht (dominant-baseline). So wächst er bei
+  // Text-Zoom des Geräts (Schrift 200 %) nur nach innen; vorher ragte „80 %“ oben an den Kartenrand (N17 c). RING_ZAHL_HALB und RING_ZAHL_HOCH: halbe
+  // Breite und Höhe von „100 %“ samt Luft.
+  const RING_ZAHL_HALB = 15, RING_ZAHL_HOCH = 11, RING_ZAHL_LUFT = 3, RING_ECKEN = [[1, 1, "start"], [127, 1, "end"], [1, 127, "start"], [127, 127, "end"]];
+  const oben = e => e[1] < 64;
   const dreieck = [[RING_SPITZE, 0], [RING_BASIS, RING_BASIS_HALB], [RING_BASIS, -RING_BASIS_HALB]].map(([r, q2]) => [64 + r * sx + q2 * nx, 64 + r * sy + q2 * ny]);
   const mitte = ([x, , anker]) => x + (anker === "start" ? RING_ZAHL_HALB : -RING_ZAHL_HALB);   // am Rand ausgerichtet: ragt nie seitlich aus dem Quadrat
-  const frei = e => !dreieck.some(([px, py]) => Math.abs(px - mitte(e)) <= RING_ZAHL_HALB && py >= e[1] - RING_ZAHL_HOCH && py <= e[1] + RING_ZAHL_LUFT);
+  const [vonY, bisY] = [e => e[1] - (oben(e) ? RING_ZAHL_LUFT : RING_ZAHL_HOCH), e => e[1] + (oben(e) ? RING_ZAHL_HOCH : RING_ZAHL_LUFT)];   // Höhe der Zahl in der Ecke
+  const frei = e => !dreieck.some(([px, py]) => Math.abs(px - mitte(e)) <= RING_ZAHL_HALB && py >= vonY(e) && py <= bisY(e));
   const naehe = e => Math.hypot(mitte(e) - 64 - RING_BASIS * sx, e[1] - 64 - RING_BASIS * sy);
-  const ecken = [...RING_ECKEN].sort((a, b) => naehe(a) - naehe(b)), [tx, ty, anker] = ecken.find(frei) ?? ecken[0];
+  const ecken = [...RING_ECKEN].sort((a, b) => naehe(a) - naehe(b)), ecke = ecken.find(frei) ?? ecken[0], [tx, ty, anker] = ecke;
   return `<div class="ring ${rot ? "rot" : ""}"><svg viewBox="0 0 128 128" aria-hidden="true"><circle class="bahn" cx="64" cy="64" r="${RING_R}"/>
     ${p > 0 ? `<circle class="fort" cx="64" cy="64" r="${RING_R}" stroke-dasharray="${(U * p).toFixed(1)} ${U.toFixed(1)}"/>` : ""}</svg>
-    ${mitGrenze() ? `<svg class="m80" viewBox="0 0 128 128" aria-hidden="true"><polygon points="${pt(RING_SPITZE)} ${pt(RING_BASIS, RING_BASIS_HALB)} ${pt(RING_BASIS, -RING_BASIS_HALB)}"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}">${grenze} %</text></svg>` : ""}
+    ${mitGrenze() ? `<svg class="m80" viewBox="0 0 128 128" aria-hidden="true"><polygon points="${pt(RING_SPITZE)} ${pt(RING_BASIS, RING_BASIS_HALB)} ${pt(RING_BASIS, -RING_BASIS_HALB)}"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}" dominant-baseline="text-${oben(ecke) ? "before" : "after"}-edge">${grenze} %</text></svg>` : ""}
     <div class="mitte"><b>${text}</b><small>HO-Quote</small>${mitGrenze() ? `<span class="sr">, Grenze ${grenze} %</span>` : ""}</div></div>`;
 }
 // Öffnet das Eintragen für heute (springt vorher in den aktuellen Monat).

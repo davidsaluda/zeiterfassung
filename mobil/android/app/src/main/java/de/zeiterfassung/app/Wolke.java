@@ -26,7 +26,8 @@ import java.util.regex.Pattern;
  * des Geräts; sie öffnet selbst keine Verbindung und braucht kein Konto.
  *
  * Regeln: Eigene Dateien (Sicherungen dieses Geräts, eigene Sync-Datei) gehen hinauf, und was lokal aufgeräumt wurde, verschwindet auch im
- * Ordner. Dateien anderer Geräte kommen herunter. Andere Dateien im Ordner fasst die App nicht an.
+ * Ordner. Dateien anderer Geräte kommen herunter; entfernt die App eine fremde Sync-Datei (Gerät entfernen) und hat das andere Gerät sie seitdem nicht
+ * geändert, verschwindet sie auch im Ordner. Andere Dateien im Ordner fasst die App nicht an.
  */
 final class Wolke {
     private static final String TAG = "Zeiterfassung";
@@ -153,6 +154,9 @@ final class Wolke {
                         DocumentsContract.deleteDocument(r, quelle);    // lokal aufgeräumt: auch im Ordner entfernen
                         neu.remove("auf:" + name);
                     }
+                } else if (SYNC_DATEI.matcher(name).matches() && !hier.containsKey(name) && e.getValue()[1].equals(merker.getString("ab:" + name, null))) {
+                    DocumentsContract.deleteDocument(r, quelle);    // lokal entfernt (Gerät entfernen), seit dem Herunterladen unverändert: auch im Ordner
+                    neu.remove("ab:" + name);
                 } else if (!hier.containsKey(name) || !e.getValue()[1].equals(merker.getString("ab:" + name, ""))) {
                     File teil = new File(lokal, name + ".teil");        // Dateien anderer Geräte herunter: erst fertig schreiben, dann umbenennen
                     try (InputStream ein = r.openInputStream(quelle); OutputStream aus = new FileOutputStream(teil)) {

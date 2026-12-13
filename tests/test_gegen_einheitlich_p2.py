@@ -290,10 +290,10 @@ class EinrichtungFelder(unittest.TestCase):
     def test_schritt_0_ohne_schrittzahl(self):
         self.assertNotIn("Schritt ", self.karte(0))
 
-    def test_letzter_schritt_fertig_vorn(self):
+    def test_letzter_schritt_fertig_zuletzt(self):
         html = self.karte(6)                                           # Schritt 6 „Seit wann erfasst du hier?“ (U5) ist der letzte
         knoepfe = re.findall(r'data-klick="(einrichtung\w+)"', html)
-        self.assertEqual(knoepfe, ["einrichtungFertig", "einrichtungFertig", "einrichtungZurueck", "einrichtungUeberspringen"])   # zuerst „Fertig, dann zu den Startwerten“ im Schritt
+        self.assertEqual(knoepfe, ["einrichtungFertig", "einrichtungZurueck", "einrichtungUeberspringen", "einrichtungFertig"])   # zuerst „Fertig, dann zu den Startwerten“ im Schritt, „Fertig“ zuletzt (D36)
         self.assertIn('class="prim" data-klick="einrichtungFertig"', html)
 
     def test_ohne_grenze_vier_schritte(self):

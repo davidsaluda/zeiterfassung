@@ -1,7 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Routen der Zeiten (aus server.py geschnitten, Runde 1.4): GET und POST /api/stempel, GET /api/woche/<jahr>/<kw>,
 GET und PUT /api/gleitzeit, PUT /api/freizeit, GET /api/freizeit/verlauf, PUT /api/tag, POST /api/tage, GET /api/planung, POST /api/planung/vorschau
-und /api/planung, DELETE /api/planung/<von>_<bis>_<art>, POST /api/krank/vorschau und /api/krank, POST /api/rueckgaengig und /api/rueckgaengig/ende, GET /api/papierkorb und POST /api/papierkorb/wiederherstellen;
+und /api/planung, DELETE /api/planung/<von>_<bis>_<art>, POST /api/krank/vorschau und /api/krank, POST /api/rueckgaengig und /api/rueckgaengig/ende, GET /api/papierkorb, POST /api/papierkorb/wiederherstellen und /api/papierkorb/loeschen;
 dazu tag_speichern, tage_import, krank_phase, attest_fuer_phase.
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
@@ -210,6 +210,7 @@ def tag_speichern(db: Db, p: dict, buendel: Vormerkung = None, jetzt: datetime =
             raise Fehler(str(e))
     else:
         kommen, gehen, pause, ho, dst, liste = _kommen_gehen(p, ho, dst, d, freigabe, buendel is not None)
+    summe = (ho or 0) + (dst or 0)
     notiz = notiz_bereinigen(str(p.get("notiz", "") or ""))[:regeln.NOTIZ_MAX]      # Steuerzeichen machen Word- und Excel-Dateien ungültig
     if notizen.ueberfluessig(art, notiz):
         notiz = ""
@@ -227,41 +228,19 @@ def tag_speichern(db: Db, p: dict, buendel: Vormerkung = None, jetzt: datetime =
     bestand = _bestand_zaehlt_nicht(db, d, art, alt)
     if art in regeln.WERKTAG_ARTEN + regeln.GANZE_TAGE and not bestand:
         try:
-            regeln.ganzen_tag_pruefen(d, art, (ho or 0) + (dst or 0), set(db.jahr_einstellung(d.year)["eigene_frei"]), db.abschnitte(),
+            regeln.ganzen_tag_pruefen(d, art, summe, set(db.jahr_einstellung(d.year)["eigene_frei"]), db.abschnitte(),
                                       _arten_im_jahr(db, d, buendel), db.startwerte_lesen())
         except konfig.Meldung as e:
             raise Fehler(str(e))
     if art == "angespart" and bestand:
         konto = alt.konto                               # der alte Tag behält sein Konto; er zählt nicht (regeln.zaehlt_werktag_art)
     elif art == "angespart":
-        genommen = bericht.angespart_genommen(db, ohne=d)
-        for x in buendel or ():                         # Planen in einem Zug: die Tage davor zählen mit, sonst bekäme jeder Tag dasselbe Konto
-            if x[3] == "angespart" and x[5]:
-                genommen[x[5]] = genommen.get(x[5], 0) + 1
-        alle = bericht.konten(db, d.year)
-        verf = ur.buchbar(alle, d, genommen)
-        spaeter = ur.erst_ab(alle, d, genommen)
-        try:
-            wunsch = int(p.get("konto") or 0)
-        except (TypeError, ValueError):
-            raise Fehler("Konto: Herkunftsjahr als Zahl")
-        if wunsch:
-            if wunsch not in verf:
-                if spaeter and spaeter.herkunft == wunsch:
-                    raise Fehler(ERST_AB.format(herkunft=wunsch, ab=spaeter.zuschlag_ab.strftime("%d.%m.%Y")))
-                raise Fehler(f"Konto {wunsch} hat keinen freien Tag für {d.year}")
-            konto = wunsch
-        else:
-            konto = ur.naechstes_konto(verf)
-            if konto is None and spaeter:
-                raise Fehler(ERST_AB.format(herkunft=spaeter.herkunft, ab=spaeter.zuschlag_ab.strftime("%d.%m.%Y")))
-            if konto is None:
-                raise Fehler(f"Kein angesparter Urlaub verfügbar (unter „{konfig.urlaub_seite()} → Erweitert“ ein Konto anlegen)")
-    befreit = _befreit(p, d, (ho or 0) + (dst or 0), art, db, alt.befreit if alt else 0)
-    if (ho or 0) + (dst or 0) > regeln.TAG_MIN:
-        raise Fehler(f"{regeln.TAG_VOLL}; eingetragen wären {fmt_hhmm((ho or 0) + (dst or 0))} am {d.strftime('%d.%m.%Y')}")
-    if regeln.zehn_stunden_fehler(d, (ho or 0) + (dst or 0), freigabe):
-        raise Fehler(stempel.ueber_grenze_text(d, (ho or 0) + (dst or 0)))
+        konto = _angespart_konto(db, p, d, buendel)
+    befreit = _befreit(p, d, summe, art, db, alt.befreit if alt else 0)
+    if summe > regeln.TAG_MIN:
+        raise Fehler(f"{regeln.TAG_VOLL}; eingetragen wären {fmt_hhmm(summe)} am {bericht.de(d)}")
+    if regeln.zehn_stunden_fehler(d, summe, freigabe):
+        raise Fehler(stempel.ueber_grenze_text(d, summe))
     try:
         stempel.neben_der_uhr(db, d, stempel.spannen(liste, kommen, gehen, d), jetzt or datetime.now())
     except konfig.Meldung as e:
@@ -276,6 +255,36 @@ def tag_speichern(db: Db, p: dict, buendel: Vormerkung = None, jetzt: datetime =
     if art in regeln.KRANK and (attest or (alt and alt.attest)):
         attest_fuer_phase(db, d, attest)       # Attest gilt für alle zusammenhängenden Kranktage; Löschen räumt die ganze Phase
     return {"ok": True, "konto": konto}
+
+
+def _angespart_konto(db: Db, p: dict, d: date, buendel: Vormerkung = None) -> int:
+    """Konto (Herkunftsjahr) für einen Tag Angesparten Urlaub: das Wunschkonto aus p["konto"], sonst das älteste mit freiem Tag
+    (ur.naechstes_konto). Vorgemerkte Tage im buendel zählen als genommen. Fehler 400, wenn das Konto keine Zahl ist, keinen freien Tag hat
+    oder erst nach der Frist des Resturlaubs nutzbar ist (ERST_AB)."""
+    genommen = bericht.angespart_genommen(db, ohne=d)
+    for x in buendel or ():                         # Planen in einem Zug: die Tage davor zählen mit, sonst bekäme jeder Tag dasselbe Konto
+        if x[3] == "angespart" and x[5]:
+            genommen[x[5]] = genommen.get(x[5], 0) + 1
+    alle = bericht.konten(db, d.year)
+    verf = ur.buchbar(alle, d, genommen)
+    spaeter = ur.erst_ab(alle, d, genommen)
+    try:
+        wunsch = int(p.get("konto") or 0)
+    except (TypeError, ValueError):
+        raise Fehler("Konto: Herkunftsjahr als Zahl")
+    if wunsch:
+        if wunsch not in verf:
+            if spaeter and spaeter.herkunft == wunsch:
+                raise Fehler(ERST_AB.format(herkunft=wunsch, ab=bericht.de(spaeter.zuschlag_ab)))
+            raise Fehler(f"Konto {wunsch} hat keinen freien Tag für {d.year}")
+        konto = wunsch
+    else:
+        konto = ur.naechstes_konto(verf)
+        if konto is None and spaeter:
+            raise Fehler(ERST_AB.format(herkunft=spaeter.herkunft, ab=bericht.de(spaeter.zuschlag_ab)))
+        if konto is None:
+            raise Fehler(f"Kein angesparter Urlaub verfügbar (unter „{konfig.urlaub_seite()} → Erweitert“ ein Konto anlegen)")
+    return konto
 
 
 def _befreit(p: dict, d: date, gearbeitet: int, art: str, db: Db, bisher: int) -> int:
@@ -314,6 +323,15 @@ def aus_papierkorb(db: Db, nr) -> dict:
         t = _tag_von(db, date.fromisoformat(r["datum"]))
         if t and t.art in regeln.KRANK and t.attest:
             attest_fuer_phase(db, t.datum, t.attest)
+    return r
+
+
+def aus_papierkorb_loeschen(db: Db, nr) -> dict:
+    """POST /api/papierkorb/loeschen: löscht den Eintrag endgültig (papierkorb.endgueltig_loeschen) und vergisst ein Rückgängig für seinen Tag,
+    damit der Tag danach nicht doch über die Leiste zurückkommt. Rückgabe {"ok", "datum"}, Fehler wie papierkorb.endgueltig_loeschen."""
+    with db.lock:
+        r = papierkorb.endgueltig_loeschen(db, nr)
+        rueckgaengig.tag_vergessen(db, r["datum"], r.pop("nachher"))
     return r
 
 
@@ -377,10 +395,11 @@ def tage_import(db: Db, p: dict, jetzt: datetime = None) -> dict:
     return {"ok": True, "tage": len(buendel)}
 
 
-def _merken(db: Db, text: str, aufnahme: dict, stempel_alt: dict = None):
+def _merken(db: Db, text: str, aufnahme: dict, stempel_alt: dict = None, meta: dict = None):
     """Merkt das Rückgängig einer Aktion (rueckgaengig.merken), ohne die Tage, die sie geschrieben, aber nicht verändert hat.
-    Eingaben: Text der Leiste, {iso: (vorher, nachher)} aus db.aufnahme(), beim Gehen die alte Stempeluhr. Rückgabe: {"id", "text"} oder None."""
-    return rueckgaengig.merken(db, text, {iso: paar for iso, paar in aufnahme.items() if paar[0] != paar[1]}, stempel_alt)
+    Eingaben: Text der Leiste, {iso: (vorher, nachher)} aus db.aufnahme(), beim Gehen die alte Stempeluhr, meta wie rueckgaengig.merken.
+    Rückgabe: {"id", "text"} oder None."""
+    return rueckgaengig.merken(db, text, {iso: paar for iso, paar in aufnahme.items() if paar[0] != paar[1]}, stempel_alt, meta=meta)
 
 
 def _tag_von(db: Db, d: date):
@@ -389,16 +408,18 @@ def _tag_von(db: Db, d: date):
 
 
 def tag_mit_rueckgaengig(db: Db, p: dict) -> dict:
-    """PUT /api/tag: speichert den Tag wie tag_speichern und merkt das Rückgängig, auch für die Tage der Krank-Phase, deren Attest mitgeändert wurde.
+    """PUT /api/tag: speichert den Tag wie tag_speichern und merkt das Rückgängig (samt den Einträgen des Tages), auch für die Tage der Krank-Phase,
+    deren Attest mitgeändert wurde.
     Hat das Speichern den Tag geleert oder einen Eintrag entfernt, kommt der Stand davor in den Papierkorb (papierkorb.ablegen).
     Rückgabe: wie tag_speichern, dazu "rueckgaengig" ({"id", "text"} oder None). Fehler 400 wie tag_speichern; dann ist nichts gemerkt."""
     d = _datum(p.get("datum"))
+    schluessel = stempel.EINTRAEGE_META.format(d.isoformat())
     with db.aufnahme() as aufnahme:
-        eintraege = stempel.eintraege(db, _tag_von(db, d))
+        eintraege, liste_vorher = stempel.eintraege(db, _tag_von(db, d)), db.meta_lesen(schluessel)
         r = tag_speichern(db, p)
         vorher, nachher = aufnahme.get(d.isoformat(), (None, None))
         papierkorb.ablegen(db, d.isoformat(), vorher, nachher, eintraege, len(stempel.eintraege(db, _tag_von(db, d))))
-    return {**r, "rueckgaengig": _merken(db, GESPEICHERT if nachher else GELEERT, aufnahme)}
+    return {**r, "rueckgaengig": _merken(db, GESPEICHERT if nachher else GELEERT, aufnahme, meta={schluessel: liste_vorher})}
 
 
 def planen(db: Db, art: str, vorschau: dict, angespart: int = 0, attest: str = "") -> dict:
@@ -622,6 +643,11 @@ class ZeitenRouten:
         if m == "POST" and p == "/api/papierkorb/wiederherstellen":
             try:
                 return aus_papierkorb(db, self._body().get("id"))
+            except papierkorb.PapierkorbFehler as e:
+                raise Fehler(str(e), e.status)
+        if m == "POST" and p == "/api/papierkorb/loeschen":
+            try:
+                return aus_papierkorb_loeschen(db, self._body().get("id"))
             except papierkorb.PapierkorbFehler as e:
                 raise Fehler(str(e), e.status)
         return NICHT_ZUSTAENDIG

@@ -2,7 +2,7 @@
 // Zustände der Seite krank für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {SONDER_ZUSTAND} from "./gemeinsam.mjs";
+import {PLAN_UEBER_FUSS, SONDER_ZUSTAND} from "./gemeinsam.mjs";
 
 // Seite Krank mit vorgetäuschter Antwort von GET /krank/<Jahr> (nur angezeigt, nichts gespeichert); mehr ersetzt Felder der leeren Antwort.
 const KRANK_ALS = mehr => `const echt = api; api = (m, p, b) => m === "GET" && String(p).startsWith("/krank/") ? Promise.resolve({jahr, kranktage: 0, krank_start: 0, attest: 0, im_dienst: 0,
@@ -35,6 +35,18 @@ const KID_TAGE = [2, 3, 4, 5, 6].map(i => ({datum: `2026-03-0${i}`, ho: "", dst:
 const KID_SPEICHERN = `window.__attestPut = []; const __vor = api; api = (m, p, b) => m === "GET" && p === "/monat/2026/3" ? Promise.resolve({tage: ${JSON.stringify(KID_TAGE)}})
   : m === "PUT" && p === "/tag" ? (window.__attestPut.push(b.datum), Promise.resolve({ok: true})) : __vor(m, p, b);`;
 
+
+// N11 (Auftrag 12.12.2026): Kennzahlen als Zeilen und Phasen aller Art: ohne Attest mit „Krank im Dienst“ am ersten Tag und langer Notiz,
+// mit Attest über die Monatsgrenze, Attest fehlt, nur „Krank im Dienst“; dazu die Warnkarte
+const TAG = (wt, datum, zaehlt = true, dienst = false) => ({wt, datum, zaehlt, dienst});
+const WOCHE = (tag, monat) => ["Mo", "Di", "Mi", "Do", "Fr"].map((wt, i) => TAG(wt, `${String(tag + i).padStart(2, "0")}.${monat}.`));
+const GEMISCHT = {kranktage: 16, attest: 10, ohne_attest: 6, im_dienst: 2, attest_fehlt: 1, phasen: [
+  {...PHASE("2026-11-30", "2026-12-02", "ohne"), tage: 2, im_dienst: 1, notiz: "Erkältung, Arzttermin am Mittwoch",
+    tage_liste: [TAG("Mo", "30.11.", false, true), TAG("Di", "01.12."), TAG("Mi", "02.12.")]},
+  {...PHASE("2026-09-28", "2026-10-09", "attest"), tage: 10, attest: "29.09.2026", tage_liste: [...WOCHE(28, "09").slice(0, 3), TAG("Do", "01.10."), TAG("Fr", "02.10."), ...WOCHE(5, "10")]},
+  {...PHASE("2026-05-04", "2026-05-07", "fehlt"), tage: 4, tage_liste: WOCHE(4, "05").slice(0, 4)},
+  {...PHASE("2026-04-13", "2026-04-13", "dienst"), tage: 0, im_dienst: 1, tage_liste: [TAG("Mo", "13.04.", false, true)]}]};
+
 export const DEMO = [
   ["krank/attest-nachtragen", "krank", `${KRANK_ALS(ATTEST_PHASEN)}
     const knoepfe = document.querySelectorAll("#inhalt [data-klick=attestBlatt]");
@@ -55,13 +67,26 @@ export const DEMO = [
   ["krank/eintragen-blatt", "krank", `${KRANK_WAEHLEN} for (let i = 0; i < 50 && !document.querySelector("#pl-vorschau[data-fertig]"); i++) await new Promise(z => setTimeout(z, 100));
     if (document.querySelector("#blatt h3")?.textContent !== "Krank eintragen") throw new Error("Blatt heißt nicht „Krank eintragen“");
     if (!document.querySelector("#blatt #pl-attest")) throw new Error("Feld Attest-Datum fehlt");
-    if (document.querySelector("#blatt #pl-art")) throw new Error("Art-Wahl der Urlaubsplanung im Krank-Blatt");
+    if (document.querySelector("#blatt #pl-art")) throw new Error("Art-Wahl der Urlaubsplanung im Krank-Blatt"); ${PLAN_UEBER_FUSS}
     if (!document.querySelector("#pl-vorschau").innerText.includes("Arbeitstag")) throw new Error("Vorschau ohne Arbeitstage");`],
+  ["krank/phasen-gemischt", "krank", `${KRANK_ALS(GEMISCHT)}
+    if (document.querySelector("#inhalt .raster")) throw new Error("Kennzahlen noch als Raster statt als Zeilen");
+    if (document.querySelectorAll("#inhalt .phase-tage .dienst").length !== 2) throw new Error("Tage „Krank im Dienst“ nicht als eigene Markierung");
+    if ([...document.querySelectorAll("#inhalt .phase-tage span")].some(e => getComputedStyle(e).textDecorationLine.includes("line-through"))) throw new Error("Tag durchgestrichen");
+    if (document.querySelectorAll("#inhalt .phase-mit-attest [data-klick=attestBlatt]").length !== 2) throw new Error("Knopf „Attest-Datum eintragen“ nicht in der Kachel");
+    // Fund K1 (13.12.2026): Textknopf ohne Rahmen und Grund in der Handlungsfarbe, Tippfläche 44 px
+    for (const b of document.querySelectorAll("#inhalt .phase-mit-attest [data-klick=attestBlatt]")) { const st = getComputedStyle(b);
+      if (parseFloat(st.borderTopWidth) > 0 || st.backgroundColor !== "rgba(0, 0, 0, 0)") throw new Error("Knopf „Attest-Datum eintragen“ mit Rahmen oder Fläche");
+      if (b.getBoundingClientRect().height < 44) throw new Error("Knopf „Attest-Datum eintragen“ unter 44 px"); }
+    for (const e of document.querySelectorAll("#inhalt .phase-tage > span")) { const [wt, d] = e.textContent.split(" "), [t, m] = d.split(".");
+      if (["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"][new Date(2026, m - 1, +t).getDay()] !== wt) throw new Error("Wochentag passt nicht zum Datum 2026: " + e.textContent); }`],
+  ["krank/leer", "krank", `${KRANK_ALS({})}
+    if (!document.querySelector("#inhalt .phasen .leer")) throw new Error("Leerzustand der Phasen fehlt");`],
   ["krank/phase-frei", "krank", `${KRANK_ALS({phasen: [PHASE_FREI]})}
     if (!document.querySelector("#inhalt").innerText.includes("zählt nicht (kein Arbeitstag)")) throw new Error("Status frei fehlt");`],
   ["krank/vor-beginn", "krank", `${KRANK_ALS({kranktage: 4, krank_start: 4, liste: VOR_BEGINN})}
     if (!document.querySelector("#inhalt .card.vor-beginn")) throw new Error("Einträge vor Beginn fehlen");
-    if (!document.querySelector("#inhalt .raster").innerText.includes("aus Startwerten")) throw new Error("Kennzahl „aus Startwerten“ fehlt");`],
+    if (!document.querySelector("#inhalt").innerText.includes("aus Startwerten")) throw new Error("Kennzahl „aus Startwerten“ fehlt");`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("krank")];

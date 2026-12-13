@@ -65,6 +65,13 @@ class BlattVorlage(unittest.TestCase):
         self.assertIn("border:0", karte)
         self.assertIn("border-top:1pxsolidvar(--line)", karte)
 
+    def test_erster_abschnitt_ohne_zweite_linie(self):
+        """D7 (Auftrag 12.12.): Die Linie des klebenden Kopfs trennt schon; der erste Abschnitt direkt darunter (Tag-Blatt .tb-karte,
+        Eintrag-Blatt .e-block) zeichnet sonst eine zweite Linie 16 px tiefer."""
+        erster = regel("#blatt .blatt-kopf+:is(.tb-karte,.e-block)")
+        self.assertIn("border-top:0", erster)
+        self.assertIn("margin-top:0", erster)
+
     def test_hinweis_unter_dem_feld(self):
         """Die Erklärung im Etikett (Attest, Dienstbefreiung) steht unter dem Feld in 13 px."""
         hinweis = regel(":is(#befreit-zeile,#attest-zeile) label small")
@@ -72,7 +79,19 @@ class BlattVorlage(unittest.TestCase):
         self.assertIn("font-size:var(--schrift-3)", hinweis)
 
     def test_tag_leeren_abgesetzt(self):
-        self.assertIn("border-top", regel("#blatt .knopf-weg.ueber"))
+        """„Tag leeren“ abgesetzt durch eine Linie; D13 (Auftrag 12.12.): ohne Radius, sonst hat die Linie runde Enden wie ein Kasten."""
+        ueber = regel("#blatt .knopf-weg.ueber")
+        self.assertIn("border-top", ueber)
+        self.assertIn("border-radius:unset", ueber)
+
+    def test_planblatt_knoepfe_zuletzt(self):
+        """D15 (Auftrag 12.12.): Nur das letzte Kind wird zum festen Fuß (blattVorlage). Im Blatt „Urlaub planen“/„Krank eintragen“
+        stand der Hinweis nach der Knopfreihe, die Reihe klebte nicht unten und der Hinweis wurde an der Blattkante abgeschnitten."""
+        vorlage = block(lesen("bausteine/planblatt.js"), "async function planBlattZeichnen(")
+        vorlage = vorlage[vorlage.index("blatt(`"):]
+        vorlage = vorlage[:vorlage.index("`);")]
+        self.assertLess(vorlage.index("Wochenenden, Feiertage"), vorlage.index('<div class="knoepfe">'))
+        self.assertTrue(vorlage.rstrip().endswith("</div>"), "die Knopfreihe ist das letzte Kind")
 
 
 @MIT_NODE
@@ -198,6 +217,13 @@ class MonatRaster(unittest.TestCase):
     def test_leerzellen_ohne_hoehe(self):
         self.assertIn("min-height:0", regel(".kz.leer"))
 
+    def test_buchstabe_und_stunden_12px(self):
+        """D8 (12.12.2026): Buchstabe und Stunden tragen den Inhalt der Zelle; 11 px war am Handy schlecht lesbar, 12 px ist die Untergrenze."""
+        self.assertIn("font-size:var(--schrift-2)", regel(".kz .art-k"))
+        stunden = regel(".kz small")
+        self.assertIn("font-size:var(--schrift-2)", stunden)
+        self.assertIn("font-variant-numeric:tabular-nums", stunden)   # 08:30 und 07:48 gleich breit, die Spalte springt nicht
+
 
 @MIT_NODE
 class MonatKarten(unittest.TestCase):
@@ -257,6 +283,23 @@ class GleitzeitAchse(unittest.TestCase):
              "punkte": [{"datum": f"2026-11-{2 + i:02d}", "saldo_min": m} for i, m in enumerate(werte)]}
         return node(GZ, f"gzBildSvg({json.dumps(v)}, 360)", vorher=STUBS + ZEIT_HELFER)
 
+    def test_grenztext_frei_von_kw_texten_bei_grosser_schrift(self):
+        """Fund G1 (13.12.2026): Bei 24 px stieß „Grenze −40:00“ (Text über der unteren Grenzlinie) an „KW 47“ darunter. Die Kästen der Texte
+        (wie der Browser sie misst: Segoe UI 1,08 über, 0,25 unter der Grundlinie) halten senkrecht mindestens 2 px Abstand, auch der Pfeiltext
+        unten; Kachel und Karte."""
+        schrift = 24
+        kasten = lambda y: (float(y) - 1.08 * schrift, float(y) + 0.25 * schrift)
+        faelle = {"linie": ([-2300, -600, -2300], 2400, 2400), "pfeil": ([0, 60, 120], 2400, 2400)}
+        for name, (werte, plus, minus) in faelle.items():
+            v = {"art": "woche", "von": "2026-11-02", "bis": "2026-11-20", "plus_min": plus, "minus_min": minus,
+                 "punkte": [{"datum": f"2026-11-{2 + i * 9:02d}", "saldo_min": m} for i, m in enumerate(werte)]}
+            for kachel in ("true", "false"):
+                bild = node(GZ, f"gzBildSvg({json.dumps(v)}, 360, {schrift}, {schrift}, {kachel})", vorher=STUBS + ZEIT_HELFER)
+                kw = min(kasten(y)[0] for y in re.findall(r'<g class="kw[^"]*">.*?<text x="[\d.]+" y="([\d.]+)"', bild))
+                unten = max(kasten(y)[1] for y in re.findall(r'class="grenze-(?:text|pfeil)" x="[\d.]+" y="([\d.]+)"', bild))
+                with self.subTest(name, kachel=kachel):
+                    self.assertLessEqual(unten + 2, kw)
+
     def test_pfeil_statt_linie(self):
         bild = self.bild([0, 60, 120])
         self.assertNotIn('class="grenze"', bild)
@@ -296,6 +339,15 @@ class JahrBreit(unittest.TestCase):
 
     def test_karte_zwei_spalten(self):
         self.assertIn("display:grid;grid-template-columns", regel("body[data-design=web] .jahr-karte"))
+
+    def test_grenzlinie_beschriftung_lesbar(self):
+        """D23 (Auftrag 12.12.2026): die Deckkraft der Grenzlinie traf auch ihr Etikett „80 %“ (rund 3,3:1 statt AA 4,5:1).
+        Abgeschwächt wird nur der Strich; das Etikett steht wie die Grenze im Gleitzeit-Verlauf in --tx-2 und --schrift-2."""
+        linie, etikett = regel(".balken .linie"), regel(".balken .linie small")
+        self.assertNotIn("opacity", linie)
+        self.assertIn("border-top:2pxdashedcolor-mix(insrgb,var(--rot)55%,transparent)", linie)
+        self.assertIn("color:var(--tx-2)", etikett)
+        self.assertIn("font-size:var(--schrift-2)", etikett)
 
 
 def hilfe(schluessel: str) -> str:
@@ -517,6 +569,37 @@ class NacharbeitRunde2(unittest.TestCase):
             text = f.read()
         self.assertIn("Nachgezogen in der Nacharbeit: Hilfe `monat_raster`, `pausenleiste`, `wochenziel`, `jahresrueckblick`, README und ENTWICKLER (Blattvorlage). Offen: Wiki-Bilder.", text)
         self.assertNotIn("Achse passt sich an, Pfeil am Rand", text)
+
+
+class PassendRest2(unittest.TestCase):
+    """Funde D12, D16 und D39 (Auftrag 12.12.): Abstände und Raster passend zum Design, Rechner und Handy getrennt."""
+
+    def test_tag_daneben_knoepfe_untereinander(self):
+        """D12: In der Spalte am Rechner (318 px) war „Speichern“ schmaler als „Änderungen verwerfen“; gleich breit nebeneinander passt der
+        Nebenknopf nicht in eine Zeile, ein nacktes „Verwerfen“ ist ausgeschlossen (blatt.js). Darum untereinander, Speichern oben über die volle Breite."""
+        self.assertIn("flex-direction:column", regel("body[data-design=web] #tag-daneben>.card>.knoepfe"))
+
+    def test_planblatt_art_am_handy_zwei_spalten(self):
+        """D16: Vier lange Arten brachen am Handy 3+1 um, „Sonderurlaub“ stand allein über die volle Breite; jetzt ein Raster mit 2 gleichen Spalten."""
+        art = regel("#pl-art")
+        self.assertIn("display:var(--plan-art-raster,flex)", art)
+        self.assertIn("--plan-art-raster:grid", regel("body[data-design=handy]"))
+        self.assertIn("grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr))", art)   # 2 Spalten, bei großer Schrift eine (200 %: „Erholungsurlaub“ ragte in den Nachbarn)
+
+    def test_ueber_app_nur_am_handy_eingerueckt(self):
+        """D39: Im Web hat die Karte schon ihren Innenabstand; die 16 px Einrückung gelten nur am Handy (Karte ohne Innenabstand)."""
+        self.assertEqual("margin:0var(--kasten-einzug,0px)var(--a-2)", regel(".card>.ueber-app"))
+        self.assertIn("--kasten-einzug:var(--a-4)", regel("body[data-design=handy]"))
+        self.assertNotIn("--kasten-einzug", regel("body[data-design=web]"))
+
+class MenueLetzteZeileOhneLinie(unittest.TestCase):
+    """D40: Die letzte Zeile des Menüs hat auch am Handy keine Linie (sonst Doppellinie über dem Fuß)."""
+
+    def test_regel_schlaegt_die_handy_linie(self):
+        """Die Handy-Regel hat (0,2,2); die Ausnahme für die letzte Zeile braucht mehr, darum mit body[data-design] davor."""
+        css = lesen("grundlage.css")
+        self.assertIn("body[data-design] .menue :is(a,button):last-child{border-bottom:0}", css)
+        self.assertIn("body[data-design=handy] .menue :is(a,button){padding:14px 16px;margin:0;border-bottom:.5px solid var(--line)}", css)
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ def rechnen(stempel, tag: dict) -> dict:
         *_zeilen(dauer, "const ZEITFORMAT_DEZIMAL", "const MINUTEN_JE_STUNDE", "const HUNDERTSTEL"), block(dauer, "function zeitText("),
         block(navi, "function zeitHeuteIso("),
         block(uhr, "function stempelFrueher("), *_zeilen(uhr, "const stempelHeute ", "const stempelOrt ", "function stempelSekunden(", "const stempelMinuten "),
-        block(uhr, "function laufendeMinuten("),
+        block(uhr, "function laufendeMinuten("), block(uhr, "function stueckWert("),
         block(blatt, "function tagKarteHtml("),
         *_zeilen(blatt, "const tagMitLaufend ", "const kappzeitZeile ", "const KD_AUFGEFUELLT ", "const BEFREIT_GEKAPPT "), block(blatt, "function befreitHinweis("), block(blatt, "function laufendZeileHtml("), block(blatt, "function tagLaufendHtml("),
         f"const r = tagLaufendHtml({json.dumps(tag)}, 'Heute'); console.log(JSON.stringify({{minuten: laufendeMinuten(), ...r}}));"])

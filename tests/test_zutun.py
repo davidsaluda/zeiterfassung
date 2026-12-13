@@ -969,5 +969,23 @@ class StartwerteHinweis(unittest.TestCase):
         self.assertEqual([e for e in zutun.eintraege(frisch(), date(2031, 6, 18), {}) if e["id"].startswith("startwerte")], [])
 
 
+class DatumNurEinmalFormatiert(unittest.TestCase):
+    """Das Format TT.MM.JJJJ steht nur in bericht.de und der Konstante DATUM_DE; die anderen Stellen nutzen sie (Fund F17)."""
+    APP = os.path.join(os.path.dirname(__file__), "..", "app")
+    NUTZER = ("kern/zutun.py", "ausgabe/dokument.py", "routen/routen_zeiten.py")
+    LITERAL = re.compile(r"""["']%d\.%m\.%Y["']""")
+
+    def test_kein_eigenes_format(self):
+        """Die Nutzer schreiben das Format nicht erneut aus; dokument.py nur einmal in DATUM_DE."""
+        for name in self.NUTZER:
+            with open(os.path.join(self.APP, name), encoding="utf-8") as f:
+                treffer = self.LITERAL.findall(f.read())
+            self.assertEqual(len(treffer), 1 if name == "ausgabe/dokument.py" else 0, name)
+
+    def test_zutun_ohne_eigenen_helfer(self):
+        """zutun nutzt bericht.de statt einer wortgleichen Kopie."""
+        self.assertFalse(hasattr(zutun, "_de"))
+
+
 if __name__ == "__main__":
     unittest.main()

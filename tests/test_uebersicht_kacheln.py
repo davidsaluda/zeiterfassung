@@ -23,6 +23,7 @@ MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 # Tag aus GET /woche: Mittwoch mit Soll 8:00, gebucht 5:12, Saldo −2:48
 TAG = {"datum": "2026-11-18", "ist_min": 312, "ist_soll_min": 312, "arbeit_min": 480, "soll_min": 480, "saldo_min": -168, "art": ""}
 ZIEL = {"satz": "Noch 03:12 bis Tagessoll", "gehen": "", "saldo_heute": "−02:48", "saldo_heute_min": -168, "soll_tag": "08:00", "soll_tag_min": 480, "freizeit": False}
+NAECHSTER = {"tag": "Mo 23.11.", "datum": "2026-11-23", "soll": "08:00", "soll_min": 480}   # Feld „naechster“ des Tagesziels (N17 a)
 WOCHE = {"von": "2026-11-16", "ist_min": 792, "soll_woche": "40:00", "saldo_min": -148, "tage": [TAG]}
 PUNKTE_JAHR = [{"datum": "2026-11-15", "saldo_min": 30}, {"datum": "2026-11-18", "saldo_min": -148}]
 ATTRAPPE = ("const gzKachelBild = v => v.punkte.length ? [`<svg data-jahr=\"${v.jahr}\" data-plus=\"${v.plus_min}\" data-minus=\"${v.minus_min}\"></svg>`, "
@@ -45,7 +46,7 @@ def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int =
         "const heute = new Date(); const window = globalThis; const speicher = {l: (k, v) => v, s() {}}; let $ = () => null;",
         "const hoModus = () => KONFIG.ho_modus; const mitGrenze = () => hoModus() === 'grenze'; const einOrt = () => ({kein: 'dst', nur: 'ho'})[hoModus()] || '';",
         "const ring = () => '<i class=\"ring\"></i>';",
-        _helfer(), *_zeilen(darst, "const iso ", "const saldoKlasse ", "const minuten ", "const pauseAuto ", "const KAPPZEIT_AB ", "const kappRegeln "),
+        _helfer(), *_zeilen(darst, "const iso ", "const saldoKlasse ", "const minuten ", "const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const kappRegeln "),
         *_zeilen(lesen("bausteine/tagblatt.js"), "const ZEHN_STUNDEN_MIN ", "function freigabeGrenze("),   # Name der Tagesgrenze (R3, Auftrag 29.11.2026)
         *_zeilen(lesen("grundlage.js"), "const orteText "), *_zeilen(lesen("bausteine/gleitzeit_verlauf.js"), "const WOCHE_GLEITZEIT "),
         lesen("bausteine/dauer.js"), lesen("bausteine/kennzahl.js"), lesen("bausteine/pausenleiste.js"),
@@ -53,7 +54,7 @@ def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int =
         ATTRAPPE, lesen("stempeluhr.js"), lesen("seiten/start.js"),
         f"stempelDaten = {json.dumps(stempel)}; if (stempelDaten) stempelDaten.t0 = Date.now();",
         f"laufendeMinuten = () => {int(lauf_min)};" if stempel else "",
-        f"console.log(JSON.stringify({aufruf}));"])
+        f"Promise.resolve({aufruf}).then(r => console.log(JSON.stringify(r)));"])
     prog = prog.replace("function laufendeMinuten(", "let laufendeMinuten = function (")   # zum Ersetzen im Test; sonst unverändert
     return node_json(prog)
 
@@ -124,8 +125,11 @@ class KachelHeute(unittest.TestCase):
         # Debugging 30.11.2026 (kachel-schrift): weiches Trennzeichen, bei großer Schrift „Erholungs-|urlaub“ statt hartem Bruch
         self.assertIn(">Erholungs­urlaub<", html)
         self.assertIn(">Freizeit­ausgleich<", self.kachel(t={**TAG, "art": "freizeit", "ist_min": 0}, z={**ZIEL, "satz": ""}))
-        # Prüfbefund 24.11.2026: die Art passt sich nach ihrem längsten Wort der Kachel an (Gleittag groß, Freizeitausgleich kleiner), nie „Gleitta|g“
-        self.assertIn('data-stil="--zeichen:15"', html)
+        # Prüfbefund 24.11.2026: die Art passt sich nach ihrem längsten Stück der Kachel an, nie „Gleitta|g“; Sichtung 13.12.2026: gezählt wird an der
+        # Fuge samt Trennstrich („Erholungs-“ 10), sonst stand „Erholungsurlaub“ deutlich kleiner als „Frei“
+        self.assertIn('data-stil="--zeichen:10"', html)
+        for art, stueck in (("angespart", 7), ("familientag", 9), ("dienstbefreiung_tag", 9)):   # „sparter“, „Familien-“, „befreiung“
+            self.assertIn(f'data-stil="--zeichen:{stueck}"', self.kachel(t={**TAG, "art": art, "ist_min": 0}, z={**ZIEL, "satz": ""}))
         self.assertIn('data-stil="--zeichen:8"', self.kachel(t={**TAG, "art": "gleittag", "ist_min": 0}, z={**ZIEL, "satz": ""}))
         self.assertIn('data-stil="--zeichen:6"', self.kachel(t={**TAG, "art": "krank_attest", "ist_min": 0}, z={**ZIEL, "satz": ""}))   # „Krank mit Attest“: längstes Wort „Attest“
         self.assertNotIn("gz-tag", html)
@@ -158,6 +162,37 @@ class KachelHeute(unittest.TestCase):
                 self.assertEqual(text(html).count("Kein Arbeitstag"), 1)
                 self.assertNotIn("Freizeitkonto", html)
                 self.assertNotIn("Saldo heute", html)
+
+    def test_frei_mit_naechstem_arbeitstag(self):
+        """N17 a: freier Tag ohne Arbeit und ohne Uhr: „Frei“ groß statt „00:00“, darunter der nächste Arbeitstag mit Tagessoll vom Server."""
+        t = {**TAG, "datum": "2026-11-21", "soll_min": 0, "arbeit_min": 0, "ist_min": 0, "ist_soll_min": 0, "saldo_min": 0, "frei": True}
+        html = self.kachel(t=t, z={**ZIEL, "satz": "", "naechster": NAECHSTER})
+        self.assertIn(">Frei<", html)
+        self.assertNotIn("gz-tag", html)
+        self.assertEqual(text(html).split("Frei", 1)[1], "Nächster Arbeitstag|Mo 23.11. · Soll 08:00")
+
+    def test_feiertag_mit_namen(self):
+        t = {**TAG, "soll_min": 0, "arbeit_min": 0, "ist_min": 0, "ist_soll_min": 0, "saldo_min": 0, "frei": True, "feiertag": "Buß- und Bettag"}
+        self.assertIn("Buß- und Bettag|Nächster Arbeitstag|Mo 23.11. · Soll 08:00", text(self.kachel(t=t, z={**ZIEL, "satz": "", "naechster": NAECHSTER})))
+
+    def test_frei_ohne_naechsten(self):
+        """Elternzeit ohne Stunden: kein nächster Arbeitstag, dann wie bisher „Kein Arbeitstag“."""
+        t = {**TAG, "soll_min": 0, "arbeit_min": 0, "ist_min": 0, "ist_soll_min": 0, "saldo_min": 0, "frei": False}
+        html = self.kachel(t=t, z={**ZIEL, "satz": "", "naechster": None})
+        self.assertIn(">Frei<", html)
+        self.assertIn("Kein Arbeitstag", text(html))
+
+    def test_frei_mit_laufender_uhr_bleibt_die_zeit(self):
+        t = {**TAG, "soll_min": 0, "arbeit_min": 0, "ist_min": 0, "ist_soll_min": 0, "saldo_min": 0, "frei": True}
+        html = self.kachel(t=t, z={**ZIEL, "satz": "", "freizeit": True, "naechster": NAECHSTER}, stempel=laeuft(), lauf_min=30)
+        self.assertIn('id="gz-tag" data-min="0">00:30<', html)
+        self.assertNotIn(">Frei<", html)
+        self.assertIn("Kein Arbeitstag · zählt zum Freizeitkonto", text(html))
+
+    def test_abwesend_bis_und_naechster(self):
+        html = self.kachel(t={**TAG, "art": "urlaub", "ist_min": 0, "arbeit_min": 0}, z={**ZIEL, "satz": "", "abwesend_bis": "Fr 20.11.", "naechster": NAECHSTER})
+        self.assertIn(">Erholungs­urlaub<", html)
+        self.assertIn("bis Fr 20.11.|Nächster Arbeitstag|Mo 23.11. · Soll 08:00", text(html))
 
     def test_ohne_gleitzeit_kein_saldo(self):
         html = self.kachel(konfig={"module_aus": ["gleitzeit"]})
@@ -206,12 +241,39 @@ class KachelGleitzeit(unittest.TestCase):
         self.assertIn("Stand heute|gekappt am 30.09.: 07:30 Std. verfallen", text(html))
         self.assertNotIn("Saldo dieser Woche", html)
         self.assertIn('<div class="mv" id="gz-kachel"><svg data-jahr="2026" data-plus="2400" data-minus="1200">', html)
-        self.assertIn('<span class="sr">Verlauf 2 Punkte</span>', html)
+        self.assertIn('<span class="sr" id="gz-kachel-satz">Verlauf 2 Punkte</span>', html)
         self.assertIn('href="#/woche/gleitzeit"', html)
 
     def test_ohne_verlauf(self):
         html = node(f"gleitzeitKachel({json.dumps({'konto': '00:00', 'konto_min': 0, 'kappung': None})}, null)")
         self.assertNotIn("<svg", html)
+
+
+@MIT_NODE
+class QuoteZeilen(unittest.TestCase):
+    """N17 c (Entscheidung des Entwicklers 13.12.2026): Zahlen der Quote-Karten in kurzen Zeilen statt einer langen Zeile mit Trennern:
+    HO und Büro, darunter was noch möglich ist; im Jahr die Prognose, darunter Reserve und Luft."""
+    MO = {"text": {"ho": "62:19", "dst": "09:21"}}
+    HO = {"monat_block": {"rest": "00:00", "rest_tage": 0, "rest_tage_std": "00:00"}}
+
+    def zeilen(self, aufruf, **kw):
+        """Sichtbarer Text der Zeilen (Zeilen durch „|“ getrennt)."""
+        return text(node(f"quoteZeilen({aufruf})", **kw))
+
+    def test_monat(self):
+        ho = {"monat_block": {"rest": "77:47", "rest_tage": 9, "rest_tage_std": "05:47"}}
+        self.assertEqual(self.zeilen(f"quoteZahlenMonat({json.dumps(self.MO)}, {json.dumps(ho)})"), "62:19 HO · 09:21 Büro|noch 77:47 HO möglich (9 Tage und 05:47)")
+
+    def test_monat_ohne_grenze(self):
+        self.assertEqual(self.zeilen(f"quoteZahlenMonat({json.dumps(self.MO)}, {json.dumps(self.HO)})", konfig={"ho_modus": "ohne"}), "62:19 HO · 09:21 Büro")
+
+    def test_jahr_mit_prognose(self):
+        ja = {"text": {"ho": "1:00", "dst": "2:00"}, "jahr_prognose": {"status": "ok", "quote_ende": "50,07 %", "reserve": "561:02", "reserve_tage": 70, "grenze": 80}}
+        self.assertEqual(self.zeilen(f"quoteZahlenJahr({json.dumps(ja)})"), "Prognose Jahresende 50,07 %|561:02 Std. (70 Tage) · Luft bis 80 %")
+
+    def test_jahr_ueber(self):
+        ja = {"text": {"ho": "1:00", "dst": "2:00"}, "jahr_prognose": {"status": "ueber", "quote_ende": "85,00 %", "reserve": "12:00", "reserve_tage": 2, "grenze": 80}}
+        self.assertEqual(self.zeilen(f"quoteZahlenJahr({json.dumps(ja)})"), "Prognose Jahresende 85,00 %|12:00 Std. zu viel HO")
 
 
 @MIT_NODE

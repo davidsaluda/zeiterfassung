@@ -377,6 +377,23 @@ class Einrichtung(unittest.TestCase):
         self.assertIn('data-klick="einrichtungFertig"', fertig)
         self.assertIn('id="ei-titel" tabindex="-1"', fertig)                       # Fokus beim Schrittwechsel auf die Überschrift
 
+    def test_kopf_und_knoepfe_wie_sync_einrichten(self):
+        """D36 (Rest, 13.12.2026): Kopf und Knopfordnung wie „Synchronisieren einrichten“: Kartentitel, darunter „Schritt n von m“, die Frage als p
+        (Titelstufe in --tx, start.css), Zurück und Überspringen als Textknöpfe, der Hauptknopf zuletzt (rechts)."""
+        html = self.karte(2)
+        self.assertRegex(html, r'<h2 id="ei-kopf">Erster Start</h2><p class="hinweis">Schritt \d von \d</p>\s*<div><p id="ei-titel" tabindex="-1">')
+        self.assertNotIn('class="gross" id="ei-titel"', html)
+        knoepfe = re.findall(r'<button([^>]*)>([^<]+)</button>', html.rsplit('<div class="knoepfe">', 1)[1])
+        self.assertEqual([t for _, t in knoepfe], ["Zurück", "Überspringen", "Weiter"])
+        self.assertEqual(['class="leise"' in a for a, _ in knoepfe], [True, True, False])
+        self.assertIn('class="prim"', knoepfe[-1][0])
+        letzter = self.karte(6).rsplit('<div class="knoepfe">', 1)[1]
+        self.assertEqual(re.findall(r'<button[^>]*>([^<]+)</button>', letzter), ["Zurück", "Überspringen", "Fertig"])
+        css = "".join(lesen("seiten/start.css").split())
+        self.assertIn("#einrichtung#ei-titel{display:block;width:fit-content;margin:var(--a-3)0var(--a-1);font-size:var(--schrift-10);font-weight:600;color:var(--tx)", css)
+        self.assertIn("#einrichtung>.knoepfe{justify-content:var(--karte-knoepfe-lage,normal)}", css)
+        self.assertIn("#einrichtung>.knoepfe>.prim{flex:var(--karte-prim-flex,10auto);min-width:var(--karte-prim-min,0)}", css)
+
     def test_fertig_schreibt_einmal_rueckwirkend(self):
         vorher = VORHER_EINRICHTUNG + """ const F = {"#ei-ut": {value: "28"}, "#ei-fehler": {innerHTML: ""}}; const $ = s => F[s]; const SPUR = [];
 api = async (m, p, b) => { SPUR.push([m, p, b]); return m === "PUT" && p === "/konfig" ? {werte: {}} : {}; };
@@ -578,6 +595,10 @@ class SyncGefuehrt(unittest.TestCase):
         html = self.lauf("(SYNC_SCHRITT = 1, syncEinrichtenKarte(s))")
         self.assertIn("Schritt 1 von 4", html)
         self.assertIn('id="sync-schritt-titel" tabindex="-1"', html)
+        # D36: Kopf wie bei „Erster Start“: Kartentitel = Name des Assistenten, darunter der Zähler, dann die Frage als Titelstufe
+        self.assertIn('<h2>Synchronisieren einrichten</h2><p class="hinweis">Schritt 1 von 4</p>', html)
+        self.assertIn('<p id="sync-schritt-titel" tabindex="-1">', html)
+        self.assertRegex(html, r'<button class="leise"[^>]*syncAbbrechen[^>]*>Abbrechen</button>')   # Nebenweg ohne Gewicht wie „Überspringen“
         for weg in ("ordner", "server", "github", "koppeln", "freigabe"):
             self.assertIn(f'data-arg="[&quot;{weg}&quot;]"', html)
         ohne = self.lauf("(SYNC_SCHRITT = 1, syncEinrichtenKarte(s))", konfig_={"module_aus": ["github", "koppeln"]})
@@ -603,7 +624,8 @@ class SyncGefuehrt(unittest.TestCase):
         self.assertIn('data-klick="syncJetzt"', vier)
         self.assertIn('data-klick="syncFertig"', vier)
         for schritt in (2, 3, 4):
-            self.assertIn('data-klick="syncZurueck"', self.lauf(f"(SYNC_SCHRITT = {schritt}, SYNC_WEG = 'server', syncEinrichtenKarte(s))"))
+            self.assertRegex(self.lauf(f"(SYNC_SCHRITT = {schritt}, SYNC_WEG = 'server', syncEinrichtenKarte(s))"),
+                             r'<button class="leise" data-klick="syncZurueck">Zurück</button>')   # wie „Erster Start“: Textknopf
 
     def test_karte_fuehrt_vor_den_heutigen_karten(self):
         karte = block(lesen("darstellung.js"), "async function syncKarte(")

@@ -14,7 +14,7 @@ from datetime import date, datetime
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
-from webtext import lesen                                                   # noqa: E402
+from webtext import lesen, tagformular                                      # noqa: E402
 from tests.vorlage import frisch                                            # noqa: E402
 from tests.test_gegen_tagleer_2911 import tag_seite, woche_seite, kw_von  # noqa: E402
 from tests.test_gegen_taglive import oberflaeche, KEINE_UHR                 # noqa: E402
@@ -224,7 +224,7 @@ class Oberflaeche(MitStand):
         self.assertNotIn("kein-werktag", zellen[MONTAG.isoformat()][0])
 
     def test_formular_zeigt_hinweis(self):
-        self.assertIn("alterTagHinweis(z)", lesen("bausteine/tagblatt.js").split("async function tagBearbeiten(")[1].split("\n}\n")[0])
+        self.assertIn("alterTagHinweis(z)", tagformular())
 
 
 class HilfeEintrag(unittest.TestCase):

@@ -45,7 +45,8 @@ class SyncAbstaende(unittest.TestCase):
         self.css = norm(seiten_css(["sync"]))
 
     def test_schrittzeile_mit_luft_ueber_der_ueberschrift(self):
-        self.assertIn("margin-bottom:14px", regel(self.css, WEB + ".sync-schritt>.hinweis:first-child"))
+        """D36: Zwischen Schrittzeile und Schrittfrage liegt der obere Rand der Frage (--a-3)."""
+        self.assertIn("margin:var(--a-3)0var(--a-1)", regel(self.css, "#sync-schritt-titel"))
 
     def test_fehler_mit_luft_unter_dem_knopf(self):
         self.assertIn("margin-top:16px", regel(self.css, WEB + ".knoepfe+#sync-meldung>.fehler"))
@@ -59,10 +60,11 @@ class KrankLeertext(unittest.TestCase):
 
 
 class ZutunKnoepfeEinheitlich(unittest.TestCase):
-    """Fund 14: Der Hauptknopf war je nach Textlänge mal zeilenbreit, mal nur so breit wie sein Text."""
+    """Fund 14 (Hauptknopf gleich breit) ist durch Design-Fund D1 (12.12.2026) abgelöst: auch der eine Hauptknopf bleibt in Textbreite, kein Balken
+    (die allgemeine Regel .knoepfe .prim{flex:1 0 auto} streckte ihn am Web über die ganze Zeile)."""
 
-    def test_hauptknopf_mindestens_drei_fuenftel(self):
-        self.assertIn("flex:1060%", regel(norm(seiten_css(["start"])), ".dash.zutun.knoepfe>.prim"))
+    def test_kein_balken_fuer_den_hauptknopf(self):
+        self.assertIn("flex:01auto", regel(norm(seiten_css(["start"])), ".dash.zutun.knoepfe>.prim"))
 
 
 class ZahlAnDerSymbolecke(unittest.TestCase):

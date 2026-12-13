@@ -1,5 +1,5 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Routen der Synchronisierung (aus server.py geschnitten, Runde 1.4): /api/abgleich mit allen Unterrouten (Stand, Einrichten,
+"""Routen des Synchronisierens (aus server.py geschnitten, Runde 1.4): /api/abgleich mit allen Unterrouten (Stand, Einrichten,
 Koppeln, Passwort, Jetzt, Einlesen, Entscheiden, Abmelden, Entfernen). Klasse SyncRouten und Einstieg _routen_sync
 behalten ihren Namen bis zur Umbenennung.
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
@@ -46,7 +46,7 @@ NICHT_ERREICHBAR = 503                                   # Status, wenn ein Sync
 
 
 class SyncRouten:
-    """Routen für Synchronisierung (Synchronisierung) der Oberfläche; Teil der Klasse Handler (Mixin)."""
+    """Routen für das Synchronisieren der Oberfläche; Teil der Klasse Handler (Mixin)."""
 
     def _routen_sync(self, m, p, db, demo_an):
         """Bedient Methode „m“ und Pfad „p“, wenn er zu diesem Bereich gehört; sonst NICHT_ZUSTAENDIG."""
@@ -55,7 +55,7 @@ class SyncRouten:
         return NICHT_ZUSTAENDIG
 
     def _sync_ziele(self, pruefen: bool = False, warten: float = None, melden: bool = False) -> list:
-        """Alle eingetragenen Ziele der Synchronisierung dieses Geräts in fester Reihenfolge: Ordner, eigene Ablage (Freigabe), eigener Server, GitHub.
+        """Alle eingetragenen Ziele des Synchronisierens dieses Geräts in fester Reihenfolge: Ordner, eigene Ablage (Freigabe), eigener Server, GitHub.
         Server und GitHub nur, wenn sie gerade antworten (GitHub nur mit pruefen, der Server nur ohne melden). warten: kürzere Zeitgrenze je Anfrage in Sekunden."""
         ordner = self.daten_ordner
         frei = eigene_ablage(ordner) if freigabe_an(ordner) else None
@@ -77,7 +77,7 @@ class SyncRouten:
         sicherung.passwort_setzen(self.daten_ordner, b.get("passwort"), ziele=ziele(), belege=belege if plattform() == "browser" else [])
 
     def _sync(self, m: str, p: str, demo_an: bool, db=None) -> dict:
-        """Synchronisierung der lokalen Fassungen (Desktop, Handy) über den Cloud-Ordner. Auf einem Server gibt es diese Adressen nicht.
+        """Synchronisieren der lokalen Fassungen (Desktop, Handy) über den Cloud-Ordner. Auf einem Server gibt es diese Adressen nicht.
         db: die Datenbank der Anfrage (im Demo-Modus die Demo); daraus entstehen dort die Beispielgeräte der Liste."""
         if not self.daten_ordner:
             raise Fehler("Nicht gefunden", 404)
@@ -119,8 +119,9 @@ class SyncRouten:
             elif m == "POST" and p == "/api/abgleich/handy-entfernen" and plattform() == "desktop":   # S5: ein Handy an 8794 abmelden (nur am Rechner)
                 if not anschluesse.handy_entfernen(ordner, b.get("id")):
                     raise Fehler(anschluesse.HANDY_UNBEKANNT)
-            elif m == "POST" and p == "/api/abgleich/entfernen":     # ein anderes Gerät aus der Synchronisierung nehmen (nur seine Sync-Datei)
-                sync.entfernen(ordner, self._sync_ziele(), b.get("name"), _text(b.get("passwort"), "Passwort") or None)
+            elif m == "POST" and p == "/api/abgleich/entfernen":     # ein anderes Gerät aus dem Synchronisieren nehmen (nur seine Sync-Datei)
+                # melden: ein gerade unerreichbarer Server fällt nicht still heraus, sonst bliebe die Datei dort und das Gerät käme zurück
+                sync.entfernen(ordner, self._sync_ziele(melden=True), b.get("name"), _text(b.get("passwort"), "Passwort") or None)
             elif m == "POST" and p == "/api/abgleich/nachweis" and plattform() == "browser":
                 return self._sync_nachweis(ordner, b)
             elif m == "POST" and p == "/api/abgleich/entscheiden":
@@ -206,9 +207,9 @@ class SyncRouten:
             adresse = _text(b["server"], "Adresse").strip()
             if adresse and (len(adresse) > 200 or not ADRESSE.fullmatch(adresse)):
                 raise Fehler("Adresse des eigenen Servers: so wie im Browser, zum Beispiel https://zeiterfassung.example oder mit IP und Port wie http://192.0.2.10:8099")
-            benutzer, passwort = _text(b.get("benutzer"), "Benutzername").strip(), _text(b.get("passwort"), "Passwort")
+            benutzer, passwort = _text(b.get("benutzer"), "Benutzername oder E-Mail").strip(), _text(b.get("passwort"), "Passwort")
             if len(benutzer) > ANMELDE_MAX or len(passwort) > sicherung.PASSWORT_MAX:
-                raise Fehler(f"Benutzername und Passwort: höchstens {ANMELDE_MAX} Zeichen")
+                raise Fehler(f"Benutzername oder E-Mail und Passwort: höchstens {ANMELDE_MAX} Zeichen")
             server = (adresse, benutzer, passwort)
         return neu, server
 
@@ -257,7 +258,7 @@ class SyncRouten:
 
     def _sync_jetzt(self, ordner: str, b: dict) -> bool:
         """POST /api/abgleich/jetzt: mit jeder eingerichteten Stelle synchronisieren (Ordner, Freigabe, Server, GitHub); danach ggf. abmelden.
-        Bei der Rückkehr in die App (automatik) wartet die Synchronisierung, solange ein Rückgängig offen ist; „Jetzt synchronisieren“ schließt das Fenster.
+        Bei der Rückkehr in die App (automatik) wartet das Synchronisieren, solange ein Rückgängig offen ist; „Jetzt synchronisieren“ schließt das Fenster.
         Rückgabe: True, wenn GitHub eingetragen, mit automatik aber gerade nicht erreichbar war (die Web-App versucht es nach der Staffel wieder)."""
         # automatik: Zurückkehren in die App. Wie die Automatik im Hintergrund still, wenn GitHub gerade nicht erreichbar oder nichts eingerichtet ist
         automatik = b.get("automatik") is True
@@ -282,7 +283,7 @@ class SyncRouten:
         return automatik and bool(g["github_repo"] and g["github_token"]) and not any(z.art == "github" for z in ziele)
 
     def _sync_einlesen(self, ordner: str, b: dict) -> None:
-        """POST /api/abgleich/einlesen (nur Browser): die hereingeholte Synchronisierungsdatei eines anderen Geräts prüfen, ablegen und synchronisieren."""
+        """POST /api/abgleich/einlesen (nur Browser): die hereingeholte Sync-Datei eines anderen Geräts prüfen, ablegen und synchronisieren."""
         # Die Web-App im Browser hat keinen Cloud-Ordner: Die Person holt die Datei des anderen Geräts selbst herein.
         # Der Name darf vom Gerät verändert sein (Kopie mit Zusatz wie „ 2“ vor .zsich, Schnittstelle S3); es zählt die Gerätekennung darin.
         treffer = SYNC_IM_NAMEN.search(_text(b.get("name"), "Name"))
@@ -298,7 +299,7 @@ class SyncRouten:
         sync.synchronisieren(self.db, ordner, ziel, _text(b.get("passwort"), "Passwort") or None)
 
     def _sync_nachweis(self, ordner: str, b: dict) -> dict:
-        """POST /api/abgleich/nachweis (nur Browser, seit 21.11.2026): Schreib-Nachweis für die eigene Synchronisierungsdatei. Eingabe: „ablage“, die Ankündigung
+        """POST /api/abgleich/nachweis (nur Browser, seit 21.11.2026): Schreib-Nachweis für die eigene Sync-Datei. Eingabe: „ablage“, die Ankündigung
         aus der Liste der Ablage, „vorher“, die Summe der Datei, die dort schon liegt (aus derselben Liste, leer ohne Datei), und „passwort“
         (leer: nur gemerkte Schlüssel). Rückgabe {"nachweis": Hex}, leer ohne passenden Schlüssel. Fehler 400, wenn „vorher“ keine Summe ist.
         Mit „loeschen“ (seit 22.11.2026, Gerät entfernen) gilt der Nachweis dem Löschen der Datei eines anderen Geräts wie bei NetzZiel.loeschen
@@ -335,14 +336,14 @@ class SyncRouten:
         return {"nachweise": {n: sicherung.lese_nachweis(halter.schreib_schluessel, a["salz"], a["zufall"], n) for n in namen}}
 
     def _eigene_syncdatei(self, name: str, demo_an: bool) -> bytes:
-        """Die eigene Synchronisierungsdatei aus dem Ziel. Fehler 404, wenn es (noch) keine gibt oder kein Ziel; OSError, wenn das Ziel nicht erreichbar ist."""
+        """Die eigene Sync-Datei aus dem Ziel. Fehler 404, wenn es (noch) keine gibt oder kein Ziel; OSError, wenn das Ziel nicht erreichbar ist."""
         ziel = self._ziel()
         if demo_an or ziel is None or name not in ziel.sync_namen():
             raise Fehler(KEINE_SYNCDATEI, 404)
         return ziel.lesen(name)
 
     def _syncdatei(self, demo_an: bool) -> None:
-        """Browser-Fassung: die eigene, verschlüsselte Synchronisierungsdatei herausgeben. Die Person legt sie selbst in den Ordner der anderen Geräte."""
+        """Browser-Fassung: die eigene, verschlüsselte Sync-Datei herausgeben. Die Person legt sie selbst in den Ordner der anderen Geräte."""
         name = sicherung.sync_name(sicherung.geraet_lesen(self.daten_ordner)["geraet"])
         try:
             self._senden(200, self._eigene_syncdatei(name, demo_an), "application/octet-stream", {"Content-Disposition": f'attachment; filename="{name}"'})
@@ -350,7 +351,7 @@ class SyncRouten:
             raise Fehler(sicherung.ZIEL_WEG, 503)
 
     def _sync_stand(self) -> dict:
-        """Der Stand der Synchronisierung für die Oberfläche. Am Handy der freigegebenen Oberfläche nur die Grundangaben; sonst mit GitHub-Repo (nie das Token), am Desktop auch Ordner, Server und Oberflächen-Freigabe."""
+        """Der Stand des Synchronisierens für die Oberfläche. Am Handy der freigegebenen Oberfläche nur die Grundangaben; sonst mit GitHub-Repo (nie das Token), am Desktop auch Ordner, Server und Oberflächen-Freigabe."""
         d = {"plattform": plattform(), "fern": self.fern, "stand": self.db.gen, **sync.stand(self.db, self.daten_ordner, self._ziel())}   # stand: ändert sich mit jedem Schreiben, auch durch den Sync im Hintergrund
         d["alt_tage"] = zutun.SYNC_ALT_TAGE                    # ab da nennt die Statuszeile „Länger nicht synchronisiert“, dieselbe Grenze wie „Zu tun“
         if d.get("fehler_ziele"):                             # Wolke und Seite nennen fehlgeschlagene Ziele mit dem Text von „Zu tun“ (nur Namen, nie Repo oder Pfad)

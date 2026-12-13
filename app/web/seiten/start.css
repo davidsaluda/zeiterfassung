@@ -54,8 +54,8 @@ body[data-design] .dash>.heute-karte.kachel{display:grid;grid-template-columns:v
 .dash>.kachelreihe>:last-child{flex-grow:1}
 .kachelreihe-kennzahlen{--spalten:var(--start-kennzahlen);--luecke:var(--karte-luecke);--min:var(--start-min-kennzahl)}
 .kachelreihe-kennzahlen>.k-gleitzeit{flex-basis:max(var(--start-gleitzeit-breite),var(--breite),min(100%,(var(--min) - var(--breite)) * 9999))}
-/* Kachel Gleitzeit (Skizze R3, Sichtung 10.12.2026): Konto, „Stand heute“ darunter, die Linie mit den Grenzen über die volle Breite; ihr Bild ohne die Ränder
-   der ausgeblendeten Achsentexte (gzKachelZuschnitt in gleitzeit_verlauf.js), so wird die Kachel nicht höher als Heute und Woche */
+/* Kachel Gleitzeit (Skizze R3, Sichtung 10.12.2026): Konto, „Stand heute“ darunter, die Linie mit den Grenzen über die volle Breite, mit Skala
+   (Auftrag 12.12.2026, N10: Stunden links, KW unten; gzKachelSvg in gleitzeit_verlauf.js) */
 .kachelreihe-quote{--spalten:var(--start-quote);--luecke:var(--karte-luecke);--min:var(--start-min-quote)}
 .kachelreihe-quote>*{font-size:inherit}   /* Schrift der Seite, nicht die der großen Zahl (.quote in grundlage.css): Mindestbreite und Ring in em, beide wachsen mit der Schrift */
 .kachelreihe-quote>.q-monat{order:var(--start-quote-monat-folge)}
@@ -79,7 +79,7 @@ body[data-design] .dash .card.kachel>*{margin-left:0;margin-right:0}
    die Art eines Abwesenheitstags richtet sich nach ihrem längsten Wort (.k-art). */
 .dash .kachel>b{font-size:round(down,min(34px,21cqi),1px);font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;--zh:1.1;line-height:round(up,calc(var(--zh) * 1em),1px);min-width:0;overflow-wrap:normal}
 body[data-design=handy] .dash .kachel>b{font-size:round(down,min(28px,21cqi),1px)}   /* ganze Pixel (Sichtung 08.12.2026), abgerundet: passt weiter in die Kachel */
-.dash .kachel>b .k-art{font-size:round(down,min(1em,calc(150cqi / var(--zeichen,17))),1px);overflow-wrap:anywhere}   /* je Zeichen des längsten Worts (start.js) gut 0,6 em: „Gleittag“ groß, „Freizeitausgleich“ kleiner, nie „Gleitta|g“; Notbruch nur bei großer Schrift, wenn das Wort allein nicht passt */
+.dash .kachel>b .k-art{font-size:round(down,min(1em,calc(204cqi / var(--zeichen,10))),1px);overflow-wrap:anywhere}   /* so groß wie „Frei“; nur wenn das längste Stück (start.js, „Erholungs-“) bei 375 px nicht passt, so viel kleiner, dass es passt (fett im Mittel 0,49 em je Zeichen); nie „Erholung|surlaub“, Notbruch nur, wenn ein Stück allein nicht passt */
 .dash .kachel>small{order:1;font-size:var(--schrift-3);--zh:1.45;line-height:round(up,calc(var(--zh) * 1em),1px);color:var(--tx-2)}
 .dash .kachel .etikett{display:inline-block}   /* „Saldo dieser Woche“ bleibt ganz, der Wert rückt bei Platzmangel als Ganzes in die nächste Zeile (eine Angabe je Zeile) */
 .dash .heute-karte .gross{display:block;font-size:var(--schrift-11);overflow-wrap:anywhere}   /* Notbruch nur, wenn ein Wort allein nicht passt („Freizeitausgleich“ bei 200 % Schrift); sonst ragte es aus der Karte */
@@ -101,14 +101,16 @@ body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über
 .dash .kachel.quote .txt>small :is(span,b){display:inline;font-size:inherit;margin:0;color:inherit}
 .dash .kachel.quote .txt>small b{font-weight:700}
 .dash .kachel.quote .txt>small b.rot{color:var(--rot-t,var(--rot))}
-/* Karte „Zu tun“: Stufe als farbiger Rand links (dazu Text für den Screenreader), Text in Textfarbe für den Kontrast */
-.dash :is(.zutun,.jahreswechsel) h2{margin:0;font-size:var(--schrift-5);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}
+/* Karte „Zu tun“: Stufe als farbiger Rand links und bei Rot und Gelb als Etikett vor dem Text (Farbe nie allein), Text in Textfarbe für den Kontrast */
+body[data-design] .dash :is(.zutun,.jahreswechsel) h2{margin:0;padding:0;font-size:var(--schrift-5);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}   /* padding:0: die Kachel hat schon ihren Innenrand, sonst käme das Handy-Padding der Grundlage dazu (wie #einrichtung>h2); body[data-design] schlägt body[data-design=handy] .card>h2 */
 .dash .zutun ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .dash .zutun li{border-left:4px solid var(--tx-3);padding:2px 0 2px 12px}   /* neutral: Farbe tragen nur zt-gelb und zt-rot */
 .dash .zutun li.zt-rot{border-left-color:var(--rot)}
 .dash .zutun li.zt-gelb{border-left-color:var(--gelb)}
+.dash .zutun .zt-stufe{display:inline-block;margin-right:6px;padding:0 8px;border-radius:var(--r-pille);font-size:var(--schrift-2);font-weight:600;background:var(--gelbbg);color:var(--gelb-t)}
+.dash .zutun li.zt-rot .zt-stufe{background:var(--rotbg);color:var(--rot-t,var(--rot))}
 .dash .zutun p{margin:0 0 6px;font-size:var(--schrift-5);--zh:1.4;line-height:round(up,calc(var(--zh) * 1em),1px)}
-.dash .zutun .knoepfe>.prim{flex:1 0 60%}   /* Hauptknopf in jeder Zeile gleich breit, sonst hing seine Breite an der Textlänge der Nachbarknöpfe */
+.dash .zutun .knoepfe>.prim{flex:0 1 auto}   /* der eine Hauptknopf (erster roter Eintrag) in Textbreite wie die Nebenknöpfe, kein Balken (Design-Fund D1) */
 .dash .zutun li.zt-rot p{font-weight:600}
 .dash .zutun .knoepfe{margin:0}
 .dash .zutun .zt-tage{margin-bottom:8px}   /* Links der fehlenden Tage über den Knöpfen des Eintrags */
@@ -123,12 +125,14 @@ body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über
 .dash .zutun .zt-mehr .knoepfe{margin-top:4px}
 :is(.demo-angebot,#einrichtung) small{display:block;margin-top:6px;color:var(--tx-2)}
 #einrichtung>h2{margin:0;padding:0;font-size:var(--schrift-5);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}   /* Kartentitel wie „Zu tun“; die Kachel hat schon ihren Innenrand */
-#einrichtung #ei-titel{display:block}   /* Block: Der Fokusring liegt dann als ein Rahmen um den Titel, nicht je Zeile durch den Text (zweizeiliger Titel am Handy) */
+#einrichtung #ei-titel{display:block;width:fit-content;margin:var(--a-3) 0 var(--a-1);font-size:var(--schrift-10);font-weight:600;color:var(--tx);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px)}   /* Frage des Schritts als Titelstufe in --tx wie #sync-schritt-titel (D36); Block: ein Fokusrahmen um den Titel, nicht je Zeile */
+/* Knöpfe wie in Karten außerhalb der Übersicht (grundlage.css, D24): im Web rechts außen, der Hauptknopf so breit wie sein Text */
+#einrichtung>.knoepfe{justify-content:var(--karte-knoepfe-lage,normal)}
+#einrichtung>.knoepfe>.prim{flex:var(--karte-prim-flex,1 0 auto);min-width:var(--karte-prim-min,0)}
 #einrichtung #ei-titel:focus{outline:none}
 #einrichtung #ei-fehler:empty{display:none}   /* ohne Meldung keine zweite Lücke über den Knöpfen */
 #einrichtung #ei-fehler>.fehler{margin:6px 0}   /* mit der Lücke der Karte gleich viel Abstand über und unter dem Kasten (sonst 6 px über, 18 px unter ihm) */
 #einrichtung #ei-titel:focus-visible{outline:var(--fokus-ring);outline-offset:4px}
-#ei-seit label{min-height:var(--h)}   /* Wahl „Seit wann“ (U5): ganze Fläche tippbar, 44 px */
 .profil-wahl{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:12px;padding-right:mod(calc(100% + 10px),6px)}   /* Breite + Lücke durch 6 teilbar: ein, zwei oder drei 1fr-Spalten sind ganze Pixel breit */
 /* Erster Start, drei Vorlagen (3.17): Vorlage als klickbare Kachel; Heben macht die Grundlage */
 .profil-wahl button{min-height:64px;padding:var(--a-3) var(--a-4);border-radius:var(--r-mittel);text-align:left;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;
@@ -137,6 +141,7 @@ body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über
 .profil-wahl button small{margin-top:0;font-size:var(--schrift-3);color:var(--tx-2)}
 .profil-wahl button.gew{border:2px solid var(--acc-ui)}
 #einrichtung select,#einrichtung input[type=text],#einrichtung input[type=number]{max-width:320px}
+#ei-seit label{height:auto;min-height:var(--h);padding-block:var(--a-1);text-align:center}   /* „Seit Jahresbeginn“ bricht bei großer Schrift um: die Pille wächst mit, statt aus ihrer festen Höhe zu ragen */
 /* Das Band der laufenden Stempeluhr wiederholt nur die Karte „Heute“ (Wahl vom 23.11.2026): auf der Übersicht weg, sonst überall */
 body[data-seite=start] #stempel-banner{display:none}
 /* Jahreswechsel (Januar): wie „Zu tun“, erledigte Schritte mit Haken und gedämpft */
@@ -150,7 +155,6 @@ body[data-seite=start] #stempel-banner{display:none}
    Ist die Kachel höher als ihr Inhalt (neben der Heute-Karte, große Schrift), steht er unten: Verläufe einer Reihe auf gleicher Höhe, kein Leerraum unter dem Bild. */
 .dash .kachel>.mv{display:block;order:2;margin-top:auto}   /* Mindestabstand zum Zusatz: die Lücke der Kachel (6 px) */
 .dash .kachel>.mv>.gz-verlauf{width:100%;max-width:none;margin:0}   /* Bild der Kachel Gleitzeit (Wunsch 25.11.2026): volle Breite, Abstand nur die Lücke der Kachel */
-.dash .kachel>.mv :is(text,.raster,.kw){display:none}   /* Linie und Grenzen ohne Achsentexte (Skizze: Sparkline mit Grenzlinien; D16: Achsentexte in Einheiten der Zeichnung wüchsen nicht mit der Schrift), die Werte sagt der Satz für den Screenreader */
 /* Fortschrittsbalken Heute und Woche (start.js fortschritt, Breite auf ganze Pixel, stempeluhr.js zählt mit) */
 .dash .kachel>.k-balken{display:block;height:var(--start-balken);border-radius:var(--r-pille);background:var(--start-balken-bahn);overflow:hidden}
 .dash .kachel>.k-balken>i{display:block;height:100%;border-radius:inherit;background:var(--start-balken-fuell);transition:width var(--dauer-3) var(--kurve)}   /* gefüllter Teil, Breite setzt fortschrittBreite auf ganze Pixel */

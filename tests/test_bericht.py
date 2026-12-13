@@ -17,6 +17,8 @@ from tests import apptext  # noqa: E402
 from tests import vorlage  # noqa: E402
 
 
+BAU_ORDNER = ("build", ".gradle", "node_modules", "__pycache__")       # beim Bau entstehende Ordner, nicht Teil des Quelltexts
+
 class T(unittest.TestCase):
     """Prüft Monat, HO-Rest, Jahr mit Urlaub, Steuer und Excel-Export an wenigen festen Tagen im Januar 2027, dazu die Regeln für Netz und
     Verschlüsselung."""
@@ -124,8 +126,31 @@ class T(unittest.TestCase):
                         gut = name in namensraeume or name.endswith(".example") or (name in github and (datei[:-3], konstanten.get(id(k))) in github_konstanten)
                         self.assertTrue(gut, f"{datei}: fremde Adresse {name}")
 
-    def fremde_importe(self, ordner):
+    def mail_nur_im_anmeldedienst(self, app_ordner):
+        """Ausnahme seit 12.12.2026 (Entscheidung des Entwicklers, N15): smtplib nur im Anmeldedienst (Server (Docker)), nie in der App. Der Anmeldedienst
+        bindet genau diese Module ein; smtplib und ssl nur für den Versand an den SMTP-Server, den der Admin selbst einträgt (mail_senden)."""
+        import ast
+        wurzel = os.path.dirname(os.path.abspath(app_ordner))
+        def importe(pfad):
+            """Alle eingebundenen Module einer Datei."""
+            with open(pfad, encoding="utf-8") as f:
+                baum = ast.parse(f.read())
+            return {a.name for k in ast.walk(baum) if isinstance(k, ast.Import) for a in k.names} | {k.module for k in ast.walk(baum) if isinstance(k, ast.ImportFrom)}
+        dienst = os.path.join(wurzel, "anmeldedienst", "anmeldedienst.py")
+        for ordner in ("app", "anmeldedienst", "mobil"):
+            for w, unter, namen in os.walk(os.path.join(wurzel, ordner)):
+                unter[:] = [u for u in unter if u not in BAU_ORDNER]   # Bauausgaben (Gradle/Chaquopy bringen fremdes pip mit) sind kein Code der App
+                for pfad in (os.path.join(w, n) for n in namen if n.endswith(".py")):
+                    if pfad != dienst:
+                        self.assertEqual({m for m in importe(pfad) if m and m.split(".")[0] in ("smtplib", "email")}, set(), pfad)
+        self.assertEqual(importe(dienst), {"base64", "concurrent.futures", "contextlib", "errno", "filecmp", "getpass", "hashlib", "hmac", "html", "http.client", "io",
+                                   "ipaddress", "json", "os", "pathlib", "re", "secrets", "shutil", "signal", "socket", "sqlite3", "stat", "string", "subprocess",
+                                   "sys", "tempfile", "threading", "time", "unicodedata", "urllib.parse", "uuid", "http.server",
+                                   "email.message", "email.utils", "queue", "smtplib", "ssl", "functools", "importlib.util"})
+
+    def fremde_importe(self, ordner, app=None):
         """Alle Einbindungen in ordner/**/*.py, die nicht auf der Liste stehen. Rückgabe: Liste der Meldungen (leer = alles erlaubt).
+        app: Ordner, dessen Module zusätzlich als eigene gelten (Python-Start der Handy-Fassungen lädt die App).
         Wer eine neue Bibliothek braucht, trägt sie hier bewusst ein; Netz-Bibliotheken und Zusatzpakete gehören nicht dazu (Regel des Projekts)."""
         import ast
         import os
@@ -142,14 +167,21 @@ class T(unittest.TestCase):
         netz = {"daten/sicherung.py": {"urllib.request", "urllib.error",   # seit 20261116.2400, Freigabe: NetzZiel, nur zur selbst eingetragenen Adresse des eigenen Servers; seit 20261117 (Sync über GitHub) GitHubZiel, nur sicherung.GITHUB_API
                                        "ssl"},                            # seit 18.11.2026 (Sync hinter dem Anmeldedienst): nur NetzZiel, erkennt ein nicht vertrautes Zertifikat, öffnet nichts
                 "daten/update.py": {"urllib.request", "urllib.error",    # seit 18.11.2026 (Auftrag „Update-Prüfung“): _anfrage, nur GET an update.RELEASE_API
-                                    "http.client", "urllib.parse"}}     # seit 08.12.2026 (Selbst-Update): http.client nur Fehlerarten in _holen, urllib.parse nur Prüfen der Adressen
+                                    "http.client", "urllib.parse"},     # seit 08.12.2026 (Selbst-Update): http.client nur Fehlerarten in _holen, urllib.parse nur Prüfen der Adressen
+                "anmeldedienst.py": {"http.client",                     # Server-Fassung: reicht Anfragen nur an die Dienste auf 127.0.0.1 weiter (test_huellen_ohne_verbindung_nach_aussen)
+                                     "urllib.parse",                    # zerlegt Formulare, kodiert Kopfzeilen, öffnet nichts
+                                     "concurrent.futures", "filecmp", "getpass", "pathlib", "signal", "string", "uuid",    # Dienste starten und beenden, Einrichtung im Terminal; öffnen nichts nach außen
+                                     "smtplib", "ssl", "email.message", "email.utils", "queue",   # seit 12.12.2026 (N15): nur mail_senden an den SMTP-Server des Admins (mail_nur_im_anmeldedienst)
+                                     "importlib.util"},   # seit 13.12.2026 (N15c): lädt nur app/daten/aes.py der eigenen App (Passwort des Mail-Kontos verschlüsseln)
+                "handy_start.py": {"java"}}                             # Android (Chaquopy): ruft Klassen der eigenen Hülle auf
         dateien = sorted((os.path.join(w, n), n[:-3]) for w, _, namen in os.walk(ordner) for n in namen if n.endswith(".py"))   # auch Unterordner (Schichten, Routen)
         pakete = {teil for p, _ in dateien for teil in os.path.relpath(os.path.dirname(p), ordner).split(os.sep) if teil != os.curdir}
-        eigene = {name for _, name in dateien} | pakete
+        eigene = {name for _, name in dateien} | pakete | ({n.removesuffix(".py") for n in os.listdir(app)} if app else set())
         fehler = []
         for pfad, _ in dateien:
             datei = os.path.relpath(pfad, ordner).replace(os.sep, "/")   # Meldung und Ausnahme mit Ordner: gleiche Namen in Unterordnern (routen/server.py) sind andere Dateien
-            baum = ast.parse(open(pfad, encoding="utf-8").read())
+            with open(pfad, encoding="utf-8") as f:
+                baum = ast.parse(f.read())
             for knoten in ast.walk(baum):
                 module = []
                 if isinstance(knoten, ast.Import):
@@ -185,6 +217,26 @@ class T(unittest.TestCase):
                     f.write("from Crypto.Cipher import AES\n")
             self.assertEqual(self.fremde_importe(ordner), ["daten/fremd.py bindet „Crypto.Cipher“ ein (nicht auf der Liste)"])
 
+    def test_huellen_ohne_verbindung_nach_aussen(self):
+        """Auch Anmeldedienst (Server-Fassung) und Python-Start der Handy-Fassungen binden nur Erlaubtes ein und nennen keine fremde Adresse.
+        Der Anmeldedienst verbindet sich nur mit den Diensten auf 127.0.0.1."""
+        import ast
+        import re
+        wurzel = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        app = os.path.join(wurzel, "app")
+        for teil in ("anmeldedienst", "mobil/android/app/src/main/python", "mobil/web"):
+            ordner = os.path.join(wurzel, teil)
+            self.assertEqual(self.fremde_importe(ordner, app), [], teil)
+            self.rechnernamen_nur_erlaubte(ordner)
+        with open(os.path.join(wurzel, "anmeldedienst", "anmeldedienst.py"), encoding="utf-8") as datei:
+            baum = ast.parse(datei.read())
+        ziele = [ast.unparse(k.args[0]) for k in ast.walk(baum) if isinstance(k, ast.Call) and ast.unparse(k.func).endswith("Connection")]
+        self.assertTrue(ziele)
+        self.assertEqual(set(ziele), {"'127.0.0.1'"})
+        namen = {ast.unparse(k) for k in ast.walk(baum) if isinstance(k, ast.Attribute)}
+        self.assertLessEqual({n for n in namen if re.fullmatch(r"urllib(\.\w+)+", n)}, {"urllib.parse", "urllib.parse.parse_qs", "urllib.parse.quote",
+                                                                                                     "urllib.parse.urlsplit"})   # urlsplit: nur basis_pruefen (N15), öffnet nichts
+
     def test_keine_verbindung_nach_aussen(self):
         """Der Code der App öffnet keine Verbindungen und braucht keine Zusatzpakete: Jede eingebundene Bibliothek steht auf der Liste in fremde_importe."""
         import ast
@@ -199,6 +251,7 @@ class T(unittest.TestCase):
                  if isinstance(k, ast.Constant) and isinstance(k.value, str) and re.match(r"/(api|pfoertner|anmeldedienst)/", k.value)}
         self.assertEqual(pfade, {"/api/ablage", "/pfoertner/geraet"})
         self.rechnernamen_nur_erlaubte(ordner)
+        self.mail_nur_im_anmeldedienst(ordner)
         # funktionen.md 8.1 (b): update.py bindet nur diese Module ein
         with open(os.path.join(ordner, "daten/update.py"), encoding="utf-8") as datei:
             baum = ast.parse(datei.read())
@@ -229,7 +282,9 @@ class T(unittest.TestCase):
         self.assertEqual(re.findall(r'href="\$\{WIKI\}[^"]*"[^>]*', skripte), ['href="${WIKI}${seite}" target="_blank" rel="noopener"${mehr}'])   # Kopf-Link und Tiefenlinks (seit 22.11.2026) aus einer Stelle
         self.assertNotIn("(WIKI", skripte)
         self.assertEqual(skripte.count("zeiterfassung-app/releases/latest"), 1)          # die Release-Seite ebenso nur als Link der Karte Zu tun
-        self.assertEqual(re.findall(r'href="\$\{ZUTUN_RELEASE\}"[^>]*', skripte), ['href="${ZUTUN_RELEASE}" target="_blank" rel="noopener noreferrer"'])   # Hilfe „Über diese App“ (22.11.2026)
+        # Hilfe „Über diese App“ (22.11.2026): Ziel nur aus den Konstanten; in der Android-Hülle die APK, die sie im Browser öffnet (Fund F5, 12.12.2026)
+        self.assertIn('const [ziel, text] = globalThis.ZeiterfassungHuelle ? [ZUTUN_RELEASE_DATEIEN[1], "Neueste Version herunterladen"] : [ZUTUN_RELEASE, "Neueste Version auf der Release-Seite"];', skripte)
+        self.assertEqual(re.findall(r'href="\$\{ziel\}"[^>]*', skripte), ['href="${ziel}" target="_blank" rel="noopener noreferrer"'])
         # Karte Zu tun: Release-Seite oder (seit 06.12.2026, „Jetzt aktualisieren“) die Datei der Fassung, nur aus den Konstanten, nie aus der Antwort
         self.assertIn('const ZUTUN_RELEASE_DATEIEN = [ZUTUN_RELEASE + "/download/Zeiterfassung-Windows.zip", ZUTUN_RELEASE + "/download/Zeiterfassung-Android.apk", ZUTUN_RELEASE + "/download/Zeiterfassung-Server-Docker.zip"];', skripte)
         self.assertEqual(re.findall(r'href="\$\{fremd\}"[^>]*', skripte), ['href="${fremd}" target="_blank" rel="noopener noreferrer"'])

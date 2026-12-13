@@ -65,9 +65,30 @@ class ModuleGeordnet(unittest.TestCase):
     def test_voreinstellung_nennt_homeoffice_seiten(self):
         """Prüfbefund 10.12.2026: Die Voreinstellungen fragen den Homeoffice-Modus nicht ab; der Satz unter den Knöpfen sagt das und nennt die Profile."""
         html = self.karte()
-        knoepfe = html.split('class="schnellwahl mo-vorlagen"')[1].split('<details class="einst-gruppe"')[0]
+        knoepfe = html.split('class="seg mo-vorlagen"')[1].split('<details class="einst-gruppe"')[0]
         self.assertIn("Homeoffice-Seiten", knoepfe)
         self.assertIn("„Vorbelegung (Profile)“", knoepfe)
+
+    def test_voreinstellung_als_segment(self):
+        """D32: Einen von drei Werten wählen ist ein Segment (.seg, gewählt = .on) wie Farbe und Zeitformat, keine Knopfreihe .schnellwahl."""
+        html = self.karte(["ex_kalender"])
+        self.assertIn('<div class="seg mo-vorlagen" role="group" aria-labelledby="mo-vorlage-name">', html)
+        self.assertRegex(html, r'class="on" aria-pressed="true"[^>]*modulVorlage[^>]*>Üblich</button>')
+        self.assertNotIn("schnellwahl", html)
+        js = Path(__file__).resolve().parent.parent.joinpath("app", "web", MODULE_SEITE).read_text(encoding="utf-8")
+        self.assertIn('b.classList.toggle("on", b.textContent === gewaehlt)', js)    # Nachziehen ohne neu zu zeichnen setzt auch die Pille
+
+    def test_kartentext_kurz_sync_in_der_gruppe_daten(self):
+        """D33: Vor der Bedienung steht nur der Grundsatz; was nur für Synchronisieren und Sicherung gilt, steht in der Gruppe „Daten“."""
+        html = self.karte()
+        vorn = html.split('<p class="hinweis" id="mo-vorlage-name">')[0]
+        self.assertIn("Was du abschaltest, zeigt die App nirgends mehr an.", vorn)
+        for satz in ("Ohne „Sicherung“", "Ist „Synchronisieren“ aus", "Ist ein Gerät allein übrig", "„Büro + Homeoffice“ schaltet wieder alles ein"):
+            with self.subTest(satz):
+                self.assertNotIn(satz, vorn)
+                self.assertIn(satz, html)
+        daten = next(t for t in html.split('<details class="einst-gruppe"')[1:] if "<span>Daten</span>" in t)
+        self.assertIn("Ist „Synchronisieren“ aus", daten)
 
     def test_voreinstellungen_verbergen_nie_gezaehlte_daten(self):
         vorlagen = module_lauf("MODUL_VORLAGEN")
@@ -157,6 +178,11 @@ class RegelnGeordnet(unittest.TestCase):
         self.assertIn('data-klick="regelnSpeichern"', leiste[2])
         self.assertIn("Ungespeicherte Änderungen", leiste[2])
         self.assertNotIn("<details", self.html.split('class="regeln-leiste"')[1].split("</div>")[0])   # nicht in einer Gruppe
+
+    def test_leiste_hauptknopf_am_handy_volle_breite(self):
+        """D34: Am Handy steht „Regeln speichern“ nach dem Umbruch in voller Breite wie die übrigen Hauptknöpfe in Karten; im Web rechts neben dem Text."""
+        css = re.sub(r"\s+", "", Path(__file__).resolve().parent.parent.joinpath("app", "web", "seiten", "einstellungen.css").read_text(encoding="utf-8"))
+        self.assertIn(".regeln-leiste>button{min-height:var(--h);flex:var(--karte-prim-flex,11100%)}", css)
 
     def test_gueltigkeiten_nur_geaenderte_werte(self):
         alt = dict(konfig.STANDARD)

@@ -483,6 +483,28 @@ class FundWolkeTeil(unittest.TestCase):
         self.assertLess(rumpf.index("schreiben(r, quelle, alt)"), rumpf.index("name + TEIL"))
 
 
+class FundWolkeFremdEntfernt(unittest.TestCase):
+    """F4 (12.12.): „Gerät entfernen“ löscht die fremde Sync-Datei im Übergabe-Ordner. Wolke.uebertragen muss das in den Ordner der Person
+    übertragen; vorher lud es die Datei sofort wieder herunter und das Gerät tauchte wieder auf. Geändert hat sie das andere Gerät inzwischen
+    (anderer Zeitstempel als beim Herunterladen), kommt sie wie bisher herunter."""
+
+    def setUp(self):
+        """Liest den Rumpf von Wolke.uebertragen."""
+        self.rumpf = _rumpf(_java("Wolke.java"), "static synchronized boolean uebertragen(")
+
+    def test_fremde_lokal_entfernt_wird_im_ordner_geloescht(self):
+        bedingung = ('else if (SYNC_DATEI.matcher(name).matches() && !hier.containsKey(name)'
+                     ' && e.getValue()[1].equals(merker.getString("ab:" + name, null)))')    # Sicherungen anderer Geräte bleiben unberührt
+        self.assertIn(bedingung, self.rumpf)
+        zweig = self.rumpf[self.rumpf.index(bedingung) + len(bedingung):]
+        self.assertLess(zweig.index("DocumentsContract.deleteDocument(r, quelle)"), zweig.index("else if"))
+        self.assertLess(zweig.index('neu.remove("ab:" + name)'), zweig.index("else if"))
+
+    def test_loeschen_vor_herunterladen(self):
+        """Der Lösch-Zweig steht vor dem Herunterladen, sonst greift „lokal fehlt“ zuerst."""
+        self.assertLess(self.rumpf.index('merker.getString("ab:" + name, null)'), self.rumpf.index('new File(lokal, name + ".teil")'))
+
+
 class FundOrdnerFreigabe(unittest.TestCase):
     """Fund 13: Die Freigabe eines früher gewählten Ordners geht zurück."""
 

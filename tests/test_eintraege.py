@@ -25,7 +25,7 @@ from kern import bericht  # noqa: E402
 from kern.zeit import fmt_hhmm  # noqa: E402
 from tests.vorlage import frisch  # noqa: E402
 from routen.routen_zeiten import tag_speichern  # noqa: E402
-from webtext import block, lesen  # noqa: E402
+from webtext import block, lesen, tagformular  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 TAG = date(2030, 3, 5)                       # ein Dienstag, KW 10
@@ -306,7 +306,7 @@ class EinzelneEintraege(unittest.TestCase):
         self.assertEqual([(e["art"], e["kommen"]) for e in tag_aus(woche(self.db))["eintraege"]], [("ho", "08:00"), ("dst", "16:00")])
 
 
-class EintraegeInDerSynchronisierung(unittest.TestCase):
+class EintraegeImSynchronisieren(unittest.TestCase):
     """Seit 25.11.2026 wandern die Einträge eines Tages in der Synchronisierung mit (Schlüssel eintraege_<Datum>, Sync-Format 8)."""
 
     def setUp(self):
@@ -642,7 +642,7 @@ def js_bloecke(code: str) -> str:
     dauer = lesen("bausteine/dauer.js")
     prog = "\n".join([*zeilen(grund, "const esc "), "const KONFIG = {pausen: [[360, 30], [540, 45]]}; const einOrt = () => '';",
                       "const weg = (...teile) => teile.join(' → ');",                     # Menüweg der Meldung (bereiche.js braucht das DOM)
-                      *zeilen(darst, "const pad ", "const minuten ", "const hhmm ", "const pauseAuto ", "const KAPPZEIT_AB ", "const PAUSE_AUS ", "const handEintrag ", "const kappRegeln ", "const ACHSE_TAGE "), *zeilen(blatt, "const BLOCK_", "const blockEndeAmTag "),
+                      *zeilen(darst, "const pad ", "const minuten ", "const hhmm ", "const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const PAUSE_AUS ", "const handEintrag ", "const kappRegeln ", "const ACHSE_TAGE "), *zeilen(blatt, "const BLOCK_", "const blockEndeAmTag "),
                       block(darst, "function aufAchse("), block(darst, "function tagRechnen("),
                       *zeilen(dauer, "const ZEITFORMAT_DEZIMAL ", "const MINUTEN_JE_STUNDE ", "const HUNDERTSTEL "), block(dauer, "function zeitText("),
                       block(dauer, "function dauerMinuten("), block(blatt, "function bloeckeRechnen("), block(blatt, "function bloeckeAusTag("),
@@ -873,9 +873,16 @@ class FormularAnbindung(unittest.TestCase):
     """Das Formular schickt die Blöcke als „eintraege“ an PUT /tag; ein Block bleibt das bisherige Kommen–Gehen."""
 
     def test_formular(self):
-        f = block(lesen("bausteine/tagblatt.js"), "async function tagBearbeiten(")
+        f = tagformular()
         for teil in ('id="e-liste"', 'id="e-plus"', "+ Block", "eintraege: liste", "bloeckeAusTag(z)", 'id="e-klassisch"'):
             self.assertIn(teil, f)
+
+    def test_uhrfelder_nur_an_einer_stelle_geleert(self):
+        # „+ Block“ und Krank leeren dieselben Felder; zwei Listen liefen bei einem neuen Feld auseinander
+        f = lesen("bausteine/tagblatt.js")
+        self.assertEqual(f.count('"#e-db"].forEach(id => { $(id).value = ""; })'), 1)
+        for stelle in ("const blockAn = () => {", "const uhrLeeren = () => {"):
+            self.assertIn("uhrFelderLeeren($);", block(f, stelle))
 
     def test_vorschau_des_nachweises(self):
         self.assertIn("t.bloecke", block(lesen("seiten/monatsnachweis.js"), "function nachweisVorschau("))

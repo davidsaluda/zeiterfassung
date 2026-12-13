@@ -27,8 +27,8 @@ BILDNEUTRAL = os.path.join(HIER, "test_css_bildneutral.py")
 
 # ---- Grundlinie vor dem Auftrag (Stand b1f5337fd, merge-0912), gemessen am 10.12.2026 ohne Kommentare; Obergrenzen dürfen nur sinken
 BILDNEUTRAL_GRENZEN = {"GRENZE_WICHTIG": 81, "GRENZE_PRIM": 5, "GRENZE_RADIUS": 29, "GRENZE_DAUER": 12}
-DESIGN_HANDY_VORHER = 171             # Vorkommen von body[data-design=handy] im ganzen Stil; 156 -> 171 (Sichtung 11.12.2026: schmaler Quote-Kopf am Handy bei jeder Kartenbreite, 7 Regeln, und Ausnahme in den 8 Regeln ab 400/560 px Container; eine Container-Abfrage kennt das Design nicht)
-DESIGN_WEB_VORHER = 115               # Vorkommen von body[data-design=web] im ganzen Stil
+DESIGN_HANDY_VORHER = 167             # Vorkommen von body[data-design=handy] im ganzen Stil (N4 tote Deklarationen und Zeilenregeln: 171 -> 167); 156 -> 171 (Sichtung 11.12.2026: schmaler Quote-Kopf am Handy bei jeder Kartenbreite, 7 Regeln, und Ausnahme in den 8 Regeln ab 400/560 px Container; eine Container-Abfrage kennt das Design nicht)
+DESIGN_WEB_VORHER = 111               # Vorkommen von body[data-design=web] im ganzen Stil (N4: 113 -> 111)
 # ---- Vorgaben des Auftrags
 KNOPF_TOKEN = ("--knopf-pad", "--knopf-r")
 KNOPF_BAUSATZ = ("prim", "sek", "text", "gefahr")
@@ -448,7 +448,7 @@ class Hochkontrast(KurzTest):
         self.assertTrue(rand and rand[-1].count("drop-shadow(") == 4 and rand[-1].count("CanvasText") == 4, f"Bahn ohne Rand in CanvasText: {rand}")
         grund = ohne_kommentare(lesen("grundlage.css"))
         self.assertIn(".ring .bahn{fill:none;stroke:var(--ring-bahn);", grund)
-        self.assertIn(".ring{--ring-bahn:color-mix(in srgb,var(--tx) 12%,transparent)}", grund)
+        self.assertRegex(grund, r"(?:^|}) ?\.ring\{[^}]*--ring-bahn:color-mix\(in srgb,var\(--tx\) 12%,transparent\)[;}]")
 
     def test_alter_tag_im_monat_mit_rand_in_systemfarbe(self):
         """Befund 10.12.2026 (monat/alter-tag-kein-werktag/kombi): Der alte Tag ist ein eigener freier Tag, darum gewann der gestrichelte

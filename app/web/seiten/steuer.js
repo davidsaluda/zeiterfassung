@@ -24,14 +24,13 @@ function steuerStart(s) {
 }
 // Karte „Abwesenheit“: Erholungsurlaub hervorgehoben, darunter nur Zahlen, die zutreffen; trifft keine zu, fehlt die Karte.
 function steuerAbwesenheit(s, kern) {
-  const gleit = steuerZutreffend("gleittage", s.gleittage) ? `dazu ${anzahl(s.gleittage, "Gleittag", "Gleittage")}` : "";
   const zeilen = `${steuerWenn("angespart", "Angesparter Urlaub (Tage)", s.angespart)}${steuerWenn("gleittage", "Gleittage", s.gleittage)}
       ${steuerWenn("sonderurlaub", "Sonderurlaub (Tage)", s.sonderurlaub)}
       ${steuerWenn("krank", "Kranktage (ohne „Krank im Dienst“)", s.krank)}${steuerZutreffend("krank", s.start?.krank) ? steuerZeile("davon vor Beginn der Erfassung", s.start.krank) : ""}${steuerWenn("krank_attest", "davon mit Attest", s.krank_attest)}
       ${steuerWenn("kind_krank", "Kind krank (Tage)", s.kind_krank)}${steuerWenn("dienstbefreiung", "Dienstbefreiung (Tage)", s.dienstbefreiung)}
       ${steuerWenn("befreit_tage", "Dienstbefreiung stundenweise (Tage)", s.befreit_tage)}${steuerZutreffend("dienstbefreiung", s.befreit_min) ? steuerZeile("Dienstbefreiung stundenweise (Stunden)", esc(s.befreit_stunden)) : ""}
       ${steuerWenn("krank_dienst", "Krank im Dienst (nur aufgeführt)", s.krank_dienst)}${steuerWenn("elternzeit_tage", "Tage in Elternzeit", s.elternzeit_tage)}`;
-  const urlaub = steuerZutreffend("urlaub", s.urlaub) ? kern("Erholungsurlaub (Tage)", s.urlaub, gleit) : "";
+  const urlaub = steuerZutreffend("urlaub", s.urlaub) ? kern("Erholungsurlaub (Tage)", s.urlaub) : "";
   return urlaub || zeilen.trim() ? karteMitTitel("st-abw-t", `Abwesenheit ${jahr}`, `
       ${urlaub}
       ${zeilen}`, {klasse: "spiel"}) : "";
@@ -41,10 +40,10 @@ function steuerAbwesenheit(s, kern) {
 async function seiteSteuer() {
   const s = await api("GET", `/steuer/${jahr}`);
   const knoepfe = exportKnoepfe(FORMATE_UEBERSICHT.map(([n, e]) => [n, `api/steuer/${jahr}.${e}`]), `Homeoffice-Übersicht ${jahr}`);
-  // Hervorgehobener Wert mit Titel und Zusatztext.
-  const kern = (titel, wert, klein) => `<div class="spiel-kern"><span>${titel}</span><b>${esc(wert)}</b><small>${klein}</small></div>`;
+  // Hervorgehobener Wert, nur Etikett und Zahl: die Herleitung steht einmal in den Zeilen darunter (D22); neutral, weil Jahresquote und Urlaubstage hier keinen Ampelstatus haben (D21).
+  const kern = (titel, wert) => `<div class="spiel-kern neutral"><span>${titel}</span><b>${esc(wert)}</b></div>`;
   return `<div class="gitter paar">${karteMitTitel("st-ho-t", `Homeoffice ${jahr}`, `
-      ${kern("HO-Quote im Jahr", s.quote, `${esc(s.ho_stunden)}\u00a0Std. Homeoffice<br>${esc(s.dst_stunden)}\u00a0Std. Büro`)}
+      ${kern("HO-Quote im Jahr", s.quote)}
       ${steuerZeile("Tage im Homeoffice (nur HO)", s.ho_tage)}${steuerZeile("Tage im Büro (auch mit HO am selben Tag)", s.dst_tage)}
       ${steuerZeile("HO-Stunden", s.ho_stunden)}${steuerZeile("Büro-Stunden", s.dst_stunden)}`, {klasse: "spiel"})}
     ${steuerAbwesenheit(s, kern)}</div>

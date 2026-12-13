@@ -39,9 +39,9 @@ class SyncSchrittKopf(unittest.TestCase):
         self.assertIn("margin:14px16px4px", regel(self.css, HANDY + "#sync-schritt-titel"))
 
     def test_schrittzeile_mit_luft_nach_oben(self):
+        """D36: Die Schrittzeile steht unter dem Kartentitel (Muster wie „Erster Start“), die Luft nach oben gibt der Kartentitel."""
         self.assertNotIn('data-stil="margin-top:0">Synchronisierung einrichten', lesen("seiten/sync.js"))
-        self.assertIn("margin-top:0", regel(self.css, ".sync-schritt>.hinweis:first-child"))
-        self.assertIn("margin-top:14px", regel(self.css, HANDY + ".sync-schritt>.hinweis:first-child"))
+        self.assertNotIn(".sync-schritt>.hinweis:first-child", self.css)
 
 
 class ZahlUndEinheitZusammen(unittest.TestCase):

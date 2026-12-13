@@ -150,6 +150,18 @@ class FeiertagImPlanenBlatt(unittest.TestCase):
     def test_ohne_feiertag_keine_legende(self):
         self.assertNotIn("Feiertag oder freier Tag", plan_raster([NORMAL, FASCHING]))
 
+    def test_legende_erklaert_art_punkte(self):
+        """F9: jede vorkommende Art steht einmal mit Punkt (nur Schmuck) und Namen in der Legende, nicht nur als Farbe im Raster."""
+        html = plan_raster([{**NORMAL, "art": "gleittag"}, zeit.tag("2026-11-06", art="urlaub"), zeit.tag("2026-11-09", art="urlaub")])
+        legende = re.search(r'<div class="legende">.*</div>', html).group(0)
+        for art, name in (("gleittag", "Gleittag"), ("urlaub", "Erholungsurlaub")):
+            with self.subTest(art=art):
+                self.assertEqual(legende.count(f'<i class="p a-{art}" aria-hidden="true"></i>{name}</span>'), 1)
+
+    def test_ohne_art_keine_legende(self):
+        """Ohne Art und ohne Feiertag bleibt das Raster ohne Legende."""
+        self.assertNotIn('class="legende"', plan_raster([NORMAL]))
+
     def test_gleiche_regel_wie_monat_ohne_soll(self):
         """Faschingsdienstag in Elternzeit (kein Soll, aber kein freier Tag): in beiden Rastern ohne Feiertag-Rand."""
         t = {**FASCHING, "soll": False}

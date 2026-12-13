@@ -36,7 +36,7 @@ BOESE = "<img src=x onerror=alert(1)>"
 
 # ---- A2: Name der Tagesgrenze
 
-GRENZE_TEILE = ("KAPPZEIT_AB", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName")
+GRENZE_TEILE = ("KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "ZEHN_STUNDEN_MIN", "freigabeGrenze", "grenzeName")
 BAND_TEILE = (*GRENZE_TEILE, "FEIERABEND_SOLL", "feierabendGrenze", "feierabendTeil", "feierabendTeile", "grenzeKachelHtml", "feierabendKachel")
 
 

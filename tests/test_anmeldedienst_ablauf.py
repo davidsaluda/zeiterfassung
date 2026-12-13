@@ -36,7 +36,6 @@ SPERR_PUFFER = 1                                           # anmeldedienst.py: h
 PARALLEL = 20
 UMGEBUNG_WEG = ("PFOERTNER_UEBERNAHME", "PFOERTNER_PROXY", "PFOERTNER_SICHER", "HO_PLATTFORM", "HO_DATEN")
 UMGEBUNG_NEU = "ANMELDEDIENST_"                           # neue Namen gewinnen über PFOERTNER_*: geerbte fallen ganz weg
-RADIO = re.compile(r'<input type="radio" name="kennung" value="([^"]+)"[^>]*>\s*([^<]+?)\s*</label>')
 DIENST_START_ZEILE = re.compile(r"(?:Anmeldedienst|Pförtner) läuft auf Port (\d+)")   # mit PORT=0 wählt der Anmeldedienst beim Binden selbst; seine Startzeile nennt den Anschluss
 DIENST_START = "Zeiterfassung-App läuft auf Port"
 EXPORT = "/api/export.json"
@@ -200,14 +199,11 @@ def alle_neu_anlegen(pf: LaufenderAnmeldedienst, *personen: Person) -> None:
 
 
 def anmelden(pf: LaufenderAnmeldedienst, person: Person, passwort: str = None):
-    """Meldet in einem neuen Browser an, wie die Anmeldeseite es verlangt: die ID aus der Auswahl (Anzeigename) bzw. der Benutzername,
-    falls die Seite ihn abfragt -> (Status, Browser)."""
+    """Meldet in einem neuen Browser an, wie die Anmeldeseite es verlangt (seit N14: Benutzername und Passwort) -> (Status, Browser)."""
     b = Browser(pf)
-    seite = b.anfrage("GET", "/anmelden")[2].decode()
-    daten = {"passwort": passwort if passwort is not None else person.passwort}
-    daten["kennung"] = dict((n.strip(), k) for k, n in RADIO.findall(seite)).get(person.anzeige, person.kennung)
-    if 'name="benutzer"' in seite:
-        daten["benutzer"] = person.benutzer
+    if 'name="benutzer"' not in b.anfrage("GET", "/anmelden")[2].decode():
+        raise AssertionError("Anmeldeseite ohne Feld für den Benutzernamen")
+    daten = {"benutzer": person.benutzer, "passwort": passwort if passwort is not None else person.passwort}
     return b.anfrage("POST", "/anmelden", daten)[0], b
 
 
@@ -338,16 +334,15 @@ class AblaufTest(unittest.TestCase):
         a.kekse = alte                                                     # gestohlenes Cookie wiederverwenden
         self.assertEqual(a.anfrage("GET", "/api/version")[0], 401)
 
-    def test_anzeigename_aendern_wirkt_auf_anmeldeseite(self):
-        """Der neue Anzeigename steht auf der Anmeldeseite und im Kopf der Antworten, der alte nicht mehr."""
+    def test_anzeigename_aendern_wirkt_im_kopf(self):
+        """Der neue Anzeigename steht im Kopf der Antworten, der alte nicht mehr; die Anmeldeseite nennt keinen von beiden (N14)."""
         b = self.anmelden_ok(self.bert)
         status, _, daten = b.json("POST", "/pfoertner/name", {"name": "Bert Neu"})
         self.assertEqual((status, daten), (200, {"ok": True, "name": "Bert Neu"}))
         try:
             seite = Browser(self.pf).anfrage("GET", "/anmelden")[2].decode()
-            namen = [n.strip() for _, n in RADIO.findall(seite)]
-            self.assertIn("Bert Neu", namen)
-            self.assertNotIn("Bert B", namen)
+            self.assertNotIn("Bert Neu", seite)
+            self.assertNotIn("Bert B", seite)
             kopf = b.anfrage("GET", "/api/version")[1]
             self.assertEqual(urllib.parse.unquote(kopf.get(PERSON_KOPF, "")), "Bert Neu")
         finally:
@@ -362,7 +357,7 @@ class AblaufTest(unittest.TestCase):
 
     def test_benutzername_aendern(self):
         """Neuer Benutzername gilt sofort (Kopf der Antworten). War der Anzeigename die Vorgabe (= Benutzername), wandert er mit:
-        Auf der echten Anmeldeseite (Auswahl über den Anzeigenamen) steht dann nur der neue Name, und mit ihm klappt die Anmeldung."""
+        Mit dem neuen Namen klappt die Anmeldung, mit dem alten nicht mehr."""
         b = self.anmelden_ok(self.bert)
         self.assertEqual(b.json("POST", "/pfoertner/name", {"name": self.bert.benutzer})[0], 200)   # Anzeigename = Benutzername wie ab Werk
         try:
@@ -370,10 +365,8 @@ class AblaufTest(unittest.TestCase):
             self.assertEqual((status, daten), (200, {"ok": True, "benutzer": "bert.neu"}))
             self.assertTrue(angemeldet(b), "Sitzung bleibt nach dem Umbenennen")
             self.assertEqual(urllib.parse.unquote(b.anfrage("GET", "/api/version")[1].get(BENUTZER_KOPF, "")), "bert.neu")
-            namen = [n.strip() for _, n in RADIO.findall(Browser(self.pf).anfrage("GET", "/anmelden")[2].decode())]
-            self.assertIn("bert.neu", namen)
-            self.assertNotIn(self.bert.benutzer, namen)
-            neu = Person("bert.neu", "bert.neu")                                # ohne ID: nur die Auswahl zählt
+            self.assertEqual(anmelden(self.pf, self.bert)[0], 401, "alter Name gilt nicht mehr")
+            neu = Person("bert.neu", "bert.neu")                                # ohne ID: nur der eingegebene Name zählt
             neu.passwort = self.bert.passwort
             status, neu_b = anmelden(self.pf, neu)
             self.assertEqual(status, 200, "Anmeldung mit dem neuen Namen")

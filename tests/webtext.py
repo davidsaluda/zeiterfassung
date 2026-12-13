@@ -92,6 +92,16 @@ def block(text: str, kopf: str) -> str:
     return text[ab:ende.end()]
 
 
+# Das Tagesblatt ist in tagBearbeiten und benannte Teile geschnitten (Fund F13); Prüfungen am Formular lesen alle, sonst liefen sie nach dem Aufteilen leer.
+TAGFORMULAR_TEILE = ("async function tagBearbeiten(", "function tagArtOptionen(", "function tagFormularHtml(", "function blocklisteBinden(")
+
+
+def tagformular() -> str:
+    """Quelltext des Tagesblatts: tagBearbeiten zuerst, danach seine Teilfunktionen (TAGFORMULAR_TEILE). ValueError, wenn ein Teil fehlt."""
+    tb = lesen("bausteine/tagblatt.js")
+    return "".join(block(tb, kopf) for kopf in TAGFORMULAR_TEILE)
+
+
 ZEILENKOMMENTAR = re.compile(r"(^|\s)//.*$", re.M)             # nur nach Leerraum oder am Zeilenanfang: „https://“ in Texten bleibt
 BLOCKKOMMENTAR = re.compile(r"/\*[\s\S]*?\*/")
 

@@ -12,7 +12,9 @@ const DATEIFORMATE_TEXT = "Schaltet die Formate unter „Export“ und im Monats
 // (Zeit, Abwesenheit samt Urlaubsplanung). Profile bleiben davon unabhängig.
 const MODUL_VORLAGEN = {Einfach: ["horest", "nachweis", "ex_office", "ex_daten", "ex_kalender"], "Üblich": ["ex_kalender"], Alles: []};
 // Die Voreinstellungen fragen den Homeoffice-Modus nicht ab (Prüfbefund 10.12.2026); was zum Modus passt, stellt ein Profil wieder ein.
-const VORLAGE_HO_TEXT = "Die Voreinstellung schaltet auch die Homeoffice-Seiten. Passend zu deinem Homeoffice-Modus stellt sie ein Profil unter „Vorbelegung (Profile)“ wieder ein.";
+const VORLAGE_HO_TEXT = "Die Voreinstellung schaltet auch die Homeoffice-Seiten. Passend zu deinem Homeoffice-Modus stellt sie ein Profil unter „Vorbelegung (Profile)“ wieder ein. Umgekehrt setzt auch ein Profil die Module: „Büro + Homeoffice“ schaltet wieder alles ein, „Nur Büro“ und „Nur Homeoffice“ blenden nicht Gebrauchtes aus.";
+// Was nur für Sicherung und Synchronisieren gilt, steht in ihrer Gruppe „Daten“ statt vor der Bedienung (D33)
+const DATEN_TEXT = "Die Auswahl wird auch synchronisiert. Ohne „Sicherung“ erinnert die App auch nicht mehr ans Sichern. Ist „Synchronisieren“ aus, synchronisiert dieses Gerät nicht mehr: nicht von Hand, nicht automatisch und nicht als Speicherort für andere. „Synchronisieren“ gilt als einziges Modul nur für das Gerät, an dem du es schaltest. Beim Abschalten meldet sich das Gerät mit einem letzten Synchronisieren ab. Die anderen zählen mit: Solange noch mindestens zwei Geräte synchronisieren, geht das Synchronisieren dort weiter. Ist ein Gerät allein übrig, schaltet es das Synchronisieren von selbst ab.";
 const MODUL_SYNC = "abgleich";
 // Module, deren Stand eine Voreinstellung nie ändert: Synchronisieren gilt nur für dieses Gerät, GitHub und Koppeln gehören zu einem eingerichteten Sync.
 const MODUL_BLEIBT = [MODUL_SYNC, "github", "koppeln"];
@@ -23,21 +25,22 @@ function modulVorlageGewaehlt() {
 }
 // Kopfzeile einer Gruppe: Name und „n von m an“.
 const modulZaehler = liste => `${liste.filter(modulAn).length} von ${liste.length} an`;
-// Eine Gruppe der Karte „Module“, eingeklappt, mit Zähler; Dateiformate mit Satz darunter.
+const GRUPPEN_TEXTE = {Dateiformate: DATEIFORMATE_TEXT, Daten: DATEN_TEXT};   // Satz unter dem Kopf einer Gruppe
+// Eine Gruppe der Karte „Module“, eingeklappt, mit Zähler; Dateiformate und Daten mit Satz darunter.
 function modulGruppe([g, l], namen, allein) {
   const zeile = n => `<div class="zeile"><span>${esc(namen[n] || n)}${n === MODUL_SYNC && allein && !modulAn(n) ? "<br><small>von selbst abgeschaltet: kein anderes Gerät synchronisiert mehr</small>" : ""}</span><input type="checkbox" ${modulAn(n) ? "checked" : ""} data-wechsel="modulSchalten" data-name="${n}" aria-label="${esc(namen[n] || n)}"></div>`;
   return `<details class="einst-gruppe" data-gruppe="${esc(g)}"><summary><span>${esc(g)}</span><small class="mo-zaehler">${modulZaehler(l)}</small></summary>`
-    + (g === "Dateiformate" ? `<p class="hinweis">${DATEIFORMATE_TEXT}</p>` : "") + l.map(zeile).join("") + "</details>";
+    + (GRUPPEN_TEXTE[g] ? `<p class="hinweis">${GRUPPEN_TEXTE[g]}</p>` : "") + l.map(zeile).join("") + "</details>";
 }
-// Knöpfe der Voreinstellungen; der zur Auswahl passende ist gedrückt.
+// Voreinstellungen als Segment (einen von drei Werten wählen, D32); die zur Auswahl passende ist gewählt, sonst keine.
 function modulVorlagenKnoepfe() {
-  const gewaehlt = modulVorlageGewaehlt();
-  return `<p class="hinweis" id="mo-vorlage-name">Voreinstellung: schaltet nur, was die App zeigt. Einträge zählen weiter.</p><div class="schnellwahl mo-vorlagen" role="group" aria-labelledby="mo-vorlage-name">`
-    + Object.keys(MODUL_VORLAGEN).map(v => `<button type="button" aria-pressed="${v === gewaehlt}" ${kl("modulVorlage", v)}>${v}</button>`).join("") + `</div><p class="hinweis">${VORLAGE_HO_TEXT}</p>`;
+  const namen = Object.keys(MODUL_VORLAGEN).map(v => [v, v]);
+  return `<p class="hinweis" id="mo-vorlage-name">Voreinstellung: schaltet nur, was die App zeigt. Einträge zählen weiter.</p>`
+    + segHtml(namen, modulVorlageGewaehlt(), {klasse: "mo-vorlagen", beschriftet: "mo-vorlage-name", klick: "modulVorlage"}) + `<p class="hinweis">${VORLAGE_HO_TEXT}</p>`;
 }
 // Karte „Module“: Voreinstellungen, dann Schalter je Seite und Funktion in eingeklappten Gruppen; Abgeschaltetes zeigt die App nirgends mehr.
 function moduleKarte(namen, allein) {
-  return `<div class="card" id="module-karte"><h2>Module</h2><p class="hinweis">Was du abschaltest, zeigt die App nirgends mehr an. Gerechnet wird unverändert, vorhandene Einträge bleiben erhalten. Die Auswahl gilt sofort, für alle Zeiträume, und wird auch synchronisiert. Jeder Reiter ist ein Modul, nur Übersicht, Tag und Einstellungen bleiben immer. Ohne „Sicherung“ erinnert die App auch nicht mehr ans Sichern. Ist „Synchronisieren“ aus, synchronisiert dieses Gerät nicht mehr: nicht von Hand, nicht automatisch und nicht als Speicherort für andere. „Synchronisieren“ gilt als einziges Modul nur für das Gerät, an dem du es schaltest. Beim Abschalten meldet sich das Gerät mit einem letzten Synchronisieren ab. Die anderen zählen mit: Solange noch mindestens zwei Geräte synchronisieren, geht das Synchronisieren dort weiter. Ist ein Gerät allein übrig, schaltet es das Synchronisieren von selbst ab. Ein Profil setzt auch die Module: „Büro + Homeoffice“ schaltet wieder alles ein, „Nur Büro“ und „Nur Homeoffice“ blenden nicht Gebrauchtes aus.</p>
+  return `<div class="card" id="module-karte"><h2>Module</h2><p class="hinweis">Was du abschaltest, zeigt die App nirgends mehr an. Gerechnet wird unverändert, vorhandene Einträge bleiben erhalten. Die Auswahl gilt sofort und für alle Zeiträume. Jeder Reiter ist ein Modul, nur Übersicht, Tag und Einstellungen bleiben immer.</p>
     ${modulVorlagenKnoepfe()}${MODUL_GRUPPEN.map(gr => modulGruppe(gr, namen, allein)).join("")}<div id="mo-fehler"></div></div>`;
 }
 // Zieht nach einem Schalter die Zähler und die gedrückte Voreinstellung nach, ohne neu zu zeichnen (die offene Gruppe bleibt offen).
@@ -47,7 +50,7 @@ function modulStandZeigen() {
     d.querySelector(".mo-zaehler").textContent = modulZaehler(l);
   });
   const gewaehlt = modulVorlageGewaehlt();
-  document.querySelectorAll("#module-karte .mo-vorlagen button").forEach(b => b.setAttribute("aria-pressed", String(b.textContent === gewaehlt)));
+  document.querySelectorAll("#module-karte .mo-vorlagen button").forEach(b => { b.setAttribute("aria-pressed", String(b.textContent === gewaehlt)); b.classList.toggle("on", b.textContent === gewaehlt); });
 }
 // Schaltet ein Modul ein oder aus (wird auch synchronisiert); beim Abschalten des Syncs folgt der letzte Sync.
 async function modulSchalten(an, e) {

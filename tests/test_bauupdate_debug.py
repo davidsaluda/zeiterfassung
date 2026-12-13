@@ -6,8 +6,8 @@ import unittest
 
 WURZEL = os.path.join(os.path.dirname(__file__), "..")
 ANDROID = os.path.join(WURZEL, "mobil", "android")
-GRADLE_ZIP = "gradle-9.9.3-bin.zip"
-GRADLE_SHA256 = "4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b"   # aus gradle-9.9.3-bin.zip.sha256 von services.gradle.org
+GRADLE_ZIP = "gradle-9.9.4-bin.zip"
+GRADLE_SHA256 = "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"   # aus gradle-9.9.4-bin.zip.sha256 von services.gradle.org
 AGP = '"com.android.application" version "9.5.3"'
 ZXING = "com.google.zxing:core:3.5.4"
 STUFE_BAU = 37

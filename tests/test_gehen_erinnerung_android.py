@@ -31,7 +31,7 @@ def melden(heute: str, stempel, konfig=None, demo=None, module_aus=(), huelle: s
         "const iso = (j, m, t) => `${j}-${String(m).padStart(2, '0')}-${String(t).padStart(2, '0')}`;",
         f"let KONFIG = {json.dumps({'gehen_hinweis_regelzeit': True, **(konfig or {})} if geladen else {})}, DEMO = {json.dumps((demo or {}) if geladen else None)}; const AUS = {json.dumps(list(module_aus))}, modulAn = n => !AUS.includes(n);",
         f"let stempelDaten = {json.dumps(stempel)};",
-        re.search(r"^const KAPPZEIT_AB = .*$", darstellung, re.M).group(0), re.search(r"^const kappRegeln = .*$", darstellung, re.M).group(0),
+        *(re.search(rf"^const {n} = .*$", darstellung, re.M).group(0) for n in ("KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE")), re.search(r"^const kappRegeln = .*$", darstellung, re.M).group(0),
         re.search(r"^const minuten = .*$", darstellung, re.M).group(0),
         webtext.block(js, "function stempelFrueher("), webtext.block(js, "function regelzeitEnde("), webtext.block(js, "function erinnerungMelden("),
         "const zwei = n => String(n).padStart(2, '0'), lokal = z => { const d = new ECHT(z); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())} ${zwei(d.getHours())}:${zwei(d.getMinutes())}`; };",

@@ -507,7 +507,7 @@ class NachRegelzeitUmstellung(Uhr):
         stempel.start(self.db, "ho", beginn)
         zustand = stempel.status(self.db, jetzt)
         stempel.verwerfen(self.db, jetzt)
-        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "minuten", "KAPPZEIT_AB", "kappRegeln", "stempelSekunden", "regelzeitEnde", "nachRegelzeit")]
+        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "stempelSekunden", "regelzeitEnde", "nachRegelzeit")]
         prog = "\n".join(["const KONFIG = {};", "Date.now = () => 0;", "const stempelFrueher = () => false;",
                            f"let stempelDaten = {json.dumps({**zustand, 't0': 0})};", *teile, "console.log(JSON.stringify(nachRegelzeit()));"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")

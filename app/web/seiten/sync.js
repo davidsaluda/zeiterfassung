@@ -34,14 +34,14 @@ const GITHUB_PRIVAT ="Lege dafür ein privates Repo an.";           // Empfehlun
 const SYNC_ZUM_GERAET = "geraet";   // Abschnitt der Adresse #/sync/geraet: Sprung aus Einstellungen › Geräte und Anmeldung auf den Eintrag dieses Geräts
 let SYNC_ZUM_GERAET_OFFEN = false;   // beim Aufruf der Seite mit #/sync/geraet gesetzt, nach dem einen Sprung wieder aus
 // Eintrag dieses Geräts in der Liste der Geräte (Sprungziel #sync-dieses-geraet): Name wie bei den anderen, darunter Kennung und Name der Sync-Datei.
-// mitName: dazu das Feld für den eigenen Namen (höchstens name_max Zeichen, leer heißt Vorgabe). e: Feld dieses_geraet der Sync-Antwort (Kennung, Angaben,
+// mitName: dazu in derselben Listenzeile (D30) das Feld für den eigenen Namen (höchstens name_max Zeichen, leer heißt Vorgabe). e: Feld dieses_geraet der Sync-Antwort (Kennung, Angaben,
 // nie ein Schlüssel); alles maskiert.
 function syncEigenesHtml(e, mitName = false) {
   const vorgabe = geraetVorgabe(e);
-  return `<p id="sync-dieses-geraet" class="sync-eigenes sync-geraet"><b>${esc(geraetName(e))} · dieses Gerät</b><br><small>${e.eigener_name && vorgabe ? esc(vorgabe) + "<br>" : ""}Kennung ${esc(e.kurz)}, Sync-Datei ${esc(e.name)}</small></p>
+  return `<div class="zeile sync-eintrag"><p id="sync-dieses-geraet" class="sync-eigenes sync-geraet"><b>${esc(geraetName(e))} · dieses Gerät</b><br><small>${e.eigener_name && vorgabe ? esc(vorgabe) + "<br>" : ""}Kennung ${esc(e.kurz)}, Sync-Datei ${esc(e.name)}</small></p>
     ${mitName && e.name_max ? `<label for="sync-geraet-name">Name dieses Geräts (so sehen ihn deine anderen Geräte${vorgabe ? `; ohne Namen: ${esc(vorgabe)}` : ""})</label>
     <input type="text" id="sync-geraet-name" maxlength="${esc(e.name_max)}" autocomplete="off" value="${esc(e.eigener_name)}">
-    <div id="sync-name-meldung" role="status"></div><div class="knoepfe"><button type="button" ${kl("syncGeraetName")}>Name speichern</button></div>` : ""}`;
+    <div id="sync-name-meldung" role="status"></div><div class="knoepfe"><button type="button" ${kl("syncGeraetName")}>Name speichern</button></div>` : ""}</div>`;
 }
 // Speichert den eigenen Namen dieses Geräts (leer: Vorgabe „<Fassung> · <Gerät>“); ein Fehler steht am Feld, die Eingabe bleibt.
 function syncGeraetName() {
@@ -109,7 +109,7 @@ async function syncFreigabe(an) {
   if (an && !(await lokalesNetzOderHinweis("#sync-netz-meldung"))) { const schalter = $("[data-wechsel=syncFreigabe]"); if (schalter) schalter.checked = false; return false; }
   return syncSenden("PUT", "/abgleich", {freigabe: an}, an ? "Dieses Gerät ist jetzt der Speicherort." : "Freigabe beendet.", "#sync-netz-meldung");
 }
-// Speichert die Adresse des eigenen Servers als Speicherort; mit Benutzername und Passwort meldet sich das Gerät dort an (das Passwort behält die App nicht).
+// Speichert die Adresse des eigenen Servers als Speicherort; mit Benutzername oder E-Mail und Passwort meldet sich das Gerät dort an (das Passwort behält die App nicht).
 // Liegt die Adresse im eigenen Netz, vorher das Recht dafür (Android 17); abgelehnt bleibt alles stehen. Eine öffentliche Adresse braucht es nicht.
 async function syncServer() {
   if (adresseImEigenenNetz($("#sync-server").value) && !(await lokalesNetzOderHinweis("#sync-srv-meldung"))) return false;
@@ -135,7 +135,7 @@ function syncGithub() {
 }
 // Trennt die Verbindung zu GitHub; die Dateien im Repo bleiben liegen.
 function syncGithubTrennen() { syncSenden("PUT", "/abgleich", {github: null}, "Verbindung getrennt. Die Dateien im Repo bleiben liegen.", "#sync-gh-meldung"); }
-// Nimmt ein anderes Gerät nach Rückfrage aus der Synchronisierung: Nur seine Sync-Datei wird gelöscht, die Einträge bleiben überall.
+// Nimmt ein anderes Gerät nach Rückfrage aus dem Synchronisieren: Nur seine Sync-Datei wird gelöscht, die Einträge bleiben überall.
 // name: Name seiner Sync-Datei, anzeige: sein Name in der Liste (geraetName; frage und Meldung maskieren ihn), kurz: Kennung kurz (zwei Geräte
 // nach einer Neuinstallation tragen oft denselben Vorgabe-Namen).
 async function syncGeraetEntfernen(name, anzeige, kurz) {
@@ -165,6 +165,7 @@ function syncOrdner() { return syncSenden("PUT", "/abgleich", {ordner: $("#sync-
 // „Jetzt synchronisieren“: In der Web-App zuerst mit der Ablage des Servers, sonst über die App.
 async function syncJetzt() {
   const pw = $("#sync-pw") ? $("#sync-pw").value : "";
+  if (DEMO?.aktiv) { $("#sync-meldung").innerHTML = syncDemoHinweis(); return; }   // bekannter Zustand, kein Fehler: neutral statt roter Meldung des Dienstes (D37)
   $("#sync-meldung").innerHTML = `<p class="hinweis">Synchronisiere …</p>`;
   if (PLATTFORM === "browser" && EIGEN) { const s = await netzSync(pw); if (s) { await syncKarte(s, s.letzter?.ok ? "Mit dem Server synchronisiert." : ""); return; } }
   syncSenden("POST", "/abgleich/jetzt", {passwort: pw}, "Synchronisiert.");
@@ -265,7 +266,7 @@ function syncAngabenHtml(s) {
     ? `<p class="hinweis">Es öffnet sich die Ordnerauswahl deines Geräts. Wähle dort einen Ordner in Google Drive (oder einen anderen Ordner).</p><div class="knoepfe"><a class="btn" href="zeiterfassung://ordner">Cloud-Ordner wählen</a></div>`
     : `<label for="sync-ordner">Ordner zum Synchronisieren (ganzer Pfad)</label><input type="text" id="sync-ordner" autocomplete="off" spellcheck="false" value="${esc(s.ordner || "")}">`;
   if (SYNC_WEG === "server") return `<label for="sync-server">Adresse des eigenen Servers, so wie im Browser (auch mit IP und Port)</label><input type="url" id="sync-server" autocomplete="off" spellcheck="false" value="${esc(s.server || "")}">
-    <label for="sync-s-benutzer">Benutzername (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <label for="sync-s-benutzer">Benutzername oder E-Mail (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
     <label for="sync-s-passwort">Passwort beim Server (wird nicht gespeichert)</label><input type="password" id="sync-s-passwort" autocomplete="current-password">`;
   if (SYNC_WEG === "github") return `<p class="hinweis">${GITHUB_PRIVAT} Es sollte leer sein. Dazu kommt ein Token nur für dieses Repo mit „Contents: Read and write“.</p>
     <label for="sync-gh-repo">Repo (konto/name)</label><input type="text" id="sync-gh-repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="konto/name">
@@ -297,9 +298,10 @@ function syncEinrichtenKarte(s) {
     <div class="knoepfe"><button class="prim" ${kl("syncEinrichten")}>Einrichten</button><button ${kl("syncAlleWege")}>Alle Einstellungen zeigen</button></div></div>`;
   if (SYNC_SCHRITT === SYNC_PASSWORT_SCHRITT && s.passwort) SYNC_SCHRITT = SYNC_ERSTER_LAUF;   // Passwort schon da (zum Beispiel vom Koppeln)
   const [titel, felder, aktion] = syncSchrittInhalt(s);
-  return `<div class="card sync-schritt"><p class="hinweis">Synchronisieren einrichten · Schritt ${SYNC_SCHRITT} von ${SYNC_SCHRITTE}</p>
-    <h2 id="sync-schritt-titel" tabindex="-1">${esc(titel)}</h2>${syncDemoHinweis()}${felder}
-    <div class="knoepfe">${SYNC_SCHRITT > 1 ? `<button ${kl("syncZurueck")}>Zurück</button>` : `<button ${kl("syncAbbrechen")}>Abbrechen</button>`}${aktion}</div>
+  // Kopf wie bei „Erster Start“ (D36): Kartentitel = Name des Assistenten, Zähler, dann die Frage des Schritts als Titelstufe; Abbrechen als Textknopf
+  return `<div class="card sync-schritt"><h2>Synchronisieren einrichten</h2><p class="hinweis">Schritt ${SYNC_SCHRITT} von ${SYNC_SCHRITTE}</p>
+    <p id="sync-schritt-titel" tabindex="-1">${esc(titel)}</p>${syncDemoHinweis()}${felder}
+    <div class="knoepfe">${SYNC_SCHRITT > 1 ? `<button class="leise" ${kl("syncZurueck")}>Zurück</button>` : `<button class="leise" ${kl("syncAbbrechen")}>Abbrechen</button>`}${aktion}</div>
     <div id="sync-meldung" role="status"></div></div>`;
 }
 // Zeichnet die Führung in #sync-karte; beim Schrittwechsel geht der Fokus auf die Überschrift (der Screenreader sagt den Schritt an).

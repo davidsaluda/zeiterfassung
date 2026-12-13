@@ -271,7 +271,9 @@ class Oberflaeche(unittest.TestCase):
         """Datenschutz der Hilfe (Punkt Update): Der Knopf fragt sofort, auch bei ausgeschalteter Prüfung; die Web-App nur ihre eigene Adresse."""
         datenschutz = next(z for z in lesen_web("seiten/hilfe.js").splitlines() if z.lstrip().startswith("datenschutz: {"))
         self.assertIn("Auf „Jetzt auf Update prüfen“ stellt die App dieselbe Abfrage sofort, auch wenn die Prüfung ausgeschaltet ist (höchstens einmal "
-                      "je Minute); die Web-App fragt dabei nur ihre eigene Adresse.", datenschutz)
+                      "je Minute). {update_stand} {update_aus}", datenschutz)
+        # die eigene Adresse der Web-App nennt {update_aus} (N3: nur einmal statt zusätzlich im Satz davor)
+        self.assertIn(': "Die Web-App fragt nicht bei GitHub, nur bei ihrer eigenen Adresse."}', lesen_web("seiten/hilfe.js"))
         # „Abfrage aus“ direkt dahinter darf dem Knopf nicht widersprechen: aus heißt nur, die App fragt nicht von selbst
         self.assertIn('false: "Bei dir ist die Abfrage aus. Die App fragt nicht von selbst bei GitHub nach und lädt nichts."', lesen_web("seiten/hilfe.js"))
 

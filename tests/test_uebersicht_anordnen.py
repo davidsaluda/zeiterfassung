@@ -33,7 +33,7 @@ def node(aufruf: str, gespeichert=None, module_aus=(), ho_modus: str = "grenze")
                       "const mitGrenze = () => (KONFIG.ho_modus || 'grenze') === 'grenze';",
                       *konst, block(bereiche, "const UEBERSICHT_KACHELN = ["), block(bereiche, "function zutunVersteckt("),
                       *(block(bereiche, k) for k in ("function uebersichtLesen(", "function uebersichtListe(", "function uebersichtSchieben(", "function uebersichtFolgeSetzen(")),
-                      *(block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function zutunErlaubnis(", "function uebersichtReihe(")),
+                      *(block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function zutunErlaubnis(", "function uebersichtReihe(")),
                       f"console.log(JSON.stringify({{r: (() => {aufruf})(), werte: WERTE}}));"])
     return node_json(prog)
 

@@ -81,6 +81,14 @@ class BereicheTabelle(unittest.TestCase):
         for name in symbole.values():
             self.assertIn(f"\n  {name}: '", sym, name)
 
+    def test_einstellungen_symbol_ist_keine_sonne(self):
+        """F10: Einstellungen ist ein Zahnrad (geschlossener Umriss mit Zähnen), keine Sonne mit Strahlen wie „Helle Darstellung“."""
+        sym = webtext.lesen("darstellung.js").split("const SYM = {", 1)[1].split("\n};", 1)[0]
+        zeile = lambda n: re.search(rf"\n  {n}: '([^']*)'", sym).group(1)
+        einstellungen = zeile("einstellungen")
+        self.assertNotEqual(einstellungen.count("M"), zeile("sonne").count("M"))
+        self.assertIn("z", einstellungen.lower(), "Zahnrad braucht einen geschlossenen Umriss")
+
     def test_alte_adressen(self):
         self.assertEqual(tabelle(self.js, "ALTE_ADRESSEN"), {"planung": "urlaub/planung", "darstellung": "einstellungen/aussehen", "abgleich": "sync",
                                                              "mehr": "start", "admin": "einstellungen/geraete"})

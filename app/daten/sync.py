@@ -27,6 +27,7 @@ from daten import update
 import urheber
 from daten.db import KOPIEN_BEHALTEN, alte_kopien_loeschen, SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, RESTURLAUB_BEHALTEN_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig, vereinen
 from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, DIENSTBEFREIUNG, BUERO_TAGE_MAX, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
+from kern.zeit import fmt_hhmm as _hhmm
 
 VERMERK_ALT = ("vermerk", "geprueft")                         # Felder am Tag bis 26.11.2026 (Format 5 bis 8), heute ohne Bedeutung
 PROFIL_TEXT_MAX = konfig.PROFIL_DATEI_MAX                     # ein eigenes Profil als Text: höchstens so lang wie eine Profil-Datei
@@ -414,7 +415,7 @@ def zusammenfuehren(db, fremd: dict, vorher=None) -> dict:
             lage = "b" if e is None else vergleichen(e["fassung"], f["fassung"])
             if e is not None and _inhalt(e) == _inhalt(f):   # gleicher Inhalt: nie ein Konflikt, nur die Fassungen zusammenlegen
                 gleich += 1
-                if lage != "gleich":
+                if lage in ("b", "getrennt"):                # bei „a“ kennt der eigene Eintrag schon alles: nichts zu schreiben
                     neuer = f if lage == "b" or (lage == "getrennt" and f["zeit"] > e["zeit"]) else e
                     nehmen[k] = {**e, "zeit": neuer["zeit"], "geraet": neuer["geraet"], "fassung": vereinen(e["fassung"], f["fassung"])}
             elif lage == "b":
@@ -489,11 +490,6 @@ META_NAMEN = {"konfig": "Regeln (Arbeitszeit, Grenzen)", "gleitzeit_start_min": 
 
 NACHWEIS_WAHL_TEXT = {(NACHWEIS_VORSILBE + "datum", "heute"): "heute", (NACHWEIS_VORSILBE + "datum", "letzter"): "letzter Arbeitstag",
                       (NACHWEIS_VORSILBE + "zweite", "1"): "an", (NACHWEIS_VORSILBE + "zweite", ""): "aus"}
-
-
-def _hhmm(minuten: int) -> str:
-    """Minuten als „HH:MM“."""
-    return f"{minuten // 60:02d}:{minuten % 60:02d}"
 
 
 def titel(art: str, schluessel: str) -> str:

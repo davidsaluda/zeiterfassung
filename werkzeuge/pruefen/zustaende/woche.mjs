@@ -2,7 +2,7 @@
 // Zustände der Seite woche für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {FEST, SONDER_ZUSTAND, STEMPEL_LAEUFT} from "./gemeinsam.mjs";
+import {FEST, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_OHNE_GRENZEN, SONDER_ZUSTAND, STEMPEL_LAEUFT} from "./gemeinsam.mjs";
 import {ALLE_LEER, ALTER_TAG, ALTER_TAG_ANLEGEN, ELTERNZEIT_UEBER_ALTTAG} from "./tag.mjs";
 
 // Die Spalte daneben gibt es seit 25.11.2026 nur auf der Seite Tag (K2); ihre Zustände stehen in tag.mjs.
@@ -37,6 +37,11 @@ export const DEMO_WOCHE = [
     const t = [...k.querySelectorAll(".stunde")].map(e => e.textContent);
     // am Rechner ohne, am Handy mit gesch\u00fctztem Leerzeichen gezeichnet
     if (t.at(-1).replace(/\u00a0/g, " ") !== "0 h" ||!t[0].startsWith("−")) throw new Error("Stundenachse: " + t.join(", "));
+    k.scrollIntoView({block: "center"});`],
+  // Keine Grenzen eingetragen (Fund G4, 13.12.2026): keine Linie, kein Pfeil, kein Text einer Grenze, Stunden im Plus und Minus mit 0 h
+  ["woche/gleitzeit-verlauf-ohne-grenzen", "woche", `${GZ_OHNE_GRENZEN(GZ_GEMISCHT)} const k = document.querySelector("#inhalt .gz-verlauf");
+    ${GZ_KEINE_GRENZE("k")}
+    const t = [...k.querySelectorAll(".stunde")].map(e => e.textContent.replace(/\u00a0/g, " ")); if (!t.includes("0 h") || !t[0].startsWith("−") || t.at(-1).startsWith("−")) throw new Error("Stundenachse: " + t.join(", "));
     k.scrollIntoView({block: "center"});`],
   // Hinweis 0 (23.11.2026): Grenze im Minus 0 = keine Linie im Minus, die Linie im Plus bleibt (Antwort nur im Browser geändert)
   ["woche/gleitzeit-verlauf-ohne-minus", "woche", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);

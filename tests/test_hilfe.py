@@ -33,7 +33,7 @@ KONFIG = {"ho_grenze": 80, "ho_modus": "grenze", "gleittage_max": 20, "familient
 # Einzeilige Definitionen aus der Grundlage, die die Hilfe so nutzt, wie die App sie hat (Modus, Wege, Module, Pausen, Dienstverhältnis)
 ECHT = ("const esc =", "const kl =", "const komma =", "const modulAn =", "const hoModus =", "const mitGrenze =", "const einOrt =", "const navWeg =",
         "const SEITE_MODUL =", "const SONDERTAGE_MODULE =", "const MIT_SYNC =", "const HO_MODI =", "const pausenText =", "const KIND_KRANK_DIENSTE =", "const ZUTUN_RELEASE =",
-        "const aufzaehlung =", "const kappungTag =", "const KAPPZEIT_AB =", "const kappRegeln =", "const ZEHN_STUNDEN_MIN =", "function freigabeGrenze(", "const WIKI =", "const wikiLink =", "const ISSUES =", "const QUELLTEXT =")
+        "const aufzaehlung =", "const kappungTag =", "const KAPPZEIT_AB =", "const REGELZEIT_VORGABE =", "const TAGESGRENZE_VORGABE =", "const kappRegeln =", "const ZEHN_STUNDEN_MIN =", "function freigabeGrenze(", "const WIKI =", "const wikiLink =", "const ISSUES =", "const QUELLTEXT =")
 
 
 def _helfer() -> str:
@@ -951,6 +951,9 @@ class Endpruefung(unittest.TestCase):
         ohne_uhr = abschnitt(hilfe(konfig={"module_aus": ["stempel", "freizeit"]})["html"], "uebersicht_karten")
         self.assertIn("Hauptknopf (Heute eintragen)", ohne_uhr)
         self.assertIn("Urlaub und Krank bilden eine Karte", ohne_uhr)   # die Kontenkarte gibt es auch ohne Freizeitkonto
+        self.assertIn("Gleitzeit-Verlauf; Folge und Auswahl", t)   # Skala und Mitzählen stehen unter uebersicht_heute (höchstens 4 Sätze, keine Strichpunkt-Kette)
+        self.assertNotIn("laufender Uhr läuft sie", t)
+        self.assertNotIn("laufender Uhr", ohne_uhr)   # ohne Stempeluhr läuft die Gleitzeit-Kachel nicht mit
         self.assertNotIn("außen am Ring ist die Grenze", self.a("quote_ampel"))   # nicht dasselbe Wort wie das Dreieck der gelben Stufe
         self.assertIn("Spitze außen am Ring", self.a("quote_ampel"))
         ohne = abschnitt(hilfe(konfig={"ho_modus": "kein"})["html"], "uebersicht_karten")
@@ -1032,20 +1035,23 @@ class Endpruefung(unittest.TestCase):
     def test_brueckentage(self):
         """Bis zu 25 Vorschläge mit bis zu 6 Urlaubstagen (Entscheidung des Entwicklers 06.12.2026), mindestens doppelt so viele freie Tage (Regel vom 26.11.2026); eingetragen wird erst im Blatt mit „Eintragen“."""
         t = self.a("brueckentage")
-        for muss in ("bis zu 25 je Jahr", "bis zu 6 Urlaubstage", "doppelt so viele freie Tage", "die 3 besten", "möglichst ohne Überschneidung", "nach Monat",
-                     "„Alle Vorschläge“", "3 Sterne ab 4 freien Tagen je Urlaubstag, 2 ab 3, sonst 1", "mehr als dein Resturlaub",
+        for muss in ("bis zu 25 je Jahr", "bis zu 6 Urlaubstage", "doppelt so viele freie Tage", "die 3 besten", "je Feiertag nur einen", "nach Monat",
+                     "„Alle 12 Vorschläge“", "Tage am Stück", "geschenkt", "Wochenende", "freien Teilzeit-Tag",
+                     "3 Sterne bei mindestens einem geschenkten Tag je Urlaubstag, 2 bei einem je zwei Urlaubstage, sonst 1", "mehr als dein Resturlaub",
                      "planen kannst du trotzdem", "ohne Stunden", "Urlaub eingetragen oder geplant", "verschwindet der Vorschlag"):   # Status der Karte; belegte fehlen (06.12.2026)
             self.assertIn(muss, t)
         self.assertNotIn("teilweise eingetragen", t)
         self.assertNotIn("Haken", t)
         self.assertNotIn("ein oder zwei", t)
+        self.assertNotIn("möglichst ohne Überschneidung", t)                               # seit 13.12.2026 je Feiertag einer
+        self.assertNotIn("4 freien Tagen", t)
         self.assertNotIn("Folgejahr", t)                                                   # nur noch das gezeigte Jahr
         self.assertIn("„Eintragen“", t)
 
     def test_brueckentage_aufklappen(self):
-        """Eingeklappt ist nur „Alle Vorschläge“ unter den 3 besten (Entscheidung des Entwicklers 05.12.2026), nicht die Überschrift der Karte."""
+        """Eingeklappt ist nur „Alle N Vorschläge“ (mit Zahl, etwa 12) unter den 3 besten (Entscheidung des Entwicklers 05.12.2026), nicht die Überschrift der Karte."""
         t = self.a("brueckentage")
-        self.assertIn("eingeklappt unter „Alle Vorschläge“", t)
+        self.assertIn("eingeklappt unter „Alle N Vorschläge“ (N ist ihre Zahl, etwa „Alle 12 Vorschläge“)", t)
         self.assertNotIn("auf die Überschrift", t)
 
     def test_unterschrift_spalten(self):
@@ -1183,6 +1189,39 @@ class Dienstbefreiung0912(unittest.TestCase):
         quelle = webtext.lesen("seiten/sondertage.js")
         self.assertIn("Arzttermin, Feuerwehr, Ehrenamt", quelle)
 
+
+class HilfeAngleichen1212(unittest.TestCase):
+    """Funde H8, H9, H25, H28, H29, H30 (Hilfe-Abgleich 12.12.2026): die Hilfe nennt, was die Oberfläche zeigt."""
+
+    def test_h8_kein_urlaubstipp_in_der_uebersicht(self):
+        """Entscheidung des Entwicklers 13.12.2026: die Übersicht zeigt keinen Urlaubstipp, die Hilfe nennt auch keinen."""
+        for konfig in ({}, {"module_aus": ["krank"]}):
+            self.assertNotIn("welchen Urlaubstagen", abschnitt(hilfe(konfig=konfig)["html"], "uebersicht_karten"))
+
+    def test_h9_monat_nennt_monatsuebersicht(self):
+        self.assertIn("Monatsübersicht", abschnitt(hilfe()["html"], "monat_raster"))
+
+    def test_h25_uebersicht_nennt_alle_tage(self):
+        text = abschnitt(hilfe()["html"], "uebersicht")
+        for wort in ("Sonderurlaub", "Kind krank", "Dienstbefreiung", "Krank im Dienst"):
+            self.assertIn(wort, text)
+        ohne = abschnitt(hilfe(konfig={"module_aus": ["sonderurlaub", "kind_krank", "dienstbefreiung", "krank"]})["html"], "uebersicht")
+        for wort in ("Sonderurlaub", "Kind krank", "Dienstbefreiung", "Krank im Dienst"):
+            self.assertNotIn(wort, ohne)
+
+    def test_h28_datenschutz_benutzername_oder_mail(self):
+        self.assertIn("mit Benutzername oder E-Mail-Adresse und Passwort", abschnitt(hilfe()["html"], "datenschutz"))
+
+    def test_h29_wiederherstellen_grenze(self):
+        self.assertIn("höchstens 5 MB", abschnitt(hilfe()["html"], "wiederherstellen"))
+
+    def test_h30_sync_gefuehrte_einrichtung(self):
+        for plattform in ("desktop", "android"):
+            text = abschnitt(hilfe(plattform=plattform)["html"], "sync")
+            self.assertIn("Alle Einstellungen zeigen", text)
+            self.assertIn("Einrichten", text)
+        self.assertNotIn("Alle Einstellungen zeigen", abschnitt(hilfe(plattform="server")["html"], "sync"))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1202,7 +1241,7 @@ class Endpruefung2611(unittest.TestCase):
         self.assertIn("Pause eingerechnet, höchstens bis zur 10-Stunden-Grenze)", abschnitt(self.voll, "wochenziel"))
 
     def test_spalte_kappzeit_in_den_dateien(self):
-        self.assertIn("mit dem Grund; die Monatsdatei (PDF, Excel), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit.",
+        self.assertIn("mit dem Grund; die Monatsdatei (PDF, Excel, CSV), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit.",
                       abschnitt(self.voll, "kappzeit"))
 
 
@@ -1229,6 +1268,16 @@ class GrenzeNameNachEinstellung(unittest.TestCase):
     def test_vor_dem_stichtag_zehn_stunden(self):
         text = abschnitt(hilfe(konfig={"tagesgrenze_min": 540}, HEUTE="2026-11-25")["html"], "uebersicht_heute")
         self.assertIn("10-Stunden-Grenze um 18:30", text)
+
+    def test_gleitzeit_kachel_zaehlt_mit(self):
+        """Die Kachel Gleitzeit hat eine eigene Skala und zählt bei laufender Uhr mit (nur mit Stempeluhr); „wie auf der Seite Woche“ stimmt nicht mehr."""
+        text = self.kachel()
+        self.assertIn("Gleitzeit-Verlauf der letzten 3 Wochen mit Stunden links (Nulllinie, oberste und unterste Stufe, wo Platz ist) und dem Zeitraum unten; "
+                      "läuft die Uhr, zählt sie mit.", text)
+        self.assertNotIn("wie auf der Seite Woche", text)
+        ohne_uhr = self.kachel(module_aus=["stempel"])
+        self.assertIn("und dem Zeitraum unten.", ohne_uhr)
+        self.assertNotIn("zählt sie mit", ohne_uhr)
 
     def test_abgeschaltet_ohne_teil_zur_uhr(self):
         text = self.kachel(tagesgrenze_an=False)

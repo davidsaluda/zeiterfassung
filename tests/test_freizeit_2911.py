@@ -227,6 +227,13 @@ class FreizeitKarte(unittest.TestCase):
         self.assertIn("<td>Sa, 03.10.2026</td><td>01:00</td>", html)
         self.assertIn(' data-modul="freizeit"', html)
 
+    def test_listentitel_als_zwischenueberschrift(self):
+        """D17 (12.12.2026): „Geleistet“ und „Genommen“ sind Gruppen der Karte (h3.unter), nicht größer als der Kartentitel; auch leer."""
+        for antwort in (freizeit_antwort([_zeile(3)], [_zeile(2)]), freizeit_antwort()):
+            html = self.seite(antwort)
+            self.assertIn('<h3 class="unter" id="so-frei-geleistet">Geleistet</h3>', html)
+            self.assertIn('<h3 class="unter" id="so-frei-genommen">Genommen</h3>', html)
+
     def test_minus_rot(self):
         self.assertIn('class="saldo minus"', self.seite(freizeit_antwort(verfuegbar_min=-30)))
 

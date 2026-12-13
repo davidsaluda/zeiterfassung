@@ -172,6 +172,12 @@ class ExportDownloads(unittest.TestCase):
                      "api/kalender.ics", "api/export.csv"):
             self.assertIn(f'href="{pfad}"', html, pfad)
 
+    def test_kalender_dateiknoepfe_nennen_format(self):
+        """D25: Die Datei-Knöpfe des Kalenders nennen das Format wie die anderen Karten (nicht nur „2026“ und „Alle Jahre“)."""
+        html = export_seite()
+        self.assertRegex(html, r'href="api/kalender/2026\.ics"[^>]*>ICS 2026</a>')
+        self.assertRegex(html, r'href="api/kalender\.ics"[^>]*>ICS alle Jahre</a>')
+
     def test_ein_jahr_fuer_uebersicht_und_kalender(self):
         html = export_seite("{j: 2026, m: 1, nj: 2025}", **{"GET /monat/2026/1": {"tage": []}})
         self.assertIn('href="api/steuer/2025.pdf"', html)

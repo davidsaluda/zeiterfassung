@@ -196,7 +196,7 @@ class VorschauGleichKern(unittest.TestCase):
 
     def test_gleich(self):
         darstellung = lesen("darstellung.js")
-        zeilen = [z for z in darstellung.splitlines() if z.startswith(("const pauseAuto ", "const KAPPZEIT_AB ", "const PAUSE_AUS ", "const kappRegeln "))]
+        zeilen = [z for z in darstellung.splitlines() if z.startswith(("const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const PAUSE_AUS ", "const kappRegeln "))]
         faelle = [[{"k": m(k), "g": m(g), "p": -1 if p == "AUS" else p} for k, g, p in f] for f in self.FAELLE]
         prog = "\n".join([f"const KONFIG = {{pausen: {json.dumps(konfig.fuer(TAG)['pausen'])}}}; const ACHSE_TAGE = {{}};",
                           *zeilen, block(darstellung, "function aufAchse("),

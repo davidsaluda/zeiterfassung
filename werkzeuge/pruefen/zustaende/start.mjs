@@ -2,7 +2,7 @@
 // Zustände der Seite start (Übersicht) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {EINGERICHTET, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
+import {EINGERICHTET, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_NUR_MINUS, GZ_NUR_PLUS, GZ_OHNE_GRENZEN, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
 import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
@@ -27,7 +27,7 @@ const KOPF_EINE_ZEILE = `const soll = ${JSON.stringify(KOPF_SYMBOLE)}[document.b
       if (b.left < t.right || Math.abs((b.top + b.bottom) / 2 - (t.top + t.bottom) / 2) > 3) throw new Error(soll[n] + " nicht rechts neben dem Titel");
       if (n && b.left - r[n - 1].right < ${SYMBOL_ABSTAND}) throw new Error(soll[n] + " nur " + (b.left - r[n - 1].right) + " px neben dem Nachbarn"); }`;
 const ZUTUN_GEMISCHT = [
-  {id: "abgleich-fehler", stufe: "rot", text: "Das letzte Synchronisieren ist fehlgeschlagen (18.11.2026, 09:12 Uhr).", knopf: "Synchronisieren öffnen", ziel: "#/sync"},
+  {id: "abgleich-fehler", stufe: "rot", text: "Das letzte Synchronisieren ist fehlgeschlagen (18.11.2026, 09:12 Uhr).", knopf: "Ansehen", ziel: "#/sync"},
   {id: "attest-fehlt", stufe: "rot", text: "4 Tage krank ohne Attest, länger als 3 Tage: Attest fehlt.", knopf: "Krankmeldungen", ziel: "#/krank"},
   {id: "tage-fehlen", stufe: "gelb", text: "3 Arbeitstage ohne Eintrag (seit 12.11.).", knopf: "Monat öffnen", ziel: "#/monat"},
   {id: "sicherung-alt", stufe: "gelb", text: "Letzte Sicherung am 18.09.2026, vor 61 Tagen.", knopf: "Jetzt sichern", ziel: "#/sicherung"},
@@ -51,6 +51,18 @@ const RING_AMPEL = k => `{ const __a = ${k}.querySelector(".quote-ampel"), __f =
       if (mr.left < rr.left - 0.5 || mr.right > rr.right + 0.5 || mr.top < rr.top - 0.5 || mr.bottom > rr.bottom + 0.5) throw new Error("Grenzmarke außerhalb des Rings"); }
     const kr = ${k}.getBoundingClientRect(); if (rr.left < kr.left || rr.right > kr.right) throw new Error("Ring ragt aus der Karte"); }`;
 // Quote-Karten (Plan 09.12.2026, D2): ab dieser Breite der Übersicht (px, wie @container uebersicht in start.css) Monat | Jahr nebeneinander
+// Skala der Kachel „Gleitzeit“: Stunden links (mit 0 h), Zeitraum unten, Text der Grenzen sichtbar; mindestens 2 px zwischen den Texten, nichts ragt hinaus
+const GZ_SKALA_FREI = `const k = document.querySelector("#inhalt .k-gleitzeit"), svg = k?.querySelector("svg.gz-verlauf"); if (!svg) throw new Error("Bild der Kachel Gleitzeit fehlt");
+    const sicht = sel => [...svg.querySelectorAll(sel)].filter(t => t.checkVisibility() && t.getBoundingClientRect().width);
+    const stunden = sicht("text.stunde"), zeit = sicht(".kw text"), grenzen = sicht(".grenze-text, .grenze-pfeil"), r = k.getBoundingClientRect();
+    if (stunden.length < 2 || !stunden.some(t => t.textContent.replace(/\u00a0/g, " ") === "0 h")) throw new Error("Stundenwerte fehlen: " + stunden.map(t => t.textContent).join(", "));
+    if (!zeit.length) throw new Error("Zeitraum unten fehlt");
+    if (svg.querySelector(".grenze, .grenze-pfeil") && !grenzen.length) throw new Error("Text der Grenzen fehlt");
+    const LUECKE = 2;   // px: Texte ohne Abstand („KW 45KW 46“) lesen sich wie ein Wort
+    const boxen = [...stunden, ...zeit, ...grenzen].map(t => [t, t.getBoundingClientRect()]);
+    for (const [a, ra] of boxen) { if (ra.left < r.left - 1 || ra.right > r.right + 1) throw new Error(a.textContent + " ragt aus der Kachel");
+      for (const [b, rb] of boxen) if (a !== b && ra.left < rb.right + LUECKE && rb.left < ra.right + LUECKE && ra.top < rb.bottom && rb.top < ra.bottom) throw new Error(a.textContent + " zu dicht an " + b.textContent + " (Schrift gezeichnet " + svg.dataset.schrift + ", gezeigt " + parseFloat(getComputedStyle(b).fontSize) + ")"); }
+    k.scrollIntoView({block: "center"});`;
 const QUOTE_SPALTEN_AB = 860;
 // Prüft die Quote-Gruppe nach dem Bild. erwartet: Auswahl der Karten in der Folge der Anordnung (z. B. [".quote.q-jahr", ".quote.q-monat"]).
 // Schmal (oder nur eine Karte): untereinander in dieser Folge über die volle Breite, ab 1600 px neben den Konten über die Breite ihrer Hülle (D21); breit: nebeneinander, Monat links (start.css: --start-quote-monat-folge), je etwa halb, gleiche
@@ -90,7 +102,23 @@ const MINDESTBREITE = `for (const k of d.querySelectorAll(".kachelreihe>.kachel"
       if (k.getBoundingClientRect().width + 1 < Math.min(g - 2, mw)) throw new Error("Kachel schmaler als ihre Mindestbreite: " + (k.querySelector(".kachel-link")?.textContent || "")); }`;
 // Kachel der Übersicht nach ihrem Titel (Link im Kopf), z. B. „Heute“
 const KACHEL_TITEL = `const kachel = t => [...document.querySelectorAll("#inhalt .kachel-link")].find(a => a.textContent === t)?.closest(".kachel");`;
+// Antwort von GET /heute ohne Soll (nur angezeigt): die Karte Heute oben passt zur Kachel „Frei“ („Heute ist frei“ statt „Noch nichts eingetragen“)
+const HEUTE_FREI = `const echtHeute = api; api = async (m, p, b) => m === "GET" && p === "/heute" ? {...await echtHeute(m, p, b), soll_tag: false} : echtHeute(m, p, b);`;
+const N17_NAECHSTER = {tag: "Mo 23.11.", datum: "2026-11-23", soll: "08:00", soll_min: 480};   // Feld naechster des Tagesziels (N17 a), Woche nach dem Prüftag
 // Antwort von GET /woche für heute geändert (nur angezeigt, nichts gespeichert): mehr ersetzt Felder des heutigen Tages, ziel das Feld „tagesziel“
+// Art in der Kachel Heute (Sichtung 13.12.2026: „Erholungsurlaub“ 12 px neben „Frei“ 27 px): Schrift höchstens eine Stufe (10 %) kleiner als die große
+// Zahl bzw. „Frei“, kein Überlauf aus der Kachel, Umbruch nur nach Fuge (weiches Trennzeichen) oder Leerzeichen.
+const HEUTE_ART_WIE_FREI = `{ const __k = kachel("Heute"), __b = __k.querySelector("b"), __a = __b.querySelector(".k-art");
+  if (!__a) throw new Error("Kachel Heute ohne Art");
+  const __ga = parseFloat(getComputedStyle(__a).fontSize), __gb = parseFloat(getComputedStyle(__b).fontSize);
+  if (__ga < __gb * 0.9) throw new Error(\`Art in der Kachel Heute deutlich kleiner als „Frei“: \${__ga} px statt \${__gb} px\`);
+  const __r = __k.getBoundingClientRect(), __p = parseFloat(getComputedStyle(__k).paddingRight);
+  for (const __q of __a.getClientRects()) if (__q.right > __r.right - __p + 0.5) throw new Error(\`Art ragt \${Math.round(__q.right - __r.right + __p)} px aus der Kachel Heute\`);
+  // Mitten im Wort bricht overflow-wrap genau dann, wenn ein Stück (Wort, an der Fuge mit Trennstrich) nicht in die Zeile passt
+  const __m = document.createElement("span"); __m.style.whiteSpace = "nowrap"; __m.style.fontSize = __ga + "px"; __a.after(__m);
+  const __stuecke = __a.textContent.split(/\\s+/).flatMap(w => w.split("\u00ad").map((x, i, l) => i < l.length - 1 ? x + "-" : x));
+  try { for (const __s of __stuecke) { __m.textContent = __s; const __w = __m.getBoundingClientRect().width;
+    if (__w > __b.clientWidth + 0.5) throw new Error(\`Art in der Kachel Heute bricht mitten im Wort um: „\${__s}“ \${Math.round(__w)} px, Platz \${__b.clientWidth} px\`); } } finally { __m.remove(); } }`;
 const HEUTE_ALS = (mehr, ziel = null) => `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b); if (m !== "GET" || !String(p).startsWith("/woche/")) return r;
     const h = zeitHeuteIso(); return {...r, ${ziel ? `tagesziel: {...r.tagesziel, ...${JSON.stringify(ziel)}}, ` : ""}tage: r.tage.map(t => t.datum === h ? {...t, ...${JSON.stringify(mehr)}} : t)}; };
     seitenCacheLeeren(); await zeigen(); await __ruhig(); ${KACHEL_TITEL}`;
@@ -161,8 +189,13 @@ const EINRICHTUNG_BIS = n => [`if (!document.querySelector("#einrichtung")) thro
 // geschützte Leerzeichen bekommt (zahlVorProzentFest in darstellung.js)
 const RUNDGANG_BIS = n => `rundgangStart(); for (let i = 1; i < ${n}; i++) __k("Weiter"); await __ruhig();
     if (!document.querySelector("#blatt.auf h3") || !document.querySelector("#blatt-inh").innerText.replace(/\\s/g, " ").includes("Seite ${n} von 5")) throw new Error("Seite ${n} des Rundgangs fehlt");`;
+// Titel #ei-titel nicht in der Farbe von --ok: Vergleich über ein Probe-Element, weil die berechnete Farbe je nach Stil anders geschrieben wird
+const TITEL_NICHT_GRUEN = `{ const t = document.querySelector("#ei-titel"), probe = document.createElement("span"); probe.style.color = "var(--ok-t,var(--ok))"; t.after(probe);
+    const gruen = getComputedStyle(probe).color; probe.remove(); if (getComputedStyle(t).color === gruen) throw new Error("Frage des Assistenten in Ampel-Grün"); }`;
 export const LEER_EINRICHTUNG = [
-  ...[0, 1, 2, 3, 4, 5, 6].map(n => [`leer/start-einrichtung-${n}`, "start", EINRICHTUNG_BIS(n), {fokus: n > 0}]),
+  // Fund D35 (13.12.2026): Die Frage des Assistenten steht in Textfarbe, nicht in Ampel-Grün (Grün nur mit Bedeutung)
+  ...[0, 1, 2, 3, 4, 5, 6].map(n => [`leer/start-einrichtung-${n}`, "start", `${EINRICHTUNG_BIS(n)}
+    ${TITEL_NICHT_GRUEN}`, {fokus: n > 0}]),
   // UX-Prüfung 05.12.2026, Punkt 7: neben „Erster Start“ nur die Karte Heute; keine Kacheln mit Saldo, keine Ampel, kein „Zu tun“, keine Zahl am Symbol
   ["leer/start-erststart-ruhig", "start", `${EINRICHTUNG_BIS(0)}
     if (document.querySelector("#inhalt .dash .kachel:not(.einrichtung):not(.heute-karte):not(.demo-angebot), #zutun, #inhalt .quote-ampel")) throw new Error("Kacheln, Ampel oder Zu tun neben der Einrichtung");
@@ -198,7 +231,7 @@ export const LEER_EINRICHTUNG = [
   // Angebot nach der Einrichtung (U23, 09.12.2026): Knopf nennt Verb und Gegenstand „Rundgang starten“ statt „Ja“
   ["leer/start-rundgang-angebot", "start", `rundgangAngebot(); await __ruhig();
     if (![...document.querySelectorAll("#blatt.auf button")].some(b => b.textContent === "Rundgang starten")) throw new Error("Knopf Rundgang starten fehlt im Angebot");`, {fokus: true}],
-  // Mit eingerichteter Synchronisierung: keine Einrichtung, keine Demo-Karte (die Daten kommen vom anderen Gerät)
+  // Mit eingerichtetem Synchronisieren: keine Einrichtung, keine Demo-Karte (die Daten kommen vom anderen Gerät)
   // Wiki (23.11.2026): Einrichtung übersprungen, die leere App bietet die Demo an (Karte „Erst einmal ausprobieren?“)
   ["leer/start-demo-angebot", "start", `__k("Überspringen"); await __ruhig();
     if (!document.querySelector(".demo-angebot [data-klick=demoStart]")) throw new Error("Karte „Erst einmal ausprobieren?“ fehlt");`],
@@ -208,7 +241,7 @@ export const LEER_EINRICHTUNG = [
     if (await __api("PUT", "/tag", {datum: iso(heute.getFullYear(), heute.getMonth() + 1, heute.getDate()), ho: "", dst: "08:00", art: "", notiz: ""}) !== 200) throw new Error("Erster Eintrag lässt sich nicht speichern");
     await zeigen(); await __ruhig();
     if (document.querySelector(".demo-angebot")) throw new Error("Karte „Erst einmal ausprobieren?“ steht nach dem ersten Eintrag noch da");`],
-  ["leer/start-mit-sync", "start", `if (document.querySelector("#einrichtung, .demo-angebot")) throw new Error("Einrichtung oder Demo-Karte trotz Synchronisierung");`, {vorher: EINGERICHTET}],
+  ["leer/start-mit-sync", "start", `if (document.querySelector("#einrichtung, .demo-angebot")) throw new Error("Einrichtung oder Demo-Karte trotz Synchronisieren");`, {vorher: EINGERICHTET}],
 ];
 export const DEMO_STEMPEL = [
   // Prüfung 3 (30.11.2026): gescheiterte Nachtsicherung sofort rot in „Zu tun“, Knopf zur Seite Sicherung
@@ -220,19 +253,47 @@ export const DEMO_STEMPEL = [
     if (!document.querySelector("#inhalt .heute-karte #hk-gehen")) throw new Error("Karte Heute ohne laufende Stempeluhr");`],
   // Karte „Zu tun“ (18.11.2026): rot, gelb und Hinweis gemischt; rote ohne „Nicht mehr zeigen“. Ohne Einträge keine Karte.
   ["start/zutun", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} const k = document.querySelector("#zutun"); if (!k) throw new Error("Karte Zu tun fehlt");
-    if (k.querySelector(".zt-rot [data-klick=zutunAus]")) throw new Error("Roter Eintrag mit „Nicht mehr zeigen“");`],
+    if (k.querySelector(".zt-rot [data-klick=zutunAus]")) throw new Error("Roter Eintrag mit „Nicht mehr zeigen“");
+    if (k.querySelectorAll(".prim").length > 1) throw new Error("Mehr als ein Hauptknopf in der Karte (Design-Fund D1)");`],
   // Kappung der Gleitzeit (23.11.2026): roter Eintrag „Zu tun“ mit Knopf „Übernahme eintragen“ und „gekappt am …“ in der Kachel Gleitzeit
   ["start/gleitzeit-kappung", "start", `const echt0 = api; api = async (m, p, b) => { const r = await echt0(m, p, b); return m === "GET" && p === "/gleitzeit" ? {...r, kappung: {datum: "2026-09-30", verfallen_min: 450, text: "gekappt am 30.09.: 07:30 Std. verfallen"}} : r; };
     ${ZUTUN_ALS([{id: "gleitzeit-kappung", stufe: "rot", text: "Gleitzeit 57:30, am 30.09. verfallen 07:30", knopf: "Übernahme eintragen", ziel: "#/einstellungen/arbeitszeit/2026"}])} await __ruhig();
     if (!document.querySelector('#zutun a[href="#/einstellungen/arbeitszeit/2026"]')) throw new Error("Knopf Übernahme eintragen fehlt");
     if (modulAn("gleitzeit") && !document.querySelector("#inhalt").innerText.includes("gekappt am 30.09.")) throw new Error("Kappung in der Kachel fehlt");`],
+  // Kachel „Gleitzeit“ mit laufender Uhr (Auftrag 12.12.2026, N1): Konto und letzter Punkt des Verlaufs (Satz für den Screenreader aus denselben Werten)
+  // zählen mit wie „Heute“ und „Diese Woche“ (laufendesKonto: Änderung des Kontos, wenn „Gehen“ jetzt bucht; FEST ist ein Arbeitstag)
+  ["start/gleitzeit-laeuft", "start", `${STEMPEL_START} await __ruhig(); if (!modulAn("gleitzeit")) return "entfaellt";
+    const k = document.querySelector("#gz-konto"), m = laufendesKonto();
+    if (!k) throw new Error("Konto der Kachel Gleitzeit läuft nicht mit"); if (!(m > 0)) throw new Error("Uhr zählt keine Minuten");
+    const soll = gzSaldo(+k.dataset.min + m); if (k.textContent !== soll) throw new Error("Konto " + k.textContent + " statt " + soll);
+    if (!document.querySelector("#gz-kachel-satz")?.textContent.includes("Stand " + soll)) throw new Error("Bild der Kachel Gleitzeit ohne die laufende Zeit");
+    document.querySelector("#inhalt .k-gleitzeit").scrollIntoView({block: "center"});`],
+  // Skala der Kachel „Gleitzeit“ (Auftrag 12.12.2026, N10): Stunden links (mit 0 h), Zeitraum unten, Text der Grenzen sichtbar; mindestens 2 px zwischen den Texten, nichts ragt hinaus
+  ["start/gleitzeit-skala", "start", `if (!modulAn("gleitzeit")) return "entfaellt";
+    ${GZ_SKALA_FREI}`],
+  // dieselbe Skala bei doppelter Schrift wie am Gerät (Fund G1, 13.12.2026: „KW 45“ stieß an „KW 46“): Die Texte bleiben mit Lücke getrennt
+  ["start/gleitzeit-skala-gross", "start", `if (!modulAn("gleitzeit")) return "entfaellt";
+    await __schriftRuhig(2); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await __schriftRuhig(2);   // das neu gezeichnete Bild trägt wieder die Schrift aus dem CSS; am Gerät ist sie dort schon groß
+    const gezeichnet = +document.querySelector("#inhalt .k-gleitzeit svg.gz-verlauf")?.dataset.schrift, gezeigt = parseFloat(getComputedStyle(document.querySelector("#inhalt .k-gleitzeit text.stunde")).fontSize);
+    if (Math.abs(gezeichnet - gezeigt) > 0.5) throw new Error("Bild der Kachel Gleitzeit für Schrift " + gezeichnet + " gezeichnet, gezeigt " + gezeigt);
+    ${GZ_SKALA_FREI}`],
+  // Kachel ohne eingetragene Grenzen (Fund G4, 13.12.2026; am Gerät nur Linie und Fläche ohne Werte): keine Grenze im Bild, Achse nur nach den Werten,
+  // Stunden an oberster bzw. unterster Stufe und 0 h, Zeitraum unten, nichts überlappt; nur Plus, nur Minus, gemischt, gemischt bei doppelter Schrift
+  ...[["nur-plus", GZ_NUR_PLUS, 1, ["+"]], ["nur-minus", GZ_NUR_MINUS, 1, ["−"]], ["gemischt", GZ_GEMISCHT, 1, ["+", "−"]], ["gross", GZ_GEMISCHT, 2, []]].map(([name, saldo, schrift, seiten]) =>
+    [`start/gleitzeit-ohne-grenzen-${name}`, "start", `if (!modulAn("gleitzeit")) return "entfaellt";
+    ${GZ_OHNE_GRENZEN(saldo)}${schrift > 1 ? ` await __schriftRuhig(${schrift}); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); await __schriftRuhig(${schrift});` : ""}
+    ${GZ_KEINE_GRENZE(`document.querySelector("#inhalt .k-gleitzeit svg.gz-verlauf")`)}
+    { const st = [...document.querySelectorAll("#inhalt .k-gleitzeit text.stunde")].map(t => t.textContent);
+      for (const v of ${JSON.stringify(seiten)}) if (!st.some(t => v === "−" ? t.startsWith("−") : !t.startsWith("−") && !/^0\s/.test(t))) throw new Error("Stufe " + v + " fehlt: " + st.join(", ")); }
+    ${GZ_SKALA_FREI}`]),
   // Auftrag A7 (25.11.2026): viele fehlende Tage (Größtfall, LUECKE_TAGE 31) je als Sprung zum Tag; jeder Link so hoch wie die Knöpfe, kein eigener Listenpunkt
   ["start/zutun-tage", "start", `${ZUTUN_ALS([{...ZUTUN_GEMISCHT[2], text: "22 Arbeitstage ohne Eintrag (seit 23.10.)", knopf: "Nachtragen", ziel: "#/tag/2026-10-23/bearbeiten", fehlend: ["2026-10-23", "2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-23"]}])}
     const links = [...document.querySelectorAll("#zutun .zt-tage a")], sichtbar = links.filter(a => a.getClientRects().length);   // gerendert, nicht nur das Attribut (.knoepfe>.btn setzt display)
     if (links.length !== 22) throw new Error("Nicht jeder fehlende Tag hat einen Link: " + links.length);
     if (sichtbar.length !== 8 || sichtbar[0] !== links[14]) throw new Error("Nicht genau die letzten 8 Tage sichtbar: " + sichtbar.length);
     if (!document.querySelector("#zutun .zt-tage [data-klick=zutunAlleTage]")) throw new Error("Knopf „Alle Tage“ fehlt");
-    const h = document.querySelector("#zutun .knoepfe>.prim").getBoundingClientRect().height;   // Knopfhöhe der Fassung (--h); 44 px am Handy misst die Tipp-Prüfung
+    const h = document.querySelector("#zutun li>.knoepfe:not(.zt-tage)>a").getBoundingClientRect().height;   // Knopfhöhe der Fassung (--h); 44 px am Handy misst die Tipp-Prüfung
     if (sichtbar.some(a => a.getBoundingClientRect().height < h - 0.5)) throw new Error("Link eines Tages niedriger als die Knöpfe");
     if (document.querySelectorAll("#zutun li").length !== 1) throw new Error("Tage als eigene Listenpunkte");`],
   // „Alle Tage“ geklickt: alle 22 Tage sichtbar, der Knopf ist weg, der Fokus steht auf dem ältesten Tag
@@ -242,14 +303,16 @@ export const DEMO_STEMPEL = [
     if (links.some(a => !a.getClientRects().length) || links.length !== 22) throw new Error("Nicht alle Tage aufgeklappt");
     if (document.querySelector("#zutun .zt-alle")) throw new Error("Knopf „Alle Tage“ bleibt stehen");
     if (document.activeElement !== links[0]) throw new Error("Fokus nicht auf dem ältesten Tag");`],
-  // Plan 09.12.2026 U3: „Nachtragen“ und ein Tag der Zu-tun-Karte öffnen das Tagesblatt mit „Speichern und nächster fehlender Tag (noch 2)“ (echte Klicks)
+  // Plan 09.12.2026 U3: „Nachtragen“ und ein Tag der Zu-tun-Karte öffnen das Tagesblatt mit „Speichern und weiter (noch 2)“ (echte Klicks; Knopf in einer Zeile, Fund D5)
   ["start/zutun-nachtragen", "start", `${ZUTUN_ALS([{...ZUTUN_GEMISCHT[2], text: "3 Arbeitstage ohne Eintrag (seit 02.11.)", knopf: "Nachtragen", ziel: "#/tag/2026-11-02/bearbeiten", fehlend: ["2026-11-02", "2026-11-03", "2026-11-04"]}])}
     const weiter = () => document.querySelector(zeitDaneben() ? "#tag-daneben #e-weiter" : "#blatt.auf #e-weiter");
-    document.querySelector("#zutun .knoepfe>.prim").click(); await __ruhig(); await __ruhig();
+    document.querySelector("#zutun li>.knoepfe:not(.zt-tage)>a").click(); await __ruhig(); await __ruhig();
     if (!weiter()?.textContent.endsWith("(noch 2)")) throw new Error("„Nachtragen“ merkt die fehlenden Tage nicht: " + weiter()?.textContent);
     blattZuOhneFrage(); location.hash = "#/"; await __ruhig(); await __ruhig();
     document.querySelector('#zutun .zt-tage a[data-tag="2026-11-03"]').click(); await __ruhig(); await __ruhig();
-    if (!weiter()?.textContent.endsWith("(noch 2)")) throw new Error("Tag der Karte merkt die fehlenden Tage nicht: " + weiter()?.textContent);`],
+    if (!weiter()?.textContent.endsWith("(noch 2)")) throw new Error("Tag der Karte merkt die fehlenden Tage nicht: " + weiter()?.textContent);
+    const r = document.createRange(); r.selectNodeContents(weiter()); const zeilen = new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+    if (zeilen > 1) throw new Error("Knopf zum nächsten fehlenden Tag bricht um: " + zeilen + " Zeilen");`],
   // UX-Prüfung 05.12.2026, Punkt 8: je Eintrag ein Hauptknopf, „Später“ und „Nicht mehr zeigen“ nur im Menü „Ausblenden“ (44 px). Quote-Hinweise fehlen nur,
   // wenn ihre Ampel-Kachel warnt: Ampel Monat gelb (Hinweis weg), Ampel Jahr grün (Hinweis bleibt); Antworten nur im Browser gesetzt
   ["start/zutun-kompakt", "start", `${QUOTE_ZWEI} ${ZUTUN_ALS([...ZUTUN_GEMISCHT, {id: "quote-monat", stufe: "gelb", text: "Homeoffice im Monat droht über 80 %.", knopf: "Ansehen", ziel: "#/horest"},
@@ -261,8 +324,11 @@ export const DEMO_STEMPEL = [
     if (!document.querySelector('.quote .quote-ampel.ampel-gelb[data-ampel="monat"]') || !document.querySelector('.quote .quote-ampel.ampel-gruen[data-ampel="jahr"]')) throw new Error("Ampeln nicht Monat gelb und Jahr grün");
     if (document.querySelector('#zutun [data-zutun="quote-monat"]')) throw new Error("Quote-Hinweis zum Monat neben gelber Ampel");
     if (!document.querySelector('#zutun [data-zutun="quote-grenze"]')) throw new Error("Quote-Hinweis zum Jahr fehlt neben grüner Ampel");`],
-  ["start/zutun-ausblenden-offen", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} const s = document.querySelector("#zutun .zt-gelb .zt-mehr>summary"); s.click(); await __ruhig();
-    if (!document.querySelector("#zutun .zt-gelb [data-klick=zutunAus]")?.checkVisibility()) throw new Error("Menü „Ausblenden“ öffnet nicht"); s.focus();`, {fokus: true}],
+  // Fund D6 (13.12.2026): Das offene Menü steht in eigener Zeile; der Knopf zum Ziel daneben behält seine Breite (sprang vorher auf die volle Zeile)
+  ["start/zutun-ausblenden-offen", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} const s = document.querySelector("#zutun .zt-gelb .zt-mehr>summary"), ziel = s.closest(".knoepfe").firstElementChild, vorher = ziel.getBoundingClientRect().width;
+    s.click(); await __ruhig();
+    if (!document.querySelector("#zutun .zt-gelb [data-klick=zutunAus]")?.checkVisibility()) throw new Error("Menü „Ausblenden“ öffnet nicht");
+    if (Math.abs(ziel.getBoundingClientRect().width - vorher) > 0.5) throw new Error("Knopf zum Ziel springt beim Öffnen von „Ausblenden“: " + vorher + " → " + ziel.getBoundingClientRect().width + " px"); s.focus();`, {fokus: true}],
   ["start/zutun-leer", "start", `${ZUTUN_ALS([])} if (document.querySelector("#zutun")) throw new Error("Karte Zu tun ohne Einträge");`],
   // Reihenfolge der Übersicht ab Werk (Entscheidung des Entwicklers 24.11.2026): Heute-Karte, Heute, Diese Woche, Gleitzeit, Zu tun, Quote im Monat, Urlaub;
   // Befund bei anderer Folge.
@@ -681,6 +747,29 @@ export const DEMO_PLUS = [
     const h = kachel("Heute"); if (!h?.querySelector("#gz-tag")) throw new Error("Kachel Heute ohne gearbeitete Zeit");
     if (!h.innerText.includes(modulAn("freizeit") ? "Kein Arbeitstag · zählt zum Freizeitkonto" : "Kein Arbeitstag")) throw new Error("Hinweis Kein Arbeitstag fehlt");
     if (/Saldo heute|Tagessoll/.test(h.innerText)) throw new Error("Saldo oder Tagessoll am freien Tag");`],
+  // N17 a (Entscheidung des Entwicklers 13.12.2026): freier Tag ohne Arbeit und ohne Uhr (Antwort vorgetäuscht): „Frei“ groß statt „00:00“, darunter
+  // der nächste Arbeitstag mit Tagessoll (Feld naechster des Tagesziels), am Feiertag sein Name; bei Abwesenheit „bis …“; läuft die Uhr, bleibt die Zeit
+  ...[["frei-wochenende", {frei: true}], ["frei-feiertag", {frei: true, feiertag: "Buß- und Bettag"}], ["frei-teilzeit", {frei: false}]].map(([name, mehr]) =>
+    [`start/${name}`, "start", `${HEUTE_FREI} ${HEUTE_ALS({soll_min: 0, arbeit_min: 0, saldo_min: 0, ist_min: 0, ist_soll_min: 0, art: "", feiertag: "", ...mehr}, {satz: "", naechster: N17_NAECHSTER})}
+    const h = kachel("Heute"); if (h?.querySelector("b")?.textContent !== "Frei" || h.querySelector("#gz-tag")) throw new Error("Kachel Heute zeigt nicht „Frei“");
+    if (!document.querySelector("#inhalt .heute-karte")?.innerText.includes("Heute ist frei")) throw new Error("Karte Heute passt nicht zur Kachel „Frei“");
+    if (!h.innerText.replace(/\\s+/g, " ").includes("Nächster Arbeitstag Mo 23.11. · Soll 08:00")) throw new Error("Nächster Arbeitstag fehlt");
+    ${mehr.feiertag ? `if (!h.innerText.includes("${mehr.feiertag}")) throw new Error("Name des Feiertags fehlt");` : ""} h.scrollIntoView({block: "center"});`]),
+  ["start/urlaub-bis", "start", `${HEUTE_ALS({art: "urlaub", ist_min: 0, ist_soll_min: 0, arbeit_min: 0, ho: "", dst: ""}, {satz: "", abwesend_bis: "Fr 20.11.", naechster: N17_NAECHSTER})}
+    const h = kachel("Heute"); if (!h?.innerText.includes("bis Fr 20.11.") || !h.innerText.replace(/\\s+/g, " ").includes("Nächster Arbeitstag Mo 23.11.")) throw new Error("Kachel Heute ohne „bis“ oder nächsten Arbeitstag");
+    // Sichtung 13.12.2026: „Erholungsurlaub“ stand deutlich kleiner als „Frei“. Die Art hat die Schrift der großen Zahl, bricht nur an Fuge oder
+    // Leerzeichen um (Notbruch mitten im Wort nur bei großer Schrift) und ragt nie aus der Kachel.
+    h.scrollIntoView({block: "center"}); await __ruhig(); ${HEUTE_ART_WIE_FREI}`],
+  // Dieselbe Prüfung für jede Abwesenheits-Art (lange Namen: Angesparter Urlaub, Familientag, Dienstbefreiung, Freizeitausgleich); das Bild zeigt die letzte
+  ["start/heute-arten", "start", `const echtArt = api; api = async (m, p, b) => { const r = await echtArt(m, p, b); if (m !== "GET" || !String(p).startsWith("/woche/")) return r;
+    const h = zeitHeuteIso(); return {...r, tage: r.tage.map(t => t.datum === h ? {...t, art: window.__art, ist_min: 0, ist_soll_min: 0, arbeit_min: 0, ho: "", dst: ""} : t)}; };
+    ${KACHEL_TITEL} for (const __art of Object.keys(ARTEN).filter(x => tagAbwesend({art: x}))) { window.__art = __art; seitenCacheLeeren(); await zeigen(); await __ruhig();
+      if (kachel("Heute")?.querySelector(".k-art")?.textContent.replace(/\u00ad/g, "") !== ARTEN[__art]) throw new Error("Kachel Heute nennt " + __art + " nicht");
+      ${HEUTE_ART_WIE_FREI} }
+    kachel("Heute").scrollIntoView({block: "center"});`],
+  ["start/frei-uhr-laeuft", "start", `${STEMPEL_LAEUFT} ${HEUTE_ALS({soll_min: 0, arbeit_min: 0, saldo_min: 0, ist_min: 0, ist_soll_min: 0, art: "", frei: true}, {satz: "", freizeit: true, naechster: N17_NAECHSTER})}
+    const h = kachel("Heute"); if (!h?.querySelector("#gz-tag") || h.querySelector("b").textContent === "Frei") throw new Error("Laufende Uhr am freien Tag nicht in der Kachel Heute");
+    h.scrollIntoView({block: "center"});`],
   // Modul Gleitzeit aus (nur im Browser, die Demo sperrt Regel-Änderungen): Heute und Diese Woche ohne Saldo und ohne Verlauf
   ["start/gleitzeit-aus", "start", `KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), "gleitzeit"]}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig(); ${KACHEL_TITEL}
     for (const t of ["Heute", "Diese Woche"]) { const k = kachel(t); if (!k) throw new Error("Kachel fehlt: " + t);
@@ -767,14 +856,20 @@ export const DEMO_QUOTE_AMPEL = [["start/quote-ampel-gelb", "start", `${QUOTE_AL
   ["start/quote-spalten-eigene-folge", "start", `speicher.s(UEBERSICHT_SPEICHER, JSON.stringify({folge: ["quote_jahr", "quote_monat", "jahr", "monat"], aus: []})); ${QUOTE_ZWEI}
     ${QUOTE_SPALTEN_PRUEFEN([".quote.q-jahr", ".quote.q-monat"])}`],
   // D16: doppelte Schrift wie am Gerät (__schrift der Prüfung, Schrift 200 %): der Ring wächst mit (Größe in em), die Zahl bleibt in seiner Innenfläche,
-  // nichts ragt aus der Karte
+  // nichts ragt aus der Karte, auch nicht die Zahl der Grenze (N17 c)
   ["start/quote-grosse-schrift", "start", `${QUOTE_ZWEI} const k = document.querySelector("#inhalt .quote.q-monat"), vor = k.querySelector(".ring").getBoundingClientRect().width;
     __schrift(2); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const nach = k.querySelector(".ring").getBoundingClientRect().width;
     if (nach < 1.9 * vor && nach < k.clientWidth - 2) throw new Error("Ring wächst nicht mit der Schrift: " + vor + " → " + nach + " px");
     if (nach % 1) throw new Error("Ring auf halben Pixeln: " + nach);
     ${RING_AMPEL("k")}
-    if (k.scrollWidth > k.clientWidth + 1) throw new Error("Inhalt der Quote-Karte ragt heraus"); k.scrollIntoView({block: "start"});`]];
+    if (k.scrollWidth > k.clientWidth + 1) throw new Error("Inhalt der Quote-Karte ragt heraus");
+    // N17 c (Bild der Gruppe Übersicht 13.12.2026): die Zahl der Grenze („80 %“) liegt ganz im Innenraum jeder Quote-Karte, die Zahlen stehen in Zeilen
+    for (const q of document.querySelectorAll("#inhalt .kachel.quote")) { const t = q.querySelector(".ring .m80 text"), cs = getComputedStyle(q), kr = q.getBoundingClientRect(); if (!t) throw new Error("Zahl der Grenze fehlt");
+      const tr = t.getBoundingClientRect(), oben = kr.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop), links = kr.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      if (tr.top < oben - 0.5 || tr.left < links - 0.5) throw new Error("„" + t.textContent + "“ ragt in den Rand der Karte: oben " + Math.round(oben - tr.top) + " px, links " + Math.round(links - tr.left) + " px");
+      if (!q.querySelector("small[id$=-z] br")) throw new Error("Zahlen der Quote nicht in Zeilen"); }
+    k.scrollIntoView({block: "start"});`]];
 // Hauptkarte Heute (Plan 09.12.2026, D1): ein Hauptknopf (Gehen), Pause, Beginn korrigieren und Heute eintragen als Textknöpfe (44 px); schmal steht der
 // Hauptknopf über die volle Breite vorn, breit rechts außen neben dem Text. Dazu die Balken in Heute und Woche (nur Bild, die Werte stehen als Text).
 export const DEMO_HAUPTKARTE = [["start/hauptkarte", "start", `${STEMPEL_START} await __ruhig(); const k = document.querySelector("#inhalt .heute-karte"), kn = k.querySelector(".knoepfe");

@@ -1796,6 +1796,31 @@ class DemoPasstZumProfil(unittest.TestCase):
             konfig.aendern(werte, "rueckwirkend")
         return [self._demo(None, s)[1] for s in self.SAMEN]
 
+    def test_brueckentage_mit_geschenkten_tagen(self):
+        """Brückentage auf Demo-Tagen (Entscheidung des Entwicklers 13.12.2026): jeder Vorschlag schenkt mindestens einen Tag mit passendem Text,
+        und der beste Vorschlag des Jahres (rang 0) steht als bester seines Feiertags oben."""
+        from kern import bericht
+        for samen in range(3):
+            db, _ = self._demo(None, samen)
+            for j in (2031, 2032):
+                with self.subTest(samen=samen, j=j):
+                    r = bericht.brueckentage(db, j, date(2031, 6, 18))
+                    self.assertTrue(r)
+                    self.assertTrue(all(v["geschenkt"] >= 1 and "geschenkt" in v["geschenkt_text"] for v in r))
+                    self.assertTrue([v for v in r if v["beste"]])
+                    self.assertEqual(min(v["rang"] for v in r if v["beste"]), 0)
+
+    def test_uebersicht_frei(self):
+        """N17 a: eine Demo am Samstag zeigt „Frei“ mit dem nächsten Arbeitstag (Montag mit Tagessoll nach den Regeln)."""
+        from daten import demo
+        from kern import bericht
+        for samen in range(3):
+            with self.subTest(samen=samen):
+                db = frisch()
+                demo.befuellen(db, date(2031, 6, 21), samen)                 # Samstag
+                z = bericht.woche(db, 2031, 25, jetzt=datetime(2031, 6, 21, 10, 0))["tagesziel"]
+                self.assertEqual((z["naechster"]["tag"], z["naechster"]["soll_min"]), ("Mo 23.06.", 480))
+
     def test_modul_dienstbefreiung_aus_ohne_dienstbefreiung(self):
         """Modul Dienstbefreiung aus (09.12.2026): kein ganzer Tag und keine Stunden Dienstbefreiung in der Demo."""
         for tage in self._alle({"module_aus": ["dienstbefreiung"]}):

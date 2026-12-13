@@ -122,7 +122,7 @@ class T(unittest.TestCase):
         s, u = self.js("GET", "/api/urlaub/2031")
         self.assertEqual(s, 200)
         self.assertIn(["2031-05-23"], [v["urlaub"] for v in u["brueckentage"]])
-        self.assertEqual(set(u["brueckentage"][0]), {"urlaub", "von", "bis", "tage", "frei", "anlass", "text", "name", "zeitraum", "sterne", "rang", "status"})
+        self.assertEqual(set(u["brueckentage"][0]), {"urlaub", "von", "bis", "tage", "frei", "anlass", "text", "name", "zeitraum", "sterne", "geschenkt", "geschenkt_text", "rang", "status", "beste"})
         self.assertEqual({v["status"] for v in u["brueckentage"]}, {"offen"})          # Rest 30 Tage reicht für jeden Vorschlag (höchstens 10)
 
     def test_brueckentage_vergleichen_mit_dem_rest_der_urlaubskarte(self):

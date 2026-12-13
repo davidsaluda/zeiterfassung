@@ -171,6 +171,18 @@ class ZweiGeraete:
         self.beide()
         self.assertEqual(self.b.tag(MO)["ho"], "08:00")
 
+    def test_3b_endgueltig_geloeschter_eintrag_kommt_nicht_zurueck(self):
+        """N13: Ein endgültig gelöschter Eintrag im Papierkorb bleibt weg, auch nach dem Synchronisieren; der Tag bleibt überall leer."""
+        self.a.setzen(MO, ho="08:00")
+        self.beide()
+        self.a.setzen(MO)
+        self.beide()
+        eintrag = next(e for e in self.a.ok("GET", "/api/papierkorb")["eintraege"] if e["datum"] == MO)
+        self.a.ok("POST", "/api/papierkorb/loeschen", {"id": eintrag["id"]})
+        self.beide()
+        self.assertFalse(any(e["datum"] == MO for e in self.a.ok("GET", "/api/papierkorb")["eintraege"]))
+        self.assertEqual((self.a.tag(MO)["ho"], self.b.tag(MO)["ho"]), ("", ""))
+
     def test_4_einstellungen_und_abschnitte_wandern(self):
         self.a.ok("POST", "/api/abschnitt", {"von": "2033-01-01", "bis": "2033-12-31", "wochenstunden": 20, "art": "teilzeit", "arbeitstage": "Mo,Di,Mi,Do,Fr"})
         self.a.ok("PUT", "/api/urlaub", {"jahr": 2033, "anspruch": 27})

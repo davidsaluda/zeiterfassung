@@ -9,6 +9,7 @@ Kappung (23.11.2026): Mit Ablauf jedes Stichtags verfällt das Plus über Grenze
 Freizeitkonto: das ist eine eigene Summe (freizeit_tag) und wird nirgends mit der Gleitzeit verrechnet."""
 import calendar
 import threading
+from dataclasses import replace
 from kern.feiertage import ist_frei
 from datetime import date, timedelta
 
@@ -115,6 +116,27 @@ def konto(db, bis: date) -> int:
 def _konto(db, bis: date, start: int, ohne_ab: bool = False) -> int:
     """Konto am Ende von „bis“ mit dem Startsaldo „start“ (für konto und die Suche in _start_fuer)."""
     return start + _summe(db, bis, saldo_tag, ohne_ab) - sum(k["verfallen_min"] for k in _kappungen(db, bis, start, ohne_ab))
+
+
+def konto_zuwachs(db, d: date, zuwachs: list) -> list:
+    """Zählregel Gleitzeit mit laufender Uhr (Auftrag 12.12.2026, N1): je Eintrag z von zuwachs (Minuten, um die „Gehen“ das Ist des Tages d erhöht,
+    stempel._zuwachs) die Änderung des Kontos am Ende von d. Gerechnet wie konto: Tagessaldo (saldo_tag, mit Auffüllung „Krank im Dienst“, Dienstbefreiung,
+    freie Tage ins Freizeitkonto) mit Ist + z minus ohne; vor „ab“ der Startwerte 0; beginnt das Konto erst nach d, beginnt es mit „Gehen“; an einem Stichtag gekappt wie
+    _kappungen (Stand höchstens Grenze plus Übernahme). Keine Fehler."""
+    sw = db.startwerte_lesen()
+    if sw and d < sw.ab:
+        return [0] * len(zuwachs)
+    beginn = _laufend(db, d, saldo_tag)[0]                                 # gemerkt: kein Lesen aller Tage je Anfrage der Stempeluhr
+    laeuft = beginn is not None and beginn <= d                           # sonst beginnt das Konto erst mit „Gehen“: der Eintrag bringt den ganzen Tagessaldo
+    t = next((x for x in db.tage(d.year) if x.datum == d), None) or regeln.Tag(d)
+    eigene, abschnitte = db.eigene_frei_tage(d.year), db.abschnitte()
+    jetzt = saldo_tag(d, t, eigene, abschnitte) if laeuft else 0
+    saldo = {z: saldo_tag(d, replace(t, ho=t.ho + z), eigene, abschnitte) - jetzt if laeuft or z else 0 for z in set(zuwachs)}
+    kappung = next((k for k in _kappungen(db, d, startsaldo(db)) if k["datum"] == d), None) if kappungstage(d, d) else None
+    if kappung:
+        stand, grenze = kappung["stand_min"], kappung["grenze_min"] + kappung["uebernahme_min"]
+        saldo = {z: min(stand + s, grenze) - min(stand, grenze) for z, s in saldo.items()}
+    return [saldo[z] for z in zuwachs]
 
 
 KAPPUNG_TEXT = "gekappt am {datum:%d.%m.}: {verfallen} Std. verfallen"

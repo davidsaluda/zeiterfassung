@@ -15,7 +15,6 @@ from test_webapp import js_ausfuehren  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 
 MONAT = "body[data-seite=monat]"
-HOREST = "body[data-seite=horest]"
 PROGNOSE = {"jahr": 2031, "status": "ok", "quote_ende": "70,00 %", "reserve": "40:00", "reserve_tage": 5, "noetig": "00:00", "noetig_tage": 0,
             "noetig_je_woche": 0, "restwochen": 2, "rate": 1, "rate_auto": 1, "rate_hand": False, "auto_quote": "70,00 %", "auto_rot": False,
             "auto_buero_tage": 1, "ohne_daten": False, "buero_reicht_nicht": False,
@@ -62,8 +61,8 @@ class PrognoseKaestenStil(unittest.TestCase):
     """Etikett oben (Monat, Spielraum), Jahres-Prognose im Monat ohne inneres Etikett über die volle Breite."""
 
     def test_etikett_oben_spalte(self):
-        """Kasten mit Klasse „oben“ (Monat) und der Jahres-Kasten im Spielraum stehen als Spalte, Text über die ganze Breite."""
-        for css, auswahl in ((seite("monat"), ".prognose.oben"), (seite("horest"), HOREST + ".prognose")):
+        """Kasten mit Klasse „oben“ (Monat) steht als Spalte, Text über die ganze Breite (der Spielraum hat seit D14, 12.12.2026, keinen Kasten mehr)."""
+        for css, auswahl in ((seite("monat"), ".prognose.oben"),):
             with self.subTest(auswahl=auswahl):
                 inhalt = regel(css, auswahl)
                 self.assertIn("flex-direction:column", inhalt)
@@ -75,7 +74,6 @@ class PrognoseKaestenStil(unittest.TestCase):
 
     def test_werte_am_stueck(self):
         """Fette Werte im Kasten („556:01 Std.“) und die Werte der Spielraum-Zeilen („00:00 · 0 Tage“) brechen nie in sich um."""
-        self.assertIn("white-space:nowrap", regel(seite("horest"), HOREST + ".prognoseb"))
         self.assertIn("white-space:nowrap", regel(seite("horest"), ".spiel.zeile>b"))
         self.assertIn("white-space:nowrap", regel(seite("monat"), MONAT + ".prognoseb"))
 
@@ -91,10 +89,9 @@ class UmbruchSeiten(unittest.TestCase):
         self.assertNotIn("min-width:min-content", regel(css, MONAT + ".hero.txt"))
         self.assertIn('<span class="am-stueck">$1</span>', lesen("seiten/monat.js"))
 
-    def test_steuer_stunden_je_zeile(self):
-        """Steuer: Stunden Homeoffice und Büro je eine Zeile, Zahl und „Std.“ fest verbunden; „(2 Tage)“ am Stück."""
+    def test_steuer_tage_am_stueck(self):
+        """Steuer: „(2 Tage)“ am Stück. Die Stunden stehen seit D22 nur in den Zeilen, nicht im Kasten der Quote (Steuer.test_werte_nur_einmal)."""
         js = quelle("steuer")
-        self.assertIn("${esc(s.ho_stunden)}\\u00a0Std. Homeoffice<br>${esc(s.dst_stunden)}\\u00a0Std. Büro", js)
         self.assertIn('<span class="am-stueck">(${anzahl(z.tage, "Tag", "Tage")})</span>', js)
 
     def fest(self, *texte) -> list:

@@ -48,10 +48,10 @@ function kalenderVorschau(tage, nj) {
   tage.filter(t => +t.datum.slice(0, 4) === nj && !KALENDER_OHNE.includes(t.art)).forEach(t => { zahl[t.art] = (zahl[t.art] || 0) + 1; });
   return vorschauTabelle(["Art", "Tage"], Object.keys(ARTEN).filter(a => zahl[a]).slice(0, EXPORT_VORSCHAU).map(a => [ARTEN[a], zahl[a]]));
 }
-// Karte Kalender eines Jahres (nj): Vorschau und die Knöpfe „In Kalender übernehmen“, Jahr, alle Jahre.
+// Karte Kalender eines Jahres (nj): Vorschau und die Knöpfe „In Kalender übernehmen“ und die Dateien (ICS) des Jahres und aller Jahre, benannt nach dem Format wie die anderen Karten.
 function kalenderKarte(nj, tage) {
   return exportKarte("ex-kal", "Kalender (Abwesenheiten)", kalenderVorschau(tage, nj),
-    exportKnoepfe([[`${nj} in Kalender übernehmen`, `api/kalender/${nj}.ics${ANSEHEN}`], [`${nj}`, `api/kalender/${nj}.ics`], ["Alle Jahre", "api/kalender.ics"]], "Kalender"));
+    exportKnoepfe([[`${nj} in Kalender übernehmen`, `api/kalender/${nj}.ics${ANSEHEN}`], [`ICS ${nj}`, `api/kalender/${nj}.ics`], ["ICS alle Jahre", "api/kalender.ics"]], "Kalender"));
 }
 // Vorschau „Alle erfassten Tage“: die ersten Zeilen der Datei (Datum, Art, Stunden aus Minuten).
 function alleVorschau(tage) {

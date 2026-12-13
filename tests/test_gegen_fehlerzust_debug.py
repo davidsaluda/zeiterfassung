@@ -30,7 +30,7 @@ def api_fehler(status: int, kopf: dict | None = None, koerper: str = "{}", ohne_
         'let ADMIN = false, BENUTZER = "", GELADEN = "", NEUE_VERSION = false, SCHREIBEN_OFFEN = 0;',
         'const abmeldenKnopf = () => {}, neueVersionMelden = () => {}, syncBald = () => {}, fehlerMerken = () => {}, eingabeGespeichert = () => {};   // fehlerMerken: Fehlerprotokoll, eingabeGespeichert: Merker (eigene Tests)',
         f'globalThis.fetch = {holen};',
-        *(js_auszug(GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KOPF_DIENST", "FEHLER_SPEICHER", "NICHT_BEREIT_STATUS", "RUECKGAENGIG_ENDE", "api")),
+        *(js_auszug(GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KOPF_DIENST", "FEHLER_SPEICHER", "NICHT_BEREIT_STATUS", "RUECKGAENGIG_ENDE", "VORSCHAU_ENDE", "api")),
         'api("PUT", "/tag", {a: 1}).then(() => console.log(JSON.stringify({ok: true})), e => console.log(JSON.stringify('
         '{meldung: e.message, status: e.status ?? null, anmelden: !!e.anmelden, ohneNetz: !!e.ohneNetz, offen: SCHREIBEN_OFFEN})));'])
     return node(prog)

@@ -35,10 +35,35 @@ PROTOKOLL_TAUSCH = "tausch.txt"                              # Hilfsprogramm des
 FENSTER_PROFIL = "fenster"
 APP_PROFIL = "fenster-app"                                  # Speicher des eigenen App-Fensters (Cookies, Darstellung) im Datenordner
 ZEIGEN = "zeigen"                                           # ein zweiter Start legt diese Datei an: Das laufende App-Fenster kommt nach vorn
+# Fester Port je Datenordner (N2, 12.12.2026): Der Speicher des Fensters (localStorage, etwa „Zu tun“ › „Ausblenden“ › „Nicht mehr zeigen“) gilt je Ursprung samt Port
+# und war mit einem freien Port je Start nach jedem Neustart leer. Zuerst der gemerkte, sonst DESKTOP_ANSCHLUSS; belegt: einmal ein freier. Gemerkt wird
+# nur der Port des ersten Starts: Ein später belegter Port verschiebt den Ursprung nicht dauerhaft (die Merker der Person liegen am alten).
+ANSCHLUSS = "anschluss"
+DESKTOP_ANSCHLUSS = 8796                                    # neben 8793/8794 (Freigaben) und 8795 (Android), außerhalb der Ports, die Windows frei vergibt
+ANSCHLUSS_MIN, ANSCHLUSS_MAX = 1024, 65535
+FREIGABEN = (8793, 8794)                                    # feste Ports der Freigaben (routen/anschluesse.py), nie für das Fenster
+# Startgröße des App-Fensters (N9, 12.12.2026), in logischen Pixeln wie pywebview: Die Übersicht zeigt Heute, Woche und Gleitzeit erst ab
+# UEBERSICHT_DREI_KACHELN Breite der Inhaltsspalte nebeneinander (start.css, Container „uebersicht“, --start-kennzahlen:3). Daneben liegen Seitenleiste,
+# Ränder (328 px, gemessen in Chrome) und die freigehaltene Rinne des Scrollbalkens (17 px, grundlage.css: scrollbar-gutter:stable; NEBEN_DER_UEBERSICHT)
+# und der Rahmen des Fensters. Eine von der Person gezogene Größe (FENSTER_GROESSE) bleibt, außer sie ist kleiner als BISHERIGE_VORGABE (je Achse
+# höchstens die Arbeitsfläche, sonst bliebe auf kleinen Bildschirmen nie eine).
+UEBERSICHT_DREI_KACHELN = 860
+NEBEN_DER_UEBERSICHT = 328 + 17                             # Messwert, kein Unit-Test; geprüft von pruef_windows_app.py (Startfenster: drei Kacheln)
+FENSTER_RAHMEN = 16                                         # linker und rechter Rand eines Windows-Fensters (je 8 px bei 100 %)
+SPIELRAUM = 8                                               # pywebview rundet beim Skalieren (125 %, 150 %) ab; ohne Reserve fiele die Übersicht knapp unter die Stufe
+FENSTER_BREITE = UEBERSICHT_DREI_KACHELN + NEBEN_DER_UEBERSICHT + FENSTER_RAHMEN + SPIELRAUM
+FENSTER_HOEHE = 860
+BISHERIGE_VORGABE = (1180, 860)                             # Startgröße bis 12.12.2026 (zwei Kacheln)
+FENSTER_MIN = (360, 520)
+FENSTER_GROESSE = "fenster.json"                            # zuletzt gezogene Größe des App-Fensters, logische Pixel
+GROESSE_MAX = 32767                                         # größte Fenstergröße, die Windows kennt; mehr in fenster.json ist Unsinn
+DPI_NORMAL = 96                                             # 100 % Skalierung unter Windows
+SPI_GETWORKAREA = 0x0030                                    # SystemParametersInfoW: Arbeitsfläche des Hauptbildschirms ohne Taskleiste
+DPI_SYSTEM = -2                                             # DPI_AWARENESS_CONTEXT_SYSTEM_AWARE: so misst pywebview (SetProcessDPIAware)
 # Was die App selbst in ihren Datenordner legt (hier, in server.py, daten/sicherung.py und daten/konfig.py). Nur ein Ordner allein mit solchen Namen zieht ins Profil um;
 # hat er weitere, gehört er der Person (Windows unterscheidet „daten“ und „Daten“ nicht), und nichts darin wandert.
 APP_NAMEN = frozenset(n + endung for n in (DATENBANK, "homeoffice.db", "demo.db") for endung in ("", "-wal", "-shm", "-journal")) | {
-    "geraet.json", "geraet.json.teil", LAEUFT, SPERRE, PROTOKOLL, ZEIGEN, FENSTER_PROFIL, FENSTER_PROFIL + "-firefox", APP_PROFIL,
+    "geraet.json", "geraet.json.teil", LAEUFT, SPERRE, PROTOKOLL, ZEIGEN, ANSCHLUSS, FENSTER_GROESSE, FENSTER_PROFIL, FENSTER_PROFIL + "-firefox", APP_PROFIL,
     "sicherung", "abgleich", "profile"}
 TITEL = "Zeiterfassung"
 # Selbst-Update (Schnittstelle U „Windows-Tausch“): Die neue Zeiterfassung.exe aus <App>.neu tauscht die Ordner selbst. Die Befehlszeile
@@ -284,6 +309,75 @@ def eigene_markierung_entfernen() -> None:
         print(f"Markierung „aus dem Internet“: {entfernt} entfernt ({(time.perf_counter() - beginn) * 1000:.0f} ms)", flush=True)
 
 
+def arbeitsflaeche():
+    """-> ((links, oben, Breite, Höhe) der Arbeitsfläche des Hauptbildschirms ohne Taskleiste in physischen Pixeln, Skala = DPI / 96),
+    oder None, wenn Windows sie nicht nennt. Gemessen wie pywebview (systemweite Skalierung), ob der Prozess schon DPI-bewusst ist oder nicht."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        user32.SetThreadDpiAwarenessContext.restype = ctypes.c_void_p
+        user32.SetThreadDpiAwarenessContext.argtypes = (ctypes.c_void_p,)
+        vorher = user32.SetThreadDpiAwarenessContext(DPI_SYSTEM)
+        try:
+            r = wintypes.RECT()
+            if not user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(r), 0):
+                return None
+            dpi = user32.GetDpiForSystem() or DPI_NORMAL
+        finally:
+            user32.SetThreadDpiAwarenessContext(vorher)
+        return (r.left, r.top, r.right - r.left, r.bottom - r.top), dpi / DPI_NORMAL
+    except (AttributeError, OSError):                        # kein Windows oder eine Fassung ohne diese Aufrufe: die Vorgabe
+        return None
+
+
+def startgroesse(flaeche, skala: float, gespeichert=None) -> tuple:
+    """Lage und Größe des App-Fensters beim Start -> (x, y, Breite, Höhe) in logischen Pixeln (wie pywebview).
+    flaeche: Arbeitsfläche (links, oben, Breite, Höhe) in physischen Pixeln, skala: DPI / 96, gespeichert: (Breite, Höhe) der Person oder None.
+    Die gespeicherte Größe gilt, wenn sie je Achse nicht kleiner als BISHERIGE_VORGABE bzw. die kleinere Arbeitsfläche ist, sonst
+    FENSTER_BREITE × FENSTER_HOEHE (3 Kacheln); beides höchstens die Arbeitsfläche (abgerundet), das Fenster in deren Mitte."""
+    links, oben, breite, hoehe = (int(v / skala) for v in flaeche)
+    gilt = gespeichert and all(g >= min(v, f) for g, v, f in zip(gespeichert, BISHERIGE_VORGABE, (breite, hoehe)))
+    b, h = gespeichert if gilt else (FENSTER_BREITE, FENSTER_HOEHE)
+    b, h = min(b, breite), min(h, hoehe)
+    return links + (breite - b) // 2, oben + (hoehe - h) // 2, b, h
+
+
+def gewaehlte_groesse(gemeldet: list, start: tuple, flaeche) -> tuple:
+    """Die Größe, die die Person zuletzt im normalen Fenster gewählt hat -> (Breite, Höhe) oder None.
+    gemeldet: alle Größen aus resized in logischen Pixeln, zuletzt die beim Schließen, start: Startgröße, wie pywebview sie zurückmeldet, flaeche: (Breite, Höhe) der
+    Arbeitsfläche oder None. Minimiert (kleiner als FENSTER_MIN) und maximiert (samt Rahmen größer als die Arbeitsfläche) zählen nicht; nach
+    Größe statt über die Ereignisse maximized/minimized, weil pywebview jedes Ereignis in einem eigenen Faden ruft (Reihenfolge offen).
+    Bekannte Grenze: flaeche ist die des Hauptbildschirms; auf einem größeren zweiten Bildschirm gilt ein größeres Fenster als maximiert."""
+    grenze = flaeche or (GROESSE_MAX, GROESSE_MAX)
+    for groesse in reversed(gemeldet):
+        if all(klein <= g <= gross for g, klein, gross in zip(groesse, FENSTER_MIN, grenze)):
+            return None if tuple(groesse) == tuple(start) else groesse
+    return None
+
+
+def groesse_lesen(daten: str):
+    """Die zuletzt gezogene Fenstergröße aus FENSTER_GROESSE -> (Breite, Höhe) oder None (fehlt, kaputt, keine ganzen Zahlen in Grenzen)."""
+    try:
+        with open(os.path.join(daten, FENSTER_GROESSE), encoding="utf-8") as f:
+            werte = json.load(f)
+        groesse = (werte["breite"], werte["hoehe"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    if all(type(g) is int and 0 < g <= GROESSE_MAX for g in groesse):
+        return groesse
+    return None
+
+
+def groesse_schreiben(daten: str, groesse) -> None:
+    """Merkt die Fenstergröße (Breite, Höhe) in FENSTER_GROESSE; scheitert das Schreiben, startet das Fenster beim nächsten Mal mit der Vorgabe."""
+    try:
+        with open(os.path.join(daten, FENSTER_GROESSE), "w", encoding="utf-8") as f:
+            json.dump({"breite": int(groesse[0]), "hoehe": int(groesse[1])}, f)
+    except OSError:
+        pass
+
+
 def app_fenster_da() -> bool:
     """Gibt es das eigene App-Fenster (pywebview ist in der gebauten Datei, beim Arbeiten am Quelltext nur, wenn installiert)?"""
     try:
@@ -304,10 +398,31 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
         import webview
         webview.settings["ALLOW_DOWNLOADS"] = True              # Exporte und Sicherungen speichern (fragt nach dem Ort)
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
-        fenster = webview.create_window(TITEL, html=LADESEITE, width=1180, height=860, min_size=(360, 520))
+        gemessen = arbeitsflaeche()
+        lage = startgroesse(*gemessen, groesse_lesen(daten)) if gemessen else (None, None, FENSTER_BREITE, FENSTER_HOEHE)
+        skala = gemessen[1] if gemessen else 1.0
+        start = tuple(int(int(v * skala) / skala) for v in lage[2:])  # wie pywebview: in physische Pixel und zurück, je abgerundet
+        flaeche = tuple(int(v / skala) for v in gemessen[0][2:]) if gemessen else None
+        fenster = webview.create_window(TITEL, html=LADESEITE, x=lage[0], y=lage[1], width=lage[2], height=lage[3], min_size=FENSTER_MIN,
+                                        text_select=True)    # sonst hängt pywebview einen <style>-Block an, den die CSP sperrt; das Markieren regelt grundlage.css
     except Exception as e:
         print(f"Kein eigenes App-Fenster ({type(e).__name__}), es öffnet sich der Browser", flush=True)
         return False
+    gezogen, am_ende = [], []
+    try:
+        fenster.events.resized += lambda breite, hoehe: gezogen.append((breite, hoehe))
+    except AttributeError:                                      # Fenster ohne Ereignisse: Es öffnet trotzdem, nur ohne gemerkte Größe
+        pass
+
+    def beim_schliessen():
+        """Merkt die Größe beim Schließen. closing läuft gesperrt im Fenster-Faden, resized je Handler in einem eigenen Faden (Reihenfolge offen):
+        Nur diese Größe ist sicher die letzte. Vor shown nicht lesen (width wartet sonst bis 15 s auf shown)."""
+        if fenster.events.shown.is_set():
+            am_ende.append((fenster.width, fenster.height))
+    try:
+        fenster.events.closing += beim_schliessen
+    except AttributeError:
+        pass
     gescheitert, verworfen = [], threading.Event()            # verworfen: webview.start scheiterte, lauf nimmt den Browser (Fund 2)
     # der Dienst startet, während webview.start WebView2 und .NET lädt (bis zu Sekunden); der Wächter holt nur noch die Adresse ab
     adresse_kommt = {}
@@ -359,6 +474,9 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
         print(f"Das App-Fenster ließ sich nicht starten ({type(e).__name__}), es öffnet sich der Browser. "
               f"Stammt die Zip aus dem Internet: {NOTWEG}.", flush=True)
         return False
+    gewaehlt = gewaehlte_groesse(gezogen + am_ende, start, flaeche)   # pywebview meldet auch die Startgröße: gemerkt wird nur eine gewählte
+    if gewaehlt:
+        groesse_schreiben(daten, gewaehlt)
     if gescheitert:
         raise gescheitert[0]
     return True
@@ -417,12 +535,16 @@ def _auf_lebenszeichen_warten(daten: str, version: str, prozess, frist: float) -
     return update.lebenszeichen_lesen(daten) == version
 
 
-def _rueckweg(app: str, daten: str, version: str, prozess, starten) -> int:
+def _rueckweg(app: str, daten: str, version: str, prozess, starten, gelaufen: bool = True) -> int:
     """Die neue Fassung startete nicht: diese Version nicht erneut laden, beenden, <App> -> <App>.kaputt, <App>.alt -> <App>, alte Fassung starten. -> 1.
+    gelaufen=False (Kopieren oder Starten scheiterte, die neue Fassung lief nie): vorübergehend (update.scheitern), die Version bleibt erlaubt.
     Kein Schritt endet mit Traceback (das Hilfsprogramm hat keine Konsole): Fehler kommen nur mit ihrer Art ins Protokoll. Scheitert das Umbenennen,
     bleibt <App>.alt stehen und die Person sieht RUECKWEG_FEHLER mit den Ordnernamen."""
     from daten import update
-    _versuchen(update.ablehnen, daten, version, "start")    # zuerst: auch wenn danach etwas scheitert, lädt die App diese Version nie wieder
+    if gelaufen:                                            # zuerst: auch wenn danach etwas scheitert, lädt die App diese Version nie wieder
+        _versuchen(update.ablehnen, daten, version, "start")
+    else:
+        _versuchen(update.scheitern, daten, "tausch")
     if prozess is not None:
         _versuchen(_beenden, prozess)
     try:
@@ -484,16 +606,17 @@ def tauschen(app: str, pid: int, daten: str, quelle: str = None, warten=_prozess
         update.lebenszeichen_loeschen(daten)
         _umbenennen(app, app + ALT)
     except OSError:                                         # nichts verschoben (meist kurz gesperrt): die alte Fassung wieder starten
-        update.scheitern(daten, "tausch")
-        starten([os.path.join(app, EXE)], _alte_umgebung())
+        _versuchen(update.scheitern, daten, "tausch")
+        _versuchen(starten, [os.path.join(app, EXE)], _alte_umgebung())
         return 1
     try:
         shutil.copytree(quelle, app)
         prozess = starten([os.path.join(app, EXE)], {**os.environ, UPDATE_TAUSCH: "1"})
-        if _auf_lebenszeichen_warten(daten, version, prozess, frist):
-            return 0
-    except OSError:
-        pass
+    except OSError as e:                                    # die neue Fassung lief nie (Platte voll, Virenscanner): vorübergehend, nicht sperren
+        print("Tausch:", type(e).__name__, flush=True)
+        return _rueckweg(app, daten, version, None, starten, gelaufen=False)
+    if _auf_lebenszeichen_warten(daten, version, prozess, frist):
+        return 0
     return _rueckweg(app, daten, version, prozess, starten)
 
 
@@ -629,6 +752,31 @@ def _laeuft_schreiben(daten: str, port: int, zugang: str, eigen: bool) -> None:
         json.dump({"port": port, "pid": os.getpid(), "zugang": zugang, "app_fenster": eigen}, f)
 
 
+def anschluss_lesen(daten: str) -> int:
+    """Der gemerkte Port dieses Datenordners; fehlt die Datei oder steht Unsinn darin: DESKTOP_ANSCHLUSS."""
+    try:
+        with open(os.path.join(daten, ANSCHLUSS), encoding="ascii") as f:
+            port = int(f.read().strip())
+    except (OSError, ValueError, UnicodeDecodeError):
+        return DESKTOP_ANSCHLUSS
+    return port if ANSCHLUSS_MIN <= port <= ANSCHLUSS_MAX and port not in FREIGABEN else DESKTOP_ANSCHLUSS
+
+
+def _dienst_erstellen(server, daten: str, zugang: str):
+    """Erstellt den Dienst auf 127.0.0.1, zuerst auf dem gemerkten Port (anschluss_lesen), ist der belegt, auf einem freien (server.erstellen
+    öffnet die Datenbank dabei nur einmal).
+    Beim ersten Start (noch kein Merker) merkt er sich den Port, auf dem er läuft. -> (httpd, db) wie server.erstellen."""
+    # ausweichen positionell: Attrappen von server.erstellen in den Tests nehmen nur *a
+    httpd, db = server.erstellen(daten, anschluss_lesen(daten), "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang, True)
+    if not os.path.exists(os.path.join(daten, ANSCHLUSS)):
+        try:
+            with open(os.path.join(daten, ANSCHLUSS), "w", encoding="ascii") as f:
+                f.write(str(httpd.server_address[1]))
+        except OSError:                                     # ohne Merker starten; gemerkt wird beim nächsten Start
+            pass
+    return httpd, db
+
+
 def adresse(port: int, zugang: str) -> str:
     """Einstieg für das eigene Fenster: Der Dienst setzt daraufhin das Zugangs-Cookie und leitet auf / um."""
     return f"http://127.0.0.1:{port}/?z={zugang}"
@@ -703,7 +851,7 @@ def _dienst_starten(daten: str, zugang: str, eigen: bool, halt: threading.Event,
         raise RuntimeError("Die App wird beendet")
     if "port" not in dienst:
         import server                                   # erst hier: Der zweite Start bleibt schnell, und das Fenster wartet nicht auf die Importe
-        dienst["httpd"], db = server.erstellen(daten, 0, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang)
+        dienst["httpd"], db = _dienst_erstellen(server, daten, zugang)
         port = dienst["httpd"].server_address[1]
         dienst["httpd"].RequestHandlerClass.beenden = halt.set
         _laeuft_schreiben(daten, port, zugang, eigen)

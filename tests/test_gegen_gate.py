@@ -362,7 +362,7 @@ class LaufAttrappe:
     """Statt subprocess.run in release.py: grün mit den erwarteten Texten; antworten(text) -> (Ausgang, Ausgabe) oder None für grün."""
 
     GRUEN = {"tests_laufen.py": "rot: 0, flackert: 0, übersprungen: 0,", "pruefdaten.py": " 0 Abweichungen", "pruef_design.py": "0 Befunde", "alles_bauen.py": "Gesamt: grün",
-             "weitergabe_bauen.py": "keine Heimnetz-Angaben gefunden", "wiki_bilder.py": "Wiki-Bilder: 1 kopiert", "unittest": "OK",
+             "weitergabe_bauen.py": "keine Heimnetz-Angaben gefunden", "wiki_bilder.py": "Wiki-Bilder: 1 kopiert", "export_bilder.py": "Export-Bilder: 0 von 13 geändert", "unittest": "OK",
              "pruef_gecko.mjs": "Gecko: grün", "pruef_webkit.mjs": "WebKit: grün",   # laufen auch mit --ohne-gate
              "versionen_pruefen.py": "Fundstellen: alle gleich"}   # Bausteine: ohne Ergebnis bricht release.py ab (06.12.2026)
 

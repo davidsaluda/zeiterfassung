@@ -32,16 +32,17 @@ def _jetzt() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def merken(db, text: str, aenderungen: dict, stempel: dict = None, jetzt: datetime = None, stempel_neu: dict = None):
+def merken(db, text: str, aenderungen: dict, stempel: dict = None, jetzt: datetime = None, stempel_neu: dict = None, meta: dict = None):
     """Merkt das Rückgängig der eben ausgeführten Aktion und ersetzt ein älteres (nur eine Stufe).
     Eingaben: Meldetext für die Leiste, {iso: (vorher, nachher)} aus db.aufnahme(), beim Gehen die alte Stempeluhr {art, start},
-    beim Kommen die eben gestartete (stempel_neu, Rückgängig hält sie wieder an).
+    beim Kommen die eben gestartete (stempel_neu, Rückgängig hält sie wieder an), meta: {Schlüssel: Text oder None} vor der Aktion (die Einträge
+    eines gespeicherten Tages; sonst passten sie nach dem Zurücksetzen nicht mehr und gingen verloren).
     Rückgabe: {"id": 16 Hex-Zeichen, "text"} für die Antwort der Route, None wenn die Aktion nichts geändert hat."""
     verwerfen(db)
     if not aenderungen and not stempel and not stempel_neu:
         return None
     kennung = secrets.token_hex(8)
-    db._rueckgaengig = {"id": kennung, "aenderungen": dict(aenderungen), "stempel": stempel, "stempel_neu": stempel_neu, "bis": (jetzt or _jetzt()) + GRENZE}
+    db._rueckgaengig = {"id": kennung, "aenderungen": dict(aenderungen), "stempel": stempel, "stempel_neu": stempel_neu, "meta": meta, "bis": (jetzt or _jetzt()) + GRENZE}
     return {"id": kennung, "text": text}
 
 
@@ -72,7 +73,7 @@ def anwenden(db, kennung, jetzt: datetime = None) -> dict:
         if m["stempel"]:
             _uhr_neben_gebuchtem(db, m["stempel"], m["aenderungen"], jetzt or _jetzt())
         try:
-            tage = db.zuruecksetzen(m["aenderungen"], m["stempel"], m["stempel_neu"])
+            tage = db.zuruecksetzen(m["aenderungen"], m["stempel"], m["stempel_neu"], m["meta"])
         except InzwischenGeaendert:
             raise RueckgaengigFehler(GEAENDERT, 409)
         verwerfen(db)
@@ -82,8 +83,8 @@ def anwenden(db, kennung, jetzt: datetime = None) -> dict:
 
 def _neben_der_uhr(db, aenderungen: dict, jetzt: datetime) -> None:
     """RueckgaengigFehler 409 (stempel.LAUFENDE_UHR), wenn ein Tag im Stand davor die laufende Stempeluhr bis jetzt schneidet. Geprüft werden die
-    Einträge, die nach dem Zurücksetzen gelten (die gemerkte Liste bleibt, stempel.eintraege passt sie an den Stand davor an), wie beim Speichern:
-    eine Uhr in der Lücke zwischen zwei Einträgen ist erlaubt."""
+    Einträge, die jetzt gemerkt sind, soweit sie zum Stand davor passen (stempel.eintraege), wie beim Speichern: eine Uhr in der Lücke zwischen zwei
+    Einträgen ist erlaubt. Setzt Rückgängig die Liste selbst zurück (meta), gilt bis dahin die ganze Spanne Kommen–Gehen (strenger, nie doppelt)."""
     try:
         for iso, (vorher, _) in aenderungen.items():
             if vorher:
@@ -111,6 +112,17 @@ def ende(db, kennung) -> None:
     """Die Oberfläche hat die Leiste geschlossen (POST /api/rueckgaengig/ende): Rückgängig mit dieser Kennung verfällt, das Synchronisieren muss nicht warten."""
     m = db._rueckgaengig
     if m and isinstance(kennung, str) and KENNUNG.fullmatch(kennung) and secrets.compare_digest(m["id"], kennung):
+        verwerfen(db)
+
+
+def tag_vergessen(db, iso: str, nachher) -> None:
+    """Vergisst das gemerkte Rückgängig, wenn es genau das Löschen zurücknähme, das einen Papierkorb-Eintrag des Tages iso mit dem Stand
+    danach nachher (TAG_FELDER oder None) abgelegt hat: Tag geleert, Art per Zeitraum löschen weg oder ein Stempel-Eintrag entfernt (N13: nach
+    dem endgültigen Löschen soll der Stand nicht über die Leiste zurückkommen). Dann verfällt es ganz, auch für andere Tage darin und auch,
+    wenn es zu einem anderen Korb-Eintrag desselben Datums mit gleichem Stand danach gehört (der bleibt im Papierkorb).
+    Ein Rückgängig ohne diesen Tag oder für ein späteres Belegen oder Ändern desselben Tages (anderer Stand danach) bleibt."""
+    m = _gemerkt(db)
+    if m and iso in m["aenderungen"] and m["aenderungen"][iso][1] == nachher:
         verwerfen(db)
 
 

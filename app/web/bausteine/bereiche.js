@@ -148,7 +148,7 @@ function zutunOhneAmpel(antwort, ampeln) {
 // Zeiträume, deren Ampel-Kachel auf der Übersicht steht und warnt (gelb oder rot; aus: unter „Kacheln anpassen“ ausgeblendete): nur deren Quote-Hinweis
 // wäre doppelt. Eine grüne Ampel sagt nichts zur Gefahr, dann bleibt der Hinweis in „Zu tun“.
 const ampelnWarnend = (qa, aus) => ["monat", "jahr"].filter(art => ["gelb", "rot"].includes(quoteAmpelWahl(qa, art)?.stufe) && !aus.includes("quotekarte_" + art));
-// Ob der Dienst die Karte „Erster Start“ anbietet (leere App, keine Demo, keine Synchronisierung, noch nicht erledigt); ohne Antwort: nein.
+// Ob der Dienst die Karte „Erster Start“ anbietet (leere App, keine Demo, kein Synchronisieren, noch nicht erledigt); ohne Antwort: nein.
 const einrichtungOffen = () => api("GET", "/einrichtung").then(e => !!e?.zeigen, () => false);
 // Zahl am Symbol von jeder Seite aus, gezählt wie die Karte „Zu tun“ der Übersicht: während der Einrichtung keine (UX-Prüfung 05.12.2026),
 // Quote-Hinweise ohne die, deren Ampel-Kachel dort warnt. Die Ampel wird nur gefragt, wenn ein Quote-Hinweis dabei ist.

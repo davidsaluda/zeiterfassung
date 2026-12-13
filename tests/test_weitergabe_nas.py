@@ -61,7 +61,7 @@ class NasZip(unittest.TestCase):
     def test_dns_nur_als_kommentar(self):
         """Keine fremde Adresse als Vorgabe: DNS nur auskommentiert mit Hinweis, eigenen einzutragen."""
         self.assertEqual([z for z in self.compose.splitlines() if "dns" in z and not z.lstrip().startswith("#")], [])
-        self.assertIn("# eigenen DNS eintragen, nur nötig für Synchronisierung über GitHub", self.compose)
+        self.assertIn("# eigenen DNS eintragen, nur nötig für das Synchronisieren über GitHub", self.compose)
 
     def test_compose_verweist_aufs_wiki(self):
         """Seit 22.11.2026 steht die Anleitung nur im Wiki: Der Kopf von compose.yaml nennt die volle Adresse der Seite Server-Docker."""

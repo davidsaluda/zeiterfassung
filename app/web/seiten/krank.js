@@ -3,8 +3,13 @@
 // Reiter „Krank“: Phasen zusammenhängender Kranktage mit Attest-Status (bis 3 Tage ohne Attest), dazu Einträge vor „Erfassung gültig ab“.
 // Zeitraum einer Krankheitsphase als Text.
 const krankZeitraum = p => p.von === p.bis ? p.von_text : `${p.von_text.slice(0, 6)}–${p.bis_text}`;
-// Ein Tag als Chip; ein nicht gezählter Tag ist grau und sagt es auch dem Screenreader.
-const krankTag = d => `<span class="${d.zaehlt ? "" : "aus"}">${esc(d.wt)} ${esc(d.datum)}${d.zaehlt ? "" : '<span class="sr">, zählt nicht</span>'}</span>`;
+// Ein Tag als Chip: gezählt in der Krank-Farbe, „Krank im Dienst“ grau mit sichtbarem „im Dienst“, ein anderer nicht gezählter Tag grau; der Screenreader
+// hört jeweils, warum der Tag nicht zählt (nicht nur über die Farbe).
+function krankTag(d) {
+  const text = `${esc(d.wt)} ${esc(d.datum)}`;
+  if (d.dienst) return `<span class="dienst">${text} <small>im Dienst</small><span class="sr">, kein Kranktag</span></span>`;
+  return d.zaehlt ? `<span>${text}</span>` : `<span class="aus">${text}<span class="sr">, zählt nicht</span></span>`;
+}
 // Zeile unter dem Kopf einer Phase (gezählte Tage, im Dienst, Notiz); leer, wenn es nichts zu sagen gibt.
 function krankPhaseInfo(p) {
   const teile = [p.tage ? tage(p.tage) + " krank" : "", p.im_dienst ? p.im_dienst + " im Dienst" : "", p.notiz ? esc(p.notiz) : ""].filter(Boolean);
@@ -15,18 +20,18 @@ const ATTEST_NACHTRAGEN = ["fehlt", "ohne"], ATTEST_KNOPF = "Attest-Datum eintra
 // Kennung des Knopfs „Attest-Datum eintragen“ der Phase ab von (Ziel von krankPhaseZeigen).
 const attestKnopfId = von => `kr-attest-${von}`;
 // Karte einer Phase mit Text und Farbe ihres Status; antippen öffnet den Monat ihres ersten Tages. Fehlt das Attest, steht der Knopf
-// „Attest-Datum eintragen“ unter der Karte (nicht im Link: ein Knopf in einem Link ist ungültig und für Screenreader doppelt).
+// „Attest-Datum eintragen“ unten in derselben Kachel (Hülle .phase-mit-attest), nicht im Link: ein Knopf in einem Link ist ungültig und für Screenreader doppelt.
 function krankPhase(p, [txt, klasse]) {
   const karte = `<a class="phase" href="#/monat/${+p.von.slice(0, 4)}/${+p.von.slice(5, 7)}"><div class="phase-kopf"><b>${esc(krankZeitraum(p))}</b><span class="chip-s ${klasse}">${txt}${p.status === "attest" ? " " + esc(p.attest.slice(0, 6)) : ""}</span></div>
     ${krankPhaseInfo(p)}<div class="phase-tage">${p.tage_liste.map(krankTag).join("")}</div></a>`;
   if (!ATTEST_NACHTRAGEN.includes(p.status)) return karte;
-  return `<div class="phase-mit-attest">${karte}<div class="knoepfe"><button type="button" id="${attestKnopfId(esc(p.von))}" ${kl("attestBlatt", p.von, p.bis)} aria-label="${ATTEST_KNOPF}: ${esc(krankZeitraum(p))}">${ATTEST_KNOPF}</button></div></div>`;
+  return `<div class="phase-mit-attest">${karte}<div class="knoepfe"><button type="button" class="leise" id="${attestKnopfId(esc(p.von))}" ${kl("attestBlatt", p.von, p.bis)} aria-label="${ATTEST_KNOPF}: ${esc(krankZeitraum(p))}">${ATTEST_KNOPF}</button></div></div>`;
 }
-// Warnkarte: zu viele Tage ohne Attest, mit Knopf zur ersten Phase, in der es fehlt.
+// Warnkarte „Attest fehlt“: zu viele Tage ohne Attest (Text rot wie die Warnung im Planblatt), mit Knopf zur ersten Phase, in der es fehlt.
 function krankWarnung(k) {
   const erste = k.phasen.find(p => p.status === "fehlt");
   const knopf = erste ? `<div class="knoepfe"><button type="button" ${kl("krankPhaseZeigen", erste.von)}>Zur Phase ${esc(krankZeitraum(erste))}</button></div>` : "";
-  return `<div class="card kachel warnungen"><span class="warn">${tage(k.attest_fehlt)} ohne Attest nach den ersten 3 Kranktagen. Bitte Attest-Datum eintragen.</span>${knopf}</div>`;
+  return karteMitTitel("kr-warn-t", "Attest fehlt", `<p class="hinweis rot">${tage(k.attest_fehlt)} ohne Attest nach den ersten 3 Kranktagen. Bitte Attest-Datum eintragen.</p>${knopf}`, {klasse: "warnungen"});
 }
 // Holt den Knopf „Attest-Datum eintragen“ der Phase ab von ins Bild und setzt den Fokus darauf.
 function krankPhaseZeigen(von) {
@@ -82,12 +87,16 @@ function krankVorBeginn(liste) {
   return karteMitTitel("kr-vor-t", esc(vor[0].hinweis), `<div class="phase-tage">${vor.map(e => `<span class="aus">${esc(e.wt)} ${esc(e.datum)}<span class="sr">, zählt nicht</span></span>`).join("")}</div>
     <p class="hinweis">Sie zählen nicht mit. Kranktage vor Beginn gehören in den Startwert.</p>`, {klasse: "vor-beginn"});
 }
-// Hauptknopf oben in der ersten Karte (wie „Urlaub planen“ in seiner Karte): öffnet das Kalender-Blatt aus „Urlaub planen“ als „Krank eintragen“ (Zeitraum von–bis, Attest-Datum).
+// Hauptknopf der ersten Karte unter den Kennzahlen (wie „Urlaub planen“ in seiner Karte): öffnet das Kalender-Blatt aus „Urlaub planen“ als „Krank eintragen“ (Zeitraum von–bis, Attest-Datum).
 const KRANK_KNOPF = `<div class="knoepfe"><button type="button" class="prim kr-neu" ${kl("krankEintragen")}>Krank eintragen</button></div>`;
 // Öffnet das Blatt „Krank eintragen“ (planBlattOeffnen im Baustein planblatt.js).
 const krankEintragen = () => planBlattOeffnen(true);
-// Kennzahl-Feld im Raster: Zahl oben, Text darunter, optional ein kurzer Zusatz.
-const krankZahl = (wert, text, zusatz = "") => `<div><b>${wert}</b><span>${text}</span>${zusatz}</div>`;
+// Kennzahlen der ersten Karte als Name/Wert-Zeilen wie in der Karte Erholungsurlaub; „aus Startwerten“ nur, wenn es welche gibt.
+const krankZahlen = k => wertZeile("Kranktage", k.kranktage) + (k.krank_start > 0 ? wertZeile("aus Startwerten", k.krank_start) : "")
+  + wertZeile("mit Attest", k.attest) + wertZeile("ohne Attest", k.ohne_attest) + wertZeile("Krank im Dienst <small>(kein Kranktag)</small>", k.im_dienst);
+// Erklärt die Markierung „im Dienst“ an den Tagen einer Phase; steht über den Phasen, nah am Chip, und nur, wenn eine Phase solche Tage hat.
+const KRANK_IM_DIENST_ERKLAERT = `<p class="hinweis">„im Dienst“ heißt Krank im Dienst: Du hast gearbeitet, der Tag ist kein Kranktag.</p>`;
+
 // Seite „Krank“: Kennzahlen, Warnung bei fehlendem Attest, Phasen, Einträge vor Beginn der Erfassung.
 async function seiteKrank() {
   const k = await api("GET", `/krank/${jahr}`);
@@ -95,9 +104,8 @@ async function seiteKrank() {
   const STATUS = {attest: ["Attest abgegeben", "ok"], ohne: ["ohne Attest (bis 3 Tage)", "mut"], fehlt: ["Attest fehlt", "rot"], dienst: ["Krank im Dienst", "mut"], frei: ["zählt nicht (kein Arbeitstag)", "mut"]};
   const karten = k.phasen.map(p => krankPhase(p, STATUS[p.status])).join("") || leerHtml(k.liste.length ? "Seit Beginn der Erfassung keine Krankmeldungen." : `Keine Krankmeldungen in ${jahr}.`);
   const warn = k.attest_fehlt ? krankWarnung(k) : "";
-  return karteMitTitel("kr-zahlen-t", `Kranktage ${jahr}`, `${KRANK_KNOPF}<div class="raster">${krankZahl(k.kranktage, "Kranktage")}${k.krank_start > 0 ? krankZahl(k.krank_start, "aus Startwerten") : ""}${krankZahl(k.attest, "mit Attest")}
-    ${krankZahl(k.ohne_attest, "ohne Attest")}${krankZahl(k.im_dienst, "Krank im Dienst", "<small>kein Kranktag</small>")}</div>`)
-    + warn + karteMitTitel("kr-phasen-t", `Krankheitsphasen ${jahr}`, `<div class="phasen">${karten}</div>
+  return karteMitTitel("kr-zahlen-t", `Kranktage ${jahr}`, krankZahlen(k) + KRANK_KNOPF)
+    + warn + karteMitTitel("kr-phasen-t", `Krankheitsphasen ${jahr}`, `${k.phasen.some(p => p.im_dienst) ? KRANK_IM_DIENST_ERKLAERT : ""}<div class="phasen">${karten}</div>
     <p class="hinweis">Eine Phase sind zusammenhängende Kranktage. Wochenenden und freie Tage unterbrechen sie nicht. Bis 3 Tage gehen ohne Attest. Tippe auf eine Phase, um den Monat zu öffnen. Mehrere Kranktage am Stück trägst du über „Krank eintragen“ ein. Das Attest-Datum gilt für die ganze Phase.</p>`)
     + krankVorBeginn(k.liste);
 }

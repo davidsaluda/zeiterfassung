@@ -78,7 +78,7 @@ export const DEMO_ZEIT = [
     ho.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true})); await __ruhig();
     if (document.activeElement === ho || !w.contains(document.activeElement) || document.activeElement.tagName !== "INPUT") throw new Error("Enter springt nicht zum nächsten Feld");
     if (!zeitDaneben() && !document.querySelector("#blatt.auf")) throw new Error("Enter hat das Blatt geschlossen");`],
-  // Plan 09.12.2026 U3: über einen Zu-tun-Link geöffnet (gemerkte fehlende Tage) steht „Speichern und nächster fehlender Tag (noch 2)“ neben „Speichern“;
+  // Plan 09.12.2026 U3: über einen Zu-tun-Link geöffnet (gemerkte fehlende Tage) steht „Speichern und weiter (noch 2)“ bei „Speichern“, in einer Zeile (Fund D5);
   // nach dem Speichern (hier vorgetäuscht) öffnet der nächste Tag mit „(noch 1)“
   ["tag/nachtrag-weiter", "tag", `const h = zeitHeuteIso(), t = n => datumZuIso(new Date(Date.parse(h) - n * 864e5)), liste = [t(9), t(8), t(7)];
     const echt = api; api = (m, p, b) => m === "PUT" && p === "/tag" ? Promise.resolve({ok: true}) : echt(m, p, b);
@@ -89,7 +89,9 @@ export const DEMO_ZEIT = [
     if (!location.hash.startsWith("#/tag/" + liste[1])) throw new Error("Nicht zum nächsten Tag gesprungen: " + location.hash);
     if (!knopf()?.textContent.endsWith("(noch 1)")) throw new Error("Zahl der übrigen Tage falsch: " + knopf()?.textContent);
     const k = knopf(); k.scrollIntoView({block: "center"}); await __ruhig();
-    if (k.scrollHeight > k.clientHeight + 1 || k.scrollWidth > k.clientWidth + 1) throw new Error("Text des Knopfs abgeschnitten");`],
+    if (k.scrollHeight > k.clientHeight + 1 || k.scrollWidth > k.clientWidth + 1) throw new Error("Text des Knopfs abgeschnitten");
+    const r = document.createRange(); r.selectNodeContents(k); const zeilen = new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
+    if (zeilen > 1) throw new Error("Knopf zum nächsten fehlenden Tag bricht um: " + zeilen + " Zeilen");`],
   // Handy: „Bearbeiten“ öffnet das Blatt (am Rechner gibt es den Knopf nicht, das Formular steht daneben)
   ["tag/blatt", "tag", `document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig();
     if (!document.querySelector("#blatt.auf #e-ho")) throw new Error("„Bearbeiten“ öffnet kein Blatt");`, {nur: "handy"}],

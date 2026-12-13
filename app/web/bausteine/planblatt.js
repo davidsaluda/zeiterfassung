@@ -40,8 +40,10 @@ function planTipp(iso) {
 // weil in Elternzeit oder an freien Teilzeit-Tagen auch der Faschingsdienstag kein Soll hat, aber kein freier Tag ist.
 const planFeiertag = t => !!t.feiertag && t.frei;
 const PLAN_FEIERTAG_LEGENDE = '<span><i class="p feiertag" aria-hidden="true"></i>Feiertag oder freier Tag</span>';
-// Legende unter dem Raster: Feiertage und alte Tage, die nicht zählen (Baustein alterTagLegende); leer ohne beides.
-const planLegende = tage => { const l = [...(tage.some(planFeiertag) ? [PLAN_FEIERTAG_LEGENDE] : []), ...alterTagLegende(tage)]; return l.length ? `<div class="legende">${l.join("")}</div>` : ""; };
+// Je vorkommender Art ein Eintrag mit Punkt und Namen, weil die Farbe allein im Raster nichts erklärt (Reihenfolge wie ARTEN).
+const planArtLegende = tage => Object.keys(ARTEN).filter(a => a && tage.some(t => t.art === a)).map(a => `<span><i class="p a-${a}" aria-hidden="true"></i>${ARTEN[a]}</span>`);
+// Legende unter dem Raster: Arten, Feiertage und alte Tage, die nicht zählen (Baustein alterTagLegende); leer ohne alles.
+const planLegende = tage => { const l = [...planArtLegende(tage), ...(tage.some(planFeiertag) ? [PLAN_FEIERTAG_LEGENDE] : []), ...alterTagLegende(tage)]; return l.length ? `<div class="legende">${l.join("")}</div>` : ""; };
 // Monats-Raster des Blatts (Mo zuerst): je Tag ein Knopf mit Art-Punkt, Feiertage gestrichelt mit Namen im title. Feiertag, Art und gewählte Enden stehen in der Ansage;
 // gesperrte Tage (planGesperrt: beim Planen vergangene, bei Krank Tage nach heute + KRANK_VORAUS) sind nicht wählbar, nur ein Tag ist mit Tab erreichbar (im Raster wandert der Fokus mit den Pfeiltasten).
 function planRaster(m) {
@@ -100,9 +102,9 @@ async function planBlattZeichnen() {
     ${krank ? "" : `<span class="feld-titel" id="pl-art-titel">Art</span>${segHtml(arten, planArt, {id: "pl-art", beschriftet: "pl-art-titel", klick: "planArtWaehlen"})}${planAufteilungHtml()}`}
     <div class="plan-monat"><button type="button" id="pl-zurueck" aria-label="Vorheriger Monat">‹</button><b>${MONATE[m.monat - 1]} ${m.jahr}</b><button type="button" id="pl-vor" aria-label="Nächster Monat">›</button></div>
     ${planRaster(m)}<p class="hinweis" id="pl-wahl">${planWahlText()}</p>
-    <div id="pl-vorschau" class="plan-vorschau" aria-live="polite"></div>${krank ? planAttestHtml() : ""}<div id="pl-fehler"></div>
-    <div class="knoepfe"><button class="prim" id="pl-ok" ${kl("planEintragen")} disabled>Eintragen</button><button type="button" ${kl("planZuruecksetzen")}>Zurücksetzen</button><button type="button" id="pl-zu">Abbrechen</button></div>
-    <p class="hinweis">Wochenenden, Feiertage und freie Tage überspringt die App. ${krank ? KRANK_HINWEIS : "Geplante Tage zählen genauso wie genommene."}</p>`);
+    <div id="pl-vorschau" class="plan-vorschau" aria-live="polite"></div>${krank ? planAttestHtml() : ""}
+    <p class="hinweis">Wochenenden, Feiertage und freie Tage überspringt die App. ${krank ? KRANK_HINWEIS : "Geplante Tage zählen genauso wie genommene."}</p><div id="pl-fehler"></div>
+    <div class="knoepfe"><button class="prim" id="pl-ok" ${kl("planEintragen")} disabled>Eintragen</button><button type="button" ${kl("planZuruecksetzen")}>Zurücksetzen</button><button type="button" id="pl-zu">Abbrechen</button></div>`);
   planWachen();
   const raster = $("#blatt-inh .plan-raster");
   raster.onclick = e => { const b = e.target.closest("button[data-tag]"); if (b && !b.disabled) { planTipp(b.dataset.tag); planBlattZeichnen(); } };

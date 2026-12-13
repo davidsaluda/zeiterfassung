@@ -18,6 +18,8 @@ body[data-design=handy] .card>:is(.nachweis-titel,.nachweis-datum,.nachweis-unte
   .nachweis.mit-zeiten th{font-size:var(--schrift-1);text-transform:none;letter-spacing:0}.nachweis.mit-zeiten td.anm{font-size:var(--schrift-1)}}
 /* Reichen auch die festen Spalten (Zeiten) nicht (130 % Schrift), rollt die Tabelle in ihrem Rahmen, statt die Seite zu weiten */
 body[data-seite=monatsnachweis] .tbl{overflow-x:auto}
+/* Karte Unterschrift: hinter „Zweite Unterschrift“ steht immer das (meist leere) Fehlerfeld; ohne Meldung ist die Zeile die letzte und steht wie jede letzte Listenzeile ohne Linie über dem Kartenrand */
+.zeile:has(+#mn-u-fehler:empty:last-child){border-bottom:0}
 /* Unterschriften am Ende der Vorschau wie im PDF: Ort und Datum schmal, Unterschrift breit (mit Vorgesetzter/Vorgesetzte drei gleiche Spalten);
    Platz über der Linie zum Unterschreiben, darunter klein die Beschriftung und der Name. In einer schmalen Karte untereinander. */
 .nachweis-unterschrift{display:grid;grid-template-columns:1fr 2fr;gap:18px;margin:18px 0 0}

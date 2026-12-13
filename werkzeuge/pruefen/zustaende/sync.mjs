@@ -178,7 +178,7 @@ export const LEER_WIKI = [
 // Geführte Einrichtung (M6) am Rechner ohne Speicherort: Leerzustand, dann je Schritt eine Karte. Antwort von GET /abgleich vorgetäuscht;
 // die Schritte 3 und 4 stellt das Skript direkt ein (ihre Vorstufe würde im Prüf-Dienst speichern).
 const NICHTS = {...DESKTOP, server: "", freigabe: false, letzter: null, passwort: false};
-const FUEHRUNG = n => [`if (!document.querySelector("#sync-karte").innerText.includes("Noch kein Gerät verbunden.")) throw new Error("Leerzustand der Synchronisierung fehlt");`,
+const FUEHRUNG = n => [`if (!document.querySelector("#sync-karte").innerText.includes("Noch kein Gerät verbunden.")) throw new Error("Leerzustand des Synchronisierens fehlt");`,
   `__k("Einrichten"); await __ruhig(); if (document.querySelectorAll("[data-klick=syncWegWaehlen]").length < 4) throw new Error("Wahl des Speicherorts fehlt");`,
   `document.querySelector('[data-klick=syncWegWaehlen][data-arg*="server"]').click(); await __ruhig(); if (!document.querySelector("#sync-server")) throw new Error("Angaben zum Server fehlen");`,
   `SYNC_SCHRITT = 3; await syncKarte(); if (!document.querySelector("#sync-pw1")) throw new Error("Schritt Sync-Passwort fehlt");`,
@@ -195,13 +195,19 @@ export const LEER_FUEHRUNG = [
   ["leer/sync-einrichten-koppeln-android", "sync", `${SYNC_ALS({...NICHTS, plattform: "android"})} await __ruhig(); ${FUEHRUNG(1)}
     document.querySelector('[data-klick=syncWegWaehlen][data-arg*="koppeln"]').click(); await __ruhig();
     if (!document.querySelector("[data-klick=syncScannen]")) throw new Error("Knopf „QR-Code scannen“ fehlt");`],
+  // Android: Schritt 2 mit dem Weg Cloud-Ordner, Knopf „Cloud-Ordner wählen“ (Bild im Wiki, 11.12.2026)
+  ["leer/sync-einrichten-ordner-android", "sync", `${SYNC_ALS({...NICHTS, plattform: "android"})} await __ruhig(); ${FUEHRUNG(1)}
+    document.querySelector('[data-klick=syncWegWaehlen][data-arg*="ordner"]').click(); await __ruhig();
+    if (!document.querySelector('#sync-karte a[href="zeiterfassung://ordner"]')) throw new Error("Knopf „Cloud-Ordner wählen“ fehlt");`],
   // Schritt 2 mit dem Weg GitHub (Bild im Wiki)
   ["leer/sync-einrichten-github", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(1)}
     document.querySelector('[data-klick=syncWegWaehlen][data-arg*="github"]').click(); await __ruhig();
     if (!document.querySelector("#sync-gh-repo")) throw new Error("Angaben zu GitHub fehlen");`],
 ];
 export const DEMO_MELDUNG = [
-  ["sync/demo-meldung", "sync", `__k("Jetzt synchronisieren"); await __ruhig(); scrollTo(0, 0);`],   // Meldung scrollt sich in Sicht; fürs Ganzseitenbild wieder oben (sonst steht der feste Kopf mitten im Bild). Passwort gesetzt: Ausgangspunkt der Demo
+  ["sync/demo-meldung", "sync", `__k("Jetzt synchronisieren"); await __ruhig(); scrollTo(0, 0);
+    const m = document.querySelector("#sync-meldung");   // D37: bekannter Demo-Zustand als neutraler Hinweis, kein roter Fehlerkasten
+    if (m.querySelector(".fehler") || !m.querySelector("p.hinweis")?.innerText.includes("Im Demo-Modus wird nichts synchronisiert")) throw new Error("Demo-Meldung nicht neutral");`],   // Meldung scrollt sich in Sicht; fürs Ganzseitenbild wieder oben (sonst steht der feste Kopf mitten im Bild). Passwort gesetzt: Ausgangspunkt der Demo
   // Abnahme 30.11. (Sync 5): Im Demo-Modus sagt die Einrichtung gleich beim Öffnen, dass nichts synchronisiert wird (nicht erst in Schritt 2)
   ["sync/demo-einrichten", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); const demo = "Im Demo-Modus wird nichts synchronisiert";
     if (!document.querySelector("#sync-karte").innerText.includes(demo)) throw new Error("Hinweis auf den Demo-Modus fehlt im Leerzustand");

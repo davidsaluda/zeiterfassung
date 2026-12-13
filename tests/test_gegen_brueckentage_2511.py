@@ -25,7 +25,8 @@ def nachrechnen(muster: str) -> list:
     """Unabhängige Nachrechnung der Regel aus dem Auftrag für ein Tagesmuster (F frei, X frei mit Namen, W Arbeitstag, B Arbeitstag nicht buchbar,
     T freier Werktag, E zählt nicht). Ein Vorschlag reicht vom Anfang eines freien Blocks bis zum Ende eines späteren freien Blocks, dazwischen
     nichts, was nicht zählt, alle Arbeitstage buchbar, höchstens 6 (bis 06.12.2026 10), kein freier Werktag in einem inneren freien Block, ein benannter Tag,
-    frei >= 2 * Urlaubstage; dominierte fallen weg; sortiert nach Faktor, freien Tagen, erstem Urlaubstag. Rückgabe [(Urlaubstage-Indizes, von, bis)]."""
+    frei >= 2 * Urlaubstage; dominierte fallen weg; sortiert nach benannten Tagen je Urlaubstag (seit 13.12.2026, vorher freie Tage je
+    Urlaubstag), freien Tagen, weniger Urlaubstagen, erstem Urlaubstag. Rückgabe [(Urlaubstage-Indizes, von, bis)]."""
     zustand = {"W": True, "B": True, "E": None}
     bloecke = []                                             # [(Zustand, [Indizes])]
     for i, z in enumerate(muster):
@@ -60,7 +61,7 @@ def nachrechnen(muster: str) -> list:
         return b[3] == k[3] and len(b[0]) <= len(k[0]) and b[4] >= k[4] and (len(b[0]), b[4]) != (len(k[0]), k[4])
 
     r = [k for k in kandidaten if not any(schlaegt(b, k) for b in kandidaten)]
-    r.sort(key=lambda k: (-k[4] / len(k[0]), -k[4], k[0][0]))
+    r.sort(key=lambda k: (-len(k[3]) / len(k[0]), -k[4], len(k[0]), k[0][0]))
     return [(k[0], k[1], k[2]) for k in r[:ur.BRUECKE_ANZAHL]]
 
 

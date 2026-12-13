@@ -86,12 +86,12 @@ class EnterImTagesblatt(unittest.TestCase):
 
 @MIT_NODE
 class NaechsterFehlenderTag(unittest.TestCase):
-    """U3: Über einen Zu-tun-Link geöffnet, bietet das Tagesblatt „Speichern und nächster fehlender Tag (noch n)“; ohne weiteren Tag fehlt der Knopf."""
+    """U3: Über einen Zu-tun-Link geöffnet, bietet das Tagesblatt „Speichern und weiter (noch n)“ zum nächsten fehlenden Tag; ohne weiteren Tag fehlt der Knopf."""
 
     def lauf(self, schritte: str):
         """Lädt die Nachtrag-Helfer aus bausteine/tagblatt.js und führt schritte aus (Ausgabe per console.log als JSON)."""
         js = webtext.lesen("bausteine/tagblatt.js")
-        teile = [z for z in js.splitlines() if z.startswith(("let nachtragTage", "const nachtragNaechster", "const NACHTRAG_KNOPF", "const nachtragKnopf"))]
+        teile = [z for z in js.splitlines() if z.startswith(("let nachtragTage", "const nachtragNaechster", "const NACHTRAG_KNOPF", "const NACHTRAG_ZIEL", "const nachtragKnopf"))]
         prog = "\n".join(["const esc = s => String(s);", *teile, webtext.block(js, "function nachtragNehmen("), schritte])
         return node_json(prog)
 
@@ -111,7 +111,8 @@ class NaechsterFehlenderTag(unittest.TestCase):
     def test_knopf_nennt_die_zahl_und_fehlt_ohne_rest(self):
         r = self.lauf('console.log(JSON.stringify([nachtragKnopf(["2026-12-01", "2026-12-04"]), nachtragKnopf([])]));')
         self.assertIn('id="e-weiter"', r[0])
-        self.assertIn("Speichern und nächster fehlender Tag (noch 2)", r[0])
+        self.assertIn(">Speichern und weiter (noch 2)</button>", r[0])     # kurz, damit er im Fuß des Blatts in einer Zeile bleibt (Fund D5)
+        self.assertIn('aria-label="Speichern und weiter (noch 2), zum nächsten fehlenden Tag"', r[0])   # Name enthält den sichtbaren Text
         self.assertEqual(r[1], "")
 
 
@@ -125,14 +126,14 @@ class ZuTunMerktDieListe(unittest.TestCase):
         start = webtext.lesen("seiten/start.js")
         konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG"))]
         konst += [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
-        teile = [webtext.block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
+        teile = [webtext.block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
 
     def test_hauptknopf_und_tage_merken(self):
         html = self.karte([{"id": "fehlende-tage", "stufe": "gelb", "text": "2 Arbeitstage ohne Eintrag", "knopf": "Nachtragen", "ziel": "#/tag/2026-12-01/bearbeiten",
                             "fehlend": ["2026-12-01", "2026-12-02"]}])
         self.assertEqual(html.count('data-klick="nachtragMerken"'), 3)
-        self.assertRegex(html, r'<a class="btn prim" href="#/tag/2026-12-01/bearbeiten" data-klick="nachtragMerken">Nachtragen</a>')
+        self.assertRegex(html, r'<a class="btn" href="#/tag/2026-12-01/bearbeiten" data-klick="nachtragMerken">Nachtragen</a>')
 
     def test_anderer_eintrag_merkt_nichts(self):
         html = self.karte([{"id": "sicherung", "stufe": "gelb", "text": "Sichern", "knopf": "Sichern", "ziel": "#/sicherung"}])
@@ -196,7 +197,7 @@ class AttestFuerDiePhase(unittest.TestCase):
 
     def test_warnkarte_fuehrt_zur_ersten_betroffenen_phase(self):
         html = self.seite(_phase("2026-05-04", "2026-05-05", "ohne"), _phase("2026-08-03", "2026-08-07", "fehlt"), _phase("2026-09-07", "2026-09-11", "fehlt"), fehlt=4)
-        warn = html.split('class="card kachel warnungen"')[1].split("</div>")[0]
+        warn = html.split('class="card warnungen"')[1].split("</section>")[0]          # Warnkarte mit Titel „Attest fehlt“ (N11)
         self.assertIn('data-klick="krankPhaseZeigen" data-arg="[&quot;2026-08-03&quot;]"', warn)
 
     def speichern(self, von: str, bis: str, monate: dict, attest: str = "2026-03-09") -> list:
@@ -395,7 +396,7 @@ class HilfeNacharbeit(unittest.TestCase):
 
     def test_attest_nachtragen(self):
         t = self.eintrag("attest_nachtragen")
-        self.assertTrue(t.split("text: `")[1].startswith("Fehlt einer Krankheitsphase das Attest („Attest fehlt“ oder „ohne Attest“), steht darunter der Knopf "
+        self.assertTrue(t.split("text: `")[1].startswith("Fehlt einer Krankheitsphase das Attest („Attest fehlt“ oder „ohne Attest“), steht unten in ihrer Karte der Knopf "
                                                           "<b>Attest-Datum eintragen</b>."))    # Nacharbeit Runde 3: „Krank mit Attest“ ohne Datum hat keinen Knopf
         self.assertIn("Im kleinen Blatt wählst du das Datum; es gilt für alle Tage der Phase, die dann als „Krank mit Attest“ zählen.", t)
         self.assertIn("Der Knopf „Zur Phase …“ in der Warnkarte führt zur ersten Phase, der das Datum fehlt.", t)

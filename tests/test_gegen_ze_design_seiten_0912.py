@@ -169,7 +169,8 @@ async function messBlatt(fall, aus) {
   const abschnitte = [...w.querySelectorAll("h4")].filter(sichtbar).map(h => { const s = h.parentElement, cs = getComputedStyle(s), hs = getComputedStyle(h);
     const rahmen = ["Left", "Right", "Bottom"].map(k => parseFloat(cs["border" + k + "Width"])).some(v => v > 0) && alpha(cs.borderLeftColor) > 0;
     const flaeche = alpha(cs.backgroundColor) > 0 && cs.backgroundColor !== getComputedStyle(w).backgroundColor;
-    const linie = parseFloat(hs.borderBottomWidth) > 0 || parseFloat(cs.borderTopWidth) > 0 || parseFloat(hs.borderTopWidth) > 0;
+    const kopf = s.previousElementSibling?.classList.contains("blatt-kopf") ? s.previousElementSibling : null;   // erster Abschnitt: die Linie des Kopfs trennt (D7, 12.12.)
+    const linie = parseFloat(hs.borderBottomWidth) > 0 || parseFloat(cs.borderTopWidth) > 0 || parseFloat(hs.borderTopWidth) > 0 || (kopf && parseFloat(getComputedStyle(kopf).borderBottomWidth) > 0);
     return {text: h.textContent.trim(), rahmen, flaeche, linie}; });
   aus.abschnitte = abschnitte;
   // gemessen wird die Lage, nicht das Markup: ein Zusatz im Etikett, der sichtbar unter seinem Feld steht, ist ein Hinweis unter dem Feld

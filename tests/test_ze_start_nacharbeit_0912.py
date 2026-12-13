@@ -58,8 +58,8 @@ class HilfeUndDoku(unittest.TestCase):
     def test_zutun_startwerte_nur_nach_ab_heute(self):
         """Der Startwerte-Hinweis kommt nur nach „Ab heute“; der Satz liest sich auch ohne Modul Monatsnachweis."""
         text = hilfe_text("zutun")
-        self.assertIn("Je Eintrag führt ein Knopf zum Ziel[[monatsnachweis]], etwa zum Monatsnachweis", text)
-        self.assertIn("hast du bei der Einrichtung „Ab heute“ gewählt, erinnert sie dich im selben Jahr einmal an die Startwerte;", text)
+        self.assertIn("Je Eintrag führt ein Knopf zum Ziel;", text)
+        self.assertIn("<li>Hast du bei der Einrichtung „Ab heute“ gewählt, erinnert sie dich im selben Jahr einmal an die Startwerte.</li>", text)
         self.assertNotIn("im Einrichtungsjahr einmal zu den Startwerten", text)
 
     def test_monat_knopf_unter_der_monatsuebersicht(self):
@@ -86,7 +86,8 @@ class HilfeUndDoku(unittest.TestCase):
 
     def test_zutun_monatsnachweis_nur_mit_eintraegen_im_vormonat(self):
         """Wie zutun.py: Monatsnachweis nur, wenn der Vormonat Einträge hat; Hilfe, README und WEITERGABE nennen das (Prüfrunde 2)."""
-        self.assertIn("(ab dem ersten Arbeitstag, wenn der Vormonat Einträge hat und Name oder Arbeitgeber in den Einstellungen stehen)",
+        self.assertIn("Ab dem ersten Arbeitstag erinnert sie an den Monatsnachweis für den Vormonat, wenn der Vormonat Einträge hat und Name oder "
+                      "Arbeitgeber in den Einstellungen stehen.",
                       hilfe_text("zutun"))
         for name in ("README.md", "WEITERGABE.md"):
             with self.subTest(name):

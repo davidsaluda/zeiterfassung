@@ -4,6 +4,7 @@ ohne doppelte Quote-Ampel, Woche mit den Tagen vor der Grafik, Synchronisieren m
 zusammengefassten Monaten vor Beginn der Erfassung, Export mit eindeutigen Knöpfen und einer Schreibweise für Wege."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -134,7 +135,7 @@ class ZuTunKompakt(unittest.TestCase):
         start = lesen("seiten/start.js")
         konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG"))]
         konst += [z for z in lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
-        teile = [block(start, k) for k in ("function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
+        teile = [block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
 
     def test_ein_hauptknopf_rest_im_menue(self):
@@ -156,6 +157,17 @@ class ZuTunKompakt(unittest.TestCase):
 
     def test_menue_nennt_den_eintrag_fuer_den_screenreader(self):
         self.assertIn('aria-label="Ausblenden: Urlaub 2027 planen."', self.karte([GELB]))
+
+    def test_stufe_sichtbar_nicht_nur_als_farbe(self):
+        """D2: Rot und Gelb tragen ein sichtbares Etikett vor dem Text (Farbe nie allein); „Hinweis“ bleibt nur für den Screenreader."""
+        info = dict(GELB, id="info", stufe="info")
+        for eintrag, etikett in ((ROT, "Dringend"), (GELB, "Bald erledigen")):
+            with self.subTest(eintrag["stufe"]):
+                sichtbar = re.sub(r"<[^>]+>", "", re.sub(r'<span class="sr">.*?</span>', "", self.karte([eintrag])))
+                self.assertIn(f"{etikett} {eintrag['text']}", sichtbar)
+        html = self.karte([info])
+        self.assertIn('<span class="sr">Hinweis: </span>', html)
+        self.assertNotIn("zt-stufe", html)
 
     def test_fokus_nach_dem_entfernen_auch_auf_das_menue(self):
         self.assertIn('querySelector("a, button, summary")', block(lesen("seiten/start.js"), "function zutunWeg("))

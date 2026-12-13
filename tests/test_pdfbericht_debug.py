@@ -136,7 +136,7 @@ class GehenNachRegelzeit(unittest.TestCase):
 
     def lauf(self, aufruf, start_text, sekunden, konfig_js="{}", frueher=False):
         """Führt aufruf mit node aus (Funktionen aus app.js, Uhr mit Beginn heute oder am Vortag). Rückgabe: Wert des Aufrufs."""
-        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "iso", "minuten", "KAPPZEIT_AB", "kappRegeln", "STEMPEL_VERGESSEN_S", "stempelFrueher",
+        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "iso", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "STEMPEL_VERGESSEN_S", "stempelFrueher",
                                                           "stempelSekunden", "nachRegelzeit", "gehenVergessen")]
         prog = "\n".join([f"Date.now = () => {self.JETZT_MS};", f"let KONFIG = {konfig_js};", *teile,
                           f"""const h = new Date(); h.setDate(h.getDate() - {1 if frueher else 0});

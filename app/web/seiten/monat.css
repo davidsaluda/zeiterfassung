@@ -7,13 +7,13 @@ body[data-design=handy] .monat-schnell:not(:has(.nachweis)){display:none}   /* o
 .kk span{text-align:center;font-size:var(--schrift-1);font-weight:700;color:var(--tx-2);padding:2px 0 6px;text-transform:uppercase}
 .kz{min-height:64px;border-radius:var(--rr);background:var(--frei);padding:6px 4px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
 .kz.leer{background:transparent;cursor:default;min-height:0;height:0;padding:0;align-self:start}.kz.frei{background:transparent;color:var(--tx-2)}   /* leer vor dem 1.: ohne eigene Höhe (D11), die Zeile bestimmen die Tage daneben */
-.kz b{font-size:var(--schrift-5)}.kz small{font-size:var(--schrift-1);color:var(--tx-2)}
+.kz b{font-size:var(--schrift-5)}.kz small{font-size:var(--schrift-2);font-variant-numeric:tabular-nums;color:var(--tx-2)}
 /* Heute: Zahl im Kreis in der Knopffarbe des Akzents (Schrift darauf immer 4,5:1, auch auf jeder Tönung) */
 .kz.heute b{min-width:26px;padding:0 6px;border-radius:var(--r-pille);background:var(--acc-k);color:var(--acc-t);line-height:26px}
 /* Raster (M1, design.md 3.17; D11 Plan 09.12.2026): Pastellfläche (--kz-toenung) und Buchstabe der Art (nie nur Farbe), der Unterstrich nur bei heute;
    Schrift auf Tönung immer --tx. Spätere Tage ohne Fläche: nur ein feiner Rand, kein grauer Schimmer */
 .kz[class*=" t-"] small{color:var(--tx)}
-.kz .art-k{font-size:var(--schrift-1);font-weight:700;color:var(--tx);display:inline-flex;align-items:center}
+.kz .art-k{font-size:var(--schrift-2);font-weight:700;color:var(--tx);display:inline-flex;align-items:center}
 .kz.t-ho{--t:var(--ho)}.kz.t-ds{--t:var(--dst)}.kz.t-urlaub,.kz.t-angespart,.kz.t-sonderurlaub_tag{--t:var(--c-urlaub)}.kz.t-gleittag,.kz.t-dienstbefreiung_tag{--t:var(--c-gleit)}
 .kz.t-krank,.kz.t-krank_attest,.kz.t-kind_krank{--t:var(--c-krank)}.kz.t-krank_dienst{--t:var(--c-kd)}.kz.t-elternzeit{--t:var(--c-ez)}.kz.t-familientag{--t:var(--c-fam)}.kz.t-freizeit{--t:var(--c-frei)}   /* wie die Punkte der Legende */
 .kal{--kz-toenung:18%;--kz-strich:3px}

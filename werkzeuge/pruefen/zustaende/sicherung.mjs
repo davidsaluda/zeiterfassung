@@ -40,22 +40,37 @@ const KORB = {eintraege: [
   {id: 7, datum: "2026-11-24", zeit: "2026-11-25T08:15:00+00:00", weg: "2026-12-25T08:15:00+00:00", ho: 300, dst: 150, art: "", notiz: "Akte <b>", eintraege: 2},
   {id: 6, datum: "2026-11-20", zeit: "2026-11-21T16:40:00+00:00", weg: "2026-12-21T16:40:00+00:00", ho: 0, dst: 0, art: "urlaub", notiz: "", eintraege: 0}]};
 const KORB_ZEIGEN = `${ANTWORT("/papierkorb", KORB)} await zeigen(); await __ruhig(); document.querySelector("#papierkorb-karte").scrollIntoView({block: "start"});
-    if (document.querySelectorAll("#papierkorb-liste button[data-korb]").length !== 2 || !document.querySelector("#papierkorb-liste").innerText.includes("<b>")) throw new Error("Papierkorb fehlt oder nicht maskiert");`;
+    if (document.querySelectorAll("#papierkorb-liste button[data-korb]").length !== 2 || !document.querySelector("#papierkorb-liste").innerText.includes("<b>")) throw new Error("Papierkorb fehlt oder nicht maskiert");
+    if (document.querySelectorAll("#papierkorb-liste button.gef[data-korb-weg][aria-label*='endgültig löschen']").length !== 2) throw new Error("Knopf „Endgültig löschen“ fehlt");`;
 export const DEMO = [
   // Prüfung 3 (30.11.2026): gescheiterte Nachtsicherung als Fehlerzustand unter „Sicherung“ (Datum, Hinweis auf den Ordner)
   ["sicherung/nachtsicherung-fehler", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "server", davor: null, lokal: null, nacht_fehler: "2026-11-18T03:10"})} await zeigen(); await __ruhig();
     const f = document.querySelector("#sich-info [role=alert]"); if (!f || !f.textContent.includes("18.11.2026") || !f.textContent.includes("sicherung")) throw new Error("Fehler der Nachtsicherung fehlt");`],
-  // Papierkorb (A7): zwei Einträge; Wiederherstellen eines inzwischen neu belegten Tages meldet den Grund über der Liste
+  // Papierkorb (A7): zwei Einträge; Wiederherstellen eines inzwischen neu belegten Tages meldet den Grund mit Datum direkt unter seiner Zeile (D9)
   ["sicherung/papierkorb", "sicherung", KORB_ZEIGEN],
   ["sicherung/papierkorb-belegt", "sicherung", `${KORB_ZEIGEN}
     { const echt = api; api = (m, p, b) => p === "/papierkorb/wiederherstellen" ? Promise.reject(new Error("Der Tag ist inzwischen neu belegt. Erst den Tag leeren oder so ändern, wie er nach dem Löschen war, dann wiederherstellen.")) : echt(m, p, b); }
     document.querySelector("#papierkorb-liste button[data-korb]").click(); await __ruhig();
-    if (!document.querySelector("#papierkorb-liste .fehler")) throw new Error("Meldung „neu belegt“ fehlt");`],
+    const f = document.querySelector("#papierkorb-liste .zeile:has(button[data-korb='7']) + .fehler");
+    if (!f?.innerText.startsWith("24.11.2026: ") || document.querySelector("#papierkorb-liste > .fehler:first-child")) throw new Error("Meldung „neu belegt“ fehlt, ohne Datum oder nicht unter der Zeile");`],
   // Plan 08.12.2026 A1: Wiederherstellen schnitte die laufende Stempeluhr (400, Text stempel.LAUFENDE_UHR); der Eintrag bleibt im Papierkorb
   ["sicherung/papierkorb-laufende-uhr", "sicherung", `${KORB_ZEIGEN}
     { const echt = api; api = (m, p, b) => p === "/papierkorb/wiederherstellen" ? Promise.reject(new Error("Der Eintrag 08:00–10:00 überschneidet sich mit der laufenden Stempeluhr (seit 09:00 Uhr). Bitte die Zeiten ändern oder erst „Gehen“ buchen.")) : echt(m, p, b); }
     document.querySelector("#papierkorb-liste button[data-korb]").click(); await __ruhig();
     if (!document.querySelector("#papierkorb-liste .fehler")?.innerText.includes("laufenden Stempeluhr") || document.querySelectorAll("#papierkorb-liste button[data-korb]").length !== 2) throw new Error("Meldung zur laufenden Stempeluhr fehlt oder Eintrag weg");`],
+  // N13 (12.12.2026): Endgültig löschen fragt vorher mit dem Datum nach; bestätigt verschwindet nur dieser Eintrag
+  ["sicherung/papierkorb-loeschen-frage", "sicherung", `${KORB_ZEIGEN}
+    document.querySelector("#papierkorb-liste button[data-korb-weg]").click(); await __ruhig();
+    const t = document.querySelector("#blatt.auf")?.innerText || "";
+    if (!t.includes("24.11.2026") || !t.includes("nicht rückgängig") || document.querySelector("#frage-ja")?.textContent !== "Eintrag endgültig löschen" || !document.querySelector("#frage-ja.gef")) throw new Error("Rückfrage vor dem endgültigen Löschen fehlt");`, {fokus: true}],
+  // N13: bestätigt geht genau die Nummer der Zeile an POST /papierkorb/loeschen, danach Meldung und neue Liste (nur noch der 20.11.2026)
+  ["sicherung/papierkorb-geloescht", "sicherung", `${KORB_ZEIGEN}
+    let gesendet = null; { const echt = api; api = (m, p, b) => p === "/papierkorb/loeschen" ? (gesendet = b, Promise.resolve({ok: true, datum: "2026-11-24"}))
+      : p === "/papierkorb" && gesendet ? Promise.resolve(${JSON.stringify({eintraege: KORB.eintraege.slice(1)})}) : echt(m, p, b); }
+    document.querySelector("#papierkorb-liste button[data-korb-weg]").click(); await __ruhig();
+    document.querySelector("#frage-ja").click(); await __ruhig();
+    if (gesendet?.id !== 7 || !document.querySelector("#toast")?.textContent.replace(/ /g, " ").includes("24.11.2026 endgültig gelöscht")) throw new Error("Endgültig löschen sendet nicht oder meldet nichts");
+    if (document.querySelectorAll("#papierkorb-liste button[data-korb]").length !== 1) throw new Error("Liste nach dem Löschen nicht neu geladen");`],
   ["sicherung/papierkorb-leer", "sicherung", `${ANTWORT("/papierkorb", {eintraege: []})} await zeigen(); await __ruhig(); document.querySelector("#papierkorb-karte").scrollIntoView({block: "start"});
     if (!document.querySelector("#papierkorb-liste").innerText.includes("leer")) throw new Error("Leerzustand des Papierkorbs fehlt");`],
   // Debugging 29.11. langzeit: jeder Eintrag nennt den Tag, an dem die App ihn endgültig entfernt
@@ -75,6 +90,9 @@ export const DEMO = [
     if (!document.querySelector("#app-pruefen-ergebnis").innerText.includes("Alle")) throw new Error("Ergebnis „alle Werte stimmen“ fehlt");`],
   ["sicherung/handy-android", "sicherung", `${HANDY_FERTIG("android")}
     if (!document.querySelector("#sichern-karte [data-wechsel=handyAuto]")?.checked || !document.querySelector("#wiederherstellen-karte [data-klick=handyWieder]")) throw new Error("Android-Sicherung nicht eingerichtet");`],
+  // Wiki-Bild (11.12.2026): Android vor dem ersten Einrichten, Ziel noch nicht gewählt: Knopf „Cloud-Ordner wählen“
+  ["sicherung/handy-android-neu", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "android", davor: null})} { ${ANTWORT("/handysicherung", {...HANDY, ziel: {eingerichtet: false, art: "", erreichbar: false}})} } await zeigen(); await __ruhig();
+    if (!document.querySelector('#sichern-karte a[href="zeiterfassung://ordner"]')?.textContent.includes("Cloud-Ordner wählen")) throw new Error("Knopf „Cloud-Ordner wählen“ fehlt");`],
   ["sicherung/handy-browser", "sicherung", `${HANDY_FERTIG("browser")}
     if (!document.querySelector("#hs-dl") || document.querySelector("#wh-zsich").hidden || !document.querySelector("#wh-datei").accept.includes(".zsich")) throw new Error("Sicherung der Web-App unvollständig");`],
   // U4 (10.12.2026): drei Karten in der Reihenfolge der Tätigkeit; eine Dateiwahl, bei .zsich erscheint das Passwort der Sicherung (Web-App ohne Server)
@@ -110,7 +128,7 @@ export const DEMO = [
   // Plan 08.12.2026 A1: Tag neben der laufenden Stempeluhr (nach Synchronisieren), Text wie eintraege_pruefen._laufende_uhr
   ["sicherung/pruefen-laufende-uhr", "sicherung", `${ANTWORT("/pruefen", {funde: [{id: "laufende-uhr", datum: "2026-11-18", text: "18.11.2026: Eintrag 08:00–10:00 überschneidet sich mit der laufenden Stempeluhr (seit 09:00 Uhr). Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt.", ziel: "#/tag/2026-11-18", schwere: "fehler", schluessel: "6".repeat(16)}], ignoriert: [], tage: 412, mehr: 0})} __k("Daten prüfen"); await __ruhig();
     if (!document.querySelector('#pruefen-ergebnis .pruef-liste a[href="#/tag/2026-11-18"]') || !document.querySelector("#pruefen-ergebnis").innerText.includes("laufenden Stempeluhr")) throw new Error("Befund zur laufenden Stempeluhr fehlt");`],
-  // Ladezeile (W1): Wiederherstellen wartet auf eine laufende Synchronisierung; die Antwort bleibt aus, nichts wird ersetzt
+  // Ladezeile (W1): Wiederherstellen wartet auf ein laufendes Synchronisieren; die Antwort bleibt aus, nichts wird ersetzt
   ["sicherung/wiederherstellen-laedt", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")}
     const dt = new DataTransfer(); dt.items.add(new File(["x"], "sicherung-2026-11-18.db")); const f = document.querySelector("#wh-datei"); f.files = dt.files;
     f.dispatchEvent(new Event("change", {bubbles: true})); __k("Wiederherstellen …"); await __ruhig(); document.querySelector("#frage-ja").click(); await __ruhig();

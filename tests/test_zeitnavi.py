@@ -9,7 +9,7 @@ import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
-from webtext import block, lesen  # noqa: E402
+from webtext import block, lesen, tagformular  # noqa: E402
 from tests.testhilfen import node_json  # noqa: E402
 
 HEUTE = "2026-11-19"
@@ -302,8 +302,8 @@ class TagDaneben(unittest.TestCase):
         tb = block(lesen("bausteine/tagblatt.js"), "async function tagBearbeiten(")
         self.assertIn('const ziel = zeitDaneben() ? document.querySelector("#tag-daneben") : null', tb)
         self.assertIn("const $ = s => w.querySelector(s);", tb)                                      # alle Feldzugriffe über die Wurzel des Formulars
-        self.assertNotIn("document.querySelector(\"#e-", tb)
-        self.assertNotIn("document.querySelectorAll(\".e-kg-feld\")", tb)
+        self.assertNotIn("document.querySelector(\"#e-", tagformular())
+        self.assertNotIn("document.querySelectorAll(\".e-kg-feld\")", tagformular())
         self.assertIn("if (!ziel) blattZuOhneFrage();", block(tb, "  const senden = async"))   # gespeichert: das Blatt fragt nicht mehr
         self.assertIn("if (ziel) await tagBearbeiten(datum);", block(tb, "  const senden = async"))
         self.assertIn("ziel.oninput = () => { ziel.dataset.geaendert = 1; };", tb)

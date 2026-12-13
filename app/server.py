@@ -689,11 +689,17 @@ def handler_erstellen(daten: str, zugang: str = ""):
     return h, db
 
 
-def erstellen(daten: str, port: int, host="127.0.0.1", hosts: str = "", zugang: str = ""):
+def erstellen(daten: str, port: int, host="127.0.0.1", hosts: str = "", zugang: str = "", ausweichen: bool = False):
     """hosts: erlaubte Host-Angaben (HO_HOSTS; Desktop und Handy nennen ihre eigene Adresse), leer = nur IP-Adressen und localhost.
-    zugang: Zugangsgeheimnis der lokalen Fassungen (siehe Handler._zugang_pruefen), leer = keines (Server hinter dem eigenen Proxy)."""
+    zugang: Zugangsgeheimnis der lokalen Fassungen (siehe Handler._zugang_pruefen), leer = keines (Server hinter dem eigenen Proxy).
+    ausweichen: Ist port belegt (OSError beim Binden), auf einem freien Port starten; die Datenbank bleibt dieselbe, geöffnet wird sie nur einmal."""
     h, db = handler_erstellen(daten, zugang)
-    httpd = Dienst((host, port), h)
+    try:
+        httpd = Dienst((host, port), h)
+    except OSError:
+        if not ausweichen:
+            raise
+        httpd = Dienst((host, 0), h)
     h.erlaubte_hosts = _hosts(hosts, httpd.server_address[1])
     if plattform() in MIT_ADRESSE and sicherung.geraet_lesen(daten).get("freigabe"):   # war beim letzten Mal an: wieder freigeben
         try:

@@ -9,7 +9,7 @@ services:
     # in .env neben dieser Datei PUID=<uid> und PGID=<gid> eintragen, mkdir -p data && sudo chown -R <uid>:<gid> data,
     # dann die Zeile einschalten und neu erstellen. Rückweg: Zeile wieder aus.
     # user: "${PUID:?Bitte PUID in .env setzen (id <benutzer>)}:${PGID:?Bitte PGID in .env setzen}"
-    # Für den Synchronisierung über GitHub muss der Container api.github.com auflösen. Ohne eigenen DNS-Eintrag geht das in manchen Netzen nicht.
+    # Für das Synchronisieren über GitHub muss der Container api.github.com auflösen. Ohne eigenen DNS-Eintrag geht das in manchen Netzen nicht.
     # Hier öffentliche Server (Cloudflare, Google). Wer einen eigenen DNS-Server im Netz hat, trägt stattdessen dessen Adresse ein.
     dns:
       - 1.1.1.1

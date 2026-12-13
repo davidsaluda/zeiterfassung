@@ -16,7 +16,15 @@ export const DEMO = [
   // UX-Prüfung 05.12.2026, Punkt 14: Knöpfe „Aktueller Monat“ und „Aktuelles Jahr“ (44 px), Verweis „im Reiter Monatsnachweis“ statt Menüweg
   ["export/klar", "export", `const k = [...document.querySelectorAll("#inhalt .heute-knopf")].map(b => b.textContent.trim());
     if (k.join("|") !== "Aktueller Monat|Aktuelles Jahr") throw new Error("Knöpfe nennen den Zeitraum nicht: " + k.join("|"));
-    if (!document.querySelector("#inhalt").innerText.includes("im Reiter Monatsnachweis")) throw new Error("Verweis nennt nicht den Reiter");`],
+    if (!document.querySelector("#inhalt").innerText.includes("im Reiter Monatsnachweis")) throw new Error("Verweis nennt nicht den Reiter");
+    // Fund F6 (12.12.2026): Monats- und Jahresauswahl enden an derselben Kante, wenn beide Knöpfe neben ihrer Auswahl stehen
+    const zeilen = [...document.querySelectorAll(".export-wahl .feld-heute")].map(f => [f.querySelector("select").getBoundingClientRect(), f.querySelector(".heute-knopf").getBoundingClientRect()]);
+    const nebeneinander = zeilen.every(([s, b]) => b.top < s.bottom && b.bottom > s.top);
+    if (zeilen.length === 2 && nebeneinander && Math.abs(zeilen[0][0].right - zeilen[1][0].right) > 0.5)
+      throw new Error("Auswahl nicht bündig: rechte Kanten " + zeilen.map(([s]) => s.right).join(" / ") + ", Knöpfe " + zeilen.map(([, b]) => b.width).join(" / "));
+    // D25 (12.12.2026): Datei-Knöpfe des Kalenders nennen das Format wie die anderen Karten
+    const kal = [...document.querySelectorAll("#ex-kal-t ~ .knoepfe .btn:not(.prim)")].map(b => b.textContent.trim());
+    if (!kal.length || kal.some(t => !t.startsWith("ICS "))) throw new Error("Kalender-Knöpfe ohne Format: " + kal.join("|"));`],
   ["export/module-aus", "export", `${MODULE_AUS(["ex_kalender", "ex_daten"])}
     if (document.querySelector("#ex-kal-t, #ex-alle-t")) throw new Error("Karte ohne erlaubten Link sichtbar");
     if (!document.querySelector("#ex-monat-t")) throw new Error("Karte Monat fehlt");`],

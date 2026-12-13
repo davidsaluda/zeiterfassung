@@ -130,10 +130,11 @@ class EinrichtungEinheitlich(unittest.TestCase):
         html = self.karte(3)
         self.assertIn('aria-labelledby="ei-kopf"><h2 id="ei-kopf">Erster Start</h2><p class="hinweis">Schritt 3 von 6</p>', html)
 
-    def test_weiter_vor_zurueck(self):
+    def test_zurueck_ueberspringen_weiter(self):
+        """D36 (13.12.2026): Knopfordnung wie „Synchronisieren einrichten“: Zurück, Überspringen, dann der Hauptknopf (im Web rechts)."""
         html = self.karte(3)
-        self.assertLess(html.index('data-klick="einrichtungWeiter"'), html.index('data-klick="einrichtungZurueck"'))
         self.assertLess(html.index('data-klick="einrichtungZurueck"'), html.index('data-klick="einrichtungUeberspringen"'))
+        self.assertLess(html.index('data-klick="einrichtungUeberspringen"'), html.index('data-klick="einrichtungWeiter"'))
 
     def test_zahlen_mit_stepper(self):
         """Wochenstunden mit Punkt (Zahlenfeld); Grenze und Urlaubstage ebenso über stepper()."""

@@ -31,7 +31,7 @@ function seiteDarstellung() {
 }
 // Zeitformat der Zeiten in App und Exporten (Regel „zeitformat“, Vorgabe hh:mm wie zeit.fmt_hhmm); Anzeige je Wahl mit Beispiel.
 const ZEITFORMATE = [["hhmm", "07:30"], ["dezimal", "7,50"]];
-// Karte „Zeitformat“: zwei Knöpfe, die Wahl gilt sofort und wandert mit der Synchronisierung auf die anderen Geräte.
+// Karte „Zeitformat“: zwei Knöpfe, die Wahl gilt sofort und wandert beim Synchronisieren auf die anderen Geräte.
 function zeitformatKarte(k) {
   const akt = k.zeitformat || "hhmm";
   return `<div class="card"><h2>Zeitformat</h2><label id="zf-name">7:30 oder 7,50</label>

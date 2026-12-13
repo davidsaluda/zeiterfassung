@@ -12,7 +12,7 @@ import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
-from webtext import block, lesen  # noqa: E402
+from webtext import TAGFORMULAR_TEILE, block, lesen, tagformular  # noqa: E402
 from test_ui_abwesenheit import ZEIT_HELFER, _helfer  # noqa: E402
 from daten import konfig  # noqa: E402
 from kern import regeln  # noqa: E402
@@ -21,8 +21,9 @@ from tests.testhilfen import node_json  # noqa: E402
 TAGBLATT = "bausteine/tagblatt.js"
 STUBS = "const saldoKlasse = m => m < 0 ? 'minus' : (m > 0 ? 'plus' : ''); const minuten = t => 0; const uhrText = z => '';"
 # Grenzen der Tagesrechnung aus der Grundlage (für freigabeNoetig), aus dem Quelltext übernommen, nicht nachgebaut
-STUBS += "\n" + "\n".join(z for z in lesen("darstellung.js").splitlines() if z.startswith(("const KAPPZEIT_AB =", "const kappRegeln =")))
+STUBS += "\n" + "\n".join(z for z in lesen("darstellung.js").splitlines() if z.startswith(("const KAPPZEIT_AB =", "const REGELZEIT_VORGABE =", "const TAGESGRENZE_VORGABE =", "const kappRegeln =")))
 MIT_TAGBLATT = STUBS + "\n" + lesen(TAGBLATT)
+TAG_BEARBEITEN_ZEILEN = 175                  # F13: höchstens so viele Zeilen in tagBearbeiten nach dem Aufteilen (vorher 249, danach 172)
 
 
 def node(seite: str, aufruf: str, konfig: dict = None, vorher: str = "") -> object:
@@ -45,6 +46,28 @@ def tag(datum: str, **mehr) -> dict:
 def monat_antwort(tage: list) -> dict:
     """Antwort von /api/monat für November 2026 mit den gegebenen Tagen."""
     return {"jahr": 2026, "monat": 11, "name": "November", "tage": tage}
+
+
+class TagblattGeschnitten(unittest.TestCase):
+    """Fund F13: tagBearbeiten war 249 Zeilen lang (Formular-HTML, Blockliste, Rechnen, Senden in einer Funktion). Das HTML und die Blockliste
+    stehen jetzt in eigenen, benannten Funktionen; tagBearbeiten bindet sie nur noch zusammen."""
+
+    def test_teile_stehen_einzeln(self):
+        tb = lesen(TAGBLATT)
+        for kopf in TAGFORMULAR_TEILE:
+            self.assertEqual(tb.count(kopf), 1, kopf)
+        self.assertIn("function tagFormularHtml(z, datum, ziel, nachtrag) {", tb)
+        self.assertIn("function blocklisteBinden($, w, datum, kg, geaendert) {", tb)
+
+    def test_html_ohne_ereignisse(self):
+        # das HTML ist rein: kein Zugriff aufs Dokument, keine Ereignisse, kein Dienst
+        html = block(lesen(TAGBLATT), "function tagFormularHtml(")
+        for verboten in ("$(", "querySelector", "onclick", "onblur", "addEventListener", "api("):
+            self.assertNotIn(verboten, html)
+
+    def test_tag_bearbeiten_kurz(self):
+        tb = block(lesen(TAGBLATT), "async function tagBearbeiten(")
+        self.assertLessEqual(tb.count("\n"), TAG_BEARBEITEN_ZEILEN)
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -199,8 +222,7 @@ class Schnellwahl(unittest.TestCase):
         self.assertEqual(self.werte(["freigabeText('2027-01-04')"], {"tagesgrenze_min": 720}), ["Über 12 Stunden freigegeben"])
         self.assertEqual(self.werte(["freigabeText('2027-01-04')"], {"tagesgrenze_min": 570}), ["Über 9:30 Stunden freigegeben"])
         self.assertEqual(self.werte(["freigabeText('2027-01-04')"], {"tagesgrenze_an": False}), ["Über 10 Stunden freigegeben"])
-        tb = block(lesen(TAGBLATT), "async function tagBearbeiten(")
-        self.assertNotIn("Über 10 Stunden freigegeben", tb)                                         # Beschriftung und Name für Screenreader aus freigabeText
+        self.assertNotIn("Über 10 Stunden freigegeben", tagformular())                                         # Beschriftung und Name für Screenreader aus freigabeText
 
     def test_aufklapper_wie_ueberall(self):
         # Einheitlichkeit 26.11.2026: Tages- und Einzelerfassung nutzen den gemeinsamen Aufklapper details.auf, keinen eigenen Stil
@@ -210,13 +232,13 @@ class Schnellwahl(unittest.TestCase):
 
     def test_jedes_label_kennt_sein_feld(self):
         # jedes Feld im Tag-Blatt hat ein verknüpftes Label; die Ortswahl ist eine Gruppe und nimmt ihr Label über aria-labelledby
-        tb = block(lesen(TAGBLATT), "async function tagBearbeiten(")
+        tb = tagformular()
         ohne = [l for l in re.findall(r"<label[^>]*>", tb) if "for=" not in l]
         self.assertEqual(ohne, ['<label id="e-ort-titel">'])
         self.assertIn('beschriftet: "e-ort-titel"', tb)
 
     def test_zwei_karten(self):
-        tb = block(lesen(TAGBLATT), "async function tagBearbeiten(")
+        tb = tagformular()
         for teil in ('<h4 id="e-art-titel">Art des Tages</h4>', '<h4 id="e-zeiten-titel">Zeiten</h4>', '<details class="auf e-tages" open><summary>Tageserfassung</summary>',
                      "<summary>Einzelerfassung</summary>", '<div id="e-mehr"', '<label for="e-art">Weitere Arten</label><select id="e-art">',
                      '<label for="e-notiz">Anmerkung</label><input id="e-notiz"', 'id="frei-zeile"'):
@@ -474,7 +496,7 @@ class GleitzeitZeitraum(unittest.TestCase):
 
     def js(self, aufruf):
         """Ergebnis von aufruf im Baustein gleitzeit_verlauf.js."""
-        return node("bausteine/gleitzeit_verlauf.js", aufruf, vorher=STUBS + ZEIT_HELFER)
+        return node("bausteine/gleitzeit_verlauf.js", aufruf, vorher=STUBS + ZEIT_HELFER + ";const laufendesKonto = () => 0;")   # ohne laufende Uhr
 
     def zeitraum(self, art, d, heute):
         """Liefert den Zeitraum des Gleitzeit-Verlaufs für Art, Datum und heute."""
@@ -583,17 +605,25 @@ class GleitzeitZeitraum(unittest.TestCase):
         self.assertEqual(re.findall(r'<g class="kw grob">.*?>([^<]*)</text>', schmal), ["KW 46", "KW 48"])   # „KW 46“ steht am Rand nach innen ausgerichtet; „KW 47“ läge darauf
         self.assertEqual(self.js("gzKachelBild({art: 'woche', punkte: []})"), ["", ""])
 
-    def test_kachel_ohne_rand_links(self):
-        """Sichtung 11.12.2026: Die Kachel blendet die Stundentexte aus, ihr Rand links blieb als leerer Streifen (etwa 40 px). Die viewBox beginnt am
-        Rand (data-links), die sichtbare Breite bleibt die verlangte; die Linie beginnt am linken Bildrand."""
-        v = {"art": "woche", "von": "2026-11-09", "bis": "2026-11-25", "punkte": self.PUNKTE, "plus_min": 2400, "minus_min": 600}
-        for aufruf, breite in ((f"gzKachelBild({json.dumps(v)})[0]", 360), (f"gzKachelSvg({json.dumps(v)}, 165)", 165)):
-            with self.subTest(aufruf=aufruf[:12]):
-                bild = self.js(aufruf)
-                links = re.search(r'data-links="([\d.]+)"', bild).group(1)
-                self.assertGreater(float(links), 0)
-                self.assertRegex(bild, rf'viewBox="{links} [\d.]+ {breite} [\d.]+" width="{breite}"')
-                self.assertIn(f'x1="{links}"', bild)
+    def test_kachel_skala(self):
+        """Auftrag 12.12.2026, N10 (ersetzt den Zuschnitt ohne Rand links vom 11.12.2026): Die Kachel zeigt Stunden links an oberster Stufe, Nulllinie
+        und unterster Stufe (nicht jede Stufe), den Zeitraum unten als KW und ist ohne zweite KW-Zeile niedriger als die Karte."""
+        v = {"art": "woche", "von": "2026-11-09", "bis": "2026-11-25", "punkte": self.PUNKTE, "plus_min": 600, "minus_min": 600}   # Grenzen als Pfeil
+        karte, kachel = self.js(f"gzBildSvg({json.dumps(v)}, 165)"), self.js(f"gzKachelSvg({json.dumps(v)}, 165)")
+        stunden = lambda bild: re.findall(r'<text class="stunde"[^>]*>([^<]*)</text>', bild)   # noqa: E731
+        self.assertEqual(stunden(karte), ["−1 h", "0 h", "1 h", "2 h"])
+        self.assertEqual(stunden(kachel), ["−1 h", "0 h", "2 h"])
+        self.assertIn("KW 46", kachel)
+        self.assertIn('viewBox="0 0 165 139" width="165" height="139"', kachel)
+
+    def test_kachel_skala_grosse_schrift(self):
+        """Große Schrift: oberste und unterste Stufe nur mit einer Zeile Abstand zur Nulllinie (Stufen etwa 33 Einheiten auseinander), sonst bleibt
+        nur „0 h“ (nichts überlappt)."""
+        v = {"art": "woche", "von": "2026-11-09", "bis": "2026-11-25", "punkte": self.PUNKTE, "plus_min": 0, "minus_min": 0}
+        stunden = lambda s: re.findall(r'<text class="stunde"[^>]*>([^<]*)</text>', self.js(f"gzKachelSvg({json.dumps(v)}, 165, {s})"))   # noqa: E731
+        self.assertEqual(stunden(12), ["−1 h", "0 h", "2 h"])
+        self.assertEqual(stunden(40), ["0 h", "2 h"])
+        self.assertEqual(stunden(70), ["0 h"])
 
     def test_seiten(self):
         """Tag, Woche, Monat holen ihren Zeitraum, Jahr das Jahr; jede Seite passt das Bild nach dem Zeichnen an (gzVerlaufEinpassen)."""

@@ -3,7 +3,8 @@
 trägt zusätzlich name, sterne (1–3) und status; schon belegte Vorschläge fehlen (seit 06.12.2026, Klasse Belegt). Urlaubstage und freie Tage stehen in den alten Feldern tage und frei
 (Abweichung vom Auftrag: keine doppelten Felder urlaub_tage/frei_tage). Die alten Felder bleiben (rückwärts verträglich).
 Annahmen, wo der Auftrag nur ein Beispiel nennt: Status-Texte enthalten „vorbei“ bzw. „rest“ (Resturlaub), sonst gilt der Vorschlag
-als offen; Sterne nach freien Tagen je Urlaubstag mit den Beispielgrenzen des Auftrags (>= 4 drei, >= 3 zwei, sonst einer).
+als offen; Sterne seit 13.12.2026 nach geschenkten Tagen je Urlaubstag (Entscheidung des Entwicklers: geschenkt >= Urlaubstage drei,
+2 × geschenkt >= Urlaubstage zwei, sonst einer; vorher freie Tage je Urlaubstag, >= 4 drei, >= 3 zwei).
 Kalender Bayern ab Werk (Schaltjahr 2028): Hl. Drei Könige Do 06.01., Ostern 16.04., Christi Himmelfahrt Do 25.05., Weihnachten Mo 25./Di 26.12.,
 Neujahr Mo 01.01.2029."""
 import json
@@ -18,8 +19,7 @@ from kern.regeln import Abschnitt
 from tests import vorlage  # noqa: E402
 
 HEUTE_2028 = date(2027, 11, 26)       # Stichtag vor dem Jahr 2028: alle Vorschläge liegen in der Zukunft
-STERNE_DREI_AB = 4                    # Beispielgrenze aus dem Auftrag: ab 4 freien Tagen je Urlaubstag drei Sterne
-STERNE_ZWEI_AB = 3                    # ab 3 zwei Sterne, sonst einer
+STERNE_ZWEI_TEILER = 2                # ab einem geschenkten Tag je Urlaubstag drei Sterne, ab einem je zwei Urlaubstage zwei, sonst einer
 NEUE_FELDER = ("name", "sterne", "status")
 ALTE_FELDER = ("urlaub", "von", "bis", "tage", "frei", "anlass", "text")
 
@@ -39,10 +39,9 @@ def ueber_rest(v) -> bool:
     return "rest" in status(v)
 
 
-def erwartete_sterne(frei: int, tage: int) -> int:
-    """Sterne nach den Beispielgrenzen des Auftrags."""
-    q = frei / tage
-    return 3 if q >= STERNE_DREI_AB else 2 if q >= STERNE_ZWEI_AB else 1
+def erwartete_sterne(geschenkt: int, tage: int) -> int:
+    """Sterne nach geschenkten Tagen je Urlaubstag (Entscheidung des Entwicklers 13.12.2026)."""
+    return 3 if geschenkt >= tage else 2 if STERNE_ZWEI_TEILER * geschenkt >= tage else 1
 
 
 class Basis(unittest.TestCase):
@@ -136,37 +135,38 @@ class Felder(Basis):
 
 
 class Sterne(Basis):
-    """Bewertung 1–3 Sterne nach freien Tagen je Urlaubstag."""
+    """Bewertung 1–3 Sterne nach geschenkten Tagen je Urlaubstag (seit 13.12.2026)."""
 
     def test_sterne_zwischen_eins_und_drei_und_nach_quote(self):
         """Alle Vorschläge 2028: 1 bis 3, wie die Beispielgrenzen."""
         for v in self.vorschlaege():
             with self.subTest(v=v["text"]):
                 self.assertIn(v["sterne"], (1, 2, 3))
-                self.assertEqual(v["sterne"], erwartete_sterne(v["frei"], v["tage"]))
+                self.assertEqual(v["sterne"], erwartete_sterne(v["geschenkt"], v["tage"]))
 
     def test_grenze_vier_drei_sterne(self):
-        """1 Urlaubstag für 4 freie Tage (Quote genau 4): drei Sterne."""
+        """1 Urlaubstag nach Christi Himmelfahrt (1 geschenkt für 1): drei Sterne."""
         self.assertEqual(self.finde("2028-05-26")["sterne"], 3)
 
-    def test_quote_zweieinhalb_ein_stern(self):
-        """Allerheiligen 2028: 2 Urlaubstage für 5 freie Tage (2,5): ein Stern."""
-        self.assertEqual(self.finde("2028-10-30")["sterne"], 1)
+    def test_halber_tag_je_urlaubstag_zwei_sterne(self):
+        """Allerheiligen Mi 01.11.2028: 2 Urlaubstage, 1 geschenkt (genau die Hälfte): zwei Sterne (bis 13.12.2026 einer)."""
+        self.assertEqual(self.finde("2028-10-30")["sterne"], 2)
 
-    def test_jahreswechsel_brucke_zwei_sterne(self):
-        """Mi 27.–Fr 29.12.2028 bringt Sa 23.12.2028 bis Mo 01.01.2029 (10 für 3, 3,33): zwei Sterne, Name nicht leer."""
+    def test_jahreswechsel_brucke_drei_sterne(self):
+        """Mi 27.–Fr 29.12.2028 bringt Sa 23.12.2028 bis Mo 01.01.2029: 24. und 31.12. sind Sonntage und schenken nichts, 25., 26.12. und
+        01.01.2029 schon (3 für 3): drei Sterne, Name nicht leer."""
         v = self.finde("2028-12-27")
         self.assertEqual((v["tage"], v["frei"], v["von"], v["bis"]), (3, 10, "2028-12-23", "2029-01-01"))
-        self.assertEqual(v["sterne"], 2)
+        self.assertEqual((v["geschenkt"], v["sterne"]), (3, 3))
         self.assertTrue(v["name"])
 
     def test_sterne_nicht_nur_mit_zahl_mehr_als_drei(self):
-        """Ostern 2028 (4 für 10, 2,5): ein Stern, auch wenn viele Tage frei sind."""
-        self.assertEqual(self.finde("2028-04-10")["sterne"], 1)
+        """Ostern 2028 (4 Urlaubstage für 10 freie): Karfreitag und Ostermontag geschenkt, 2 für 4, zwei Sterne; die freien Tage zählen nicht."""
+        self.assertEqual(self.finde("2028-04-10")["sterne"], 2)
 
     def test_sterne_monoton(self):
-        """Höhere Quote hat nie weniger Sterne."""
-        r = sorted(self.vorschlaege(), key=lambda v: v["frei"] / v["tage"])
+        """Mehr geschenkte Tage je Urlaubstag hat nie weniger Sterne."""
+        r = sorted(self.vorschlaege(), key=lambda v: v["geschenkt"] / v["tage"])
         self.assertEqual([v["sterne"] for v in r], sorted(v["sterne"] for v in r))
 
 
@@ -288,11 +288,11 @@ class TeilzeitElternzeit(Basis):
     """Teilzeit- und Elternzeit-Abschnitte."""
 
     def test_teilzeit_mo_bis_do_felder(self):
-        """Teilzeit Mo–Do ab 01.05.2027: Ostern 2027 (Vollzeit) 4 für 10 mit einem Stern (8 für 16 seit 06.12.2026 über 6 Urlaubstagen); kein Vorschlag nutzt den freien Freitag."""
+        """Teilzeit Mo–Do ab 01.05.2027: Ostern 2027 (Vollzeit) 4 für 10 mit zwei Sternen (2 geschenkt) (8 für 16 seit 06.12.2026 über 6 Urlaubstagen); kein Vorschlag nutzt den freien Freitag."""
         self.db.abschnitt_speichern(Abschnitt(date(2027, 5, 1), date(2027, 12, 31), 32.0, "teilzeit", "Mo,Di,Mi,Do"))
         r = self.vorschlaege(2027, date(2026, 11, 26))
         v = next(x for x in r if (x["urlaub"][0], x["urlaub"][-1]) == ("2027-03-22", "2027-03-25"))
-        self.assertEqual((v["tage"], v["frei"], v["sterne"]), (4, 10, 1))
+        self.assertEqual((v["tage"], v["frei"], v["sterne"]), (4, 10, 2))
         self.assertFalse([x for x in r if {"2027-05-07", "2027-05-28"} & set(x["urlaub"])])
 
     def test_elternzeit_grenze(self):

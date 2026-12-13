@@ -157,6 +157,20 @@ class Zusammenfuehren(Geraete):
         self.assertEqual(self.a.konflikte(), {})
         self.assertEqual(self.inhalt(self.a), self.inhalt(self.b))
 
+    def test_gleicher_inhalt_eigene_fassung_neuer_schreibt_nichts(self):
+        """F22: Kennt der eigene Eintrag schon alles (Lage „a“) und ist der Inhalt gleich, gibt es nichts zusammenzulegen:
+        keine Sicherung vor dem Synchronisieren, kein Schreibvorgang (etwa nach einem Wiederherstellen, das jede Fassung anhebt)."""
+        self.a.tag_setzen(MO, 480, 0, "", "")
+        self.holen(self.b, self.a)
+        self.weiter()
+        self.a.tag_setzen(MO, 300, 0, "", "")
+        self.weiter()
+        self.a.tag_setzen(MO, 480, 0, "", "")                                   # wieder wie bei B, aber mit höherer Fassung
+        gen, aufrufe = self.a.gen, []
+        ergebnis = sync.zusammenfuehren(self.a, sync.paket_lesen(sync.paket(self.b)), vorher=lambda: aufrufe.append(1))
+        self.assertEqual(ergebnis, {"uebernommen": 0, "konflikte": 0, "gleich": 1, "uebersprungen": 0})
+        self.assertEqual((aufrufe, self.a.gen), ([], gen))
+
     def test_alter_stand_ueberschreibt_nichts(self):
         """Auch wenn die Uhr des anderen Geräts falsch geht: Ein Stand, den dieses Gerät schon kennt, gewinnt nie gegen die spätere Änderung."""
         self.a.tag_setzen(MO, 480, 0, "", "")
@@ -782,6 +796,18 @@ class WiederherstellenGiltUeberall(Geraete):
         r = self.holen(self.a, self.b)
         self.assertEqual((r["uebernommen"], r["konflikte"]), (0, 1))
         self.assertEqual(self.tag(self.a, MO).ho, 480)
+
+    def test_offener_konflikt_kommt_nicht_zurueck(self):
+        """Fund F21 (12.12.2026): A hat einen offenen Konflikt mit B. Das Wiederherstellen kennt danach auch die Fassung von B aus dem Konflikt,
+        sonst kommt der Konflikt beim nächsten Sync zurück und B behält seinen Wert."""
+        self.a.tag_setzen(MO, 100, 0, "", "")
+        self.b.tag_setzen(MO, 200, 0, "", "")
+        self.assertEqual(self.holen(self.a, self.b)["konflikte"], 1)
+        self.a.wiederherstellen(self.sicherung, self.ordner, neuester_stand=True)
+        self.assertEqual(self.holen(self.a, self.b)["konflikte"], 0)
+        self.assertEqual(self.holen(self.b, self.a)["konflikte"], 0)
+        self.assertEqual(self.tag(self.b, MO).ho, 480)
+        self.assertEqual((self.a.konflikte(), self.b.konflikte()), ({}, {}))
 
     def test_neue_eingabe_danach_gewinnt(self):
         self.fehler_auf_b()

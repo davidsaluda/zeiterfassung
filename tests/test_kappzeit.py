@@ -411,6 +411,22 @@ class EinRechenkern(unittest.TestCase):
             js = re.search(r'const KAPPZEIT_AB = "([\d-]+)"', f.read())
         self.assertEqual(js and js.group(1), regeln.KAPPZEIT_AB.isoformat())
 
+    def test_werkswerte_einmal_und_gleich(self):
+        """Regelarbeitszeit und Tagesgrenze ab Werk stehen in der Oberfläche einmal als Konstante (gleich konfig) und nirgends als Zahl."""
+        import re
+        web = os.path.join(os.path.dirname(__file__), "..", "app", "web")
+        with open(os.path.join(web, "darstellung.js"), encoding="utf-8") as f:
+            js = f.read()
+        rz = re.search(r"const REGELZEIT_VORGABE = \[(\d+), (\d+)\];", js)
+        tg = re.search(r"const TAGESGRENZE_VORGABE = (\d+);", js)
+        self.assertEqual(rz and [int(rz.group(1)), int(rz.group(2))], konfig.REGELZEIT_VORGABE)
+        self.assertEqual(tg and int(tg.group(1)), konfig.TAGESGRENZE_VORGABE)
+        for name in ("darstellung.js", os.path.join("seiten", "einstellungen_arbeitszeit.js")):
+            with open(os.path.join(web, name), encoding="utf-8") as f:
+                quelltext = re.sub(r"const (REGELZEIT|TAGESGRENZE)_VORGABE = .*", "", f.read())
+            for zahl in (r"\[360, 1200\]", r"\|\|\s*600\b"):
+                self.assertNotRegex(quelltext, zahl, name)
+
 
 class MitternachtUndRegelarbeitszeit(unittest.TestCase):
     """Einstellungen › Arbeitszeit (Entscheidung des Entwicklers vom 26.11.2026): Mit „über Mitternacht“ und eingeschalteter Regelarbeitszeit zeigt ein

@@ -192,6 +192,7 @@ SCHREIBROUTEN = (
     ("POST", "/api/werkseinstellungen", {}),
     ("POST", "/api/sicherung/wiederherstellen", {"daten": ""}),
     ("POST", "/api/papierkorb/wiederherstellen", {"id": 1}),
+    ("POST", "/api/papierkorb/loeschen", {"id": 1}),
     ("POST", "/api/profile/wahl", {"name": "x"}),
     ("PUT", "/api/startwerte", {"ab": "2027-01-01"}),
     ("PUT", "/api/nachweiskopf", {"name": "x"}),

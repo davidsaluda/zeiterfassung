@@ -17,6 +17,11 @@ export const DEMO = [
     if (document.querySelector("#so-befreit-t") || !document.querySelector("#so-kind-t")) throw new Error("Karte Dienstbefreiung trotz Modul aus oder Kind krank fehlt");`],
   ["sondertage/limit-erreicht", "sondertage", `${URLAUB_ALS({kind_krank: 10, kind_krank_max: 10, kind_krank_rest: 0})}
     if (!document.querySelector("#inhalt").innerText.includes("Das Limit für")) throw new Error("Hinweis Limit fehlt");`],
+  // Wiki-Bilder (11.12.2026): Kind krank mit dem Limit ab Werk („gesetzlich versichert“, 2026: 15 Tage), passend zum Text und zur Karte der Einstellungen
+  ["sondertage/zaehler-gesetzlich", "sondertage", `${URLAUB_ALS({sonderurlaub: 2, kind_krank: 1, kind_krank_max: 15, kind_krank_rest: 14})}
+    if (!document.querySelector("#inhalt").innerText.includes("noch 14\u00a0von\u00a015")) throw new Error("Zähler Kind krank mit 15 Tagen fehlt");`],
+  ["sondertage/limit-gesetzlich", "sondertage", `${URLAUB_ALS({kind_krank: 15, kind_krank_max: 15, kind_krank_rest: 0})}
+    if (!document.querySelector("#inhalt").innerText.includes("Das Limit für")) throw new Error("Hinweis Limit fehlt");`],
   // Auftrag 29.11. freizeit: Karte „Freizeitkonto“ mit Stand heute, Startsaldo und den Listen seit Beginn (Demo) bzw. leer mit Hinweisen
   ["sondertage/freizeit", "sondertage", `document.querySelector("#so-frei-t").scrollIntoView({block: "start"}); await __ruhig();
     const k = document.querySelector("#inhalt .freizeitkonto");

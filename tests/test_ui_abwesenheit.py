@@ -26,7 +26,7 @@ HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma
           "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const STUNDEN_GRENZE =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
           "const segHtml =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const leerHtml =", "const auswahlHeute =", "const auffuellZeile =", "const quoteKopfHtml =", "const KOPF_ZEIT =", "const KOPF_SPIELRAUM =",
           "const KOPF_NAMEN =", "const kopfHtml =", "const KONTO_TITEL =", "const kontoKarte =", "const ZEIT_JAHR_MIN =", "const ZEIT_KAL_GRENZEN =",
-          "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =")
+          "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =", "const bueroWahlHtml =")
 
 
 def _helfer() -> str:
@@ -110,10 +110,23 @@ class Krank(unittest.TestCase):
         self.assertNotIn("Art des Tages", html)
 
     def test_knopf_auch_mit_phasen(self):
-        """Der Knopf „Krank eintragen“ steht immer oben in der ersten Karte (unter dem Titel, vor den Kennzahlen), auch wenn es schon Phasen gibt."""
+        """Der Knopf „Krank eintragen“ steht immer in der ersten Karte, unter den Kennzahlen wie „Urlaub planen“ (N11, Auftrag 12.12.2026), auch mit Phasen."""
         html = node("seiten/krank.js", "seiteKrank()", {"GET /krank/2026": krank_antwort(phasen=[PHASE_FREI])})
-        self.assertLess(html.index("Kranktage 2026"), html.index("Krank eintragen</button>"))
-        self.assertLess(html.index("Krank eintragen</button>"), html.index('class="raster"'))
+        self.assertLess(html.index("Kranktage 2026"), html.index("<span>Krank im Dienst"))
+        self.assertLess(html.index("<span>Krank im Dienst"), html.index("Krank eintragen</button>"))
+        self.assertLess(html.index("Krank eintragen</button>"), html.index("Krankheitsphasen 2026"))
+
+    def test_tag_im_dienst_erklaert(self):
+        """N11: Ein Tag „Krank im Dienst“ in einer Phase sagt sichtbar „im Dienst“ und dem Screenreader „kein Kranktag“; ein freier Tag bleibt grau
+        mit „zählt nicht“. Keiner ist durchgestrichen (die Durchstreichung war nicht erklärt)."""
+        tage = [{"wt": "Mo", "datum": "30.11.", "zaehlt": False, "dienst": True}, {"wt": "Di", "datum": "01.12.", "zaehlt": True, "dienst": False},
+                {"wt": "Sa", "datum": "05.12.", "zaehlt": False, "dienst": False}]
+        phase = {**PHASE_FREI, "von": "2026-11-30", "bis": "2026-12-05", "von_text": "30.11.2026", "bis_text": "05.12.2026", "tage": 1, "im_dienst": 1,
+                 "status": "ohne", "tage_liste": tage}
+        html = node("seiten/krank.js", "seiteKrank()", {"GET /krank/2026": krank_antwort(phasen=[phase])})
+        self.assertIn('<span class="dienst">Mo 30.11. <small>im Dienst</small><span class="sr">, kein Kranktag</span></span>', html)
+        self.assertIn('<span>Di 01.12.</span>', html)
+        self.assertIn('<span class="aus">Sa 05.12.<span class="sr">, zählt nicht</span></span>', html)
 
     def test_blatt_krank_eintragen(self):
         """Blatt „Krank eintragen“ (planBlattOeffnen(true) aus dem Baustein planblatt.js): Titel, keine Art-Wahl, Feld Attest-Datum; vergangene Tage wählbar,
@@ -197,9 +210,18 @@ class Krank(unittest.TestCase):
         """Die Oberfläche sperrt dieselben Tage wie der Server: KRANK_VORAUS in planblatt.js gleich planung.KRANK_VORAUS."""
         self.assertIn(f'const PLAN_KRANK = "{planung.KRANK_ART}", KRANK_VORAUS = {planung.KRANK_VORAUS};', webtext.lesen(PLANBLATT))
 
+    def test_warnkarte_text_als_absatz(self):
+        """N11: Der Warntext steht als Absatz in der Karte; als <span> rückte am Handy nur die erste Zeile ein (Rand eines Inline-Elements).
+        Rot wie die Warnung im Planblatt (hinweis rot), sonst sieht die Warnkarte aus wie jede andere; die Klasse warn hatte keine Farbe."""
+        html = node("seiten/krank.js", "seiteKrank()", {"GET /krank/2026": krank_antwort(attest_fehlt=1)})
+        self.assertIn('<p class="hinweis rot">1 Tag ohne Attest nach den ersten 3 Kranktagen.', html)
+        self.assertNotIn(".warn{", webtext.lesen("seiten/krank.css").replace(" ", ""))
+        self.assertIn('<h2 id="kr-warn-t">Attest fehlt</h2>', html)        # Titel wie jede Karte; gibt am Handy auch den Abstand oben
+
     def test_kachel_krank_im_dienst_kurz(self):
+        """Kennzahl „Krank im Dienst“ mit kurzem Zusatz „(kein Kranktag)“ in der Zeile (N11), kein langer Text."""
         html = node("seiten/krank.js", "seiteKrank()", {"GET /krank/2026": krank_antwort()})
-        self.assertIn("<span>Krank im Dienst</span>", html)
+        self.assertIn("<span>Krank im Dienst <small>(kein Kranktag)</small></span>", html)
         self.assertNotIn("im Dienst (nicht gezählt)", html)
 
 
@@ -260,17 +282,19 @@ class Sondertage(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class Urlaub(unittest.TestCase):
-    """Reiter Urlaub: Hinweis „Gesamt = …“ in der Karte, keine Karte „Eigene freie Tage“ mehr (U18)."""
+    """Reiter Urlaub: Rechnung der Zeile „Gesamt“ als Unterzeile, keine Karte „Eigene freie Tage“ mehr (U18)."""
 
     def seite(self, ansicht="einfach"):
         """HTML der Urlaubskarten in der Ansicht."""
         return node("seiten/urlaub.js", "urlaubKarten()", {"GET /urlaub/2026": urlaub_antwort()},
                     vorher=f"speicher.l = () => '{ansicht}';")
 
-    def test_gesamt_satz_in_der_karte(self):
+    def test_gesamt_rechnung_als_unterzeile(self):
+        """Die Rechnung steht als Unterzeile in der Zeile „Gesamt“, kein freier Satz zwischen den Zeilen (D20)."""
         html = self.seite()
         karte = html[html.index(">Erholungsurlaub 2026</h2>"):html.index(">Gleittage 2026</h2>")]
-        self.assertIn('<p class="hinweis">Gesamt = Jahresanspruch 30 + Übertrag 4 aus 2025.</p>', karte)
+        self.assertIn('<span class="bez">Gesamt<small>Jahresanspruch 30 + Übertrag 4 aus 2025</small></span>', karte)
+        self.assertNotIn('<p class="hinweis">Gesamt =', karte)
         self.assertIn("änderst du unter „Erweitert“", html[html.index(">Gleittage 2026</h2>"):])
 
     def test_freie_tage_in_den_einstellungen(self):
@@ -287,7 +311,8 @@ class Urlaub(unittest.TestCase):
 
     BRUECKE = {"urlaub": ["2026-05-15"], "von": "2026-05-14", "bis": "2026-05-17", "tage": 1, "frei": 4, "anlass": "<b>Fest</b>",
                "text": "Mit 1 Urlaubstag am Fr 15.05. hast du 4 Tage frei (Do 14.05. bis So 17.05., <b>Fest</b>)",
-               "name": "<b>Fest</b>", "zeitraum": "Fr 15.05.", "sterne": 3, "rang": 0, "status": "offen"}
+               "name": "<b>Fest</b>", "zeitraum": "Fr 15.05.", "sterne": 3, "rang": 0, "status": "offen", "geschenkt": 1,
+               "geschenkt_text": "+1 Tag geschenkt durch Do 14.05. (<b>Fest</b>)", "beste": True}
 
     def vorschlag(self, tag, rang, **mehr):
         """Ein Vorschlag mit einem Urlaubstag am tag (JJJJ-MM-TT) und Rang rang; mehr ersetzt Felder."""
@@ -298,14 +323,17 @@ class Urlaub(unittest.TestCase):
         return node("seiten/urlaub.js", "urlaubKarten()", {"GET /urlaub/2026": urlaub_antwort(brueckentage=liste)}, konfig, vorher)
 
     def test_brueckentage_karte(self):
-        """Zeile strukturiert (Name, Zeitraum, „1 Urlaubstag → 4 Tage frei“, Sterne mit Text für den Screenreader), alles maskiert;
-        mit Urlaubsplanung als Knopf, ohne als Zeile; leer mit Hinweis."""
+        """Zeile strukturiert (Name, Zeitraum, „1 Urlaubstag · 4 Tage am Stück“, „+1 Tag geschenkt …“ vom Server, Sterne mit Text für den
+        Screenreader), alles maskiert; mit Urlaubsplanung als Knopf, ohne als Zeile; leer mit Hinweis (Entscheidung des Entwicklers 13.12.2026:
+        „→ 10 Tage frei“ zeigte keinen Mehrwert, Wochenenden sind ohnehin frei)."""
         mit = self.karte([self.BRUECKE])
         self.assertIn('data-klick="brueckeEintragen"', mit)
         self.assertIn("&lt;b&gt;Fest&lt;/b&gt;", mit)
         self.assertNotIn("<b>Fest</b>", mit)
-        for muss in ("Fr 15.05.", "1 Urlaubstag", "4 Tage frei", "3 von 3 Sternen", 'aria-hidden="true">★★★'):
+        for muss in ("Fr 15.05.", "1 Urlaubstag · 4 Tage am Stück", '<span class="br-geschenkt">+1 Tag geschenkt durch Do 14.05. (&lt;b&gt;Fest&lt;/b&gt;)</span>',
+                     "3 von 3 Sternen", 'aria-hidden="true">★★★'):
             self.assertIn(muss, mit)
+        self.assertNotIn("Tage frei", mit)
         ohne = self.karte([self.BRUECKE], {"module_aus": ["planung"]})
         self.assertNotIn("brueckeEintragen", ohne)
         self.assertIn("&lt;b&gt;Fest&lt;/b&gt;", ohne)
@@ -322,28 +350,19 @@ class Urlaub(unittest.TestCase):
         self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", alle), [v["urlaub"][0] for v in liste])
         self.assertNotIn(" open", alle.split(">")[0])                                   # ab Werk zu
 
-    def test_top_drei_ohne_gemeinsamen_urlaubstag(self):
-        """Top 3 nach Rang, aber ohne gemeinsamen Urlaubstag: überschneidet sich einer mit einem schon gewählten, kommt der nächste."""
-        liste = [self.vorschlag("2026-05-04", 0, urlaub=["2026-05-04", "2026-05-05"]), self.vorschlag("2026-05-05", 1),
-                 self.vorschlag("2026-06-05", 2), self.vorschlag("2026-06-08", 3, urlaub=["2026-06-05", "2026-06-08"]), self.vorschlag("2026-10-02", 4)]
-        oben = self.karte(liste).split('<details class="auf br-alle"')[0]
-        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-05-04", "2026-06-05", "2026-10-02"])
+    def test_oben_nur_der_beste_je_feiertag(self):
+        """Entscheidung des Entwicklers 13.12.2026 (ersetzt das Auffüllen auf drei vom 06.12.2026): oben nur Vorschläge mit beste (der Server
+        wählt je Feiertag einen), nach rang; weitere Varianten nur unter „Alle Vorschläge“, auch wenn oben dann weniger als drei stehen."""
+        liste = [self.vorschlag("2026-05-04", 0), self.vorschlag("2026-05-05", 1, beste=False),
+                 self.vorschlag("2026-06-05", 2), self.vorschlag("2026-06-08", 3, beste=False)]
+        oben, alle = self.karte(liste).split('<details class="auf br-alle"')
+        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-05-04", "2026-06-05"])
+        self.assertIn("<summary>Alle 4 Vorschläge</summary>", alle)
 
-    def test_zwei_ueberschneidende_beide_oben(self):
-        """Entscheidung des Entwicklers 06.12.2026: Zwei Vorschläge mit gemeinsamem Urlaubstag stehen beide oben (Auffüllen), der bessere zuerst;
-        ohne weitere Vorschläge entfällt „Alle Vorschläge“."""
-        html = self.karte([self.vorschlag("2026-05-04", 1, urlaub=["2026-05-04", "2026-05-05"]), self.vorschlag("2026-05-05", 0)])
-        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", html), ["2026-05-05", "2026-05-04"])
-        self.assertNotIn("br-alle", html)
-
-    def test_top_drei_aufgefuellt_mit_ueberschneidung(self):
-        """Entscheidung des Entwicklers 06.12.2026: Gibt es nur zwei überschneidungsfreie, füllt der nächstbeste (Rang) auf genau drei auf,
-        auch wenn er sich mit einem gewählten überschneidet; die überschneidungsfreien stehen zuerst."""
-        liste = [self.vorschlag("2026-05-04", 0, urlaub=["2026-05-04", "2026-05-05"]), self.vorschlag("2026-05-05", 2),
-                 self.vorschlag("2026-05-06", 3, urlaub=["2026-05-05", "2026-05-06"]), self.vorschlag("2026-06-05", 1),
-                 self.vorschlag("2026-06-08", 4, urlaub=["2026-06-05", "2026-06-08"])]
-        oben = self.karte(liste).split('<details class="auf br-alle"')[0]
-        self.assertEqual(re.findall(r"Fest (2026-\d\d-\d\d)", oben), ["2026-05-04", "2026-06-05", "2026-05-05"])
+    def test_nur_varianten_ohne_besten_leer_oben(self):
+        """Nur Varianten ohne besten (liefert der Server nie, nur Schutz): oben steht nichts, keine geht verloren, alle stehen unter „Alle“."""
+        html = self.karte([self.vorschlag("2026-05-05", 0, beste=False)])
+        self.assertIn("<summary>Alle 1 Vorschläge</summary>", html)
 
     def test_ohne_status_eingetragen(self):
         """Seit 06.12.2026 liefert der Server schon belegte Vorschläge nicht mehr: die Karte kennt nur noch „ueber_rest“ als Status,
@@ -583,6 +602,27 @@ class Spielraum(unittest.TestCase):
 
     def test_rote_zahl_wirklich_rot(self):
         self.assertIn(".spiel .zeile b.rot{", webtext.lesen("seiten/horest.css"))
+
+    def seite(self, **p):
+        """HTML der Seite für Monat- und Jahr-Prognose prognose(**p) mit gewählter Annahme (Felder der Jahres-Prognose)."""
+        pr = prognose(status="sicher", jahr=2026, quote_ende="78,00 %", rate=1, rate_auto=1, rate_hand=False, restwochen=6, reserve="10:00", reserve_tage=1, **p)
+        return node("seiten/horest.js", "seiteHoRest()",
+                    {"GET /horest/2026/11": {"monat_block": block(), "jahr_block": block(titel="Jahr 2026"), "monat_prognose": pr, "jahr_prognose": pr}})
+
+    def test_buero_wahl_in_der_jahr_karte(self):
+        """D14 (N12): Die Wahl „Büro pro Woche“ steht als Abschnitt in der Jahr-Karte, kein eigener Kasten .prognose unter den Karten."""
+        html = self.seite()
+        self.assertNotIn('class="prognose', html)
+        monat, jahr_karte = html.split("</section>")[:2]
+        self.assertNotIn("varianten", monat)
+        self.assertIn('<h3 class="unter"', jahr_karte)
+        self.assertIn('class="varianten"', jahr_karte)
+        self.assertIn("auto-knopf", jahr_karte)
+
+    def test_jahresend_quote_nur_einmal(self):
+        """D14 (N12): Mit „Automatisch“ steht die Quote am Jahresende nur in „Bei diesem Tempo“, nicht noch einmal in einem Kasten."""
+        jahr_karte = self.seite().split("</section>")[1]
+        self.assertEqual(jahr_karte.count("78,00 %"), 1)
 
 
 def jahr_antwort(**gesamt) -> dict:

@@ -61,7 +61,7 @@ WEGE = EIGENE_WEGE + ADMIN_WEGE
 MIT_SITZUNG = tuple(w for w in WEGE if w[1] != GERAET_WEG)
 POST_WEGE = tuple(w for w in WEGE if w[0] == "POST")
 
-PERSON_FELDER = {"id", "benutzer", "anzeige", "admin", "gesperrt", "passwort_offen", "geraete"}
+PERSON_FELDER = {"id", "benutzer", "mail", "anzeige", "admin", "gesperrt", "passwort_offen", "geraete", "mail_bestaetigt"}
 KORB_FELDER = {"name", "datum", "groesse"}
 GERAET_FELDER = {"id", "name", "seit"}
 SCHLUESSEL_FORM = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -384,7 +384,7 @@ class VorhandeneListeTest(AltVertragTest):
         self.assertIn(name, ablage.sync_namen())
 
     def test_keine_zweite_liste_dienst_und_befehl_nutzen_dieselbe(self):
-        """E1: Neben pfoertner.json entsteht keine zweite Liste. dora (Befehl person-anlegen) steht darin, der Dienst bietet sie an,
+        """E1: Neben pfoertner.json entsteht keine zweite Liste. dora (Befehl person-anlegen) steht darin (die Anmeldeseite nennt seit N14 keine Namen),
         eine Geräte-Anmeldung von ben schreibt in dieselbe Datei, der Befehl „liste“ liest sie."""
         status, _, daten = Browser(self.dienst).json("POST", GERAET_WEG, {"benutzer": "ben", "passwort": self.bestand.passwort["ben"], "name": "Handy"},
                                                      fremd=True)
@@ -394,7 +394,7 @@ class VorhandeneListeTest(AltVertragTest):
         personen = {p["benutzer"]: p for p in self.bestand.liste()["personen"]}
         self.assertEqual(sorted(personen), ["anna", "ben", "clara", "dora"])
         self.assertEqual(len(personen["ben"]["geraete"]), 1)
-        self.assertIn("Dora Probe", Browser(self.dienst).anfrage("GET", "/anmelden")[2].decode())
+        self.assertNotIn("Dora Probe", Browser(self.dienst).anfrage("GET", "/anmelden")[2].decode())
         self.assertEqual(kennung_aus_liste(self.werte, "dora"), personen["dora"]["kennung"])
 
     def test_uebernahme_legt_vorhandene_nicht_doppelt_an(self):
@@ -591,7 +591,7 @@ class UmgebungUndWegeTest(AltVertragTest):
         status, kopf, daten = self.erik.json("GET", "/pfoertner/personen")
         self.assertEqual(status, 200)
         self.vom_dienst_selbst(kopf)
-        self.assertEqual(set(daten), {"personen", "neu_anlegen_offen", "papierkorb"})
+        self.assertEqual(set(daten), {"personen", "neu_anlegen_offen", "neu_anlegen_grund", "papierkorb", "mail_versand", "smtp_vorlagen", "smtp"})
         self.assertTrue(daten["personen"])
         for p in daten["personen"]:
             self.assertEqual(set(p), PERSON_FELDER)

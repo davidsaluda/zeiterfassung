@@ -3,7 +3,7 @@
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
 import {ALTER_TAG, ALTER_TAG_ANLEGEN} from "./tag.mjs";
-import {PLAN_ZEITRAUM, SONDER_LAUF, SONDER_ZUSTAND, URLAUB_ALS, URLAUB_START} from "./gemeinsam.mjs";
+import {PLAN_UEBER_FUSS, PLAN_ZEITRAUM, SONDER_LAUF, SONDER_ZUSTAND, URLAUB_ALS, URLAUB_START} from "./gemeinsam.mjs";
 
 // Konten Angesparter Urlaub (drei Herkunftsjahre bis zum Jahr der Planung, je 15 Tage) im Wegwerf-Dienst (Modul ab Werk an); sonst fehlt das Feld „Davon Angesparter Urlaub“
 const ANGESPART_KONTEN = `${PLAN_ZEITRAUM} const __pj = +__plan.von.slice(0, 4);
@@ -55,8 +55,8 @@ const PLAN_ALTER_TAG_GEWAEHLT = `${PLAN_ALTER_TAG} k.click(); await __ruhig();
     if (!g?.classList.contains("gewaehlt") || !g.classList.contains("kein-werktag")) throw new Error("Alter Tag nicht gewählt");
     if (!getComputedStyle(g).boxShadow.includes(getComputedStyle(g).color)) throw new Error("Rand nicht in der Schriftfarbe des Knopfs: " + getComputedStyle(g).boxShadow);`;
 export const DEMO_EZHINWEIS = [
-  ["urlaub/planen-alter-tag", "urlaub", PLAN_ALTER_TAG, {vorher: ALTER_TAG_ANLEGEN}],
-  ["urlaub/planen-alter-tag-gewaehlt", "urlaub", PLAN_ALTER_TAG_GEWAEHLT, {vorher: ALTER_TAG_ANLEGEN}],
+  ["urlaub/planen-alter-tag", "urlaub", `${PLAN_ALTER_TAG} ${PLAN_UEBER_FUSS}`, {vorher: ALTER_TAG_ANLEGEN}],
+  ["urlaub/planen-alter-tag-gewaehlt", "urlaub", `${PLAN_ALTER_TAG_GEWAEHLT} ${PLAN_UEBER_FUSS}`, {vorher: ALTER_TAG_ANLEGEN}],
 ];
 // Debugging 29.11. oberflaeche2: frischer Dienst ohne Konto Angesparter Urlaub, das Feld „Davon Angesparter Urlaub“ fehlt im Planen-Blatt
 export const LEER_OHNE_ANGESPART = [
@@ -120,10 +120,16 @@ export const DEMO_PLANUNG = [
   ["urlaub/brueckentage", "urlaub", `${URLAUB_START()}
     const b = document.querySelector("#inhalt .bruecke"); if (!b) throw new Error("Brückentage-Vorschlag fehlt");
     b.click(); await __ruhig(); if (!document.querySelector("#blatt .plan-raster .gewaehlt")) throw new Error("Vorschlag öffnet das Planen-Blatt nicht mit Tagen");`],
-  // Auftrag 05.12.2026: nur die Karte des gezeigten Jahres (Folgejahr), oben genau die 3 besten (seit 06.12.2026 nötigenfalls aufgefüllt), darunter „Alle N Vorschläge“ zu
+  // Auftrag 05.12.2026: nur die Karte des gezeigten Jahres (Folgejahr), oben höchstens die 3 besten, darunter „Alle N Vorschläge“ zu.
+  // Entscheidung des Entwicklers 13.12.2026: oben je Feiertag nur einer (kein Auffüllen mehr), jede Zeile nennt die geschenkten Tage
   ["urlaub/brueckentage-top3", "urlaub", `${URLAUB_START()} ${BRUECKEN_FOLGEJAHR} ${BRUECKEN_KARTE}
     if (__karten.length !== 1) throw new Error("Brückentage-Karten: " + __karten.map(h => h.textContent).join("|"));
-    if (__karte.querySelectorAll(":scope > .bruecke").length !== 3) throw new Error("Brückentage: nicht genau 3 oben");
+    const __oben = [...__karte.querySelectorAll(":scope > .bruecke")];
+    if (__oben.length < 1 || __oben.length > 3) throw new Error("Brückentage: oben " + __oben.length + " statt 1 bis 3");
+    const __geschenkt = __oben.map(z => z.querySelector(".br-geschenkt")?.textContent || "");
+    if (__geschenkt.some(t => !t.includes("geschenkt"))) throw new Error("Zeile ohne geschenkte Tage");
+    if (new Set(__geschenkt).size !== __geschenkt.length) throw new Error("Feiertag oben doppelt: " + __geschenkt.join(" | "));
+    if (!__oben.every(z => z.querySelector(".br-ertrag")?.textContent.includes("Tage am Stück"))) throw new Error("Zeile ohne „Tage am Stück“");
     if (__karte.querySelector(".br-alle")?.open !== false) throw new Error("Alle Vorschläge nicht eingeklappt");
     __karte.scrollIntoView({block: "start"});`],
   // Auftrag 05.12.2026 (vorher brueckentage-lang, 26.11.2026): „Alle Vorschläge“ aufgeklappt, viele Zeilen, darunter lange über mehrere Teilstücke
@@ -165,6 +171,7 @@ export const DEMO_PLANUNG = [
     const __buchen = async () => {
       __finden(); const k = __karte.querySelector(":scope > button.bruecke"); if (!k) throw new Error("Vorschlag oben nicht antippbar");
       const [von, bis] = JSON.parse(k.dataset.arg), v = (await __liste()).find(x => x.urlaub[0] === von && x.urlaub.at(-1) === bis); if (!v) throw new Error("Vorschlag fehlt in der Antwort: " + von);
+      const __urlaubTage = async () => (await api("GET", "/planung")).zeitraeume.filter(x => x.art === "urlaub").reduce((s, x) => s + x.tage, 0), vorher = await __urlaubTage();
       k.click(); await __ruhig();
       for (let i = 0; i < 40 && document.querySelector("#pl-vorschau")?.dataset.fertig !== "1"; i++) await __ruhig();
       if (document.querySelector("#pl-art .on")?.textContent !== "Erholungsurlaub") throw new Error("Blatt nicht mit Erholungsurlaub: " + document.querySelector("#pl-art .on")?.textContent);
@@ -173,9 +180,10 @@ export const DEMO_PLANUNG = [
       const ok = document.querySelector("#pl-ok"); if (ok.disabled) throw new Error("Eintragen gesperrt");
       ok.click(); await __ruhig();
       if (document.querySelector("#blatt.auf")) throw new Error("Blatt nach Eintragen offen");
-      const z = (await api("GET", "/planung")).zeitraeume.find(x => x.art === "urlaub" && x.von === von && x.bis === bis);
-      if (z?.tage !== v.tage) throw new Error("Geplant: Zeitraum oder Tage falsch: " + JSON.stringify(z));
-      const geplant = () => [...document.querySelectorAll("#inhalt .plan-zeile")].some(r => r.innerText.split(String.fromCharCode(160)).join(" ").includes("Erholungsurlaub · " + v.tage + " Tag"));
+      // „Geplant“ fasst angrenzenden Urlaub zusammen (planung.zeitraeume): der Vorschlag liegt im Zeitraum, der genau um seine Tage wächst
+      const z = (await api("GET", "/planung")).zeitraeume.find(x => x.art === "urlaub" && x.von <= von && x.bis >= bis);
+      if (!z || await __urlaubTage() !== vorher + v.tage) throw new Error("Geplant: Zeitraum oder Tage falsch: " + JSON.stringify(z));
+      const geplant = () => [...document.querySelectorAll("#inhalt .plan-zeile")].some(r => r.innerText.split(String.fromCharCode(160)).join(" ").includes("Erholungsurlaub · " + z.tage + " Tag"));
       for (let i = 0; i < 40 && !geplant(); i++) await __ruhig();     // „Geplant“ lädt nach dem Neuzeichnen eigens (seitePlanung)
       if (!geplant()) throw new Error("Karte Geplant ohne den Zeitraum: " + [...document.querySelectorAll("#inhalt .plan-zeile")].map(r => r.innerText).join(" | "));
       const rest = await __liste(); if (rest.some(x => x.urlaub.includes(von))) throw new Error("Vorschlag nach dem Buchen noch da");
@@ -198,6 +206,10 @@ export const DEMO_PLANUNG = [
   // bleibt, darum keine Reiterleiste (aufbau.md 12)
   ["urlaub/krank-und-sondertage-aus", "urlaub", `${URLAUB_START({aus: ["krank", "sonderurlaub", "kind_krank", "dienstbefreiung", "freizeit"]})}
     if (document.querySelector("#reiter [role=tab]")) throw new Error("Reiterleiste trotz nur einem Reiter");`],
+  // Nur Krank aus (Wiki-Bilder 11.12.2026): Die Reiterleiste bleibt, der Reiter Krank fehlt; so sieht man, dass ein Modul als Reiter wegfällt
+  ["urlaub/krank-aus", "urlaub", `${URLAUB_START({aus: ["krank"]})}
+    const r = [...document.querySelectorAll("#reiter [role=tab]")].map(t => t.textContent);
+    if (r.length < 2 || r.some(t => t.includes("Krank"))) throw new Error("Reiterleiste ohne Krank erwartet: " + r.join("|"));`],
   // Eintragen zeigt die Rückgängig-Leiste (#rueck, Runde 2.4); die Antwort von POST /planung ist vorgetäuscht, nichts wird gespeichert
   ["urlaub/planung-eingetragen-rueckgaengig", "urlaub", `${URLAUB_START()} ${PLAN_WAEHLEN}
     const echt = api; api = (m, p, b) => m === "POST" && p === "/planung" ? Promise.resolve({ok: true, eingetragen: 3, uebersprungen: [], rueckgaengig: {id: "pruef", text: "3 Tage Urlaub eingetragen."}}) : echt(m, p, b);

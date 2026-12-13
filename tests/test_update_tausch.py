@@ -191,6 +191,43 @@ class Tausch(unittest.TestCase):
         self.assertEqual((g["update_fehler"], g["update_abgelehnt"], g["update_bereit"], g["update_ladeversuch"]),
                          (update.FEHLER["tausch"], "", None, date.today().isoformat()))
 
+    def vorlaeufig_zurueck(self) -> None:
+        """Nach einem Datei- oder Startfehler beim Tausch: alte Fassung wieder in <App> und gestartet, Version nicht gesperrt, nächster Versuch morgen."""
+        self.assertEqual(self.inhalt(self.app), "alt")
+        self.assertEqual([p.befehl for p in self.gestartet][-1], [os.path.join(self.app, desktop.EXE)])
+        self.assertNotIn(desktop.UPDATE_TAUSCH, self.gestartet[-1].umgebung)
+        g = sicherung.geraet_lesen(self.daten)
+        self.assertEqual((g["update_fehler"], g["update_abgelehnt"], g["update_bereit"], g["update_ladeversuch"], g["update_tauschversuch"]),
+                         (update.FEHLER["tausch"], "", None, date.today().isoformat(), ""))
+
+    def test_kopieren_scheitert_nicht_abgelehnt(self):
+        """Scheitert das Kopieren nach <App> (Platte voll, Virenscanner): Die neue Fassung lief nie, also vorübergehend statt „startete nicht“."""
+        with mock.patch.object(desktop.shutil, "copytree", side_effect=OSError(28, "Platte voll")), mock.patch("builtins.print"):
+            self.assertEqual(self.tauschen(), 1)
+        self.assertEqual(len(self.gestartet), 1)                      # nur die alte Fassung
+        self.vorlaeufig_zurueck()
+
+    def test_neue_startet_nicht_nicht_abgelehnt(self):
+        """Lässt sich die kopierte neue Fassung nicht starten (OSError aus Popen): vorübergehend, die alte läuft wieder."""
+        start = self.starten(False)
+        def einmal_kaputt(befehl, umgebung=None):
+            """Der erste Start (die neue Fassung) scheitert."""
+            if desktop.UPDATE_TAUSCH in umgebung:
+                raise PermissionError("gesperrt")
+            return start(befehl, umgebung)
+        with mock.patch("builtins.print"):
+            r = desktop.tauschen(self.app, 4242, self.daten, quelle=self.app + desktop.NEU, warten=lambda pid, frist: True, starten=einmal_kaputt, frist=0.3)
+        self.assertEqual(r, 1)
+        self.assertEqual(self.inhalt(self.app + desktop.KAPUTT), "neu")
+        self.vorlaeufig_zurueck()
+
+    def test_umbenennen_und_merken_scheitern_alte_startet_trotzdem(self):
+        """Scheitert nach dem Umbenennen auch das Merken des Fehlers (geraet.json gesperrt): Die alte Fassung startet trotzdem wieder, ohne Traceback."""
+        with mock.patch.object(desktop, "_umbenennen", side_effect=PermissionError("gesperrt")), \
+                mock.patch.object(update, "scheitern", side_effect=PermissionError("gesperrt")), mock.patch("builtins.print"):
+            self.assertEqual(self.tauschen(), 1)
+        self.assertEqual([p.befehl for p in self.gestartet], [[os.path.join(self.app, desktop.EXE)]])
+
     def test_programm_startet_im_eigenen_ordner(self):
         """Windows benennt keinen Ordner um, der das Arbeitsverzeichnis eines laufenden Prozesses ist: Jedes gestartete Programm arbeitet in
         seinem eigenen Ordner, nie im App-Ordner der alten Fassung."""

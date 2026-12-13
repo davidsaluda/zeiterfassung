@@ -8,6 +8,22 @@ import {QUOTE_ZWEI} from "./monat.mjs";
 // Homeoffice-Modus nur im Browser umstellen (die Demo sperrt Regel-Änderungen) und neu zeichnen
 const MODUS = m => `KONFIG = {...KONFIG, ho_modus: "${m}"}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();`;
 
+// Lange Werte in der Tabelle der Monate (Antwort nur im Browser geändert): lang = Texte der Summe, Monate mit dreistelligen Stunden
+const LANGE_WERTE = lang => `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m !== "GET" || !String(p).startsWith("/jahr/")) return r;
+      const lang = ${JSON.stringify(lang)};
+      r.monate.forEach(x => { x.text = {...x.text, ...lang, ho: "199:59", dst: "199:59"}; x.summe = {...x.summe, ho_tage: 23, dst_tage: 23, urlaub: 30, soll_tage: 23}; });
+      r.text = {...r.text, ...lang}; r.gesamt = {...r.gesamt, ho_tage: 230, dst_tage: 229, urlaub: 30, soll_tage: 251}; return r; };`;
+// Kein Text einer Zelle reicht in den Text der Nachbarzelle (jede Zeile, auch „Summe“); gemessen wird die Breite des Textes, nicht der Zelle
+const TEXT_UEBERLAPPT = `const breite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+    for (const tr of document.querySelectorAll("#inhalt table.jahr-tab tr")) {
+      const zellen = [...tr.children].filter(z => z.offsetParent && z.textContent.trim());
+      for (let i = 1; i < zellen.length; i++) if (breite(zellen[i - 1]).right + 2 > breite(zellen[i]).left)
+        throw new Error("Text überlappt: „" + zellen[i - 1].textContent + "“ und „" + zellen[i].textContent + "“");
+    }
+    document.querySelector("#inhalt table.jahr-tab").scrollIntoView({block: "center"}); await __ruhig();`;
+const TABELLE_SCHRIFT = 2;                                     // doppelte Schrift wie die Kombination schrift200
+
 export const DEMO = [
   // Debugging 29.11. anzeige: Startwerte = Startwerte der Demo plus Summe Januar und Februar, so passt die Summe des Jahres (Startwerte + März bis Dezember) wie in der App
   // Startwerte ab 01.03. (R6): Zeile „Stand bis 28.02.2026 (Startwerte)“, Januar und Februar mit dem Satz „vor Beginn der Erfassung“, Zeile „Startwerte bis …“ vor der Summe; Antwort nur im Browser ergänzt
@@ -49,19 +65,19 @@ export const DEMO = [
     k.scrollIntoView({block: "center"});`],
   // Auftrag 29.11. restapp (R5): lange Werte in der Tabelle der Monate (Quote 100,00 %, Stunden vierstellig, Tage dreistellig; Antwort nur im Browser
   // geändert). Kein Text darf in den Text der Nachbarzelle reichen (Befund: „Summe“ lag über „51,08 %“); gemessen wird die Breite des Textes, nicht der Zelle
-  ["jahr/lange-werte", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
-      if (m !== "GET" || !String(p).startsWith("/jahr/")) return r;
-      const lang = {quote: "100,00 %", ho: "1360:00", dst: "1359:59", ist: "2719:59"};
-      r.monate.forEach(x => { x.text = {...x.text, ...lang, ho: "199:59", dst: "199:59"}; x.summe = {...x.summe, ho_tage: 23, dst_tage: 23, urlaub: 30, soll_tage: 23}; });
-      r.text = {...r.text, ...lang}; r.gesamt = {...r.gesamt, ho_tage: 230, dst_tage: 229, urlaub: 30, soll_tage: 251}; return r; };
+  ["jahr/lange-werte", "jahr", `${LANGE_WERTE({quote: "100,00 %", ho: "1360:00", dst: "1359:59", ist: "2719:59"})}
     await zeigen(); await __ruhig();
-    const breite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
-    for (const tr of document.querySelectorAll("#inhalt table.jahr-tab tr")) {
-      const zellen = [...tr.children].filter(z => z.offsetParent && z.textContent.trim());
-      for (let i = 1; i < zellen.length; i++) if (breite(zellen[i - 1]).right + 2 > breite(zellen[i]).left)
-        throw new Error("Text überlappt: „" + zellen[i - 1].textContent + "“ und „" + zellen[i].textContent + "“");
-    }
-    document.querySelector("#inhalt table.jahr-tab").scrollIntoView({block: "center"}); await __ruhig();`],
+    ${TEXT_UEBERLAPPT}`],
+  // N8 (Auftrag 12.12.2026): „Summe“ lag über „51,08 %“. Quote mit zwei Nachkommastellen unter 100 % und doppelte Schrift in der Tabelle samt Hülle (die
+  // Container-Abfragen rechnen in ihrer Schrift; wie start/kacheln-grosse-schrift nur dieser Teil, die Kombination schrift200 vergrößert den Rest); dieselbe Messung wie jahr/lange-werte, Zeile Summe eingeschlossen
+  ["jahr/quote-grosse-schrift", "jahr", `${LANGE_WERTE({quote: "51,08 %", ho: "1360:00", dst: "1359:59", ist: "2719:59"})}
+    await zeigen(); await __ruhig();
+    [...document.querySelectorAll("#inhalt .jahr-tbl, #inhalt .jahr-tbl *")].map(e => [e, parseFloat(getComputedStyle(e).fontSize)]).forEach(([e, g]) => { e.style.fontSize = g * ${TABELLE_SCHRIFT} + "px"; e.__gr = 1; });
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const summe = [...document.querySelectorAll("#inhalt table.jahr-tab tr")].find(tr => tr.textContent.includes("Summe"));
+    if (!summe?.textContent.includes("51,08")) throw new Error("Zeile Summe ohne die lange Quote");
+    for (const z of summe.children) if (z.scrollWidth > z.clientWidth + 1) throw new Error("Text ragt aus der Zelle: " + z.textContent.trim());
+    ${TEXT_UEBERLAPPT}`],
   // Ohne Grenze: kein Spielraum, also keine Reiterleiste (aufbau.md 8)
   ["jahr/ohne-spielraum", "jahr", `${MODUS("ohne")}
     if (document.querySelector("#reiter [role=tab]")) throw new Error("Reiterleiste ohne Spielraum");`],
@@ -94,6 +110,18 @@ export const DEMO = [
     if (document.querySelector("#inhalt .jahr-karte h2")?.textContent.trim() !== "Jahr " + jahr + " – Ist") throw new Error("Titel im vergangenen Jahr");
     // Debugging 29.11. istzeit: leerer Ring ohne Bogen (sonst zeigt die runde Kappe einen Punkt auf 12 Uhr)
     if (document.querySelector("#inhalt .jahr-karte .ring")?.innerText.includes("–") && document.querySelector("#inhalt .jahr-karte .ring .fort")) throw new Error("Bogen auf leerem Ring");`],
+  // Fund F8 (12.12.2026): lange Jahreswerte „855:26 HO · 819:22 Büro“ brechen nur am Punkt um, nie zwischen Zahl und Einheit; Antwort nur im Browser
+  ["jahr/summe-lange-werte", "jahr", `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m === "GET" && String(p).startsWith("/jahr/")) r.text = {...r.text, ho: "855:26", dst: "819:22"};
+      return r; };
+    await zeigen(); await __ruhig();
+    const knoten = [...document.querySelectorAll("#inhalt .jahr-karte .hero span")].flatMap(s => [...s.childNodes]).find(n => n.nodeType === 3 && n.data.includes("819:22"));
+    if (!knoten) throw new Error("Jahreswerte HO und Büro fehlen");
+    for (const [zahl, einheit] of [["855:26", "HO"], ["819:22", "Büro"]]) {
+      const von = knoten.data.indexOf(zahl), r = document.createRange();
+      r.setStart(knoten, von); r.setEnd(knoten, knoten.data.indexOf(einheit, von) + einheit.length);
+      if (new Set([...r.getClientRects()].map(x => Math.round(x.top))).size > 1) throw new Error(zahl + " " + einheit + " bricht zwischen Zahl und Einheit um");
+    }`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("jahr")];

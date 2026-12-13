@@ -178,11 +178,9 @@ class SichtungZehnter(unittest.TestCase):
         self.assertIn("body[data-design=handy].card{--card-prognose-oben:var(--a-4);", css)
 
     def test_gleitzeit_kachel_mit_grenzlinien(self):
-        """Achsentexte bleiben weg (Sparkline, D4/D16), die Grenzlinien ±Grenze sind wieder zu sehen (Skizze R3)."""
+        """Die Grenzlinien ±Grenze sind zu sehen (Skizze R3); seit dem Auftrag 12.12.2026 (N10) auch die Achsentexte: nichts im Bild der Kachel ausgeblendet."""
         start = norm(web_datei("seiten/start.css"))
-        versteckt = re.search(r"\.dash\.kachel>\.mv:is\(([^)]*)\)\{display:none\}", start)
-        self.assertTrue(versteckt)
-        self.assertNotIn(".grenze", versteckt.group(1))
+        self.assertIsNone(re.search(r"\.dash\.kachel>\.mv[^{]*\{display:none\}", start))
 
 
 class GleitzeitKachelFlach(unittest.TestCase):

@@ -137,7 +137,7 @@ class BeobachterGetrennt(unittest.TestCase):
 
     def test_geloeste_karte_trennt(self):
         r = _node("let gzBeobachter = null, gzZuletzt = {punkte: [1]}, eingepasst = 0, getrennt = 0, rueckruf = null;",
-                  "const karte = {isConnected: true}, svg = {parentElement: karte, dataset: {gz: 'k'}};",
+                  "const karte = {isConnected: true, closest: () => null}, svg = {parentElement: karte, dataset: {gz: 'k'}};",   # closest: Kachel um das Bild (G1), hier keine
                   "const document = {querySelector: () => svg}, gzSchluessel = () => 'k', gzEinpassen = () => { eingepasst++; };",
                   "class ResizeObserver { constructor(f) { rueckruf = f; } observe() {} disconnect() { getrennt++; } }",
                   "const requestAnimationFrame = f => f();",
@@ -198,6 +198,7 @@ class SekundentaktNurMitUhr(unittest.TestCase):
         """Ein Schlag des Sekundentakts; Rückgabe: wie oft gleitzeitLaufend und regelzeitPruefen liefen."""
         return _node(f"let g = 0, r = 0; const stempelDaten = {stempel}; const document = {{hidden: {json.dumps(verborgen)}}};",
                      "const gleitzeitLaufend = () => { g++; }, regelzeitPruefen = () => { r++; }, uhr = () => '', stempelSekunden = () => 0, $ = () => null;",
+                     "const tagWechselPruefen = () => {};",   # Tageswechsel: eigener Test (test_heute_mitternacht_1212)
                      block(lesen("anlauf.js"), "function sekundenTakt("),
                      "sekundenTakt(); aus({g, r});")
 

@@ -25,10 +25,10 @@ const befreitKarte = u => !modulAn("dienstbefreiung") ? "" : karteMitTitel("so-b
 const freizeitTabelle = (zeilen, name) => tabelleHtml(["Tag", "Dauer"], zeilen.map(z => `<tr><td>${esc(z.text)}</td><td>${esc(z.dauer)}</td></tr>`).join(""), {label: name});
 // Liste „Geleistet“ oder „Genommen“ mit Summe, neueste zuerst; nach FREIZEIT_LISTE_MAX Tagen der Rest hinter „Alle zeigen“, leer mit Hinweis.
 function freizeitListe(f, art, titel) {
-  const zeilen = f[art], id = `so-frei-${art}`;
-  if (!zeilen.length) return `<h3 id="${id}">${titel}</h3>${leerHtml(FREIZEIT_LEER[art], "p")}`;
+  const zeilen = f[art], kopf = `<h3 class="unter" id="so-frei-${art}">${titel}</h3>`;
+  if (!zeilen.length) return `${kopf}${leerHtml(FREIZEIT_LEER[art], "p")}`;
   const rest = zeilen.slice(FREIZEIT_LISTE_MAX);
-  return `<h3 id="${id}">${titel}</h3>${wertZeile("Summe", esc(f[art + "_summe"]))}${freizeitTabelle(zeilen.slice(0, FREIZEIT_LISTE_MAX), titel)}
+  return `${kopf}${wertZeile("Summe", esc(f[art + "_summe"]))}${freizeitTabelle(zeilen.slice(0, FREIZEIT_LISTE_MAX), titel)}
     ${rest.length ? `<details class="auf"><summary>Alle zeigen (${rest.length} weitere)</summary>${freizeitTabelle(rest, `${titel}, weitere`)}</details>` : ""}`;
 }
 // Karte „Freizeitkonto“ (Auftrag 29.11.2026): Stand heute, Startsaldo mit Weg zu „Stand festlegen“, Listen seit Beginn der Konten.

@@ -33,26 +33,49 @@ def regel(css: str, kopf: str) -> str:
 class DesignKrank(unittest.TestCase):
     """Krank: Kennzahlen im gemeinsamen Raster, Phasen als klickbare Kachel nach 3.1/3.14, Chip-Schrift in --tx."""
 
-    def test_kennzahl_etikett_und_zahl(self):
-        """Einheitlichkeit P3 (26.11.2026): Die Kennzahlen stehen im gemeinsamen Raster (grundlage.css), krank.css hat keine eigenen Kacheln mehr."""
+    def test_kennzahlen_als_wertzeilen(self):
+        """N11 (Auftrag 12.12.2026): Die Kennzahlen stehen als Name/Wert-Zeilen wie in der Karte Erholungsurlaub; krank.css hat keine Raster-Regeln mehr
+        (die durchscheinenden Kästen waren ungleich hoch und nahmen den Verlauf der Karte an)."""
         css = seite("krank")
         self.assertNotIn(".krank-kacheln", css)
-        self.assertIn("font-size:var(--schrift-2)", regel(css, "body[data-seite=krank] .raster small"))   # nicht unter der Raster-Schrift (grundlage.css)
+        self.assertNotIn(".raster", css)
 
-    def test_kennzahlen_ohne_verwaiste_reihe(self):
-        """Nachbessern P3 (26.11.2026): vier oder fünf Kennzahlen im 3er-Raster ließen eine halbe zweite Reihe. Zwei Spalten, ein letztes
-        Feld allein in seiner Reihe nimmt die ganze Breite."""
+    def test_attest_knopf_in_der_kachel(self):
+        """N11: Phase mit Knopf „Attest-Datum eintragen“: die Hülle ist die Kachel (Rand, Fläche, Radius, Schatten in einer gemeinsamen Regel mit .phase,
+        nicht doppelt), Link und Knopf liegen darin."""
         css = seite("krank")
-        self.assertIn("grid-template-columns:repeat(2,1fr)", regel(css, "body[data-seite=krank] .raster"))
-        self.assertIn("grid-column:1/-1", regel(css, "body[data-seite=krank] .raster>:last-child:nth-child(odd)"))
+        gemeinsam = regel(css, ".phase,.phase-mit-attest")
+        for teil in ("border-radius:var(--r-mittel)", "border:1pxsolidvar(--rand)", "background:var(--card)", "box-shadow:var(--glanz),var(--sh)"):
+            self.assertIn(teil, gemeinsam)
+            for eigene in bloecke(css, ".phase-mit-attest"):    # bloecke trifft auch die gemeinsame Regel; die eigene trägt die Anordnung
+                if "flex-direction:column" in eigene:
+                    self.assertNotIn(teil, eigene)
+
+    def test_huelle_hebt_sich_wie_jede_phase(self):
+        """N11 Nacharbeit: Phase mit Attest-Knopf hebt sich beim Zeigen, Fokus und Antippen wie jede Phase (grundlage.css 3.14), nur über die Hülle;
+        bei reduzierter Bewegung bleibt sie stehen."""
+        css = seite("krank")
+        heben = "{transform:translateY(-2px)scale(1.015);box-shadow:var(--glanz),var(--sh-hoch)"
+        self.assertIn(".phase-mit-attest:has(>.phase:hover)" + heben, regel(css, "@media(hover:hover)"))
+        self.assertIn(".phase-mit-attest:has(>.phase:is(:focus-visible,:active))" + heben, css)
+        self.assertIn(".phase-mit-attest:has(>.phase:is(:hover,:focus-visible,:active)){transform:none", regel(css, "@media(prefers-reduced-motion:reduce)"))
+
+    def test_tage_ohne_durchstreichen(self):
+        """N11: Ein Tag, der nicht zählt, ist grau und sagt es im Text; keine unerklärte Durchstreichung."""
+        self.assertNotIn("line-through", seite("krank"))
+
+    def test_phasen_kopf_untereinander(self):
+        """N11: Zeitraum und Status-Chip stehen in jeder Ansicht untereinander (am Handy drängte der lange Chip neben dem Datum)."""
+        self.assertIn("flex-direction:column", regel(seite("krank"), ".phase-kopf"))
 
     def test_phase_als_kachel(self):
-        """3.1: Phase mit Radius --r-mittel, Glasrand --rand und Fläche --card; das Heben steht in der Grundlage, kein eigenes :hover."""
+        """3.1: Phase mit Radius --r-mittel, Glasrand --rand und Fläche --card; das Heben steht in der Grundlage, kein eigenes :hover
+        (nur die Hülle einer Phase mit Attest-Knopf hebt sich über :has(>.phase:hover), siehe test_huelle_hebt_sich_wie_jede_phase)."""
         css = seite("krank")
-        phase = regel(css, ".phase")
+        phase = regel(css, ".phase,.phase-mit-attest")
         for teil in ("border-radius:var(--r-mittel)", "border:1pxsolidvar(--rand)", "background:var(--card)"):
             self.assertIn(teil, phase)
-        self.assertNotIn(".phase:hover", css)
+        self.assertNotIn(".phase:hover", css.replace(":has(>.phase:hover)", ""))
 
     def test_chip_schrift(self):
         """Grauer Status-Chip: Schrift --tx auf der Tönung (F-T2), der Status steht als Wort im Chip."""

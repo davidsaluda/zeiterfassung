@@ -65,7 +65,7 @@ def monat_dokument(db, j: int, m: int, zeitformat: str = "hhmm") -> list:
                        *([z.get("kappzeit", "")] if kapp else []), info])
         zeile.frei = bool(z["feiertag"])                     # Feiertage erscheinen grau wie Samstag und Sonntag
         zeilen.append(zeile)
-    return [("h", f"Zeiterfassung {d['name']} {j}"), ("p", f"Erstellt am {date.today().strftime('%d.%m.%Y')}"),
+    return [("h", f"Zeiterfassung {d['name']} {j}"), ("p", f"Erstellt am {bericht.de(date.today())}"),
             ("t", ["Kennzahl", "Wert"], [[a, str(b)] for a, b in kopf]),
             ("t", ["Tag", "HO", "Büro", "Ist", "Soll", *([KAPPZEIT] if kapp else []), "Hinweis"], zeilen)]
 
@@ -74,7 +74,7 @@ def steuer_dokument(s: dict, zeitformat: str = "hhmm") -> list:
     """Homeoffice-Übersicht als Blöcke: Tabelle der Angaben (bericht.uebersicht_zeilen wie CSV und Excel, mit „davon vor Beginn der Erfassung“
     und dem Block der Startwerte im Zeitformat), dazu Elternzeit und Kranktage als Tabellen, wenn es welche gibt."""
     rows = [[t, str(w)] for t, w in bericht.uebersicht_zeilen(s, zeitformat)]
-    bl = [("h", f"{bericht.UEBERSICHT} {s['jahr']}"), ("p", f"Zeiterfassung · erstellt am {date.today().strftime('%d.%m.%Y')}"), ("t", ["Angabe", "Anzahl"], rows)]
+    bl = [("h", f"{bericht.UEBERSICHT} {s['jahr']}"), ("p", f"Zeiterfassung · erstellt am {bericht.de(date.today())}"), ("t", ["Angabe", "Anzahl"], rows)]
     for titel, kopf, zeilen in bericht.zeitraum_tabellen(s):
         if zeilen:
             bl += [("h", titel), ("t", kopf, [[str(x) for x in z] for z in zeilen])]      # Tabellen der Dokumente erwarten Text
@@ -491,7 +491,7 @@ def nachweis_dokument(daten: dict, mit_zeiten: bool = False) -> list:
     s, u = daten["summe"], daten["unterschrift"]
     summen = [(text, k) for text, k in NACHWEIS_SUMMEN if k == NACHWEIS_PFLICHT or bericht.zutreffend(k, s.get(f"{k}_min", s.get(k, 0)))]   # Stunden als Text: zählt die Minuten
     spalten = [(u["ort_datum"], NACHWEIS_ORT_DATUM, ""), ("", NACHWEIS_UNTERSCHRIFT, u["name"])] + ([("", NACHWEIS_VORGESETZT, u["vorgesetzt"])] if u["zweite"] else [])
-    return [("h", f"Monatsnachweis {daten['name']} {daten['jahr']}"), ("p", f"Erstellt am {date.today().strftime('%d.%m.%Y')}"),
+    return [("h", f"Monatsnachweis {daten['name']} {daten['jahr']}"), ("p", f"Erstellt am {bericht.de(date.today())}"),
             ("t", ["Angabe", "Wert"], [[text, daten["kopf"][k]] for k, text in NACHWEIS_KOPF]),
             ("t", (NACHWEIS_SPALTEN_ZEITEN[:-1] + [KAPPZEIT, NACHWEIS_SPALTEN_ZEITEN[-1]] if kapp else NACHWEIS_SPALTEN_ZEITEN) if mit_zeiten else NACHWEIS_SPALTEN, zeilen),
             ("t", [text for text, _ in summen], [[str(s[k]) for _, k in summen]]),

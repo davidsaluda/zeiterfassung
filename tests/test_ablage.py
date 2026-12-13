@@ -835,6 +835,15 @@ class Anmeldedienst(unittest.TestCase):
         """Meldet die Desktop-Fassung mit Benutzer und Passwort am falschen Anmeldedienst an und liefert (Status, Körper)."""
         return self.anfrage("PUT", "/api/abgleich", {"server": self.pf_adresse, "benutzer": BENUTZER, "passwort": passwort})
 
+    def test_0_meldungen_nennen_auch_mail(self):
+        """Seit 12.12.2026 meldet man sich mit Benutzername oder E-Mail an: Meldungen am Gerät und die Längenprüfung nennen beides."""
+        self.assertIn("E-Mail", sicherung.ANMELDUNG_NOETIG)
+        self.assertIn("E-Mail", sicherung.ANMELDUNG_FALSCH)
+        from routen.ziele import ANMELDE_MAX
+        s, text = self.anfrage("PUT", "/api/abgleich", {"server": self.pf_adresse, "benutzer": "x" * (ANMELDE_MAX + 1), "passwort": "p"})
+        self.assertEqual(s, 400)
+        self.assertIn("Benutzername oder E-Mail", json.loads(text)["fehler"])
+
     def test_1_anmelden_synchronisieren_entziehen_abmelden(self):
         s, text = self.anfrage("PUT", "/api/abgleich", {"server": self.pf_adresse})
         self.assertEqual(s, 400)

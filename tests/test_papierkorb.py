@@ -3,6 +3,7 @@
 wiederherstellen, solange der Tag inzwischen nicht neu belegt ist. Der Papierkorb bleibt auf dem Gerät (nicht in der Synchronisierung, nicht aus einer Sicherung)."""
 import contextlib
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -138,6 +139,25 @@ class Ablegen(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM papierkorb").fetchone()[0], 0)
         self.assertEqual(tag(self.db).ho, 360)
 
+    def test_rueckgaengig_holt_die_eintraege_zurueck(self):
+        """F19: Rückgängig nach Leeren oder Kürzen setzt auch die gemerkten Einträge zurück; erst dann ist der Papierkorb-Eintrag erledigt."""
+        zwei = [{"art": "ho", "kommen": "8:00", "gehen": "11:00", "pause": "0:00"}, {"art": "dst", "kommen": "13:00", "gehen": "16:00", "pause": "0:00"}]
+        for danach in ({}, {"eintraege": zwei[:1]}):
+            with self.subTest(danach=danach):
+                speichern(self.db, eintraege=zwei)
+                r = speichern(self.db, **danach)
+                rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+                bloecke = [(e[0], e[1], e[2]) for e in stempel.eintraege(self.db, tag(self.db))]
+                self.assertEqual(bloecke, [("ho", 480, 660), ("dst", 780, 960)])
+                self.assertEqual(papierkorb.liste(self.db), [])
+                speichern(self.db)
+
+    def test_rueckgaengig_ohne_eintraege_davor_laesst_keine_liste_stehen(self):
+        """Rückgängig nach dem ersten Speichern mit Einträgen entfernt die Liste wieder (der Tag hatte keine)."""
+        r = speichern(self.db, eintraege=[{"art": "ho", "kommen": "8:00", "gehen": "11:00", "pause": "0:00"}])
+        rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+        self.assertIsNone(self.db.meta_lesen(stempel.EINTRAEGE_META.format(TAG.isoformat())))
+
     def test_hoechstens_max_eintraege(self):
         alt = papierkorb.MAX
         papierkorb.MAX = 2
@@ -156,6 +176,112 @@ class Ablegen(unittest.TestCase):
         with self.assertRaises(papierkorb.PapierkorbFehler) as f:
             papierkorb.wiederherstellen(self.db, 999)
         self.assertEqual(f.exception.status, 404)
+
+
+class EndgueltigLoeschen(unittest.TestCase):
+    """N13 (12.12.2026): Ein einzelner Eintrag lässt sich sofort und unwiderruflich löschen, statt 30 Tage zu warten."""
+    def setUp(self):
+        """Legt eine frische Testdatenbank mit fester Uhr an."""
+        self.db = frisch()
+        self.db.uhr = lambda: JETZT
+
+    def _geleert(self, d: date) -> int:
+        """Belegt und leert den Tag d, gibt die Nummer seines Eintrags im Papierkorb zurück."""
+        routen_zeiten.tag_mit_rueckgaengig(self.db, {"datum": d.isoformat(), "ho": "6:00", "notiz": "Akte"})
+        routen_zeiten.tag_mit_rueckgaengig(self.db, {"datum": d.isoformat()})
+        return next(e["id"] for e in papierkorb.liste(self.db) if e["datum"] == d.isoformat())
+
+    def test_loescht_genau_diesen_eintrag(self):
+        for d in (date(2030, 12, 31), date(2028, 2, 29), date(2031, 1, 1)):       # Jahreswechsel und Schalttag
+            with self.subTest(d=d):
+                nr, bleibt = self._geleert(d), self._geleert(TAG)
+                self.assertEqual(papierkorb.endgueltig_loeschen(self.db, nr), {"ok": True, "datum": d.isoformat(), "nachher": None})
+                ids = [e["id"] for e in papierkorb.liste(self.db)]
+                self.assertNotIn(nr, ids)
+                self.assertIn(bleibt, ids)
+                self.assertIsNone(tag(self.db, d))                                   # der Tag bleibt leer, nichts kommt zurück
+                with self.assertRaises(papierkorb.PapierkorbFehler) as f:
+                    papierkorb.wiederherstellen(self.db, nr)
+                self.assertEqual(f.exception.status, 404)
+
+    def test_mitternacht_und_eintraege(self):
+        konfig.setzen({"stempel_mitternacht": True, "regelzeit_an": False})   # wie test_mitternacht_bleibt_erhalten
+        self.addCleanup(konfig.zuruecksetzen)
+        speichern(self.db, eintraege=[{"art": "dst", "kommen": "22:00", "gehen": "26:00", "pause": "0:00"}])
+        speichern(self.db)
+        [e] = papierkorb.liste(self.db)
+        papierkorb.endgueltig_loeschen(self.db, e["id"])
+        self.assertEqual(papierkorb.liste(self.db), [])
+        with self.db._c() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM papierkorb").fetchone()[0], 0)
+
+    def test_aendert_keinen_tag_und_keinen_satz(self):
+        nr = self._geleert(TAG)
+        speichern(self.db, ho="2:00")                                             # Tag neu belegt: Löschen fasst ihn nicht an
+        saetze = self.db.saetze()
+        papierkorb.endgueltig_loeschen(self.db, nr)
+        self.assertEqual(tag(self.db).ho, 120)
+        self.assertEqual(self.db.saetze(), saetze)                                # das Synchronisieren sieht nichts davon
+
+    def test_rueckgaengig_holt_den_tag_danach_nicht_zurueck(self):
+        speichern(self.db, ho="6:00")
+        r = speichern(self.db)                                                    # Tag leeren: Papierkorb und Rückgängig der letzten Minute
+        [e] = papierkorb.liste(self.db)
+        routen_zeiten.aus_papierkorb_loeschen(self.db, e["id"])
+        with self.assertRaises(rueckgaengig.RueckgaengigFehler) as f:
+            rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+        self.assertEqual(f.exception.status, 410)
+        self.assertIsNone(tag(self.db))
+
+    def test_rueckgaengig_eines_anderen_tages_bleibt(self):
+        nr = self._geleert(date(2030, 3, 4))
+        speichern(self.db, ho="6:00")
+        r = speichern(self.db, ho="7:00")
+        routen_zeiten.aus_papierkorb_loeschen(self.db, nr)
+        rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+        self.assertEqual(tag(self.db).ho, 360)
+
+    def test_rueckgaengig_einer_neueintragung_bleibt(self):
+        nr = self._geleert(TAG)
+        r = speichern(self.db, ho="2:00")                                         # Tag neu belegt: Rückgängig nimmt das Belegen zurück, kein Löschen
+        routen_zeiten.aus_papierkorb_loeschen(self.db, nr)
+        rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+        self.assertIsNone(tag(self.db))
+
+    def _rueckgaengig_verfallen(self, r: dict) -> None:
+        """Löscht den einzigen Korb-Eintrag endgültig; das Rückgängig r des Löschens geht danach nicht mehr (410)."""
+        [e] = papierkorb.liste(self.db)
+        self.assertEqual(routen_zeiten.aus_papierkorb_loeschen(self.db, e["id"]), {"ok": True, "datum": e["datum"]})   # Stand bleibt im Server
+        with self.assertRaises(rueckgaengig.RueckgaengigFehler) as f:
+            rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+        self.assertEqual(f.exception.status, 410)
+
+    def test_zeitraum_loeschen_mit_notiz_kommt_nicht_zurueck(self):
+        speichern(self.db, art="urlaub", notiz="Ostsee")
+        r = routen_zeiten.zeitraum_loeschen(self.db, TAG, TAG, "urlaub")          # Tag bleibt mit Notiz stehen, Stand danach nicht leer
+        self._rueckgaengig_verfallen(r)
+        self.assertEqual((tag(self.db).art, tag(self.db).notiz), ("", "Ostsee"))
+
+    def test_entfernter_stempel_eintrag_kommt_nicht_zurueck(self):
+        eins = {"art": "ho", "kommen": "7:00", "gehen": "9:00", "pause": "0:00"}
+        speichern(self.db, eintraege=[eins, {"art": "dst", "kommen": "10:00", "gehen": "12:00", "pause": "0:00"}])
+        r = speichern(self.db, eintraege=[eins])                                  # ein Eintrag weg, der Tag bleibt belegt
+        self._rueckgaengig_verfallen(r)
+        self.assertEqual((tag(self.db).ho, tag(self.db).dst), (120, 0))
+
+    def test_ungueltige_und_unbekannte_nummer(self):
+        nr = self._geleert(TAG)
+        for falsch in (None, "1", 1.5, True, -1, 0, 10 ** 30, [1], {"a": 1}):
+            with self.subTest(nr=falsch):
+                with self.assertRaises(papierkorb.PapierkorbFehler) as f:
+                    papierkorb.endgueltig_loeschen(self.db, falsch)
+                self.assertEqual(f.exception.status, 400)
+        papierkorb.endgueltig_loeschen(self.db, nr)
+        for weg in (nr + 1, nr):                                                  # unbekannt und schon gelöscht
+            with self.subTest(weg=weg):
+                with self.assertRaises(papierkorb.PapierkorbFehler) as f:
+                    papierkorb.endgueltig_loeschen(self.db, weg)
+                self.assertEqual(f.exception.status, 404)
 
 
 class Zaehlregeln(unittest.TestCase):
@@ -316,6 +442,40 @@ class PapierkorbAufDemHandy(unittest.TestCase):
             css = f.read().replace(" ", "")
         self.assertIn("body[data-design=handy]#papierkorb-liste.zeile{padding-left:0;padding-right:0}", css)
 
+
+# Seite Sicherung ohne DOM: die drei Funktionen des Papierkorbs mit kleinen Attrappen; der Dienst lehnt das Wiederherstellen ab (409 „neu belegt“).
+PAPIERKORB_ATTRAPPE = r"""
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const de = d => `${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+const leerHtml = t => `<div class="leer">${t}</div>`, zeitText = m => String(m), orteText = (h, d) => h + d, zeitpunktText = t => t, tagText = t => t;
+const ARTEN = {}, PAPIERKORB_LEER = "leer", PAPIERKORB_WEG = "weg {datum}", PAPIERKORB_LOESCHEN = "Endgültig löschen", BELEGT = "Der Tag ist inzwischen neu belegt.";
+const box = {innerHTML: ""}, $ = s => s === "#papierkorb-liste" ? box : null, beschriften = () => {}, toast = () => {}, seitenCacheLeeren = () => {};
+const KORB = {eintraege: [{id: 7, datum: "2026-11-24", zeit: "z", weg: "w", ho: 0, dst: 0, art: "", notiz: "", eintraege: 0},
+                         {id: 6, datum: "2026-11-20", zeit: "z", weg: "w", ho: 0, dst: 0, art: "", notiz: "", eintraege: 0}]};
+const api = async (m, p) => { if (p === "/papierkorb") return KORB; throw new Error(BELEGT); };
+"""
+MELDUNG_ZEILEN = r"const (meldung|festText|ZAHL_VOR_PROZENT|ZAHL_VOR_EINHEIT|WERTPAAR|SPANNE|ORDNUNGSZAHL|STUNDEN_GRENZE) = "   # echte meldung samt festText
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class PapierkorbMeldungAnDerZeile(unittest.TestCase):
+    """D9: Scheitert das Wiederherstellen, steht die Meldung mit dem Datum des Tages direkt unter seiner Zeile, nicht über der ganzen Liste."""
+
+    def test_meldung_mit_datum_unter_der_zeile(self):
+        """Zweite Zeile (24.11. ist die erste, 20.11. die zweite) gewählt: Die Meldung folgt der Zeile von 20.11., nennt das Datum zuerst."""
+        from tests.testhilfen import node_json
+        from webtext import block, lesen
+        js = lesen("seiten/sicherung.js")
+        teile = [block(js, k) for k in ("async function papierkorbLaden(", "function papierkorbZeile(", "async function papierkorbZurueck(")]
+        echte_meldung = [z for z in lesen("darstellung.js").splitlines() if re.match(MELDUNG_ZEILEN, z)]
+        prog = PAPIERKORB_ATTRAPPE + "\n".join(echte_meldung + teile) + """
+(async () => { await papierkorbZurueck(6, {}); await new Promise(r => setTimeout(r, 0)); console.log(JSON.stringify(box.innerHTML)); })();"""
+        html = node_json(prog)
+        zeile = html.index('data-korb="6"')
+        fehler = html.index('class="fehler"')
+        self.assertGreater(fehler, zeile, "Meldung steht über der Liste statt unter der Zeile")
+        self.assertNotIn('class="zeile"', html[zeile:fehler], "Zwischen Zeile und Meldung steht eine andere Zeile")
+        self.assertIn('role="alert">20.11.2026: Der Tag ist inzwischen neu belegt.', html)
 
 if __name__ == "__main__":
     unittest.main()

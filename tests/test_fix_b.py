@@ -45,7 +45,7 @@ class KrankStartwerte(unittest.TestCase):
 
     def test_kachel_aus_startwerten(self):
         html = self.krank()
-        self.assertIn("<b>1</b><span>aus Startwerten</span>", html)
+        self.assertIn("<span>aus Startwerten</span><b>1</b>", html)
         self.assertLess(html.index("Kranktage 2026"), html.index("aus Startwerten"))
         self.assertLess(html.index("aus Startwerten"), html.index("mit Attest"))
 

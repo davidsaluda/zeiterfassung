@@ -1031,6 +1031,19 @@ class Rueckgaengig(Basis):
         self.zurueck(m)
         self.assertEqual(self.zeile(d)["art"], "urlaub")
 
+    def test_wiederherstellen_verwirft_das_rueckgaengig(self):
+        # Fund F20: geleerter Tag fehlt auch in der Sicherung („nachher“ = None passt), Rückgängig schrieb ihn sonst in den eingespielten Bestand
+        d = date(2025, 12, 31)
+        self.db.tag_setzen(d, 0, 0, "urlaub", "")
+        m = self.aktion(lambda: self.db.tag_setzen(d, 0, 0, "", ""), "Tag geleert.")
+        leer = self.pfad("leer.db")
+        Db(leer)
+        self.db.wiederherstellen(leer, os.path.join(self.t.name, "sicherung"))
+        with self.assertRaises(self.r.RueckgaengigFehler) as f:
+            self.zurueck(m)
+        self.assertEqual(f.exception.status, 410)
+        self.assertIsNone(self.zeile(d))
+
     def test_planen_ueber_den_jahreswechsel_eine_transaktion(self):
         # Urlaub Di 30.12.2025 bis Fr 02.01.2026 in einem Bündel: gen steigt beim Planen und beim Zurücknehmen um genau 1
         tage = [date(2025, 12, 30), date(2025, 12, 31), date(2026, 1, 1), date(2026, 1, 2)]

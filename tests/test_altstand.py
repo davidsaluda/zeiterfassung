@@ -181,8 +181,10 @@ KAPPUNG_HINWEIS = "Kappung der Gleitzeit (23.11.2026): Hinweis „gekappt am …
 FEIERABEND = "Feierabend (Entscheidung des Entwicklers vom 25.11.2026): die laufende Stempeluhr nennt, ab wann Tagessoll und 10-Stunden-Grenze erreicht sind"
 KAPPZEIT_LIVE = ("Pause und Kappzeit (Auftrag vom 25.11.2026): die laufende Stempeluhr liefert die Stücke der Tagesrechnung („live“), aus denen "
                  "die Oberfläche die laufenden Minuten liest")
+KONTO_LIVE = ("Auftrag 12.12.2026 (N1): die laufende Stempeluhr liefert auch die Stücke für die Änderung des Gleitzeit-Kontos („konto_live“, "
+              "woche.konto_zuwachs), damit die Kachel „Gleitzeit“ mitläuft")
 GEWOLLT_NEU = {("GET", "/api/urlaub/2023"): {"brueckentage": BRUECKENTAGE, "kind_krank_vorgaben": KIND_KRANK_VORGABEN}, **{(m, w): {"kappung": KAPPUNG_HINWEIS} for m, w in (("GET", "/api/gleitzeit"), ("PUT", "/api/gleitzeit"), ("PUT", "/api/freizeit"))}, ("GET", "/api/woche/2023/1"): {"kappung": KAPPUNG_HINWEIS, "tagesziel": TAGESZIEL},
-               **{(m, "/api/stempel"): {**dict.fromkeys(("soll_erreicht_um", "grenze_10h_um"), FEIERABEND), "live": KAPPZEIT_LIVE}
+               **{(m, "/api/stempel"): {**dict.fromkeys(("soll_erreicht_um", "grenze_10h_um"), FEIERABEND), "live": KAPPZEIT_LIVE, "konto_live": KONTO_LIVE}
                   for m in ("GET", "POST")}}
 # Auftrag 29.11.2026 geraete (P6, P19): der Stand der Synchronisierung nennt dieses Gerät, nur mit Kennung (Name der Sync-Datei, kurz), nie ein Schlüssel
 DIESES_GERAET = "Auftrag 29.11.2026 (P6, P19): Geräte-ID dieses Geräts auf Synchronisieren und in Einstellungen › Geräte und Anmeldung"

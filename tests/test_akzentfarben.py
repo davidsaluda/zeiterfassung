@@ -499,7 +499,10 @@ class AkzentFuellpaar(unittest.TestCase):
         --acc-ui (3:1 zur Karte, Orange als Fläche nur 2,2:1)."""
         css = ohne_leerraum("seiten/einstellungen.css")
         self.assertIn(".tage-wahllabel:has(input:checked){border-color:var(--acc-ui)}", ohne_leerraum("seiten/einstellungen.css"))
-        self.assertIn(".tage-wahllabel:has(input:checked){background:var(--acc-k);border-color:var(--acc-k);color:var(--acc-t)}", ohne_leerraum("grundlage.css"))
+        grund = ohne_leerraum("grundlage.css")
+        self.assertIn(".tage-wahllabel:has(input:checked){border-color:var(--acc-k);color:var(--acc-t)}", grund)
+        # Fläche aus der gemeinsamen Füllregel der Akzent-Flächen (N4: die eigene, gleich starke Angabe davor war überdeckt)
+        self.assertRegex(grund, r"(?:^|})[^{}]*,\.tage-wahllabel:has\(input:checked\),[^{}]*\{background:var\(--acc-k,var\(--acc\)\)\}")
         self.assertRegex(css, r"\.demo-chip\{[^}]*background:var\(--acc-k\);[^}]*color:var\(--acc-t\)")
 
     def test_vorschau_zeigt_schalter(self):

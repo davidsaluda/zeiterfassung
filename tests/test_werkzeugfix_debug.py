@@ -55,6 +55,17 @@ class SperrlisteZugangsdaten(unittest.TestCase):
     def test_oeffentliche_adresse_ist_kein_fund(self):
         self.assertFalse(self.fund("http://100.20.30.40 und 1.1.1.1"))
 
+    def test_hostnamen_auf_home_sind_funde_auch_in_den_fertigen_apps(self):
+        """F1 (12.12.): Hostnamen auf „.home“ trifft schon VERBOTEN, das auch die fertigen Apps prüft."""
+        for text in ("http://nas" + ".home:5000", "server" + ".home", "GIT" + ".HOME/x"):
+            with self.subTest(text=text):
+                self.assertTrue(weitergabe_bauen.VERBOTEN.search(text))
+
+    def test_home_als_python_aufruf_ist_kein_fund(self):
+        for text in ("Path" + ".home()", "pathlib.Path" + ".home ()", "os.path.expanduser('~')", "homedir", "self.homepage"):
+            with self.subTest(text=text):
+                self.assertIsNone(weitergabe_bauen.VERBOTEN.search(text))
+
 
 def office_datei(pfad: str, inhalt: str) -> None:
     """Legt ein Zip mit einer XML-Datei an, wie docx, xlsx, odt und ods aufgebaut sind."""

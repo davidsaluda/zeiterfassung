@@ -13,6 +13,18 @@ export const GERAETE_STUB = (liste = ZWEI_GERAETE) =>
 export const SYNC_ALS = mehr => `const echt = api; api = async (m, p, b) => m === "GET" && p === "/abgleich" ? {...await echt(m, p, b), ...${JSON.stringify(mehr)}} : echt(m, p, b); await zeigen();`;   // zeigen() zeichnet über syncKarte auch die Wolke
 // Karte „Zu tun“ auf der Übersicht mit vorgetäuschter Antwort von GET /zutun (nur angezeigt, nichts gespeichert)
 export const ZUTUN_ALS = liste => `const echt = api; api = (m, p, b) => m === "GET" && String(p).startsWith("/zutun") ? Promise.resolve({eintraege: ${JSON.stringify(liste)}}) : echt(m, p, b); await zeigen();`;
+// Gleitzeit ohne eingetragene Grenzen (Fund G4, 13.12.2026): Antwort von GET /gleitzeit/verlauf mit Grenzen 0 und dem Verlauf saldo(t) (Minuten,
+// t von 0 bis 1 über die Punkte), das Konto von GET /gleitzeit gleich dem letzten Wert; nur angezeigt, nichts gespeichert
+export const GZ_OHNE_GRENZEN = saldo => `const echtGz = api, saldoGz = ${saldo}; api = async (m, p, b) => { const r = await echtGz(m, p, b); if (m !== "GET") return r;
+      if (String(p).startsWith("/gleitzeit/verlauf")) return {...r, plus_min: 0, minus_min: 0, punkte: r.punkte.map((q, i, a) => ({...q, saldo_min: Math.round(saldoGz(i / Math.max(1, a.length - 1)))}))};
+      return p === "/gleitzeit" ? {...r, konto_min: Math.round(saldoGz(1)), konto: gzSaldo(Math.round(saldoGz(1)))} : r; };
+    await zeigen(); await __ruhig();`;
+// Verläufe dazu: nur Plus wie am Gerät des Entwicklers (Ende +37:40), nur Minus (Ende −22:30), Plus und Minus gemischt (Ende −06:00)
+export const GZ_NUR_PLUS = "t => 1800 + 460 * t + 90 * Math.sin(t * Math.PI * 3)", GZ_NUR_MINUS = "t => -(300 + 1050 * t + 60 * Math.sin(t * Math.PI * 3))",
+  GZ_GEMISCHT = "t => 480 - 840 * t + 90 * Math.sin(t * Math.PI * 3)";
+// Kein Text und keine Linie einer Grenze im Bild k (Klick-Skript, als Block)
+export const GZ_KEINE_GRENZE = k => `{ const svg = ${k}; if (!svg) throw new Error("Bild des Gleitzeit-Verlaufs fehlt");
+    if (svg.querySelector(".grenze, .grenze-text, .grenze-pfeil") || svg.textContent.includes("Grenze")) throw new Error("Grenze im Bild, obwohl keine eingetragen ist"); }`;
 // Stempeluhr läuft seit 08:00 (im Ausgangspunkt ist sie aus) und wieder aus (STEMPEL_AUS stellt nur nach Kommen und Verwerfen den Ausgangspunkt her)
 export const STEMPEL_AUS = `if (await __api("POST", "/stempel", {aktion: "verwerfen"}) !== 200) throw new Error("Stempeluhr lässt sich nicht verwerfen");`;
 export const STEMPEL_LAEUFT = `await __api("POST", "/stempel", {aktion: "start", art: "ho", beginn: "08:00"}); await stempelLaden();`;
@@ -28,6 +40,12 @@ export const PLAN_ZEITRAUM = `const __plan = await (async () => { const h = new 
     throw new Error("Kein freier Zeitraum für die Planung"); })();`;
 // „Alle Vorschläge“ der Brückentage ab Werk zu (data-merken): vor jedem Zeichnen der Urlaub-Seite, auch im Rundgang, der nach einem Klick ohne
 // Schreiben nicht frisch lädt (sonst bliebe die Liste nach dem Klick auf ihren Aufklapper offen und verschöbe die Klickziele)
+// Planen-Blatt (Urlaub planen, Krank eintragen) ohne Bildlauf: Legende und „Tippe auf den ersten Tag.“ stehen über dem klebenden Fuß (Sichtung 13.12.2026:
+// der Fuß verdeckte beides, zu sehen erst nach dem Rollen). Gemessen bei scrollTop 0 gegen die Oberkante von .blatt-fuss.
+export const PLAN_UEBER_FUSS = `{ const __b = document.querySelector("#blatt-inh"); __b.scrollTop = 0; await __ruhig();
+  const __f = __b.querySelector(".blatt-fuss").getBoundingClientRect().top;
+  for (const __s of [".legende", "#pl-wahl"]) { const __e = __b.querySelector(__s); if (__e && __e.getBoundingClientRect().bottom > __f + 0.5)
+    throw new Error(\`Planen-Blatt: \${__s} liegt \${Math.round(__e.getBoundingClientRect().bottom - __f)} px unter dem Fuß (Blatt \${__b.clientHeight}/\${__b.scrollHeight} px, Fuß \${Math.round(__b.querySelector(".blatt-fuss").offsetHeight)} px)\`); } }`;
 export const BRUECKEN_ZU = `speicher.s("ho_bruecken_alle", "");`;
 // Urlaub-Seite: Module (nur im Browser, die Demo sperrt Regel-Änderungen), Ansicht, Zeitraum der Planung, oben
 export const URLAUB_START = ({aus = [], ansicht = "einfach"} = {}) => `${PLAN_ZEITRAUM} KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), ...${JSON.stringify(aus)}]}; seitenCacheLeeren(); navAnpassen();
