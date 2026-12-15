@@ -15,19 +15,19 @@ Befehle (im Container per `docker exec -it`):
   python anmeldedienst.py person-loeschen <id>                    löscht nur den Eintrag, nie Daten
   python anmeldedienst.py liste                                   ID, Benutzer, Anzeigename, Datenordner, interner Anschluss
   python anmeldedienst.py admin-setzen <id|benutzer>              Notausgang: macht zum Admin und hebt die Sperre auf
-  python anmeldedienst.py uebernahme-freigeben <ordner>           Ordner einer gelöschten Person wieder für PFOERTNER_UEBERNAHME freigeben
-  python anmeldedienst.py umziehen <neuer datenordner> [--probe]  bei gestopptem Dienst: übernommene Ordner nach PFOERTNER_PERSONEN/<id>, Liste als anmeldedienst.json
+  python anmeldedienst.py uebernahme-freigeben <ordner>           Ordner einer gelöschten Person wieder für ANMELDEDIENST_UEBERNAHME freigeben
+  python anmeldedienst.py umziehen <neuer datenordner> [--probe]  bei gestopptem Dienst: übernommene Ordner nach ANMELDEDIENST_PERSONEN/<id>, Liste als anmeldedienst.json
 
-Umgebung: PFOERTNER_DATEN (Ordner der Personenliste, Vorgabe /data), PFOERTNER_APP (Vorgabe /app/server.py),
-PFOERTNER_PERSONEN (Datenordner neuer Personen, Vorgabe /ablage/personen), PFOERTNER_PROFILE (Ordner mit Profilen *.json für neue Personen),
-HOST, PORT, HO_HOSTS (erlaubte Host-Angaben wie bei der App; leer: nur IP-Adressen und localhost), PFOERTNER_SICHER=1 (Cookie immer mit Secure),
-PFOERTNER_INTERN_HOST (Adresse der internen Anschlüsse, Vorgabe 127.0.0.1),
-PFOERTNER_INTERN_TOKEN (optional: die internen Anschlüsse nehmen dann nur Anfragen mit „Authorization: Bearer <Token>“),
-PFOERTNER_UEBERNAHME (beim Start anlegen: „benutzer=ordner[@anschluss][!admin],…“, Ordner unter /uebernahme oder PFOERTNER_PERSONEN),
-PFOERTNER_PAPIERKORB (Daten gelöschter Personen, Vorgabe /ablage/papierkorb; auf demselben Mount wie PFOERTNER_PERSONEN),
-PFOERTNER_PROXY (Adresse des eigenen Proxys: von ihm gilt der letzte Eintrag von X-Forwarded-For für Sperren),
+Umgebung: ANMELDEDIENST_DATEN (Ordner der Personenliste, Vorgabe /data), ANMELDEDIENST_APP (Vorgabe /app/server.py),
+ANMELDEDIENST_PERSONEN (Datenordner neuer Personen, Vorgabe /ablage/personen), ANMELDEDIENST_PROFILE (Ordner mit Profilen *.json für neue Personen),
+HOST, PORT, HO_HOSTS (erlaubte Host-Angaben wie bei der App; leer: nur IP-Adressen und localhost), ANMELDEDIENST_SICHER=1 (Cookie immer mit Secure),
+ANMELDEDIENST_INTERN_HOST (Adresse der internen Anschlüsse, Vorgabe 127.0.0.1),
+ANMELDEDIENST_INTERN_TOKEN (die internen Anschlüsse nehmen nur Anfragen mit „Authorization: Bearer <Token>“; ohne Wert erzeugt der Dienst beim Start
+ein zufälliges nur im Speicher, dann bleiben sie zu),
+ANMELDEDIENST_UEBERNAHME (beim Start anlegen: „benutzer=ordner[@anschluss][!admin],…“, Ordner unter /uebernahme oder ANMELDEDIENST_PERSONEN),
+ANMELDEDIENST_PAPIERKORB (Daten gelöschter Personen, Vorgabe /ablage/papierkorb; auf demselben Mount wie ANMELDEDIENST_PERSONEN),
+ANMELDEDIENST_PROXY (Adresse des eigenen Proxys: von ihm gilt der letzte Eintrag von X-Forwarded-For für Sperren),
 Den E-Mail-Versand richtet nur die Verwaltung der App ein (Datei smtp.json im Datenordner, siehe smtp_speichern), nie die Umgebung.
-Jeder PFOERTNER_-Name gilt auch als ANMELDEDIENST_<gleiche Endung>; ist dieser gesetzt, gewinnt er.
 """
 import base64
 import concurrent.futures
@@ -70,22 +70,28 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PERSONEN_DATEI = "anmeldedienst.json"                      # neue Installationen
-PERSONEN_DATEI_ALT = "pfoertner.json"                      # Bestand: wird weiter gelesen und geschrieben; „umziehen“ schreibt eine neue Liste in einen anderen Ordner, diese bleibt (Rückweg)
-UMGEBUNG_NEU, UMGEBUNG_ALT = "ANMELDEDIENST_", "PFOERTNER_"   # Vorsilben der Umgebung; die alte gilt weiter (Compose-Dateien im Bestand)
+# Liste unter altem Namen (Bestand vor dem 23.11.2026): personen_datei benennt sie einmal um (Entscheidung des Entwicklers 14.12.2026, ohne Brücke).
+# Einzige Stelle im Dienst mit dem alten Namen (tests/test_namen.py, UMSTELLUNG).
+PERSONEN_DATEI_ALT = "pfoertner.json"
+UMGEBUNG = "ANMELDEDIENST_"                                # Vorsilbe aller Umgebungsnamen des Dienstes
 APP_VORGABE = "/app/server.py"
 DATEN_VORGABE = "/data"
 PERSONEN_VORGABE = "/ablage/personen"
 SPERRE_ENDUNG = ".sperre"                                  # Sperrdatei neben der Liste: Dienst und Befehle ändern sie nie gleichzeitig
 SPERRE_ALT = 30.0                                          # so alt: Rest eines abgestürzten Prozesses, wird entfernt
 SPERRE_TAKT = 0.05
-UEBERNAHME_VORGABE = "/uebernahme"                         # bestehende Datenordner für PFOERTNER_UEBERNAHME (nur dort oder unter PFOERTNER_PERSONEN)
+LISTE_ZUGRIFF_FRIST = 2.0                                  # Sekunden: so lange wiederholt Windows-Lesen/-Ersetzen der Liste bei PermissionError
+UEBERNAHME_VORGABE = "/uebernahme"                         # bestehende Datenordner für ANMELDEDIENST_UEBERNAHME (nur dort oder unter ANMELDEDIENST_PERSONEN)
+UMASK_NUR_BESITZER = 0o077                                 # D2: neue Dateien 0600, Ordner 0700 am Host (vorher 0644/0755); den Bestand stellt rechte_einschraenken beim Start einmal um
+ORDNER_RECHTE = 0o700                                      # neue Ordner nur für den Besitzer, auch bei Aufrufen ohne main() (Tests, eingebunden); Zwischenordner deckt erst die umask aus main()
 PROFIL_ORDNER = "profile"                                  # wie konfig.PROFIL_ORDNER der App
 INTERN_HOST = "127.0.0.1"
+INTERN_TOKEN_BYTES = 32                                    # 256 Bit für das selbst erzeugte Token der internen Anschlüsse
 PORT_MAX = 65535
 ERSTER_PORT = 8101                                         # Anschlüsse der Dienste: 8101, 8102, …
 # So meldet app/server.py, dass es seinen Anschluss gebunden hat. Als Bytes, weil „läuft“ je nach Kodierung der Pipe anders ankommt.
 START_ZEILE = re.compile(rb"Zeiterfassung-App \S+ auf Port \d+")
-ANSCHLUSS_WIEDERVERWENDEN = os.name != "nt"                # wie Dienst.allow_reuse_address in app/server.py: die Probe ergibt dasselbe wie sein Binden
+ANSCHLUSS_WIEDERVERWENDEN = os.name != "nt"                # wie Dienst.allow_reuse_address in app/server.py und Server: die Probe ergibt dasselbe wie sein Binden
 MAX_PERSONEN = 20
 # Neue IDs sind UUID4; das alte Format (p und 8 Hex-Zeichen) gilt für bestehende Einträge weiter.
 ID_MUSTER = re.compile(r"p[0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -95,7 +101,7 @@ SQLITE_KOPF = b"SQLite format 3\x00"                       # erste 16 Bytes jede
 PROBE = "--probe"
 KORB_ZEIT = "%Y-%m-%d_%H%M"                                # Name im Papierkorb: <JJJJ-MM-TT_HHMM>_<id>
 KORB_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})_(?:" + ID_MUSTER.pattern + ")")
-ADMIN_ZUSATZ = "!admin"                                    # in PFOERTNER_UEBERNAHME: dieser Eintrag wird Admin
+ADMIN_ZUSATZ = "!admin"                                    # in ANMELDEDIENST_UEBERNAHME: dieser Eintrag wird Admin
 BENUTZER_MIN, BENUTZER_MAX = 3, 80
 EINGABE_MAX = 4 * BENUTZER_MAX                             # längere Eingaben im Anmeldefeld treffen niemanden: Normalform nur über kurzem Text
 BENUTZER_NAME = re.compile(r"[a-z0-9._-]+")
@@ -103,7 +109,11 @@ BENUTZER_MAIL = re.compile(r"[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 ANZEIGENAME_MAX = 80                                       # so lang wie ein Benutzername: der ist die Vorgabe für den Anzeigenamen
 NAME_VERBOTEN = frozenset('<>&"\'')                         # die App setzt den Namen auch in Seiten und Kopfzeilen ein
 NAME_MAX_BODY = 1024
-PASSWORT_MIN = 8
+# Z9 (Entscheidung des Entwicklers 14.12.2026): Regeln für neue Passwörter stellt der Admin ein; fehlende oder kaputte Werte gelten wie ab Werk
+PASSWORT_REGELN_WERK = {"min": 12, "gross": True, "klein": True, "zahl": True, "sonder": True}
+PASSWORT_LAENGE_MAX = 128                                  # höchste einstellbare Mindestlänge
+PASSWORT_REGELN = "passwort_regeln"                        # Schlüssel in der Personenliste
+PASSWORT_ZEICHENARTEN = {"gross": str.isupper, "klein": str.islower, "zahl": str.isdigit, "sonder": lambda z: not z.isalnum()}
 RUNDEN = 600_000                                           # wie app/daten/sicherung.py
 SALZ_BYTES = 16
 SITZUNG_COOKIE = "ho_sitzung"
@@ -157,17 +167,19 @@ SMTP_EHLO_NAME = "localhost"                                   # EHLO ohne eigen
 ERNEUT_NACH = 300                                              # frühestens dann geht an dieselbe Adresse ein neuer Bestätigungslink
 AUSSTEHEND = "ausstehend"                                      # in der Liste: Anlagen, die auf ihre Bestätigung warten (keine Personen)
 ANLAGEN_JE_ADRESSE = 3                                         # so viele Anlagen mit verschiedenen Angaben warten je Adresse (N4: keine fremde blockiert sie)
-AUSSTEHEND_MAX = 2 * MAX_PERSONEN                              # so viele warten höchstens zugleich; sie verfallen nach BESTAETIGEN_DAUER
+AUSSTEHEND_MAX = 2 * MAX_PERSONEN                              # so viele warten höchstens zugleich; sie verfallen nach BESTAETIGEN_DAUER, neue verdrängen keine
+# A3: Bestätigungsmails beim Neu anlegen für den ganzen Dienst begrenzt, nicht nur je Quelle und Empfänger: sonst schickt, wer viele Adressen
+# hat, beliebig viele Mails über das SMTP-Konto des Admins. Mehr neue Personen, als der Dienst aufnimmt, melden sich in einer Stunde nie an.
+ANLAGE_MAILS_JE_STUNDE, ANLAGE_MAILS_DAUER = MAX_PERSONEN, 3600.0
 AUFRAEUMEN_TAKT = 3600.0                                       # so oft räumt die Post abgelaufene Anlagen weg (auch wenn nichts zu senden ist)
 FELD_LINK = "link"                                             # in einer ausstehenden Anlage: {"hash", "bis"} wie FELD_ZURUECKSETZEN
 WEG_BESTAETIGEN = "bestaetigen"
 FELD_MAIL_BESTAETIGT = "mail_bestaetigt"                       # in der Person: Merker, die Adresse ist per Link bestätigt (nur dorthin gehen Mails)
 FELD_MAIL_NEU = "mail_neu"                                     # in der Person: neue Adresse bis zum Link {"adresse", "hash", "bis", "gesendet", "fehler"}
-MAIL_NEU_FEHLER_MAX = 5                                        # so viele falsche Passwörter am Link einer neuen Adresse, dann ist sie verworfen
+MAIL_NEU_FEHLER_MAX = 5                                        # so viele falsche Passwörter am Link einer neuen Adresse oder wartenden Anlage, dann ist sie verworfen
 LINK_FELD = "t"                                                # Abfrage- und Formularfeld mit dem Token eines Links
 KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst"
-KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner"
-EIGENE_KOEPFE = frozenset(k.lower() for k in (PERSON_KOPF, BENUTZER_KOPF, MAIL_KOPF, ADMIN_KOPF, CODE_KOPF, KOPF_DIENST, KOPF_DIENST_ALT))   # kommen nie vom Dienst
+EIGENE_KOEPFE = frozenset(k.lower() for k in (PERSON_KOPF, BENUTZER_KOPF, MAIL_KOPF, ADMIN_KOPF, CODE_KOPF, KOPF_DIENST))   # kommen nie vom Dienst
 NICHT_WEITERGEBEN = EIGENE_KOEPFE | {"server"}                 # Server nennt sonst, was der Dienst dahinter ist (z. B. „BaseHTTP Python/3.15.2“)
 SITZUNG_DAUER = 30 * 24 * 3600
 SITZUNGEN_JE_PERSON = 20                                   # mehr Geräte hat niemand; die älteste Sitzung der Person fällt weg
@@ -181,6 +193,17 @@ GERAETE_MAX = 10                                           # Geräte-Schlüssel 
 GERAET_NAME_MAX = 60
 GERAET_ID = re.compile(r"[0-9a-f]{32}")
 GERAET_SCHLUESSEL = re.compile(r"[A-Za-z0-9_-]{43}")       # secrets.token_urlsafe(32)
+# Liste „Angemeldete Geräte“ (Z5, 14.12.2026): je Eintrag eine zufällige Kennung (secrets.token_hex, Form wie GERAET_ID), nie Hash oder Wert des Cookies
+GERAET_ZULETZT_TAKT = 3600                                 # „zuletzt aktiv“ eines Geräts höchstens so oft in die Liste schreiben (sonst je Sync)
+ZEIT_FORMAT = "%Y-%m-%dT%H:%M"                             # seit und zuletzt aktiv in der Antwort (Ortszeit des Servers)
+SITZUNG_ANGABEN = ("id", "art", "zuletzt")                 # Zusatzfelder je Sitzung in sitzungen.json; ältere Dateien haben sie nicht
+# Art grob aus dem User-Agent, genau wie sync.UA_BROWSER und UA_SYSTEM der App (der Dienst läuft eigenständig, ein Test prüft die Gleichheit).
+# Gespeichert wird nur der Name aus diesen Listen, nie der User-Agent und nie die Adresse (Datenschutz, kein Fingerprinting).
+UA_BROWSER = (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+UA_SYSTEM = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("CrOS", "ChromeOS"), ("Macintosh", "Mac"), ("Linux", "Linux"))
+ART_BROWSER = "Browser"
+ART_APP = {"android": "Android-App", "desktop": "Windows-App"}   # Feld „fassung“ der Geräte-Anmeldung (konfig.plattform der App)
+ART_APP_SONST = "App"                                      # ältere Apps schicken keine Fassung
 BEARER = "Bearer "
 ABLAGE_LISTE = "/api/ablage"
 ABLAGE_DATEI = re.compile(r"/api/ablage/abgleich-([0-9a-f]{16})\.zsich")   # genau wie sicherung.SYNC_NAME der App (Test prüft das)
@@ -203,7 +226,9 @@ INTERN_WEGE = frozenset({"/health", "/api/heute", "/api/version"})   # nur diese
 HOST_ANGABE = re.compile(r"\[([^\]]+)\](?::[0-9]{1,5})?|([^:\[\]]+)(?::[0-9]{1,5})?")   # wie in app/server.py: [IPv6]:Anschluss oder Name/IPv4:Anschluss
 GLEICHZEITIG_RECHNEN = 2                                   # so viele Passwort-Hashes zugleich: Raten soll den Dienst nicht lahmlegen
 ADRESSE_GRENZE = 30                                        # hinter dem Proxy teilen sich alle eine Adresse: Grenze weit über der je Person
-UNBEKANNT = "?"                                            # Sperrschlüssel für Versuche ohne passende Person
+NAME_VORSATZ = "?"                                         # Vorsatz der Sperre über alle Adressen je eingegebenem Namen (nie gleich einer ID)
+ABMELDEN_GRENZE = 20                                       # unbekannte Kennungen je Person beim Abmelden, dann Sperre (eine veraltete Liste bleibt weit darunter)
+HASH_LAENGE = 64                                           # Zeichen von schluessel_hash (sha256 hex), Anfang des Sperrschlüssels je Name
 ANLAGE_GRENZE = 5                                          # so viele neue Personen je Adresse, dann Sperre (gegen Massenanlage)
 ANLAGE_BASIS = 3600.0
 ANLAGE_HOECHSTENS = 24 * 3600.0
@@ -244,13 +269,14 @@ TEXT_PASSWORT_FALSCH = "Das Passwort stimmt nicht."         # Bestätigung mit d
 TEXT_KEINE_PERSON = "Gerade kann sich hier niemand anmelden."
 TEXT_ERSTE_PERSON = "Erste Person anlegen: sie wird Admin."
 TEXT_NEU_MAIL_GESTOERT = "E-Mail-Versand gestört – Passwort neu eintragen"
+TEXT_MAIL_GESTOERT_AENDERN = "E-Mail-Versand gestört. Bitte später noch einmal versuchen."   # neue Adresse oder Benutzername mit @ bei gestörtem Versand
 TEXT_NEU_ZU = "Neu anlegen ist gerade abgeschaltet. Bitte bei einer Person melden, die hier verwaltet."
 TEXT_KEIN_ADMIN = "Das dürfen nur Admins."
 TEXT_LETZTER_ADMIN = "Das ist der letzte Admin. Bitte vorher eine andere Person zum Admin machen."
 TEXT_ID = "Diese ID gibt es nicht."
 TEXT_KORB = "Diesen Eintrag gibt es im Papierkorb nicht."
 TEXT_DATEN_BLEIBEN = "Daten bleiben in {ordner}"
-TEXT_GESPERRT = "Zu viele Fehlversuche. Bitte in einigen Minuten noch einmal versuchen."
+TEXT_GESPERRT = "Zu viele Fehlversuche. Bitte später noch einmal versuchen (höchstens eine Stunde)."
 TEXT_ZU_VIELE_ANLAGEN = "Von hier wurden gerade zu viele Personen angelegt. Bitte später noch einmal versuchen."
 TEXT_FESTLEGEN = "Für diese Person ist noch kein Passwort festgelegt. Bitte auf der Anmeldeseite festlegen."
 TEXT_KEINE_SITZUNG = "Bitte neu anmelden."
@@ -275,6 +301,19 @@ LOG_DATEN_GESPERRT = ("Anmeldedienst: Ordner {ordner} nicht beschreibbar (Benutz
 # ohne os.getuid (Windows) gibt es weder uid noch chown: dann nur, wem der Ordner Schreibrechte geben muss (Fund 30.11.2026, vorher „Benutzer ?“)
 LOG_DATEN_GESPERRT_OHNE_UID = ("Anmeldedienst: Ordner {ordner} nicht beschreibbar: dem Benutzer, unter dem die App läuft, Schreibrechte auf den Ordner "
                                "und seine Dateien geben (Windows: Eigenschaften, Sicherheit), dann neu starten.")
+# Härtung H4 (Entscheidung des Entwicklers 14.12.2026): alter Bestand einmalig auf nur Besitzer, erst nach geprüfter Sicherung jeder Datenbank
+RECHTE_MERKER = ".rechte-nur-besitzer"                     # im Ordner der Personenliste: Umstellung erledigt, nie wieder
+RECHTE_ORDNER, RECHTE_DATEI = 0o700, 0o600
+RECHTE_POSIX = os.name == "posix"                          # Windows kennt keine Modusbits: dort bleibt alles
+RECHTE_DATENBANKEN = ("zeiterfassung.db", "homeoffice.db")   # „homeoffice.db“: Name vor dem ersten Start einer neuen App-Fassung
+RECHTE_SICHERUNG_ORDNER = "sicherung"                      # wie app/server.py SICHERUNG_ORDNER
+RECHTE_TEIL = ".teil"                                      # Sicherung im Entstehen, erst nach der Prüfung umbenannt
+RECHTE_SICHERUNG = "vor-rechten-{name}"                    # fester Name (kein Anwachsen bei jedem Start), passt nicht auf die Nachtsicherung (kein Aufräumen)
+LOG_RECHTE_OHNE_SICHERUNG = ("Anmeldedienst: Rechte nicht auf nur Besitzer umgestellt, Sicherung der Datenbank von {ordner} fehlgeschlagen ({fehler}). "
+                             "Nichts geändert, nächster Versuch beim nächsten Start.")
+LOG_RECHTE_TEILWEISE = ("Anmeldedienst: Rechte auf nur Besitzer umgestellt, {anzahl} Datei(en) oder Ordner nicht ({fehler}). "
+                        "Nächster Versuch beim nächsten Start.")
+LOG_RECHTE_FERTIG = "Anmeldedienst: Datenordner, Datenbanken und Sicherungen nur noch für den Besitzer lesbar (Sicherung vorher geprüft)."
 TEXT_HOSTS_LEER = ("Anmeldedienst: HO_HOSTS ist leer, die Seite antwortet nur unter IP-Adressen und localhost. "
                    "Wer sie unter einem Namen öffnet (z. B. über einen Proxy), trägt diesen in HO_HOSTS ein.")
 TEXT_NICHT_GEFUNDEN = "Nicht gefunden"
@@ -294,7 +333,11 @@ TEXT_VOLL = "Es sind schon {anzahl} Personen angelegt, mehr geht nicht."
 TEXT_NAME_DOPPELT = "Diesen Anzeigenamen gibt es schon. Bitte einen anderen wählen."
 TEXT_NAME_LAENGE = f"Der Anzeigename braucht 1 bis {ANZEIGENAME_MAX} Zeichen."
 TEXT_NAME_ZEICHEN = "Der Anzeigename darf keine Steuerzeichen und keines dieser Zeichen enthalten: < > & \" '"
-TEXT_PASSWORT_KURZ = f"Das Passwort braucht mindestens {PASSWORT_MIN} Zeichen."
+TEXT_PASSWORT_REGELN = "Mindestens {min} Zeichen{mit}."
+TEXT_PASSWORT_MIT = ", mit {arten}"
+TEXT_PASSWORT_ARTEN = {"gross": "Großbuchstaben", "klein": "Kleinbuchstaben", "zahl": "Zahl", "sonder": "Sonderzeichen"}
+TEXT_GROSS_UND_KLEIN = "Groß- und Kleinbuchstaben"
+TEXT_PASSWORT_LAENGE = f"Die Mindestlänge braucht eine ganze Zahl von 1 bis {PASSWORT_LAENGE_MAX}."
 TEXT_PASSWORT_UNGLEICH = "Die beiden Passwörter sind verschieden."
 TEXT_CODE_HINWEIS = "Noch kein Passwort? Dann hier den Einmal-Code eingeben. Den bekommst du von einer Person, die hier verwaltet."
 TEXT_JSON = "Content-Type application/json erwartet"
@@ -303,7 +346,7 @@ TEXT_ZU_GROSS = "Anfrage zu groß (höchstens 8 MB)"
 TEXT_NICHT_ERREICHBAR = "Der Dienst startet gerade. Bitte gleich noch einmal versuchen."
 TEXT_BESCHAEFTIGT = "Gerade viel zu tun. Bitte gleich noch einmal versuchen."
 TEXT_NUR_LESEN = "Hier geht nur Lesen."
-TEXT_INTERN_TOKEN = "Für diesen Anschluss fehlt das Token (Authorization: Bearer, siehe PFOERTNER_INTERN_TOKEN)."
+TEXT_INTERN_TOKEN = "Für diesen Anschluss fehlt das Token (Authorization: Bearer, siehe ANMELDEDIENST_INTERN_TOKEN)."
 TEXT_INTERN = "Interner Fehler"
 LOG_SMTP_KAPUTT = "Anmeldedienst: E-Mail-Versand aus: {grund}"
 LOG_SMTP_AUS = "Anmeldedienst: E-Mail-Versand ausgeschaltet"
@@ -311,7 +354,8 @@ LOG_VORLAGEN = "Anmeldedienst: SMTP-Vorlagen in {datei} nicht gelesen ({grund}),
 TEXT_VORLAGE = "Vorlage ungültig: {feld}"
 LOG_MAIL_AN = "Anmeldedienst: E-Mail-Versand eingerichtet ({art} zu {host}:{port})"
 LOG_MAIL_FEHLER = "Anmeldedienst: E-Mail nicht verschickt ({fehler})"
-LOG_AUSSTEHEND_VOLL = "Anmeldedienst: zu viele Anlagen warten auf ihre Bestätigung, die älteste verdrängt"
+LOG_AUSSTEHEND_VOLL = "Anmeldedienst: zu viele Anlagen warten auf ihre Bestätigung, neue Anlage ohne Mail verworfen"
+LOG_ANLAGE_MAILS_VOLL = "Anmeldedienst: Grenze für Bestätigungsmails je Stunde erreicht, neue Anlage ohne Mail verworfen"
 LOG_MAIL_VOLL = "Anmeldedienst: zu viele E-Mails auf einmal, ein Auftrag verworfen"
 TEXT_SMTP_ART = "Die Verschlüsselung muss SSL/TLS oder STARTTLS sein."
 TEXT_SMTP_HOST = "Der SMTP-Server braucht einen Namen oder eine IP-Adresse, ohne https://, Pfad und Leerzeichen."
@@ -378,9 +422,9 @@ $link
 
 Der Link gilt $minuten Minuten und nur einmal. Hast du nichts angefordert, ignoriere diese Mail; dein Passwort bleibt dann, wie es ist.
 """)
-TEXT_PROXY_LEER = ("Anmeldedienst: PFOERTNER_PROXY ist nicht gesetzt. Steht ein Proxy davor, seine Adresse eintragen: sonst zählen Sperren "
+TEXT_PROXY_LEER = ("Anmeldedienst: ANMELDEDIENST_PROXY ist nicht gesetzt. Steht ein Proxy davor, seine Adresse eintragen: sonst zählen Sperren "
                    "für alle zusammen und /health nennt auch von innen nur Status und Version.")
-TEXT_PROXY_FEHLT = ("Anmeldedienst: Anfragen kommen über einen Proxy, PFOERTNER_PROXY ist aber nicht gesetzt. "
+TEXT_PROXY_FEHLT = ("Anmeldedienst: Anfragen kommen über einen Proxy, ANMELDEDIENST_PROXY ist aber nicht gesetzt. "
                     "Sperren zählen dann für alle zusammen.")
 TEXT_UEBERNAHME = "Erwartet: benutzer=ordner[@anschluss], Ordner absolut, ohne .., unter {wurzeln}."
 # Der Code selbst steht nie im Protokoll des Dienstes (Docker-Log, lange lesbar): nur der Befehl, der ihn auf seiner eigenen Konsole zeigt
@@ -395,10 +439,11 @@ TEXT_NICHT_GELOESCHT = "Dieser Ordner gehört zu keiner gelöschten Person."
 TEXT_PERSON_GESPERRT = "Diese Person ist gesperrt. Bitte bei einer Person melden, die hier verwaltet."
 TEXT_GERAET_NAME = f"Der Gerätename braucht 1 bis {GERAET_NAME_MAX} Zeichen, ohne Steuerzeichen und ohne < > & \" '"
 TEXT_GERAET_UNBEKANNT = "Dieses Gerät gibt es nicht."
+TEXT_SITZUNG_UNBEKANNT = "Diese Anmeldung gibt es nicht mehr."
+LOG_GERAET_ZULETZT = "Anmeldedienst: „zuletzt aktiv“ eines Geräts nicht geschrieben ({fehler})"
 TEXT_GERAET_UNGUELTIG = "Dieses Gerät ist nicht mehr angemeldet. Bitte neu anmelden."
 TEXT_ZWEI_LISTEN = (f"Im Datenordner liegen {PERSONEN_DATEI} und {PERSONEN_DATEI_ALT}. Nur eine darf bleiben: "
                     "bitte die nicht benutzte beiseitelegen, dann neu starten.")
-TEXT_UMGEBUNG_DOPPELT = "Hinweis: {neu} und {alt} sind verschieden gesetzt; es gilt {neu}."
 TEXT_UMZUG_FERTIG = "Umzug fertig: {liste} ist da. Nichts mehr zu tun."
 TEXT_UMZUG_PROBE = "Probe: Es wird nichts geändert. Ohne --probe würde der Umzug:"
 TEXT_UMZUG_PERSON = "{benutzer} ({kennung}): {alt} -> {neu} kopieren ({dateien} Dateien, {bytes} Bytes), alter Ordner bleibt"
@@ -408,6 +453,7 @@ TEXT_UMZUG_LAEUFT = "Der Anmeldedienst läuft noch (Anschluss {ports} belegt). E
 LOG_INTERN_BELEGT = "Anmeldedienst: interner Anschluss {anschluss} von {kennung} nicht frei ({fehler}), interner Zugang aus"
 LOG_SPERREN_NICHT_GESCHRIEBEN = "Anmeldedienst: Sperren nicht gespeichert ({fehler}); sie gelten bis zum nächsten Neustart"
 LOG_ANTWORT_ABGEBROCHEN = "Anmeldedienst: Antwort der App abgebrochen ({fehler})"
+LOG_ANMELDESPERRE_AUF = "Anmeldedienst: Anmeldesperre von {kennung} aufgehoben (Admin {von})"
 LOG_SITZUNG_NICHT_GESCHRIEBEN = "Anmeldedienst: Sitzungsdatei nicht geschrieben ({fehler}), Verlängerung später"
 TEXT_UMZUG_ID = "Eine ID in der Personenliste hat nicht die Form einer ID. Kein Umzug."
 TEXT_UMZUG_ORDNER = "Datenordner {ordner} fehlt, ist ein Verweis oder liegt im Ziel. Kein Umzug."
@@ -456,7 +502,8 @@ NIEMAND_NEU = '<p><a class="knopf" href="/neu">Neu anlegen</a></p>'
 NEU_ZU = f"""<p>{TEXT_NEU_ZU}</p>
 <p><a href="/anmelden">Zurück zur Anmeldung</a></p>"""
 ERSTE = f'<p class="hinweis-gross">{TEXT_ERSTE_PERSON}</p>\n'
-PASSWOERTER = string.Template("""<label for="passwort">Passwort (mindestens $min Zeichen)</label>
+PASSWOERTER = string.Template("""<label for="passwort">Passwort</label>
+<p class="hinweis" id="$regeln_id">$regeln</p>
 <input id="passwort" name="passwort" type="password" autocomplete="new-password" minlength="$min" required$passwort_extra>
 <label for="passwort2">Passwort wiederholen</label>
 <input id="passwort2" name="passwort2" type="password" autocomplete="new-password" minlength="$min" required>
@@ -525,10 +572,11 @@ MELDUNG_ID = "meldung"
 MELDUNG = string.Template(f'<p class="meldung" role="alert" id="{MELDUNG_ID}">$text</p>\n')
 BENUTZER_HINWEIS_ID = "benutzer-hinweis"
 PASSWORT_HINWEIS_ID = "passwort-hinweis"
+PASSWORT_REGELN_ID = "passwort-regeln"
 # Feld, an dem eine Meldung beim Neu anlegen hängt (Fokus, aria-invalid); alle übrigen Meldungen betreffen den Benutzernamen.
 # Neu anlegen ist ohne Anmeldung offen: dort heißt „vergeben“ nur „kann man nicht nehmen“ (keine Aufzählung von Namen und Adressen)
 NICHT_FREI = {TEXT_BENUTZER_DOPPELT: TEXT_BENUTZER_NICHT_FREI, TEXT_MAIL_DOPPELT: TEXT_MAIL_NICHT_FREI}
-FEHLER_FELD = {TEXT_PASSWORT_KURZ: "passwort", TEXT_PASSWORT_UNGLEICH: "passwort",
+FEHLER_FELD = {TEXT_PASSWORT_UNGLEICH: "passwort",
                TEXT_NAME_DOPPELT: "anzeige", TEXT_NAME_LAENGE: "anzeige", TEXT_NAME_ZEICHEN: "anzeige",
                TEXT_MAIL: "mail", TEXT_MAIL_NICHT_FREI: "mail", TEXT_MAIL_PFLICHT: "mail"}
 
@@ -564,26 +612,55 @@ class KeinAdmin(Ungueltig):
 
 # --- Personenliste -------------------------------------------------------------------------------------------------------------
 
-def personen_datei(daten: str) -> str:
-    """Pfad der Personenliste im Ordner daten: anmeldedienst.json, sonst eine vorhandene pfoertner.json (Bestand; „umziehen“ lässt sie liegen), sonst die neue.
+def personen_datei(daten: str, umbenennen: bool = True) -> str:
+    """Pfad der Personenliste im Ordner daten (anmeldedienst.json). Liegt dort nur die Liste unter altem Namen (PERSONEN_DATEI_ALT), heißt sie danach
+    anmeldedienst.json (os.replace, Inhalt unverändert); lässt sich der Ordner nicht ändern, gilt die alte weiter, bis er es wieder ist.
+    umbenennen=False (Probe): nur den Pfad bestimmen, nichts im Ordner ändern.
     Dienst und Befehle nutzen nur diese Funktion, damit sie dieselbe Datei wählen. Ungueltig, wenn beide da sind: Raten könnte Personen verlieren."""
     neu, alt = os.path.join(daten, PERSONEN_DATEI), os.path.join(daten, PERSONEN_DATEI_ALT)
-    if os.path.exists(neu) and os.path.exists(alt):
+    if not os.path.exists(alt):
+        return neu
+    if os.path.exists(neu):
         raise Ungueltig(TEXT_ZWEI_LISTEN)
-    return alt if os.path.exists(alt) else neu
+    if not umbenennen:
+        return alt
+    try:
+        os.replace(alt, neu)
+    except OSError:         # schreibgeschützter Ordner: die alte Liste gilt weiter; hat ein zweiter Prozess gerade umbenannt, die neue
+        return neu if os.path.exists(neu) else alt
+    return neu
 
 
 def liste_lesen(pfad: str) -> dict:
     """Die ganze Liste: „personen“, „geloescht“ (IDs, die nie wieder vergeben werden), „geloescht_ordner“ (Datenordner gelöschter Personen,
-    die PFOERTNER_UEBERNAHME nicht wieder anlegt) und, wenn gesetzt, „neu_anlegen_offen“. Fehlt die Datei, ist sie leer."""
+    die ANMELDEDIENST_UEBERNAHME nicht wieder anlegt) und, wenn gesetzt, „neu_anlegen_offen“ und „passwort_regeln“. Fehlt die Datei, ist sie leer."""
     try:
-        with open(pfad, encoding="utf-8") as f:
-            daten = json.load(f)
+        daten = _beharrlich(lambda: _json_datei(pfad))
     except FileNotFoundError:
         daten = {}
     for feld in ("personen", "geloescht", "geloescht_ordner"):
         daten.setdefault(feld, [])
     return daten
+
+
+def _json_datei(pfad: str):
+    """Inhalt einer JSON-Datei."""
+    with open(pfad, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _beharrlich(zugriff):
+    """zugriff() mit Wiederholung bei PermissionError bis LISTE_ZUGRIFF_FRIST: Windows verweigert open und os.replace, solange ein anderer
+    Faden die Liste gerade liest oder ersetzt (sonst ginge in der Post still eine Anlage samt Mail verloren). -> was zugriff liefert;
+    PermissionError nach der Frist."""
+    ende = time.monotonic() + LISTE_ZUGRIFF_FRIST
+    while True:
+        try:
+            return zugriff()
+        except PermissionError:
+            if time.monotonic() > ende:
+                raise
+            time.sleep(SPERRE_TAKT)
 
 
 @contextlib.contextmanager
@@ -592,7 +669,7 @@ def liste_sperre(pfad: str):
     Wartet, bis sie frei ist; eine Sperre älter als SPERRE_ALT entfernt sie (Rest eines abgestürzten Prozesses). Nie verschachteln:
     Der Thread würde auf sich selbst warten. Fehler: OSError, wenn die Sperre nicht anzulegen ist."""
     sperre = pfad + SPERRE_ENDUNG
-    os.makedirs(os.path.dirname(os.path.abspath(pfad)), exist_ok=True)
+    os.makedirs(os.path.dirname(os.path.abspath(pfad)), mode=ORDNER_RECHTE, exist_ok=True)
     ende = time.monotonic() + 2 * SPERRE_ALT
     while True:
         try:
@@ -636,14 +713,14 @@ def personen_lesen(pfad: str) -> list:
 def liste_schreiben(pfad: str, daten: dict) -> None:
     """Schreibt die Liste atomar (erst Temp-Datei im selben Ordner, dann umbenennen), nur für den Besitzer lesbar."""
     ordner = os.path.dirname(os.path.abspath(pfad))
-    os.makedirs(ordner, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=ordner, prefix="." + os.path.splitext(os.path.basename(pfad))[0] + "-")   # .anmeldedienst-…, .pfoertner-… bzw. .sitzungen-…
+    os.makedirs(ordner, mode=ORDNER_RECHTE, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=ordner, prefix="." + os.path.splitext(os.path.basename(pfad))[0] + "-")   # .anmeldedienst-… bzw. .sitzungen-…
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(daten, f, ensure_ascii=False, indent=1)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temp, pfad)
+        _beharrlich(lambda: os.replace(temp, pfad))
     except BaseException:
         if os.path.exists(temp):
             os.unlink(temp)
@@ -673,17 +750,43 @@ def passwort_pruefen(person, passwort: str) -> bool:
     return passt and p is person
 
 
-def passwort_gueltig(passwort: str) -> None:
-    """Mindestlänge des Passworts, sonst Ungueltig."""
-    if len(passwort) < PASSWORT_MIN:
-        raise Ungueltig(TEXT_PASSWORT_KURZ)
+def passwort_regeln(liste: dict) -> dict:
+    """Die geltenden Passwort-Regeln aus der Personenliste: je Wert der eingestellte, wenn gültig (min ganze Zahl 1 bis PASSWORT_LAENGE_MAX,
+    Zeichenarten true/false), sonst der Wert ab Werk. -> {"min", "gross", "klein", "zahl", "sonder"}."""
+    roh = liste.get(PASSWORT_REGELN)
+    roh = roh if isinstance(roh, dict) else {}
+    return {feld: roh[feld] if _regelwert_gueltig(feld, roh.get(feld)) else werk for feld, werk in PASSWORT_REGELN_WERK.items()}
 
 
-def neues_passwort(eins: str, zwei: str) -> str:
-    """Zweimal eingegebenes neues Passwort: gleich und lang genug, sonst Ungueltig. -> das Passwort."""
+def _regelwert_gueltig(feld: str, wert) -> bool:
+    """Ist wert ein erlaubter Wert für die Regel feld? min: int (kein bool) von 1 bis PASSWORT_LAENGE_MAX, sonst genau true oder false."""
+    if feld == "min":
+        return type(wert) is int and 1 <= wert <= PASSWORT_LAENGE_MAX
+    return isinstance(wert, bool)
+
+
+def passwort_regeln_text(regeln: dict) -> str:
+    """Die Regeln kurz und deutsch, etwa „Mindestens 12 Zeichen, mit Groß- und Kleinbuchstaben, Zahl und Sonderzeichen.“"""
+    arten = [TEXT_PASSWORT_ARTEN[a] for a in PASSWORT_ZEICHENARTEN if regeln[a]]
+    if regeln["gross"] and regeln["klein"]:
+        arten[:2] = [TEXT_GROSS_UND_KLEIN]
+    mit = TEXT_PASSWORT_MIT.format(arten=" und ".join(filter(None, (", ".join(arten[:-1]), arten[-1])))) if arten else ""
+    return TEXT_PASSWORT_REGELN.format(min=regeln["min"], mit=mit)
+
+
+def passwort_gueltig(passwort: str, regeln: dict = PASSWORT_REGELN_WERK) -> None:
+    """Prüft ein neues Passwort gegen die Regeln (Länge, je eingeschaltete Zeichenart mindestens ein Zeichen; Sonderzeichen ist alles außer
+    Buchstaben und Ziffern). Wiederholungen und angehängte Zahlen sind erlaubt. Gespeicherte Passwörter prüft es nie.
+    Fehler: Ungueltig mit passwort_regeln_text."""
+    if len(passwort) < regeln["min"] or not all(any(map(pruefe, passwort)) for art, pruefe in PASSWORT_ZEICHENARTEN.items() if regeln[art]):
+        raise Ungueltig(passwort_regeln_text(regeln))
+
+
+def neues_passwort(eins: str, zwei: str, regeln: dict = PASSWORT_REGELN_WERK) -> str:
+    """Zweimal eingegebenes neues Passwort: gleich und nach den Regeln erlaubt (passwort_gueltig), sonst Ungueltig. -> das Passwort."""
     if eins != zwei:
         raise Ungueltig(TEXT_PASSWORT_UNGLEICH)
-    passwort_gueltig(eins)
+    passwort_gueltig(eins, regeln)
     return eins
 
 
@@ -809,7 +912,7 @@ def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str
     mail: freiwillige E-Mail-Adresse zum Anmelden (neue_mail); bestaetigt: sie ist per Link bestätigt (mail_bestaetigt).
     passwort darf auch der fertige Hash sein (dict aus passwort_hash, aufbewahrt bis zur Bestätigung per Mail). -> die neue Person; Ungueltig bei Regelverstoß."""
     if isinstance(passwort, str):
-        passwort_gueltig(passwort)
+        passwort_gueltig(passwort, passwort_regeln(liste_lesen(pfad)))
     geheim = ({"passwort_offen": True} if passwort is None else dict(passwort) if isinstance(passwort, dict)
               else passwort_hash(passwort, runden))       # rechnen vor der Sperre: sie hält nur kurz
     if passwort is None and einmal_hash:
@@ -847,7 +950,7 @@ def person_anlegen(pfad: str, benutzer: str, ordner: str, passwort, anzeige: str
 
 
 def _uebernahme_eintrag(eintrag: str, wurzeln: list) -> tuple:
-    """Ein Eintrag von PFOERTNER_UEBERNAHME „benutzer=ordner[@anschluss][!admin]“ -> (benutzer, ordner, interner Anschluss oder None, admin).
+    """Ein Eintrag von ANMELDEDIENST_UEBERNAHME „benutzer=ordner[@anschluss][!admin]“ -> (benutzer, ordner, interner Anschluss oder None, admin).
     Der Ordner muss absolut sein, ohne .., und echt unter einer der Wurzeln liegen; sonst Ungueltig."""
     admin = eintrag.endswith(ADMIN_ZUSATZ)
     benutzer, gleich, ordner = eintrag.removesuffix(ADMIN_ZUSATZ).partition("=")
@@ -873,7 +976,7 @@ def _echt_unter(ordner: str, wurzel: str) -> bool:
 
 
 def uebernehmen(pfad: str, eintraege: str, wurzeln: list, profile: str = "") -> list:
-    """PFOERTNER_UEBERNAHME beim Start: legt jeden Benutzer, den es noch nicht gibt, wie „person-anlegen … --passwort-beim-ersten-login“ an
+    """ANMELDEDIENST_UEBERNAHME beim Start: legt jeden Benutzer, den es noch nicht gibt, wie „person-anlegen … --passwort-beim-ersten-login“ an
     (Anzeigename = Benutzername). Vorhandene bleiben unverändert, auch Ordner und interner Anschluss; nur wenn es keinen nicht gesperrten Admin gibt,
     macht „!admin“ auch einen vorhandenen mit genau diesem Ordner zum Admin und hebt seine Sperre auf. Nennt kein Eintrag „!admin“, wird wie überall die erste Person Admin.
     Ordner gelöschter Personen („geloescht_ordner“) legt sie nicht wieder an, sonst käme eine gelöschte Person mit jedem Neustart zurück.
@@ -912,7 +1015,7 @@ def profile_kopieren(vorlage: str, ordner: str) -> None:
     if not vorlage or not os.path.isdir(vorlage):
         return
     ziel = os.path.join(ordner, PROFIL_ORDNER)
-    os.makedirs(ziel, exist_ok=True)
+    os.makedirs(ziel, mode=ORDNER_RECHTE, exist_ok=True)
     for name in sorted(os.listdir(vorlage)):
         quelle = os.path.join(vorlage, name)
         if name.endswith(".json") and os.path.isfile(quelle) and not os.path.exists(os.path.join(ziel, name)):
@@ -935,7 +1038,7 @@ def passwort_setzen(pfad: str, kennung: str, passwort: str, runden: int = RUNDEN
     """Neues Passwort mit neuem Salz; bestehende Sitzungen der Person werden damit ungültig, offener Merker und Einmal-Code fallen weg.
     nur_offen: nur, wenn noch kein Passwort festgelegt ist (erstes Anmelden), sonst Ungueltig; hat die Person einen Einmal-Code, muss code
     passen (geprüft auf der frisch gelesenen Liste, sonst CodeFalsch). -> die geänderte Person."""
-    passwort_gueltig(passwort)
+    passwort_gueltig(passwort, passwort_regeln(liste_lesen(pfad)))
     return passwort_eintragen(pfad, kennung, passwort_hash(passwort, runden), nur_offen, code)
 
 
@@ -953,8 +1056,9 @@ def passwort_eintragen(pfad: str, kennung: str, neu: dict, nur_offen: bool = Fal
 
 
 def _passwort_ersetzen(person: dict, neu: dict) -> None:
-    """Trägt den fertigen Hash ein; offener Merker, Einmal-Code und ein Link „Passwort vergessen“ fallen weg (jedes neue Passwort entwertet ihn)."""
-    for feld in ("passwort_offen", "einmal_hash", "einmal_bis", FELD_ZURUECKSETZEN):
+    """Trägt den fertigen Hash ein; offener Merker, Einmal-Code und ein Link „Passwort vergessen“ fallen weg (jedes neue Passwort entwertet ihn),
+    ebenso die Geräte: ihre Schlüssel gelten mit dem neuen Salz ohnehin nicht mehr, Art und „zuletzt aktiv“ bleiben so nicht länger liegen."""
+    for feld in ("passwort_offen", "einmal_hash", "einmal_bis", FELD_ZURUECKSETZEN, "geraete"):
         person.pop(feld, None)
     person.update(neu)
 
@@ -1016,6 +1120,18 @@ def _ausstehend_einloesen(daten: dict, token: str):
     if eintrag is not None:
         offen[:] = [a for a in offen if a["mail"] != eintrag["mail"]]
     return eintrag
+
+
+def _ausstehend_fehlversuch(daten: dict, token: str) -> None:
+    """Unter der Sperrdatei: falsches Passwort am Link einer wartenden Anlage zählt in ihr mit; ab MAIL_NEU_FEHLER_MAX ist sie verworfen
+    (sonst ließe sich ein abgefangener Link über viele Adressen hinweg gegen das Passwort durchprobieren, sperre_link zählt nur je Adresse)."""
+    offen = _ausstehende(daten)
+    eintrag = person_zum_link(offen, FELD_LINK, token)
+    if eintrag is None:
+        return
+    eintrag["fehler"] = eintrag.get("fehler", 0) + 1
+    if eintrag["fehler"] >= MAIL_NEU_FEHLER_MAX:
+        offen.remove(eintrag)
 
 
 def _still(arbeit) -> None:
@@ -1108,7 +1224,7 @@ def person_loeschen(pfad: str, kennung: str, letzten_pruefen: bool = False) -> d
 
 
 def uebernahme_freigeben(pfad: str, ordner: str) -> None:
-    """Notausgang: nimmt einen Ordner aus „geloescht_ordner“, damit PFOERTNER_UEBERNAHME ihn wieder anlegt. Ungueltig, wenn er dort nicht steht."""
+    """Notausgang: nimmt einen Ordner aus „geloescht_ordner“, damit ANMELDEDIENST_UEBERNAHME ihn wieder anlegt. Ungueltig, wenn er dort nicht steht."""
     ordner = os.path.normpath(ordner)
 
     def freigeben(daten):
@@ -1302,12 +1418,12 @@ def geraet_name_pruefen(name) -> str:
     return name
 
 
-def geraet_anlegen(pfad: str, kennung: str, name: str, salz: str) -> tuple:
+def geraet_anlegen(pfad: str, kennung: str, name: str, salz: str, art: str = ART_APP_SONST) -> tuple:
     """Neuer Geräte-Schlüssel für die Person, gebunden an ihr Salz bei der Prüfung des Passworts. Gespeichert wird nur sein sha256;
     höchstens GERAETE_MAX je Person (das älteste fällt weg). PasswortGeaendert, wenn sich Passwort oder Sperre seit der Prüfung geändert haben.
-    -> (Schlüssel, Geräte-ID)."""
+    art: grobe Art (ART_APP). -> (Schlüssel, Geräte-ID)."""
     schluessel = secrets.token_urlsafe(32)
-    neu = {"id": uuid.uuid4().hex, "name": name, "hash": schluessel_hash(schluessel), "salz": salz, "seit": time.strftime("%Y-%m-%d")}
+    neu = {"id": uuid.uuid4().hex, "name": name, "hash": schluessel_hash(schluessel), "salz": salz, "seit": time.strftime(ZEIT_FORMAT), "art": art}
 
     def aendern(person, _personen):
         """Hängt das neue Gerät an (höchstens GERAETE_MAX); gesperrt oder Passwort inzwischen geändert: PasswortGeaendert."""
@@ -1329,6 +1445,35 @@ def geraet_entfernen(pfad: str, kennung: str, geraet_id: str) -> None:
     _aendern(pfad, kennung, aendern)
 
 
+def geraete_leeren(pfad: str, kennung: str) -> None:
+    """Entfernt alle Geräte der Person; ihre Schlüssel gelten sofort nicht mehr. Ungueltig, wenn es die Person nicht gibt."""
+    def aendern(person, _personen):
+        """Nimmt die Geräteliste weg."""
+        person.pop("geraete", None)
+    _aendern(pfad, kennung, aendern)
+
+
+def geraet_zuletzt_setzen(pfad: str, kennung: str, geraet_id: str, zeit: int) -> None:
+    """Trägt „zuletzt aktiv“ (Unix-Zeit) beim Gerät ein; ist es inzwischen weg, bleibt alles, wie es ist."""
+    def aendern(person, _personen):
+        """Setzt das Feld beim Gerät mit dieser ID, falls es noch da ist."""
+        for g in person.get("geraete", []):
+            if g["id"] == geraet_id:
+                g["zuletzt"] = zeit
+    _aendern(pfad, kennung, aendern)
+
+
+def art_aus_ua(ua: str) -> str:
+    """Art einer Browser-Sitzung grob aus dem User-Agent, z. B. „Browser · Chrome · Windows“: nur Namen aus UA_BROWSER und UA_SYSTEM, nie der Rohtext."""
+    teile = [next((name for merkmal, name in liste if merkmal in ua), "") for liste in (UA_BROWSER, UA_SYSTEM)]
+    return " · ".join([ART_BROWSER, *filter(None, teile)])
+
+
+def zeit_text(zeit: float) -> str:
+    """Unix-Zeit als Text für die Liste „Angemeldete Geräte“ (ZEIT_FORMAT, Ortszeit)."""
+    return time.strftime(ZEIT_FORMAT, time.localtime(zeit))
+
+
 def bekannt_marke(person: dict, ablauf: int) -> str:
     """Marke „bekannter Browser“ für die Person bis ablauf (Unix-Zeit): HMAC über ID und Ablauf mit dem Passwort-Hash als Schlüssel.
     So braucht sie keine Datei, überlebt einen Neustart und gilt nach einem neuen Passwort nicht mehr."""
@@ -1345,9 +1490,10 @@ def bekannt_marke_gueltig(person, wert: str) -> bool:
     return hmac.compare_digest(bekannt_marke(person, int(teile[1])), wert)
 
 
-def sitzungen_laden(pfad: str) -> dict:
+def sitzungen_laden(pfad: str, angaben: dict = None) -> dict:
     """Sitzungen aus der Datei: {sha256: (kennung, salz, ablauf, beginn)}, ohne abgelaufene und ohne ungültige Einträge,
-    je Person höchstens SITZUNGEN_JE_PERSON (die neuesten). Fehlt die Datei oder ist sie kaputt: leer (kein Absturz)."""
+    je Person höchstens SITZUNGEN_JE_PERSON (die neuesten). Fehlt die Datei oder ist sie kaputt: leer (kein Absturz).
+    angaben: dict, das die gültigen Zusatzfelder (SITZUNG_ANGABEN) der behaltenen Sitzungen bekommt; ältere Dateien haben keine."""
     try:
         with open(pfad, encoding="utf-8") as f:
             daten = json.load(f)
@@ -1358,7 +1504,17 @@ def sitzungen_laden(pfad: str) -> dict:
     jetzt = time.time()
     sitzungen = {k: (s["kennung"], s["salz"], s["ablauf"], s["beginn"]) for k, s in daten.items()
                  if SITZUNG_SCHLUESSEL.fullmatch(k) and _sitzung_eintrag_gueltig(s) and s["ablauf"] > jetzt}
-    return _je_person_begrenzen(sitzungen)
+    sitzungen = _je_person_begrenzen(sitzungen)
+    if angaben is not None:
+        angaben.update({k: {f: daten[k][f] for f in SITZUNG_ANGABEN} for k in sitzungen if _sitzung_angaben_gueltig(daten[k])})
+    return sitzungen
+
+
+def _sitzung_angaben_gueltig(eintrag: dict) -> bool:
+    """Haben die Zusatzfelder einer Sitzung die richtige Form (id wie GERAET_ID, art kurzer Text, zuletzt Zahl)?"""
+    zuletzt = eintrag.get("zuletzt")
+    return (isinstance(eintrag.get("id"), str) and bool(GERAET_ID.fullmatch(eintrag["id"])) and isinstance(eintrag.get("art"), str)
+            and len(eintrag["art"]) <= GERAET_NAME_MAX and isinstance(zuletzt, (int, float)) and not isinstance(zuletzt, bool))
 
 
 def _sitzung_eintrag_gueltig(eintrag) -> bool:
@@ -1377,17 +1533,18 @@ def _je_person_begrenzen(sitzungen: dict) -> dict:
     return behalten
 
 
-def sitzungen_schreiben(pfad: str, sitzungen: dict) -> None:
-    """Schreibt die Sitzungen atomar und nur für den Besitzer lesbar (wie die Liste)."""
-    liste_schreiben(pfad, {k: {"kennung": s[0], "salz": s[1], "ablauf": s[2], "beginn": s[3]} for k, s in sitzungen.items()})
+def sitzungen_schreiben(pfad: str, sitzungen: dict, angaben: dict = None) -> None:
+    """Schreibt die Sitzungen atomar und nur für den Besitzer lesbar (wie die Liste), mit ihren Zusatzfeldern aus angaben, soweit vorhanden."""
+    angaben = angaben or {}
+    liste_schreiben(pfad, {k: {"kennung": s[0], "salz": s[1], "ablauf": s[2], "beginn": s[3], **angaben.get(k, {})} for k, s in sitzungen.items()})
 
 
 def passwort_oeffnen(pfad: str, kennung: str, einmal_hash: str) -> dict:
     """Passwort zurücksetzen: Hash und Salz fallen weg, die Person legt beim nächsten Anmelden ein neues fest, aber nur mit dem Einmal-Code
     zu einmal_hash (sonst könnte das jeder, der die Anmeldeseite erreicht). Alte Sitzungen gelten damit nicht mehr."""
     def aendern(person, _personen):
-        """Löscht Hash, Salz und Runden und merkt den Einmal-Code für das neue Passwort."""
-        for feld in ("salz", "hash", "runden", FELD_ZURUECKSETZEN):
+        """Löscht Hash, Salz, Runden und die Geräte (ihre Schlüssel gelten ohne Salz nicht mehr) und merkt den Einmal-Code für das neue Passwort."""
+        for feld in ("salz", "hash", "runden", FELD_ZURUECKSETZEN, "geraete"):
             person.pop(feld, None)
         person.update(passwort_offen=True, **code_felder(einmal_hash))
     return _aendern(pfad, kennung, aendern)
@@ -1402,8 +1559,8 @@ def _ohne_hop(kopf: list) -> list:
 
 
 def dienst_koepfe(wert: str) -> dict:
-    """Beide Köpfe des Dienstes (neu und alt) mit demselben Wert („anmeldung“ oder „geraet-ungueltig“) für eine 401."""
-    return {KOPF_DIENST: wert, KOPF_DIENST_ALT: wert}
+    """Kopf des Dienstes mit dem Wert („anmeldung“ oder „geraet-ungueltig“) für eine 401."""
+    return {KOPF_DIENST: wert}
 
 
 def kopf_weitergeben(kopf: list, ohne_cookie: bool = False) -> list:
@@ -1921,6 +2078,15 @@ class Sperre:
         if alt and alt[1] and self.gemerkt:
             self.gemerkt()
 
+    def aufheben(self, passt) -> None:
+        """Entfernt Zähler und Sperre aller Schlüssel, für die passt(schluessel) gilt; war eine gesetzte Sperre dabei, gemerkt (sonst lüde ein
+        Neustart sie aus SPERREN_DATEI wieder)."""
+        jetzt = self.uhr()
+        with self.lock:
+            weg = [self.eintraege.pop(k) for k in [k for k in self.eintraege if passt(k)]]
+        if any(e[1] > jetzt for e in weg) and self.gemerkt:
+            self.gemerkt()
+
     def gesetzte(self) -> dict:
         """Die gesetzten Sperren zum Speichern: {Schlüssel: [Anzahl, bis, letzter Versuch]} (Wanduhr), abgelaufene nicht."""
         jetzt = self.uhr()
@@ -1944,17 +2110,18 @@ class Sperre:
 class Server(ThreadingHTTPServer):
     """ThreadingHTTPServer mit fester Zahl an Plätzen: Ist keiner frei, schließt er die neue Verbindung sofort, statt je Verbindung einen Thread zu starten."""
     daemon_threads = True
+    allow_reuse_address = ANSCHLUSS_WIEDERVERWENDEN         # unter Windows könnte sonst ein anderes Programm den Anschluss mitbenutzen
 
     def __init__(self, adresse, handler, proxy: str = ""):
         """Wie ThreadingHTTPServer, dazu MAX_VERBINDUNGEN Plätze und die Zahl offener Verbindungen je Gegenstelle (adresse_kuerzen).
-        proxy: Adresse des eigenen Proxys (PFOERTNER_PROXY); über ihn kommen alle, für ihn gilt die Grenze je Gegenstelle nicht."""
+        proxy: Adresse des eigenen Proxys (ANMELDEDIENST_PROXY); über ihn kommen alle, für ihn gilt die Grenze je Gegenstelle nicht."""
         super().__init__(adresse, handler)
         self.plaetze = threading.BoundedSemaphore(MAX_VERBINDUNGEN)
         self.proxy, self.offen, self.offen_lock = proxy, {}, threading.Lock()
 
     def _zu_viele(self, gegenstelle: str, wer: str) -> bool:
         """Unter offen_lock: Sind nur noch RESERVE Plätze frei und hat wer schon JE_GEGENSTELLE? Erst dann greift die Grenze, damit eine
-        Gegenstelle, die sofort neu verbindet, nicht alle Plätze belegt; ein Proxy ohne PFOERTNER_PROXY behält bis dahin alle Plätze."""
+        Gegenstelle, die sofort neu verbindet, nicht alle Plätze belegt; ein Proxy ohne ANMELDEDIENST_PROXY behält bis dahin alle Plätze."""
         return (gegenstelle != self.proxy and self.offen.get(wer, 0) >= JE_GEGENSTELLE
                 and sum(self.offen.values()) >= MAX_VERBINDUNGEN - RESERVE)
 
@@ -2004,7 +2171,8 @@ class Anmeldedienst:
         E-Mail-Versand: self.smtp liest die Einrichtung aus daten/smtp.json bei jeder Änderung neu (wirkt ohne Neustart); die Post läuft immer im Hintergrund.
         proxy: Adresse des eigenen Proxys; nur von ihm gilt X-Forwarded-For für Sperren und Ratenbegrenzung.
         papierkorb: Ordner für die Daten gelöschter Personen. self.personen: Personen, deren Dienst läuft (gesperrte nicht).
-        intern_token: leer oder das Token, das die internen Anschlüsse verlangen (PFOERTNER_INTERN_TOKEN, S14)."""
+        intern_token: das Token, das die internen Anschlüsse verlangen (ANMELDEDIENST_INTERN_TOKEN, S14); leer: zufällig erzeugt, nur im Speicher
+        (D1: lauscht der interne Anschluss im Container auf 0.0.0.0, darf er nie ohne Token offen sein)."""
         self.liste = personen_datei(daten)
         # per Befehl Angelegte und Gelöschte wirken nach einem Neustart
         self.personen = [p for p in personen_lesen(self.liste) if not p.get("gesperrt")]
@@ -2012,11 +2180,13 @@ class Anmeldedienst:
         self.app, self.sicher, self.neustart_pause = app, sicher, NEUSTART_PAUSE
         self.personen_ordner, self.profile = os.path.abspath(personen_ordner), profile
         self.sitzungen_datei = os.path.join(daten, SITZUNGEN_DATEI)
-        self.sitzungen, self.lock, self.liste_lock = sitzungen_laden(self.sitzungen_datei), threading.Lock(), threading.Lock()
+        # geraet_zuletzt trägt die Kennung mit: neues Passwort, Sperre und Löschen räumen so auch Geräte ab, die nicht mehr in der Liste stehen
+        self.sitzung_angaben, self.geraet_zuletzt = {}, {}     # {sha256: {id, art, zuletzt}} je Sitzung, {Geräte-ID: (Kennung, Zeit)} (nur im Speicher)
+        self.sitzungen, self.lock, self.liste_lock = sitzungen_laden(self.sitzungen_datei, self.sitzung_angaben), threading.Lock(), threading.Lock()
         self.liste_merker, self.liste_merker_lock = (None, None), threading.Lock()   # (Stand, Liste) für die Lesewege, siehe liste_gelesen
         self.geraete_index = (None, {})                     # (gelesene Liste, {sha256: kennung}): falsche Schlüssel lesen die Datei nicht
         self.gesund_merker = (0.0, None)                    # (Zeit, Werte) des letzten guten /health, siehe gesundheit
-        self.sperren_datei, self.sperren_lock, self.intern_token = os.path.join(daten, SPERREN_DATEI), threading.Lock(), intern_token
+        self.sperren_datei, self.sperren_lock, self.intern_token = os.path.join(daten, SPERREN_DATEI), threading.Lock(), intern_token or secrets.token_urlsafe(INTERN_TOKEN_BYTES)
         self.sperre_person, self.sperre_adresse = Sperre(gemerkt=self._sperren_speichern), Sperre(ADRESSE_GRENZE, gemerkt=self._sperren_speichern)
         self.sperre_gesamt, self.bekannt, self.proxy_gemeldet = Sperre(GESAMT_GRENZE, gemerkt=self._sperren_speichern), {}, False
         self._sperren_laden()
@@ -2027,8 +2197,10 @@ class Anmeldedienst:
         self.sperre_vergessen_adresse = Sperre(VERGESSEN_GRENZE, VERGESSEN_DAUER, VERGESSEN_DAUER, vergessen=VERGESSEN_DAUER)
         self.sperre_vergessen_person = Sperre(VERGESSEN_GRENZE, VERGESSEN_DAUER, VERGESSEN_DAUER, vergessen=VERGESSEN_DAUER)
         self.sperre_link = Sperre(ADRESSE_GRENZE)                     # falsche Links je Adresse, wie Anmeldeversuche
+        self.sperre_abmelden = Sperre(ABMELDEN_GRENZE)                # unbekannte Kennungen je Person beim Abmelden eines Eintrags
         self.daten, self.post = daten, queue.Queue(MAIL_WARTESCHLANGE)
         self.smtp_merker, self.smtp_lock, self.testmail_zeit = (None, (None, "")), threading.Lock(), {}
+        self.anlage_mails = []                              # Zeitpunkte der Bestätigungsmails der letzten ANLAGE_MAILS_DAUER (A3), nur unter liste_lock
         self.smtp_vorlagen = smtp_vorlagen(daten)
         threading.Thread(target=self._post_arbeiten, daemon=True).start()
         self.gross, self.anlage_lock, self.proxy = threading.BoundedSemaphore(GROSS_GLEICHZEITIG), threading.Lock(), proxy
@@ -2068,6 +2240,37 @@ class Anmeldedienst:
         if isinstance(daten, dict):
             for name, sperre in self._gemerkte_sperren().items():
                 sperre.laden(daten.get(name))
+
+    def anmeldesperren(self) -> dict:
+        """Laufende Anmeldesperren für die Verwaltung (Z10): {"namen": [{id, benutzer, anzeige, bis (Sekunden seit 1970), name, gesamt}],
+        "unbekannt": Anzahl gesperrter Namen ohne Person, "adressen": Anzahl gesperrter Adressen}. name: Sperre je eingegebenem Namen und Adresse,
+        gesamt: Sperre über alle Adressen. Nie Adressen, Schlüssel oder Hashes (Datenschutz); unbekannte Namen kennt der Dienst nur als Hash."""
+        personen = personen_lesen(self.liste)
+        zur_person = {schluessel_hash(anmeldename(n)): p["kennung"] for p in personen for n in _anmeldenamen(p) | {p["kennung"]}}
+        zur_person.update({p["kennung"]: p["kennung"] for p in personen})
+        treffer, unbekannt = {}, set()
+        for art, sperre in (("name", self.sperre_person), ("gesamt", self.sperre_gesamt)):
+            for schluessel, eintrag in sperre.gesetzte().items():
+                name = schluessel if schluessel in zur_person else schluessel.removeprefix(NAME_VORSATZ)[:HASH_LAENGE]
+                kennung = zur_person.get(name)
+                if kennung is None:
+                    unbekannt.add(name)
+                    continue
+                zeile = treffer.setdefault(kennung, {"bis": 0, "name": False, "gesamt": False})
+                zeile["bis"], zeile[art] = max(zeile["bis"], -int(-eintrag[1] // 1)), True
+        namen = [{"id": p["kennung"], "benutzer": p["benutzer"], "anzeige": p["anzeigename"], **treffer[p["kennung"]]} for p in personen if p["kennung"] in treffer]
+        return {"namen": namen, "unbekannt": len(unbekannt), "adressen": len(self.sperre_adresse.gesetzte())}
+
+    def anmeldesperre_aufheben(self, kennung: str, von=None) -> None:
+        """Hebt die Sperren nach Fehlversuchen für alle Namen der Person auf (je Name und Adresse, Selbst-Löschen, über alle Adressen) und
+        vermerkt es im Log. Sperren je Adresse bleiben. Ungueltig (TEXT_ID), wenn es die Person nicht gibt."""
+        with self.liste_lock:
+            self._admin_pruefen(von)
+            person = _person(personen_lesen(self.liste), kennung)
+        namen = {schluessel_hash(anmeldename(n)) for n in _anmeldenamen(person) | {kennung}}
+        self.sperre_person.aufheben(lambda k: k == kennung or k[:HASH_LAENGE] in namen)
+        self.sperre_gesamt.aufheben(lambda k: k == kennung or k.removeprefix(NAME_VORSATZ) in namen)   # wie anmeldesperren zuordnet (gesperrte Person, Name vor dem Anlegen)
+        print(LOG_ANMELDESPERRE_AUF.format(kennung=kennung, von=von), flush=True)
 
     def _sperren_speichern(self) -> None:
         """Schreibt alle gesetzten Sperren atomar nach SPERREN_DATEI (nur für den Besitzer lesbar). Ein Schreibfehler hält keine Anmeldung auf:
@@ -2219,7 +2422,7 @@ class Anmeldedienst:
         Hash): leerer Datenordner mit den Profilen aus der Vorlage, Dienst sofort starten (bereit() wartet auf ihn). -> die Person; Ungueltig bei Regelverstoß."""
         def ordner_anlegen(ordner):
             """Legt den Datenordner an und kopiert die Profile hinein (vor dem Start des Dienstes)."""
-            os.makedirs(ordner, exist_ok=True)
+            os.makedirs(ordner, mode=ORDNER_RECHTE, exist_ok=True)
             profile_kopieren(self.profile, ordner)              # vor dem Start: die App liest Profile nur beim Start
         return self._neue_person(benutzer, passwort, ordner_anlegen, anzeige, mail=mail, bestaetigt=bestaetigt)
 
@@ -2229,14 +2432,15 @@ class Anmeldedienst:
         demselben Benutzernamen und Passwort (_anlage_gleich), bekommt sie frühestens nach ERNEUT_NACH einen neuen Link (der alte gilt nicht mehr).
         Andere Angaben ersetzen keine wartende Anlage (N4), sie warten daneben mit eigenem Link, höchstens ANLAGEN_JE_ADRESSE je Adresse; wer zuerst
         bestätigt, bekommt die Adresse (_ausstehend_einloesen). Der Knopf hinter dem Link verlangt das Passwort der Anlage: So bestätigt niemand ein
-        Konto mit fremdem Passwort. Höchstens AUSSTEHEND_MAX warten zugleich, eine neue verdrängt die älteste."""
+        Konto mit fremdem Passwort. Höchstens AUSSTEHEND_MAX warten zugleich und höchstens ANLAGE_MAILS_JE_STUNDE Mails gehen im ganzen Dienst
+        hinaus (A3); darüber geschieht nichts (die Antwort ist schon gesendet), wartende Anlagen bleiben bis zum Ablauf."""
         token, link_hash = link_neu()
         gleich = self._anlage_gleich(benutzer, mail, passwort)
 
         def vormerken(daten):
             """Unter der Sperrdatei: abgelaufene wegräumen, dann eintragen oder erneuern. -> die Anlage, an die die Mail geht, oder None."""
             jetzt, offen = time.time(), _ausstehende(daten)
-            if any(mail in _anmeldenamen(p) for p in daten["personen"]):
+            if any(mail in _anmeldenamen(p) for p in daten["personen"]) or not self._anlage_mail_frei(jetzt):
                 return None
             gleiche_adresse = [a for a in offen if a["mail"] == mail]
             eintrag = next((a for a in gleiche_adresse if gleich is not None and a["geheim"] == gleich), None)
@@ -2244,19 +2448,28 @@ class Anmeldedienst:
                 if len(gleiche_adresse) >= ANLAGEN_JE_ADRESSE:
                     return None
                 if len(offen) >= AUSSTEHEND_MAX:
-                    offen.remove(min(offen, key=lambda a: a["gesendet"]))
                     melden_gedrosselt(LOG_AUSSTEHEND_VOLL)
+                    return None
                 eintrag = {"benutzer": benutzer, "anzeigename": anzeige, "mail": mail, "geheim": geheim, "gesendet": 0}
                 offen.append(eintrag)
             if eintrag["gesendet"] + ERNEUT_NACH > jetzt:
                 return None
-            eintrag.update({"anzeigename": anzeige, FELD_LINK: link_felder(link_hash, BESTAETIGEN_DAUER), "gesendet": jetzt})
+            eintrag.update({"anzeigename": anzeige, FELD_LINK: link_felder(link_hash, BESTAETIGEN_DAUER), "gesendet": jetzt, "fehler": 0})
+            self.anlage_mails.append(jetzt)
             return eintrag
         with self.liste_lock:
             eintrag = _liste_aendern(self.liste, vormerken)
         if eintrag:
             text = MAIL_BESTAETIGEN.substitute(link=self.link(WEG_BESTAETIGEN, token), stunden=BESTAETIGEN_DAUER // 3600)
             self.versenden(mail, BETREFF_BESTAETIGEN, text)
+
+    def _anlage_mail_frei(self, jetzt: float) -> bool:
+        """Unter liste_lock: vergisst Bestätigungsmails älter als ANLAGE_MAILS_DAUER -> darf noch eine hinaus (A3)? Sonst steht es im Protokoll."""
+        self.anlage_mails = [t for t in self.anlage_mails if jetzt - t < ANLAGE_MAILS_DAUER]
+        if len(self.anlage_mails) < ANLAGE_MAILS_JE_STUNDE:
+            return True
+        melden_gedrosselt(LOG_ANLAGE_MAILS_VOLL)
+        return False
 
     def _anlage_gleich(self, benutzer: str, mail: str, passwort: str):
         """Wartet zu mail eine Anlage mit demselben Benutzernamen und Passwort? -> ihr Passwort-Hash, sonst None. Läuft in der Post vor der
@@ -2302,6 +2515,23 @@ class Anmeldedienst:
         einst, fehler = self.smtp_gelesen()
         return einst is None and bool(fehler)
 
+    def passwort_regeln(self) -> dict:
+        """Die geltenden Passwort-Regeln (passwort_regeln der Liste)."""
+        return passwort_regeln(self.liste_gelesen())
+
+    def passwort_regeln_setzen(self, neu: dict, von=None) -> dict:
+        """Passwort-Regeln der Admins: alle Felder aus PASSWORT_REGELN_WERK mit gültigem Wert (_regelwert_gueltig), sonst Ungueltig.
+        Gespeicherte Passwörter bleiben gültig. -> die neuen Regeln."""
+        if not _regelwert_gueltig("min", neu.get("min")):
+            raise Ungueltig(TEXT_PASSWORT_LAENGE)
+        if not all(_regelwert_gueltig(feld, neu.get(feld)) for feld in PASSWORT_REGELN_WERK):
+            raise Ungueltig(TEXT_UNGUELTIG)
+        regeln = {feld: neu[feld] for feld in PASSWORT_REGELN_WERK}
+        with self.liste_lock:
+            self._admin_pruefen(von)
+            _liste_aendern(self.liste, lambda liste: liste.update({PASSWORT_REGELN: regeln}))
+        return regeln
+
     def neu_schalten(self, offen: bool, von=None) -> None:
         """Schalter „Neu anlegen“ der Admins."""
         with self.liste_lock:
@@ -2310,7 +2540,7 @@ class Anmeldedienst:
 
     def loeschen(self, kennung: str, von=None) -> str:
         """Löscht eine Person: Dienst und Sitzungen enden, die ID kommt nach „geloescht“, nie den letzten Admin (LetzterAdmin).
-        Ein Datenordner unter PFOERTNER_PERSONEN wandert in den Papierkorb (<JJJJ-MM-TT_HHMM>_<id>); übernommene Ordner bleiben, wo sie sind.
+        Ein Datenordner unter ANMELDEDIENST_PERSONEN wandert in den Papierkorb (<JJJJ-MM-TT_HHMM>_<id>); übernommene Ordner bleiben, wo sie sind.
         Erst die Daten verschieben, dann den Eintrag entfernen: Scheitert das Verschieben (OSError), bleibt die Person und ihr Dienst startet wieder.
         -> Hinweis für die Antwort (nur der Ordnername, nie ein Pfad) oder leer."""
         with self.liste_lock:
@@ -2329,12 +2559,12 @@ class Anmeldedienst:
         return hinweis
 
     def _daten_wegraeumen(self, person: dict) -> str:
-        """Datenordner unter PFOERTNER_PERSONEN in den Papierkorb; übernommene Ordner bleiben. -> Hinweis (nur der Ordnername) oder leer."""
+        """Datenordner unter ANMELDEDIENST_PERSONEN in den Papierkorb; übernommene Ordner bleiben. -> Hinweis (nur der Ordnername) oder leer."""
         ordner = person["ordner"]
         if not _echt_unter(ordner, self.personen_ordner):
             return TEXT_DATEN_BLEIBEN.format(ordner=os.path.basename(os.path.normpath(ordner)))
         if os.path.isdir(ordner):
-            os.makedirs(self.papierkorb, exist_ok=True)
+            os.makedirs(self.papierkorb, mode=ORDNER_RECHTE, exist_ok=True)
             _verschieben(ordner, os.path.join(self.papierkorb, f"{time.strftime(KORB_ZEIT)}_{person['kennung']}"))
         return ""
 
@@ -2608,10 +2838,11 @@ class Anmeldedienst:
         zeit = self.bekannt.get((kennung, adresse))
         return zeit is not None and time.monotonic() - zeit <= BEKANNT_DAUER
 
-    def sitzung_neu(self, person: dict, sicher: bool = False) -> str:
+    def sitzung_neu(self, person: dict, sicher: bool = False, art: str = ART_BROWSER) -> str:
         """Neue Sitzung für die Person; gilt, bis sie abläuft, die Person abmeldet oder ein neues Passwort bekommt.
         Je Person höchstens SITZUNGEN_JE_PERSON: die älteste dieser Person fällt weg, nie die einer anderen.
         sicher: über HTTPS ausgestellt, dann mit SITZUNG_VORSATZ (gilt nur als SITZUNG_COOKIE_SICHER, siehe Handler._sitzung).
+        art: grobe Art für die Liste „Angemeldete Geräte“ (art_aus_ua); dazu eine zufällige Kennung.
         Scheitert das Schreiben (OSError), geht der Fehler hoch und der Speicher bleibt wie die Datei."""
         wert = (SITZUNG_VORSATZ if sicher else "") + secrets.token_urlsafe(32)
         jetzt = time.time()
@@ -2621,27 +2852,26 @@ class Anmeldedienst:
             for k in eigene[:max(0, len(eigene) - SITZUNGEN_JE_PERSON + 1)]:
                 neu.pop(k)
             neu[schluessel_hash(wert)] = (person["kennung"], person["salz"], jetzt + SITZUNG_DAUER, jetzt)
+            self.sitzung_angaben[schluessel_hash(wert)] = {"id": secrets.token_hex(16), "art": art, "zuletzt": jetzt}
             self._sitzungen_ersetzen(neu)
         return wert
 
     def sitzung_person(self, wert: str):
         """Die Person zur Sitzung, oder None (unbekannt, abgelaufen, älter als SITZUNG_HOECHSTENS, Person gelöscht, gesperrt oder neues Passwort)."""
         s = self.sitzungen.get(schluessel_hash(wert)) if wert else None
-        jetzt = time.time()
-        if not s or s[2] <= jetzt or s[3] + SITZUNG_HOECHSTENS <= jetzt:
-            return None
-        person = self.person_aktuell(s[0])
-        return person if person and "salz" in person and hmac.compare_digest(person["salz"], s[1]) else None
+        person = self.person_aktuell(s[0]) if s and _sitzung_frisch(s, time.time()) else None
+        return person if _sitzung_passt(s, person) else None
 
     def sitzung_verlaengern(self, wert: str) -> int:
         """Gleitende Verlängerung: Liegt die letzte über VERLAENGERN_NACH zurück, gilt die Sitzung wieder SITZUNG_DAUER ab jetzt
         (nie über SITZUNG_HOECHSTENS nach der Anmeldung) und die Datei wird geschrieben. -> neues Max-Age in Sekunden, 0 ohne Verlängerung
-        (auch wenn das Schreiben scheitert; dann bleibt der alte Ablauf)."""
+        (auch wenn das Schreiben scheitert; dann bleibt der alte Ablauf). Merkt dabei „zuletzt aktiv“ (nur im Speicher, in die Datei mit dem nächsten Schreiben)."""
         jetzt, schluessel = time.time(), schluessel_hash(wert)
         with self.lock:
             s = self.sitzungen.get(schluessel)
             if not s:
                 return 0
+            self._angaben(schluessel)["zuletzt"] = jetzt
             grenze = s[3] + SITZUNG_HOECHSTENS
             if s[2] >= min(jetzt + SITZUNG_DAUER - VERLAENGERN_NACH, grenze):
                 return 0
@@ -2660,18 +2890,91 @@ class Anmeldedienst:
             if schluessel in self.sitzungen:
                 self._sitzungen_ersetzen({k: s for k, s in self.sitzungen.items() if k != schluessel})
 
-    def sitzungen_beenden(self, kennung: str) -> None:
-        """Löscht alle Sitzungen einer Person (auch in der Datei)."""
+    def sitzungen_beenden(self, kennung: str, ausser: str = "") -> int:
+        """Löscht alle Sitzungen einer Person (auch in der Datei), außer der mit dem sha256 ausser. Schreibt nur, wenn eine wegfällt.
+        Ohne ausser (neues Passwort, Zurücksetzen, Sperre, Löschen) vergisst es auch „zuletzt aktiv“ ihrer Geräte. -> Anzahl."""
         with self.lock:
-            rest = {k: s for k, s in self.sitzungen.items() if s[0] != kennung}
-            if len(rest) != len(self.sitzungen):
+            if not ausser:
+                self.geraet_zuletzt = {g: z for g, z in self.geraet_zuletzt.items() if z[0] != kennung}
+            rest = {k: s for k, s in self.sitzungen.items() if s[0] != kennung or k == ausser}
+            weg = len(self.sitzungen) - len(rest)
+            if weg:
                 self._sitzungen_ersetzen(rest)
+        return weg
 
     def _sitzungen_ersetzen(self, rest: dict) -> None:
         """Unter self.lock: erst die Datei schreiben, dann im Speicher ersetzen. Scheitert das Schreiben (OSError), gilt die Sitzung weiter,
-        statt nur bis zum nächsten Neustart beendet zu sein."""
-        sitzungen_schreiben(self.sitzungen_datei, rest)
+        statt nur bis zum nächsten Neustart beendet zu sein. Zusatzangaben bleiben nur für Sitzungen, die es noch gibt."""
+        sitzungen_schreiben(self.sitzungen_datei, rest, self.sitzung_angaben)
         self.sitzungen = rest
+        self.sitzung_angaben = {k: a for k, a in self.sitzung_angaben.items() if k in rest}
+
+    def _angaben(self, schluessel: str) -> dict:
+        """Unter self.lock: Zusatzangaben der Sitzung; fehlen sie (Datei von vorher), eine neue zufällige Kennung, Art „Browser“, zuletzt = Beginn."""
+        return self.sitzung_angaben.setdefault(schluessel, {"id": secrets.token_hex(16), "art": ART_BROWSER, "zuletzt": self.sitzungen[schluessel][3]})
+
+    def angemeldet(self, person: dict, eigene: str) -> list:
+        """Liste „Angemeldete Geräte“ der Person: gültige Browser-Sitzungen (wie sitzung_person) und Geräte (gueltige_geraete), je Eintrag
+        {id, typ, art, name, seit, zuletzt, dieses}; nie Cookie-Wert, Schlüssel, Hash oder Salz. eigene: Cookie-Wert der Anfrage.
+        Dieses Gerät zuerst, dann zuletzt aktiv absteigend."""
+        jetzt, mein = time.time(), schluessel_hash(eigene)
+        with self.lock:
+            browser = [(k, s, dict(self._angaben(k))) for k, s in self.sitzungen.items()
+                       if s[0] == person["kennung"] and _sitzung_frisch(s, jetzt) and _sitzung_passt(s, person)]
+            zuletzt = dict(self.geraet_zuletzt)
+        eintraege = [{"id": a["id"], "typ": "browser", "art": a["art"], "name": "", "seit": zeit_text(s[3]), "zuletzt": zeit_text(a["zuletzt"]),
+                      "dieses": hmac.compare_digest(k, mein)} for k, s, a in browser]
+        eintraege += [_geraet_eintrag(g, max(zuletzt.get(g["id"], ("", 0))[1], g.get("zuletzt", 0))) for g in gueltige_geraete(person)]
+        eintraege.sort(key=lambda e: e["zuletzt"], reverse=True)
+        return sorted(eintraege, key=lambda e: not e["dieses"])
+
+    def abmelden_eintrag(self, person: dict, eintrag_id: str) -> None:
+        """Meldet einen eigenen Eintrag der Liste ab: eine Browser-Sitzung (auch in der Datei) oder ein Gerät (sein Schlüssel gilt sofort nicht
+        mehr, es muss sich mit Passwort neu anmelden). Ungueltig(TEXT_SITZUNG_UNBEKANNT), wenn die Person ihn nicht hat."""
+        with self.lock:
+            treffer = next((k for k, s in self.sitzungen.items() if s[0] == person["kennung"]
+                            and hmac.compare_digest(self.sitzung_angaben.get(k, {}).get("id", ""), eintrag_id)), None)
+            if treffer:
+                return self._sitzungen_ersetzen({k: s for k, s in self.sitzungen.items() if k != treffer})
+        if not any(g["id"] == eintrag_id for g in person.get("geraete", [])):     # ohne Treffer keine Sperrdatei und kein Lesen der Liste
+            raise Ungueltig(TEXT_SITZUNG_UNBEKANNT)
+        try:
+            with self.liste_lock:
+                geraet_entfernen(self.liste, person["kennung"], eintrag_id)
+        except Ungueltig:
+            raise Ungueltig(TEXT_SITZUNG_UNBEKANNT)
+        self.geraet_zuletzt.pop(eintrag_id, None)
+
+    def geraete_beenden(self, kennung: str, von=None) -> int:
+        """Entfernt alle Geräte der Person (Schlüssel sofort ungültig); schreibt die Liste nur, wenn sie welche hat. von: Admin, der das tut
+        (unter liste_lock geprüft, KeinAdmin). Ungueltig, wenn es die Person nicht gibt. -> Anzahl der bis dahin gültigen Geräte."""
+        with self.liste_lock:
+            if von:
+                self._admin_pruefen(von)
+            person = _person(personen_lesen(self.liste), kennung)
+            if not person.get("geraete"):
+                return 0
+            anzahl = len(gueltige_geraete(person))
+            geraete_leeren(self.liste, kennung)
+        for g in person["geraete"]:
+            self.geraet_zuletzt.pop(g["id"], None)
+        return anzahl
+
+    def geraet_aktiv(self, person: dict, schluessel: str) -> None:
+        """Merkt „zuletzt aktiv“ des Geräts zum Schlüssel im Speicher; in die Liste höchstens alle GERAET_ZULETZT_TAKT (sonst schriebe jeder
+        Sync die Datei). Scheitert das Schreiben, bleibt es beim Speicher (Meldung im Log, ohne Einzelheiten)."""
+        h, jetzt = schluessel_hash(schluessel), time.time()
+        g = next((g for g in gueltige_geraete(person) if hmac.compare_digest(g["hash"], h)), None)
+        if not g:
+            return
+        self.geraet_zuletzt[g["id"]] = (person["kennung"], jetzt)
+        if jetzt - g.get("zuletzt", 0) < GERAET_ZULETZT_TAKT:
+            return
+        try:
+            with self.liste_lock:
+                geraet_zuletzt_setzen(self.liste, person["kennung"], g["id"], int(jetzt))
+        except (OSError, Ungueltig) as e:
+            melden_gedrosselt(LOG_GERAET_ZULETZT.format(fehler=type(e).__name__))
 
     def _geraete_hashes(self) -> dict:
         """{sha256: kennung} aller gültigen Geräte-Schlüssel; neu gebaut nur, wenn sich die Liste geändert hat (liste_gelesen, auch durch Befehle)."""
@@ -2692,6 +2995,22 @@ class Anmeldedienst:
         if person and not person.get("gesperrt") and any(hmac.compare_digest(g["hash"], h) for g in gueltige_geraete(person)):
             return person
         return None
+
+
+def _geraet_eintrag(g: dict, zuletzt: float) -> dict:
+    """Eintrag der Liste „Angemeldete Geräte“ für ein Gerät; ohne bekannte Aktivität gilt „zuletzt aktiv“ = angemeldet seit. Nie Hash oder Salz."""
+    return {"id": g["id"], "typ": "app", "art": g.get("art", ART_APP_SONST), "name": g["name"], "seit": g["seit"],
+            "zuletzt": zeit_text(zuletzt) if zuletzt else g["seit"], "dieses": False}
+
+
+def _sitzung_frisch(s: tuple, jetzt: float) -> bool:
+    """Ist die Sitzung (kennung, salz, ablauf, beginn) weder abgelaufen noch älter als SITZUNG_HOECHSTENS?"""
+    return s[2] > jetzt and s[3] + SITZUNG_HOECHSTENS > jetzt
+
+
+def _sitzung_passt(s, person) -> bool:
+    """Gehört die Sitzung zum aktuellen Salz der Person (neues Passwort oder Zurücksetzen beenden sie)?"""
+    return bool(s and person and "salz" in person and hmac.compare_digest(person["salz"], s[1]))
 
 
 def _prozesse_beenden(prozesse: list) -> None:
@@ -2743,9 +3062,10 @@ def _feld_extra(fokus: bool, fehler: bool = False, hinweis: str = "") -> str:
             + (' aria-invalid="true"' if fehler else ""))
 
 
-def _passwortfelder(fokus: bool = False, fehler: bool = False) -> str:
-    """Die beiden Felder für ein neues Passwort; Fokus und Fehlermarkierung am ersten."""
-    return PASSWOERTER.substitute(min=PASSWORT_MIN, passwort_extra=_feld_extra(fokus or fehler, fehler))
+def _passwortfelder(regeln: dict, fokus: bool = False, fehler: bool = False) -> str:
+    """Die beiden Felder für ein neues Passwort mit den geltenden Regeln als Hinweis; Fokus und Fehlermarkierung am ersten."""
+    return PASSWOERTER.substitute(min=regeln["min"], regeln=html.escape(passwort_regeln_text(regeln)), regeln_id=PASSWORT_REGELN_ID,
+                                  passwort_extra=_feld_extra(fokus or fehler, fehler, PASSWORT_REGELN_ID))
 
 
 def anmeldeformular(personen: list, benutzer: str = "", meldung: str = "", neu_offen: bool = True, vergessen: bool = False) -> str:
@@ -2766,9 +3086,9 @@ def vergessenformular(meldung: str = "", benutzer: str = "") -> str:
                                 benutzer_extra=_feld_extra(True, bool(meldung)))
 
 
-def zuruecksetzformular(token: str, meldung: str = "") -> str:
+def zuruecksetzformular(token: str, meldung: str = "", regeln: dict = PASSWORT_REGELN_WERK) -> str:
     """Formular „Neues Passwort“ zum Link (token geht verdeckt mit, seine Form ist schon geprüft); Fokus und Markierung am ersten Passwortfeld."""
-    return ZURUECKSETZEN.substitute(meldung=_meldung(meldung), token=html.escape(token), passwoerter=_passwortfelder(fokus=True, fehler=bool(meldung)))
+    return ZURUECKSETZEN.substitute(meldung=_meldung(meldung), token=html.escape(token), passwoerter=_passwortfelder(regeln, fokus=True, fehler=bool(meldung)))
 
 
 def bestaetigenformular(art: str, token: str, meldung: str = "") -> str:
@@ -2783,18 +3103,19 @@ def link_ungueltig_seite(vergessen: bool = False) -> str:
     return _meldung(TEXT_LINK_UNGUELTIG) + (VERGESSEN_LINK if vergessen else "") + ZURUECK
 
 
-def festlegeformular(person: dict, meldung: str = "", code: str = "", benutzer: str = "") -> str:
+def festlegeformular(person: dict, meldung: str = "", code: str = "", benutzer: str = "", regeln: dict = PASSWORT_REGELN_WERK) -> str:
     """Formular „Passwort festlegen“ für eine Person, die noch keines hat, erst nach dem gültigen Einmal-Code (code, geht verdeckt mit, ebenso
     der eingegebene Name benutzer); mit Weg zurück zur Anmeldung. Fokus am ersten Passwortfeld, bei einer Meldung dort markiert."""
     return FESTLEGEN.substitute(meldung=_meldung(meldung), name=html.escape(person["anzeigename"]), benutzer=html.escape(benutzer.strip()[:BENUTZER_MAX]),
-                                code=html.escape(code), passwoerter=_passwortfelder(fokus=True, fehler=bool(meldung)))
+                                code=html.escape(code), passwoerter=_passwortfelder(regeln, fokus=True, fehler=bool(meldung)))
 
 
-def neuformular(meldung: str = "", benutzer: str = "", anzeige: str = "", erste: bool = False, mail: str = "", pflicht: bool = False) -> str:
+def neuformular(meldung: str = "", benutzer: str = "", anzeige: str = "", erste: bool = False, mail: str = "", pflicht: bool = False,
+                regeln: dict = PASSWORT_REGELN_WERK) -> str:
     """Formular „Neu anlegen“; Benutzername, Anzeigename und E-Mail-Adresse bleiben bei Fehlern stehen, Passwörter nie. Fokus und Markierung am Feld mit dem Fehler.
     erste: noch niemand angelegt, Hinweis, dass diese Person Admin wird, und kein Weg zurück (die Anmeldeseite führte wieder hierher).
     pflicht: mit E-Mail-Versand ist die Adresse Pflicht (required, eigene Beschriftung), der Benutzername ohne E-Mail-Adresse (Beschriftung, Hinweis)."""
-    feld = FEHLER_FELD.get(meldung, "benutzer")
+    feld = "passwort" if meldung == passwort_regeln_text(regeln) else FEHLER_FELD.get(meldung, "benutzer")
     return NEU.substitute(erste=ERSTE if erste else "", zurueck="" if erste else ZURUECK, meldung=_meldung(meldung), benutzer=html.escape(benutzer), anzeige=html.escape(anzeige), max=BENUTZER_MAX,
                           hinweis=html.escape(TEXT_BENUTZER_MIT_VERSAND if pflicht else TEXT_BENUTZER), hinweis_id=BENUTZER_HINWEIS_ID,
                           benutzer_label=LABEL_BENUTZER_MIT_VERSAND if pflicht else LABEL_BENUTZER,
@@ -2802,7 +3123,7 @@ def neuformular(meldung: str = "", benutzer: str = "", anzeige: str = "", erste:
                           anzeige_extra=_feld_extra(feld == "anzeige", feld == "anzeige"),
                           mail=html.escape(mail), mail_extra=_feld_extra(feld == "mail", feld == "mail") + (" required" if pflicht else ""),
                           mail_label=MAIL_PFLICHT if pflicht else MAIL_FREIWILLIG, knopf=KNOPF_NEU_MAIL if pflicht else KNOPF_NEU,
-                          passwoerter=_passwortfelder(feld == "passwort", feld == "passwort"))
+                          passwoerter=_passwortfelder(regeln, feld == "passwort", feld == "passwort"))
 
 
 def _anschluss_frei(port: int) -> bool:
@@ -2895,9 +3216,9 @@ def health_zusammenfassen(antworten: list) -> dict:
 
 def health_ausfuehrlich(gegenstelle: str, weitergeleitet: bool, person, proxy_eingetragen: bool) -> bool:
     """Darf /health Alter der Nachtsicherung und freien Platz nennen? Ja für angemeldete, nicht gesperrte Admins und für Anfragen aus dem
-    Container selbst: Gegenstelle Loopback, nicht weitergeleitet und PFOERTNER_PROXY eingetragen. Ohne ihn kommt ein Proxy auf demselben
+    Container selbst: Gegenstelle Loopback, nicht weitergeleitet und ANMELDEDIENST_PROXY eingetragen. Ohne ihn kommt ein Proxy auf demselben
     Gerät (Host-Netz, ohne Docker) ebenfalls über Loopback und ist nicht sicher zu erkennen, dann lieber kurz.
-    Eingaben: Adresse der Gegenstelle, ob die Anfrage über einen Proxy kam, Person der Sitzung (oder None), ob PFOERTNER_PROXY gesetzt ist. Keine Fehler."""
+    Eingaben: Adresse der Gegenstelle, ob die Anfrage über einen Proxy kam, Person der Sitzung (oder None), ob ANMELDEDIENST_PROXY gesetzt ist. Keine Fehler."""
     if _aktiver_admin(person):
         return True
     try:
@@ -3061,19 +3382,21 @@ class Handler(BaseHTTPRequestHandler):
         self._host_pruefen()
         if not person:
             raise Eingabefehler(TEXT_GERAET_UNGUELTIG, 401, dienst_koepfe(KOPF_GERAET_UNGUELTIG))
+        self.pf.geraet_aktiv(person, self._bearer())
         self._weiterleiten(person, geraet=True)
 
     def _verteilen(self, person):
         """Host prüfen, eigene Seiten bedienen, sonst mit Sitzung weiterleiten bzw. ohne Sitzung abweisen."""
         self._host_pruefen()
         pfad, m = self.path.split("?")[0], self.command
-        pfad = WEGE_NEU.get(pfad, pfad)
-        eigen = {("GET", "/health"): self._health, ("GET", "/pfoertner.css"): self._css, ("GET", "/anmelden"): self._anmeldeseite,
+        eigen = {("GET", "/health"): self._health, ("GET", "/anmeldedienst.css"): self._css, ("GET", "/anmelden"): self._anmeldeseite,
                  ("POST", "/anmelden"): self._anmelden, ("GET", "/abmelden"): self._abmeldeseite, ("POST", "/abmelden"): self._abmelden,
-                 ("GET", "/neu"): self._neuseite, ("POST", "/neu"): self._neu, ("POST", "/pfoertner/name"): self._name_aendern,
-                 ("POST", "/pfoertner/benutzer"): self._benutzer_aendern, ("POST", "/pfoertner/mail"): self._mail_aendern, ("GET", "/pfoertner/personen"): self._admin_liste,
-                 ("POST", "/pfoertner/selbst-loeschen"): self._selbst_loeschen, ("POST", "/pfoertner/geraet"): self._geraet_anmelden,
-                 ("GET", "/pfoertner/geraete"): self._geraete_liste, ("POST", "/pfoertner/geraet-entfernen"): self._geraet_entfernen,
+                 ("GET", "/neu"): self._neuseite, ("POST", "/neu"): self._neu, ("POST", "/anmeldedienst/name"): self._name_aendern,
+                 ("POST", "/anmeldedienst/benutzer"): self._benutzer_aendern, ("POST", "/anmeldedienst/mail"): self._mail_aendern, ("GET", "/anmeldedienst/personen"): self._admin_liste,
+                 ("POST", "/anmeldedienst/selbst-loeschen"): self._selbst_loeschen, ("POST", "/anmeldedienst/geraet"): self._geraet_anmelden,
+                 ("GET", "/anmeldedienst/geraete"): self._geraete_liste, ("POST", "/anmeldedienst/geraet-entfernen"): self._geraet_entfernen,
+                 ("GET", "/anmeldedienst/sitzungen"): self._sitzungen_liste, ("POST", "/anmeldedienst/sitzung-beenden"): self._sitzung_beenden,
+                 ("POST", "/anmeldedienst/sitzungen-beenden"): self._andere_beenden,
                  ("GET", "/passwort-vergessen"): self._vergessen_seite, ("POST", "/passwort-vergessen"): self._vergessen,
                  ("GET", "/" + WEG_ZURUECKSETZEN): self._zuruecksetzen_seite, ("POST", "/" + WEG_ZURUECKSETZEN): self._zuruecksetzen,
                  ("GET", "/" + WEG_BESTAETIGEN): self._bestaetigen_seite, ("POST", "/" + WEG_BESTAETIGEN): self._bestaetigen}
@@ -3148,7 +3471,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.pf.sicher or (self._vom_proxy() and (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() == "https")
 
     def _vom_proxy(self) -> bool:
-        """Kommt die Anfrage vom eingetragenen Proxy (PFOERTNER_PROXY)? Nur dann gelten seine Weiterleitungs-Köpfe."""
+        """Kommt die Anfrage vom eingetragenen Proxy (ANMELDEDIENST_PROXY)? Nur dann gelten seine Weiterleitungs-Köpfe."""
         return bool(self.pf.proxy) and self.client_address[0] == self.pf.proxy
 
     def _bekannt_keks(self, person: dict) -> str:
@@ -3259,7 +3582,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Eingabefehler(TEXT_FREMD, 403)
 
     def _adresse(self) -> str:
-        """Schlüssel der Gegenstelle für die Sperren. Kommt die Anfrage vom eingetragenen Proxy (PFOERTNER_PROXY), gilt der letzte Eintrag
+        """Schlüssel der Gegenstelle für die Sperren. Kommt die Anfrage vom eingetragenen Proxy (ANMELDEDIENST_PROXY), gilt der letzte Eintrag
         von X-Forwarded-For über alle Kopfzeilen (den setzt der eigene Proxy, frühere kann jeder fälschen, auch als eigene Zeile); sonst die Gegenstelle selbst."""
         gegenstelle = self.client_address[0]
         weiter = ",".join(self.headers.get_all("X-Forwarded-For") or []).split(",")[-1].strip()
@@ -3268,7 +3591,7 @@ class Handler(BaseHTTPRequestHandler):
         return "@" + adresse_kuerzen(weiter if self._vom_proxy() and weiter else gegenstelle)
 
     def _proxy_hinweis(self) -> None:
-        """Einmal je Lauf ins Protokoll: Anfragen tragen X-Forwarded-For, PFOERTNER_PROXY ist aber leer (Sperren zählen dann für alle zusammen)."""
+        """Einmal je Lauf ins Protokoll: Anfragen tragen X-Forwarded-For, ANMELDEDIENST_PROXY ist aber leer (Sperren zählen dann für alle zusammen)."""
         if not self.pf.proxy_gemeldet:
             self.pf.proxy_gemeldet = True
             print(TEXT_PROXY_FEHLT, flush=True)
@@ -3280,18 +3603,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def _name_und_schluessel(self, eingabe, personen=None) -> tuple:
         """Zum eingegebenen Namen (anmeldename): die Person (aus personen, sonst die anmeldbaren), wer für die Sperre über alle Adressen
-        (ID; unbekannt: eigener Schlüssel je Name, sonst wäre ein gemeinsamer nach GRENZE Versuchen gesperrt und verriete, welche Namen es gibt)
-        und der Sperrschlüssel je Name und Adresse. Benutzername und E-Mail derselben Person zählen getrennt wie zwei fremde Namen.
-        Gespeichert wird nur der Hash des Namens. -> (Person oder None, wer, Sperrschlüssel)."""
+        und der Sperrschlüssel je Name und Adresse. wer gilt je eingegebenem Namen, für bekannte und unbekannte gleich: hinge er an der ID,
+        verriete eine 429 auf einem nie probierten Namen (etwa der Mail), dass er zum selben Konto gehört (Sicherheitsfund A1, 14.12.2026).
+        Benutzername, E-Mail und ID derselben Person zählen getrennt wie fremde Namen. Gespeichert wird nur der Hash des Namens.
+        -> (Person oder None, wer, Sperrschlüssel)."""
         name = anmeldename(eingabe)
         person = person_zum_namen(personen, name) if personen is not None else self.pf.person_zur_anmeldung(name)
         name_hash = schluessel_hash(name)
-        return person, person["kennung"] if person else UNBEKANNT + name_hash, self._versuch_schluessel(name_hash)
+        return person, NAME_VORSATZ + name_hash, self._versuch_schluessel(name_hash)
 
     def _einloggen(self, person: dict, formular: bool, schluessel: str = "") -> None:
         """Neue Sitzung und Cookies; Formular weiter zur App, JSON {"ok": true}. schluessel: Sperrschlüssel des Versuchs (siehe _erfolg)."""
         self._erfolg(person["kennung"], schluessel)
-        kopf = self._cookies(self.pf.sitzung_neu(person, self._https()), person["kennung"], SITZUNG_DAUER)
+        kopf = self._cookies(self.pf.sitzung_neu(person, self._https(), art_aus_ua(self.headers.get("User-Agent") or "")), person["kennung"], SITZUNG_DAUER)
         if self._https():                                       # ohne TLS ginge die langlebige Marke im Klartext übers Netz
             kopf["Set-Cookie"].append(self._bekannt_keks(person))
         if formular:
@@ -3316,7 +3640,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200 if werte["ok"] else 503, werte)
 
     def _weitergeleitet(self) -> bool:
-        """Kam die Anfrage über einen Proxy: vom eingetragenen PFOERTNER_PROXY oder mit einem Kopf aus PROXY_KOEPFE?"""
+        """Kam die Anfrage über einen Proxy: vom eingetragenen ANMELDEDIENST_PROXY oder mit einem Kopf aus PROXY_KOEPFE?"""
         return self._vom_proxy() or any(self.headers.get(name) is not None for name in PROXY_KOEPFE)
 
     def _css(self, _person) -> None:
@@ -3341,23 +3665,25 @@ class Handler(BaseHTTPRequestHandler):
         eingabe = d.get("benutzer", d.get("kennung", ""))        # _felder: nur Text
         person, wer, schluessel = self._name_und_schluessel(eingabe)
         if person and person.get("passwort_offen"):
-            return self._offen_anmelden(person, d, formular, schluessel, eingabe)
-        if self._gesperrt(schluessel, wer):
+            return self._offen_anmelden(person, d, formular, (schluessel, wer), eingabe)
+        kennung = person["kennung"] if person else ""
+        if self._gesperrt(schluessel, wer, kennung):
             return self._abgelehnt(formular, 429, TEXT_GESPERRT, eingabe)
-        ok = self._passwort_versuch(person, schluessel, wer, d.get("passwort", ""))
+        ok = self._passwort_versuch(person, schluessel, wer, d.get("passwort", ""), kennung)
         if ok is None:
             return self._abgelehnt(formular, 429, TEXT_GESPERRT, eingabe)
         if not ok:
             return self._abgelehnt(formular, 401, TEXT_FALSCH, eingabe)
         self._einloggen(person, formular, schluessel)
 
-    def _gesperrt(self, schluessel: str, wer: str) -> bool:
-        """Gesperrt? Der Sperrschlüssel (siehe _versuch_schluessel; bei selbst-loeschen die ID), die Adresse, oder wer (ID bzw. Schlüssel
-        für Unbekannte) über alle Adressen zusammen, solange sich die Person weder von dieser Adresse zuletzt angemeldet hat noch der Browser
-        ihre Marke „bekannter Browser“ trägt (sonst sperrten Fremde sie für jede neue Adresse aus: Handy unterwegs, nach einem Neustart)."""
-        adresse = self._adresse()
+    def _gesperrt(self, schluessel: str, wer: str, kennung: str | None = None) -> bool:
+        """Gesperrt? Der Sperrschlüssel (siehe _versuch_schluessel; bei selbst-loeschen die ID), die Adresse, oder wer (eingegebener Name,
+        siehe _name_und_schluessel; bei Link und selbst-loeschen die ID) über alle Adressen zusammen, solange sich die Person kennung
+        (ohne Angabe wer; "" für Unbekannte) weder von dieser Adresse zuletzt angemeldet hat noch der Browser ihre Marke „bekannter Browser“
+        trägt (sonst sperrten Fremde sie für jede neue Adresse aus: Handy unterwegs, nach einem Neustart)."""
+        adresse, kennung = self._adresse(), wer if kennung is None else kennung
         return (self.pf.sperre_person.gesperrt(schluessel) or self.pf.sperre_adresse.gesperrt(adresse)
-                or (self.pf.sperre_gesamt.gesperrt(wer) and not self.pf.ist_bekannt(wer, adresse) and not self._bekannter_browser(wer)))
+                or (self.pf.sperre_gesamt.gesperrt(wer) and not self.pf.ist_bekannt(kennung, adresse) and not self._bekannter_browser(kennung)))
 
     def _bekannter_browser(self, wer: str) -> bool:
         """Trägt die Anfrage eine gültige Marke „bekannter Browser“ der Person wer? Unbekannte (wer ohne Person) nie."""
@@ -3370,11 +3696,12 @@ class Handler(BaseHTTPRequestHandler):
         self.pf.sperre_adresse.fehlversuch(self._adresse())
         self.pf.sperre_gesamt.fehlversuch(wer)
 
-    def _passwort_versuch(self, person, schluessel: str, wer: str, passwort: str):
+    def _passwort_versuch(self, person, schluessel: str, wer: str, passwort: str, kennung: str | None = None):
         """Prüft das Passwort unter der Sperre -> None (gesperrt), True oder False. Sperre prüfen, rechnen und Fehlversuch zählen geschehen
-        zusammen unter `rechnen`: so können gleichzeitige Versuche die Sperre nicht überholen (höchstens GLEICHZEITIG_RECHNEN - 1 zu viel)."""
+        zusammen unter `rechnen`: so können gleichzeitige Versuche die Sperre nicht überholen (höchstens GLEICHZEITIG_RECHNEN - 1 zu viel).
+        kennung: Person für die Ausnahme bekannte Adresse und bekannter Browser (siehe _gesperrt)."""
         with self.pf.rechnen:
-            if self._gesperrt(schluessel, wer):
+            if self._gesperrt(schluessel, wer, kennung):
                 return None
             ok = passwort_pruefen(person, passwort)
             if not ok:
@@ -3385,22 +3712,23 @@ class Handler(BaseHTTPRequestHandler):
         """Abgelehnte Anmeldung: Formular mit Meldung (der eingegebene Name bleibt stehen) oder JSON-Fehler."""
         self._antwort_fuer(formular, status, text, "Anmelden", anmeldeformular(self.pf.anmeldbar(), eingabe, text, self.pf.neu_offen(), bool(self.pf.smtp)))
 
-    def _offen_anmelden(self, person: dict, d: dict, formular: bool, schluessel: str, eingabe: str) -> None:
+    def _offen_anmelden(self, person: dict, d: dict, formular: bool, schluessel_wer: tuple, eingabe: str) -> None:
         """Anmelden an einem Konto ohne Passwort (Entscheidung des Entwicklers 30.11.2026: der Zustand bleibt verborgen). Der Einmal-Code steht
         im Feld „passwort“ (erster Schritt) oder im Feld „code“ (Festlegen, mit „passwort2“). Passt er nicht, ist es ein falsches Passwort:
         Attrappe gegen die Rechenzeit, Fehlversuch, 429 bei Sperre, sonst 401, dieselbe Seite wie bei jedem Konto. Passt er, hält keine Sperre
         auf (96 Bit Zufall errät niemand; so verzögert kein Fremder das erste Anmelden): erst „Passwort festlegen“ (JSON 409), dann _festlegen."""
+        schluessel, wer = schluessel_wer                                    # Sperrschlüssel und wer wie bei _anmelden
         code = d.get(CODE_FELD, "") if "passwort2" in d else d.get("passwort", "")
         passt = code_passt(person, code)
-        if not passt and self._gesperrt(schluessel, person["kennung"]):     # vor `rechnen` wie beim festen Konto: gleiche Wartezeit bei Sperre
+        if not passt and self._gesperrt(schluessel, wer, person["kennung"]):     # vor `rechnen` wie beim festen Konto: gleiche Wartezeit bei Sperre
             return self._abgelehnt(formular, 429, TEXT_GESPERRT, eingabe)
         if not passt:
-            ok = self._passwort_versuch(None, schluessel, person["kennung"], code if isinstance(code, str) else "")
+            ok = self._passwort_versuch(None, schluessel, wer, code if isinstance(code, str) else "", person["kennung"])
             return self._abgelehnt(formular, *((429, TEXT_GESPERRT) if ok is None else (401, TEXT_FALSCH)), eingabe)
         if "passwort2" not in d:
             if not formular:
                 raise Eingabefehler(TEXT_FESTLEGEN, 409)
-            return self._seite(200, "Passwort festlegen", festlegeformular(person, code=code, benutzer=eingabe))
+            return self._seite(200, "Passwort festlegen", festlegeformular(person, code=code, benutzer=eingabe, regeln=self.pf.passwort_regeln()))
         self._festlegen(person, d, formular, code, (schluessel, eingabe))
 
     def _festlegen(self, person: dict, d: dict, formular: bool, code: str, versuch: tuple) -> None:
@@ -3409,9 +3737,9 @@ class Handler(BaseHTTPRequestHandler):
         versuch: (Sperrschlüssel, eingegebener Name)."""
         schluessel, eingabe = versuch
         try:
-            passwort = neues_passwort(d.get("passwort", ""), d["passwort2"])
+            passwort = neues_passwort(d.get("passwort", ""), d["passwort2"], self.pf.passwort_regeln())
         except Ungueltig as e:
-            return self._antwort_fuer(formular, 400, str(e), "Passwort festlegen", festlegeformular(person, str(e), code, eingabe))
+            return self._antwort_fuer(formular, 400, str(e), "Passwort festlegen", festlegeformular(person, str(e), code, eingabe, self.pf.passwort_regeln()))
         with self.pf.rechnen:                                    # nur der Hash; die Liste ändert passwort_eintragen danach kurz unter liste_lock
             neu = passwort_hash(passwort)
         try:
@@ -3478,7 +3806,7 @@ class Handler(BaseHTTPRequestHandler):
         person = person_zum_link(self.pf.liste_gelesen()["personen"], FELD_ZURUECKSETZEN, token)
         if person is None or person.get("gesperrt"):
             return self._link_falsch(True, TITEL_ZURUECKSETZEN)
-        self._seite(200, TITEL_ZURUECKSETZEN, zuruecksetzformular(token))
+        self._seite(200, TITEL_ZURUECKSETZEN, zuruecksetzformular(token, regeln=self.pf.passwort_regeln()))
 
     def _zuruecksetzen(self, _person) -> None:
         """POST /zuruecksetzen {t, passwort, passwort2}: von der eigenen Seite; erst den Link prüfen, dann die Passwortregeln (400 mit Formular),
@@ -3493,9 +3821,9 @@ class Handler(BaseHTTPRequestHandler):
         if person_zum_link(self.pf.liste_gelesen()["personen"], FELD_ZURUECKSETZEN, token) is None:
             return self._link_falsch(formular, TITEL_ZURUECKSETZEN)
         try:
-            passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""))
+            passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""), self.pf.passwort_regeln())
         except Ungueltig as e:
-            return self._antwort_fuer(formular, 400, str(e), TITEL_ZURUECKSETZEN, zuruecksetzformular(token, str(e)))
+            return self._antwort_fuer(formular, 400, str(e), TITEL_ZURUECKSETZEN, zuruecksetzformular(token, str(e), self.pf.passwort_regeln()))
         with self.pf.rechnen:
             neu = passwort_hash(passwort)
         try:
@@ -3512,7 +3840,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._umleiten("/")
         if not self.pf.neu_offen():
             return self._seite(200, "Neu anlegen", NEU_ZU)
-        self._seite(200, "Neu anlegen", neuformular(erste=not personen_lesen(self.pf.liste), pflicht=bool(self.pf.smtp)))
+        self._seite(200, "Neu anlegen", neuformular(erste=not personen_lesen(self.pf.liste), pflicht=bool(self.pf.smtp), regeln=self.pf.passwort_regeln()))
 
     def _neu(self, _person) -> None:
         """Neue Person von der Anmeldeseite (frei für alle, die sie erreichen): Herkunft, Ratenbegrenzung je Adresse, Regeln wie beim Befehl.
@@ -3526,9 +3854,9 @@ class Handler(BaseHTTPRequestHandler):
             if not self.pf.neu_offen():
                 return self._antwort_fuer(formular, 403, TEXT_NEU_ZU, "Neu anlegen", NEU_ZU)
             if gesperrt := self._anlage_gesperrt():
-                return self._antwort_fuer(formular, 429, gesperrt, "Neu anlegen", neuformular(gesperrt, benutzer, anzeige, mail=mail, pflicht=bool(self.pf.smtp)))
+                return self._antwort_fuer(formular, 429, gesperrt, "Neu anlegen", neuformular(gesperrt, benutzer, anzeige, mail=mail, pflicht=bool(self.pf.smtp), regeln=self.pf.passwort_regeln()))
             try:
-                passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""))
+                passwort = neues_passwort(d.get("passwort", ""), d.get("passwort2", ""), self.pf.passwort_regeln())
                 if self.pf.smtp and isinstance(benutzer, str) and "@" in benutzer:
                     raise Ungueltig(TEXT_BENUTZER_OHNE_AT)        # sonst verriete „nicht frei“, ob eine Person diese Adresse hat
                 personen = self.pf.liste_gelesen()["personen"]
@@ -3541,7 +3869,7 @@ class Handler(BaseHTTPRequestHandler):
             except Ungueltig as e:
                 self.pf.sperre_neu_fehler.fehlversuch(self._adresse())   # jede Fehlanfrage zählt: sonst ließen sich vergebene Namen unbegrenzt raten
                 text = NICHT_FREI.get(str(e), str(e))
-                return self._antwort_fuer(formular, 400, text, "Neu anlegen", neuformular(text, benutzer, anzeige, mail=mail, pflicht=bool(self.pf.smtp)))
+                return self._antwort_fuer(formular, 400, text, "Neu anlegen", neuformular(text, benutzer, anzeige, mail=mail, pflicht=bool(self.pf.smtp), regeln=self.pf.passwort_regeln()))
             self.pf.sperre_anlage.fehlversuch(self._adresse())    # zählt Anlagen (Massenanlage); Fehler zählt sperre_neu_fehler
         self.pf.bereit(person)
         self._einloggen(person, formular)
@@ -3592,7 +3920,7 @@ class Handler(BaseHTTPRequestHandler):
         art, wer = self._bestaetigen_art(token)
         if art is None:
             return self._link_falsch(formular, TITEL_BESTAETIGEN)
-        if status := self._bestaetigen_passwort(art, wer, passwort if isinstance(passwort, str) else ""):
+        if status := self._bestaetigen_passwort(art, wer, passwort if isinstance(passwort, str) else "", token):
             text = TEXT_GESPERRT if status == 429 else TEXT_PASSWORT_FALSCH
             return self._antwort_fuer(formular, status, text, TITEL_BESTAETIGEN, bestaetigenformular(art, token, text))
         try:
@@ -3609,8 +3937,9 @@ class Handler(BaseHTTPRequestHandler):
         self.pf.bereit(person)
         self._einloggen(person, formular)
 
-    def _bestaetigen_passwort(self, art: str, wer: dict, passwort: str) -> int:
-        """Passwort am Knopf hinter dem Link -> 0 (richtig), 401 (falsch) oder 429 (gesperrt). Wartende Anlage: zählt je Adresse (sperre_link).
+    def _bestaetigen_passwort(self, art: str, wer: dict, passwort: str, token: str) -> int:
+        """Passwort am Knopf hinter dem Link -> 0 (richtig), 401 (falsch) oder 429 (gesperrt). Wartende Anlage: zählt je Adresse (sperre_link)
+        und je Link (_ausstehend_fehlversuch: nach MAIL_NEU_FEHLER_MAX falschen Passwörtern gilt der Link nicht mehr).
         Neue Adresse einer Person (M1): dieselbe Sperre wie beim Anmelden (_passwort_versuch, je Person über alle Adressen), dazu
         mail_neu_fehlversuch, damit der Link nach MAIL_NEU_FEHLER_MAX falschen Passwörtern nicht mehr gilt."""
         if art == "konto":
@@ -3618,6 +3947,8 @@ class Handler(BaseHTTPRequestHandler):
                 richtig = passwort_pruefen(wer["geheim"], passwort)
             if not richtig:
                 self.pf.sperre_link.fehlversuch(self._adresse())
+                with self.pf.liste_lock:
+                    _liste_aendern(self.pf.liste, lambda daten: _ausstehend_fehlversuch(daten, token))
             return 0 if richtig else 401
         ok = self._passwort_versuch(wer, wer["kennung"], wer["kennung"], passwort)
         if ok is None:
@@ -3683,7 +4014,7 @@ class Handler(BaseHTTPRequestHandler):
             raise Eingabefehler(NICHT_FREI.get(str(e), str(e)), e.status, e.kopf) from None
 
     def _name_aendern(self, person) -> None:
-        """POST /pfoertner/name {"name": …}: eigener Anzeigename, nur mit Sitzung und von der eigenen Seite (JSON Pflicht).
+        """POST /anmeldedienst/name {"name": …}: eigener Anzeigename, nur mit Sitzung und von der eigenen Seite (JSON Pflicht).
         200 {"ok": true, "name": …}; 400 bei ungültigem Namen, 401 ohne Sitzung, 403 fremde Seite, 415 ohne JSON. Geht nie an den Dienst."""
         daten = self._json_auftrag(person)
         with self.pf.liste_lock:
@@ -3691,11 +4022,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "name": name})
 
     def _benutzer_aendern(self, person) -> None:
-        """POST /pfoertner/benutzer {"benutzer": …}: eigener Benutzername (Regeln wie beim Anlegen), Antworten wie bei /pfoertner/name.
+        """POST /anmeldedienst/benutzer {"benutzer": …}: eigener Benutzername (Regeln wie beim Anlegen), Antworten wie bei /anmeldedienst/name.
         Die Sitzung bleibt (sie hängt an der ID). 200 {"ok": true, "benutzer": …}. Mit E-Mail-Versand kein @ (N2, wie in _neu): sonst würde der
-        Name zur Anmelde-Adresse ohne Bestätigung."""
+        Name zur Anmelde-Adresse ohne Bestätigung; bei gestörtem Versand 503 (_versand_heil_pruefen)."""
         daten = self._json_auftrag(person)
         benutzer = daten.get("benutzer")
+        if isinstance(benutzer, str) and "@" in benutzer:
+            self._versand_heil_pruefen()
 
         def setzen():
             """Unter liste_lock (_gezaehlt): @ ablehnen, sonst benutzer_setzen."""
@@ -3706,13 +4039,21 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "benutzer": neu["benutzer"]})
 
     def _mail_aendern(self, person) -> None:
-        """POST /pfoertner/mail {"mail": …}: eigene E-Mail-Adresse zum Anmelden (leer: keine), Antworten wie bei /pfoertner/name.
-        200 {"ok": true, "mail": …}; 400 ungültig oder vergeben."""
+        """POST /anmeldedienst/mail {"mail": …}: eigene E-Mail-Adresse zum Anmelden (leer: keine), Antworten wie bei /anmeldedienst/name.
+        200 {"ok": true, "mail": …}; 400 ungültig oder vergeben; 503 neue Adresse bei gestörtem Versand (_versand_heil_pruefen)."""
         daten = self._json_auftrag(person)
-        if self.pf.smtp and isinstance(daten.get("mail"), str) and daten["mail"].strip():
-            return self._mail_vormerken(person, daten["mail"])
+        if isinstance(daten.get("mail"), str) and daten["mail"].strip():
+            self._versand_heil_pruefen()
+            if self.pf.smtp:
+                return self._mail_vormerken(person, daten["mail"])
         neu = self._gezaehlt(lambda: mail_setzen(self.pf.liste, person["kennung"], daten.get("mail")))
         self._json(200, {"ok": True, "mail": neu.get("mail", "")})
+
+    def _versand_heil_pruefen(self) -> None:
+        """A4: Ist der Versand eingetragen, aber gestört, gilt keine neue Anmelde-Adresse (Adresse oder Benutzername mit @), weil die Bestätigung
+        fehlen würde. Fehler: Eingabefehler 503 mit TEXT_MAIL_GESTOERT_AENDERN. Ohne eingetragenen Versand nie (Adresse gilt dann sofort, unbestätigt)."""
+        if self.pf.mail_gestoert():
+            raise Eingabefehler(TEXT_MAIL_GESTOERT_AENDERN, 503)
 
     def _mail_vormerken(self, person: dict, mail: str) -> None:
         """Mit E-Mail-Versand: neue eigene Adresse erst nach dem Link (mail_neu_vormerken), Mail über die Post nur, wenn die Adresse frei ist (mail_frei).
@@ -3730,9 +4071,10 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, "mail": person.get("mail", ""), "ausstehend": adresse})
 
     def _admin_liste(self, person) -> None:
-        """GET /pfoertner/personen (nur Admins, eigene Seite): {"personen": [{id, benutzer, mail ("" ohne), anzeige, admin, gesperrt, passwort_offen, geraete (Anzahl),
+        """GET /anmeldedienst/personen (nur Admins, eigene Seite): {"personen": [{id, benutzer, mail ("" ohne), anzeige, admin, gesperrt, passwort_offen, geraete (Anzahl),
         mail_bestaetigt}], "neu_anlegen_offen": bool, "neu_anlegen_grund": "" oder Text, "papierkorb": [{name, datum, groesse}], "mail_versand": bool, "smtp_vorlagen": [smtp_vorlage_pruefen],
-        "smtp": smtp_anzeige}. Keine Pfade, Anschlüsse der Personen, Hashes und nie das SMTP-Passwort (nur „gesetzt“ ja/nein)."""
+        "smtp": smtp_anzeige, "passwort_regeln": passwort_regeln,
+        "anmeldesperren": Anmeldedienst.anmeldesperren}. Keine Pfade, Anschlüsse der Personen, Hashes und nie das SMTP-Passwort (nur „gesetzt“ ja/nein)."""
         if not person:
             raise Eingabefehler(TEXT_KEINE_SITZUNG, 401)
         self._herkunft_pruefen()
@@ -3745,10 +4087,12 @@ class Handler(BaseHTTPRequestHandler):
         gelesen = self.pf.smtp_gelesen()
         self._json(200, {"personen": personen, "neu_anlegen_offen": self.pf.neu_offen(),
                          "neu_anlegen_grund": TEXT_NEU_MAIL_GESTOERT if self.pf.mail_gestoert() else "", "papierkorb": self.pf.papierkorb_liste(),
-                         "mail_versand": bool(gelesen[0]), "smtp_vorlagen": self.pf.smtp_vorlagen, "smtp": smtp_anzeige(self.pf.daten, gelesen)})
+                         "mail_versand": bool(gelesen[0]), "smtp_vorlagen": self.pf.smtp_vorlagen, "smtp": smtp_anzeige(self.pf.daten, gelesen),
+                         "passwort_regeln": self.pf.passwort_regeln(),
+                         "anmeldesperren": self.pf.anmeldesperren()})
 
     def _admin(self, person, aktion: str) -> None:
-        """POST /pfoertner/admin/…: Sitzung, eigene Seite, JSON, Admin (sonst 401/403/415/403); dann die Aktion.
+        """POST /anmeldedienst/admin/…: Sitzung, eigene Seite, JSON, Admin (sonst 401/403/415/403); dann die Aktion.
         Die Aktion prüft unter liste_lock noch einmal, ob die Person Admin ist (von). 200 {"ok": true, …}, 400 bzw. 409 (letzter Admin) {"fehler": …}.
         Ein Einmal-Code der Aktion geht im Kopf CODE_KOPF zurück, nicht im Körper. Geht nie an den Dienst."""
         daten = self._json_auftrag(person)
@@ -3790,13 +4134,29 @@ class Handler(BaseHTTPRequestHandler):
         """{id}: Passwort beim nächsten Anmelden mit Einmal-Code neu festlegen, Sitzungen enden -> Einmal-Code."""
         return {CODE_FELD: self.pf.passwort_zuruecksetzen(self._id(d), von)}
 
+    def _admin_sitzungen_beenden(self, d: dict, von: str) -> dict:
+        """{id}: alle Sitzungen und Geräte der Person beenden (sie muss sich überall neu anmelden) -> {"beendet": Anzahl}.
+        Wählt der Admin sich selbst, bleibt die gerade benutzte Sitzung (sonst wäre er nach der Meldung abgemeldet)."""
+        kennung = self._id(d)
+        geraete = self.pf.geraete_beenden(kennung, von)
+        ausser = schluessel_hash(self._sitzung()) if kennung == von else ""
+        return {"beendet": self.pf.sitzungen_beenden(kennung, ausser=ausser) + geraete}
+
     def _admin_sperren(self, d: dict, von: str) -> None:
         """{id, gesperrt}: sperren oder entsperren."""
         self.pf.sperren(self._id(d), self._schalter(d, "gesperrt"), von)
 
+    def _admin_anmeldesperre(self, d: dict, von: str) -> None:
+        """{id}: Sperre nach Fehlversuchen für die Namen der Person aufheben (Z10)."""
+        self.pf.anmeldesperre_aufheben(self._id(d), von)
+
     def _admin_neu_anlegen(self, d: dict, von: str) -> None:
         """{offen}: Schalter „Neu anlegen“."""
         self.pf.neu_schalten(self._schalter(d, "offen"), von)
+
+    def _admin_passwort_regeln(self, d: dict, von: str) -> dict:
+        """{min, gross, klein, zahl, sonder}: Passwort-Regeln -> {"passwort_regeln": …}."""
+        return {"passwort_regeln": self.pf.passwort_regeln_setzen(d, von)}
 
     def _admin_mail(self, d: dict, von: str) -> dict:
         """{id, mail}: E-Mail-Adresse einer Person setzen oder entfernen (leer)."""
@@ -3823,7 +4183,7 @@ class Handler(BaseHTTPRequestHandler):
         self.pf.rolle(self._id(d), self._schalter(d, "admin"), von)
 
     def _selbst_loeschen(self, person) -> None:
-        """POST /pfoertner/selbst-loeschen {"passwort": …}: die eigene Person löschen (Passwort mit derselben Sperre wie beim Anmelden:
+        """POST /anmeldedienst/selbst-loeschen {"passwort": …}: die eigene Person löschen (Passwort mit derselben Sperre wie beim Anmelden:
         falsch 403, gesperrt 429; letzter Admin 409). Daten wie beim Löschen durch einen Admin, danach abgemeldet. 200 {"ok": true[, "hinweis"]}."""
         daten = self._json_auftrag(person)
         ok = self._passwort_versuch(person, person["kennung"], person["kennung"],
@@ -3836,7 +4196,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(200, {"ok": True, **({"hinweis": hinweis} if hinweis else {})}, self._cookies("", "", 0))
 
     def _geraet_anmelden(self, _person) -> None:
-        """POST /pfoertner/geraet {"benutzer" (Benutzername, E-Mail-Adresse oder ID), "passwort", "name"}: Geräte-Schlüssel für das Synchronisieren. Herkunft wie beim Anmelden,
+        """POST /anmeldedienst/geraet {"benutzer" (Benutzername, E-Mail-Adresse oder ID), "passwort", "name"}: Geräte-Schlüssel für das Synchronisieren. Herkunft wie beim Anmelden,
         JSON Pflicht (415), Gerätename 400. Dieselben Sperren wie das Anmelden (429); unbekannt, falsch oder Passwort noch offen 401
         mit gleicher Rechenzeit, jeweils als Fehlversuch für Person, Adresse und gesamt; gesperrte Person 403 (erst nach richtigem Passwort). 200 {"schluessel", "id"}; gespeichert wird nur der Hash."""
         self._herkunft_pruefen()
@@ -3845,12 +4205,13 @@ class Handler(BaseHTTPRequestHandler):
         d = self._felder()
         name = self._regeln(lambda: geraet_name_pruefen(d.get("name")))
         person, wer, schluessel = self._name_und_schluessel(d.get("benutzer", ""), personen_lesen(self.pf.liste))   # auch gesperrte: 403 erst nach dem Passwort
-        if self._gesperrt(schluessel, wer):
+        kennung = person["kennung"] if person else ""
+        if self._gesperrt(schluessel, wer, kennung):
             raise Eingabefehler(TEXT_GESPERRT, 429)
         # Offenes Konto wie falsches Passwort (gegen die Attrappe, zählt für Person, Adresse und gesamt): sonst verriete die fehlende Sperre
         # der Person, dass das Konto noch offen ist. Ein stehen gebliebener Hash gilt dort nie.
         offen = person and person.get("passwort_offen")
-        ok = self._passwort_versuch(None if offen else person, schluessel, wer, d.get("passwort", ""))
+        ok = self._passwort_versuch(None if offen else person, schluessel, wer, d.get("passwort", ""), kennung)
         if ok is None:
             raise Eingabefehler(TEXT_GESPERRT, 429)
         if not ok:
@@ -3859,21 +4220,21 @@ class Handler(BaseHTTPRequestHandler):
             raise Eingabefehler(TEXT_PERSON_GESPERRT, 403)
         try:
             with self.pf.liste_lock:
-                geraet_schluessel, geraet_id = geraet_anlegen(self.pf.liste, person["kennung"], name, person["salz"])
+                geraet_schluessel, geraet_id = geraet_anlegen(self.pf.liste, person["kennung"], name, person["salz"], ART_APP.get(d.get("fassung"), ART_APP_SONST))
         except PasswortGeaendert:
             raise Eingabefehler(TEXT_FALSCH, 401)
         self._erfolg(person["kennung"], schluessel)
         self._json(200, {"schluessel": geraet_schluessel, "id": geraet_id})
 
     def _geraete_liste(self, person) -> None:
-        """GET /pfoertner/geraete (Sitzung, eigene Seite): {"geraete": [{"id", "name", "seit"}]} der eigenen gültigen Geräte, nie Hash oder Salz."""
+        """GET /anmeldedienst/geraete (Sitzung, eigene Seite): {"geraete": [{"id", "name", "seit"}]} der eigenen gültigen Geräte, nie Hash oder Salz."""
         if not person:
             raise Eingabefehler(TEXT_KEINE_SITZUNG, 401)
         self._herkunft_pruefen()
         self._json(200, {"geraete": [{"id": g["id"], "name": g["name"], "seit": g["seit"]} for g in gueltige_geraete(person)]})
 
     def _geraet_entfernen(self, person) -> None:
-        """POST /pfoertner/geraet-entfernen {"id"[, "kennung"]}: Regeln wie die übrigen JSON-Wege. Eigene Geräte immer; mit fremder „kennung“
+        """POST /anmeldedienst/geraet-entfernen {"id"[, "kennung"]}: Regeln wie die übrigen JSON-Wege. Eigene Geräte immer; mit fremder „kennung“
         nur als Admin (403, unter liste_lock erneut geprüft). Unbekanntes Gerät 400. 200 {"ok": true}; der Schlüssel gilt sofort nicht mehr."""
         daten = self._json_auftrag(person)
         geraet_id, kennung = daten.get("id"), daten.get("kennung", person["kennung"])
@@ -3891,7 +4252,38 @@ class Handler(BaseHTTPRequestHandler):
                 self.pf._admin_pruefen(person["kennung"] if fremd else None)
                 geraet_entfernen(self.pf.liste, kennung, geraet_id)
         self._regeln(entfernen)
+        self.pf.geraet_zuletzt.pop(geraet_id, None)
         self._json(200, {"ok": True})
+
+    def _sitzungen_liste(self, person) -> None:
+        """GET /anmeldedienst/sitzungen (Sitzung, eigene Seite): {"sitzungen": [...]} der eigenen Browser-Sitzungen und Geräte (Anmeldedienst.angemeldet)."""
+        if not person:
+            raise Eingabefehler(TEXT_KEINE_SITZUNG, 401)
+        self._herkunft_pruefen()
+        self._json(200, {"sitzungen": self.pf.angemeldet(person, self._sitzung())})
+
+    def _sitzung_beenden(self, person) -> None:
+        """POST /anmeldedienst/sitzung-beenden {"id"}: Regeln wie die übrigen JSON-Wege; meldet einen eigenen Eintrag der Liste ab (Browser oder Gerät).
+        Fremde oder unbekannte Kennung 400 (verrät nicht, ob es sie bei einer anderen Person gibt); nach ABMELDEN_GRENZE solchen je Person 429,
+        damit niemand in schneller Folge Kennungen durchprobiert. 200 {"ok": true}."""
+        eintrag_id = self._json_auftrag(person).get("id")
+        if self.pf.sperre_abmelden.gesperrt(person["kennung"]):
+            raise Eingabefehler(TEXT_GESPERRT, 429)
+        try:
+            if not isinstance(eintrag_id, str) or not GERAET_ID.fullmatch(eintrag_id):
+                raise Eingabefehler(TEXT_SITZUNG_UNBEKANNT)
+            self._regeln(lambda: self.pf.abmelden_eintrag(person, eintrag_id))
+        except Eingabefehler:
+            self.pf.sperre_abmelden.fehlversuch(person["kennung"])
+            raise
+        self._json(200, {"ok": True})
+
+    def _andere_beenden(self, person) -> None:
+        """POST /anmeldedienst/sitzungen-beenden {}: „Alle anderen Geräte abmelden“: alle eigenen Sitzungen außer dieser und alle eigenen Geräte.
+        Regeln wie die übrigen JSON-Wege; schreibt nur, wenn etwas wegfällt. 200 {"ok": true, "beendet": Anzahl}."""
+        self._json_auftrag(person)
+        anzahl = self.pf.sitzungen_beenden(person["kennung"], ausser=schluessel_hash(self._sitzung())) + self.pf.geraete_beenden(person["kennung"])
+        self._json(200, {"ok": True, "beendet": anzahl})
 
     def _abmelden(self, _person) -> None:
         """Beendet die Sitzung und löscht die Cookies, mit dem Feld GEMEINSAM_FELD auch die Marke „bekannter Browser“ und den Speicher der Seite.
@@ -3960,39 +4352,29 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
 
-ADMIN_AKTIONEN = {"/pfoertner/admin/loeschen": "_admin_loeschen", "/pfoertner/admin/papierkorb/leeren": "_admin_korb_leeren",
-                  "/pfoertner/admin/papierkorb/zurueck": "_admin_korb_zurueck", "/pfoertner/admin/passwort-zuruecksetzen": "_admin_passwort",
-                  "/pfoertner/admin/sperren": "_admin_sperren", "/pfoertner/admin/neu-anlegen": "_admin_neu_anlegen", "/pfoertner/admin/rolle": "_admin_rolle",
-                  "/pfoertner/admin/mail": "_admin_mail", "/pfoertner/admin/test-mail": "_admin_test_mail", "/pfoertner/admin/smtp": "_admin_smtp",
-                  "/pfoertner/admin/smtp/passwort-entfernen": "_admin_smtp_passwort_weg", "/pfoertner/admin/smtp/aus": "_admin_smtp_aus"}
+ADMIN_AKTIONEN = {"/anmeldedienst/admin/loeschen": "_admin_loeschen", "/anmeldedienst/admin/papierkorb/leeren": "_admin_korb_leeren",
+                  "/anmeldedienst/admin/papierkorb/zurueck": "_admin_korb_zurueck", "/anmeldedienst/admin/passwort-zuruecksetzen": "_admin_passwort",
+                  "/anmeldedienst/admin/sperren": "_admin_sperren", "/anmeldedienst/admin/neu-anlegen": "_admin_neu_anlegen", "/anmeldedienst/admin/rolle": "_admin_rolle",
+                  "/anmeldedienst/admin/mail": "_admin_mail", "/anmeldedienst/admin/test-mail": "_admin_test_mail", "/anmeldedienst/admin/smtp": "_admin_smtp",
+                  "/anmeldedienst/admin/smtp/passwort-entfernen": "_admin_smtp_passwort_weg", "/anmeldedienst/admin/smtp/aus": "_admin_smtp_aus",
+                  "/anmeldedienst/admin/sitzungen-beenden": "_admin_sitzungen_beenden",
+                  "/anmeldedienst/admin/passwort-regeln": "_admin_passwort_regeln",
+                  "/anmeldedienst/admin/anmeldesperre-aufheben": "_admin_anmeldesperre"}
 # Neuer Name -> alter Weg. Genau diese Paare, keine Vorsilben-Regel: alles andere unter /anmeldedienst geht wie jeder fremde Weg an die App.
-# Die alten Wege bleiben ohne Frist: installierte Apps (POST /pfoertner/geraet) und offene Seiten mit altem app.js rufen sie auf.
-WEGE_NEU = {"/anmeldedienst.css": "/pfoertner.css", "/anmeldedienst/name": "/pfoertner/name", "/anmeldedienst/benutzer": "/pfoertner/benutzer",
-            "/anmeldedienst/personen": "/pfoertner/personen", "/anmeldedienst/selbst-loeschen": "/pfoertner/selbst-loeschen",
-            "/anmeldedienst/geraet": "/pfoertner/geraet", "/anmeldedienst/geraete": "/pfoertner/geraete",
-            "/anmeldedienst/geraet-entfernen": "/pfoertner/geraet-entfernen", "/anmeldedienst/admin/loeschen": "/pfoertner/admin/loeschen",
-            "/anmeldedienst/admin/papierkorb/leeren": "/pfoertner/admin/papierkorb/leeren",
-            "/anmeldedienst/admin/papierkorb/zurueck": "/pfoertner/admin/papierkorb/zurueck",
-            "/anmeldedienst/admin/passwort-zuruecksetzen": "/pfoertner/admin/passwort-zuruecksetzen",
-            "/anmeldedienst/admin/sperren": "/pfoertner/admin/sperren", "/anmeldedienst/admin/neu-anlegen": "/pfoertner/admin/neu-anlegen",
-            "/anmeldedienst/admin/rolle": "/pfoertner/admin/rolle", "/anmeldedienst/mail": "/pfoertner/mail",
-            "/anmeldedienst/admin/mail": "/pfoertner/admin/mail", "/anmeldedienst/admin/test-mail": "/pfoertner/admin/test-mail",
-            "/anmeldedienst/admin/smtp": "/pfoertner/admin/smtp", "/anmeldedienst/admin/smtp/passwort-entfernen": "/pfoertner/admin/smtp/passwort-entfernen",
-            "/anmeldedienst/admin/smtp/aus": "/pfoertner/admin/smtp/aus"}
 
 
 class InternHandler(Handler):
-    """Interner Anschluss einer Person (Vorgabe nur 127.0.0.1, z. B. für Home Assistant): reicht GET und HEAD auf INTERN_WEGE ohne Anmeldung
-    an ihren Dienst durch."""
+    """Interner Anschluss einer Person (Vorgabe nur 127.0.0.1, z. B. für Home Assistant): reicht GET und HEAD auf INTERN_WEGE ohne Anmeldung,
+    aber nur mit Token (Authorization: Bearer) an ihren Dienst durch."""
     person: dict = None
 
     def _ablauf(self):
-        """Host prüfen, mit PFOERTNER_INTERN_TOKEN das Token (sonst 401), nur GET und HEAD (sonst 405), nur INTERN_WEGE (sonst 404), dann unverändert weiterleiten. Mit HO_HOSTS prüft der
+        """Host prüfen, das Token (ANMELDEDIENST_INTERN_TOKEN oder selbst erzeugt, sonst 401), nur GET und HEAD (sonst 405), nur INTERN_WEGE (sonst 404), dann unverändert weiterleiten. Mit HO_HOSTS prüft der
         Dienst der App den Host (dort steht 127.0.0.1:<intern>, siehe umgebung); ohne Liste prüft sie nichts, dann prüft der Anmeldedienst."""
         self._koerper = self._lesen(self._laenge(OHNE_SITZUNG_MAX))
         if not self.pf.hosts:
             self._host_pruefen()
-        if self.pf.intern_token and not hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {self.pf.intern_token}".encode()):
+        if not hmac.compare_digest((self.headers.get("Authorization") or "").encode(), f"Bearer {self.pf.intern_token}".encode()):
             raise Eingabefehler(TEXT_INTERN_TOKEN, 401)               # S14: andere Container im selben Netz lesen ohne Token nichts
         if self.command not in LESEN:
             raise Eingabefehler(TEXT_NUR_LESEN, 405)
@@ -4015,8 +4397,8 @@ def umziehen(daten: str, ziel: str, ablage: str, ports=(), probe: bool = False) 
     neue_liste = os.path.join(ziel, PERSONEN_DATEI)
     if os.path.exists(neue_liste):
         return [TEXT_UMZUG_FERTIG.format(liste=neue_liste)]
-    quelle = personen_datei(daten)
-    # neben pfoertner.json startete nichts mehr (TEXT_ZWEI_LISTEN); die Datei erkennt auch denselben Ordner unter anderem Namen oder Verweis
+    quelle = personen_datei(daten, umbenennen=not probe)
+    # neben der Liste unter altem Namen startete nichts mehr (TEXT_ZWEI_LISTEN); die Datei erkennt auch denselben Ordner unter anderem Namen oder Verweis
     if (os.path.normpath(os.path.abspath(ziel)) == os.path.normpath(os.path.abspath(daten))
             or os.path.lexists(os.path.join(ziel, PERSONEN_DATEI_ALT))):
         raise Ungueltig(TEXT_UMZUG_ZIEL)
@@ -4127,7 +4509,7 @@ def _umzug_ausfuehren(quelle: str, liste: dict, plan: list, ablage: str, ziel: s
                 person["ordner"] = neu
             for name in UMZUG_DATEIEN:
                 if os.path.exists(alt_datei := os.path.join(os.path.dirname(quelle), name)):
-                    os.makedirs(ziel, exist_ok=True)
+                    os.makedirs(ziel, mode=ORDNER_RECHTE, exist_ok=True)
                     angelegt.append(neu_datei := os.path.join(ziel, name))
                     shutil.copyfile(alt_datei, neu_datei)
                     os.chmod(neu_datei, 0o600)
@@ -4151,7 +4533,10 @@ def _umzug_ausfuehren(quelle: str, liste: dict, plan: list, ablage: str, ziel: s
 
 def _passwort_abfragen() -> str:
     """Fragt das Passwort zweimal ab (ohne Anzeige)."""
-    return neues_passwort(getpass.getpass("Passwort: "), getpass.getpass("Passwort wiederholen: "))
+    eins, zwei = getpass.getpass("Passwort: "), getpass.getpass("Passwort wiederholen: ")
+    if eins != zwei:
+        raise Ungueltig(TEXT_PASSWORT_UNGLEICH)
+    return eins                                            # die Regeln prüfen person_anlegen bzw. passwort_setzen mit denen der Liste
 
 
 def _anlegen_angaben(args: list) -> dict:
@@ -4181,21 +4566,91 @@ def _anlegen_angaben(args: list) -> dict:
 
 
 def umgebung_wert(endung: str, vorgabe: str) -> str:
-    """Wert der Umgebung ANMELDEDIENST_<endung>, sonst PFOERTNER_<endung>, sonst vorgabe. Ein leerer neuer Name gilt als nicht gesetzt,
-    damit eine leere Platzhalter-Zeile keinen sicheren alten Wert aufhebt (SICHER, PROXY, INTERN_HOST).
-    Sind beide verschieden gesetzt, meldet eine Zeile auf stderr nur die Namen, nie die Werte (Pfade, Adressen)."""
-    neu, alt = UMGEBUNG_NEU + endung, UMGEBUNG_ALT + endung
-    if not os.environ.get(neu):
-        return os.environ.get(alt, vorgabe)
-    if os.environ.get(alt, os.environ[neu]) != os.environ[neu]:
-        print(TEXT_UMGEBUNG_DOPPELT.format(neu=neu, alt=alt), file=sys.stderr, flush=True)
-    return os.environ[neu]
+    """Wert der Umgebung ANMELDEDIENST_<endung>, sonst vorgabe; ein leerer Wert gilt als nicht gesetzt."""
+    return os.environ.get(UMGEBUNG + endung) or vorgabe
+
+
+def _datenbank_sichern(db: str, ziel: str) -> None:
+    """Kopiert db per SQLite-Backup (Quelle nur lesend geöffnet) erst nach ziel + RECHTE_TEIL, prüft die Kopie mit integrity_check
+    und benennt sie dann um; nur für den Besitzer lesbar. Fehler (sqlite3.Error, OSError, Prüfung nicht ok) fliegen weiter, die halbe Kopie ist dann weg."""
+    teil = ziel + RECHTE_TEIL
+    try:
+        quelle = sqlite3.connect(pathlib.Path(db).absolute().as_uri() + "?mode=ro", uri=True)
+        try:
+            kopie = sqlite3.connect(teil)
+            try:
+                quelle.backup(kopie)
+                if kopie.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("integrity_check")
+            finally:
+                kopie.close()
+        finally:
+            quelle.close()
+        os.chmod(teil, RECHTE_DATEI)
+        os.replace(teil, ziel)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(teil)
+        raise
+
+
+def _datenbanken(wurzel: str):
+    """Alle Datenbanken (Namen aus RECHTE_DATENBANKEN) unter wurzel, auch im Papierkorb; Links werden nicht verfolgt. -> Pfade."""
+    for ort, _, dateien in os.walk(wurzel):
+        yield from (os.path.join(ort, n) for n in dateien if n in RECHTE_DATENBANKEN and not os.path.islink(os.path.join(ort, n)))
+
+
+def _rechte_sichern(wurzeln: list) -> "str | None":
+    """Sichert jede Datenbank unter den Wurzeln nach <ihr Ordner>/sicherung/vor-rechten-<Name>. -> None, wenn alle gesichert und geprüft sind,
+    sonst die Meldung für das Log (nur Ordnername und Fehlerart, kein Pfad)."""
+    for wurzel in wurzeln:
+        for db in _datenbanken(wurzel):
+            ordner = os.path.dirname(db)
+            try:
+                os.makedirs(ziel := os.path.join(ordner, RECHTE_SICHERUNG_ORDNER), exist_ok=True)
+                _datenbank_sichern(db, os.path.join(ziel, RECHTE_SICHERUNG.format(name=os.path.basename(db))))
+            except (OSError, sqlite3.Error) as e:
+                return LOG_RECHTE_OHNE_SICHERUNG.format(ordner=os.path.basename(ordner), fehler=type(e).__name__)
+    return None
+
+
+def _rechte_setzen(wurzel: str) -> list:
+    """Stellt wurzel und alles darunter auf RECHTE_ORDNER bzw. RECHTE_DATEI, Inhalte bleiben. Links werden nie verfolgt (sonst träfe es Dateien
+    außerhalb). -> Fehlerarten der Einträge, die sich nicht umstellen oder lesen ließen."""
+    fehler = []
+    for ort, _, dateien in os.walk(wurzel, onerror=lambda e: fehler.append(type(e).__name__)):   # Links auf Ordner betritt os.walk nicht
+        for pfad, modus in [(ort, RECHTE_ORDNER)] + [(os.path.join(ort, n), RECHTE_DATEI) for n in dateien]:
+            if os.path.islink(pfad):
+                continue
+            try:
+                os.chmod(pfad, modus)
+            except OSError as e:
+                fehler.append(type(e).__name__)
+    return fehler
+
+
+def rechte_einschraenken(daten: str, wurzeln: list) -> list:
+    """Härtung H4: stellt den Ordner der Personenliste (daten) und die Wurzeln (Personenordner, ihr gemeinsamer Ordner, Papierkorb) einmalig
+    auf nur Besitzer (Ordner 0700, Dateien 0600). Vorher wird jede Datenbank darunter gesichert und geprüft; scheitert das, bleibt alles, wie es ist.
+    Merker RECHTE_MERKER erst, wenn alles umgestellt ist. Nur unter POSIX aufrufen (dienst). -> Meldungen für das Log ohne Pfade; leer, wenn schon erledigt."""
+    merker = os.path.join(daten, RECHTE_MERKER)
+    if os.path.exists(merker):
+        return []
+    vorhanden = list(dict.fromkeys(os.path.normpath(w) for w in [daten, *wurzeln] if os.path.isdir(w)))
+    if meldung := _rechte_sichern(vorhanden):
+        return [meldung]
+    if fehler := [f for wurzel in vorhanden for f in _rechte_setzen(wurzel)]:
+        return [LOG_RECHTE_TEILWEISE.format(anzahl=len(fehler), fehler=", ".join(sorted(set(fehler))))]
+    with open(merker, "w", encoding="utf-8"):
+        pass
+    os.chmod(merker, RECHTE_DATEI)
+    return [LOG_RECHTE_FERTIG]
 
 
 def ordner_beschreibbar(ordner: str) -> bool:
     """Echte Schreibprobe in ordner (legt ihn an, wenn er fehlt; vorhandene Personenlisten zum Anhängen öffnen). -> True oder False, nie ein Fehler."""
     try:
-        os.makedirs(ordner, exist_ok=True)
+        os.makedirs(ordner, mode=ORDNER_RECHTE, exist_ok=True)
         with tempfile.TemporaryFile(dir=ordner):
             pass
         for name in (PERSONEN_DATEI, PERSONEN_DATEI_ALT):
@@ -4266,7 +4721,7 @@ def notdienst_oder_none(*ordner_und_anschluss) -> "ThreadingHTTPServer | None":
 
 
 def dienst(daten: str) -> None:
-    """Startet den Anmeldedienst mit den Angaben aus der Umgebung und läuft bis SIGTERM oder Strg+C. Vorher die Übernahme aus PFOERTNER_UEBERNAHME
+    """Startet den Anmeldedienst mit den Angaben aus der Umgebung und läuft bis SIGTERM oder Strg+C. Vorher die Übernahme aus ANMELDEDIENST_UEBERNAHME
     und fehlende Einmal-Codes offener Konten (codes_nachtragen).
     Sind /data oder der Personenordner nicht beschreibbar, läuft statt dessen der Notdienst."""
     personen_ordner, profile = umgebung_wert("PERSONEN", PERSONEN_VORGABE), umgebung_wert("PROFILE", "")
@@ -4278,10 +4733,14 @@ def dienst(daten: str) -> None:
         print(meldung, flush=True)
     for meldung in codes_nachtragen(personen_datei(daten)):
         print(meldung, flush=True)
+    papierkorb = umgebung_wert("PAPIERKORB", PAPIERKORB_VORGABE)
+    wurzeln = [personen_ordner, papierkorb, *(p["ordner"] for p in personen_lesen(personen_datei(daten)))]
+    for meldung in rechte_einschraenken(daten, wurzeln) if RECHTE_POSIX else []:
+        print(meldung, flush=True)
     pf = Anmeldedienst(daten, os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8000")), os.environ.get("HO_HOSTS", ""),
                    umgebung_wert("APP", APP_VORGABE), umgebung_wert("SICHER", "") == "1",
                    umgebung_wert("INTERN_HOST", INTERN_HOST), personen_ordner, profile, umgebung_wert("PROXY", ""),
-                   umgebung_wert("PAPIERKORB", PAPIERKORB_VORGABE), intern_token=umgebung_wert("INTERN_TOKEN", ""))
+                   papierkorb, intern_token=umgebung_wert("INTERN_TOKEN", ""))
     pf.starten()
     if not pf.hosts:
         print(TEXT_HOSTS_LEER, flush=True)
@@ -4298,7 +4757,8 @@ def dienst(daten: str) -> None:
 
 def main(argv=None, daten: str = None) -> int:
     """Befehlszeile: ohne Befehl der Dienst, sonst person-anlegen, passwort-setzen, einmal-code, person-loeschen, liste, admin-setzen, uebernahme-freigeben, umziehen.
-    -> Rückgabewert für exit (0 gut, 1 Regelverstoß, auch wenn beide Personenlisten da sind, 2 unbekannter Befehl)."""
+    -> Rückgabewert für exit (0 gut, 1 Regelverstoß, auch wenn beide Personenlisten da sind, 2 unbekannter Befehl). Setzt zuerst die umask UMASK_NUR_BESITZER."""
+    os.umask(UMASK_NUR_BESITZER)      # D2: vor jedem Befehl (auch per docker exec): Zwischenordner von makedirs und kopierte Profile nur für den Besitzer; die Apps der Personen erben sie über Popen
     argv = sys.argv[1:] if argv is None else argv
     daten = daten or umgebung_wert("DATEN", DATEN_VORGABE)
     befehl, args = (argv[0], argv[1:]) if argv else ("dienst", [])
@@ -4329,7 +4789,7 @@ def main(argv=None, daten: str = None) -> int:
             print(f"{p['benutzer']} ist Admin und nicht gesperrt. Wirksam nach Neustart des Containers.")
         elif befehl == "uebernahme-freigeben" and len(args) == 1:
             uebernahme_freigeben(pfad, args[0])
-            print("Ordner freigegeben: PFOERTNER_UEBERNAHME legt ihn beim nächsten Start wieder an.")
+            print("Ordner freigegeben: ANMELDEDIENST_UEBERNAHME legt ihn beim nächsten Start wieder an.")
         elif befehl == "liste" and not args:
             for p in personen_lesen(pfad):
                 print(f"{p['kennung']}\t{p['benutzer']}\t{p['anzeigename']}\t{p['ordner']}\tintern {p.get('intern', '-')}")

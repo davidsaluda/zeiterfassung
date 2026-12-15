@@ -11,28 +11,48 @@ function jahrBalken(j) {
   const ab = j.monate.some(m => !m.vor_beginn) ? j.monate.filter(m => !m.vor_beginn) : j.monate;
   const saeulen = ab.map(m => {
     const q = m.vor_beginn ? null : m.summe.quote;
-    return `<a href="#/monat/${jahr}/${m.monat}" aria-label="${esc(`${m.name}: Quote ${q === null ? "keine" : m.text.quote}${m.vor_beginn ? ", " + VOR_BEGINN : ""}${m.rot ? ", über der Grenze" : ""}`)}"><i class="${q === null ? "nix" : (m.rot ? "rot" : "")}" data-stil="height:${q === null ? 3 : Math.max(3, Math.min(130, q * 130))}px"></i><span>${m.name.slice(0, 3)}</span></a>`;
+    return `<a href="#/monat/${jahr}/${+m.monat}" aria-label="${esc(`${m.name}: Quote ${q === null ? "keine" : m.text.quote}${m.vor_beginn ? ", " + VOR_BEGINN : ""}${m.rot ? ", über der Grenze" : ""}`)}"><i class="${q === null ? "nix" : (m.rot ? "rot" : "")}" data-stil="height:${q === null ? 3 : Math.max(3, Math.min(130, q * 130))}px"></i><span>${esc(m.name.slice(0, 3))}</span></a>`;
   }).join("");
   return `<div class="balken">${mitGrenze() ? `<div class="linie" data-stil="bottom:${Math.round(155 * KONFIG.ho_grenze / 100)}px"><small>${KONFIG.ho_grenze} %</small></div>` : ""}${saeulen}</div>`;
 }
 // Seite „Jahr“ (Jahresrückblick): eine Karte mit Quote-Ampel des Jahres neben dem Ring (Kopf der Quote-Karte), Summen und Säulen je Monat, darunter die Tabelle der Monate mit Jahres-PDF und der Gleitzeit-Verlauf (woche.js).
+// Im laufenden Jahr gehen Kopf, Summen, Säulen und die Zeilen des laufenden Monats und der Summe mit der Uhr (Auftrag 14.12.2026, E3b; jahrLive).
 async function seiteJahr() {
   // Ampel des Jahres: im laufenden Jahr mit dem laufenden Monat (Uhr von jetzt), sonst ab Januar; ein vergangenes Jahr hat keine
-  const ampelMonat = jahr === heute.getFullYear() ? heute.getMonth() + 1 : 1;
+  const ampelMonat = jahr === heute.getFullYear() ? heute.getMonth() + 1 : 1, mein = zeigenZaehler;
   const [j, verlauf, qa] = await Promise.all([api("GET", `/jahr/${jahr}`), gleitzeitVerlauf("jahr", jahr), quoteAmpelLaden(jahr, ampelMonat)]);
-  window.nachher = gzVerlaufEinpassen;
+  const live = q => jahrLive(j, q, ampelMonat);
+  // Takt erst nach dem Einsetzen der Seite, sonst schriebe er noch ins alte DOM
+  window.nachher = () => { gzVerlaufEinpassen(); if (jahr === heute.getFullYear() && mein === zeigenZaehler) quoteLiveSetzen(jahr, ampelMonat, qa, q => jahrLiveTeile(live(q), q)); };
+  const jl = live(qa);
   const start = j.gesamt.start ? `<p class="hinweis">Stand bis ${standBis(j.gesamt.start.ab)} (Startwerte)</p>` : "";
-  // Eine Zeile der Jahrestabelle; mit Monat ist sie antippbar und öffnet den Monat. Monate vor Beginn der Erfassung fasst jahrMonatsZeilen zusammen.
+  const kopf = ["Monat", ...(einOrt() ? ["Ist"] : ["Quote", "HO", "Büro", ["T <br>HO", ' class="t"'], ["T <br>Büro", ' class="t"']]), ["Url", ' class="u"'], "Soll"];
+  const erklaerung = `<p class="hinweis">${einOrt() ? "Ist = gearbeitete Stunden." : 'HO und Büro = Stunden im Homeoffice und im Büro. <span class="t">T HO = Tage nur im Homeoffice, T Büro = Tage im Büro (auch mit HO am selben Tag).</span>'} Soll = Arbeitstage laut Abschnitt.</p>`;
+  return karteMitTitel("jahr-t", `Jahr ${jahr} – Ist`, `${jahrKopfHtml(jl, qa)}${start}
+    ${jahrRasterHtml(jl)}
+    ${einOrt() ? "" : jahrBalken(jl)}`, {klasse: "jahr-karte"})
+    + karteMitTitel("jahr-monate-t", `Monate ${jahr}`, tabelleHtml(kopf, jahrTabelleZeilen(jl), {klasse: "jahr-tab", label: `Monate ${jahr}`, huelle: "jahr-tbl", nach: erklaerung})
+      + exportKnoepfe([["Jahres-PDF", `api/jahr/${jahr}.pdf`]], `Jahresrückblick ${jahr}`)) + verlauf;
+}
+// Jahr j mit den Live-Werten (Auftrag 14.12.2026, E3b): Summe des Jahres und der laufende Monat (monatNr) mit Quote, HO, Büro und Tagen aus den Karten des
+// Dienstes (qa.jahr.karte, qa.karte) und dem Ist plus der laufenden Uhr (laufendeMinuten; nicht vor „ab“). Ohne Uhr und ohne Karten genau j.
+function jahrLive(j, qa, monatNr) {
+  const ab = j.gesamt.start?.ab, laufend = j.jahr === heute.getFullYear() && !j.monate[monatNr - 1].vor_beginn && (!ab || ab <= zeitHeuteIso());
+  const plus = laufend ? laufendeMinuten() : 0;
+  return {...quoteLiveSumme(j, qa?.jahr?.karte, plus, "gesamt"), monate: j.monate.map(m => m.monat === monatNr && laufend ? quoteLiveSumme(m, qa?.karte, plus) : m)};
+}
+// Teile des laufenden Jahres j (aus jahrLive, Antwort der Ampel qa) für den Takt (quoteLiveSetzen): Kopf, Summen, Säulen und Tabelle.
+const jahrLiveTeile = (j, qa) => ({kopf: ["#inhalt .jahr-karte .hero", jahrKopfHtml(j, qa), true], raster: ["#inhalt .jahr-karte .raster", jahrRasterHtml(j), true],
+  balken: ["#inhalt .jahr-karte .balken", einOrt() ? "" : jahrBalken(j), true], tabelle: ["#inhalt .jahr-tab tbody", jahrTabelleZeilen(j)]});
+// Kopf der Jahreskarte (Jahr j, Antwort der Ampel qa): Ring, „<Jahr> gesamt“ mit Ampel, HO und Büro, Ist-Zeit mit Auffüllung.
+const jahrKopfHtml = (j, qa) => quoteKopfHtml(j.gesamt.quote, j.text.quote, j.rot, `<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, "jahr")}`, `<span>${einOrt() ? "" : `${j.text.ho} HO · ${j.text.dst} Büro<br>`}Ist-Zeit ${j.text.ist}${auffuellZeile({summe: j.gesamt, text: j.text})}</span>`, "", !einOrt(), j.jahr_prognose?.grenze);
+// Summen der Jahreskarte: Tage HO und Büro (mit zwei Orten), Erholungsurlaub und Krank.
+const jahrRasterHtml = j => `<div class="raster">${einOrt() ? "" : `<div class="ho"><b>${j.gesamt.ho_tage}</b><span>Tage HO</span></div><div class="ds"><b>${j.gesamt.dst_tage}</b><span>Tage Büro</span></div>`}<div><b>${j.gesamt.urlaub}</b><span>Erholungsurlaub</span></div><div${md("krank")}><b>${j.gesamt.krank}</b><span>Krank</span></div></div>`;
+// Zeilen der Jahrestabelle: Monate (jahrMonatsZeilen), Startwerte und Summe; mit Monat ist eine Zeile antippbar und öffnet ihn.
+function jahrTabelleZeilen(j) {
   const werte = (s, t, rot) => einOrt() ? `<td>${t.ist}</td>` : `<td class="${rot ? "rot" : ""}">${t.quote}${rot ? '<span class="sr"> über der Grenze</span>' : ""}</td><td>${t.ho}</td><td>${t.dst}</td><td class="t">${s.ho_tage}</td><td class="t">${s.dst_tage}</td>`;
   const zeile = (name, s, t, rot, m) => `<tr class="${m ? "klick" : ""}" ${m ? kl("monatOeffnen", m) : ""}><td>${name}</td>${werte(s, t, rot)}<td class="u">${s.urlaub}</td><td>${s.soll_tage}</td></tr>`;
-  const kopf = ["Monat", ...(einOrt() ? ["Ist"] : ["Quote", "HO", "Büro", ["T <br>HO", ' class="t"'], ["T <br>Büro", ' class="t"']]), ["Url", ' class="u"'], "Soll"];
-  const zeilen = jahrMonatsZeilen(j.monate, zeile) + startZeile(j.gesamt.start) + zeile("<b>Summe</b>", j.gesamt, j.text, j.rot, 0);
-  const erklaerung = `<p class="hinweis">${einOrt() ? "Ist = gearbeitete Stunden." : 'HO und Büro = Stunden im Homeoffice und im Büro. <span class="t">T HO = Tage nur im Homeoffice, T Büro = Tage im Büro (auch mit HO am selben Tag).</span>'} Soll = Arbeitstage laut Abschnitt.</p>`;
-  return karteMitTitel("jahr-t", `Jahr ${jahr} – Ist`, `${quoteKopfHtml(j.gesamt.quote, j.text.quote, j.rot, `<b>${jahr} gesamt</b>${quoteAmpelHtml(qa, "jahr")}`, `<span>${einOrt() ? "" : `${j.text.ho}\u00a0HO · ${j.text.dst}\u00a0Büro<br>`}Ist-Zeit ${j.text.ist}${auffuellZeile({summe: j.gesamt, text: j.text})}</span>`, "", !einOrt(), j.jahr_prognose?.grenze)}${start}
-    <div class="raster">${einOrt() ? "" : `<div class="ho"><b>${j.gesamt.ho_tage}</b><span>Tage HO</span></div><div class="ds"><b>${j.gesamt.dst_tage}</b><span>Tage Büro</span></div>`}<div><b>${j.gesamt.urlaub}</b><span>Erholungsurlaub</span></div><div${md("krank")}><b>${j.gesamt.krank}</b><span>Krank</span></div></div>
-    ${einOrt() ? "" : jahrBalken(j)}`, {klasse: "jahr-karte"})
-    + karteMitTitel("jahr-monate-t", `Monate ${jahr}`, tabelleHtml(kopf, zeilen, {klasse: "jahr-tab", label: `Monate ${jahr}`, huelle: "jahr-tbl", nach: erklaerung})
-      + exportKnoepfe([["Jahres-PDF", `api/jahr/${jahr}.pdf`]], `Jahresrückblick ${jahr}`)) + verlauf;
+  return jahrMonatsZeilen(j.monate, zeile) + startZeile(j.gesamt.start) + zeile("<b>Summe</b>", j.gesamt, j.text, j.rot, 0);
 }
 
 // Zeilen der Monate der Jahrestabelle: die Monate vor Beginn der Erfassung (sie stehen immer am Jahresanfang) als eine Zeile „Jan–Aug: vor Beginn der

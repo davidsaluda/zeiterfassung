@@ -141,7 +141,7 @@ class GegenGeraetOffenesKontoTest(AnmeldedienstBasis):
         """Offenes Konto und unbekannter Name geben denselben Status und denselben Körper (keine Benutzer-Aufzählung)."""
         def antwort(benutzer):
             """Meldet ein Gerät mit falschem Passwort für den Benutzer beim Anmeldedienst an und liefert (Status, JSON-Körper)."""
-            status, _, koerper = self.anfrage("POST", "/pfoertner/geraet", {"benutzer": benutzer, "passwort": FALSCH, "name": "Testgerät"},
+            status, _, koerper = self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": benutzer, "passwort": FALSCH, "name": "Testgerät"},
                                               {"X-Forwarded-For": AD_ADRESSE_A})
             return status, json.loads(koerper)
         self.assertEqual(antwort("offen"), antwort("gibt-es-nicht"))

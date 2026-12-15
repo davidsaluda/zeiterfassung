@@ -378,7 +378,9 @@ PY_PYODIDE = web_bauen.python_fuer_pyodide()
 # Obergrenzen der Übertragung (gzip wie groessen()), Stand 29.11.2026 (gesamt rund 3 %, je Datei 5 bis 20 % Luft): Wächst eine Datei darüber, wird der
 # erste Start messbar langsamer (doku/tempo/ladezeit-2026-11-29.json). Pyodide selbst (pyodide.asm.*) ist eine feste Fassung und zählt nur im Ganzen.
 # Schlüssel = Anfang des Pfads, damit eine neue Fassung von pycryptodome den Test nicht bricht.
-GRENZE_GESAMT = 9_400_000
+# 15.12.2026 angehoben (Grenzen folgen der Funktion): Auftrag 14.12. (Live-Stand, Geräte, Passwort-Regeln, Härtungen) bringt gzip rund
+# 19 KB mehr App-Code, gemessen 9 402 477 Bytes gesamt; neue Grenze rund 1 % Luft.
+GRENZE_GESAMT = 9_500_000
 # app.zip 1 050 000 -> 1 100 000 (Entscheidung des Entwicklers 01.12.2026): gemessen 964 270 (29.11.) -> 1 063 928 gzip durch echte neue Funktionen
 # (Liste der Geräte, Schutz des Speicherorts und der Anmeldung); Inhalt geprüft, nur Quellen und Bytecode der App.
 # app.zip 1 100 000 -> 1 150 000 und buendel.js 250 000 -> 280 000 (eigenständige Entscheidung der Leitung im Release 06.12.2026, Vollmacht
@@ -398,7 +400,13 @@ GRENZE_GESAMT = 9_400_000
 # buendel.css 26 000 -> 28 500 (Merge 10.12.2026, Zuwachs aus gewollten Funktionen): gemessen 24 346 -> 26 913 gzip nach dem Merge von
 # ze-design-seiten-0912 (Monat, Woche, Tag, Jahr nach Skizze) und 27 124 mit der dreispaltigen Übersicht ab 1600 px (D21); eigene Oberfläche,
 # Abstand rund 5 %. app.zip 1 211 219 und buendel.js 206 693 bleiben unter ihren Grenzen.
-GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_240_000, "buendel.js": 215_000, "buendel.css": 29_500,
+# buendel.js 215 000 -> 220 000 (Z11 14.12.2026, Zuwachs aus gewollter Funktion „Start aus dem Seitenspeicher“): gemessen 215 057 gzip in der
+# Arbeitskopie ze-webstart-1412; eigene Oberfläche, Abstand rund 2 %.
+# app.zip 1 240 000 -> 1 310 000 und buendel.js 220 000 -> 232 000 (eigenständige Entscheidung der Leitung im Release 15.12.2026, Vollmacht
+# des Entwicklers, Grenzen folgen der Funktion): gemessen 1 246 297 und 220 017 gzip nach dem Auftrag 14.12.2026 (Live-Stand, Monat und Jahr
+# live, Angemeldete Geräte, Passwort-Regeln, Anmeldesperren, Web-Start, Härtungen); Inhalt nur Quellen/Bytecode der App bzw. eigene
+# Oberfläche, Abstand rund 5 %. Bis dahin lief der Test in der Merge-Kopie ohne Pyodide-Lager übersprungen.
+GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_310_000, "buendel.js": 232_000, "buendel.css": 29_500,
            "pyodide/pycryptodome-": 380_000}
 SPERRE_QUELLE = "raise RuntimeError('Quelle statt Bytecode gelesen')\n"
 # Läuft in Pyodide: ersetzt jede Quelle der App durch eine, die abbricht, und startet dann den Rechenkern. Gelingt der Selbsttest, kam alles aus dem Bytecode.

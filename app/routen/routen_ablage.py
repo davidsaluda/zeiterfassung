@@ -12,7 +12,7 @@ from daten import konfig
 from daten import sync
 from daten import sicherung
 from routen.eingabe import ANMELDEDIENST, Fehler, NICHT_ZUSTAENDIG, base64_lesen, plattform
-from routen.kopplung import KOPPEL_ABRUFE, _KOPPEL_SCHLOSS, _koppel_merken, _kopplung, partner_angekommen, partner_merken, versuch_zaehlen
+from routen.kopplung import CODE_FALSCH, _KOPPEL_SCHLOSS, _koppel_merken, _kopplung, abholen, partner_angekommen, partner_merken, versuch_zaehlen
 from routen.ziele import ABLAGE_GERAETE, _ablage_liste, eigene_ablage, erstes_ablegen_merken, lesen_pruefen, platz_pruefen, schreiben_pruefen, zufall_neu
 
 
@@ -40,23 +40,23 @@ class AblageRouten:
                     _kopplung.clear()
                 if not self.nur_ablage or not _kopplung or m not in ("GET", "PUT"):
                     raise Fehler("Nicht gefunden", 404)
-                # PUT zählt je Absender; GET zählt für alle zusammen (KOPPEL_ABRUFE): Wer das Paket dreimal holt, verbraucht den Code, dann hilft ein neuer
-                if m == "PUT" and not versuch_zaehlen(self.client_address[0]):
+                # PUT und falsche Nachweise beim GET zählen je Absender; das Paket gibt es nur mit Nachweis des Codes (H1, kopplung.abholen)
+                if m == "GET":
+                    antwort = abholen(self._abfrage(), self.client_address[0])
+                elif not versuch_zaehlen(self.client_address[0]):
                     raise Fehler("Nicht gefunden", 404)
-                if m == "GET":                                   # das Paket nur wenige Male: Jede Kopie ließe sich offline raten
-                    if _kopplung.get("abrufe", 0) >= KOPPEL_ABRUFE:
-                        raise Fehler("Nicht gefunden", 404)
-                    _kopplung["abrufe"] = _kopplung.get("abrufe", 0) + 1
-                paket, schluessel = _kopplung["paket"], _kopplung["schluessel"]
+                schluessel = _kopplung["schluessel"]
             if m == "GET":
-                self._senden(200, paket, "application/octet-stream")
+                if isinstance(antwort, dict):                    # die Herausforderung
+                    return antwort
+                self._senden(200, antwort, "application/octet-stream")
                 return None
             try:
                 kopf, inhalt = sicherung.auspacken(base64_lesen(self._body().get("daten"), "daten"), schluessel=schluessel)
                 if kopf["art"] != "kopplung" or kopf.get("geraet") == sicherung.geraet_lesen(self.daten_ordner)["geraet"]:
                     raise ValueError                             # das eigene Paket aus dem GET zurück: koppelt nichts und beendet die Kopplung nicht
             except (ValueError, Fehler):                         # falscher Code, kaputtes Paket oder Base64 (auch SicherungFehler)
-                raise Fehler("Der Code stimmt nicht")
+                raise Fehler(CODE_FALSCH)
             _koppel_merken(self.daten_ordner, inhalt, uebernehmen=False)
             with _KOPPEL_SCHLOSS:
                 _kopplung.clear()                                # ein Code koppelt genau ein Gerät
@@ -72,7 +72,7 @@ class AblageRouten:
             if not sicherung.SYNC_NAME.fullmatch(name):
                 raise Fehler("Nicht gefunden", 404)
             if m == "GET":
-                abfrage = dict(t.partition("=")[::2] for t in self.path.partition("?")[2].split("&"))   # Zufall und Nachweis sind Hex, nichts zu entschlüsseln
+                abfrage = self._abfrage()
                 lesen_pruefen(self.daten_ordner, name, *(abfrage.get(k, "") for k in ("zufall", "nachweis")),   # vor 404: Fremde erfahren nicht, welche Geräte es gibt
                               self._absender())
                 if name not in namen:
@@ -107,6 +107,10 @@ class AblageRouten:
             return {"ok": True}
         except OSError:
             raise Fehler(sicherung.ZIEL_WEG, 503)
+
+    def _abfrage(self) -> dict:
+        """Die Angaben nach „?“ der Adresse als dict. Zufall und Nachweis sind Hex, nichts zu entschlüsseln."""
+        return dict(t.partition("=")[::2] for t in self.path.partition("?")[2].split("&"))
 
     def _absender(self) -> str:
         """Adresse des Absenders für den Zähler falscher Nachweise (Lesen und Schreiben), leer, wo nicht gezählt wird (_lese_zaehlen)."""

@@ -118,18 +118,24 @@ def _konto(db, bis: date, start: int, ohne_ab: bool = False) -> int:
     return start + _summe(db, bis, saldo_tag, ohne_ab) - sum(k["verfallen_min"] for k in _kappungen(db, bis, start, ohne_ab))
 
 
-def konto_zuwachs(db, d: date, zuwachs: list) -> list:
+def tag_daten(db, d: date) -> tuple:
+    """(gespeicherter Tag d oder leerer regeln.Tag(d), eigene freie Tage des Jahres von d, Abschnitte): was konto_zuwachs und freizeit_zuwachs
+    für den Tag d lesen. Keine Fehler."""
+    t = next((x for x in db.tage(d.year) if x.datum == d), None) or regeln.Tag(d)
+    return t, db.eigene_frei_tage(d.year), db.abschnitte()
+
+
+def konto_zuwachs(db, d: date, zuwachs: list, daten: tuple = None) -> list:
     """Zählregel Gleitzeit mit laufender Uhr (Auftrag 12.12.2026, N1): je Eintrag z von zuwachs (Minuten, um die „Gehen“ das Ist des Tages d erhöht,
     stempel._zuwachs) die Änderung des Kontos am Ende von d. Gerechnet wie konto: Tagessaldo (saldo_tag, mit Auffüllung „Krank im Dienst“, Dienstbefreiung,
     freie Tage ins Freizeitkonto) mit Ist + z minus ohne; vor „ab“ der Startwerte 0; beginnt das Konto erst nach d, beginnt es mit „Gehen“; an einem Stichtag gekappt wie
-    _kappungen (Stand höchstens Grenze plus Übernahme). Keine Fehler."""
+    _kappungen (Stand höchstens Grenze plus Übernahme). daten: schon gelesene tag_daten(db, d) (stempel._live), sonst gelesen. Keine Fehler."""
     sw = db.startwerte_lesen()
     if sw and d < sw.ab:
         return [0] * len(zuwachs)
     beginn = _laufend(db, d, saldo_tag)[0]                                 # gemerkt: kein Lesen aller Tage je Anfrage der Stempeluhr
     laeuft = beginn is not None and beginn <= d                           # sonst beginnt das Konto erst mit „Gehen“: der Eintrag bringt den ganzen Tagessaldo
-    t = next((x for x in db.tage(d.year) if x.datum == d), None) or regeln.Tag(d)
-    eigene, abschnitte = db.eigene_frei_tage(d.year), db.abschnitte()
+    t, eigene, abschnitte = daten or tag_daten(db, d)
     jetzt = saldo_tag(d, t, eigene, abschnitte) if laeuft else 0
     saldo = {z: saldo_tag(d, replace(t, ho=t.ho + z), eigene, abschnitte) - jetzt if laeuft or z else 0 for z in set(zuwachs)}
     kappung = next((k for k in _kappungen(db, d, startsaldo(db)) if k["datum"] == d), None) if kappungstage(d, d) else None
@@ -137,6 +143,19 @@ def konto_zuwachs(db, d: date, zuwachs: list) -> list:
         stand, grenze = kappung["stand_min"], kappung["grenze_min"] + kappung["uebernahme_min"]
         saldo = {z: min(stand + s, grenze) - min(stand, grenze) for z, s in saldo.items()}
     return [saldo[z] for z in zuwachs]
+
+
+def freizeit_zuwachs(db, d: date, zuwachs: list, daten: tuple = None) -> list:
+    """Zählregel Freizeitkonto mit laufender Uhr (Auftrag 14.12.2026, T3): je Eintrag z von zuwachs (Minuten, um die „Gehen“ das Ist des Tages d
+    erhöht, stempel._zuwachs) die Änderung des Freizeitkontos, gerechnet wie freizeit_konto (freizeit_tag mit Ist + z minus ohne): an freien Tagen
+    (Wochenende, Feiertag, eigene freie Tage) z, sonst 0; vor „ab“ der Startwerte 0. daten wie bei konto_zuwachs. Keine Fehler."""
+    sw = db.startwerte_lesen()
+    if sw and d < sw.ab:
+        return [0] * len(zuwachs)
+    t, eigene, abschnitte = daten or tag_daten(db, d)
+    jetzt = freizeit_tag(d, t, eigene, abschnitte)
+    aenderung = {z: freizeit_tag(d, replace(t, ho=t.ho + z), eigene, abschnitte) - jetzt for z in set(zuwachs)}
+    return [aenderung[z] for z in zuwachs]
 
 
 KAPPUNG_TEXT = "gekappt am {datum:%d.%m.}: {verfallen} Std. verfallen"

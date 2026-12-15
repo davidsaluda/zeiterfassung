@@ -345,7 +345,7 @@ class KalenderRouten(unittest.TestCase):
 @unittest.skipUnless(os.path.isfile(COMPOSE) and weitergabe_bauen, "eigene compose.yaml fehlt (Weitergabe)")
 class EigeneComposeUebernahme(unittest.TestCase):
     """Die eigene compose.yaml gleicht der am Server (Entscheidung des Entwicklers 30.11.2026: der Server ist die Wahrheit): die Übernahme
-    alter Datenordner ist seit 28.11.2026 erledigt, darum weder PFOERTNER_UEBERNAHME noch die alten Ordner; die Admin-Rettung steht als
+    alter Datenordner ist seit 28.11.2026 erledigt, darum weder ANMELDEDIENST_UEBERNAHME noch die alten Ordner; die Admin-Rettung steht als
     Anleitung in ENTWICKLER. Die Beispiel-Compose der Weitergabe kennt die Übernahme ebenfalls nicht."""
 
     def setUp(self):
@@ -354,17 +354,16 @@ class EigeneComposeUebernahme(unittest.TestCase):
             self.text = f.read()
 
     def test_uebernahme_erledigt(self):
-        self.assertNotIn("PFOERTNER_UEBERNAHME=", self.text)
+        self.assertNotIn("ANMELDEDIENST_UEBERNAHME=", self.text)
 
     def test_nur_die_datenordner_des_servers(self):
         dienst = self.text.split("\n  zeiterfassung:\n", 1)[1]
         self.assertEqual(0, dienst.count(":/uebernahme/"))
         self.assertRegex(dienst, r"(?m)^      - \S+/anmeldedienst-daten:/data$")
         self.assertRegex(dienst, r"(?m)^      - \S+/personen-ablage:/ablage$")
-        self.assertNotIn("pfoertner-daten", dienst)
 
     def test_weitere_umgebung_bleibt(self):
-        for name in ("PFOERTNER_PERSONEN=", "PFOERTNER_PAPIERKORB=", "PFOERTNER_PROXY=", "PFOERTNER_SICHER=1"):
+        for name in ("ANMELDEDIENST_PERSONEN=", "ANMELDEDIENST_PAPIERKORB=", "ANMELDEDIENST_PROXY=", "ANMELDEDIENST_SICHER=1"):
             with self.subTest(name=name):
                 self.assertIn(name, self.text)
 

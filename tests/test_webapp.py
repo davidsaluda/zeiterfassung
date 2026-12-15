@@ -580,7 +580,7 @@ class AdminHinterDemAnmeldedienst(unittest.TestCase):
         self.assertIn('r.headers.get("X-Zeiterfassung-Admin") === "1"', self.js)
         k = self.stueck("async function adminKarte(")
         self.assertIn("if (!PERSON || !ADMIN) return", k)
-        self.assertIn('fetch("pfoertner/personen"', k)
+        self.assertIn('fetch("anmeldedienst/personen"', k)
         self.assertIn("esc(p.anzeige)", k)
         self.assertIn("esc(p.benutzer)", k)
         self.assertIn("korbDatum(k.datum)", k)                             # Anmeldedienst liefert JJJJ-MM-TTTHH:MM und Bytes
@@ -596,7 +596,7 @@ class AdminHinterDemAnmeldedienst(unittest.TestCase):
     def test_admin_aktionen_gehen_an_den_anmeldedienst(self):
         for name, pfad in (("adminLoeschen", "loeschen"), ("adminPasswort", "passwort-zuruecksetzen"), ("adminSperren", "sperren"),
                            ("adminRolle", "rolle"), ("adminNeuAnlegen", "neu-anlegen"), ("adminPapierkorbLeeren", "papierkorb/leeren"), ("adminPapierkorbZurueck", "papierkorb/zurueck")):
-            self.assertIn(f'"pfoertner/admin/{pfad}"', self.stueck(f"async function {name}("), name)
+            self.assertIn(f'"anmeldedienst/admin/{pfad}"', self.stueck(f"async function {name}("), name)
         self.assertIn("frage(", self.stueck("async function adminLoeschen("))
         self.assertIn("frage(", self.stueck("async function adminPapierkorbLeeren("))
 
@@ -621,14 +621,14 @@ class AdminHinterDemAnmeldedienst(unittest.TestCase):
 
     def test_selbst_loeschen_mit_passwort(self):
         f = self.stueck("async function selbstLoeschen(")
-        self.assertIn('"pfoertner/selbst-loeschen"', f)
+        self.assertIn('"anmeldedienst/selbst-loeschen"', f)
         self.assertIn("ps-loeschen-pw", f)
         self.assertIn('type="password" id="ps-loeschen-pw"', self.stueck("function personKarte("))
 
 
 class BenutzernameInDerApp(unittest.TestCase):
     """Auftrag 18.11.2026: Der Benutzername ist in der App änderbar (die Person hängt an ihrer festen ID).
-    Der Anmeldedienst meldet ihn im Kopf X-Zeiterfassung-Benutzer; geändert wird über POST pfoertner/benutzer mit JSON-Kopf."""
+    Der Anmeldedienst meldet ihn im Kopf X-Zeiterfassung-Benutzer; geändert wird über POST anmeldedienst/benutzer mit JSON-Kopf."""
     def test_benutzername_feld_und_senden(self):
         js = lesen("app.js")
         self.assertIn('r.headers.get("X-Zeiterfassung-Benutzer")', js)
@@ -644,7 +644,7 @@ class BenutzernameInDerApp(unittest.TestCase):
         self.assertIn("ohne @", js[js.index("const BENUTZER_HINWEIS"):][:300])
         g = js[js.index("async function benutzerAendern("):]
         g = g[:g.index("\n}\n")]
-        self.assertIn('anAnmeldedienst("pfoertner/benutzer"', g)
+        self.assertIn('anAnmeldedienst("anmeldedienst/benutzer"', g)
 
 
 class SyncWegeHinterDemAnmeldedienst(unittest.TestCase):
@@ -720,7 +720,7 @@ class AbmeldenHinterDemAnmeldedienst(unittest.TestCase):
         self.assertIn("esc(PERSON)", f)
         g = self.js[self.js.index("async function personUmbenennen("):]
         g = g[:g.index("\n}\n")]
-        self.assertIn('anAnmeldedienst("pfoertner/name"', g)
+        self.assertIn('anAnmeldedienst("anmeldedienst/name"', g)
         s = self.js[self.js.index("async function anAnmeldedienst("):]
         s = s[:s.index("\n}\n")]
         self.assertIn("fetch(pfad", s)
@@ -889,7 +889,7 @@ globalThis.fetch = async (url, o) => ({{ok: {status} < 400, status: {status}, he
         vorab = f"""const KEINE_VERBINDUNG = "x", formFehler = () => {{}};
 const inhalt = {{dataset: {{geaendert: "1"}}}}, box = {{innerHTML: ""}}, $ = s => ({{"#inhalt": inhalt, "#ps-meldung": box}})[s] ?? null;
 globalThis.fetch = async () => ({{ok: {status} < 400, status: {status}, json: async () => ({{}})}});"""
-        return self.node("\n".join([vorab, *teile, 'anAnmeldedienst("pfoertner/name", {name: "A"}, "", "", "#ps-name").then(() => console.log(JSON.stringify("geaendert" in inhalt.dataset)));']))
+        return self.node("\n".join([vorab, *teile, 'anAnmeldedienst("anmeldedienst/name", {name: "A"}, "", "", "#ps-name").then(() => console.log(JSON.stringify("geaendert" in inhalt.dataset)));']))
 
     def test_anmeldedienst_gespeichert_loescht_merker(self):
         """Prüfer 09.12.: Name oder Benutzername beim Anmeldedienst gespeichert (eigenes fetch, nicht api()): Merker weg, sonst kommt „Neuer Stand“ ohne Grund."""
@@ -1135,7 +1135,7 @@ class MonatUndExport(unittest.TestCase):
         js = lesen("app.js")
         monat = block(js, "async function seiteMonat()")
         self.assertNotIn("${jahresPrognoseHtml(m.jahr_prognose)}", monat)               # nicht mehr offen in der Karte
-        self.assertIn("jahresPrognoseAufklapp(m.jahr_prognose)", monat)
+        self.assertIn("jahresPrognoseAufklapp(jp)", block(lesen("app.js"), "function monatLive("))   # aus der Karte des Dienstes, sonst m.jahr_prognose (Auftrag 14.12.2026)
         self.assertIn('<details class="jp-auf"${jpOffen ? " open" : ""}>', js)          # bleibt nach dem Neuzeichnen offen
         self.assertIn("<summary>", js)
         stil = lesen("style.css")
@@ -1345,7 +1345,7 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
     def test_monatsprognose_liest_die_neuen_felder(self):
         """R7: Der Monat zeigt monat_prognose; „Bei diesem Tempo“ ist auto_quote, auch wenn eine Zahl von Hand gewählt ist."""
         js = lesen("app.js")
-        self.assertIn("prognoseHtml(m.monat_prognose)", js)
+        self.assertIn("prognoseHtml(mp)", js)                                                     # mp: Karte des Dienstes oder m.monat_prognose (Auftrag 14.12.2026)
         self.assertFalse("m.prognose" in js)
         html = self.monats_prognose(rate=0, rate_hand=True, quote_ende="80,00 %", auto_quote="72,50 %", auto_rot=True)
         self.assertIn('Bei diesem Tempo: <b class="rot">72,50 %</b>', html)
@@ -1400,8 +1400,8 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
     def test_kw_zeile_im_monat_aus_den_konto_feldern(self):
         """Strang Kern, Stufe a: Die KW-Zeile im Monat summiert nur soll_konto_min und saldo_konto_min der Tage (wie die Woche und das Gleitzeit-Konto),
         ohne eigene Liste abwesender Arten; sonst zeigen Monat und Woche verschiedene Salden (Gleittag, Krank im Dienst, Arbeit an freien Tagen)."""
-        zu = lesen("app.js").split("const wocheZu = () => {")[1].split("};")[0]
-        self.assertIn('const soll = summe("soll_konto_min"), saldoKw = summe("saldo_konto_min"), ist = soll + saldoKw;', zu)
+        zu = block(lesen("app.js"), "function kwInhalt(")   # seit Auftrag 14.12.2026 mit den Minuten der laufenden Uhr (plus)
+        self.assertIn('const soll = summe("soll_konto_min"), saldoKw = summe("saldo_konto_min") + plus, ist = soll + saldoKw;', zu)
         for alt in ("ABWESEND", "soll_zeit", "minuten(z.ho)"):
             self.assertNotIn(alt, zu)
 
@@ -1869,12 +1869,12 @@ class WeitergabeMitWebApp(unittest.TestCase):
         self.wb = weitergabe_bauen
 
     def test_anmeldedienst_geht_leer_mit(self):
-        """Auftrag 18.11.2026: Die NAS-Variante mit Anmeldedienst gehört in die öffentliche Kopie, immer leer (ohne Personen, ohne pfoertner.json);
+        """Auftrag 18.11.2026: Die NAS-Variante mit Anmeldedienst gehört in die öffentliche Kopie, immer leer (ohne Personen, ohne Personenliste);
         die erste angelegte Person wird Admin. Seine Tests gehen mit."""
         self.assertNotIn("test_anmeldedienst.py", self.wb.OHNE_TESTS)
         quelle = lesen("werkzeuge/bauen/weitergabe_bauen.py", os.path.join(HIER, ".."))
         self.assertIn('os.path.join(QUELLE, "anmeldedienst")', quelle)
-        self.assertIn('"pfoertner.json"', quelle)
+        self.assertIn('"anmeldedienst.json"', quelle)
 
     def test_bau_hat_nur_lf_zeilenenden(self):
         """Code-Review F1: Git und GitHub Pages liefern LF. Summen über CRLF aus dem Arbeitsordner passten dort nie."""
@@ -2450,7 +2450,7 @@ class AbstandNachEingabe(unittest.TestCase):
         self.assertIn('const HO_MODI = {grenze: "mit Grenze", ohne: "ohne Grenze", kein: "kein Homeoffice", nur: "nur Homeoffice"};', js)
         self.assertIn("if (einOrt()) return festerOrt(id);", js)                                     # Stempeluhr: nichts zu wählen
         self.assertIn('${einOrt() ? festerOrt("e-ort") :', js)                                     # Tag bearbeiten: Kommen–Gehen ohne Ortswahl
-        self.assertIn("if (!mitGrenze()) return null;", js)                                       # Quote-Ampeln nur mit Grenze (die Warnkarte entfiel 29.11.2026)
+        self.assertIn("if (einOrt()) return null;", js)                                           # Quote-Ampeln und Live-Zahlen nur mit zwei Orten (Auftrag 14.12.2026)
         self.assertIn('(n === "horest" && !mitGrenze()) || (n === "steuer" && hoModus() === "kein")', js)
         self.assertIn('...hoRegel($("#r-hm").value, +$("#r-ho").value)', js)
         self.assertIn('if (modus === "grenze" && grenze <= 0) modus = "kein";', js)              # Meldung vom 17.11.2026: 0 % eintippen heißt kein Homeoffice
@@ -2562,15 +2562,17 @@ class SyncMitServerAnmeldung(unittest.TestCase):
     def test_meine_geraete_hinter_dem_anmeldedienst(self):
         k = self.stueck("async function geraeteKarte(")
         self.assertIn("if (!PERSON) return", k)
-        self.assertIn('fetch("pfoertner/geraete"', k)
-        self.assertIn("esc(g.name)", k)
+        self.assertIn('fetch("anmeldedienst/sitzungen"', k)                  # Z5: Browser und Apps in einer Liste
+        self.assertIn("esc(titel)", self.stueck("function sitzungZeile("))
         self.assertIn("meldung(", k)                                      # Fehler sichtbar, nicht still leer
         self.assertIn("leerHtml(GERAETE_KEINS)", k)
         self.assertIn("In der Windows- oder Android-App unter Daten → Synchronisieren", self.stueck("const GERAETE_KEINS ="))   # meint die App, nicht den Weg am Server
         self.assertNotIn('weg("sync")', k)
         self.assertIn("await geraeteKarte()", self.stueck("async function einstGeraete("))
         f = self.stueck("async function geraetEntfernen(")
-        self.assertIn('"pfoertner/geraet-entfernen"', f)
+        self.assertIn('"anmeldedienst/sitzung-beenden"', f)
+        self.assertIn('"anmeldedienst/sitzungen-beenden"', self.stueck("async function ueberallAbmelden("))
+        self.assertIn("frage(", self.stueck("async function ueberallAbmelden("))
         self.assertIn("frage(", f)
 
     def test_geraetezahl_in_der_admin_karte(self):
@@ -2757,7 +2759,7 @@ class ZuTunKarte(unittest.TestCase):
         self.assertIn('speicher.s("ho_zutun_aus"', self.js)
 
     def test_modul_regeln_und_hilfe(self):
-        self.assertRegex(self.js, r'\["Übersicht", \[[^\]]*"zutun"')                      # Modul-Gruppe wie der Bereich (Runde 2.5)
+        self.assertRegex(self.js, r'\["Live-Stand", \[[^\]]*"zutun"')                      # Modul-Gruppe wie der Bereich (Runde 2.5)
         karte = block(self.js, "function hinweiseGruppe(")                                 # U7: Gruppe „Hinweise“ der Karte Regeln
         self.assertIn('stepper("r-zs", zutunSicherungTage(k)', karte)
         self.assertIn('stepper("r-zg", zutunSaldoGrenze(k)', karte)
@@ -2783,7 +2785,7 @@ class ZuTunKarte(unittest.TestCase):
         gruppen = _json.loads(lesen("bausteine/bereiche.js").split("const BEREICHE = ")[1].split(";")[0])
         self.assertEqual([b for b, _n, _r in gruppen][:2], ["start", "zeit"])
         gruppen_module = _json.loads(js.split("const MODUL_GRUPPEN = ")[1].split(";")[0])
-        self.assertEqual([g for g, _m in gruppen_module][:2], ["Übersicht", "Zeit"])     # Modul-Gruppen wie die Bereiche (Runde 2.5)
+        self.assertEqual([g for g, _m in gruppen_module][:2], ["Live-Stand", "Zeit"])     # Modul-Gruppen wie die Bereiche (Runde 2.5)
         self.assertEqual(gruppen_module[1][1][:2], ["woche", "monat"])
         self.assertNotIn("planung", str(gruppen))
         self.assertNotIn('"planung"', js.split("function menueBlatt")[1].split("\n}\n")[0])

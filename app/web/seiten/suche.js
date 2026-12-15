@@ -35,11 +35,11 @@ const sucheVorgabe = () => ({text: "", art: "", ort: "", zeitraum: SUCHE_ZEITRAU
 const sucheAuswahl = (id, paare, gewaehlt) => `<select id="${id}">${paare.map(([w, t]) => `<option value="${w}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
 // Arten zur Wahl: alle, Arbeitstag und jede Art, deren Modul eingeschaltet ist.
 const sucheArten = () => [["", "Alle Arten"], [SUCHE_ARBEITSTAG, "Arbeitstag"], ...Object.entries(ARTEN).filter(([k]) => k && artAn(k))];
-// Treffer als Tag für tagZeileHtml (die setzt Datum, Wochentag, Zeiten und Art roh ein): Datum nur als ISO, Art nur aus ARTEN, Text maskiert,
-// Gesamtzeit rechts und Dienstbefreiung nur aus ganzen Minuten ab 0; Notiz und Text der Dienstbefreiung maskiert tagZeileHtml selbst.
+// Treffer als Tag für tagZeileHtml: Datum nur als ISO, Art nur aus ARTEN, Gesamtzeit rechts und Dienstbefreiung nur aus ganzen Minuten ab 0;
+// Texte bleiben roh, weil tagZeileHtml Wochentag, Zeiten, Art, Notiz und Dienstbefreiung selbst maskiert (sonst doppelt maskiert).
 function sucheTag(t) {
   const datum = SUCHE_ISO.test(t.datum) ? t.datum : "";
-  return {datum, tag: datum ? +datum.slice(8) : "", wt: esc(String(t.datum_text || "").split(" ")[0]), ho: esc(t.ho || ""), dst: esc(t.dst || ""),
+  return {datum, tag: datum ? +datum.slice(8) : "", wt: String(t.datum_text || "").split(" ")[0], ho: String(t.ho || ""), dst: String(t.dst || ""),
     art: Object.hasOwn(ARTEN, t.art) ? t.art : "", notiz: t.notiz || "", ist_soll_min: Number.isInteger(t.gesamt_min) && t.gesamt_min > 0 ? t.gesamt_min : 0,
     befreit: String(t.befreit || ""), befreit_min: Number.isInteger(t.befreit_min) && t.befreit_min > 0 ? t.befreit_min : 0};
 }

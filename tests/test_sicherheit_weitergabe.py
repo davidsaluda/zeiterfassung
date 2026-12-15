@@ -152,6 +152,17 @@ class GitignoreDerKopie(unittest.TestCase):
             schreiben(os.path.join(ordner, "app", "daten", "geraet.json"), "{}")
             self.assertEqual(len(weitergabe_bauen.pruefen(ordner)), 1)
 
+    PFAD_DES_RECHNERS = "C:" + "\\Vaults\\x"                   # zur Laufzeit gebaut: die Testdatei selbst bleibt ohne Fund
+
+    def test_bytecode_der_kopie_tests_ist_kein_fund(self):
+        """Release 20261215.0825 brach ab: Die Tests in der Kopie legten app/daten/__pycache__/*.pyc mit dem Pfad des Rechners ab.
+        __pycache__ steht in .gitignore und geht nie zu GitHub; dieselbe Angabe in einer Quelldatei bleibt ein Fund."""
+        with tempfile.TemporaryDirectory() as ordner:
+            schreiben(os.path.join(ordner, "app", "daten", "__pycache__", "aes.cpython-315.pyc"), self.PFAD_DES_RECHNERS)
+            self.assertEqual(weitergabe_bauen.pruefen(ordner), [])
+            schreiben(os.path.join(ordner, "app", "daten", "aes.py"), f"# {self.PFAD_DES_RECHNERS}\n")
+            self.assertEqual(len(weitergabe_bauen.pruefen(ordner)), 1)
+
 
 @unittest.skipIf(weitergabe_bauen is None, "nur im Quellprojekt")
 class PruefsummenInLiesmich(unittest.TestCase):

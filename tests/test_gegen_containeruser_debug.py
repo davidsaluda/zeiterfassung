@@ -23,6 +23,7 @@ sys.path.insert(0, WURZEL)
 sys.path.insert(0, os.path.join(WURZEL, "app"))
 sys.path.insert(0, os.path.join(WURZEL, "anmeldedienst"))
 import server  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 try:   # Ausroll-Skript und Anmeldedienst fehlen in der Weitergabe (dort ist diese Datei nicht in OHNE_TESTS): dann übersprungen statt rot
     from werkzeuge.bauen import weitergabe_bauen, zeiterfassung_ausrollen as ausrollen  # noqa: E402
     import anmeldedienst  # noqa: E402

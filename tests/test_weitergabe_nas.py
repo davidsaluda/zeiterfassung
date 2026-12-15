@@ -41,11 +41,10 @@ class NasZip(unittest.TestCase):
         for name in ("app/server.py", "app/web/index.html", *("app/web/" + n for n in webtext.skripte() + webtext.stile()), "anmeldedienst/anmeldedienst.py", "compose.yaml"):
             self.assertIn(name, self.namen)
         self.assertEqual([n for n in self.namen if n.endswith(".md") and "ANLEITUNG" in n], [])   # Anleitung nur noch im Wiki (Auftrag 22.11.2026)
-        self.assertEqual([n for n in self.namen if n.startswith("pfoertner/")], [])   # kein Ordner unter dem alten Namen (kein Platzhalter)
 
     def test_ohne_daten_und_tests(self):
         verboten = [n for n in self.namen if n.startswith(("tests/", "data/")) or "__pycache__" in n
-                    or n.endswith((".pyc", ".db", ".enc", ".tmp", ".sperre")) or os.path.basename(n) in ("pfoertner.json", "anmeldedienst.json", "sitzungen.json")
+                    or n.endswith((".pyc", ".db", ".enc", ".tmp", ".sperre")) or os.path.basename(n) in ("anmeldedienst.json", "sitzungen.json")
                     or "/personen/" in n or "/papierkorb/" in n]
         self.assertEqual(verboten, [])
 
@@ -99,7 +98,7 @@ class NasZip(unittest.TestCase):
 
 class VorlageOhneUebernahme(unittest.TestCase):
     """Entscheidung 23.11.2026: Neue Installationen fangen leer an. Vorlage und Anleitung für andere nennen keine Übernahme alter Datenordner
-    (PFOERTNER_UEBERNAHME, /uebernahme); die Funktion im Code bleibt für den eigenen Umzug."""
+    (ANMELDEDIENST_UEBERNAHME, /uebernahme); die Funktion im Code bleibt für den eigenen Umzug."""
 
     def test_vorlage_und_readme_ohne_uebernahme(self):
         """compose-vorschlag.yaml und anmeldedienst/README.md (beide gehen mit in Zip und Weitergabe): kein „uebernahme“, in keiner Schreibweise."""
@@ -116,11 +115,11 @@ class VorlageOhneUebernahme(unittest.TestCase):
 class OhneListenDesAnmeldedienstes(unittest.TestCase):
     """Fund der Gegenprüfung 19.11.2026: Seit der Dienst neue Installationen in anmeldedienst.json führt, darf auch diese Liste nie in
     Weitergabe oder NAS-Zip geraten, ebenso wenig die Sperrdateien, die Sitzungen (ein lokaler Probelauf legt sie im Code-Ordner an) und Reste
-    der Temp-Dateien beim Schreiben von Liste und Sitzungen (mkstemp ohne Endung: .anmeldedienst-…, .pfoertner-… bzw. .sitzungen-…)."""
+    der Temp-Dateien beim Schreiben von Liste und Sitzungen (mkstemp ohne Endung: .anmeldedienst-… bzw. .sitzungen-…)."""
 
     def test_listen_sperren_und_sitzungen_werden_nie_kopiert(self):
-        privat = ["anmeldedienst.json", "pfoertner.json", "anmeldedienst.json.sperre", "pfoertner.json.sperre", "sitzungen.json",
-                  "sitzungen.json.sperre", "anmeldedienst.json.tmp", ".anmeldedienst-k3x9q1", ".pfoertner-k3x9q1", ".sitzungen-k3x9q1", "personen", "papierkorb"]
+        privat = ["anmeldedienst.json", "anmeldedienst.json.sperre", "sitzungen.json",
+                  "sitzungen.json.sperre", "anmeldedienst.json.tmp", ".anmeldedienst-k3x9q1", ".sitzungen-k3x9q1", "personen", "papierkorb"]
         code = ["anmeldedienst.py", "anmeldedienst.css", "README.md", "compose-vorschlag.yaml"]
         ausgelassen = weitergabe_bauen.OHNE_ANMELDEDIENST("ordner", privat + code)
         self.assertEqual(sorted(ausgelassen), sorted(privat))

@@ -88,7 +88,7 @@ class SyncAdresse(unittest.TestCase):
         tabelle = re.search(r"const ALTE_ADRESSEN = \{([^}]*)\}", self.js).group(1)
         for alt, neu in (("abgleich", "sync"), ("planung", "urlaub/planung"), ("darstellung", "einstellungen/aussehen")):
             self.assertIn(f'{alt}: "{neu}"', tabelle)
-        zeigen = self.js.split("async function zeigen() {", 1)[1]
+        zeigen = re.split(r"async function zeigen\([^)]*\) \{", self.js, maxsplit=1)[1]   # Z11: zeigen(nurVorschau = false)
         self.assertTrue(zeigen.lstrip().startswith("adresseUmstellen();"))
         umstellen = self.js.split("function adresseUmstellen() {", 1)[1].split("\n}", 1)[0]
         self.assertIn("history.replaceState", umstellen)

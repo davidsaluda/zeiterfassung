@@ -57,7 +57,7 @@ FAELLE = {
     "tag-375": (375, 667, False, "tag", HEUTE.isoformat(), {"blatt": True}),
     "tag-1280-dunkel": (1280, 800, True, "tag", HEUTE.isoformat(), {}),
     "tag-1920": (1920, 760, False, "tag", HEUTE.isoformat(), {}),
-    "tag-eintrag": (1280, 800, False, "tag", "EINTRAG", {}),           # Tag der Woche mit Eintrag (Treiber sucht ihn)
+    "tag-eintrag": (1280, 800, False, "tag", "EINTRAG", {}),           # Tag mit Eintrag aus dieser oder der Vorwoche (Treiber sucht ihn)
     "woche-375": (375, 900, False, "woche", HEUTE.isoformat(), {}),
     "woche-1280": (1280, 900, False, "woche", HEUTE.isoformat(), {}),
     "woche-jw": (1280, 900, False, "woche", JW.isoformat(), {}),
@@ -111,7 +111,8 @@ function antwort(A, p) {
 }
 async function seiteLaden(fall) {
   const A = JSON.parse(JSON.stringify(__A));
-  if (fall.datum === "EINTRAG") fall.datum = (A[__P.woche].tage.find(t => (t.ho || t.dst) && t.datum <= zeitHeuteIso()) || {datum: zeitHeuteIso()}).datum;   // Tag mit Eintrag aus der Woche
+  // Montags ist die laufende Woche der Demo noch leer (sie füllt nur bis gestern): dann ein Tag der Vorwoche.
+  if (fall.datum === "EINTRAG") fall.datum = (tageVon(A).find(t => (t.ho || t.dst) && t.datum <= zeitHeuteIso()) || {datum: zeitHeuteIso()}).datum;
   if (fall.zusatz.samstag) { const w = A[__P.wocheJw], sa = w.tage.find(t => t.wt === "Sa"); sa.ho = "02:00"; sa.ho_min = 120; sa.ist_min = 120; }
   api = async (m, p) => antwort(A, p);
   KONFIG = {...KONFIG, ...A["/konfig"].werte};
@@ -130,8 +131,10 @@ async function seiteLaden(fall) {
   __schritt = "warten"; await warte(500); __schritt = "bild"; await bild();
   return A;
 }
+// Tage der laufenden Woche, danach die der Vorwoche.
+const tageVon = A => [__P.woche, __P.wocheVor].flatMap(p => A[p]?.tage || []);
 function messTag(A, fall, aus) {
-  const w = A[__P.woche], t = w.tage.find(z => z.datum === fall.datum);
+  const t = tageVon(A).find(z => z.datum === fall.datum);
   aus.tagDa = !!t;
   if (!t) return;
   const saldo = t.ist_soll_min - t.arbeit_min, werte = [zeitText(t.ist_soll_min), zeitText(t.arbeit_min), zeitText(saldo, true)];
@@ -326,7 +329,7 @@ def _kw(d: datetime.date) -> str:
 def _pfade() -> dict:
     """Pfade, die die Seiten holen; Verlauf der Zeiträume wird im Treiber aus einem langen Verlauf geschnitten."""
     h = HEUTE
-    return {"woche": _kw(h), "wocheJw": _kw(JW), "jwDatum": JW.isoformat(),
+    return {"woche": _kw(h), "wocheVor": _kw(h - datetime.timedelta(days=7)), "wocheJw": _kw(JW), "jwDatum": JW.isoformat(),
             "monate": [f"/monat/{h.year}/{h.month}", "/monat/2026/11", "/monat/2027/2", "/monat/2028/2"],
             "jahr": f"/jahr/{h.year}", "verlaufJahr": f"/gleitzeit/verlauf/{h.year}",
             "verlauf": f"/gleitzeit/verlauf?von={h - datetime.timedelta(days=99)}&bis={h}"}
@@ -339,7 +342,7 @@ def _antworten() -> dict:
     alt = {k: os.environ.get(k) for k in umgebung}
     os.environ["HO_DEMO_SAMEN"] = "gegentest-design-seiten"
     p = _pfade()
-    pfade = [p["woche"], p["wocheJw"], *p["monate"], p["jahr"], p["verlaufJahr"], p["verlauf"], "/konfig", "/stempel", "/demo",
+    pfade = [p["woche"], p["wocheVor"], p["wocheJw"], *p["monate"], p["jahr"], p["verlaufJahr"], p["verlauf"], "/konfig", "/stempel", "/demo",
              f"/quote/ampel/{HEUTE.year}/{HEUTE.month}"]
     antworten = {}
     with tempfile.TemporaryDirectory(prefix="gegen-design-seiten-", ignore_cleanup_errors=True) as ordner:

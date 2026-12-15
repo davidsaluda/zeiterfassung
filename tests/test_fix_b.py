@@ -121,7 +121,7 @@ class MonatRasterZuerst(unittest.TestCase):
     def test_raster_vor_kennzahlen(self):
         rumpf = block(lesen("seiten/monat.js"), "async function seiteMonat(")
         self.assertLess(rumpf.index('<div class="rechts">'), rumpf.index('<div class="links">'))
-        self.assertLess(rumpf.index("${umschalter}"), rumpf.index("quoteKopfHtml("))
+        self.assertLess(rumpf.index("${umschalter}"), rumpf.index("${kopf}"))   # Kopf der Monatsübersicht (monatKopfHtml)
 
     def test_zwei_spalten_raster_links(self):
         self.assertIn("@media (min-width:1512px){body[data-design=web][data-seite=monat] .monat-grid{grid-template-columns:minmax(0,1fr) 380px}}",

@@ -196,6 +196,8 @@ def _zeile(i: int) -> dict:
 
 
 SALDO_KLASSE = next(z for z in webtext.lesen(webtext.GESAMT_SKRIPT).splitlines() if z.startswith("const saldoKlasse ="))   # Helfer der Karte für node()
+# Stand des Freizeitkontos (stempeluhr.js, Auftrag 14.12.2026 T3) ohne laufende Uhr
+FREIZEIT_STAND = webtext.block(webtext.lesen("stempeluhr.js"), "function freizeitStand(") + "\nconst laufendeFreizeit = () => 0;"
 
 
 def freizeit_antwort(geleistet=(), genommen=(), verfuegbar_min=150) -> dict:
@@ -209,7 +211,7 @@ def freizeit_antwort(geleistet=(), genommen=(), verfuegbar_min=150) -> dict:
 class FreizeitKarte(unittest.TestCase):
     """Karte „Freizeitkonto“ der Seite Sondertage (in Node mit erfundenen Antworten)."""
 
-    SALDO = SALDO_KLASSE
+    SALDO = SALDO_KLASSE + "\n" + FREIZEIT_STAND
 
     def seite(self, f, aus=()):
         """HTML der Seite Sondertage mit der Freizeit-Antwort f und abgeschalteten Modulen aus."""
@@ -219,7 +221,7 @@ class FreizeitKarte(unittest.TestCase):
     def test_stand_start_und_listen(self):
         html = self.seite(freizeit_antwort([_zeile(3)], [_zeile(2)]))
         self.assertIn(">Freizeitkonto</h2>", html)
-        self.assertIn('<span>Verfügbar (heute)</span><b><span class="saldo plus">+02:30</span></b>', html)
+        self.assertIn('<span>Verfügbar (heute)</span><b><span id="fz-konto" class="saldo plus" data-min="150" data-gezeigt="150">+02:30</span></b>', html)
         self.assertIn("<span>Startsaldo</span><b>+00:30</b>", html)
         self.assertIn(f'href="{"#/einstellungen/person"}">Stand festlegen</a>', html)
         self.assertIn(">Geleistet</h3>", html)

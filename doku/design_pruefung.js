@@ -8,6 +8,8 @@
 // Stempel-Taste, die aus der Tableiste ragt oder nicht mittig darin sitzt (leiste), Titel, der mitten im Wort umbricht (umbruch), Knopf oder Symbol,
 // das teilweise aus einem Elternteil mit overflow hidden ragt (abgeschnitten), Text über den Rand seiner Karte oder Kachel (abgeschnitten),
 // Texte nebeneinander mit weniger als ENG px Abstand (eng), „NaN“ als Text oder Feldwert (nan), Kopfreihe der Seitenleiste in zwei Zeilen (leiste).
+// Kontrast auf festen, durchscheinenden Flächen (glas-kontrast) misst nicht designMessen, sondern pruef_design.mjs mit designGlasZiele,
+// designGlasVerbergen und designGlasAuswerten gegen ein Bild der Seite: Was hinter das Glas rollt, steht in keinem Vorfahren (Fund G1, 14.12.2026).
 // Ein offenes Erklär-Fenster (popover) oder Blatt verdeckt die Seite: gemessen wird nur es selbst, Abstände zählen gegen seinen Rand.
 const ZAHL = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
 // Jede CSS-Farbe (auch color-mix, color(srgb …)) als [r, g, b, a]; auch die Sonder-Kombinationen der Prüfung (pruef_design.mjs) fragen damit.
@@ -29,11 +31,50 @@ const TABELLE_AB = 700;                                      // px Fensterbreite
 // Maße der unsichtbaren Kopie eines Eingabefelds: so breit wie der Inhalt, außerhalb des Flusses
 const KOPIE_MASS = Object.entries({"field-sizing": "content", width: "auto", "min-width": "0", "max-width": "none", flex: "none", position: "absolute", visibility: "hidden", "pointer-events": "none"});
 const FELD_GANZ = ["date", "time", "month", "week", "datetime-local", "number"], FELD_PLATZHALTER = ["text", "search", "tel", "email", "url", "password"];
-window.designMessen = function () {
-  const farbe = window.designFarbe;
+// ---- Kontrast-Rechnung (reine Funktionen ohne Bezug auf die Seite, in einem Namensraum: Die App hat eigene
+// globale Namen wie kontrast (darstellung.js), und dieses Skript läuft im selben Bereich. tests/test_pruef_design_glas.py führt den Block allein in Node aus)
+const designRechnung = (() => {
+  const KONTRAST_TEXT = 4.5, KONTRAST_GROSS = 3;              // WCAG 1.4.3: Text, große Schrift
+  const GROSS_PX = 24, GROSS_FETT_PX = 18.66;                  // ab hier gilt Schrift als groß (fett ab GROSS_FETT_PX)
+  const KONTRAST_SPIEL = 0.05;                                 // Rundung der Farbwerte: erst darunter ist es ein Befund
+  // Farbe o ([r, g, b, a]) über dem deckenden Grund u.
   const ueber = (o, u) => { const a = o[3]; return [o[0] * a + u[0] * (1 - a), o[1] * a + u[1] * (1 - a), o[2] * a + u[2] * (1 - a), 1]; };
+  // Relative Helligkeit einer Farbe [r, g, b] (WCAG).
   const hell = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  // Kontrastverhältnis zweier deckender Farben (1 bis 21).
   const kontrast = (a, b) => { const x = hell(a), y = hell(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // Nötiger Kontrast für Text der Größe gr px (fett: Gewicht ab 700).
+  const noetigFuer = (gr, fett) => gr >= GROSS_PX || (gr >= GROSS_FETT_PX && fett) ? KONTRAST_GROSS : KONTRAST_TEXT;
+  // Gezeichneter Hintergrund im Kasten {x, y, w, h} (Bildpixel) eines RGBA-Bilds der Breite breite: der Pixel mit der mittleren Helligkeit (Median).
+  // Warum Median: Symbole und Kanten am Rand des Textkastens sollen den Wert nicht verschieben, ein Mittelwert mischte sie ein. -> [r, g, b, 1]
+  function glasGrund(pixel, breite, kasten) {
+    const alle = [];
+    for (let y = kasten.y; y < kasten.y + kasten.h; y++) for (let x = kasten.x; x < kasten.x + kasten.w; x++) {
+      const i = (y * breite + x) * 4; alle.push([pixel[i], pixel[i + 1], pixel[i + 2]]);
+    }
+    alle.sort((a, b) => hell(a) - hell(b));
+    return [...alle[Math.floor(alle.length / 2)], 1];
+  }
+  // Befund-Texte für ziele (designGlasZiele, Kästen in CSS-px) gegen ein RGBA-Bild breite × hoehe mit mass Bildpixeln je CSS-px: je Text unter
+  // seinem nötigen Kontrast „<Kontrast> <Element> „<Text>“ <Größe>px auf rgb(…)“. Kästen am Bildrand abgeschnitten, ganz außerhalb übergangen.
+  function glasBefunde(pixel, breite, hoehe, mass, ziele) {
+    const aus = [];
+    for (const z of ziele) {
+      const x = Math.floor(z.kasten.x * mass), y = Math.floor(z.kasten.y * mass);
+      const kasten = {x, y, w: Math.min(breite - x, Math.ceil(z.kasten.w * mass)), h: Math.min(hoehe - y, Math.ceil(z.kasten.h * mass))};
+      if (kasten.w < 1 || kasten.h < 1) continue;
+      const grund = glasGrund(pixel, breite, kasten), k = kontrast(ueber(z.farbe, grund), grund);
+      if (k < z.noetig - KONTRAST_SPIEL) aus.push(`${k.toFixed(2)} ${z.wer} „${z.text}“ ${Math.round(z.gr)}px auf rgb(${grund.slice(0, 3).join(", ")})`);
+    }
+    return aus;
+  }
+  // Kurzname eines Elements für Befunde: Tag, id und Klassen.
+  const kurz = e => (e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : "")).slice(0, 60);
+  return {KONTRAST_SPIEL, ueber, hell, kontrast, noetigFuer, glasGrund, glasBefunde, kurz};
+})();
+// ---- Ende Kontrast-Rechnung
+window.designMessen = function () {
+  const farbe = window.designFarbe, {KONTRAST_SPIEL, ueber, kontrast, noetigFuer, kurz} = designRechnung;
   // Der Verlauf steht nur in --bg-img; --bg-schlimm ist sein ungünstigster Punkt (design.md 7.2). Über ein Hilfselement aufgelöst, weil getPropertyValue
   // ein color-mix() ungelöst liefert. Ohne --bg-schlimm gilt --bg (Stand vor dem neuen Design).
   const probe = document.createElement("i"); probe.style.cssText = "position:absolute;visibility:hidden;background-color:var(--bg-schlimm, var(--bg, #fff))"; document.body.append(probe);
@@ -46,7 +87,6 @@ window.designMessen = function () {
   };
   const sichtbar = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && +s.opacity > 0.05 && (!e.checkVisibility || e.checkVisibility()); };
   const HAKEN = "[type=checkbox]";                    // im Befund tipp: Haken und Schalter haben eine eigene Ausnahme in pruef_design.mjs
-  const kurz = e => (e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : "")).slice(0, 60);
   const name = e => (e.getAttribute("aria-label") || e.getAttribute("title") || e.textContent || e.getAttribute("placeholder") || e.value || "").trim();
   const wort = e => name(e).replace(/\s+/g, " ").slice(0, 22);
   const handy = document.body.dataset.design === "handy";
@@ -74,8 +114,8 @@ window.designMessen = function () {
       if (NAN.test(n.textContent)) f.nan.push(`Text „NaN“: ${kurz(e)} „${n.textContent.trim().slice(0, 24)}“`);
       if (gesehen.has(e)) continue; gesehen.add(e);
       const st = getComputedStyle(e), gr = parseFloat(st.fontSize), fett = +st.fontWeight >= 700;
-      const vorn = ueber(farbe(st.color), grund(e)), k = kontrast(vorn, grund(e)), noetig = gr >= 24 || (gr >= 18.66 && fett) ? 3 : 4.5;
-      if (k < noetig - 0.05) f.kontrast.push(`${k.toFixed(2)} ${kurz(e)} „${n.textContent.trim().slice(0, 24)}“ ${Math.round(gr)}px`);
+      const vorn = ueber(farbe(st.color), grund(e)), k = kontrast(vorn, grund(e)), noetig = noetigFuer(gr, fett);
+      if (k < noetig - KONTRAST_SPIEL) f.kontrast.push(`${k.toFixed(2)} ${kurz(e)} „${n.textContent.trim().slice(0, 24)}“ ${Math.round(gr)}px`);
     }
     // Text liegt auf Text: zwei Zeilenkästen verschiedener Elemente schneiden sich (abgeschnittene, ausgeblendete Teile zählen nicht)
     // sticky: eine feste Knopfzeile deckt den Inhalt, der darunter durchrollt (Tag-Spalte am Rechner: Inhalt unter Speichern, Leeren, Abbrechen)
@@ -321,7 +361,7 @@ window.designPruefung = async function (seiten) {
 // Marken gegen Weiß für die Druckansicht (design.md 7.2, Kombinationen druck und druck-auto): Punkte der Arten (i.p) und der Fortschritt im Ring haben
 // mindestens KONTRAST_RAND zu Weiß. Rückgabe: Liste der Meldungen (leer: alles gut). Gemessen wird nur, was sichtbar ist.
 window.designMarken = function () {
-  const hell = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const {hell} = designRechnung;
   const gegenWeiss = text => { const c = window.designFarbe(text), a = c[3], m = c.slice(0, 3).map(v => v * a + 255 * (1 - a)); return 1.05 / (hell(m) + 0.05); };
   const aus = [];
   for (const e of document.querySelectorAll("i.p, .ring .fort")) {
@@ -332,3 +372,54 @@ window.designMarken = function () {
   }
   return aus;
 };
+// ---- Glas-Kontrast (Befundart glas-kontrast, Fund G1 14.12.2026): Texte auf festen (fixed, sticky) Flächen, deren Hintergrund samt der Schichten bis
+// zum Text durchscheint (Tableiste, Kopfleiste, Leiste „Regeln speichern“, Rückgängig-Leiste). pruef_design.mjs macht sie unsichtbar
+// (designGlasVerbergen), nimmt das Fenster auf und rechnet jede Textfarbe gegen den gezeichneten Hintergrund unter ihr (designGlasAuswerten).
+// Eigener Bereich wie designRechnung: keine globalen Namen neben denen der App.
+(() => {
+  const {KONTRAST_SPIEL, ueber, kontrast, noetigFuer, glasBefunde, kurz} = designRechnung;
+  const GLAS_DECKT = 0.999;                                    // Deckung, ab der eine Fläche nichts mehr durchlässt (dann misst designMessen richtig)
+  const GLAS_TEXT = 24;                                        // Zeichen des Texts im Befund
+  let glasElemente = [], glasAlt = [];                         // Elemente der letzten designGlasZiele und ihre Inline-Farben vor dem Verbergen
+  // Feste Fläche über e (e selbst oder ein Vorfahr mit position fixed oder sticky), sonst null.
+  const glasFlaeche = e => { for (let k = e; k && k !== document.body; k = k.parentElement) if (/^(fixed|sticky)$/.test(getComputedStyle(k).position)) return k; return null; };
+  // Deckung der Hintergründe von der Fläche bis e (0 bis 1): Schichten übereinander, jede lässt 1 − Alpha durch.
+  const glasDeckung = (flaeche, e) => { let durch = 1; for (let k = e; k; k = k === flaeche ? null : k.parentElement) durch *= 1 - window.designFarbe(getComputedStyle(k).backgroundColor)[3]; return 1 - durch; };
+  // Sichtbarer Kasten eines Texts im Fenster (Vereinigung seiner Zeilen, am Fensterrand abgeschnitten), null ohne sichtbaren Teil.
+  function glasKasten(n) {
+    const b = document.createRange(); b.selectNodeContents(n);
+    const zeilen = [...b.getClientRects()].filter(r => r.width > 1 && r.height > 1); if (!zeilen.length) return null;
+    const x = Math.max(0, Math.min(...zeilen.map(r => r.left))), y = Math.max(0, Math.min(...zeilen.map(r => r.top)));
+    const w = Math.min(innerWidth, Math.max(...zeilen.map(r => r.right))) - x, h = Math.min(innerHeight, Math.max(...zeilen.map(r => r.bottom))) - y;
+    return w > 1 && h > 1 ? {x, y, w, h} : null;
+  }
+  // Texte auf durchscheinenden festen Flächen im Fenster: [{text, wer, farbe [r, g, b, a], gr (px), noetig, kasten {x, y, w, h} (CSS-px)}].
+  // Merkt sich die Elemente für designGlasVerbergen. Nur sichtbare Texte.
+  window.designGlasZiele = function () {
+    const ziele = [], lauf = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); glasElemente = [];
+    for (let n = lauf.nextNode(); n; n = lauf.nextNode()) {
+      const e = n.parentElement, flaeche = n.textContent.trim() && e.checkVisibility({visibilityProperty: true, opacityProperty: true}) && glasFlaeche(e);
+      if (!flaeche || glasDeckung(flaeche, e) >= GLAS_DECKT) continue;
+      const kasten = glasKasten(n); if (!kasten) continue;
+      const st = getComputedStyle(e), gr = parseFloat(st.fontSize);
+      ziele.push({text: n.textContent.trim().slice(0, GLAS_TEXT), wer: kurz(e), farbe: window.designFarbe(st.color), gr, noetig: noetigFuer(gr, +st.fontWeight >= 700), kasten});
+      glasElemente.push(e);
+    }
+    return ziele;
+  };
+  // Macht die Texte der letzten designGlasZiele unsichtbar (an) bzw. stellt sie wieder her; ohne Übergang, damit das Bild sofort gilt.
+  // Über element.style: Die Content-Security-Policy der App sperrt <style>.
+  window.designGlasVerbergen = function (an) {
+    if (an) { glasAlt = glasElemente.map(e => [e, e.style.color, e.style.transitionProperty]);
+      for (const e of glasElemente) { e.style.transitionProperty = "none"; e.style.color = "transparent"; } return; }
+    for (const [e, farbe, uebergang] of glasAlt) { e.style.color = farbe; e.style.transitionProperty = uebergang; }
+    glasAlt = [];
+  };
+  // Rechnet ziele (designGlasZiele) gegen das PNG-Bild png (Base64, ganzes Fenster, Texte verborgen): je Text unter WCAG AA ein Befund-Text.
+  window.designGlasAuswerten = async function (png, ziele) {
+    const bild = await createImageBitmap(new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], {type: "image/png"}));
+    const c = new OffscreenCanvas(bild.width, bild.height).getContext("2d"); c.drawImage(bild, 0, 0);
+    return glasBefunde(c.getImageData(0, 0, bild.width, bild.height).data, bild.width, bild.height, bild.width / innerWidth, ziele);
+  };
+})();
+// ---- Ende Glas-Kontrast

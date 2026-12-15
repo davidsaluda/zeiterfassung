@@ -2,7 +2,7 @@
 // Zustände der Seite einstellungen für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht. Seit Runde 2.5 hat die Seite fünf Unterseiten (#/einstellungen/<unter>).
-import {EINGERICHTET, FEST, GERAETE_STUB, SONDER_ZUSTAND, ZWEI_GERAETE} from "./gemeinsam.mjs";
+import {EINGERICHTET, FEST, GERAETE_STUB, GLAS_DAHINTER, MIT_HANDY, NUR_DIESER, SONDER_ZUSTAND, ZWEI_GERAETE} from "./gemeinsam.mjs";
 
 // Überschrift oben (h1 #titel) einer Unterseite heißt wie die Unterseite (Meldung 26.11.2026: dort stand überall „Einstellungen“)
 const TITEL_IST = name => `await __ruhig(); if (document.querySelector("#titel").textContent !== ${JSON.stringify(name)}) throw new Error("Überschrift ist nicht „${name}“");`;
@@ -48,16 +48,32 @@ const ERGEBNIS_OHNE = text => `if (document.querySelector("#up-ergebnis")?.textC
 const UPDATE_ALS = an => `${ALS_PRUEFVERSION}const echt = api; api = async (m, p, b) => p === "/update" ? (m === "GET" ? {verfuegbar: true, an: ${an}, zuletzt: "2026-11-01", neueste: "20261101.1200", eigene: APP_VERSION, neuer: false} : {ok: true}) : echt(m, p, b); await zeigen(); if (!document.querySelector("#up-an")) throw new Error("Karte „Neue Version“ fehlt");`;
 
 // Sichtung 13.12.2026: Der Beispiel-Benutzername steht neben dem Hinweis „ohne @“, darum selbst ohne @ (die Mail gehört ins Mail-Feld)
+// Z5: Karte „Angemeldete Geräte“ hat n Zeilen, „Dieses Gerät“ als Text in der ersten, ohne Knopf; „Alle anderen Geräte abmelden“ nur mit anderen Einträgen
+const SITZUNGEN_PRUEFEN = (n, ueberall) => `{ const zeilen = [...document.querySelector("#gr-meldung").closest(".card").querySelectorAll(".zeile.geraet")];
+    if (zeilen.length !== ${n} || !zeilen[0].textContent.includes("Dieses Gerät") || zeilen[0].querySelector("button")) throw new Error("Liste „Angemeldete Geräte“ falsch: " + zeilen.length);
+    if (!!document.querySelector("[data-klick=ueberallAbmelden]") !== ${ueberall}) throw new Error("Knopf „Alle anderen Geräte abmelden“ falsch"); }`;
 const BENUTZER_OHNE_AT = `if (document.querySelector("#ps-benutzer")?.value.includes("@")) throw new Error("Benutzername mit @ neben dem Hinweis „ohne @“");`;
 export const LEER_PERSON = [
   ["leer/einstellungen-person", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); ${BENUTZER_OHNE_AT}`, {vorher: EINGERICHTET}],
   // N14: eigene E-Mail-Adresse zum Anmelden gesetzt (Kopf X-Zeiterfassung-Mail), Benutzername ohne @
   ["leer/einstellungen-person-mail", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; MAIL = "anna.b@example.org"; await zeigen();`, {vorher: EINGERICHTET}],
-  ["leer/einstellungen-geraete-leer", "einstellungen/geraete", `${GERAETE_STUB("[]")}abmeldenKnopf("Anna%20Beispiel"); await zeigen();`, {vorher: EINGERICHTET}],
+  ["leer/einstellungen-geraete-leer", "einstellungen/geraete", `${GERAETE_STUB(NUR_DIESER)}abmeldenKnopf("Anna%20Beispiel"); await zeigen();`, {vorher: EINGERICHTET}],
   // Wiki (23.11.2026): Rückfrage vor dem Entfernen eines Geräts (nicht bestätigt)
   ["leer/einstellungen-geraet-entfernen-rueckfrage", "einstellungen/geraete", `${GERAETE_STUB()}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); await __ruhig(); ${BENUTZER_OHNE_AT}
     document.querySelector("[data-klick=geraetEntfernen]").click(); await __ruhig();
-    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Gerät entfernen")) throw new Error("Rückfrage vor dem Entfernen fehlt");`, {vorher: EINGERICHTET, fokus: true}],
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Gerät abmelden")) throw new Error("Rückfrage vor dem Abmelden fehlt");`, {vorher: EINGERICHTET, fokus: true}],
+  // Z5 (14.12.2026): Angemeldete Geräte mit zweitem Browser, Art, seit, zuletzt aktiv; dieses Gerät zuerst, als Text markiert und ohne Knopf
+  ["leer/einstellungen-sitzungen-liste", "einstellungen/geraete", `${GERAETE_STUB(MIT_HANDY)}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); await __ruhig(); ${SITZUNGEN_PRUEFEN(4, true)}`, {vorher: EINGERICHTET}],
+  // nur dieser Browser: kein Knopf „Alle anderen Geräte abmelden“
+  ["leer/einstellungen-sitzungen-leer", "einstellungen/geraete", `${GERAETE_STUB(NUR_DIESER)}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); await __ruhig(); ${SITZUNGEN_PRUEFEN(1, false)}
+    if (!document.querySelector("#gr-meldung").closest(".card").querySelector(".leer")) throw new Error("Hinweis zum Anmelden einer App fehlt");`, {vorher: EINGERICHTET}],
+  // Rückfrage vor „Alle anderen Geräte abmelden“ (nicht bestätigt)
+  ["leer/einstellungen-sitzungen-abmelden-rueckfrage", "einstellungen/geraete", `${GERAETE_STUB(MIT_HANDY)}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); await __ruhig();
+    document.querySelector("[data-klick=ueberallAbmelden]").click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Alle anderen Geräte abmelden")) throw new Error("Rückfrage vor „Alle anderen Geräte abmelden“ fehlt");`, {vorher: EINGERICHTET, fokus: true}],
+  // Fehlerzustand: Liste lässt sich nicht laden (Meldung des Anmeldedienstes sichtbar, kein Knopf)
+  ["leer/einstellungen-sitzungen-fehler", "einstellungen/geraete", `${GERAETE_STUB('"Die angemeldeten Geräte ließen sich nicht laden."', 500)}abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; await zeigen(); await __ruhig();
+    if (!document.querySelector("#gr-meldung")?.closest(".card")?.querySelector(".fehler, [role=alert]") || document.querySelector("[data-klick=ueberallAbmelden]")) throw new Error("Fehler der Liste nicht sichtbar oder Knopf trotzdem da");`, {vorher: EINGERICHTET}],
   // Runde 2.5: Unterseiten der leeren App; die Demo-Karte unter der Liste nur ohne Synchronisieren
   // Einheitlichkeit P1 (26.11.2026): Die Karte „Regeln“ ist geteilt, jede Karte hat höchstens einen Hauptknopf (Regeln, Dienstverhältnis, Kind krank, Übernahme)
   ["leer/einstellungen-arbeitszeit", "einstellungen/arbeitszeit", `await __ruhig(); for (const k of document.querySelectorAll("#inhalt .card")) if (k.querySelectorAll("button.prim").length > 1) throw new Error("Mehr als ein Hauptknopf in " + (k.querySelector("h2") || {}).textContent);
@@ -250,14 +266,19 @@ export const LEER_PERSON = [
     if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Protokoll leeren") || fehlerListe().length !== 1) throw new Error("Rückfrage vor dem Leeren fehlt");`, {fokus: true}],
 ];
 // Anmeldedienst einer Admin-Person: zwei Personen, ein Eintrag im Papierkorb; „Passwort zurücksetzen“ liefert einen erfundenen Einmal-Code im Kopf
-// offen: „Neu anlegen“ ist frei; rolle409: POST pfoertner/admin/rolle lehnt ab wie der Anmeldedienst beim letzten Admin (TEXT_LETZTER_ADMIN);
-// mail400: POST pfoertner/admin/mail lehnt die Adresse ab (TEXT_MAIL); versand: E-Mail-Versand eingerichtet (mail_versand, N15);
-// smtp: gespeicherte Einrichtung (smtp_anzeige, N15c, JSON); smtp400: POST pfoertner/admin/smtp lehnt den Server ab (TEXT_SMTP_HOST); test-mail antwortet ok;
-// geraete: Liste der eigenen Geräte (JavaScript), ZWEI_GERAETE passt zu Annas „2 Geräte“ in der Personenliste (Wiki-Bilder)
+// offen: „Neu anlegen“ ist frei; rolle409: POST anmeldedienst/admin/rolle lehnt ab wie der Anmeldedienst beim letzten Admin (TEXT_LETZTER_ADMIN);
+// mail400: POST anmeldedienst/admin/mail lehnt die Adresse ab (TEXT_MAIL); versand: E-Mail-Versand eingerichtet (mail_versand, N15);
+// regeln400: POST anmeldedienst/admin/passwort-regeln lehnt die Mindestlänge ab (Z9, TEXT_PASSWORT_LAENGE);
+// smtp: gespeicherte Einrichtung (smtp_anzeige, N15c, JSON); smtp400: POST anmeldedienst/admin/smtp lehnt den Server ab (TEXT_SMTP_HOST); test-mail antwortet ok;
+// geraete: Liste „Angemeldete Geräte“ (JavaScript, Antwort von GET anmeldedienst/sitzungen), ZWEI_GERAETE passt zu Annas „2 Geräte“ in der Personenliste (Wiki-Bilder)
 const LETZTER_ADMIN = "Das ist der letzte Admin. Bitte vorher eine andere Person zum Admin machen.";
 const MAIL_UNGUELTIG = "Die E-Mail-Adresse braucht ein @ mit einem Namen davor und einer Domain mit Punkt dahinter, höchstens 80 Zeichen.";   // anmeldedienst.TEXT_MAIL
+const REGELN_LAENGE = "Die Mindestlänge braucht eine ganze Zahl von 1 bis 128.";   // anmeldedienst.TEXT_PASSWORT_LAENGE
 const SMTP_HOST_FALSCH = "Der SMTP-Server braucht einen Namen oder eine IP-Adresse, ohne https://, Pfad und Leerzeichen.";   // anmeldedienst.TEXT_SMTP_HOST
-const ADMIN_ALS = ({offen = true, rolle409 = false, mail400 = false, geraete = "[]", versand = false, vorlagen = "[]", smtp = "null", smtp400 = false} = {}) => `const holen = fetch; window.fetch = (u, o) => ${smtp400 ? `String(u).startsWith("pfoertner/admin/smtp") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(SMTP_HOST_FALSCH)}}), {status: 400})) : ` : ""}String(u).startsWith("pfoertner/admin/test-mail") ? Promise.resolve(new Response('{"ok": true}', {status: 200})) : ${rolle409 ? `String(u).startsWith("pfoertner/admin/rolle") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(LETZTER_ADMIN)}}), {status: 409})) : ` : ""}${mail400 ? `String(u).startsWith("pfoertner/admin/mail") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(MAIL_UNGUELTIG)}}), {status: 400})) : ` : ""}String(u).startsWith("pfoertner/admin/passwort-zuruecksetzen") ? Promise.resolve(new Response('{"ok": true}', {status: 200, headers: {"X-Zeiterfassung-Code": "k3Vq-Zt8Lw_x2NpA"}})) : String(u).startsWith("pfoertner/geraete") ? Promise.resolve(new Response(JSON.stringify({geraete: ${geraete}}), {status: 200})) : String(u).startsWith("pfoertner/personen") ? Promise.resolve(new Response(JSON.stringify({personen: [{id: "a1", benutzer: "anna", mail: "anna@example.org", anzeige: "Anna Beispiel", admin: true, gesperrt: false, passwort_offen: false, geraete: 2}, {id: "b2", benutzer: "ben", mail: "ben.b@example.org", anzeige: "ben", admin: false, gesperrt: true, passwort_offen: true}], neu_anlegen_offen: ${offen}, mail_versand: ${versand}, smtp_vorlagen: ${vorlagen}, smtp: ${smtp}, papierkorb: [{name: "2026-11-18_1200_c3", datum: "2026-11-18T12:00", groesse: 1258291}]}), {status: 200})) : holen(u, o); abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; ADMIN = true; await zeigen(); ${BENUTZER_OHNE_AT}`;
+// Z10: Anmeldesperren wie anmeldesperren() des Anmeldedienstes; sperren: JavaScript-Ausdruck, "undefined" wie ein älterer Anmeldedienst ohne das Feld
+const SPERREN_LEER = '{namen: [], unbekannt: 0, adressen: 0}';
+const SPERREN_BEN = '{namen: [{id: "b2", benutzer: "ben", anzeige: "ben", bis: Date.UTC(2026, 10, 28, 16, 30) / 1000, name: true, gesamt: true}], unbekannt: 2, adressen: 1}';
+const ADMIN_ALS = ({offen = true, rolle409 = false, mail400 = false, geraete = NUR_DIESER, versand = false, vorlagen = "[]", smtp = "null", smtp400 = false, regeln400 = false, sperren = SPERREN_LEER} = {}) => `const holen = fetch; window.fetch = (u, o) => ${regeln400 ? `String(u).startsWith("anmeldedienst/admin/passwort-regeln") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(REGELN_LAENGE)}}), {status: 400})) : ` : ""}${smtp400 ? `String(u).startsWith("anmeldedienst/admin/smtp") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(SMTP_HOST_FALSCH)}}), {status: 400})) : ` : ""}String(u).startsWith("anmeldedienst/admin/test-mail") ? Promise.resolve(new Response('{"ok": true}', {status: 200})) : ${rolle409 ? `String(u).startsWith("anmeldedienst/admin/rolle") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(LETZTER_ADMIN)}}), {status: 409})) : ` : ""}${mail400 ? `String(u).startsWith("anmeldedienst/admin/mail") ? Promise.resolve(new Response(JSON.stringify({fehler: ${JSON.stringify(MAIL_UNGUELTIG)}}), {status: 400})) : ` : ""}String(u).startsWith("anmeldedienst/admin/passwort-zuruecksetzen") ? Promise.resolve(new Response('{"ok": true}', {status: 200, headers: {"X-Zeiterfassung-Code": "k3Vq-Zt8Lw_x2NpA"}})) : String(u).startsWith("anmeldedienst/sitzungen") ? Promise.resolve(new Response(JSON.stringify({sitzungen: ${geraete}}), {status: 200})) : String(u).startsWith("anmeldedienst/personen") ? Promise.resolve(new Response(JSON.stringify({personen: [{id: "a1", benutzer: "anna", mail: "anna@example.org", anzeige: "Anna Beispiel", admin: true, gesperrt: false, passwort_offen: false, geraete: 2}, {id: "b2", benutzer: "ben", mail: "ben.b@example.org", anzeige: "ben", admin: false, gesperrt: true, passwort_offen: true}], neu_anlegen_offen: ${offen}, mail_versand: ${versand}, smtp_vorlagen: ${vorlagen}, smtp: ${smtp}, papierkorb: [{name: "2026-11-18_1200_c3", datum: "2026-11-18T12:00", groesse: 1258291}], anmeldesperren: ${sperren}}), {status: 200})) : holen(u, o); abmeldenKnopf("Anna%20Beispiel"); BENUTZER = "anna"; ADMIN = true; await zeigen(); ${BENUTZER_OHNE_AT}`;
 const ADMIN_STUB = ADMIN_ALS();
 // N15b: zwei Vorlagen wie in anmeldedienst/smtp_vorlagen.json, eine davon nicht nutzbar (ausgegraut mit Grund)
 const SMTP_PROBE = JSON.stringify([{id: "gmail", name: "Gmail / Google Workspace", host: "smtp.gmail.com", port: 465, verschluesselung: "ssl", benutzer: "ganze E-Mail-Adresse",
@@ -269,6 +290,10 @@ const SMTP_GESPEICHERT = JSON.stringify({eingerichtet: true, host: "smtp.example
   absender: "zeit@example.org", basis: "https://zeit.example.org", passwort_gesetzt: true, fehler: ""});
 const SMTP_KAPUTT = JSON.stringify({...JSON.parse(SMTP_GESPEICHERT), fehler: "Das gespeicherte Passwort lässt sich nicht mehr lesen. Bitte das Passwort neu eintragen."});
 export const LEER_ADMIN = [
+  // Z5: Admin meldet eine Person überall ab, Rückfrage (nicht bestätigt); Knopfzeile mit „Überall abmelden“ je Person
+  ["leer/einstellungen-sitzungen-admin-rueckfrage", "einstellungen/geraete", `${ADMIN_ALS({geraete: ZWEI_GERAETE})} await __ruhig();
+    document.querySelector("[data-klick=adminSitzungenBeenden]").click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Überall abmelden")) throw new Error("Rückfrage vor „Überall abmelden“ fehlt");`, {vorher: EINGERICHTET, fokus: true}],
   ["leer/einstellungen-admin", "einstellungen/geraete", ADMIN_STUB, {vorher: EINGERICHTET}],
   // N15: mit E-Mail-Versand (mail_versand): Knopf „Test-Mail an mich“, bei ben „E-Mail unbestätigt“
   ["leer/einstellungen-admin-mail-versand", "einstellungen/geraete", `${ADMIN_ALS({versand: true})}
@@ -300,6 +325,13 @@ export const LEER_ADMIN = [
   // N14 Nacharbeit: abgelehnte Adresse; Fokus und Markierung am Feld, die Meldung am Ende der Karte (#ad-meldung) hängt per aria-describedby daran
   ["leer/einstellungen-admin-mail-fehler", "einstellungen/geraete", `${ADMIN_ALS({mail400: true})} const f = document.querySelector("#ad-m-1"); f.closest("details").open = true; f.value = "ben.b@example"; f.closest("details").querySelector("[data-klick=adminMail]").click(); await __ruhig();
     if (document.activeElement !== f || f.getAttribute("aria-invalid") !== "true" || !document.querySelector("#ad-meldung")?.innerText.includes("braucht ein @") || f.value !== "ben.b@example") throw new Error("Fehler nicht am Feld");`, {vorher: EINGERICHTET}],
+  // Z9: Passwort-Regeln ab Werk (die Personenliste ohne passwort_regeln wie ein älterer Anmeldedienst), Fokus in der Mindestlänge
+  ["leer/einstellungen-admin-passwort-regeln", "einstellungen/geraete", `${ADMIN_STUB} const f = document.querySelector("#ad-pw-min"); f.focus(); await __ruhig();
+    if (f.value !== "12" || ["gross", "klein", "zahl", "sonder"].some(k => !document.querySelector("#ad-pw-" + k)?.checked)) throw new Error("Passwort-Regeln ab Werk fehlen");`, {vorher: EINGERICHTET, fokus: true}],
+  // Z9: Mindestlänge abgelehnt; Fokus und Markierung am Feld, Meldung am Ende der Karte, Eingabe bleibt
+  ["leer/einstellungen-admin-passwort-regeln-fehler", "einstellungen/geraete", `${ADMIN_ALS({regeln400: true})} const f = document.querySelector("#ad-pw-min"); f.value = "0";
+    document.querySelector("[data-klick=adminPasswortRegeln]").click(); await __ruhig();
+    if (document.activeElement !== f || f.getAttribute("aria-invalid") !== "true" || !document.querySelector("#ad-meldung")?.innerText.includes("Mindestlänge") || f.value !== "0") throw new Error("Fehler nicht am Feld");`, {vorher: EINGERICHTET}],
   // Sperre aus b75df3d: Einmal-Code nach „Passwort zurücksetzen“ einmal im Blatt, mit Kopierknopf
   ["leer/einstellungen-admin-code", "einstellungen/geraete", `${ADMIN_STUB} document.querySelector("[data-klick=adminPasswort]").click(); await __ruhig(); if (!document.querySelector("#ad-code")?.textContent) throw new Error("Einmal-Code fehlt");`,
     {vorher: EINGERICHTET, fokus: true}],
@@ -313,6 +345,15 @@ export const LEER_ADMIN = [
     if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Person endgültig löschen")) throw new Error("Rückfrage vor dem endgültigen Löschen fehlt");`, {vorher: EINGERICHTET, fokus: true}],
   ["leer/einstellungen-admin-letzter-admin", "einstellungen/geraete", `${ADMIN_ALS({rolle409: true})} document.querySelector("[data-klick=adminRolle]").click(); await __ruhig();
     if (!document.querySelector("#ad-meldung")?.innerText.includes(${JSON.stringify(LETZTER_ADMIN)})) throw new Error("Meldung zum letzten Admin fehlt");`, {vorher: EINGERICHTET}],
+  // Z10: Anmeldesperren nach Fehlversuchen (Liste, leer, Rückfrage vor dem Aufheben, älterer Anmeldedienst ohne Angaben)
+  ["leer/einstellungen-admin-sperren", "einstellungen/geraete", `${ADMIN_ALS({sperren: SPERREN_BEN})} await __ruhig();
+    const t = document.querySelector("#inhalt").innerText; if (!document.querySelector("[data-klick=adminSperreAufheben]") || !t.includes("gesperrt bis") || !t.includes("2 unbekannte Namen")) throw new Error("Anmeldesperre fehlt");`, {vorher: EINGERICHTET}],
+  ["leer/einstellungen-admin-sperren-leer", "einstellungen/geraete", `${ADMIN_STUB} await __ruhig();
+    if (!document.querySelector("#inhalt").innerText.includes("Gerade ist kein Name") || document.querySelector("[data-klick=adminSperreAufheben]")) throw new Error("Leerzustand der Anmeldesperren fehlt");`, {vorher: EINGERICHTET}],
+  ["leer/einstellungen-admin-sperren-rueckfrage", "einstellungen/geraete", `${ADMIN_ALS({sperren: SPERREN_BEN})} document.querySelector("[data-klick=adminSperreAufheben]").click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-ja")?.textContent.includes("Sperre aufheben")) throw new Error("Rückfrage vor dem Aufheben fehlt");`, {vorher: EINGERICHTET, fokus: true}],
+  ["leer/einstellungen-admin-sperren-fehler", "einstellungen/geraete", `${ADMIN_ALS({sperren: "undefined"})} await __ruhig();
+    if (!document.querySelector("#inhalt").innerText.includes("Die Anmeldesperren ließen sich nicht laden")) throw new Error("Fehlerzustand der Anmeldesperren fehlt");`, {vorher: EINGERICHTET}],
   // Profile (18.11.2026): ein Profil ausgeblendet (Schalter aus, ohne Knöpfe)
   ["leer/einstellungen-profil-aus", "einstellungen/module", `document.querySelector("[data-wechsel=profilSchalten][data-i='0']").click();`, {vorher: EINGERICHTET}],
 ];
@@ -448,6 +489,10 @@ export const DEMO_AUSSEHEN = [
   ["einstellungen/module-gruppen-offen", "einstellungen/module", `${TITEL_IST("Module und Profile")} ${ALLE_AUF("#module-karte")}`],
   ["einstellungen/geraete", "einstellungen/geraete", TITEL_IST("Geräte und Anmeldung")],
   ["einstellungen/demo-beenden", "einstellungen", `${TITEL_IST("Einstellungen")} if (!document.querySelector("[data-klick=demoEnde]")) throw new Error("Demo beenden fehlt");`],
+  // Fund G1 (14.12.2026): eingeschalteter Schalter (Akzentfarbe) hinter der Beschriftung der Tableiste darüber („Abwesend“ bei 375 px)
+  GLAS_DAHINTER("einstellungen/aussehen-tableiste-ueber-schalter", "einstellungen/aussehen", `document.querySelector("#inhalt input[role=switch]:checked")`,
+    `[...document.querySelectorAll("#nav a span")].find(s => s.checkVisibility() && s.getBoundingClientRect().left < inhalt.getBoundingClientRect().right && s.getBoundingClientRect().right > inhalt.getBoundingClientRect().left)`,
+    "Eingeschalteter Schalter unter einer Beschriftung der Tableiste"),
   SONDER_ZUSTAND("einstellungen"),   // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs); hier statt in eigener Liste: test_ui_einstellungen lässt nur drei Listen zu
 ];
 // Auftrag 29.11. geraete: oben auf „Geräte und Anmeldung“ die Karte „Dieses Gerät“ mit Geräte-ID (Sprung zur Seite Synchronisieren), Name und Fassung

@@ -289,7 +289,7 @@ def plus(lage: dict, gemerkt, heute: str) -> str:
         f"const modulAn = () => {json.dumps(lage.get('stempel', True))};",
         zeile(js, "const PAUSE_MERKER"), zeile(js, "function pauseGemerkt()"), zeile(js, "const pauseHeute"),
         "const heuteEintragen = () => 'heuteEintragen', schnellGehen = () => 'schnellGehen', schnellKommen = () => 'schnellKommen', weiterMachen = () => 'weiterMachen';",
-        block(js, "function plusTaste("), "console.log(JSON.stringify(plusTaste()));"]))
+        "const vorschauMeldet = () => false;", block(js, "function plusTaste("), "console.log(JSON.stringify(plusTaste()));"]))
 
 
 @MIT_NODE

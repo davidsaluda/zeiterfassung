@@ -48,7 +48,7 @@ DUNKEL_VORHER = {
     "--rot-t": "#ff918a", "--gelb": "#ffd60a", "--gelb-t": "#ffd60a", "--gelbbg": "color-mix(in srgb,#ffd60a 16%,transparent)",
     "--c-urlaub": "#51cf66", "--c-gleit": "#9b7bff", "--c-krank": "#ff6b6b", "--c-kd": "#9aa1ac", "--c-ez": "#f06595", "--c-frei": "#38c7b4",
     "--c-fam": "#fcc419", "--c-feiertag": "#ff8787", "--acc-fg": "#91c6ff", "--acc-ui": "#4da2ff", "--nav-toenung": "34%",
-    "--nav-hebung": "rgba(255,255,255,.08)"}
+    "--nav-hebung": "rgba(255,255,255,.08)", "--leiste-hebung": "color-mix(in srgb,#fff 8%,var(--card-fest))", "--leiste-deckung": "82%"}   # G2 (14.12.2026): Tableiste deckender, ihre Pille deckend
 
 
 def stil():
@@ -295,15 +295,15 @@ class Messwerte(unittest.TestCase):
 
 @unittest.skipUnless(os.path.exists(OPTIMIERUNG), "nur im Quellprojekt (Weitergabe ohne OPTIMIERUNG.md)")
 class OptimierungNennt(unittest.TestCase):
-    """OPTIMIERUNG.md hält die Entscheidung zu D13 und den offenen Rest aus D6/D25 fest, nicht nur die Messwerte."""
+    """OPTIMIERUNG.md hält die Entscheidung zu D13 und den Rest aus D6/D25 (erledigt mit N4) fest, nicht nur die Messwerte."""
 
     def test_entscheidung_d13(self):
         """Die Kappung mit !important bleibt, die Dauer-Token stehen zusätzlich auf 0: als Entscheidung festgehalten."""
         self.assertIn("T4/D13: Kappung mit !important bleibt", lesen(OPTIMIERUNG))
 
-    def test_offen_d6_d25(self):
-        """Zeilenregeln, web/handy-Paare und Knopf-Bausatz stehen als offener Punkt in OPTIMIERUNG.md."""
-        self.assertIn("Offen aus T4 (D6/D25)", lesen(OPTIMIERUNG))
+    def test_rest_d6_d25_erledigt(self):
+        """Zeilenregeln, web/handy-Paare und Knopf-Bausatz (Rest aus T4, D6/D25) stehen als mit N4 erledigt in OPTIMIERUNG.md."""
+        self.assertIn("Erledigt mit N4 (13.12.2026), war offen aus T4 (D6/D25)", lesen(OPTIMIERUNG))
 
 
 if __name__ == "__main__":

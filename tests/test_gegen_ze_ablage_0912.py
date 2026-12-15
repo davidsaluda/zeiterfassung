@@ -406,7 +406,7 @@ class S10MobilCsp(unittest.TestCase):
 # --- S14: internes Token für die internen Anschlüsse des Anmeldedienstes ------------------------------------------------------------
 
 class S14InternesToken(KleinBasis):
-    """Annahme: PFOERTNER_INTERN_TOKEN wird wie die anderen PFOERTNER_-Werte aus der Umgebung gelesen; der Test setzt es über Bau, Start und Anfragen."""
+    """Annahme: ANMELDEDIENST_INTERN_TOKEN wird wie die anderen ANMELDEDIENST_-Werte aus der Umgebung gelesen; der Test setzt es über Bau, Start und Anfragen."""
 
     def intern_get(self, kopf: dict = None) -> int:
         """GET /api/heute am internen Anschluss -> Status."""
@@ -415,12 +415,12 @@ class S14InternesToken(KleinBasis):
     def starten_mit(self, token):
         """Anna mit internem Anschluss; token None: Variable nicht gesetzt."""
         self.intern = frei()
-        werte = {} if token is None else {"PFOERTNER_INTERN_TOKEN": token}
+        werte = {} if token is None else {"ANMELDEDIENST_INTERN_TOKEN": token}
         umgebung = mock.patch.dict(os.environ, werte)
         umgebung.start()
         self.addCleanup(umgebung.stop)
         if token is None:
-            os.environ.pop("PFOERTNER_INTERN_TOKEN", None)
+            os.environ.pop("ANMELDEDIENST_INTERN_TOKEN", None)
         # dienst() liest die Umgebung und reicht sie dem Konstruktor (wie INTERN_HOST); er blockiert, darum hier beides
         parameter = next((n for n in inspect.signature(anmeldedienst.Anmeldedienst).parameters if "token" in n), None)
         self.starten(("anna", {"intern": self.intern}), **({parameter: token} if parameter and token is not None else {}))
@@ -439,10 +439,10 @@ class S14InternesToken(KleinBasis):
         self.starten_mit(INTERN_TOKEN)
         self.assertEqual(self.intern_get({"Authorization": "Bearer " + INTERN_TOKEN}), 200)
 
-    def test_ohne_variable_wie_bisher(self):
-        """Ohne gesetztes Token bleibt der interne Anschluss offen wie bisher (Home Assistant hängt daran)."""
+    def test_ohne_variable_trotzdem_401(self):
+        """D1 (14.12.2026): Ohne gesetztes Token erzeugt der Anmeldedienst selbst eines; ohne Kopf bleibt der Anschluss zu."""
         self.starten_mit(None)
-        self.assertEqual(self.intern_get(), 200)
+        self.assertEqual(self.intern_get(), 401)
 
 
 # --- S16: Sperren überleben einen Neustart, Wanduhr ---------------------------------------------------------------------------------

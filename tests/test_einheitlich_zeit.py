@@ -52,7 +52,8 @@ class Kartentitel(unittest.TestCase):
     """Jede Karte mit eigenem Inhalt hat genau einen h2-Titel; der Tag wiederholt das Datum aus dem Kopf nicht."""
 
     def test_monat_quote_karte_mit_titel(self):
-        self.assertIn('<div class="links"><div class="card"><h2>Monatsübersicht</h2>${quoteKopfHtml(', lesen("seiten/monat.js"))   # Ampel im Kopf (Plan 09.12.2026)
+        self.assertIn('<div class="links"><div class="card"><h2>Monatsübersicht</h2>${kopf}', lesen("seiten/monat.js"))
+        self.assertIn("return quoteKopfHtml(", block(lesen("seiten/monat.js"), "function monatKopfHtml("))   # Kopf eigene Funktion, auch im Takt (Auftrag 14.12.2026)   # Ampel im Kopf (Plan 09.12.2026)
 
     def test_tag_titel_ohne_datum(self):
         seite = block(lesen("seiten/tag.js"), "async function seiteTag(")

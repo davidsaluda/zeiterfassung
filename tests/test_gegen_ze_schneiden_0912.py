@@ -553,6 +553,17 @@ class DesktopAufraeumen(unittest.TestCase):
         umgebung.start()
         self.addCleanup(umgebung.stop)
         self.addCleanup(konfig.zuruecksetzen)
+        import server
+        echt, self.erstellt = server.erstellen, []
+
+        def erstellen(*a):
+            """Wie server.erstellen, merkt den Dienst (port_zu prüft ihn)."""
+            httpd, db = echt(*a)
+            self.erstellt.append(httpd)
+            return httpd, db
+        erstellen_merken = mock.patch.object(server, "erstellen", erstellen)
+        erstellen_merken.start()
+        self.addCleanup(erstellen_merken.stop)
 
     def sperre_frei(self) -> bool:
         """True, wenn ein neuer Start die Sperre bekäme (danach gleich wieder frei)."""
@@ -563,12 +574,10 @@ class DesktopAufraeumen(unittest.TestCase):
         return frei
 
     def port_zu(self, port: int) -> bool:
-        """True, wenn auf dem Port niemand mehr annimmt."""
-        try:
-            socket.create_connection(("127.0.0.1", port), timeout=2).close()
-            return False
-        except OSError:
-            return True
+        """True, wenn der eigene Dienst auf dem Port geschlossen ist (server_close). Nicht per Verbindungsversuch: Den festen Port
+        DESKTOP_ANSCHLUSS kann gleich danach ein paralleler Testlauf oder eine laufende App belegen (Wackel-Test W2)."""
+        dienste = [d for d in self.erstellt if d.server_address[1] == port]
+        return bool(dienste) and all(d.socket.fileno() == -1 for d in dienste)
 
     def im_faden(self, ziel):
         """Führt ziel in einem Faden aus und wartet höchstens WARTEN Sekunden. -> {"code": …} oder {"fehler": …}"""
@@ -601,6 +610,26 @@ class DesktopAufraeumen(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.daten, self.desktop.LAEUFT)))
         self.assertTrue(self.sperre_frei())
 
+    def test_fremder_dienst_danach_auf_dem_port_stoert_nicht(self):
+        """Wackel-Test W2: Der feste Port DESKTOP_ANSCHLUSS teilen sich parallele Testläufe (und eine laufende App). Nimmt ein anderer
+        ihn gleich nach dem Aufräumen, darf das Aufräumen trotzdem als gelungen gelten; geprüft wird der eigene Dienst, nicht der Port."""
+        halt, gesehen = threading.Event(), {}
+
+        def bereit(port, zugang):
+            """Merkt den Port und beendet die App gleich wieder."""
+            gesehen["port"] = port
+            halt.set()
+        e = self.im_faden(lambda: self.desktop.lauf(self.daten, lambda *a: None, halt, bereit))
+        self.assertEqual(e, {"code": 0})
+        fremd = socket.socket()
+        self.addCleanup(fremd.close)
+        try:
+            fremd.bind(("127.0.0.1", gesehen["port"]))
+            fremd.listen()
+        except OSError:                                                         # schon ein anderer Lauf auf dem Port: dieselbe Lage
+            pass
+        self.assertTrue(self.port_zu(gesehen["port"]))
+
     def test_fenster_scheitert_nach_dem_start(self):
         gesehen = {}
 
@@ -615,19 +644,10 @@ class DesktopAufraeumen(unittest.TestCase):
 
     def test_laufdatei_scheitert_nach_erstellen(self):
         """Der Dienst ist erstellt, läuft aber noch nicht: Aufräumen schließt ihn ohne shutdown (das wartete ewig), der Fehler kommt durch."""
-        import server
-        echt, erstellt = server.erstellen, []
-
-        def erstellen(*a):
-            """Wie server.erstellen, merkt den Dienst."""
-            httpd, db = echt(*a)
-            erstellt.append(httpd)
-            return httpd, db
-        with (mock.patch.object(server, "erstellen", erstellen),
-              mock.patch.object(self.desktop, "_laeuft_schreiben", side_effect=OSError(errno.EACCES, "kein Zugriff"))):
+        with mock.patch.object(self.desktop, "_laeuft_schreiben", side_effect=OSError(errno.EACCES, "kein Zugriff")):
             e = self.im_faden(lambda: self.desktop.lauf(self.daten, lambda *a: None, threading.Event()))
         self.assertIsInstance(e.get("fehler"), OSError)
-        self.assertEqual(erstellt[0].socket.fileno(), -1)                           # server_close: der Anschluss ist wieder frei
+        self.assertEqual(self.erstellt[0].socket.fileno(), -1)                          # server_close: der Anschluss ist wieder frei
         self.assertTrue(self.sperre_frei())
         self.assertFalse(os.path.exists(os.path.join(self.daten, self.desktop.LAEUFT)))
 

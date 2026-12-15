@@ -96,7 +96,7 @@ def einstellungen(port: int = 25, art: str = "starttls", benutzer: str = "absend
 
 
 def eingabe(port: int = 25, art: str = "starttls", **mehr) -> dict:
-    """Eingabe der Verwaltung („E-Mail-Versand einrichten“) wie POST /pfoertner/admin/smtp, einzelne Felder überschrieben. Der Host wird nie
+    """Eingabe der Verwaltung („E-Mail-Versand einrichten“) wie POST /anmeldedienst/admin/smtp, einzelne Felder überschrieben. Der Host wird nie
     aufgelöst: Wo versendet wird, ersetzt der Test _smtp_oeffnen (MailBasis)."""
     return {"host": "smtp.example.org", "port": port, "verschluesselung": art, "benutzer": "absender@example.org", "absender": "absender@example.org",
             "basis": BASIS, "passwort": GEHEIM, **mehr}
@@ -133,8 +133,8 @@ class EinrichtungTest(unittest.TestCase):
 
     def test_umgebung_wirkt_nicht(self):
         """Die alten Umgebungsangaben richten nichts mehr ein (Entscheidung des Entwicklers 13.12.2026: nur über die Verwaltung)."""
-        with mock.patch.dict(os.environ, {"PFOERTNER_SMTP_HOST": "smtp.example.org", "PFOERTNER_SMTP_PASSWORT": GEHEIM,
-                                          "PFOERTNER_BASIS_URL": BASIS, "PFOERTNER_SMTP_BENUTZER": "post@example.org"}):
+        with mock.patch.dict(os.environ, {"ANMELDEDIENST_SMTP_HOST": "smtp.example.org", "ANMELDEDIENST_SMTP_PASSWORT": GEHEIM,
+                                          "ANMELDEDIENST_BASIS_URL": BASIS, "ANMELDEDIENST_SMTP_BENUTZER": "post@example.org"}):
             self.assertEqual(anmeldedienst.smtp_laden(self.daten), (None, ""))
         self.assertFalse(hasattr(anmeldedienst, "mail_einstellungen"))
 
@@ -467,17 +467,17 @@ class PasswortVergessenTest(MailBasis):
         self.formular("/passwort-vergessen", {"benutzer": "anna"})
         art, token = self.link(self.mails()[0])
         self.assertEqual(art, "zuruecksetzen")
-        self.assertNotIn(token, open(self.liste, encoding="utf-8").read())
+        self.assertNotIn(token, dateitext(self.liste))
         status, _, text = self.anfrage("GET", f"/zuruecksetzen?t={token}")
         self.assertEqual(status, 200)
         self.assertIn('name="passwort2"', text.decode())
-        status, _, text = self.formular("/zuruecksetzen", {"t": token, "passwort": "neues-pw-123", "passwort2": "neues-pw-123"})
+        status, _, text = self.formular("/zuruecksetzen", {"t": token, "passwort": "Neues-Pw-12345", "passwort2": "Neues-Pw-12345"})
         self.assertEqual(status, 200, text)
         self.assertIsNone(self.pf.sitzung_person(alt))
-        self.assertIsNotNone(self.anmelden("anna", "neues-pw-123"))
-        status, _, _ = self.formular("/zuruecksetzen", {"t": token, "passwort": "drittes-pw-123", "passwort2": "drittes-pw-123"})
+        self.assertIsNotNone(self.anmelden("anna", "Neues-Pw-12345"))
+        status, _, _ = self.formular("/zuruecksetzen", {"t": token, "passwort": "Drittes-Pw-123", "passwort2": "Drittes-Pw-123"})
         self.assertEqual(status, 400)
-        self.assertIsNotNone(self.anmelden("anna", "neues-pw-123"))
+        self.assertIsNotNone(self.anmelden("anna", "Neues-Pw-12345"))
 
     def test_link_abgelaufen_oder_falsch(self):
         """Nach 60 Minuten oder mit falschem Token: Seite „ungültig“, Passwort unverändert."""
@@ -490,7 +490,7 @@ class PasswortVergessenTest(MailBasis):
         jetzt = time.time()
         with mock.patch.object(anmeldedienst.time, "time", return_value=jetzt + anmeldedienst.ZURUECKSETZEN_DAUER + 1):
             self.assertEqual(self.anfrage("GET", f"/zuruecksetzen?t={token}")[0], 400)
-            self.assertEqual(self.formular("/zuruecksetzen", {"t": token, "passwort": "neues-pw-123", "passwort2": "neues-pw-123"})[0], 400)
+            self.assertEqual(self.formular("/zuruecksetzen", {"t": token, "passwort": "Neues-Pw-12345", "passwort2": "Neues-Pw-12345"})[0], 400)
         self.assertIsNotNone(self.anmelden("anna"))
 
     def test_neues_passwort_macht_link_ungueltig(self):
@@ -498,7 +498,7 @@ class PasswortVergessenTest(MailBasis):
         self.vorbereiten()
         self.formular("/passwort-vergessen", {"benutzer": "anna"})
         _, token = self.link(self.mails()[0])
-        anmeldedienst.passwort_setzen(self.liste, self.ids["anna"], "admin-pw-123", runden=1000)
+        anmeldedienst.passwort_setzen(self.liste, self.ids["anna"], "Admin-Pw-1234", runden=1000)
         self.assertEqual(self.anfrage("GET", f"/zuruecksetzen?t={token}")[0], 400)
 
     def test_adresse_geaendert_macht_link_ungueltig(self):
@@ -518,7 +518,7 @@ class PasswortVergessenTest(MailBasis):
         _, token = self.link(self.mails()[0])
         status, _, text = self.formular("/zuruecksetzen", {"t": token, "passwort": "kurz", "passwort2": "kurz"})
         self.assertEqual(status, 400)
-        self.assertIn(anmeldedienst.TEXT_PASSWORT_KURZ, text)
+        self.assertIn(anmeldedienst.passwort_regeln_text(anmeldedienst.PASSWORT_REGELN_WERK), text)
         self.assertEqual(self.anfrage("GET", f"/zuruecksetzen?t={token}")[0], 200)
 
     def test_begrenzung_je_person(self):
@@ -540,7 +540,7 @@ class PasswortVergessenTest(MailBasis):
         self.assertEqual(len(tokens), 2)
         for t in tokens:
             self.assertEqual(self.anfrage("GET", f"/zuruecksetzen?t={t}")[0], 200)
-        self.assertEqual(self.formular("/zuruecksetzen", {"t": tokens[0], "passwort": "neues-pw-123", "passwort2": "neues-pw-123"})[0], 200)
+        self.assertEqual(self.formular("/zuruecksetzen", {"t": tokens[0], "passwort": "Neues-Pw-12345", "passwort2": "Neues-Pw-12345"})[0], 200)
         self.assertEqual(self.anfrage("GET", f"/zuruecksetzen?t={tokens[1]}")[0], 400)
 
     def test_abgelaufener_link_macht_platz(self):
@@ -629,8 +629,8 @@ class PasswortVergessenTest(MailBasis):
         _, _, text = self.formular("/passwort-vergessen", {"benutzer": "anna"})
         _, token = self.link(self.mails()[0])
         sitzung = self.anmelden("anna")
-        _, _, liste = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=sitzung)
-        inhalt = open(self.liste, encoding="utf-8").read()
+        _, _, liste = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=sitzung)
+        inhalt = dateitext(self.liste)
         for ort in (text, liste.decode(), inhalt):
             self.assertNotIn(GEHEIM, ort)
             self.assertNotIn(token, ort)
@@ -660,7 +660,7 @@ class NeuAnlegenMitMailTest(MailBasis):
         (m,) = self.mails()
         art, token = self.link(m)
         self.assertEqual((art, m["To"]), ("bestaetigen", "ben@example.org"))
-        inhalt = open(self.liste, encoding="utf-8").read()
+        inhalt = dateitext(self.liste)
         self.assertNotIn(token, inhalt)
         self.assertNotIn(passwort("ben"), inhalt)
         self.assertNotIn("ben", [p["benutzer"] for p in self.pf.personen])
@@ -684,6 +684,19 @@ class NeuAnlegenMitMailTest(MailBasis):
         self.assertIsNotNone(self.anmelden("ben@example.org", passwort("ben")))
         self.assertEqual(self.bestaetigen(token, passwort("ben"))[0], 400)
         self.assertEqual(self.anfrage("GET", f"/bestaetigen?t={token}")[0], 400)
+
+    def test_falsches_passwort_zaehlt_je_link_und_verwirft_anlage(self):
+        """A2: Falsche Passwörter am Link einer wartenden Anlage zählen je Link (auch von immer neuen Adressen); nach MAIL_NEU_FEHLER_MAX
+        ist die Anlage verworfen, der Link gilt auch mit dem richtigen Passwort nicht mehr (400 wie jeder falsche Link)."""
+        self.mit_mail("anna")
+        self.registrieren("ben", "ben@example.org")
+        _, token = self.link(self.mails()[0])
+        for _ in range(anmeldedienst.MAIL_NEU_FEHLER_MAX):
+            self.assertEqual(self.bestaetigen(token, "falsch-falsch")[0], 401)
+            self.pf.sperre_link.eintraege.clear()
+        self.assertEqual(anmeldedienst.liste_lesen(self.liste)["ausstehend"], [])
+        self.assertEqual(self.bestaetigen(token, passwort("ben"))[0], 400)
+        self.assertNotIn("ben", [p["benutzer"] for p in anmeldedienst.personen_lesen(self.liste)])
 
     def test_gleiche_antwort_bei_vergebener_adresse(self):
         """Ist die Adresse schon vergeben, kommt dieselbe Antwort, aber keine Mail und kein Eintrag (keine Aufzählung)."""
@@ -718,7 +731,7 @@ class NeuAnlegenMitMailTest(MailBasis):
         jeder Link gilt nur mit seinem Passwort. Wer zuerst bestätigt, bekommt die Adresse, die anderen Anlagen verfallen."""
         self.mit_mail("anna")
         echt = self.registrieren("ben", "ben@example.org")
-        for benutzer, pw in (("ben", "fremdes-pw-123"), ("boese", "fremdes-pw-456")):
+        for benutzer, pw in (("ben", "Fremdes-Pw-123"), ("boese", "Fremdes-Pw-456")):
             self.pf.sperre_anlage.eintraege.clear()
             fremd = self.registrieren(benutzer, "ben@example.org", pw)
             self.assertEqual(fremd[::2], echt[::2])
@@ -726,10 +739,10 @@ class NeuAnlegenMitMailTest(MailBasis):
         self.assertEqual(len(tokens), 3)
         self.assertEqual(self.bestaetigen(tokens[2], passwort("ben"))[0], 401)
         self.assertEqual(self.bestaetigen(tokens[0], passwort("ben"))[0], 303)
-        self.assertEqual(self.bestaetigen(tokens[2], "fremdes-pw-456")[0], 400)
+        self.assertEqual(self.bestaetigen(tokens[2], "Fremdes-Pw-456")[0], 400)
         self.assertEqual(anmeldedienst.liste_lesen(self.liste)["ausstehend"], [])
         self.assertIsNotNone(self.anmelden("ben", passwort("ben")))
-        self.assertIsNone(self.anmelden("boese", "fremdes-pw-456"))
+        self.assertIsNone(self.anmelden("boese", "Fremdes-Pw-456"))
 
     def test_hoechstens_drei_anlagen_je_adresse(self):
         """N4: Je Adresse warten höchstens ANLAGEN_JE_ADRESSE Anlagen mit verschiedenen Angaben; eine weitere bekommt keine Mail, die Antwort bleibt gleich."""
@@ -737,7 +750,7 @@ class NeuAnlegenMitMailTest(MailBasis):
         antworten = set()
         for i in range(anmeldedienst.ANLAGEN_JE_ADRESSE + 2):
             self.pf.sperre_anlage.eintraege.clear()
-            antworten.add(self.registrieren(f"name{i}", "ben@example.org", f"passwort-{i}-123")[::2])
+            antworten.add(self.registrieren(f"name{i}", "ben@example.org", f"Passwort-{i}-123")[::2])
         self.assertEqual(len(antworten), 1)
         self.assertEqual(len(self.mails()), anmeldedienst.ANLAGEN_JE_ADRESSE)
         self.assertEqual(len(anmeldedienst.liste_lesen(self.liste)["ausstehend"]), anmeldedienst.ANLAGEN_JE_ADRESSE)
@@ -746,15 +759,15 @@ class NeuAnlegenMitMailTest(MailBasis):
         """Ein Fremder legt zuerst mit der Adresse an: Die Person legt trotzdem sofort selbst an und bestätigt mit ihrem Passwort; das fremde
         Passwort öffnet nichts, der fremde Link gilt danach nicht mehr."""
         self.mit_mail("anna")
-        self.registrieren("boese", "ben@example.org", "fremdes-pw-123")
+        self.registrieren("boese", "ben@example.org", "Fremdes-Pw-123")
         self.pf.sperre_anlage.eintraege.clear()
         self.registrieren("ben", "ben@example.org")
         fremd, eigen = (self.link(m)[1] for m in self.mails())
         self.assertEqual(self.bestaetigen(eigen, passwort("ben"))[0], 303)
-        self.assertEqual(self.bestaetigen(fremd, "fremdes-pw-123")[0], 400)
+        self.assertEqual(self.bestaetigen(fremd, "Fremdes-Pw-123")[0], 400)
         self.assertIsNotNone(self.anmelden("ben", passwort("ben")))
-        self.assertIsNone(self.anmelden("ben", "fremdes-pw-123"))
-        self.assertIsNone(self.anmelden("boese", "fremdes-pw-123"))
+        self.assertIsNone(self.anmelden("ben", "Fremdes-Pw-123"))
+        self.assertIsNone(self.anmelden("boese", "Fremdes-Pw-123"))
 
     def test_falsches_passwort_am_knopf(self):
         """Falsches Passwort: 401 mit Formular, zählt gegen Durchprobieren, der Link bleibt gültig."""
@@ -815,8 +828,8 @@ class NeuAnlegenMitMailTest(MailBasis):
     def test_fremde_seite_und_host_kopf(self):
         """Der Knopf nimmt nur Anfragen von der eigenen Seite; der Link nutzt die Basis-Adresse, nie den Host-Kopf."""
         self.mit_mail("anna")
-        self.anfrage("POST", "/neu", urllib.parse.urlencode({"benutzer": "ben", "mail": "ben@example.org", "passwort": "geheim-123",
-                                                              "passwort2": "geheim-123"}).encode(),
+        self.anfrage("POST", "/neu", urllib.parse.urlencode({"benutzer": "ben", "mail": "ben@example.org", "passwort": "Geheim-12345",
+                                                              "passwort2": "Geheim-12345"}).encode(),
                      {**GLEICH, "Content-Type": FORMULAR, "X-Forwarded-Host": "boese.example.org"})
         m = self.mails()[0]
         self.assertNotIn("boese", m.get_content())
@@ -853,19 +866,39 @@ class NeuAnlegenMitMailTest(MailBasis):
         (m,) = self.mails()
         self.assertNotIn("Gewinn", m.get_content())
 
-    def test_volle_warteliste_verdraengt_die_aelteste(self):
-        """N4: Warten schon AUSSTEHEND_MAX Anlagen, verdrängt eine neue die älteste (sonst sperrte eine volle Liste jede echte Anlage aus);
-        das steht im Protokoll für den Admin."""
+    def test_volle_warteliste_verdraengt_keine(self):
+        """A3: Warten schon AUSSTEHEND_MAX Anlagen, bleibt eine neue ohne Mail und ohne Eintrag; die wartenden bleiben bis zum Ablauf (sonst
+        verdrängte eine Flut aus vielen Adressen echte Anmeldungen). Die Antwort ist gleich, das Protokoll meldet es dem Admin."""
         self.mit_mail("anna")
         with mock.patch.object(anmeldedienst, "AUSSTEHEND_MAX", 1), mock.patch.object(anmeldedienst, "melden_gedrosselt") as melden:
-            self.registrieren("ben", "ben@example.org")
+            erste = self.registrieren("ben", "ben@example.org")
             self.pf.sperre_anlage.eintraege.clear()
-            self.registrieren("cleo", "cleo@example.org")
-            self.assertEqual([m["To"] for m in self.mails()], ["ben@example.org", "cleo@example.org"])
+            zweite = self.registrieren("cleo", "cleo@example.org")
+            self.assertEqual([m["To"] for m in self.mails()], ["ben@example.org"])
         melden.assert_called_with(anmeldedienst.LOG_AUSSTEHEND_VOLL)
-        self.assertEqual([a["mail"] for a in anmeldedienst.liste_lesen(self.liste)["ausstehend"]], ["cleo@example.org"])
-        _, alt = self.link(self.mails()[0])
-        self.assertEqual(self.bestaetigen(alt, passwort("ben"))[0], 400)
+        self.assertEqual((erste[0], erste[2].replace("ben@", "cleo@")), (zweite[0], zweite[2]))
+        self.assertEqual([a["mail"] for a in anmeldedienst.liste_lesen(self.liste)["ausstehend"]], ["ben@example.org"])
+        _, token = self.link(self.mails()[0])
+        self.assertEqual(self.bestaetigen(token, passwort("ben"))[0], 303)
+
+    def test_bestaetigungsmails_je_stunde_fuer_den_ganzen_dienst(self):
+        """A3: Über ANLAGE_MAILS_JE_STUNDE hinaus geht keine Bestätigungsmail mehr (auch nicht von vielen Adressen an viele Empfänger), die Antwort
+        bleibt gleich und es entsteht keine Anlage; eine Stunde später geht es wieder."""
+        self.mit_mail("anna")
+        antworten = []
+        with mock.patch.object(anmeldedienst, "ANLAGE_MAILS_JE_STUNDE", 2), mock.patch.object(anmeldedienst, "melden_gedrosselt") as melden:
+            for name in ("ben", "cleo", "dora"):
+                self.pf.sperre_anlage.eintraege.clear()
+                antworten.append(self.registrieren(name, f"{name}@example.org"))
+            self.assertEqual([m["To"] for m in self.mails()], ["ben@example.org", "cleo@example.org"])
+            melden.assert_called_with(anmeldedienst.LOG_ANLAGE_MAILS_VOLL)
+            self.assertEqual({(a[0], a[2].split("@")[1]) for a in antworten}, {(200, antworten[0][2].split("@")[1])})
+            self.assertEqual([a["mail"] for a in anmeldedienst.liste_lesen(self.liste)["ausstehend"]], ["ben@example.org", "cleo@example.org"])
+            spaeter = time.time() + anmeldedienst.ANLAGE_MAILS_DAUER + 1
+            with mock.patch.object(anmeldedienst.time, "time", return_value=spaeter):
+                self.pf.sperre_anlage.eintraege.clear()
+                self.registrieren("dora", "dora@example.org")
+                self.assertEqual(self.mails()[-1]["To"], "dora@example.org")
 
     def test_gestoerter_versand_sperrt_selbst_registrierung(self):
         """smtp.json da, aber kaputt oder Schlüssel weg: „Neu anlegen“ ist zu (nie ohne Bestätigung), Admins sehen den Grund; Heilen öffnet wieder."""
@@ -873,11 +906,11 @@ class NeuAnlegenMitMailTest(MailBasis):
         os.remove(os.path.join(os.path.dirname(self.liste), anmeldedienst.SMTP_SCHLUESSEL_DATEI))
         status, _, text = self.anfrage("GET", "/neu")
         self.assertIn(anmeldedienst.TEXT_NEU_ZU, text.decode())
-        neu = urllib.parse.urlencode({"benutzer": "ben", "passwort": "geheim-123", "passwort2": "geheim-123"}).encode()
+        neu = urllib.parse.urlencode({"benutzer": "ben", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}).encode()
         self.assertEqual(self.anfrage("POST", "/neu", neu, {**GLEICH, "Content-Type": FORMULAR})[0], 403)
         self.assertNotIn("ben", [p["benutzer"] for p in anmeldedienst.personen_lesen(self.liste)])
         anmeldedienst.mail_setzen(self.liste, self.ids["anna"], "anna@example.org", bestaetigt=True)
-        liste = anmeldedienst.json.loads(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=self.anmelden("anna"))[2])
+        liste = anmeldedienst.json.loads(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=self.anmelden("anna"))[2])
         self.assertEqual(liste["neu_anlegen_grund"], anmeldedienst.TEXT_NEU_MAIL_GESTOERT)
         anmeldedienst.smtp_speichern(os.path.dirname(self.liste), eingabe())
         self.assertNotIn(anmeldedienst.TEXT_NEU_ZU, self.anfrage("GET", "/neu")[2].decode())
@@ -889,7 +922,7 @@ class OhneSmtpNeuTest(KleinBasis):
     def test_sofort_angemeldet(self):
         """Die erste Person ist gleich angemeldet und Admin."""
         self.anmeldedienst_starten()
-        status, kopf, _ = self.anfrage("POST", "/neu", b"benutzer=anna&passwort=geheim-123&passwort2=geheim-123", {**GLEICH, "Content-Type": FORMULAR})
+        status, kopf, _ = self.anfrage("POST", "/neu", b"benutzer=anna&passwort=Geheim-12345&passwort2=Geheim-12345", {**GLEICH, "Content-Type": FORMULAR})
         self.assertEqual(status, 303)
         self.assertIsNotNone(self.sitzung_aus(kopf))
         self.assertTrue(anmeldedienst.personen_lesen(self.liste)[0].get("admin"))
@@ -899,8 +932,8 @@ class MailAendernTest(MailBasis):
     """Eigene Adresse ändern mit E-Mail-Versand: Die neue gilt erst nach dem Link an sie; leer nimmt sie sofort weg."""
 
     def aendern(self, sitzung, mail):
-        """POST /pfoertner/mail -> (Status, JSON)."""
-        status, _, text = self.anfrage("POST", "/pfoertner/mail", {"mail": mail}, GLEICH, sitzung=sitzung)
+        """POST /anmeldedienst/mail -> (Status, JSON)."""
+        status, _, text = self.anfrage("POST", "/anmeldedienst/mail", {"mail": mail}, GLEICH, sitzung=sitzung)
         return status, anmeldedienst.json.loads(text)
 
     def test_neue_adresse_erst_nach_link(self):
@@ -993,10 +1026,24 @@ class MailAendernTest(MailBasis):
         """N2: Mit E-Mail-Versand nimmt auch das Ändern des Benutzernamens kein @ (wie Neu anlegen), sonst wiche man der Bestätigung aus;
         die Ablehnung zählt gegen Durchprobieren."""
         self.mit_mail("anna")
-        status, _, text = self.anfrage("POST", "/pfoertner/benutzer", {"benutzer": "frei@example.org"}, GLEICH, sitzung=self.anmelden("anna"))
+        status, _, text = self.anfrage("POST", "/anmeldedienst/benutzer", {"benutzer": "frei@example.org"}, GLEICH, sitzung=self.anmelden("anna"))
         self.assertEqual((status, anmeldedienst.json.loads(text)["fehler"]), (400, anmeldedienst.TEXT_BENUTZER_OHNE_AT))
         self.assertEqual(anmeldedienst.personen_lesen(self.liste)[0]["benutzer"], "anna")
         self.assertEqual(len(self.pf.sperre_neu_fehler.eintraege), 1)
+
+    def test_gestoerter_versand_keine_adresse_ohne_bestaetigung(self):
+        """A4: Versand eingetragen, aber gestört (Schlüssel weg): Weder eine neue Adresse noch ein Benutzername mit @ gilt ohne Bestätigung;
+        503 mit TEXT_MAIL_GESTOERT_AENDERN, nichts geändert. Leer nimmt die Adresse weiter sofort weg."""
+        self.mit_mail("anna")
+        anmeldedienst.mail_setzen(self.liste, self.ids["anna"], "anna@example.org", bestaetigt=True)
+        os.remove(os.path.join(os.path.dirname(self.liste), anmeldedienst.SMTP_SCHLUESSEL_DATEI))
+        sitzung = self.anmelden("anna")
+        self.assertEqual(self.aendern(sitzung, "fremd@example.org"), (503, {"fehler": anmeldedienst.TEXT_MAIL_GESTOERT_AENDERN}))
+        status, _, text = self.anfrage("POST", "/anmeldedienst/benutzer", {"benutzer": "fremd2@example.org"}, GLEICH, sitzung=sitzung)
+        self.assertEqual((status, anmeldedienst.json.loads(text)["fehler"]), (503, anmeldedienst.TEXT_MAIL_GESTOERT_AENDERN))
+        anna = anmeldedienst.personen_lesen(self.liste)[0]
+        self.assertEqual((anna["benutzer"], anna["mail"], "mail_neu" in anna), ("anna", "anna@example.org", False))
+        self.assertEqual(self.aendern(sitzung, ""), (200, {"ok": True, "mail": ""}))
 
     def test_mail_neu_ohne_anzeigename(self):
         """Auch die Mail an eine neue eigene Adresse nennt den Anzeigenamen nicht."""
@@ -1007,7 +1054,7 @@ class MailAendernTest(MailBasis):
         self.assertNotIn("Gewinn", m.get_content())
 
     def test_vergebene_adresse_verraet_nichts(self):
-        """Vergebene und freie Adresse: dieselbe Antwort (keine Aufzählung über /pfoertner/mail), Mail nur an die freie; der Link zur vergebenen
+        """Vergebene und freie Adresse: dieselbe Antwort (keine Aufzählung über /anmeldedienst/mail), Mail nur an die freie; der Link zur vergebenen
         Adresse wäre ohnehin ungültig, sie bleibt bei ihrer Person."""
         self.mit_mail("anna", "ben", "cleo")
         anmeldedienst.mail_setzen(self.liste, self.ids["ben"], "ben@example.org")
@@ -1044,7 +1091,7 @@ class OhneSmtpMailAendernTest(KleinBasis):
         """Die Adresse steht sofort in der Liste, ohne Merker mail_bestaetigt."""
         self.anmeldedienst_starten("anna")
         sitzung = self.anmelden("anna")
-        status, _, _ = self.anfrage("POST", "/pfoertner/mail", {"mail": "anna@example.org"}, GLEICH, sitzung=sitzung)
+        status, _, _ = self.anfrage("POST", "/anmeldedienst/mail", {"mail": "anna@example.org"}, GLEICH, sitzung=sitzung)
         self.assertEqual(status, 200)
         anna = anmeldedienst.personen_lesen(self.liste)[0]
         self.assertEqual((anna["mail"], anna.get("mail_bestaetigt")), ("anna@example.org", None))
@@ -1060,8 +1107,8 @@ class AdminMailTest(MailBasis):
         return self.anmelden("anna")
 
     def test_zustand_in_der_liste(self):
-        """/pfoertner/personen nennt mail_versand und je Person mail_bestaetigt."""
-        _, _, text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=self.admin_sitzung())
+        """/anmeldedienst/personen nennt mail_versand und je Person mail_bestaetigt."""
+        _, _, text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=self.admin_sitzung())
         d = anmeldedienst.json.loads(text)
         self.assertTrue(d["mail_versand"])
         self.assertEqual({p["benutzer"]: p["mail_bestaetigt"] for p in d["personen"]}, {"anna": True, "ben": False})
@@ -1070,16 +1117,16 @@ class AdminMailTest(MailBasis):
     def test_test_mail_an_sich_selbst(self):
         """Die Test-Mail geht an die eigene Adresse; ohne Admin-Recht 403."""
         sitzung = self.admin_sitzung()
-        status, _, _ = self.anfrage("POST", "/pfoertner/admin/test-mail", {}, GLEICH, sitzung=sitzung)
+        status, _, _ = self.anfrage("POST", "/anmeldedienst/admin/test-mail", {}, GLEICH, sitzung=sitzung)
         self.assertEqual(status, 200)
         self.assertEqual([m["To"] for m in self.mails()], ["anna@example.org"])
-        status, _, _ = self.anfrage("POST", "/pfoertner/admin/test-mail", {}, GLEICH, sitzung=self.anmelden("ben"))
+        status, _, _ = self.anfrage("POST", "/anmeldedienst/admin/test-mail", {}, GLEICH, sitzung=self.anmelden("ben"))
         self.assertEqual(status, 403)
 
     def test_admin_setzt_adresse_mit_versand(self):
         """Auch mit E-Mail-Versand setzt ein Admin die Adresse einer Person sofort; sie gilt als bestätigt."""
         sitzung = self.admin_sitzung()
-        status, _, text = self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["ben"], "mail": "ben@example.org"}, GLEICH, sitzung=sitzung)
+        status, _, text = self.anfrage("POST", "/anmeldedienst/admin/mail", {"id": self.ids["ben"], "mail": "ben@example.org"}, GLEICH, sitzung=sitzung)
         self.assertEqual(status, 200, text)
         ben = next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "ben")
         self.assertEqual((ben["mail"], ben.get("mail_bestaetigt")), ("ben@example.org", True))
@@ -1088,12 +1135,12 @@ class AdminMailTest(MailBasis):
         """Nimmt der Server die Mail nicht an, meldet die Antwort das (ohne Einzelheiten des Servers)."""
         sitzung = self.admin_sitzung()
         with mock.patch.object(anmeldedienst, "mail_senden", return_value=False):
-            status, _, text = self.anfrage("POST", "/pfoertner/admin/test-mail", {}, GLEICH, sitzung=sitzung)
+            status, _, text = self.anfrage("POST", "/anmeldedienst/admin/test-mail", {}, GLEICH, sitzung=sitzung)
         self.assertEqual((status, anmeldedienst.json.loads(text)["fehler"]), (502, anmeldedienst.TEXT_TESTMAIL_FEHLER))
 
 
 class EinrichtungRouteTest(MailBasis):
-    """N15c: Die Verwaltung richtet den Versand selbst ein (POST /pfoertner/admin/smtp …); wirkt sofort ohne Neustart, Passwort nur schreibbar."""
+    """N15c: Die Verwaltung richtet den Versand selbst ein (POST /anmeldedienst/admin/smtp …); wirkt sofort ohne Neustart, Passwort nur schreibbar."""
 
     def admin_ohne_versand(self):
         """anna ist Admin mit bestätigter Adresse, Versand noch nicht eingerichtet -> Sitzung von anna."""
@@ -1101,14 +1148,14 @@ class EinrichtungRouteTest(MailBasis):
         anmeldedienst.mail_setzen(self.liste, self.ids["anna"], "anna@example.org", bestaetigt=True)
         return self.anmelden("anna")
 
-    def senden(self, sitzung, weg="/pfoertner/admin/smtp", daten=None):
+    def senden(self, sitzung, weg="/anmeldedienst/admin/smtp", daten=None):
         """POST an einen Weg der Einrichtung -> (Status, Antwort als dict, Text)."""
         status, _, text = self.anfrage("POST", weg, eingabe() if daten is None else daten, GLEICH, sitzung=sitzung)
         return status, anmeldedienst.json.loads(text), text.decode()
 
     def liste_lesen(self, sitzung) -> dict:
-        """GET /pfoertner/personen als dict."""
-        return anmeldedienst.json.loads(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=sitzung)[2])
+        """GET /anmeldedienst/personen als dict."""
+        return anmeldedienst.json.loads(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=sitzung)[2])
 
     def test_speichern_wirkt_sofort_und_ausschalten(self):
         """Speichern: sofort Versand (Test-Mail kommt an), ohne Neustart; Ausschalten: sofort wie ohne SMTP."""
@@ -1121,11 +1168,11 @@ class EinrichtungRouteTest(MailBasis):
         liste = self.liste_lesen(sitzung)
         self.assertTrue(liste["mail_versand"])
         self.assertTrue(liste["smtp"]["passwort_gesetzt"])
-        self.assertEqual(self.senden(sitzung, "/pfoertner/admin/test-mail", {})[0], 200)
+        self.assertEqual(self.senden(sitzung, "/anmeldedienst/admin/test-mail", {})[0], 200)
         self.assertEqual([m["To"] for m in self.mails()], ["anna@example.org"])
-        self.assertEqual(self.senden(sitzung, "/pfoertner/admin/smtp/aus", {})[0], 200)
+        self.assertEqual(self.senden(sitzung, "/anmeldedienst/admin/smtp/aus", {})[0], 200)
         self.assertFalse(self.liste_lesen(sitzung)["mail_versand"])
-        self.assertEqual(self.senden(sitzung, "/pfoertner/admin/test-mail", {})[1]["fehler"], anmeldedienst.TEXT_KEIN_VERSAND)
+        self.assertEqual(self.senden(sitzung, "/anmeldedienst/admin/test-mail", {})[1]["fehler"], anmeldedienst.TEXT_KEIN_VERSAND)
         self.assertNotIn("passwort-vergessen", self.anfrage("GET", "/anmelden")[2].decode())
 
     def test_passwort_nie_sichtbar(self):
@@ -1134,8 +1181,8 @@ class EinrichtungRouteTest(MailBasis):
         with redirect_stdout(ausgabe):
             sitzung = self.admin_ohne_versand()
             antworten = [self.senden(sitzung)[2], self.senden(sitzung, daten=eingabe(passwort=""))[2],
-                         self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=sitzung)[2].decode()]
-            self.senden(sitzung, "/pfoertner/admin/test-mail", {})
+                         self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=sitzung)[2].decode()]
+            self.senden(sitzung, "/anmeldedienst/admin/test-mail", {})
             self.mails()
         ordner = os.path.dirname(self.liste)
         dateien = [dateitext(os.path.join(ordner, n)) for n in os.listdir(ordner) if os.path.isfile(os.path.join(ordner, n))]
@@ -1158,7 +1205,7 @@ class EinrichtungRouteTest(MailBasis):
         """Eigener Knopf „Passwort entfernen“: danach Passwort gesetzt: nein, Versand bleibt eingerichtet."""
         sitzung = self.admin_ohne_versand()
         self.senden(sitzung)
-        status, d, _ = self.senden(sitzung, "/pfoertner/admin/smtp/passwort-entfernen", {})
+        status, d, _ = self.senden(sitzung, "/anmeldedienst/admin/smtp/passwort-entfernen", {})
         self.assertEqual((status, d["smtp"]["passwort_gesetzt"]), (200, False))
         self.assertTrue(self.liste_lesen(sitzung)["mail_versand"])
 
@@ -1180,8 +1227,8 @@ class EinrichtungRouteTest(MailBasis):
         """Die Test-Mail geht höchstens einmal je TESTMAIL_ABSTAND je Admin (429 mit klarem Text)."""
         sitzung = self.admin_ohne_versand()
         self.senden(sitzung)
-        self.assertEqual(self.senden(sitzung, "/pfoertner/admin/test-mail", {})[0], 200)
-        status, d, _ = self.senden(sitzung, "/pfoertner/admin/test-mail", {})
+        self.assertEqual(self.senden(sitzung, "/anmeldedienst/admin/test-mail", {})[0], 200)
+        status, d, _ = self.senden(sitzung, "/anmeldedienst/admin/test-mail", {})
         self.assertEqual((status, d["fehler"]), (429, anmeldedienst.TEXT_TESTMAIL_WARTEN))
         self.assertEqual(len(self.mails()), 1)
 
@@ -1193,9 +1240,9 @@ class OhneSmtpAdminTest(KleinBasis):
         """Liste mit mail_versand false; Test-Mail 400."""
         self.anmeldedienst_starten("anna")
         sitzung = self.anmelden("anna")
-        _, _, text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=sitzung)
+        _, _, text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=sitzung)
         self.assertFalse(anmeldedienst.json.loads(text)["mail_versand"])
-        status, _, text = self.anfrage("POST", "/pfoertner/admin/test-mail", {}, GLEICH, sitzung=sitzung)
+        status, _, text = self.anfrage("POST", "/anmeldedienst/admin/test-mail", {}, GLEICH, sitzung=sitzung)
         self.assertEqual((status, anmeldedienst.json.loads(text)["fehler"]), (400, anmeldedienst.TEXT_KEIN_VERSAND))
 
 
@@ -1294,12 +1341,12 @@ class SmtpVorlagenAdminTest(KleinBasis):
     """Die Verwaltung bekommt die Vorlagen mit der Liste (auch ohne Versand: dann braucht der Admin sie zum Einrichten); andere bekommen 403."""
 
     def test_vorlagen_in_der_liste(self):
-        """GET /pfoertner/personen als Admin: smtp_vorlagen mit allen Anbietern; ohne Admin-Recht 403 wie bisher."""
+        """GET /anmeldedienst/personen als Admin: smtp_vorlagen mit allen Anbietern; ohne Admin-Recht 403 wie bisher."""
         self.anmeldedienst_starten("anna", "ben")
-        status, _, text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=self.anmelden("anna"))
+        status, _, text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=self.anmelden("anna"))
         self.assertEqual(status, 200)
         self.assertEqual({v["id"] for v in anmeldedienst.json.loads(text)["smtp_vorlagen"]}, VORLAGEN_IDS)
-        self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=self.anmelden("ben"))[0], 403)
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=self.anmelden("ben"))[0], 403)
 
 
 if __name__ == "__main__":

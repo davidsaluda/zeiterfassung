@@ -15,6 +15,7 @@ import unittest
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "app")]
 from test_ui_zeit import MIT_TAGBLATT, STUBS, TAGBLATT, ZEIT_HELFER, node, tag  # noqa: E402
+from testhilfen import node_json  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -234,7 +235,16 @@ class MonatKarten(unittest.TestCase):
         self.seite = block(lesen("seiten/monat.js"), "async function seiteMonat(")
 
     def test_prognose_eigene_karte(self):
-        self.assertIn('class="card monat-prognose"', self.seite)
+        self.assertIn("monatPrognoseKarte(prognose)", self.seite)
+
+    def test_prognose_karte_immer_da(self):
+        """Die Hülle der Prognose steht immer da (leer: hidden) und der Takt schreibt sie samt Hülle: Wird die Prognose leer, verschwindet die Karte,
+        kommt sie später, erscheint sie (Befund Runde 2, 14.12.2026)."""
+        js = lesen("seiten/monat.js")
+        zeile = next(z for z in js.splitlines() if z.startswith("const monatPrognoseKarte"))
+        aus = node_json(f"{zeile} console.log(JSON.stringify([monatPrognoseKarte(''), monatPrognoseKarte('<p>x</p>')]));")
+        self.assertEqual(aus, ['<div class="card monat-prognose" hidden></div>', '<div class="card monat-prognose"><p>x</p></div>'])
+        self.assertIn('prognose: ["#inhalt .monat-prognose", monatPrognoseKarte(l.prognose), true]', block(js, "function monatLiveTeile("))
 
     def test_zaehler_als_reihen(self):
         self.assertIn("monat-zaehler", self.seite)

@@ -33,9 +33,11 @@ DIENST_PY = os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py")
 TEST_RUNDEN = 1000                                         # schnelle Hashes nur im Test; im Betrieb gilt anmeldedienst.RUNDEN
 WARTEN = 30.0                                              # so lange darf ein Unterprozess zum Starten brauchen
 GLEICH = {"Sec-Fetch-Site": "same-origin"}
+INTERN_TOKEN = "test-token-intern"                       # Testwert: die internen Anschlüsse verlangen immer ein Token (D1)
+INTERN_KOPF = {"Authorization": f"Bearer {INTERN_TOKEN}"}
 FORMULAR = "application/x-www-form-urlencoded"
 ID = r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"         # UUID4
-PW = ["geheim-123", "geheim-123"]
+PW = ["Geheim-12345", "Geheim-12345"]
 
 
 def neu_oeffnen(liste: str) -> None:
@@ -45,16 +47,16 @@ def neu_oeffnen(liste: str) -> None:
 
 def passwort(benutzer: str) -> str:
     """Das Passwort einer Test-Person."""
-    return f"passwort-{benutzer}-123"
+    return f"Passwort-{benutzer}-123"
 
 
 def umzug_bestand(tmp: str) -> dict:
-    """Bestand wie auf der NAS vor dem Umzug: daten/pfoertner.json mit ida (übernommen, intern, Admin) und jonas (übernommen),
+    """Bestand wie auf der NAS vor dem Umzug: daten/anmeldedienst.json mit ida (übernommen, intern, Admin) und jonas (übernommen),
     ihre Ordner unter alt/ (je eine SQLite-Datenbank und eine Datei in einem Unterordner), sitzungen.json; Ziel neu/, Ablage ablage/personen.
     Dienst-Anschlüsse frei vom System gewählt: Feste ab 8101 belegen parallel laufende Tests, dann meldete der Umzug „läuft noch“.
     -> Pfade und Personen {daten, liste, ziel, ablage, alt, intern, ida, jonas}."""
     daten, alt = os.path.join(tmp, "daten"), os.path.join(tmp, "alt")
-    b = {"daten": daten, "liste": os.path.join(daten, anmeldedienst.PERSONEN_DATEI_ALT), "ziel": os.path.join(tmp, "neu"),
+    b = {"daten": daten, "liste": os.path.join(daten, anmeldedienst.PERSONEN_DATEI), "ziel": os.path.join(tmp, "neu"),
          "ablage": os.path.join(tmp, "ablage", "personen"), "alt": alt, "intern": frei()}
     for name in ("ida", "jonas"):
         ordner = os.path.join(alt, name)
@@ -142,7 +144,7 @@ class AnmeldedienstTest(unittest.TestCase):
         cls.alte_webapp = os.environ.get("HO_WEBAPP")
         os.environ["HO_WEBAPP"] = webapp
         cls.pf = anmeldedienst.Anmeldedienst(os.path.dirname(cls.liste), port=0, hosts="127.0.0.1:{port}", app=APP,
-                                     personen_ordner=cls.wurzel, profile=cls.profile)
+                                     personen_ordner=cls.wurzel, profile=cls.profile, intern_token=INTERN_TOKEN)
         cls.pf.neustart_pause = 0.2
         cls.port = cls.pf.httpd.server_address[1]
         cls.pf.starten()
@@ -235,7 +237,7 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertEqual((status, dict(kopf)["Location"]), (303, "/anmelden"))
         self.assertEqual(self.anfrage("GET", "/api/version", sitzung="erfunden")[0], 401)
         status, kopf, _ = self.anfrage("GET", "/api/ablage")                    # ohne Sitzung und ohne Geräte-Schlüssel kein Sync
-        self.assertEqual((status, dict(kopf).get(anmeldedienst.KOPF_DIENST_ALT)), (401, anmeldedienst.KOPF_ANMELDUNG))
+        self.assertEqual((status, dict(kopf).get(anmeldedienst.KOPF_DIENST)), (401, anmeldedienst.KOPF_ANMELDUNG))
         self.assertEqual(self.anfrage("PUT", "/api/ablage/abgleich-00000000000000aa.zsich", {"daten": ""}, GLEICH)[0], 401)
 
     def test_anmeldeseite(self):
@@ -266,7 +268,7 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/api/version", sitzung=wert)[0], 200)
 
     def test_https_nur_vom_proxy(self):
-        """Audit (niedrig): X-Forwarded-Proto gilt nur vom eingetragenen Proxy (PFOERTNER_PROXY); von jeder anderen Gegenstelle kein Secure."""
+        """Audit (niedrig): X-Forwarded-Proto gilt nur vom eingetragenen Proxy (ANMELDEDIENST_PROXY); von jeder anderen Gegenstelle kein Secure."""
         self.assertNotIn("Secure", self.anmelden("anna", kopf={"X-Forwarded-Proto": "https"})[2])
         with mock.patch.object(self.pf, "proxy", "127.0.0.2"):
             self.assertNotIn("Secure", self.anmelden("anna", kopf={"X-Forwarded-Proto": "https"})[2])
@@ -427,9 +429,9 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/api/version", sitzung=a)[0], 401)
 
     def test_name_aendern(self):
-        """POST /pfoertner/name ändert den eigenen Anzeigenamen sofort; falsche Namen 400, fremde Herkunft 403, ohne Sitzung 401, ohne JSON 415."""
+        """POST /anmeldedienst/name ändert den eigenen Anzeigenamen sofort; falsche Namen 400, fremde Herkunft 403, ohne Sitzung 401, ohne JSON 415."""
         _, c, *_ = self.anmelden("ben@example.org")
-        weg = "/pfoertner/name"
+        weg = "/anmeldedienst/name"
         self.assertEqual(self.anfrage("POST", weg, {"name": "Neu"}, GLEICH)[0], 401)
         self.assertEqual(self.anfrage("POST", weg, {"name": "Neu"}, {"Origin": "http://boese.example"}, c)[0], 403)
         self.assertEqual(self.anfrage("POST", weg, b"name=Neu", {**GLEICH, "Content-Type": FORMULAR}, c)[0], 415)
@@ -464,19 +466,19 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertIn('autocomplete="new-password"', text)
         self.assertIn('name="passwort2"', text)
         self.assertIn(f'name="benutzer" value="{dora}"', text)
-        for eins, zwei in (("neu-geheim-1", "neu-geheim-2"), ("kurz", "kurz")):
+        for eins, zwei in (("Neu-Geheim-12", "Neu-Geheim-22"), ("kurz", "kurz")):
             status, kopf, text = self.formular_senden("/anmelden", kennung=dora, passwort=eins, passwort2=zwei, code=self.dora_code)
             self.assertEqual(status, 400)
             self.assertNotIn(anmeldedienst.SITZUNG_COOKIE, self.kekse(kopf))
             self.assertIn('role="alert"', text)
         self.assertTrue(next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "dora").get("passwort_offen"))
-        status, kopf, _ = self.formular_senden("/anmelden", kennung=dora, passwort="neu-geheim-1", passwort2="neu-geheim-1", code=self.dora_code)
+        status, kopf, _ = self.formular_senden("/anmelden", kennung=dora, passwort="Neu-Geheim-12", passwort2="Neu-Geheim-12", code=self.dora_code)
         self.assertEqual(status, 303)
         self.assertIn(anmeldedienst.SITZUNG_COOKIE, self.kekse(kopf))
         dora = next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "dora")
         self.assertNotIn("passwort_offen", dora)
-        self.assertEqual(self.anmelden("dora", "neu-geheim-1")[0], 200)
-        status, _, _ = self.formular_senden("/anmelden", kennung=dora, passwort="andres-pw-1", passwort2="andres-pw-1")
+        self.assertEqual(self.anmelden("dora", "Neu-Geheim-12")[0], 200)
+        status, _, _ = self.formular_senden("/anmelden", kennung=dora, passwort="Andres-Pw-123", passwort2="Andres-Pw-123")
         self.assertEqual(status, 401)                                                        # einmal festgelegt, nie wieder ohne das alte
 
     def test_neu_anlegen(self):
@@ -486,16 +488,16 @@ class AnmeldedienstTest(unittest.TestCase):
         self.assertEqual(status, 200)
         for teil in ('action="/neu"', 'name="benutzer"', 'name="anzeige"', 'name="passwort2"', 'autocomplete="new-password"'):
             self.assertIn(teil, text)
-        felder = {"benutzer": "eva@example.org", "anzeige": "", "passwort": "eva-geheim-1", "passwort2": "eva-geheim-1"}
+        felder = {"benutzer": "eva@example.org", "anzeige": "", "passwort": "Eva-Geheim-12", "passwort2": "Eva-Geheim-12"}
         self.assertEqual(self.anfrage("POST", "/neu", formular(**felder), {"Origin": "http://boese.example", "Content-Type": FORMULAR})[0], 403)
-        for falsch, meldung in (({"passwort": "kurz", "passwort2": "kurz"}, "mindestens"), ({"passwort2": "eva-geheim-2"}, "verschieden"),
+        for falsch, meldung in (({"passwort": "kurz", "passwort2": "kurz"}, "Mindestens 12 Zeichen"), ({"passwort2": "Eva-Geheim-22"}, "verschieden"),
                                 ({"benutzer": "e!"}, "Benutzername"), ({"benutzer": "ANNA"}, anmeldedienst.TEXT_BENUTZER_NICHT_FREI), ({"anzeige": "<E>"}, "Zeichen"),
                                 ({"anzeige": "anna ä"}, "Anzeigenamen gibt es schon"), ({"anzeige": "BEN@example.org"}, "Anzeigenamen gibt es schon")):
             status, _, text = self.formular_senden("/neu", **{**felder, **falsch, "anzeige": falsch.get("anzeige", "Eva E")})
             self.assertEqual(status, 400, falsch)
             self.assertIn(meldung, text)
             self.assertIn(f'value="{falsch.get("benutzer", "eva@example.org")}"', text)
-            self.assertNotIn("eva-geheim", text)                                             # Passwörter bleiben nie stehen
+            self.assertNotIn("Eva-Geheim", text)                                             # Passwörter bleiben nie stehen
         with mock.patch.object(anmeldedienst, "MAX_PERSONEN", len(anmeldedienst.personen_lesen(self.liste))):
             status, _, text = self.formular_senden("/neu", **felder)
             self.assertEqual(status, 400)
@@ -532,18 +534,18 @@ class AnmeldedienstTest(unittest.TestCase):
         self.anfrage("PUT", "/api/tag", {"datum": "2031-03-08", "ho": "02:00"}, GLEICH, a)
         v = http.client.HTTPConnection("127.0.0.1", self.intern, timeout=60)
         try:
-            v.request("GET", "/api/export.json")
+            v.request("GET", "/api/export.json", headers=INTERN_KOPF)
             r = v.getresponse()
             # 404 statt 200 seit 19.11.2026 (Entscheidung der Leitung): ohne Anmeldung nie Exporte oder Datenbank, nur /health, /api/heute, /api/version
             self.assertEqual(r.status, 404)
             self.assertNotIn(b"2031-03-08", r.read())
-            v.request("GET", "/api/heute")
+            v.request("GET", "/api/heute", headers=INTERN_KOPF)
             self.assertEqual(v.getresponse().status, 200)        # erlaubter Weg kommt durch (Home Assistant hängt daran)
         finally:
             v.close()
         v = http.client.HTTPConnection("127.0.0.1", self.intern, timeout=60)
         try:
-            v.request("GET", "/api/version", headers={"Host": "boese.example"})
+            v.request("GET", "/api/version", headers={"Host": "boese.example", **INTERN_KOPF})
             self.assertEqual(v.getresponse().status, 421)        # die Host-Prüfung der App greift auch hier (DNS-Rebinding)
         finally:
             v.close()
@@ -674,11 +676,6 @@ class KleinBasis(unittest.TestCase):
         self.pf, self.ids = None, {}
         self.enterContext(mock.patch.object(anmeldedienst, "ATTRAPPE", {**anmeldedienst.ATTRAPPE, "runden": TEST_RUNDEN}))   # wie die Personen; volle Runden prüft test_sicherheit_anmeldedienst.AttrappeTest
 
-    def tearDown(self):
-        """Anmeldedienst und Dienste beenden."""
-        if self.pf:
-            self.pf.beenden()
-
     def anlegen(self, benutzer, **angaben) -> str:
         """Legt eine Person mit Testpasswort (passwort=None: beim ersten Anmelden) an -> ihre ID."""
         angaben = {"passwort": passwort(benutzer), "port": frei(), "runden": TEST_RUNDEN, **angaben}
@@ -698,8 +695,9 @@ class KleinBasis(unittest.TestCase):
                                       personen_ordner=os.path.join(self.tmp, "personen"), **pf_angaben)
         self.pf.neustart_pause = 0.2
         self.port = self.pf.httpd.server_address[1]
+        threading.Thread(target=self.pf.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()   # vor dem Aufräumen: beenden() wartet auf diese Schleife
+        self.addCleanup(self.pf.beenden)                    # nicht tearDown: läuft auch, wenn setUp nach dem Start scheitert oder ein Test zweimal startet
         self.pf.starten()
-        threading.Thread(target=self.pf.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
 
     def starten(self, *personen, **pf_angaben):
         """Wie anmeldedienst_starten, dann warten, bis alle Dienste antworten."""
@@ -749,6 +747,55 @@ class KleinBasis(unittest.TestCase):
         return ergebnisse
 
 
+class ErsatzDiensteEnden(unittest.TestCase):
+    """Testleck 15.12.2026: Nach dem Lauf von KleinBasis-Tests lebt kein Ersatz-Dienst (ersatz.py) mehr, auch wenn setUp nach dem Start
+    scheitert (tearDown entfällt dann) oder ein Test den Anmeldedienst zweimal startet."""
+
+    def test_kein_ersatz_dienst_bleibt(self):
+        """Startet die Fälle in einer eigenen Testklasse, merkt sich jeden Unterprozess und prüft danach, dass alle beendet sind."""
+        kinder, echt = [], anmeldedienst.subprocess.Popen
+
+        def merken(*args, **kw):
+            """Popen wie immer, den Prozess für die Prüfung merken."""
+            p = echt(*args, **kw)
+            kinder.append(p)
+            return p
+
+        def aufraeumen():
+            """Was der Prüfling übrig ließ, hart beenden (sonst leckt schon der rote Lauf)."""
+            for p in kinder:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
+        self.addCleanup(aufraeumen)
+
+        class StartDannFehler(KleinBasis):
+            """setUp startet den Anmeldedienst und scheitert danach."""
+
+            def setUp(self):
+                """Wie KleinBasis, dann Start und Fehler."""
+                super().setUp()
+                self.starten("anna")
+                raise RuntimeError("setUp scheitert nach dem Start")
+
+            def test_nie(self):
+                """Läuft nie, setUp scheitert vorher."""
+
+        class ZweimalGestartet(KleinBasis):
+            """Ein Test startet zweimal, ohne den ersten Anmeldedienst selbst zu beenden."""
+
+            def test_zweimal(self):
+                """Zwei Anmeldedienste nacheinander."""
+                self.starten("anna")
+                self.starten()
+
+        with mock.patch.object(anmeldedienst.subprocess, "Popen", merken):
+            suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(k) for k in (StartDannFehler, ZweimalGestartet))
+            suite.run(unittest.TestResult())
+        self.assertGreaterEqual(len(kinder), 2)
+        self.assertEqual([p.args for p in kinder if p.poll() is None], [])
+
+
 class KleinTest(KleinBasis):
     """Sperre nach Fehlversuchen, Anschlüsse, Grenzen."""
 
@@ -778,7 +825,7 @@ class KleinTest(KleinBasis):
             time.sleep(0.1)
             return {"kennung": f"p{len(angelegt):08x}", "salz": "s", "anzeigename": benutzer, "benutzer": benutzer}
         with mock.patch.object(self.pf, "person_neu", neu), mock.patch.object(self.pf, "bereit", lambda p: None):
-            self.parallel(20, lambda i: self.anfrage("POST", "/neu", {"benutzer": f"neu-{i}", "passwort": "geheim-123", "passwort2": "geheim-123"}, GLEICH))
+            self.parallel(20, lambda i: self.anfrage("POST", "/neu", {"benutzer": f"neu-{i}", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}, GLEICH))
         self.assertLessEqual(len(angelegt), anmeldedienst.ANLAGE_GRENZE)
 
     def test_neue_person_nie_auf_dem_anschluss_eines_laufenden_dienstes(self):
@@ -786,7 +833,7 @@ class KleinTest(KleinBasis):
         self.starten(("anna", {"port": anmeldedienst.ERSTER_PORT}))
         laufend = anmeldedienst.personen_lesen(self.liste)[0]["port"]          # ein anderer Prozess kann ERSTER_PORT schon belegen
         anmeldedienst.person_loeschen(self.liste, self.ids["anna"])
-        status, kopf, _ = self.anfrage("POST", "/neu", {"benutzer": "eva", "passwort": "geheim-123", "passwort2": "geheim-123"}, GLEICH)
+        status, kopf, _ = self.anfrage("POST", "/neu", {"benutzer": "eva", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}, GLEICH)
         self.assertEqual(status, 200)
         eva = next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "eva")
         self.assertNotEqual(eva["port"], laufend)
@@ -862,11 +909,11 @@ class KleinTest(KleinBasis):
     def test_interner_anschluss_nur_lesen(self):
         """M1: Der interne Anschluss (Home Assistant liest nur /api/heute) lässt nur GET und HEAD durch, sonst 405."""
         intern = frei()
-        self.starten(("anna", {"intern": intern}))
+        self.starten(("anna", {"intern": intern}), intern_token=INTERN_TOKEN)
         for methode, erwartet in (("GET", 200), ("HEAD", 200), ("POST", 405), ("PUT", 405), ("DELETE", 405), ("PATCH", 405)):
             v = http.client.HTTPConnection("127.0.0.1", intern, timeout=30)
             try:
-                v.request(methode, "/api/heute", body=b"{}" if methode not in ("GET", "HEAD") else None)
+                v.request(methode, "/api/heute", body=b"{}" if methode not in ("GET", "HEAD") else None, headers=INTERN_KOPF)
                 self.assertEqual(v.getresponse().status, erwartet, methode)
             finally:
                 v.close()
@@ -928,7 +975,7 @@ class KleinTest(KleinBasis):
         self.assertIsNotNone(self.pf.sitzung_person(ben))
 
     def test_adresse_hinter_dem_proxy(self):
-        """M2: Nur wenn die Anfrage von PFOERTNER_PROXY kommt, gilt der letzte Eintrag von X-Forwarded-For als Adresse; sonst die Gegenstelle."""
+        """M2: Nur wenn die Anfrage von ANMELDEDIENST_PROXY kommt, gilt der letzte Eintrag von X-Forwarded-For als Adresse; sonst die Gegenstelle."""
         def adresse(proxy, gegenstelle, xff):
             """Liefert die Adresse, die der Handler für Proxy, Gegenstelle und X-Forwarded-For ermittelt."""
             h = object.__new__(anmeldedienst.Handler)
@@ -963,7 +1010,7 @@ class KleinTest(KleinBasis):
 
 
 class UebernahmeTest(unittest.TestCase):
-    """Übernahme bestehender Datenordner beim Start (PFOERTNER_UEBERNAHME), weil es auf dem Server kein Terminal gibt."""
+    """Übernahme bestehender Datenordner beim Start (ANMELDEDIENST_UEBERNAHME), weil es auf dem Server kein Terminal gibt."""
 
     def setUp(self):
         """Ordner für Liste, Übernahme und Personen."""
@@ -1031,7 +1078,7 @@ class UebernahmeTest(unittest.TestCase):
         self.assertEqual([(p.get("admin", False), p.get("gesperrt", False)) for p in self.liste()], [(True, False), (True, True)])
 
     def test_geloeschter_ordner_kommt_nicht_zurueck(self):
-        """N2: Wer gelöscht ist, kommt beim nächsten Start nicht über PFOERTNER_UEBERNAHME zurück (Meldung im Log),
+        """N2: Wer gelöscht ist, kommt beim nächsten Start nicht über ANMELDEDIENST_UEBERNAHME zurück (Meldung im Log),
         bis der Ordner mit „uebernahme-freigeben <ordner>“ wieder frei ist."""
         text = f"anna={self.alt}/anna"
         anmeldedienst.uebernehmen(self.pfad, text, self.wurzeln)
@@ -1048,8 +1095,8 @@ class UebernahmeTest(unittest.TestCase):
         self.assertEqual([p["benutzer"] for p in self.liste()], ["anna"])
 
     def test_dienst_uebernimmt_aus_der_umgebung(self):
-        """Der Start liest PFOERTNER_UEBERNAHME, bevor er die Personen lädt; ein ungültiger Eintrag hält den Start nicht auf."""
-        umgebung = {"PFOERTNER_UEBERNAHME": f"anna={self.alt}/anna,b!", "PFOERTNER_PERSONEN": self.personen}
+        """Der Start liest ANMELDEDIENST_UEBERNAHME, bevor er die Personen lädt; ein ungültiger Eintrag hält den Start nicht auf."""
+        umgebung = {"ANMELDEDIENST_UEBERNAHME": f"anna={self.alt}/anna,b!", "ANMELDEDIENST_PERSONEN": self.personen}
         with mock.patch.dict(os.environ, umgebung), mock.patch.object(anmeldedienst, "UEBERNAHME_VORGABE", self.alt), \
                 mock.patch.object(anmeldedienst, "Anmeldedienst", side_effect=RuntimeError("Halt")), mock.patch("builtins.print") as ausgabe:
             with self.assertRaises(RuntimeError):
@@ -1067,8 +1114,8 @@ class AdminTest(KleinBasis):
         return status, json.loads(text or b"{}"), k
 
     def personen(self, wert) -> dict:
-        """GET /pfoertner/personen als dict."""
-        status, _, text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=wert)
+        """GET /anmeldedienst/personen als dict."""
+        status, _, text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=wert)
         self.assertEqual(status, 200, text)
         return json.loads(text)
 
@@ -1084,7 +1131,7 @@ class AdminTest(KleinBasis):
             time.sleep(0.1)
 
     def neu_ueber_seite(self, benutzer) -> tuple:
-        """Legt eine Person über /neu an (Ordner unter PFOERTNER_PERSONEN) -> (ID, Sitzung)."""
+        """Legt eine Person über /neu an (Ordner unter ANMELDEDIENST_PERSONEN) -> (ID, Sitzung)."""
         status, kopf, text = self.anfrage("POST", "/neu", {"benutzer": benutzer, "passwort": passwort(benutzer), "passwort2": passwort(benutzer)}, GLEICH)
         self.assertEqual(status, 200, text)
         self.ids[benutzer] = self.eintrag(benutzer)["kennung"]
@@ -1099,11 +1146,11 @@ class AdminTest(KleinBasis):
         self.assertEqual(self.eintrag("anna")["kennung"], "p0000beef")
 
     def test_benutzer_aendern(self):
-        """POST /pfoertner/benutzer: Regeln wie beim Anlegen; ein Anzeigename gleich dem alten Benutzernamen wandert mit, ein eigener bleibt.
+        """POST /anmeldedienst/benutzer: Regeln wie beim Anlegen; ein Anzeigename gleich dem alten Benutzernamen wandert mit, ein eigener bleibt.
         Die Sitzung bleibt, der Kopf X-Zeiterfassung-Benutzer nennt den neuen Namen."""
         self.starten("anna", ("ben", {"anzeige": "Ben B"}), ("carl", {"anzeige": "neu.name"}))
         a, b = self.anmelden("anna"), self.anmelden("ben")
-        weg = "/pfoertner/benutzer"
+        weg = "/anmeldedienst/benutzer"
         self.assertEqual(self.anfrage("POST", weg, {"benutzer": "x-y-z"}, GLEICH)[0], 401)
         self.assertEqual(self.anfrage("POST", weg, {"benutzer": "x-y-z"}, {"Origin": "http://boese.example"}, a)[0], 403)
         self.assertEqual(self.anfrage("POST", weg, b"benutzer=x-y-z", {**GLEICH, "Content-Type": FORMULAR}, a)[0], 415)
@@ -1133,11 +1180,11 @@ class AdminTest(KleinBasis):
         self.assertEqual([p["mail"] for p in self.personen(a)["personen"]], [""])
 
     def test_name_und_mail_aendern_fehlanfragen_zaehlen(self):
-        """Keine Aufzählung von Konten: Fehlanfragen an /pfoertner/mail und /pfoertner/benutzer zählen je Adresse wie beim Neu anlegen;
+        """Keine Aufzählung von Konten: Fehlanfragen an /anmeldedienst/mail und /anmeldedienst/benutzer zählen je Adresse wie beim Neu anlegen;
         ab der Grenze 429, auch mit gültigen Angaben."""
         self.starten("anna", ("ben", {"mail": "ben@example.org"}))
         a = self.anmelden("anna")
-        for weg, feld, vergeben, frei in (("/pfoertner/mail", "mail", "ben@example.org", "anna@example.org"), ("/pfoertner/benutzer", "benutzer", "ben", "anna2")):
+        for weg, feld, vergeben, frei in (("/anmeldedienst/mail", "mail", "ben@example.org", "anna@example.org"), ("/anmeldedienst/benutzer", "benutzer", "ben", "anna2")):
             self.pf.sperre_neu_fehler = anmeldedienst.Sperre(2)
             for _ in range(2):
                 self.assertEqual(self.post(a, weg, {feld: vergeben})[0], 400, weg)
@@ -1160,7 +1207,7 @@ class AdminTest(KleinBasis):
         status, _, text = self.anfrage("GET", "/neu")                                           # jetzt gilt der Schalter
         self.assertIn(anmeldedienst.TEXT_NEU_ZU, text.decode())
         self.assertNotIn('action="/neu"', text.decode())
-        self.assertEqual(self.anfrage("POST", "/neu", {"benutzer": "ben", "passwort": "geheim-123", "passwort2": "geheim-123"}, GLEICH)[0], 403)
+        self.assertEqual(self.anfrage("POST", "/neu", {"benutzer": "ben", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}, GLEICH)[0], 403)
         self.assertNotIn(b'href="/neu"', self.anfrage("GET", "/anmelden")[2])
 
     def test_neu_anlegen_nach_neuer_einrichtung_zu(self):
@@ -1169,10 +1216,10 @@ class AdminTest(KleinBasis):
         self.assertIs(anmeldedienst.liste_lesen(self.liste)["neu_anlegen_offen"], False)
         self.assertIn(anmeldedienst.TEXT_NEU_ZU, self.anfrage("GET", "/neu")[2].decode())
         self.assertNotIn(b'href="/neu"', self.anfrage("GET", "/anmelden")[2])
-        self.assertEqual(self.anfrage("POST", "/neu", {"benutzer": "eva", "passwort": "geheim-123", "passwort2": "geheim-123"}, GLEICH)[0], 403)
+        self.assertEqual(self.anfrage("POST", "/neu", {"benutzer": "eva", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}, GLEICH)[0], 403)
         a = self.anmelden("anna")
         self.assertIs(self.personen(a)["neu_anlegen_offen"], False)
-        self.post(a, "/pfoertner/admin/neu-anlegen", {"offen": True})
+        self.post(a, "/anmeldedienst/admin/neu-anlegen", {"offen": True})
         self.assertIn(b'href="/neu"', self.anfrage("GET", "/anmelden")[2])
         self.neu_ueber_seite("eva")
 
@@ -1191,24 +1238,26 @@ class AdminTest(KleinBasis):
         """Admin-Wege: ohne Sitzung 401, Nicht-Admin 403, fremde Herkunft 403, ohne JSON 415; die Liste zeigt keine Pfade und Hashes."""
         self.starten("anna", "ben")
         a, b = self.anmelden("anna"), self.anmelden("ben")
-        wege = ["/pfoertner/admin/loeschen", "/pfoertner/admin/papierkorb/leeren", "/pfoertner/admin/papierkorb/zurueck",
-                "/pfoertner/admin/passwort-zuruecksetzen", "/pfoertner/admin/sperren", "/pfoertner/admin/neu-anlegen", "/pfoertner/admin/rolle",
-                "/pfoertner/admin/test-mail", "/pfoertner/admin/smtp", "/pfoertner/admin/smtp/passwort-entfernen", "/pfoertner/admin/smtp/aus"]
+        wege = ["/anmeldedienst/admin/loeschen", "/anmeldedienst/admin/papierkorb/leeren", "/anmeldedienst/admin/papierkorb/zurueck",
+                "/anmeldedienst/admin/passwort-zuruecksetzen", "/anmeldedienst/admin/sperren", "/anmeldedienst/admin/neu-anlegen", "/anmeldedienst/admin/rolle",
+                "/anmeldedienst/admin/test-mail", "/anmeldedienst/admin/smtp", "/anmeldedienst/admin/smtp/passwort-entfernen", "/anmeldedienst/admin/smtp/aus",
+                "/anmeldedienst/admin/passwort-regeln",
+                "/anmeldedienst/admin/anmeldesperre-aufheben"]
         daten = {"id": self.ids["anna"], "name": "x", "benutzer": "x-y", "gesperrt": True, "offen": False, "admin": False}
         for weg in wege:
             self.assertEqual(self.anfrage("POST", weg, daten, GLEICH)[0], 401, weg)
             self.assertEqual(self.anfrage("POST", weg, daten, GLEICH, b)[0], 403, weg)
             self.assertEqual(self.anfrage("POST", weg, daten, {"Origin": "http://boese.example"}, a)[0], 403, weg)
             self.assertEqual(self.anfrage("POST", weg, b"id=x", {**GLEICH, "Content-Type": FORMULAR}, a)[0], 415, weg)
-        self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=b)[0], 403)
-        self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf={"Sec-Fetch-Site": "cross-site"}, sitzung=a)[0], 403)
-        self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH)[0], 401)
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=b)[0], 403)
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf={"Sec-Fetch-Site": "cross-site"}, sitzung=a)[0], 403)
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH)[0], 401)
         liste = self.personen(a)
-        self.assertEqual(set(liste), {"personen", "neu_anlegen_offen", "neu_anlegen_grund", "papierkorb", "mail_versand", "smtp_vorlagen", "smtp"})
+        self.assertEqual(set(liste), {"personen", "neu_anlegen_offen", "neu_anlegen_grund", "papierkorb", "mail_versand", "smtp_vorlagen", "smtp", "passwort_regeln", "anmeldesperren"})
         self.assertEqual(liste["personen"][0], {"id": self.ids["anna"], "benutzer": "anna", "mail": "", "anzeige": "anna", "admin": True, "gesperrt": False,
                                                 "passwort_offen": False, "geraete": 0, "mail_bestaetigt": False})
         self.assertEqual(liste["personen"][1]["admin"], False)
-        text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=a)[2].decode()
+        text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=a)[2].decode()
         text = text.split(', "smtp_vorlagen": ')[0]            # die Vorlagen nennen die Ports der Mail-Anbieter (N15b), nie einen eigenen
         for geheim in ("ordner", "hash", "salz", "port", self.tmp.replace("\\", "\\\\")):
             self.assertNotIn(geheim, text)
@@ -1224,28 +1273,28 @@ class AdminTest(KleinBasis):
         self.starten("anna", "ben")
         a = self.anmelden("anna")
         anna = self.ids["anna"]
-        for weg, daten in (("/pfoertner/admin/rolle", {"id": anna, "admin": False}), ("/pfoertner/admin/sperren", {"id": anna, "gesperrt": True}),
-                           ("/pfoertner/admin/loeschen", {"id": anna})):
+        for weg, daten in (("/anmeldedienst/admin/rolle", {"id": anna, "admin": False}), ("/anmeldedienst/admin/sperren", {"id": anna, "gesperrt": True}),
+                           ("/anmeldedienst/admin/loeschen", {"id": anna})):
             status, antwort, _ = self.post(a, weg, daten)
             self.assertEqual(status, 409, weg)
             self.assertTrue(antwort["fehler"])
-        self.assertEqual(self.post(a, "/pfoertner/selbst-loeschen", {"passwort": passwort("anna")})[0], 409)
-        self.assertEqual(self.post(a, "/pfoertner/admin/rolle", {"id": self.ids["ben"], "admin": True})[:2], (200, {"ok": True}))
-        self.assertEqual(self.post(a, "/pfoertner/admin/rolle", {"id": anna, "admin": False})[0], 200)
+        self.assertEqual(self.post(a, "/anmeldedienst/selbst-loeschen", {"passwort": passwort("anna")})[0], 409)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/rolle", {"id": self.ids["ben"], "admin": True})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/rolle", {"id": anna, "admin": False})[0], 200)
         self.assertNotIn("admin", self.eintrag("anna"))
-        self.assertEqual(self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=a)[0], 403)   # gilt sofort
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=a)[0], 403)   # gilt sofort
         b = self.anmelden("ben")
-        self.assertEqual(self.post(b, "/pfoertner/admin/rolle", {"id": self.ids["ben"], "admin": False})[0], 409)
+        self.assertEqual(self.post(b, "/anmeldedienst/admin/rolle", {"id": self.ids["ben"], "admin": False})[0], 409)
 
     def test_gesperrte_admins_zaehlen_nicht(self):
         """M1: Ein gesperrter Admin verwaltet nicht: A sperrt B (auch Admin) und kann sich danach das Recht nicht mehr nehmen (409)."""
         self.starten("anna", "ben")
         a = self.anmelden("anna")
-        self.assertEqual(self.post(a, "/pfoertner/admin/rolle", {"id": self.ids["ben"], "admin": True})[0], 200)
-        self.assertEqual(self.post(a, "/pfoertner/admin/sperren", {"id": self.ids["ben"], "gesperrt": True})[0], 200)
-        self.assertEqual(self.post(a, "/pfoertner/admin/rolle", {"id": self.ids["anna"], "admin": False})[0], 409)
-        self.assertEqual(self.post(a, "/pfoertner/selbst-loeschen", {"passwort": passwort("anna")})[0], 409)
-        self.assertEqual(self.post(a, "/pfoertner/admin/rolle", {"id": self.ids["ben"], "admin": False})[0], 200)   # gesperrten Admin herabstufen geht
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/rolle", {"id": self.ids["ben"], "admin": True})[0], 200)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/sperren", {"id": self.ids["ben"], "gesperrt": True})[0], 200)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/rolle", {"id": self.ids["anna"], "admin": False})[0], 409)
+        self.assertEqual(self.post(a, "/anmeldedienst/selbst-loeschen", {"passwort": passwort("anna")})[0], 409)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/rolle", {"id": self.ids["ben"], "admin": False})[0], 200)   # gesperrten Admin herabstufen geht
 
     def test_admin_recht_nach_dem_lesen_geprueft(self):
         """M2: Verliert die Person das Admin-Recht, während ihr Körper noch unterwegs ist, gilt das: 403, nichts geändert."""
@@ -1254,7 +1303,7 @@ class AdminTest(KleinBasis):
         anmeldedienst.rolle_setzen(self.liste, self.ids["ben"], True)
         koerper = json.dumps({"id": self.ids["carl"], "gesperrt": True}).encode()
         with socket.create_connection(("127.0.0.1", self.port), timeout=30) as s:   # Host als IP: ohne HO_HOSTS gilt sonst 421 (seit 19.11.2026)
-            s.sendall(f"POST /pfoertner/admin/sperren HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n"
+            s.sendall(f"POST /anmeldedienst/admin/sperren HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\n"
                       f"Content-Length: {len(koerper)}\r\nCookie: {anmeldedienst.SITZUNG_COOKIE}={a}\r\n\r\n".encode() + koerper[:5])
             time.sleep(0.5)
             anmeldedienst.rolle_setzen(self.liste, self.ids["anna"], False)
@@ -1298,7 +1347,7 @@ class AdminTest(KleinBasis):
         with open(os.path.join(ordner, "merker.txt"), "w", encoding="utf-8") as f:
             f.write("eva")
         with mock.patch.object(anmeldedienst.os, "replace", self.ohne_umbenennen(ordner)):
-            self.assertEqual(self.post(a, "/pfoertner/admin/loeschen", {"id": eva})[:2], (200, {"ok": True}))
+            self.assertEqual(self.post(a, "/anmeldedienst/admin/loeschen", {"id": eva})[:2], (200, {"ok": True}))
         self.assertFalse(os.path.exists(ordner))
         name = self.personen(a)["papierkorb"][0]["name"]
         self.assertTrue(os.path.isfile(os.path.join(korb, name, "merker.txt")))
@@ -1320,7 +1369,7 @@ class AdminTest(KleinBasis):
             os.makedirs(ziel)
             raise OSError(errno.ENOSPC, "voll")
         with mock.patch.object(anmeldedienst.os, "replace", self.ohne_umbenennen(ordner)), mock.patch.object(anmeldedienst.shutil, "copytree", halb_kopiert):
-            status, antwort, _ = self.post(a, "/pfoertner/admin/loeschen", {"id": eva})
+            status, antwort, _ = self.post(a, "/anmeldedienst/admin/loeschen", {"id": eva})
         self.assertEqual((status, antwort), (500, {"fehler": anmeldedienst.TEXT_INTERN}))
         self.assertIsNotNone(self.eintrag("eva"))
         self.assertTrue(os.path.isfile(os.path.join(ordner, "merker.txt")))
@@ -1341,7 +1390,7 @@ class AdminTest(KleinBasis):
         return ersetzen
 
     def test_loeschen_stoppt_dienst_und_sitzungen(self):
-        """Löschen: Dienst stoppt, Sitzungen enden, ID wandert nach „geloescht“; Daten unter PFOERTNER_PERSONEN in den Papierkorb,
+        """Löschen: Dienst stoppt, Sitzungen enden, ID wandert nach „geloescht“; Daten unter ANMELDEDIENST_PERSONEN in den Papierkorb,
         übernommene Ordner bleiben (nur der Ordnername steht in der Antwort, kein Pfad)."""
         self.starten("anna", "ben", papierkorb=os.path.join(self.tmp, "papierkorb"))
         a = self.anmelden("anna")
@@ -1350,7 +1399,7 @@ class AdminTest(KleinBasis):
         with open(os.path.join(ordner, "merker.txt"), "w", encoding="utf-8") as f:
             f.write("eva")
         prozess = self.pf.prozesse[eva]
-        self.assertEqual(self.post(a, "/pfoertner/admin/loeschen", {"id": eva})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/loeschen", {"id": eva})[:2], (200, {"ok": True}))
         self.assertIsNotNone(prozess.poll())
         self.assertEqual(self.anfrage("GET", "/api/x", sitzung=e)[0], 401)
         self.assertIsNone(self.eintrag("eva"))
@@ -1363,7 +1412,7 @@ class AdminTest(KleinBasis):
         self.assertGreaterEqual(korb[0]["groesse"], 3)
         self.assertTrue(os.path.isfile(os.path.join(self.tmp, "papierkorb", korb[0]["name"], "merker.txt")))
         os.makedirs(os.path.join(self.tmp, "daten-ben"))                                    # der Ersatz-Dienst legt keinen Ordner an
-        status, antwort, _ = self.post(a, "/pfoertner/admin/loeschen", {"id": self.ids["ben"]})
+        status, antwort, _ = self.post(a, "/anmeldedienst/admin/loeschen", {"id": self.ids["ben"]})
         self.assertEqual((status, antwort), (200, {"ok": True, "hinweis": "Daten bleiben in daten-ben"}))
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "daten-ben")))
         self.assertEqual(len(self.personen(a)["papierkorb"]), 1)
@@ -1376,24 +1425,24 @@ class AdminTest(KleinBasis):
         eva, _ = self.neu_ueber_seite("eva")
         with open(os.path.join(self.eintrag("eva")["ordner"], "merker.txt"), "w", encoding="utf-8") as f:
             f.write("eva")
-        self.post(a, "/pfoertner/admin/loeschen", {"id": eva})
+        self.post(a, "/anmeldedienst/admin/loeschen", {"id": eva})
         name = self.personen(a)["papierkorb"][0]["name"]
         for falsch in ("..", "../pf", f"{name}/..", os.path.join(self.tmp, "pf"), "", None, f"../papierkorb/{name}"):
-            for weg in ("/pfoertner/admin/papierkorb/leeren", "/pfoertner/admin/papierkorb/zurueck"):
+            for weg in ("/anmeldedienst/admin/papierkorb/leeren", "/anmeldedienst/admin/papierkorb/zurueck"):
                 self.assertEqual(self.post(a, weg, {"name": falsch, "benutzer": "eva2"})[0], 400, (weg, falsch))
         self.assertTrue(os.path.isfile(self.liste))
-        self.assertEqual(self.post(a, "/pfoertner/admin/papierkorb/zurueck", {"name": name, "benutzer": "anna"})[0], 400)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/papierkorb/zurueck", {"name": name, "benutzer": "anna"})[0], 400)
         self.assertEqual(len(self.personen(a)["papierkorb"]), 1)
-        self.assertEqual(self.post(a, "/pfoertner/admin/papierkorb/zurueck", {"name": name, "benutzer": "eva2"})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/papierkorb/zurueck", {"name": name, "benutzer": "eva2"})[:2], (200, {"ok": True}))
         neu = self.eintrag("eva2")
         self.assertNotEqual(neu["kennung"], eva)
         self.assertTrue(neu["passwort_offen"])
         self.assertTrue(os.path.isfile(os.path.join(neu["ordner"], "merker.txt")))
         self.assertEqual(self.personen(a)["papierkorb"], [])
         self.assertIn(neu["kennung"], [p["kennung"] for p in self.pf.anmeldbar()])
-        self.post(a, "/pfoertner/admin/loeschen", {"id": neu["kennung"]})
+        self.post(a, "/anmeldedienst/admin/loeschen", {"id": neu["kennung"]})
         name = self.personen(a)["papierkorb"][0]["name"]
-        self.assertEqual(self.post(a, "/pfoertner/admin/papierkorb/leeren", {"name": name})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/papierkorb/leeren", {"name": name})[:2], (200, {"ok": True}))
         self.assertEqual(self.personen(a)["papierkorb"], [])
         self.assertEqual(os.listdir(os.path.join(self.tmp, "papierkorb")), [])
 
@@ -1403,35 +1452,92 @@ class AdminTest(KleinBasis):
         a, b = self.anmelden("anna"), self.anmelden("ben")
         ben = self.ids["ben"]
         prozess = self.pf.prozesse[ben]
-        self.assertEqual(self.post(a, "/pfoertner/admin/sperren", {"id": ben, "gesperrt": True})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/sperren", {"id": ben, "gesperrt": True})[:2], (200, {"ok": True}))
         self.assertIsNotNone(prozess.poll())
         self.assertEqual(self.anfrage("GET", "/api/x", sitzung=b)[0], 401)
         self.assertIsNone(self.anmelden("ben"))
         self.assertNotIn(ben.encode(), self.anfrage("GET", "/anmelden")[2])
         self.assertTrue(next(p for p in self.personen(a)["personen"] if p["id"] == ben)["gesperrt"])
         self.assertEqual(self.anfrage("GET", "/health")[0], 200)                                # gesperrte zählen nicht als krank
-        self.assertEqual(self.post(a, "/pfoertner/admin/sperren", {"id": ben, "gesperrt": "ja"})[0], 400)
-        self.assertEqual(self.post(a, "/pfoertner/admin/sperren", {"id": ben, "gesperrt": False})[0], 200)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/sperren", {"id": ben, "gesperrt": "ja"})[0], 400)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/sperren", {"id": ben, "gesperrt": False})[0], 200)
         b = self.anmelden("ben")
         self.assertIsNotNone(b)
         self.warten_bis_erreichbar(b)
+
+    def test_anmeldesperren_anzeigen_und_aufheben(self):
+        """Z10: Die Liste zeigt Namen, die nach Fehlversuchen gesperrt sind (ohne Adresse, ohne Hash), unbekannte Namen nur als Anzahl.
+        Aufheben (nur Admins) gibt den Namen frei, schreibt sperren.json neu und vermerkt es im Log. Bekannte und unbekannte Namen antworten gleich."""
+        self.starten("anna", "ben", "carl")
+        a, c = self.anmelden("anna"), self.anmelden("carl")
+        self.assertEqual(self.personen(a)["anmeldesperren"], {"namen": [], "unbekannt": 0, "adressen": 0})
+        for name in ("ben", "niemand"):
+            for _ in range(anmeldedienst.Sperre.GRENZE):
+                self.assertEqual(self.anfrage("POST", "/anmelden", {"benutzer": name, "passwort": "falsch-falsch"}, GLEICH)[0], 401)
+        bekannt = self.anfrage("POST", "/anmelden", {"benutzer": "ben", "passwort": "falsch-falsch"}, GLEICH)
+        unbekannt = self.anfrage("POST", "/anmelden", {"benutzer": "niemand", "passwort": "falsch-falsch"}, GLEICH)
+        self.assertEqual((bekannt[0], bekannt[2]), (unbekannt[0], unbekannt[2]))
+        self.assertEqual(bekannt[0], 429)
+        ben = self.ids["ben"]
+        sperren = self.personen(a)["anmeldesperren"]
+        self.assertEqual([(n["id"], n["benutzer"], n["anzeige"], n["name"], n["gesamt"]) for n in sperren["namen"]], [(ben, "ben", "ben", True, False)])
+        self.assertGreater(sperren["namen"][0]["bis"], time.time())
+        self.assertEqual((sperren["unbekannt"], sperren["adressen"]), (1, 0))
+        text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=a)[2].decode()
+        for geheim in ("127.0.0.1", anmeldedienst.schluessel_hash("ben"), anmeldedienst.schluessel_hash("niemand"), "niemand"):
+            self.assertNotIn(geheim, text)
+        weg = "/anmeldedienst/admin/anmeldesperre-aufheben"
+        self.assertEqual(self.post(c, weg, {"id": ben})[0], 403)
+        self.assertEqual(self.post(a, weg, {"id": "p00000000"})[0], 400)
+        aus = io.StringIO()
+        with contextlib.redirect_stdout(aus):
+            self.assertEqual(self.post(a, weg, {"id": ben})[:2], (200, {"ok": True}))
+        self.assertIn(anmeldedienst.LOG_ANMELDESPERRE_AUF.format(kennung=ben, von=self.ids["anna"]), aus.getvalue())
+        self.assertNotIn(passwort("ben"), aus.getvalue())
+        self.assertEqual(self.personen(a)["anmeldesperren"], {"namen": [], "unbekannt": 1, "adressen": 0})
+        with open(self.pf.sperren_datei, encoding="utf-8") as f:
+            self.assertNotIn(anmeldedienst.schluessel_hash("ben"), f.read())
+        self.assertIsNotNone(self.anmelden("ben"))
+
+    def test_anmeldesperren_gesamt_und_adressen(self):
+        """Z10: Die Gesamtsperre (über alle Adressen) und die Sperre beim Selbst-Löschen (ID als Schlüssel) zeigen die Person; Sperren je Adresse
+        nur als Anzahl ohne die Adresse. Aufheben löst beide Sperren der Person, die Adress-Sperre bleibt."""
+        self.starten("anna", "ben")
+        a, ben = self.anmelden("anna"), self.ids["ben"]
+        for _ in range(anmeldedienst.GESAMT_GRENZE):
+            self.pf.sperre_gesamt.fehlversuch(ben)
+            self.pf.sperre_gesamt.fehlversuch(anmeldedienst.NAME_VORSATZ + anmeldedienst.schluessel_hash("niemand"))
+            self.pf.sperre_gesamt.fehlversuch(anmeldedienst.NAME_VORSATZ + anmeldedienst.schluessel_hash("ben"))   # Name gehämmert, als es ihn noch nicht gab
+        for _ in range(anmeldedienst.Sperre.GRENZE):
+            self.pf.sperre_person.fehlversuch(ben)
+        for _ in range(anmeldedienst.ADRESSE_GRENZE):
+            self.pf.sperre_adresse.fehlversuch("203.0.113.9")
+        sperren = self.personen(a)["anmeldesperren"]
+        self.assertEqual([(n["id"], n["name"], n["gesamt"]) for n in sperren["namen"]], [(ben, True, True)])
+        self.assertEqual((sperren["unbekannt"], sperren["adressen"]), (1, 1))
+        self.assertNotIn("203.0.113", self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=a)[2].decode())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.post(a, "/anmeldedienst/admin/anmeldesperre-aufheben", {"id": ben})[0], 200)
+        self.assertFalse(self.pf.sperre_gesamt.gesperrt(ben) or self.pf.sperre_person.gesperrt(ben))
+        self.assertTrue(self.pf.sperre_adresse.gesperrt("203.0.113.9"))
+        self.assertEqual(self.personen(a)["anmeldesperren"], {"namen": [], "unbekannt": 1, "adressen": 1})
 
     def test_passwort_zuruecksetzen(self):
         """Zurücksetzen: Sitzungen der Person enden, beim nächsten Anmelden legt sie ein neues Passwort fest."""
         self.starten("anna", "ben")
         a, b = self.anmelden("anna"), self.anmelden("ben")
-        self.assertEqual(self.post(a, "/pfoertner/admin/passwort-zuruecksetzen", {"id": self.ids["ben"]})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/passwort-zuruecksetzen", {"id": self.ids["ben"]})[:2], (200, {"ok": True}))
         self.assertEqual(self.anfrage("GET", "/api/x", sitzung=b)[0], 401)
         self.assertEqual(self.anfrage("POST", "/anmelden", {"kennung": self.ids["ben"], "passwort": passwort("ben")}, GLEICH)[0], 401)   # wie falsch
         self.assertTrue(self.eintrag("ben")["passwort_offen"])
         self.assertNotIn("hash", self.eintrag("ben"))
-        self.assertEqual(self.post(a, "/pfoertner/admin/passwort-zuruecksetzen", {"id": "gibt-es-nicht"})[0], 400)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/passwort-zuruecksetzen", {"id": "gibt-es-nicht"})[0], 400)
 
     def test_selbst_loeschen(self):
         """Selbst löschen mit Passwort (falsch: 403, nach GRENZE Fehlversuchen gesperrt), danach abgemeldet und Daten im Papierkorb."""
         self.starten("anna", papierkorb=os.path.join(self.tmp, "papierkorb"))
         eva, e = self.neu_ueber_seite("eva")
-        weg = "/pfoertner/selbst-loeschen"
+        weg = "/anmeldedienst/selbst-loeschen"
         self.assertEqual(self.anfrage("POST", weg, {"passwort": passwort("eva")}, GLEICH)[0], 401)
         self.assertEqual(self.anfrage("POST", weg, {"passwort": passwort("eva")}, {"Origin": "http://boese.example"}, e)[0], 403)
         for _ in range(anmeldedienst.Sperre.GRENZE):
@@ -1448,16 +1554,16 @@ class AdminTest(KleinBasis):
         """Der Admin schaltet „Neu anlegen“ ab und wieder an; zu: Seite mit freundlicher Meldung, kein Link, POST 403."""
         self.starten("anna", "ben")
         a, b = self.anmelden("anna"), self.anmelden("ben")
-        self.assertEqual(self.post(b, "/pfoertner/admin/neu-anlegen", {"offen": False})[0], 403)
-        self.assertEqual(self.post(a, "/pfoertner/admin/neu-anlegen", {"offen": "nein"})[0], 400)
-        self.assertEqual(self.post(a, "/pfoertner/admin/neu-anlegen", {"offen": False})[:2], (200, {"ok": True}))
+        self.assertEqual(self.post(b, "/anmeldedienst/admin/neu-anlegen", {"offen": False})[0], 403)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/neu-anlegen", {"offen": "nein"})[0], 400)
+        self.assertEqual(self.post(a, "/anmeldedienst/admin/neu-anlegen", {"offen": False})[:2], (200, {"ok": True}))
         self.assertFalse(self.personen(a)["neu_anlegen_offen"])
         status, _, text = self.anfrage("GET", "/neu")
         self.assertEqual(status, 200)
         self.assertIn(anmeldedienst.TEXT_NEU_ZU, text.decode())
         self.assertNotIn(b'href="/neu"', self.anfrage("GET", "/anmelden")[2])
-        self.assertEqual(self.anfrage("POST", "/neu", {"benutzer": "eva", "passwort": "geheim-123", "passwort2": "geheim-123"}, GLEICH)[0], 403)
-        self.post(a, "/pfoertner/admin/neu-anlegen", {"offen": True})
+        self.assertEqual(self.anfrage("POST", "/neu", {"benutzer": "eva", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}, GLEICH)[0], 403)
+        self.post(a, "/anmeldedienst/admin/neu-anlegen", {"offen": True})
         self.assertIn(b'href="/neu"', self.anfrage("GET", "/anmelden")[2])
         self.neu_ueber_seite("eva")
 
@@ -1532,7 +1638,7 @@ class SeitenTest(unittest.TestCase):
 
     def test_fehler_beim_neu_anlegen_am_passenden_feld(self):
         """Neu anlegen: der Fokus geht an das Feld, das den Fehler hat; Hinweis und Meldung bleiben beide verknüpft."""
-        for meldung, name in ((anmeldedienst.TEXT_PASSWORT_KURZ, "passwort"), (anmeldedienst.TEXT_PASSWORT_UNGLEICH, "passwort"),
+        for meldung, name in ((anmeldedienst.passwort_regeln_text(anmeldedienst.PASSWORT_REGELN_WERK), "passwort"), (anmeldedienst.TEXT_PASSWORT_UNGLEICH, "passwort"),
                               (anmeldedienst.TEXT_NAME_DOPPELT, "anzeige"), (anmeldedienst.TEXT_NAME_ZEICHEN, "anzeige"),
                               (anmeldedienst.TEXT_NAME_LAENGE, "anzeige"), (anmeldedienst.TEXT_BENUTZER, "benutzer"),
                               (anmeldedienst.TEXT_BENUTZER_DOPPELT, "benutzer")):
@@ -1576,7 +1682,7 @@ class PersonenTest(unittest.TestCase):
         self.assertRegex(person["kennung"], "^" + ID + "$")
         self.assertIn(person["kennung"], text)
         self.assertEqual((person["benutzer"], person["anzeigename"], person["port"]), ("anna", "Anna A.", anmeldedienst.ERSTER_PORT))
-        self.assertTrue(anmeldedienst.passwort_pruefen(person, "geheim-123"))
+        self.assertTrue(anmeldedienst.passwort_pruefen(person, "Geheim-12345"))
         r, text = self.befehl("liste")
         for teil in (person["kennung"], "anna", "Anna A.", ordner, "8099"):
             self.assertIn(teil, text)
@@ -1610,7 +1716,7 @@ class PersonenTest(unittest.TestCase):
         """I2: Ein Befehl in einem eigenen Prozess wartet, solange der Dienst die Liste gerade ändert, und schreibt danach."""
         with anmeldedienst.liste_sperre(self.pfad):
             befehl = subprocess.Popen([sys.executable, DIENST_PY, "person-anlegen", "anna", os.path.join(self.tmp, "a"), "--passwort-beim-ersten-login"],
-                                      env={**os.environ, "PFOERTNER_DATEN": self.tmp}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                                      env={**os.environ, "ANMELDEDIENST_DATEN": self.tmp}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             time.sleep(1.5)
             self.assertIsNone(befehl.poll())
             self.assertFalse(os.path.exists(self.pfad))
@@ -1657,7 +1763,7 @@ class PersonenTest(unittest.TestCase):
 
     def test_ids_eindeutig(self):
         """Die ID erzeugt der Anmeldedienst als UUID4: nie doppelt und nie wiederverwendet, auch nicht nach dem Löschen (Liste „geloescht“)."""
-        erste = anmeldedienst.person_anlegen(self.pfad, "anna", os.path.join(self.tmp, "a"), "geheim-123", runden=TEST_RUNDEN)["kennung"]
+        erste = anmeldedienst.person_anlegen(self.pfad, "anna", os.path.join(self.tmp, "a"), "Geheim-12345", runden=TEST_RUNDEN)["kennung"]
         zweite = anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "b"), None)["kennung"]
         self.assertRegex(erste, "^" + ID + "$")
         anmeldedienst.person_loeschen(self.pfad, erste)
@@ -1677,7 +1783,7 @@ class PersonenTest(unittest.TestCase):
     def test_anlegen_prueft_eingaben(self):
         """Ungleiche oder zu kurze Passwörter, ungültiger Benutzername, relativer oder doppelter Ordner, doppelter Benutzer werden abgelehnt."""
         ordner = os.path.join(self.tmp, "d")
-        self.assertNotEqual(self.befehl("person-anlegen", "anna", ordner, passwoerter=["geheim-123", "geheim-124"])[0], 0)
+        self.assertNotEqual(self.befehl("person-anlegen", "anna", ordner, passwoerter=["Geheim-12345", "geheim-124"])[0], 0)
         self.assertNotEqual(self.befehl("person-anlegen", "anna", ordner, passwoerter=["kurz", "kurz"])[0], 0)
         self.assertNotEqual(self.befehl("person-anlegen", "an!na", ordner, passwoerter=PW)[0], 0)
         self.assertNotEqual(self.befehl("person-anlegen", "anna", "--anzeige", "<A>", ordner, passwoerter=PW)[0], 0)
@@ -1709,13 +1815,13 @@ class PersonenTest(unittest.TestCase):
     def test_passwort_setzen(self):
         """Neues Passwort gilt, altes nicht mehr, ein offener Merker fällt weg; unbekannte ID ist ein Fehler."""
         kennung = anmeldedienst.person_anlegen(self.pfad, "anna", os.path.join(self.tmp, "d"), None)["kennung"]
-        self.assertEqual(self.befehl("passwort-setzen", kennung, passwoerter=["neu-geheim-1", "neu-geheim-1"])[0], 0)
+        self.assertEqual(self.befehl("passwort-setzen", kennung, passwoerter=["Neu-Geheim-12", "Neu-Geheim-12"])[0], 0)
         person = self.personen()[0]
-        self.assertTrue(anmeldedienst.passwort_pruefen(person, "neu-geheim-1"))
+        self.assertTrue(anmeldedienst.passwort_pruefen(person, "Neu-Geheim-12"))
         self.assertNotIn("passwort_offen", person)
-        self.assertEqual(self.befehl("passwort-setzen", kennung, passwoerter=["neu-geheim-2", "neu-geheim-2"])[0], 0)
-        self.assertFalse(anmeldedienst.passwort_pruefen(self.personen()[0], "neu-geheim-1"))
-        self.assertNotEqual(self.befehl("passwort-setzen", "p00000000", passwoerter=["neu-geheim-1", "neu-geheim-1"])[0], 0)
+        self.assertEqual(self.befehl("passwort-setzen", kennung, passwoerter=["Neu-Geheim-22", "Neu-Geheim-22"])[0], 0)
+        self.assertFalse(anmeldedienst.passwort_pruefen(self.personen()[0], "Neu-Geheim-12"))
+        self.assertNotEqual(self.befehl("passwort-setzen", "p00000000", passwoerter=["Neu-Geheim-12", "Neu-Geheim-12"])[0], 0)
 
     def test_interner_anschluss_beim_anlegen(self):
         """--intern legt den internen Anschluss fest; ungültige oder schon belegte Anschlüsse werden abgelehnt."""
@@ -1764,16 +1870,16 @@ NICHT_ABLAGE = (("GET", "/api/version"), ("PUT", "/api/tag"), ("GET", "/api/expo
                 ("POST", ABLAGE_DATEI), ("HEAD", ABLAGE_DATEI), ("PUT", "/api/ablage"), ("PUT", "/api/ablage/koppeln"), ("GET", "/api/ablage/koppeln"),
                 ("GET", "/API/ablage"), ("GET", "/api/ablageX"), ("GET", "/api/ablage/"), ("GET", "/api/ablage/..%2Ftag"),
                 ("GET", "/api/ablage/%2e%2e/tag"), ("GET", "/api/ablage/../tag"), ("GET", "/api/ablage/a/b"),
-                ("GET", "/api/ablage#x"), ("GET", ABLAGE_DATEI + "/x"), ("GET", "/pfoertner/geraete"), ("POST", "/pfoertner/geraet-entfernen"),
-                ("GET", "/pfoertner/personen"), ("POST", "/pfoertner/admin/sperren"), ("POST", "/pfoertner/name"))
+                ("GET", "/api/ablage#x"), ("GET", ABLAGE_DATEI + "/x"), ("GET", "/anmeldedienst/geraete"), ("POST", "/anmeldedienst/geraet-entfernen"),
+                ("GET", "/anmeldedienst/personen"), ("POST", "/anmeldedienst/admin/sperren"), ("POST", "/anmeldedienst/name"))
 
 
 class GeraeteTest(KleinBasis):
-    """Geräte-Anmeldung (POST /pfoertner/geraet) und Geräte-Schlüssel (Authorization: Bearer) nur für die Ablage der Synchronisierung."""
+    """Geräte-Anmeldung (POST /anmeldedienst/geraet) und Geräte-Schlüssel (Authorization: Bearer) nur für die Ablage der Synchronisierung."""
 
     def geraet(self, benutzer, pw=None, name="Test-PC", kopf=None):
         """Meldet ein Gerät an wie die App (JSON, ohne Origin/Sec-Fetch-Site) -> (Status, Antwort als dict, Kopfzeilen als dict)."""
-        status, k, text = self.anfrage("POST", "/pfoertner/geraet", {"benutzer": benutzer, "passwort": pw or passwort(benutzer), "name": name}, kopf)
+        status, k, text = self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": benutzer, "passwort": pw or passwort(benutzer), "name": name}, kopf)
         return status, json.loads(text or b"{}"), dict(k)
 
     def schluessel(self, benutzer, **angaben) -> str:
@@ -1788,8 +1894,8 @@ class GeraeteTest(KleinBasis):
         return status, dict(k), text
 
     def geraete_von(self, sitzung) -> list:
-        """GET /pfoertner/geraete der angemeldeten Person."""
-        status, _, text = self.anfrage("GET", "/pfoertner/geraete", kopf=GLEICH, sitzung=sitzung)
+        """GET /anmeldedienst/geraete der angemeldeten Person."""
+        status, _, text = self.anfrage("GET", "/anmeldedienst/geraete", kopf=GLEICH, sitzung=sitzung)
         self.assertEqual(status, 200, text)
         return json.loads(text)["geraete"]
 
@@ -1805,12 +1911,14 @@ class GeraeteTest(KleinBasis):
         with open(self.liste, encoding="utf-8") as f:
             self.assertNotIn(antwort["schluessel"], f.read())
         person = next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "anna")
+        seit = person["geraete"][0].pop("seit")                                                                 # Datum und Uhrzeit (ZEIT_FORMAT)
+        self.assertRegex(seit, "^" + time.strftime("%Y-%m-%d") + r"T\d\d:\d\d$")
         self.assertEqual(person["geraete"], [{"id": antwort["id"], "name": "Laptop", "hash": hashlib.sha256(antwort["schluessel"].encode()).hexdigest(),
-                                              "salz": person["salz"], "seit": time.strftime("%Y-%m-%d")}])
+                                              "salz": person["salz"], "art": "App"}])
         self.assertEqual(self.geraet(self.ids["anna"], pw=passwort("anna"))[0], 200)                               # auch mit der ID statt des Benutzernamens
         self.assertEqual(self.geraet(" ANNA ", pw=passwort("anna"))[0], 200)
         status, antwort, kopf = self.geraet("anna", pw="falsch-falsch")
-        self.assertEqual((status, antwort, kopf[anmeldedienst.KOPF_DIENST_ALT]), (401, {"fehler": anmeldedienst.TEXT_FALSCH}, anmeldedienst.KOPF_ANMELDUNG))
+        self.assertEqual((status, antwort, kopf[anmeldedienst.KOPF_DIENST]), (401, {"fehler": anmeldedienst.TEXT_FALSCH}, anmeldedienst.KOPF_ANMELDUNG))
         for unbekannt in ("niemand", "a", "<x>", "x" * 200):
             self.assertEqual(self.geraet(unbekannt)[:2], (401, {"fehler": anmeldedienst.TEXT_FALSCH}), unbekannt)
         self.assertEqual(self.geraet("dora")[0], 401)                                          # offen wie falsch: verrät nicht, dass das Konto noch frei ist
@@ -1820,7 +1928,7 @@ class GeraeteTest(KleinBasis):
         self.assertEqual(self.geraet("eva")[0], 403)
         self.assertEqual(self.geraet("anna", kopf={"Origin": "http://boese.example"})[0], 403)
         self.assertEqual(self.geraet("anna", kopf={"Sec-Fetch-Site": "cross-site"})[0], 403)
-        self.assertEqual(self.anfrage("POST", "/pfoertner/geraet", formular(benutzer="anna", passwort=passwort("anna"), name="x"))[0], 415)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/geraet", formular(benutzer="anna", passwort=passwort("anna"), name="x"))[0], 415)
         for name in ("x" * (anmeldedienst.GERAET_NAME_MAX + 1), "<img src=x>", "", "a\nb"):
             self.assertEqual(self.geraet("anna", name=name)[0], 400, name)
         self.pf.hosts = frozenset({"zeit.example"})
@@ -1859,11 +1967,11 @@ class GeraeteTest(KleinBasis):
         def pruefen_und_aendern(person, pw):
             """Prüft das Passwort echt und ändert es gleich danach; liefert das Ergebnis der Prüfung."""
             ok = echt(person, pw)
-            anmeldedienst.passwort_setzen(self.liste, self.ids["anna"], "neues-passwort-1", runden=TEST_RUNDEN)
+            anmeldedienst.passwort_setzen(self.liste, self.ids["anna"], "Neues-Passwort-1", runden=TEST_RUNDEN)
             return ok
         with mock.patch.object(anmeldedienst, "passwort_pruefen", pruefen_und_aendern):
             status, antwort, kopf = self.geraet("anna")
-        self.assertEqual((status, antwort, kopf.get(anmeldedienst.KOPF_DIENST_ALT)), (401, {"fehler": anmeldedienst.TEXT_FALSCH}, anmeldedienst.KOPF_ANMELDUNG))
+        self.assertEqual((status, antwort, kopf.get(anmeldedienst.KOPF_DIENST)), (401, {"fehler": anmeldedienst.TEXT_FALSCH}, anmeldedienst.KOPF_ANMELDUNG))
         self.assertEqual(self.eintrag_von("anna").get("geraete", []), [])
 
     def test_verlaengerung_gilt_nur_fuer_ihre_anfrage(self):
@@ -1908,10 +2016,10 @@ class GeraeteTest(KleinBasis):
         self.assertEqual(self.mit(s, pfad="//api/ablage")[0], 200)                            # http.server macht daraus /api/ablage, für Prüfung und Dienst gleich
         for methode, pfad in NICHT_ABLAGE:
             status, kopf, _ = self.mit(s, methode, pfad, {})
-            self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST_ALT)), (401, anmeldedienst.KOPF_ANMELDUNG), (methode, pfad))
+            self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST)), (401, anmeldedienst.KOPF_ANMELDUNG), (methode, pfad))
         for falsch in ("x" * 43, "", s + "x", f"{s} {s}"):
             status, kopf, _ = self.mit(falsch)
-            self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST_ALT)), (401, anmeldedienst.KOPF_GERAET_UNGUELTIG), falsch)
+            self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST)), (401, anmeldedienst.KOPF_GERAET_UNGUELTIG), falsch)
         self.assertEqual(self.anfrage("GET", ABLAGE_DATEI, kopf={"Authorization": f"Basic {s}"})[0], 401)
         self.pf.hosts = frozenset({"zeit.example"})
         self.assertEqual(self.mit(s)[0], 421)
@@ -1924,9 +2032,9 @@ class GeraeteTest(KleinBasis):
         antwort = json.loads(self.mit("falsch", pfad="/api/x", sitzung=a)[2])
         self.assertEqual((antwort["daten"], antwort["authorization"]), (os.path.join(self.tmp, "daten-anna"), None))
         self.assertEqual(json.loads(self.mit(s_b, sitzung=a)[2])["daten"], os.path.join(self.tmp, "daten-anna"))
-        for weg in ("/pfoertner/admin/sperren", "/pfoertner/admin/loeschen"):
+        for weg in ("/anmeldedienst/admin/sperren", "/anmeldedienst/admin/loeschen"):
             status, kopf, _ = self.mit(s_b, "POST", weg, {"id": self.ids["anna"], "gesperrt": True}, GLEICH, sitzung="abgelaufen")
-            self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST_ALT)), (401, anmeldedienst.KOPF_ANMELDUNG), weg)
+            self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST)), (401, anmeldedienst.KOPF_ANMELDUNG), weg)
         self.assertFalse(self.eintrag_von("anna").get("gesperrt"))
 
     def test_grosser_put_mit_schluessel(self):
@@ -1960,13 +2068,13 @@ class GeraeteTest(KleinBasis):
             return lesen(handler, laenge)
         with mock.patch.object(anmeldedienst.Handler, "_lesen", langsam):
             status, kopf, _ = self.mit(s, "PUT", koerper={"daten": ""})
-        self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST_ALT)), (401, anmeldedienst.KOPF_GERAET_UNGUELTIG))
+        self.assertEqual((status, kopf.get(anmeldedienst.KOPF_DIENST)), (401, anmeldedienst.KOPF_GERAET_UNGUELTIG))
 
     def test_schluessel_nach_passwort_sperre_loeschen_ungueltig(self):
         """Neues Passwort, Zurücksetzen, Sperre (auch nach dem Entsperren) und Löschen machen alle Schlüssel der Person ungültig."""
         self.starten("anna", "ben", "carl", "dora")
         s = {b: self.schluessel(b) for b in ("ben", "carl", "dora")}
-        anmeldedienst.passwort_setzen(self.liste, self.ids["ben"], "neues-passwort-1", runden=TEST_RUNDEN)
+        anmeldedienst.passwort_setzen(self.liste, self.ids["ben"], "Neues-Passwort-1", runden=TEST_RUNDEN)
         self.assertEqual(self.mit(s["ben"])[0], 401)
         self.pf.passwort_zuruecksetzen(self.ids["dora"])
         self.assertEqual(self.mit(s["dora"])[0], 401)
@@ -1980,21 +2088,22 @@ class GeraeteTest(KleinBasis):
         self.assertEqual(self.mit(neu)[0], 401)
 
     def test_geraete_liste_und_entfernen(self):
-        """GET /pfoertner/geraete zeigt die eigenen (ohne hash/salz); entfernen geht für eigene, für fremde nur als Admin (sonst 403).
+        """GET /anmeldedienst/geraete zeigt die eigenen (ohne hash/salz); entfernen geht für eigene, für fremde nur als Admin (sonst 403).
         Fremde Seite 403, ohne JSON 415. Die Admin-Liste zählt die Geräte."""
         self.starten("anna", "ben")
         a, b = self.anmelden("anna"), self.anmelden("ben")
         s_b = self.schluessel("ben", name="Handy")
         geraete = self.geraete_von(b)
-        self.assertEqual([(g["name"], g["seit"]) for g in geraete], [("Handy", time.strftime("%Y-%m-%d"))])
+        self.assertEqual([g["name"] for g in geraete], ["Handy"])
+        self.assertRegex(geraete[0]["seit"], "^" + time.strftime("%Y-%m-%d") + r"T\d\d:\d\d$")
         self.assertEqual(set(geraete[0]), {"id", "name", "seit"})
-        self.assertNotIn(b"hash", self.anfrage("GET", "/pfoertner/geraete", kopf=GLEICH, sitzung=b)[2])
-        self.assertEqual(self.anfrage("GET", "/pfoertner/geraete", kopf=GLEICH)[0], 401)
-        self.assertEqual(self.anfrage("GET", "/pfoertner/geraete", kopf={"Sec-Fetch-Site": "cross-site"}, sitzung=b)[0], 403)
+        self.assertNotIn(b"hash", self.anfrage("GET", "/anmeldedienst/geraete", kopf=GLEICH, sitzung=b)[2])
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/geraete", kopf=GLEICH)[0], 401)
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/geraete", kopf={"Sec-Fetch-Site": "cross-site"}, sitzung=b)[0], 403)
         self.assertEqual(self.geraete_von(a), [])
-        weg, gid = "/pfoertner/geraet-entfernen", geraete[0]["id"]
+        weg, gid = "/anmeldedienst/geraet-entfernen", geraete[0]["id"]
         self.assertEqual(self.anfrage("POST", weg, {"id": gid}, GLEICH, a)[0], 400)            # nicht annas Gerät
-        status, _, text = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=a)
+        status, _, text = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=a)
         self.assertEqual([p["geraete"] for p in json.loads(text)["personen"]], [0, 1])
         self.assertNotIn(b"hash", text)
         s_a = self.schluessel("anna")
@@ -2073,7 +2182,7 @@ class SitzungDateiTest(KleinBasis):
         daten[self.h(a)]["ablauf"] = time.time() - 1
         anmeldedienst.liste_schreiben(self.datei(), daten)
         merker_setzen(self.liste, self.ids["ben"], gesperrt=True)
-        anmeldedienst.passwort_setzen(self.liste, self.ids["dora"], "neues-passwort-1", runden=TEST_RUNDEN)
+        anmeldedienst.passwort_setzen(self.liste, self.ids["dora"], "Neues-Passwort-1", runden=TEST_RUNDEN)
         self.neu_starten()
         self.assertNotIn(self.h(a), self.pf.sitzungen)
         for wert, status in ((a, 401), (b, 401), (c, 200), (d, 401)):
@@ -2120,7 +2229,7 @@ class SitzungDateiTest(KleinBasis):
         self.assertGreater(self.eintraege()[s]["ablauf"], alt + anmeldedienst.VERLAENGERN_NACH)
         self.assertNotIn(anmeldedienst.SITZUNG_COOKIE, AnmeldedienstTest.kekse(self.anfrage("GET", "/api/x", sitzung=a)[1]))
         self.pf.sitzungen[s] = (kennung, salz, alt, beginn)
-        self.assertIn(anmeldedienst.SITZUNG_COOKIE, AnmeldedienstTest.kekse(self.anfrage("GET", "/pfoertner/geraete", kopf=GLEICH, sitzung=a)[1]))
+        self.assertIn(anmeldedienst.SITZUNG_COOKIE, AnmeldedienstTest.kekse(self.anfrage("GET", "/anmeldedienst/geraete", kopf=GLEICH, sitzung=a)[1]))
         jetzt = time.time()
         self.pf.sitzungen[s] = (kennung, salz, jetzt + 86400, jetzt - anmeldedienst.SITZUNG_HOECHSTENS + 5 * 86400)
         keks = AnmeldedienstTest.kekse(self.anfrage("GET", "/api/x", sitzung=a)[1])[anmeldedienst.SITZUNG_COOKIE]
@@ -2130,50 +2239,50 @@ class SitzungDateiTest(KleinBasis):
         self.assertEqual(self.anfrage("GET", "/api/x", sitzung=a)[0], 401)
 
 
-# Seit 19.11.2026 (Ansage „Anmeldedienst auch im Code umbenennen“): jeder Weg auch unter dem neuen Namen, genau diese Paare (Methode, neu, alt)
-WEGE_PAARE = (("POST", "/anmeldedienst/name", "/pfoertner/name"), ("POST", "/anmeldedienst/benutzer", "/pfoertner/benutzer"),
-              ("GET", "/anmeldedienst/personen", "/pfoertner/personen"),
-              ("POST", "/anmeldedienst/selbst-loeschen", "/pfoertner/selbst-loeschen"), ("POST", "/anmeldedienst/geraet", "/pfoertner/geraet"),
-              ("GET", "/anmeldedienst/geraete", "/pfoertner/geraete"), ("POST", "/anmeldedienst/geraet-entfernen", "/pfoertner/geraet-entfernen"),
-              ("POST", "/anmeldedienst/admin/loeschen", "/pfoertner/admin/loeschen"),
-              ("POST", "/anmeldedienst/admin/papierkorb/leeren", "/pfoertner/admin/papierkorb/leeren"),
-              ("POST", "/anmeldedienst/admin/papierkorb/zurueck", "/pfoertner/admin/papierkorb/zurueck"),
-              ("POST", "/anmeldedienst/admin/passwort-zuruecksetzen", "/pfoertner/admin/passwort-zuruecksetzen"),
-              ("POST", "/anmeldedienst/admin/sperren", "/pfoertner/admin/sperren"),
-              ("POST", "/anmeldedienst/admin/neu-anlegen", "/pfoertner/admin/neu-anlegen"), ("POST", "/anmeldedienst/admin/rolle", "/pfoertner/admin/rolle"),
-              ("POST", "/anmeldedienst/mail", "/pfoertner/mail"), ("POST", "/anmeldedienst/admin/mail", "/pfoertner/admin/mail"),
-              ("POST", "/anmeldedienst/admin/test-mail", "/pfoertner/admin/test-mail"),                    # N15
-              ("POST", "/anmeldedienst/admin/smtp", "/pfoertner/admin/smtp"),                              # N15c
-              ("POST", "/anmeldedienst/admin/smtp/passwort-entfernen", "/pfoertner/admin/smtp/passwort-entfernen"),
-              ("POST", "/anmeldedienst/admin/smtp/aus", "/pfoertner/admin/smtp/aus"))
-CSS_PAAR = ("/anmeldedienst.css", "/pfoertner.css")
+# Eigene Wege des Dienstes (Methode, Weg); seit 14.12.2026 nur unter /anmeldedienst/… (Entscheidung des Entwicklers, ohne Brücke)
+WEGE = (("POST", "/anmeldedienst/name"), ("POST", "/anmeldedienst/benutzer"),
+              ("GET", "/anmeldedienst/personen"),
+              ("POST", "/anmeldedienst/selbst-loeschen"), ("POST", "/anmeldedienst/geraet"),
+              ("GET", "/anmeldedienst/geraete"), ("POST", "/anmeldedienst/geraet-entfernen"),
+              ("POST", "/anmeldedienst/admin/loeschen"),
+              ("POST", "/anmeldedienst/admin/papierkorb/leeren"),
+              ("POST", "/anmeldedienst/admin/papierkorb/zurueck"),
+              ("POST", "/anmeldedienst/admin/passwort-zuruecksetzen"),
+              ("POST", "/anmeldedienst/admin/sperren"),
+              ("POST", "/anmeldedienst/admin/neu-anlegen"), ("POST", "/anmeldedienst/admin/rolle"),
+              ("POST", "/anmeldedienst/mail"), ("POST", "/anmeldedienst/admin/mail"),
+              ("POST", "/anmeldedienst/admin/test-mail"),                    # N15
+              ("POST", "/anmeldedienst/admin/smtp"),                              # N15c
+              ("POST", "/anmeldedienst/admin/smtp/passwort-entfernen"),
+              ("POST", "/anmeldedienst/admin/smtp/aus"),
+              ("GET", "/anmeldedienst/sitzungen"), ("POST", "/anmeldedienst/sitzung-beenden"),   # Z5
+              ("POST", "/anmeldedienst/sitzungen-beenden"),
+              ("POST", "/anmeldedienst/admin/sitzungen-beenden"),
+              ("POST", "/anmeldedienst/admin/passwort-regeln"),                # Z9
+              ("POST", "/anmeldedienst/admin/anmeldesperre-aufheben"))   # Z10
+CSS = "/anmeldedienst.css"
 OHNE_SITZUNG_WEG = "/anmeldedienst/geraet"                 # der einzige eigene Weg ohne Sitzung (Geräte-Anmeldung)
-NUR_ADMIN = tuple(w for w in WEGE_PAARE if "/admin/" in w[1] or w[1].endswith("/personen"))
-KOPF_NEU, KOPF_ALT = "X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner"
+NUR_ADMIN = tuple(w for w in WEGE if "/admin/" in w[1] or w[1].endswith("/personen"))
+KOPF_NEU = "X-Zeiterfassung-Anmeldedienst"
 FREMD = {"Sec-Fetch-Site": "cross-site"}
 UMGEBUNG_ENDUNGEN = {"DATEN", "APP", "PERSONEN", "PROFILE", "SICHER", "INTERN_HOST", "INTERN_TOKEN", "UEBERNAHME", "PAPIERKORB", "PROXY"}
 # N15c: den E-Mail-Versand richtet nur die Verwaltung ein, nie die Umgebung
 
 
 def ohne_dienst_umgebung(**werte) -> dict:
-    """Die Umgebung des Tests ohne geerbte PFOERTNER_* und ANMELDEDIENST_*, dazu werte (für mock.patch.dict mit clear=True)."""
-    return {**{k: v for k, v in os.environ.items() if not k.startswith(("PFOERTNER_", "ANMELDEDIENST_"))}, **werte}
+    """Die Umgebung des Tests ohne geerbte ANMELDEDIENST_*, dazu werte (für mock.patch.dict mit clear=True)."""
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("ANMELDEDIENST_")}, **werte}
 
 
-class ZweiNamenTest(KleinBasis):
-    """Der Dienst nimmt jeden Weg auch unter /anmeldedienst/… an, mit genau derselben Behandlung, und schickt an jeder 401 beide Köpfe."""
+class WegeTest(KleinBasis):
+    """Die eigenen Wege unter /anmeldedienst/… mit ihren Schutzregeln; an jeder 401 steht der Kopf des Dienstes."""
 
-    def beide(self, methode, neu, alt, **angaben) -> tuple:
-        """Dieselbe Anfrage unter neuem und altem Weg; Status, Körper und beide Köpfe des Dienstes müssen gleich sein, an einer 401 tragen
-        beide Köpfe denselben Wert -> (Status, Kopf als dict, Körper) der neuen."""
-        status, kopf, text = self.anfrage(methode, neu, **angaben)
-        alt_status, alt_kopf, alt_text = self.anfrage(methode, alt, **angaben)
-        kopf, alt_kopf = dict(kopf), dict(alt_kopf)
-        koepfe = (kopf.get(KOPF_NEU), kopf.get(KOPF_ALT))
-        self.assertEqual((status, text, koepfe), (alt_status, alt_text, (alt_kopf.get(KOPF_NEU), alt_kopf.get(KOPF_ALT))), neu)
+    def einmal(self, methode, weg, **angaben) -> tuple:
+        """Anfrage an weg; eine 401 trägt den Kopf des Dienstes -> (Status, Kopf als dict, Körper)."""
+        status, kopf, text = self.anfrage(methode, weg, **angaben)
+        kopf = dict(kopf)
         if status == 401:
-            self.assertEqual(koepfe[0], koepfe[1], neu)
-            self.assertIsNotNone(koepfe[0], neu)
+            self.assertIsNotNone(kopf.get(KOPF_NEU), weg)
         return status, kopf, text
 
     def fehler_ohne_details(self, text, weg) -> None:
@@ -2182,55 +2291,50 @@ class ZweiNamenTest(KleinBasis):
         self.assertEqual(set(antwort), {"fehler"}, weg)
         self.assertNotIn(self.tmp, antwort["fehler"], weg)
 
-    def test_genau_die_festen_paare(self):
-        """16 Wege und das CSS, keine Vorsilben-Regel: die Tabelle im Dienst ist genau diese."""
-        self.assertEqual(anmeldedienst.WEGE_NEU, {neu: alt for _, neu, alt in WEGE_PAARE} | {CSS_PAAR[0]: CSS_PAAR[1]})
-
-    def test_ohne_sitzung_401_mit_beiden_koepfen(self):
-        """Ohne Sitzung: 13 Sitzungswege 401 mit beiden Köpfen „anmeldung“; die Geräte-Anmeldung ohne Angaben verhält sich wie der alte Weg.
+    def test_ohne_sitzung_401_mit_kopf(self):
+        """Ohne Sitzung: alle Sitzungswege 401 mit dem Kopf „anmeldung“; die Geräte-Anmeldung ohne Angaben antwortet ohne Details.
         Ein mitgeschickter Kopf öffnet nichts."""
         self.starten("anna")
-        for methode, neu, alt in WEGE_PAARE:
-            status, kopf, text = self.beide(methode, neu, alt, koerper={}, kopf=GLEICH)
+        for methode, neu in WEGE:
+            status, kopf, text = self.einmal(methode, neu, koerper={}, kopf=GLEICH)
             if neu != OHNE_SITZUNG_WEG:
-                self.assertEqual((status, kopf.get(KOPF_NEU), kopf.get(KOPF_ALT)), (401, "anmeldung", "anmeldung"), neu)
+                self.assertEqual((status, kopf.get(KOPF_NEU)), (401, "anmeldung"), neu)
             self.fehler_ohne_details(text, neu)
-        for kopf in ({KOPF_NEU: "anmeldung"}, {KOPF_ALT: "anmeldung"}):
-            self.assertEqual(self.anfrage("GET", "/api/version", kopf=kopf)[0], 401)
+        self.assertEqual(self.anfrage("GET", "/api/version", kopf={KOPF_NEU: "anmeldung"})[0], 401)
 
     def test_fremde_seite_ohne_json_und_kein_admin(self):
         """Mit Sitzung: fremde Seite 403 auf allen 14 Wegen, ohne JSON-Kopf 415 auf allen 12 POST-Wegen, kaputtes JSON gleich wie alt,
-        wer kein Admin ist 403 auf der Liste und den 7 Admin-Wegen; jeweils wie unter dem alten Weg."""
+        wer kein Admin ist 403 auf der Liste und den Admin-Wegen."""
         self.starten("anna", "ben")
         a, b = self.anmelden("anna"), self.anmelden("ben")
-        for methode, neu, alt in WEGE_PAARE:
-            status, _, text = self.beide(methode, neu, alt, koerper={}, kopf=FREMD, sitzung=a)
+        for methode, neu in WEGE:
+            status, _, text = self.einmal(methode, neu, koerper={}, kopf=FREMD, sitzung=a)
             self.assertEqual(status, 403, neu)
             self.fehler_ohne_details(text, neu)
             if methode == "POST":
-                self.assertEqual(self.beide(methode, neu, alt, koerper=b"{}", kopf=GLEICH, sitzung=a)[0], 415, neu)
-                kaputt = self.beide(methode, neu, alt, koerper=b"{kaputt", kopf={**GLEICH, "Content-Type": "application/json"}, sitzung=a)
+                self.assertEqual(self.einmal(methode, neu, koerper=b"{}", kopf=GLEICH, sitzung=a)[0], 415, neu)
+                kaputt = self.einmal(methode, neu, koerper=b"{kaputt", kopf={**GLEICH, "Content-Type": "application/json"}, sitzung=a)
                 self.fehler_ohne_details(kaputt[2], neu)
-        for methode, neu, alt in NUR_ADMIN:
-            self.assertEqual(self.beide(methode, neu, alt, koerper={}, kopf=GLEICH, sitzung=b)[0], 403, neu)
+        for methode, neu in NUR_ADMIN:
+            self.assertEqual(self.einmal(methode, neu, koerper={}, kopf=GLEICH, sitzung=b)[0], 403, neu)
 
     def test_get_auf_post_weg_und_unbekannte_wege(self):
         """GET auf einen POST-Weg: mit Sitzung an den Dienst der Person, ohne Sitzung 303 auf /anmelden. Wege, die nicht in der Tabelle stehen,
         gehen mit Sitzung an den Dienst (keine Vorsilben-Regel), ohne Sitzung wie jeder fremde Weg (POST 401, GET 303)."""
         self.starten("anna")
         a = self.anmelden("anna")
-        for methode, neu, alt in WEGE_PAARE:
+        for methode, neu in WEGE:
             if methode == "POST":
-                status, kopf, _ = self.beide("GET", neu, alt, sitzung=a)
+                status, kopf, _ = self.einmal("GET", neu, sitzung=a)
                 self.assertEqual((status, anmeldedienst.PERSON_KOPF in kopf), (200, True), neu)
-                status, kopf, _ = self.beide("GET", neu, alt)
+                status, kopf, _ = self.einmal("GET", neu)
                 self.assertEqual((status, kopf.get("Location")), (303, "/anmelden"), neu)
         for weg in ("/anmeldedienst/unbekannt", "/anmeldedienst/admin/unbekannt", "/anmeldedienst/name/", "/anmeldedienst"):
             status, kopf, _ = self.anfrage("POST", weg, {}, GLEICH, sitzung=a)
             self.assertEqual((status, anmeldedienst.PERSON_KOPF in dict(kopf)), (200, True), weg)
         fremd = self.anfrage("POST", "/fremd/weg", {}, GLEICH)[::2]
         self.assertEqual(fremd[0], 401)
-        for weg in ("/Anmeldedienst/name", "//anmeldedienst/name", "/anmeldedienstX/name", "/anmeldedienst/../pfoertner/name", "/anmeldedienst.cssX"):
+        for weg in ("/Anmeldedienst/name", "//anmeldedienst/name", "/anmeldedienstX/name", "/anmeldedienst/../anmeldedienst/name", "/anmeldedienst.cssX"):
             self.assertEqual(self.anfrage("POST", weg, {}, GLEICH)[::2], fremd, weg)
             status, kopf, _ = self.anfrage("GET", weg)
             self.assertEqual((status, dict(kopf).get("Location")), (303, "/anmelden"), weg)
@@ -2243,28 +2347,28 @@ class ZweiNamenTest(KleinBasis):
         status, _, text = self.anfrage("POST", "/anmeldedienst/name", {"name": "Anna A"}, GLEICH, sitzung=a)
         self.assertEqual((status, json.loads(text)), (200, {"ok": True, "name": "Anna A"}))
         falsch = {"benutzer": "anna", "passwort": "falsch-falsch", "name": "Laptop"}
-        self.assertEqual(self.beide("POST", "/anmeldedienst/geraet", "/pfoertner/geraet", koerper=falsch)[1].get(KOPF_NEU), "anmeldung")
+        self.assertEqual(self.einmal("POST", "/anmeldedienst/geraet", koerper=falsch)[1].get(KOPF_NEU), "anmeldung")
         status, _, text = self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": "anna", "passwort": passwort("anna"), "name": "Laptop"})
         self.assertEqual(status, 200, text)
         geraet = json.loads(text)
         traeger = {"Authorization": "Bearer " + geraet["schluessel"]}
         self.assertEqual(self.anfrage("GET", "/api/ablage", kopf=traeger)[0], 200)
-        for methode, neu, _ in WEGE_PAARE:
+        for methode, neu in WEGE:
             status, kopf, _ = self.anfrage(methode, neu, {}, {**GLEICH, **traeger})
             self.assertEqual((status, dict(kopf).get(KOPF_NEU)), (401, "anmeldung"), neu)
         status, _, text = self.anfrage("GET", "/anmeldedienst/geraete", kopf=GLEICH, sitzung=a)
         self.assertEqual([g["id"] for g in json.loads(text)["geraete"]], [geraet["id"]])
         self.assertEqual(self.anfrage("POST", "/anmeldedienst/geraet-entfernen", {"id": geraet["id"]}, GLEICH, sitzung=a)[0], 200)
         status, kopf, _ = self.anfrage("GET", "/api/ablage", kopf=traeger)
-        self.assertEqual((status, dict(kopf).get(KOPF_NEU), dict(kopf).get(KOPF_ALT)), (401, "geraet-ungueltig", "geraet-ungueltig"))
+        self.assertEqual((status, dict(kopf).get(KOPF_NEU)), (401, "geraet-ungueltig"))
         status, _, text = self.anfrage("POST", "/anmeldedienst/admin/sperren", {"id": self.ids["ben"], "gesperrt": True}, GLEICH, sitzung=a)
         self.assertEqual((status, json.loads(text)), (200, {"ok": True}))
         self.assertTrue(next(p for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == "ben").get("gesperrt"))
 
-    def test_css_unter_beiden_namen_und_seiten_verlinken_den_neuen(self):
-        """GET /anmeldedienst.css und /pfoertner.css ohne Sitzung: 200 text/css, gleicher Inhalt. Die Seiten verlinken den neuen Namen."""
+    def test_css_und_seiten_verlinken_es(self):
+        """GET /anmeldedienst.css ohne Sitzung: 200 text/css. Die Seiten verlinken es."""
         self.starten("anna")
-        status, kopf, _ = self.beide("GET", *CSS_PAAR)
+        status, kopf, _ = self.einmal("GET", CSS)
         self.assertEqual((status, kopf["Content-Type"].split(";")[0]), (200, "text/css"))
         self.assertIn('href="/anmeldedienst.css"', self.anfrage("GET", "/anmelden")[2].decode())
 
@@ -2276,69 +2380,54 @@ class ZweiNamenTest(KleinBasis):
         self.assertIn("color-scheme: light dark;", css)
         self.assertIn('<meta name="color-scheme" content="light dark">', self.anfrage("GET", "/anmelden")[2].decode())
 
-    def test_dienst_setzt_keinen_der_beiden_koepfe(self):
-        """Schickt der Dienst einer Person einen der beiden Köpfe, kommt er beim Browser nicht an."""
+    def test_dienst_setzt_den_kopf_nicht(self):
+        """Schickt der Dienst einer Person den Kopf des Anmeldedienstes, kommt er beim Browser nicht an."""
         with open(self.app, encoding="utf-8") as f:
             ersatz = f.read()
-        mit_koepfen = ersatz.replace("self.send_response(200)\n", f'self.send_response(200)\n        self.send_header("{KOPF_NEU}", "x")\n'
-                                     f'        self.send_header("{KOPF_ALT}", "x")\n')
+        mit_koepfen = ersatz.replace("self.send_response(200)\n", f'self.send_response(200)\n        self.send_header("{KOPF_NEU}", "x")\n')
         self.assertNotEqual(mit_koepfen, ersatz)
         with open(self.app, "w", encoding="utf-8") as f:
             f.write(mit_koepfen)
         self.starten("anna")
         status, kopf, _ = self.anfrage("GET", "/api/version", sitzung=self.anmelden("anna"))
         self.assertEqual(status, 200)
-        self.assertFalse({KOPF_NEU.lower(), KOPF_ALT.lower()} & {n.lower() for n, _ in kopf})
+        self.assertFalse({KOPF_NEU.lower()} & {n.lower() for n, _ in kopf})
 
 
 class UmgebungTest(unittest.TestCase):
-    """umgebung_wert: je Name zuerst ANMELDEDIENST_<endung>, sonst PFOERTNER_<endung>, sonst die Vorgabe."""
+    """umgebung_wert: ANMELDEDIENST_<endung>, sonst die Vorgabe; andere Vorsilben liest der Dienst nicht (seit 14.12.2026)."""
 
-    def wert(self, endung, vorgabe="vorgabe", **umgebung) -> tuple:
-        """umgebung_wert in einer Umgebung nur mit umgebung -> (Wert, was auf stderr kam)."""
-        fehler = io.StringIO()
-        with mock.patch.dict(os.environ, ohne_dienst_umgebung(**umgebung), clear=True), contextlib.redirect_stderr(fehler):
-            return anmeldedienst.umgebung_wert(endung, vorgabe), fehler.getvalue()
+    def wert(self, endung, vorgabe="vorgabe", **umgebung) -> str:
+        """umgebung_wert in einer Umgebung nur mit umgebung."""
+        with mock.patch.dict(os.environ, ohne_dienst_umgebung(**umgebung), clear=True):
+            return anmeldedienst.umgebung_wert(endung, vorgabe)
 
-    def test_alt_neu_keiner(self):
-        """Nur alt, nur neu, keiner: der gesetzte Wert bzw. die Vorgabe, ohne Meldung."""
-        self.assertEqual(self.wert("PROXY", PFOERTNER_PROXY="alt-wert"), ("alt-wert", ""))
-        self.assertEqual(self.wert("PROXY", ANMELDEDIENST_PROXY="neu-wert"), ("neu-wert", ""))
-        self.assertEqual(self.wert("PROXY"), ("vorgabe", ""))
+    def test_gesetzt_oder_vorgabe(self):
+        self.assertEqual(self.wert("PROXY", ANMELDEDIENST_PROXY="neu-wert"), "neu-wert")
+        self.assertEqual(self.wert("PROXY"), "vorgabe")
+        self.assertEqual(self.wert("INTERN_HOST", anmeldedienst.INTERN_HOST, ANMELDEDIENST_INTERN_HOST=""), anmeldedienst.INTERN_HOST)
 
-    def test_leerer_neuer_name_gilt_als_nicht_gesetzt(self):
-        """Ein leerer neuer Name hebt keinen sicheren alten Wert auf (SICHER, PROXY, INTERN_HOST): Rückfall auf alt bzw. Vorgabe, ohne Meldung.
-        Ein leerer alter Name allein bleibt wie bisher ein Wert."""
-        self.assertEqual(self.wert("PROXY", ANMELDEDIENST_PROXY="", PFOERTNER_PROXY="alt-wert"), ("alt-wert", ""))
-        self.assertEqual(self.wert("SICHER", ANMELDEDIENST_SICHER="", PFOERTNER_SICHER="1"), ("1", ""))
-        self.assertEqual(self.wert("INTERN_HOST", anmeldedienst.INTERN_HOST, ANMELDEDIENST_INTERN_HOST=""), (anmeldedienst.INTERN_HOST, ""))
-        self.assertEqual(self.wert("INTERN_HOST", anmeldedienst.INTERN_HOST, PFOERTNER_INTERN_HOST=""), ("", ""))
-
-    def test_beide_verschieden_neu_gilt_meldung_ohne_werte(self):
-        """Beide gesetzt und verschieden: der neue gilt; die Meldung nennt beide Namen, aber keinen Wert. Gleiche Werte: keine Meldung."""
-        wert, meldung = self.wert("UEBERNAHME", ANMELDEDIENST_UEBERNAHME="geheim-neu", PFOERTNER_UEBERNAHME="geheim-alt")
-        self.assertEqual(wert, "geheim-neu")
-        self.assertIn("ANMELDEDIENST_UEBERNAHME", meldung)
-        self.assertIn("PFOERTNER_UEBERNAHME", meldung)
-        self.assertNotIn("geheim", meldung)
-        self.assertEqual(self.wert("UEBERNAHME", ANMELDEDIENST_UEBERNAHME="gleich", PFOERTNER_UEBERNAHME="gleich"), ("gleich", ""))
+    def test_fremde_vorsilbe_zaehlt_nicht(self):
+        """Ein Name mit anderer Vorsilbe und gleicher Endung (etwa die alte vor dem 14.12.2026) wird nicht gelesen."""
+        alt = os.path.splitext(anmeldedienst.PERSONEN_DATEI_ALT)[0].upper() + "_PROXY"
+        self.assertEqual(self.wert("PROXY", **{alt: "fremd", "ANMELDEDIENSTPROXY": "fremd"}), "vorgabe")
 
     def test_alle_namen_ueber_umgebung_wert(self):
         """Im Dienst liest nur umgebung_wert die Umgebung der Namen in UMGEBUNG_ENDUNGEN, für jeden genau eine Endung."""
         with open(DIENST_PY, encoding="utf-8") as f:
             quelle = f.read()
-        self.assertNotRegex(quelle, r"environ(\.get\(|\[)\s*[\"'](PFOERTNER|ANMELDEDIENST)_")
+        self.assertNotRegex(quelle, r"environ(\.get\(|\[)\s*[\"']ANMELDEDIENST_")
         self.assertEqual(set(re.findall(r'umgebung_wert\("(\w+)"', quelle)), UMGEBUNG_ENDUNGEN)
 
 
 class PersonenDateiTest(unittest.TestCase):
-    """Personenliste neu, sonst alt, ohne Umzug (E1); Befehlszeile und Dienst wählen dieselbe Datei; beide da: kein Start."""
+    """Personenliste anmeldedienst.json; eine Liste unter altem Namen wird einmal umbenannt; Befehlszeile und Dienst wählen dieselbe Datei; beide da: kein Start."""
 
     def setUp(self):
         """Leerer Datenordner."""
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        self.neu, self.alt = os.path.join(self.tmp, "anmeldedienst.json"), os.path.join(self.tmp, "pfoertner.json")
+        self.neu, self.alt = os.path.join(self.tmp, "anmeldedienst.json"), os.path.join(self.tmp, anmeldedienst.PERSONEN_DATEI_ALT)
 
     def anlegen(self, pfad, benutzer="anna") -> None:
         """Eine Person direkt in die Datei pfad."""
@@ -2358,13 +2447,24 @@ class PersonenDateiTest(unittest.TestCase):
         return pf.liste
 
     def test_wahl_der_datei(self):
-        """Keine Datei: die neue; nur alt: alt; nur neu: neu. Die Konstanten tragen die beiden Namen."""
-        self.assertEqual((anmeldedienst.PERSONEN_DATEI, anmeldedienst.PERSONEN_DATEI_ALT), ("anmeldedienst.json", "pfoertner.json"))
+        """Keine Datei: die neue; nur neu: neu. Die Konstante trägt den neuen Namen."""
+        self.assertEqual(anmeldedienst.PERSONEN_DATEI, "anmeldedienst.json")
         self.assertEqual((anmeldedienst.personen_datei(self.tmp), self.dienst_liste()), (self.neu, self.neu))
+        self.anlegen(self.neu)
+        self.assertEqual((anmeldedienst.personen_datei(self.tmp), self.dienst_liste()), (self.neu, self.neu))
+
+    def test_alte_liste_wird_einmal_umbenannt(self):
+        """Nur die Liste unter altem Namen (Bestand vor dem 23.11.2026): beim ersten Zugriff heißt sie anmeldedienst.json, Inhalt gleich,
+        die alte ist weg; ein zweiter Zugriff ändert nichts (Entscheidung des Entwicklers 14.12.2026, ohne Brücke)."""
         self.anlegen(self.alt)
-        self.assertEqual((anmeldedienst.personen_datei(self.tmp), self.dienst_liste()), (self.alt, self.alt))
-        os.replace(self.alt, self.neu)
+        with open(self.alt, "rb") as f:
+            inhalt = f.read()
+        self.assertEqual(anmeldedienst.personen_datei(self.tmp), self.neu)
+        self.assertFalse(os.path.exists(self.alt))
+        with open(self.neu, "rb") as f:
+            self.assertEqual(f.read(), inhalt)
         self.assertEqual((anmeldedienst.personen_datei(self.tmp), self.dienst_liste()), (self.neu, self.neu))
+        self.assertEqual([p["benutzer"] for p in anmeldedienst.personen_lesen(self.neu)], ["anna"])
 
     def test_beide_dateien_kein_start(self):
         """Beide Dateien: personen_datei, der Dienst und jeder Befehl verweigern (Rückgabe 1, Meldung nur mit Dateinamen); nichts wird geschrieben."""
@@ -2373,18 +2473,18 @@ class PersonenDateiTest(unittest.TestCase):
         with self.assertRaises(anmeldedienst.Ungueltig) as e:
             anmeldedienst.personen_datei(self.tmp)
         self.assertIn("anmeldedienst.json", str(e.exception))
-        self.assertIn("pfoertner.json", str(e.exception))
+        self.assertIn(anmeldedienst.PERSONEN_DATEI_ALT, str(e.exception))
         self.assertNotIn(self.tmp, str(e.exception))
         self.assertRaises(anmeldedienst.Ungueltig, self.dienst_liste)
         vorher = {}
-        for name in ("anmeldedienst.json", "pfoertner.json"):
+        for name in ("anmeldedienst.json", anmeldedienst.PERSONEN_DATEI_ALT):
             with open(os.path.join(self.tmp, name), "rb") as f:
                 vorher[name] = f.read()
         with mock.patch.object(anmeldedienst, "dienst") as dienst:
             for argv in ((), ("liste",), ("person-anlegen", "dora", os.path.join(self.tmp, "daten-dora"), "--passwort-beim-ersten-login")):
                 rueckgabe, _, fehler = self.befehl(*argv)
                 self.assertEqual(rueckgabe, 1, argv)
-                self.assertIn("pfoertner.json", fehler)
+                self.assertIn(anmeldedienst.PERSONEN_DATEI_ALT, fehler)
                 self.assertNotIn(self.tmp, fehler)
         dienst.assert_not_called()
         for name, inhalt in vorher.items():
@@ -2392,35 +2492,54 @@ class PersonenDateiTest(unittest.TestCase):
                 self.assertEqual(f.read(), inhalt, name)
 
     def test_befehl_und_dienst_dieselbe_datei(self):
-        """Bestand pfoertner.json: person-anlegen schreibt hinein, liste liest sie, der Dienst liest sie; keine zweite Liste.
-        Ohne Bestand schreibt der Befehl anmeldedienst.json, und der Dienst liest genau sie."""
+        """Bestand unter altem Namen: der erste Befehl benennt ihn um und schreibt in anmeldedienst.json, liste und Dienst lesen genau sie;
+        keine zweite Liste. Ohne Bestand schreibt der Befehl anmeldedienst.json, und der Dienst liest genau sie."""
         self.anlegen(self.alt)
         self.assertEqual(self.befehl("person-anlegen", "dora", os.path.join(self.tmp, "daten-dora"), "--passwort-beim-ersten-login")[0], 0)
-        self.assertEqual([p["benutzer"] for p in anmeldedienst.personen_lesen(self.alt)], ["anna", "dora"])
-        self.assertFalse(os.path.exists(self.neu))
+        self.assertEqual([p["benutzer"] for p in anmeldedienst.personen_lesen(self.neu)], ["anna", "dora"])
+        self.assertFalse(os.path.exists(self.alt))
         self.assertIn("dora", self.befehl("liste")[1])
-        self.assertEqual(self.dienst_liste(), self.alt)
-        os.remove(self.alt)
+        self.assertEqual(self.dienst_liste(), self.neu)
+        os.remove(self.neu)
         self.assertEqual(self.befehl("person-anlegen", "eva", os.path.join(self.tmp, "daten-eva"), "--passwort-beim-ersten-login")[0], 0)
         self.assertEqual(([p["benutzer"] for p in anmeldedienst.personen_lesen(self.neu)], self.dienst_liste()), (["eva"], self.neu))
 
     def test_temp_datei_folgt_der_liste(self):
-        """Beim Schreiben trägt die Temp-Datei den Namen der gewählten Liste (.anmeldedienst-… bzw. .pfoertner-…)."""
+        """Beim Schreiben trägt die Temp-Datei den Namen der Liste (.anmeldedienst-…)."""
         echt = tempfile.mkstemp
-        for pfad, vorsilbe in ((self.neu, ".anmeldedienst-"), (self.alt, ".pfoertner-")):
+        for pfad, vorsilbe in ((self.neu, ".anmeldedienst-"),):
             with mock.patch.object(anmeldedienst.tempfile, "mkstemp", side_effect=lambda **angaben: echt(**angaben)) as temp:
                 anmeldedienst.liste_schreiben(pfad, {"personen": []})
             self.assertEqual(temp.call_args.kwargs["prefix"], vorsilbe, pfad)
 
-    def test_daten_ordner_neuer_name_gewinnt(self):
-        """ANMELDEDIENST_DATEN gewinnt über PFOERTNER_DATEN: liste liest den Ordner des neuen Namens."""
-        anderer = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, anderer, True)
-        self.anlegen(os.path.join(anderer, "pfoertner.json"), "otto")
-        self.anlegen(self.alt)
-        aus = self.befehl("liste", PFOERTNER_DATEN=anderer)[1]
-        self.assertIn("anna", aus)
-        self.assertNotIn("otto", aus)
+    def test_lesen_und_schreiben_zugleich(self):
+        """Liest ein Faden die Liste, während ein anderer sie ersetzt, scheitert keiner (Windows verweigert os.replace und open kurz mit
+        PermissionError; in der Post ginge sonst still eine Anlage samt Mail verloren)."""
+        anmeldedienst.liste_schreiben(self.neu, {"personen": []})
+        ende, fehler = time.monotonic() + 1.5, []
+
+        def schleife(schritt):
+            """Wiederholt schritt bis zum Ende, merkt Fehler."""
+            while time.monotonic() < ende and not fehler:
+                try:
+                    schritt()
+                except OSError as e:
+                    fehler.append(repr(e))
+        faeden = [threading.Thread(target=schleife, args=(lambda: anmeldedienst.liste_lesen(self.neu),)),
+                  threading.Thread(target=schleife, args=(lambda: anmeldedienst.liste_schreiben(self.neu, {"personen": []}),))]
+        for f in faeden:
+            f.start()
+        for f in faeden:
+            f.join()
+        self.assertEqual(fehler, [])
+
+    def test_ersetzen_dauerhaft_verweigert(self):
+        """Bleibt os.replace gesperrt, kommt der Fehler nach der Frist an, und keine Temp-Datei bleibt liegen."""
+        with mock.patch.object(anmeldedienst.os, "replace", side_effect=PermissionError(13, "gesperrt")), \
+                mock.patch.object(anmeldedienst, "LISTE_ZUGRIFF_FRIST", 0.2):
+            with self.assertRaises(PermissionError):
+                anmeldedienst.liste_schreiben(self.neu, {"personen": []})
+        self.assertEqual([n for n in os.listdir(os.path.dirname(self.neu)) if n.startswith(".anmeldedienst-")], [])
 
 
 class StartzeileTest(unittest.TestCase):
@@ -2454,7 +2573,7 @@ class UmzugTest(unittest.TestCase):
 
     def test_umzug_bitgleich_mit_anschluss_und_admin(self):
         """Beide Ordner liegen bitgleich unter <ablage>/<id>, die Liste nennt sie; Anschluss, interner Anschluss, Admin, Passwort bleiben.
-        Alte Ordner, pfoertner.json und sitzungen.json bleiben unverändert liegen (Rückweg); die Sitzungen kommen mit."""
+        Alte Ordner, die alte Liste und sitzungen.json bleiben unverändert liegen (Rückweg); die Sitzungen kommen mit."""
         vorher = baum(self.tmp)
         self.umziehen()
         neu = {p["benutzer"]: p for p in self.neue_liste()["personen"]}
@@ -2494,6 +2613,14 @@ class UmzugTest(unittest.TestCase):
         self.assertIn(self.b["ida"]["kennung"], meldungen)
         self.assertIn(self.b["jonas"]["kennung"], meldungen)
         self.assertEqual((baum(self.tmp), sorted(os.listdir(self.tmp))), vorher)
+
+    def test_probe_benennt_alte_liste_nicht_um(self):
+        """--probe mit der Liste unter altem Namen (PERSONEN_DATEI_ALT) nennt beide Personen und lässt den Datenordner, auch den Dateinamen, wie er ist."""
+        os.replace(self.b["liste"], os.path.join(os.path.dirname(self.b["liste"]), anmeldedienst.PERSONEN_DATEI_ALT))
+        vorher = baum(self.tmp)
+        meldungen = "\n".join(self.umziehen(probe=True))
+        self.assertIn(self.b["jonas"]["kennung"], meldungen)
+        self.assertEqual(baum(self.tmp), vorher)
 
     def test_kaputte_kopie_laesst_alles_wie_vorher(self):
         """Weicht eine kopierte Datei ab (hier jonas' Datenbank), bricht der Umzug ab: keine Liste, kein Zielordner, kein Rest."""
@@ -2541,11 +2668,11 @@ class UmzugTest(unittest.TestCase):
                     self.umziehen(ports=[s.getsockname()[1]] if anschluss == 0 else [])
         self.assertEqual(baum(self.tmp), vorher)
 
-    def test_ziel_gleich_altem_datenordner_abgelehnt(self):
-        """Neben pfoertner.json darf keine anmeldedienst.json entstehen (sonst startet nichts mehr): Ziel = alter Datenordner wird abgelehnt."""
+    def test_ziel_gleich_datenordner_ist_fertig(self):
+        """Ziel = jetziger Datenordner mit anmeldedienst.json: nichts zu tun (wie nach einem Umzug), nichts ändert sich."""
         vorher = baum(self.tmp)
-        with self.assertRaises(anmeldedienst.Ungueltig):
-            anmeldedienst.umziehen(self.b["daten"], self.b["daten"], self.b["ablage"])
+        self.assertEqual(anmeldedienst.umziehen(self.b["daten"], self.b["daten"], self.b["ablage"]),
+                         [anmeldedienst.TEXT_UMZUG_FERTIG.format(liste=self.b["liste"])])
         self.assertEqual(baum(self.tmp), vorher)
 
     def test_fehler_nach_dem_festschreiben_behaelt_den_umzug(self):
@@ -2571,7 +2698,7 @@ class UmzugTest(unittest.TestCase):
             if os.fspath(pfad).endswith(anmeldedienst.PERSONEN_DATEI):
                 raise PermissionError(errno.EPERM, "chmod")
             echt(pfad, modus, *a, **kw)
-        with (mock.patch.dict(os.environ, {"PFOERTNER_PERSONEN": self.b["ablage"], "PORT": str(frei())}),
+        with (mock.patch.dict(os.environ, {"ANMELDEDIENST_PERSONEN": self.b["ablage"], "PORT": str(frei())}),
               mock.patch.object(anmeldedienst.os, "chmod", chmod), mock.patch("sys.stderr", fehler), mock.patch("builtins.print", wraps=print)):
             self.assertEqual(anmeldedienst.main(["umziehen", self.b["ziel"]], daten=self.b["daten"]), 1)
         self.assertIn("Umzug fertig", fehler.getvalue())
@@ -2579,7 +2706,7 @@ class UmzugTest(unittest.TestCase):
         self.assertEqual(len(self.neue_liste()["personen"]), 2)
 
     def test_ziel_mit_alter_liste_abgelehnt(self):
-        """Liegt im Ziel schon eine pfoertner.json (z. B. derselbe Ordner unter anderem Namen), lehnt der Umzug ab, auch bei --probe."""
+        """Liegt im Ziel schon eine Liste unter altem Namen (z. B. derselbe Ordner unter anderem Namen), lehnt der Umzug ab, auch bei --probe."""
         os.makedirs(self.b["ziel"])
         shutil.copyfile(self.b["liste"], os.path.join(self.b["ziel"], anmeldedienst.PERSONEN_DATEI_ALT))
         vorher = baum(self.tmp)
@@ -2608,13 +2735,13 @@ class UmzugTest(unittest.TestCase):
         self.assertEqual(baum(self.tmp), vorher)
 
     def test_befehl(self):
-        """Befehlszeile „umziehen <ziel> [--probe]“ mit PFOERTNER_PERSONEN und PORT; ohne Ziel 2, Regelverstoß 1."""
-        umgebung = {"PFOERTNER_PERSONEN": self.b["ablage"], "PORT": str(frei())}
+        """Befehlszeile „umziehen <ziel> [--probe]“ mit ANMELDEDIENST_PERSONEN und PORT; ohne Ziel 2, nichts zu tun 0."""
+        umgebung = {"ANMELDEDIENST_PERSONEN": self.b["ablage"], "PORT": str(frei())}
         with mock.patch.dict(os.environ, umgebung), mock.patch("builtins.print"):
             self.assertEqual(anmeldedienst.main(["umziehen", self.b["ziel"], "--probe"], daten=self.b["daten"]), 0)
             self.assertFalse(os.path.exists(self.b["ziel"]))
             self.assertEqual(anmeldedienst.main(["umziehen"], daten=self.b["daten"]), 2)
-            self.assertEqual(anmeldedienst.main(["umziehen", self.b["daten"]], daten=self.b["daten"]), 1)
+            self.assertEqual(anmeldedienst.main(["umziehen", self.b["daten"]], daten=self.b["daten"]), 0)
             self.assertEqual(anmeldedienst.main(["umziehen", self.b["ziel"]], daten=self.b["daten"]), 0)
         self.assertEqual(len(self.neue_liste()["personen"]), 2)
 
@@ -2631,7 +2758,7 @@ class ServerKopfTest(KleinBasis):
         sitzung = self.anmelden("anna")
         self.assertTrue(sitzung)
         faelle = {"Anmeldeseite": self.anfrage("GET", "/"), "health": self.anfrage("GET", "/health"),
-                  "unbekannter Weg": self.anfrage("GET", "/pfoertner/gibtsnicht"),
+                  "unbekannter Weg": self.anfrage("GET", "/anmeldedienst/gibtsnicht"),
                   "App weitergeleitet": self.anfrage("GET", "/api/version", sitzung=sitzung)}
         for name, (status, kopf, _) in faelle.items():
             with self.subTest(name, status=status):
@@ -2644,7 +2771,7 @@ class ServerKopfTest(KleinBasis):
 
 class ServerFundeTest(KleinBasis):
     """Prüfung Server 08.12.2026 (Nr. 28, 29, 33, 34, 35, 36): Neu anlegen, Sitzungs-Cookie unter HTTPS, Personenliste, /health, Köpfe."""
-    NEU = {"benutzer": "anna", "anzeige": "Andere A", "passwort": "geheim-123", "passwort2": "geheim-123"}
+    NEU = {"benutzer": "anna", "anzeige": "Andere A", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}
 
     def zaehlen(self, ziel, name):
         """Ersetzt anmeldedienst.<name> durch eine zählende Hülle um ziel -> Liste, die je Aufruf wächst."""
@@ -2660,7 +2787,7 @@ class ServerFundeTest(KleinBasis):
     def test_eigene_koepfe_nie_vom_browser(self):
         """Nr. 36: Personen-, Benutzer-, Code- und Dienstköpfe aus dem Browser kommen nie bei der App an (nur der Anmeldedienst setzt sie)."""
         fremd = [(k, "boese") for k in (anmeldedienst.PERSON_KOPF, anmeldedienst.BENUTZER_KOPF, anmeldedienst.CODE_KOPF,
-                                         anmeldedienst.KOPF_DIENST, anmeldedienst.KOPF_DIENST_ALT, anmeldedienst.PERSON_KOPF.upper())]
+                                         anmeldedienst.KOPF_DIENST, anmeldedienst.PERSON_KOPF.upper())]
         self.assertEqual(anmeldedienst.kopf_weitergeben([("Host", "x.example"), *fremd]), [("Host", "x.example")])
 
     def test_health_gemerkt(self):

@@ -49,7 +49,7 @@ class SpeicherVollWebApp(unittest.TestCase):
 
 def fehler_knoepfe(seite: str, status: int, anmelden: bool = False) -> str:
     """Knöpfe der Fehlerseite (fehlerKnoepfe aus grundlage.js, mit node) für die Seite seite und den Status der Antwort."""
-    prog = "\n".join([*(js_auszug(GRUNDLAGE, n) for n in ("esc", "kl", "NICHT_BEREIT_STATUS", "neuLadenKnopf", "fehlerKnoepfe")),
+    prog = "\n".join([*(js_auszug(GRUNDLAGE, n) for n in ("esc", "kl", "NAME_START", "NICHT_BEREIT_STATUS", "neuLadenKnopf", "fehlerKnoepfe")),
                       f"console.log(JSON.stringify(fehlerKnoepfe({{status: {status}, anmelden: {json.dumps(anmelden)}}}, {json.dumps(seite)})));"])
     return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
@@ -60,7 +60,7 @@ class FehlerseiteOhneSackgasse(unittest.TestCase):
 
     def test_uebersicht_bietet_neu_versuchen(self):
         k = fehler_knoepfe("start", 500)
-        self.assertIn('data-klick="zeigen"', k)               # „Zur Übersicht“ auf der Übersicht selbst ändert die Adresse nicht und tut nichts
+        self.assertIn('data-klick="zeigen"', k)               # „Zum Live-Stand“ auf dem Live-Stand selbst ändert die Adresse nicht und tut nichts
         self.assertNotIn('href="#/start"', k)
 
     def test_andere_seite_neu_versuchen_und_zur_uebersicht(self):
@@ -85,9 +85,8 @@ class AnmeldungAbgelaufenErkannt(unittest.TestCase):
 
     def test_api_kennzeichnet_die_401_des_anmeldedienstes(self):
         api = js_auszug(GRUNDLAGE, "api")
-        self.assertIn('r.status === 401 && [KOPF_DIENST, KOPF_DIENST_ALT].some(k => r.headers.get(k) === DIENST_ANMELDUNG)', api)
-        self.assertIn('const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner", DIENST_ANMELDUNG = "anmeldung";',
-                      GRUNDLAGE)
+        self.assertIn('r.status === 401 && r.headers.get(KOPF_DIENST) === DIENST_ANMELDUNG', api)
+        self.assertIn('const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", DIENST_ANMELDUNG = "anmeldung";', GRUNDLAGE)
 
 
 if __name__ == "__main__":

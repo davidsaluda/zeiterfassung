@@ -3,6 +3,7 @@
 und die Funde der Hüllen-Prüfung (Nr. 1, 3, 6, 7, 8, 9, 10, 11, 13).
 
 Quelltext-Prüfungen der Java-Hülle (kein Android im Testlauf) und echte Aufrufe der dünnen Python-Brücke in handy_start.py."""
+import base64
 import os
 import re
 import sys
@@ -16,6 +17,7 @@ from test_sicherheit_android import HAUPT, _block, _lesen, _ohne_kommentare, _ru
 
 JAVA = (HAUPT, "java", "de", "zeiterfassung", "app")
 GRADLE = os.path.join(HAUPT, "..", "..", "build.gradle")
+ALLES_BAUEN = os.path.join(HAUPT, "..", "..", "..", "..", "..", "alles_bauen.py")
 sys.path.insert(0, os.path.join(HAUPT, "python"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app"))
 import handy_start  # noqa: E402
@@ -129,6 +131,26 @@ class UpdateHuelle(unittest.TestCase):
 
     def test_api_an_python(self):
         self.assertRegex(_rumpf(self.haupt, "protected void onCreate("), r'"android", neu\.toString\(\), android\.os\.Build\.VERSION\.SDK_INT\)')
+
+
+class FundSelbsttestFremd(unittest.TestCase):
+    """Härtung S4 (Bericht I7): Die Launcher-Activity ist exportiert. Das Extra „selbsttest“ unterdrückt das Update beim Start;
+    es gilt darum nur in Debug- und Prüfbauten (Emulator-Bau von alles_bauen.py oder ungestempelte Prüfversion), sonst wird es übergangen."""
+
+    def test_extra_nur_in_pruefbauten(self):
+        rumpf = _rumpf(_java("MainActivity.java"), "private static boolean selbsttestGewuenscht(Intent i) {")
+        self.assertRegex(rumpf, r"if \(!\(BuildConfig\.DEBUG \|\| BuildConfig\.PRUEFBAU\)\) \{\s*return false;")
+
+    def test_pruefbau_nur_emulator_oder_pruefversion(self):
+        gradle = _lesen(GRADLE)
+        self.assertIn(r'buildConfigField "boolean", "PRUEFBAU", String.valueOf(project.hasProperty("emulator") || !(appVersion ==~ /\d{8}\.\d{4}/))', gradle)
+
+    @unittest.skipUnless(os.path.isfile(ALLES_BAUEN), "nur im Quellprojekt (die Weitergabe hat kein alles_bauen.py)")
+    def test_alles_bauen_nutzt_emulator_bau(self):
+        """Der Selbsttest von alles_bauen.py setzt das Extra und installiert dafür den Emulator-Bau (-Pemulator)."""
+        bauen = _lesen(ALLES_BAUEN)
+        self.assertIn('["-Pemulator"]', bauen)
+        self.assertIn('"--ez", "selbsttest", "true"', bauen)
 
 
 class PruefVersionCode(unittest.TestCase):
@@ -502,7 +524,7 @@ class FundWolkeFremdEntfernt(unittest.TestCase):
 
     def test_loeschen_vor_herunterladen(self):
         """Der Lösch-Zweig steht vor dem Herunterladen, sonst greift „lokal fehlt“ zuerst."""
-        self.assertLess(self.rumpf.index('merker.getString("ab:" + name, null)'), self.rumpf.index('new File(lokal, name + ".teil")'))
+        self.assertLess(self.rumpf.index('merker.getString("ab:" + name, null)'), self.rumpf.index('herunterladen(r, quelle, new File(lokal, name))'))
 
 
 class FundOrdnerFreigabe(unittest.TestCase):
@@ -512,6 +534,126 @@ class FundOrdnerFreigabe(unittest.TestCase):
         ergebnis = _rumpf(_java("MainActivity.java"), "protected void onActivityResult(")
         self.assertIn("releasePersistableUriPermission(", ergebnis)
         self.assertLess(ergebnis.index("releasePersistableUriPermission("), ergebnis.index("putString(ORDNER"))
+
+
+class UpdateSignaturHuelle(unittest.TestCase):
+    """Härtung H2 (Entscheidung des Entwicklers 14.12.2026): Die Hülle prüft vor dem Commit die Ed25519-Signatur über die SHA-256 genau der Bytes,
+    die sie in die Session schreibt. Python prüft immer (auch unter API 33), Java ab API 33 zusätzlich mit dem fest einkompilierten Schlüssel."""
+
+    def setUp(self):
+        """Liest Update.java ohne Kommentare und roh (die Schlüssel-Konstante steht im Code, nicht im Kommentar)."""
+        self.update = _java("Update.java")
+
+    def test_schluessel_wie_python(self):
+        treffer = re.search(r'static final String OEFFENTLICH = "([0-9a-f]{64})";', self.update)
+        self.assertIsNotNone(treffer, "Konstante OEFFENTLICH fehlt")
+        self.assertEqual(treffer.group(1), update.OEFFENTLICH.hex())
+        self.assertIn('private static final String X509_KOPF = "302a300506032b6570032100";', self.update)   # RFC 8410: SEQUENCE, OID 1.3.101.112, BIT STRING
+
+    def test_kein_pruefschluessel_in_der_huelle(self):
+        """Der Prüfschlüssel ist ein RFC-Testfall mit öffentlichem privatem Teil: in der Hülle wäre jede Signatur fälschbar."""
+        self.assertNotIn(update.PRUEF_OEFFENTLICH.hex(), _alle_java())
+
+    def test_nachricht_wie_python(self):
+        self.assertEqual(update.nachricht("V", "D", "S"), b"zeiterfassung-update/1\nV\nD\nS\n")
+        self.assertIn('static final String NACHRICHT_KOPF = "zeiterfassung-update/1";', self.update)
+        self.assertRegex(self.update, r'NACHRICHT_KOPF \+ "\\n" \+ version \+ "\\n" \+ datei \+ "\\n" \+ sha \+ "\\n";')
+
+    def test_summe_der_uebergebenen_bytes_vor_dem_commit(self):
+        rumpf = _rumpf(self.update, "static boolean installieren(")
+        self.assertIn("new DigestInputStream(new FileInputStream(datei)", rumpf)
+        self.assertLess(rumpf.index("kopieren("), rumpf.index("signiert("))
+        self.assertLess(rumpf.index("signiert("), rumpf.index(".commit("))
+        self.assertRegex(rumpf, r"if \(!signiert\(hex\(summe\.digest\(\)\)\)\) \{\s*throw new SignatureException")
+        self.assertRegex(rumpf, r"catch \(IOException \| GeneralSecurityException \| RuntimeException e\)")
+        self.assertIn("abandonSession(nummer)", rumpf.split("catch (")[1])
+
+    def test_python_prueft_immer_java_ab_api_33(self):
+        self.assertIn("static final int ED25519_AB = 33;", self.update)
+        rumpf = _rumpf(self.update, "private static boolean signiert(")
+        self.assertIn('callAttr("update_signatur", sha)', rumpf)
+        self.assertRegex(rumpf, r"if \(angaben == null\) \{\s*return false;")
+        # Größe vor jeder Abzweigung: Käme None doch als Objekt an, wirft asList und lehnt ab, statt unter API 33 durchzulassen
+        self.assertRegex(rumpf, r"if \(teile\.size\(\) != ANGABEN\) \{\s*return false;")
+        self.assertLess(rumpf.index("angaben.asList()"), rumpf.index("SDK_INT >= ED25519_AB"))
+        self.assertLess(rumpf.index("teile.size()"), rumpf.index("SDK_INT >= ED25519_AB"))
+        self.assertIn("bytes(teile.get(2).toString())", rumpf)
+        self.assertNotIn("toJava(", rumpf)
+        self.assertLess(rumpf.index('"update_signatur"'), rumpf.index("SDK_INT >= ED25519_AB"))
+        ed = _rumpf(self.update, "private static boolean ed25519(")
+        self.assertIn('KeyFactory.getInstance(ED25519)', ed)
+        self.assertIn('java.security.Signature.getInstance(ED25519)', ed)
+        self.assertIn('static final String ED25519 = "Ed25519";', self.update)
+
+    def test_ohne_ed25519_im_geraet_nur_python(self):
+        """Fehlt Ed25519 im Gerät (Verfahren oder Form des festen Schlüssels), bleibt die Python-Prüfung über dieselbe SHA-256; eine ungültige oder
+        kaputte Signatur lehnt ab (kein catch dafür)."""
+        rumpf = _rumpf(self.update, "private static boolean signiert(")
+        self.assertRegex(rumpf, r"catch \(NoSuchAlgorithmException \| InvalidKeySpecException e\)")
+        self.assertNotIn("InvalidKeyException", rumpf)
+        self.assertNotIn("SignatureException", rumpf)
+
+
+class HandyStartSignatur(unittest.TestCase):
+    """handy_start.update_signatur: prüft die Signatur des bereiten Pakets über die SHA-256 der Hülle (echtes Ed25519, Prüfschlüssel statt Release-Schlüssel)."""
+
+    VERSION, DATEI = "20261209.0300", "Zeiterfassung-Android.apk"
+
+    def setUp(self):
+        """Wegwerf-Datenordner, update_bereit mit Signatur über SHA_OK, Release-Schlüssel durch den Prüfschlüssel ersetzt."""
+        try:
+            from werkzeuge.bauen import signieren                                     # fehlt in der Weitergabe-Kopie
+            from werkzeuge.pruefen import update_spiegel
+        except ImportError:
+            self.skipTest("nur im Quellprojekt")
+        self.ordner = tempfile.TemporaryDirectory()
+        self.daten = self.ordner.name
+        self.sha = "ab" * 32
+        self.sig = signieren.signatur_roh(update_spiegel.PRUEF_PRIVAT, update.nachricht(self.VERSION, self.DATEI, self.sha))
+        self._bereit(base64.b64encode(self.sig).decode())
+        self.flicken = [mock.patch.object(update, "OEFFENTLICH", update.PRUEF_OEFFENTLICH),
+                        mock.patch.dict(handy_start._zustand, {"daten": self.daten}, clear=True)]
+        for f in self.flicken:
+            f.start()
+
+    def tearDown(self):
+        """Flicken zurück, Ordner weg."""
+        for f in reversed(self.flicken):
+            f.stop()
+        self.ordner.cleanup()
+
+    def _bereit(self, sig):
+        """Schreibt update_bereit mit der Signatur sig (Base64 oder None)."""
+        b = {"version": self.VERSION, "datei": self.DATEI, "sha256": self.sha, "groesse": 1}
+        if sig is not None:
+            b["sig"] = sig
+        sicherung.geraet_aendern(self.daten, update_bereit=b)
+
+    def test_gueltig(self):
+        self.assertEqual(handy_start.update_signatur(self.sha), [self.VERSION, self.DATEI, self.sig.hex()])
+
+    def test_andere_bytes_abgelehnt(self):
+        self.assertIsNone(handy_start.update_signatur("cd" * 32))
+
+    def test_falsche_signatur_abgelehnt(self):
+        self._bereit(base64.b64encode(b"\0" * 64).decode())
+        self.assertIsNone(handy_start.update_signatur(self.sha))
+
+    def test_ohne_signatur_abgelehnt(self):
+        self._bereit(None)
+        self.assertIsNone(handy_start.update_signatur(self.sha))
+
+    def test_release_schluessel_lehnt_pruefsignatur_ab(self):
+        with mock.patch.object(update, "OEFFENTLICH", bytes.fromhex("39bb2e3acaaa85cbfcf63086b0d285479af4cd8cefd0b0b0f84c48adf694be39")):
+            self.assertIsNone(handy_start.update_signatur(self.sha))
+
+    def test_ungueltige_summe_abgelehnt(self):
+        for sha in ("", "AB" * 32, "ab" * 31, None, 5):
+            self.assertIsNone(handy_start.update_signatur(sha), sha)
+
+    def test_vor_dem_start_none(self):
+        handy_start._zustand.clear()
+        self.assertIsNone(handy_start.update_signatur(self.sha))
 
 
 if __name__ == "__main__":

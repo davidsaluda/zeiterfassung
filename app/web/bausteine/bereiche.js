@@ -1,9 +1,10 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Bereiche der Navigation (aufbau.md 1 bis 3, 5): Seitenschlüssel bleiben, Bereiche und Reiter sind nur Darstellung. Dazu Weiterleitung alter Adressen
-// und die Zahl der offenen Zu-tun-Einträge am Symbol der Übersicht.
+// und die Zahl der offenen Zu-tun-Einträge am Symbol des Live-Stands.
 // Acht Bereiche in der gewünschten Reihenfolge (19.11.2026, 00:15); je Reiter [Seite, Beschriftung]. Eine Seite steht in genau einem Bereich.
-const BEREICHE = [["start", "Übersicht", [["start", "Übersicht"]]],
+// Der Name von start steht wie NAME_START (grundlage.js) als Text da, damit BEREICHE als JSON lesbar bleibt (tests/test_live_stand.py hält beide gleich).
+const BEREICHE = [["start", "Live-Stand", [["start", "Live-Stand"]]],
   ["zeit", "Zeit", [["tag", "Tag"], ["woche", "Woche"], ["monat", "Monat"], ["suche", "Suche"]]],
   ["homeoffice", "Homeoffice", [["horest", "Spielraum"], ["jahr", "Jahr"]]],
   ["abwesenheit", "Abwesenheit", [["urlaub", "Urlaub"], ["krank", "Krank"], ["sondertage", "Sondertage"]]],
@@ -28,7 +29,7 @@ const NAME_OHNE_HOMEOFFICE = "Jahr";                                   // Festle
 const MENUE_WEG = "Menü";                                             // Kopf-Knopf #menue am Handy, Anfang eines Wegs zu Bereichen außerhalb der Leiste
 const WEG_TRENNER = " → ";
 
-// Eintrag [Schlüssel, Name, Reiter] des Bereichs, in dem eine Seite steht; unbekannte Seite: Übersicht.
+// Eintrag [Schlüssel, Name, Reiter] des Bereichs, in dem eine Seite steht; unbekannte Seite: Live-Stand (start).
 function bereichVon(seite) {
   return BEREICHE.find(([, , reiter]) => reiter.some(([s]) => s === seite)) || BEREICHE[0];
 }
@@ -40,7 +41,7 @@ const seiteWeg = s => !Object.hasOwn(SEITEN, s) || navWeg(s);
 const reiterSichtbar = b => bereichEintrag(b)[2].filter(([s]) => !seiteWeg(s));
 // Bereich ohne sichtbaren Reiter: fehlt in Leiste, Seitenleiste und Menü.
 const bereichWeg = b => !reiterSichtbar(b).length;
-// Adresse beim Antippen eines Bereichs: zuletzt gewählter sichtbarer Reiter, sonst der Startreiter, sonst der erste sichtbare; ganz ohne Reiter die Übersicht.
+// Adresse beim Antippen eines Bereichs: zuletzt gewählter sichtbarer Reiter, sonst der Startreiter, sonst der erste sichtbare; ganz ohne Reiter der Live-Stand.
 function bereichZiel(b) {
   const sichtbar = reiterSichtbar(b).map(([s]) => s);
   const ziel = [REITER_ZULETZT[b], BEREICH_START[b]].find(s => sichtbar.includes(s)) || sichtbar[0];
@@ -88,7 +89,7 @@ function fensterTitel(seite) {
 // Link eines Bereichs für Seitenleiste und Tableiste (Alias-Adresse); den Text setzt navBeschriften, er hängt an Modus und Modulen.
 const navLink = b => `<a href="#/${b}" data-t="${b}">${sym(BEREICH_SYM[b])}<span class="nav-lang"></span><span class="nav-kurz" aria-hidden="true"></span></a>`;
 // Schreibt Name und Kurzname in einen Link aus navLink; mit Kurzname trägt der Link den vollen Namen für den Screenreader.
-// Die Übersicht hat keinen Kurznamen, ihr aria-label gehört der Zahl am Symbol.
+// Der Live-Stand hat keinen Kurznamen, sein aria-label gehört der Zahl am Symbol.
 function navBeschriften(a) {
   const b = a.dataset.t, kurz = bereichKurz(b);
   a.querySelector(".nav-lang").textContent = bereichName(b);
@@ -116,7 +117,7 @@ function adresseUmstellen() {
   if (ziel) history.replaceState(history.state, "", ziel);
 }
 
-// ---- Zu tun: gemerkte Wahl dieses Geräts und Zahl am Symbol der Übersicht (aufbau.md 5); in der Grundlage, weil Start und Rückkehr sie brauchen
+// ---- Zu tun: gemerkte Wahl dieses Geräts und Zahl am Symbol des Live-Stands (aufbau.md 5); in der Grundlage, weil Start und Rückkehr sie brauchen
 const ZUTUN_STUFEN = {rot: "Dringend", gelb: "Bald erledigen", info: "Hinweis"};
 // Liest eine gemerkte Liste oder Zuordnung dieses Geräts (JSON in speicher), bei Unsinn leer.
 const zutunGemerkt = (schluessel, leer) => { try { return JSON.parse(speicher.l(schluessel, "")) || leer; } catch (e) { return leer; } };
@@ -138,19 +139,19 @@ function zutunVersteckt(e) {
 const zutunSichtbar = antwort => (antwort?.eintraege || []).filter(e => e && ZUTUN_STUFEN[e.stufe] && typeof e.id === "string" && !zutunVersteckt(e));
 // Zahl am Symbol aus einer Antwort von GET /api/zutun.
 function zutunZahl(antwort) { zutunZahlSetzen(zutunSichtbar(antwort).length); }
-// Quote-Hinweise in „Zu tun“ und der Zeitraum ihrer Ampel-Kachel: steht die Kachel auf der Übersicht, fehlt der Hinweis (dieselbe Lage nicht zweimal).
+// Quote-Hinweise in „Zu tun“ und der Zeitraum ihrer Ampel-Kachel: steht die Kachel auf dem Live-Stand, fehlt der Hinweis (dieselbe Lage nicht zweimal).
 const ZUTUN_AMPEL = {"quote-monat": "monat", "quote-grenze": "jahr"};
 // Antwort von GET /api/zutun ohne die Quote-Hinweise der Zeiträume in ampeln (["monat", "jahr"], Ampel-Kachel sichtbar); ohne Antwort unverändert.
 function zutunOhneAmpel(antwort, ampeln) {
   if (!antwort) return antwort;
   return {...antwort, eintraege: (antwort.eintraege || []).filter(e => !ampeln.includes(ZUTUN_AMPEL[e?.id]))};
 }
-// Zeiträume, deren Ampel-Kachel auf der Übersicht steht und warnt (gelb oder rot; aus: unter „Kacheln anpassen“ ausgeblendete): nur deren Quote-Hinweis
+// Zeiträume, deren Ampel-Kachel auf dem Live-Stand steht und warnt (gelb oder rot; aus: unter „Kacheln anpassen“ ausgeblendete): nur deren Quote-Hinweis
 // wäre doppelt. Eine grüne Ampel sagt nichts zur Gefahr, dann bleibt der Hinweis in „Zu tun“.
 const ampelnWarnend = (qa, aus) => ["monat", "jahr"].filter(art => ["gelb", "rot"].includes(quoteAmpelWahl(qa, art)?.stufe) && !aus.includes("quotekarte_" + art));
 // Ob der Dienst die Karte „Erster Start“ anbietet (leere App, keine Demo, kein Synchronisieren, noch nicht erledigt); ohne Antwort: nein.
 const einrichtungOffen = () => api("GET", "/einrichtung").then(e => !!e?.zeigen, () => false);
-// Zahl am Symbol von jeder Seite aus, gezählt wie die Karte „Zu tun“ der Übersicht: während der Einrichtung keine (UX-Prüfung 05.12.2026),
+// Zahl am Symbol von jeder Seite aus, gezählt wie die Karte „Zu tun“ des Live-Stands: während der Einrichtung keine (UX-Prüfung 05.12.2026),
 // Quote-Hinweise ohne die, deren Ampel-Kachel dort warnt. Die Ampel wird nur gefragt, wenn ein Quote-Hinweis dabei ist.
 async function zutunZahlLaden() {
   const zt = await zutunLaden();
@@ -160,7 +161,7 @@ async function zutunZahlLaden() {
 }
 // Setzt die Zahl am Symbol auf n, aber nur, wenn die Karte „Zu tun“ zu sehen wäre: Modul aus oder unter „Kacheln anpassen“ ausgeblendet: keine Zahl.
 function zutunZahlSetzen(n) { zahlAmSymbol(zutunAn() ? n : 0); }
-// Setzt an „Übersicht“ in Tableiste und Seitenleiste ein Abzeichen mit n (nur als Zahl ausgegeben) und den Text für den Screenreader; bei 0 keins.
+// Setzt an „Live-Stand“ in Tableiste und Seitenleiste ein Abzeichen mit n (nur als Zahl ausgegeben) und den Text für den Screenreader; bei 0 keins.
 function zahlAmSymbol(n) {
   const zahl = Number(n) > 0 ? Number(n) : 0;
   document.querySelectorAll("#nav a[data-t=start], #seitennav a[data-t=start]").forEach(a => {
@@ -172,7 +173,7 @@ function zahlAmSymbol(n) {
 }
 
 // ---- Kacheln anpassen (Wunsch 22.11.2026, bis 24.11.2026 „Übersicht anordnen“): Karten zeigen oder ausblenden und ihre Reihenfolge, je Gerät (speicher, nicht im Profil, nicht synchronisiert).
-// „Heute“ mit der Stempeluhr bleibt fest oben; Einrichtung und Demo-Angebot davor auch. Hier, weil Übersicht und Einstellungen sie brauchen.
+// „Heute“ mit der Stempeluhr bleibt fest oben; Einrichtung und Demo-Angebot davor auch. Hier, weil Live-Stand und Einstellungen sie brauchen.
 const UEBERSICHT_SPEICHER = "ho_uebersicht";
 // Anordbare Karten in der Standardreihenfolge (Entscheidung des Entwicklers 24.11.2026: Heute | Diese Woche direkt unter der Heute-Karte, dann Gleitzeit;
 // dann Zu tun, die Quoten und der Rest; seit Plan 09.12.2026 (D2) Quote-Ampel und Ring je Zeitraum als eine Karte):

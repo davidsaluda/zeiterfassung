@@ -42,6 +42,7 @@ HINWEIS = {"desktop": "App beenden, die Zip in einen neuen Ordner entpacken und 
 ABSTAND = timedelta(days=30)                                 # Auftrag 19.11.2026: alle 30 statt 7 Tage
 ABSTAND_AUTO = timedelta(days=1)                             # mit Selbst-Update täglich (E4)
 VERSION_FORM = re.compile(r"\d{8}\.\d{4}", re.ASCII)          # wie urheber.VERSION (JJJJMMTT.HHMM): gleich lang, also als Text vergleichbar; ASCII: andere Ziffern lägen als Text über jeder Version
+SHA256_FORM = re.compile(r"[0-9a-f]{64}", re.ASCII)            # SHA-256 als Text, wie _sha256 sie schreibt
 TAG = re.compile(r"v?(" + VERSION_FORM.pattern + ")", re.ASCII)   # Form der Release-Tags (git: v20261118.1825)
 MAX_ANTWORT = 256 * 1024                                     # längere Antworten gelten als unlesbar
 ZEITLIMIT = 10                                               # Sekunden
@@ -542,6 +543,21 @@ def gepruefter_inhalt(daten: str, b: dict) -> bytes:
     if sig is None or not signatur.pruefen(_quelle()["schluessel"], sig, nachricht(b["version"], b["datei"], sha)):
         raise UpdateFehler("signatur")
     return inhalt
+
+
+def signiert(daten: str, sha256hex) -> list:
+    """Für die Android-Hülle direkt vor dem Commit: Trägt das bereite Paket mit der SHA-256 sha256hex (von der Hülle über genau die Bytes
+    gerechnet, die sie in die Session schreibt) eine gültige Ed25519-Signatur? Bindet so die Prüfung an die übergebenen Bytes; ein Tausch der Datei
+    nach bereit() wirkt nicht. -> [version, datei, signatur (hex)], damit die Hülle ab API 33 selbst nachprüft; sonst None
+    (kein Paket, keine oder falsche Signatur, Summe nicht in der Form 64 Kleinbuchstaben-Hex)."""
+    b = sicherung.geraet_lesen(daten).get("update_bereit")
+    if not isinstance(sha256hex, str) or not SHA256_FORM.fullmatch(sha256hex) or not isinstance(b, dict) or not isinstance(b.get("sig"), str) \
+            or not isinstance(b.get("version"), str) or not VERSION_FORM.fullmatch(b["version"]) or b.get("datei") not in DATEIEN.values():
+        return None
+    sig = _sig_lesen(b["sig"].encode("ascii", "replace"))
+    if sig is None or not signatur.pruefen(_quelle()["schluessel"], sig, nachricht(b["version"], b["datei"], sha256hex)):
+        return None
+    return [b["version"], b["datei"], sig.hex()]    # nur Texte: die Hülle braucht so keine Umwandlung von bytes
 
 
 def paket_pfad(daten: str) -> str:

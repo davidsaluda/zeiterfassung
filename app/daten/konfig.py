@@ -120,7 +120,11 @@ FEIERTAG_TAG = re.compile(r"(\d\d)-(\d\d)")                  # MM-TT eines jähr
 SCHALTJAHR = 2024                                            # Prüfjahr für MM-TT: so ist der 29.02. gültig (gilt dann nur in Schaltjahren)
 # Steuerzeichen und Nicht-Zeichen (wie regeln.STEUERZEICHEN für Notizen): hier, weil konfig nichts importiert und Namen eigener Feiertage prüft;
 # dazu die Bidi-Zeichen: Sie drehen die Leserichtung um, ein Text in Export oder Nachweis sähe dann anders aus, als er ist
-STEUERZEICHEN = re.compile("[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff\ufffe\uffff]")
+# dazu C1-Steuerzeichen (U+0080 bis U+009F, darunter U+0085), die Zeilentrenner U+2028/U+2029 und das Bidi-Zeichen U+061C: Sie brechen Zeilen um oder drehen den Text
+STEUERZEICHEN = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff\ufffe\uffff]")
+# Teil davon, der erst seit 14.12.2026 als Steuerzeichen gilt: Ältere Stände konnten ihn in Nachweis-Kopf und Namen freier Tage speichern,
+# Wiederherstellen und Synchronisieren bereinigen ihn deshalb (steuerzeichen_alt_bereinigen), statt die ganze Datei abzulehnen
+STEUERZEICHEN_SEIT_1412 = re.compile("[\x80-\x9f\u061c\u2028\u2029]")
 # Unsichtbare Formatzeichen (weiches Trennzeichen, Nullbreite-Leerzeichen, Wortverbinder, BOM) stecken oft in Text, der von einer Webseite kopiert wurde.
 # Sie werden still entfernt statt abgelehnt, damit eingefügter Text einfach funktioniert; die PDF-Schrift zeichnete U+00AD sonst als sichtbaren Bindestrich
 UNSICHTBAR = re.compile("[\u00ad\u200b\u2060\ufeff]")
@@ -428,7 +432,7 @@ def _ganze_zahl(k: str, v, gespeichert: bool) -> int:
 FELD_PRUEFUNGEN = {**dict.fromkeys(AUSWAHL_FELDER, _auswahl), **dict.fromkeys(JA_NEIN_FELDER, _ja_nein),
                    "module_aus": _module_aus, SALDO_NULL_AUS: _saldo_null_aus, "resturlaub_frist": _resturlaub_frist, "kappung_stichtag": _kappung_stichtag,
                    "arbeitstage": _arbeitstage, "pausen": lambda k, v, gespeichert: _pausen(v), "regelzeit": _regelzeit_feld,
-                   "feiertage_eigen": lambda k, v, gespeichert: _feiertage_eigen(v), "feiertage_aus": lambda k, v, gespeichert: _feiertage_aus(v, gespeichert),
+                   "feiertage_eigen": lambda k, v, gespeichert: _feiertage_eigen(v, gespeichert), "feiertage_aus": lambda k, v, gespeichert: _feiertage_aus(v, gespeichert),
                    "fasching_std": _fasching_std, "wochenstunden": _wochenstunden}
 
 
@@ -630,18 +634,25 @@ def startwerte_lesen(text) -> Startwerte:
     return startwerte_pruefen(werte)
 
 
-def _feiertage_eigen(v) -> list:
+def steuerzeichen_alt_bereinigen(text: str) -> str:
+    """Zeichen aus STEUERZEICHEN_SEIT_1412 zu Leerzeichen, Rand entfernt; ohne solche Zeichen bleibt der Text, wie er ist.
+    Andere Steuerzeichen bleiben stehen, damit die Prüfung danach sie weiter ablehnt (die konnte kein Stand speichern)."""
+    return STEUERZEICHEN_SEIT_1412.sub(" ", text).strip() if STEUERZEICHEN_SEIT_1412.search(text) else text
+
+
+def _feiertage_eigen(v, gespeichert: bool = False) -> list:
     """Jährliche eigene Feiertage [[MM-TT, Name], …] prüfen: höchstens FEIERTAGE_EIGEN_MAX, Tag im Schaltjahr gültig, kein Tag doppelt,
-    Name 1 bis FEIERTAG_NAME_MAX Zeichen ohne Steuerzeichen (Leerzeichen am Rand entfernt). Rückgabe nach Tag sortiert, sonst KonfigFehler."""
+    Name 1 bis FEIERTAG_NAME_MAX Zeichen ohne Steuerzeichen (Leerzeichen am Rand entfernt). Rückgabe nach Tag sortiert, sonst KonfigFehler.
+    gespeichert: Steuerzeichen im Namen werden zu Leerzeichen statt abgelehnt; alte Regeln kannten nicht alle (etwa U+2028), sonst fielen alle eigenen Feiertage weg."""
     if not isinstance(v, list) or len(v) > FEIERTAGE_EIGEN_MAX:
         raise KonfigFehler(f"Eigene Feiertage: Liste mit höchstens {FEIERTAGE_EIGEN_MAX} Tagen")
     r = {}
-    for e in v:
+    for nr, e in enumerate(v, 1):
         if not isinstance(e, (list, tuple)) or len(e) != 2 or not isinstance(e[0], str) or not isinstance(e[1], str):
             raise KonfigFehler("Eigene Feiertage: je Tag (MM-TT) und Name")
-        tag, name = e[0], e[1].strip()
+        tag, name = e[0], (STEUERZEICHEN.sub(" ", e[1]) if gespeichert else e[1]).strip()
         if not _monatstag_gueltig(tag):
-            raise KonfigFehler(f"Eigene Feiertage: {tag} ist kein Tag (MM-TT)")
+            raise KonfigFehler(f"Eigene Feiertage: Eintrag {nr} ist kein Tag (MM-TT)")   # ohne Echo: die Eingabe kann bis 8 MB lang sein
         if not 0 < len(name) <= FEIERTAG_NAME_MAX or STEUERZEICHEN.search(name):
             raise KonfigFehler(f"Eigene Feiertage: Name mit 1 bis {FEIERTAG_NAME_MAX} Zeichen, ohne Steuerzeichen")
         if tag in r:

@@ -1,6 +1,6 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-// ---- Karte „Zu tun“ (Auftrag 18.11.2026): Hinweise vom Rechenkern (GET /api/zutun), auf der Übersicht unter Heute und Quote
+// ---- Karte „Zu tun“ (Auftrag 18.11.2026): Hinweise vom Rechenkern (GET /api/zutun), auf dem Live-Stand unter Heute und Quote
 const ZUTUN_SPAETER_TAGE = 7;
 // Zahl und Einheit bleiben in einer Zeile („50,07 %“, „9 Tage“): geschütztes Leerzeichen statt Leerzeichen.
 const einheitFest = s => String(s).replace(/ /g, "\u00a0");
@@ -31,7 +31,7 @@ function zutunAlleTage() {
 }
 // Knopf zum Ziel eines Eintrags: Seite der App oder genau die Release-Seite bzw. eine Datei daraus aus ZUTUN_RELEASE_DATEIEN (neues Fenster, ohne Opener
 // und Referrer, die Adresse kommt aus der Konstante, nie aus der Antwort); sonst keiner.
-// Einträge zu einer neuen Version (mit e.version) bekommen dazu „Was ist neu?“: Seite der Version im Wiki, bei unlesbarer Nummer die Übersicht.
+// Einträge zu einer neuen Version (mit e.version) bekommen dazu „Was ist neu?“: Seite der Version im Wiki, bei unlesbarer Nummer die Seite Neuigkeiten im Wiki.
 // Hauptknopf (prim) nur mit haupt: höchstens einer je Karte (Design-Fund D1), sonst Nebenknopf.
 function zutunKnopf(e, haupt) {
   if (!e.knopf) return "";
@@ -128,7 +128,7 @@ const tagAbwesend = t => !!t.art && t.art !== "krank_dienst" && t.art in ARTEN;
 // Zeile „Saldo heute“ der Kachel Heute, zählt mit der laufenden Uhr (uebersichtLaufend).
 const saldoHeute = t => `<span class="etikett">Saldo heute</span> ${saldoLive("gz-saldo-tag", t.saldo_min || 0)}`;
 // Satz des Kerns („Bis 16:12 für dein Tagessoll“); mit Gehen-Zeit (Uhr läuft heute) mit id und Saldo ohne Uhr, damit uebersichtLaufend ihn beim
-// Erreichen des Solls auf „Tagessoll erreicht“ umschaltet, ohne die Übersicht neu zu zeichnen.
+// Erreichen des Solls auf „Tagessoll erreicht“ umschaltet, ohne den Live-Stand neu zu zeichnen.
 const zielSatz = (t, z) => z?.gehen ? `<span id="gz-ziel-tag" data-min="${t.saldo_min || 0}">${esc(z.satz)}</span>` : esc(z?.satz || "");
 // Fortschrittsbalken unter der großen Zahl (Plan 09.12.2026, D1): ist von soll Minuten, höchstens voll; nur ein Bild (aria-hidden), die Werte stehen als
 // Text daneben (ist zählt Auffüllung und Dienstbefreiung mit wie der Saldo, kann also über der gearbeiteten Zahl liegen). live: die laufende Uhr zählt mit (fortschrittLaufend in stempeluhr.js liest data-min und data-soll). Ohne Soll kein Balken.
@@ -189,7 +189,7 @@ function heuteLage(st, he, t, artInKachel) {
   if (he.soll_tag) return `<b class="gross">Noch nichts eingetragen</b><span>${modulAn("stempel") ? "Starte die Stempeluhr oder trage die Zeit nach." : "Trage die Zeit ein."}</span>`;
   return `<b class="gross">Heute ist frei</b><span>Kein Arbeitstag.</span>`;
 }
-// Karte „Heute“ oben auf der Übersicht (Hauptkarte, Plan 09.12.2026, D1): Datum, Lage, ein Hauptknopf Kommen bzw. „Gehen (14:32)“ (öffnet das Blatt; Uhrzeit von jetzt, gehenLaufend in stempeluhr.js hält sie aktuell),
+// Karte „Heute“ oben auf dem Live-Stand (Hauptkarte, Plan 09.12.2026, D1): Datum, Lage, ein Hauptknopf Kommen bzw. „Gehen (14:32)“ (öffnet das Blatt; Uhrzeit von jetzt, gehenLaufend in stempeluhr.js hält sie aktuell),
 // bei laufender Uhr „Pause“ (wie im Blatt, auch nicht bei vergessenem Gehen: gehenNachtragen; UX-Prüfung 05.12.2026), „Beginn korrigieren“ (nur wenn erlaubt), „Heute eintragen“, diese drei als Textknöpfe (leise); ohne Modul Stempeluhr ist „Heute eintragen“ der Hauptknopf.
 // Darunter bei laufender Uhr der Hinweis zur Pflichtpause (pausenleiste.js). artInKachel: Die Kachel Heute ist sichtbar und zeigt die Art (heuteLage).
 function heuteKarte(st, he, t, datum, artInKachel = false) {
@@ -199,7 +199,7 @@ function heuteKarte(st, he, t, datum, artInKachel = false) {
       <div class="knoepfe"><button class="prim"${md("stempel")} id="hk-gehen" ${kl("stempelBlatt")} aria-label="${esc(stempelKnopfName(st))}">${esc(stempelKnopf(st))}</button>${pause}${korrektur}<button class="${modulAn("stempel") ? "leise" : "prim"}" ${kl("heuteEintragen")} title="Heute eintragen (N)" aria-keyshortcuts="N">Heute eintragen</button></div>${st.laeuft ? pflichtHinweisHtml() : ""}</div>`;
 }
 
-// Quote-Karten der Übersicht (Plan 09.12.2026, D2; vorher je Zeitraum Ampel und Ring als zwei Kacheln): am Computer links Monat, rechts Jahr
+// Quote-Karten des Live-Stands (Plan 09.12.2026, D2; vorher je Zeitraum Ampel und Ring als zwei Kacheln): am Computer links Monat, rechts Jahr
 const QUOTE_KACHELN = ["quotekarte_monat", "quotekarte_jahr"];
 const QUOTE_KACHEL_NAME = "HO-Quote";                                   // Name des Links: „HO-Quote November“ (enthält das sichtbare „Quote November“)
 const QUOTE_TRENNER = " · ";
@@ -230,8 +230,18 @@ function quoteZahlenJahr(ja) {
   if (jp.status === "ueber") return [ende, [`${einheitFest(jp.reserve + " Std.")} zu viel HO`]];
   return [ende, [`${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})`, `Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\u00a0%`]];
 }
-// Gruppen der Übersicht (Plan 09.12.2026, D1): direkt aufeinander folgende Kacheln einer Gruppe stehen in einer Hülle, die start.css (Block „Layout
-// der Übersicht“) als Reihe setzt: Kennzahlen Heute, Woche, Gleitzeit; Quote Monat und Jahr; Konten Urlaub, Krank, Freizeitkonto als eine Karte.
+// Inhalt der beiden Quote-Karten (je [Ampel, Zahlen, Ring-Werte] für quoteKarte): mit laufender Uhr aus den Karten des Dienstes (qa.karte, qa.jahr.karte,
+// Auftrag 14.12.2026, E2), sonst aus Monat (mo), HO-Rest (ho) und Jahr (ja) der Seite; beide haben dieselbe Form wie diese Antworten.
+function startQuoteDaten(qa, mo, ho, ja) {
+  const km = qa?.karte, jl = qa?.jahr?.karte || ja, ml = km || mo;
+  return {monat: [quoteAmpelHtml(qa, "monat"), quoteZahlenMonat(ml, km || ho), [ml.summe.quote, ml.text.quote, ml.rot]],
+    jahr: [quoteAmpelHtml(qa, "jahr"), quoteZahlenJahr(jl), [jl.gesamt.quote, jl.text.quote, jl.rot, jl.jahr_prognose?.grenze]]};
+}
+// Teile der Quote-Karten für den Takt (quoteLiveSetzen): je Karte Ring (ersetzt), Ampel und Zeilen, aus startQuoteDaten.
+const startQuoteTeile = qd => Object.fromEntries(Object.entries(qd).flatMap(([art, [ampel, zahlen, werte]]) => [
+  [art + "-ring", [`#inhalt .quote.q-${art} .ring`, ring(...werte), true]], [art + "-ampel", [`#qk-${art}-w`, ampel]], [art + "-zeilen", [`#qk-${art}-z`, quoteZeilen(zahlen)]]]));
+// Gruppen des Live-Stands (Plan 09.12.2026, D1): direkt aufeinander folgende Kacheln einer Gruppe stehen in einer Hülle, die start.css (Block „Layout
+// des Live-Stands“) als Reihe setzt: Kennzahlen Heute, Woche, Gleitzeit; Quote Monat und Jahr; Konten Urlaub, Krank, Freizeitkonto als eine Karte.
 // Umsortiert wird nicht: Die Folge bleibt die der Anordnung (schmal, am Handy und für den Screenreader).
 const UEBERSICHT_GRUPPEN = {kennzahlen: ["tag", "woche", "gleitzeit"], quote: QUOTE_KACHELN, konten: ["urlaub", "krank", "freizeit"]};
 const GRUPPE_KARTE = {konten: "card kachel"};                         // Gruppen, die selbst als eine Karte erscheinen (ihre Kacheln ohne eigenen Rahmen)
@@ -254,7 +264,7 @@ function uebersichtReihe(teile, stand) {
   return html.join("");
 }
 
-// ---- Übersicht (Startseite der App)
+// ---- Live-Stand (Startseite der App)
 // ---- Erster Start (funktionen.md 6.1): Karte „Erster Start“ statt eines sperrenden Dialogs. Die Person kann weg und wiederkommen; Wahl und
 // Eingaben bleiben bis zum Neuladen in EINRICHTUNG. Schritt 0 fragt nach einem anderen Gerät, 1 Vorlage, 2 Bundesland, 3 Arbeitszeit, 4 Grenze, 5 Urlaub,
 // 6 seit wann (Usability 09.12.2026, U5: wer mitten im Jahr beginnt, fand die Startwerte nicht).
@@ -342,7 +352,7 @@ function einrichtungZeichnen() {
 function einrichtungWeiter() { const f = einrichtungSchritte(); einrichtungZeigen(f[f.indexOf(EINRICHTUNG.schritt) + 1] ?? f[0]); }
 // Zurück zum vorigen Schritt (vor dem ersten mit Zahl: Schritt 0).
 function einrichtungZurueck() { const f = einrichtungSchritte(); einrichtungZeigen(f[f.indexOf(EINRICHTUNG.schritt) - 1] ?? 0); }
-// Schließt die Einrichtung ab: Demo-Angebot neu fragen (es hängt an der Wahl), Übersicht neu.
+// Schließt die Einrichtung ab: Demo-Angebot neu fragen (es hängt an der Wahl), Live-Stand neu.
 async function einrichtungEnde(text) {
   EINRICHTUNG = null; DEMO = await api("GET", "/demo").catch(() => DEMO);
   if (text) toast(text);
@@ -402,23 +412,27 @@ function rundgangAngebot() {
 
 // Symbol (Regler) am Knopf „Kacheln anpassen“; nur Bild, der Name steht im Text.
 const ANPASSEN_SYMBOL = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>`;
-// Zeilen unter den Kranktagen der Übersicht: woraus sie bestehen (Startwerte nur, wenn es welche gibt), „Krank im Dienst“ getrennt, weil es kein Kranktag ist.
+// Zeilen unter den Kranktagen des Live-Stands: woraus sie bestehen (Startwerte nur, wenn es welche gibt), „Krank im Dienst“ getrennt, weil es kein Kranktag ist.
 // Eine Angabe je Zeile, keine bricht in sich um (am-stueck); nur zwischen „im Dienst“ und „(kein Kranktag)“ darf die schmale Kachel umbrechen.
 const krankKachelZusatz = kr => [kr.krank_start > 0 ? `${kr.krank_start} aus Startwerten` : "", `${kr.attest} mit Attest`, `${kr.im_dienst} im Dienst`]
   .filter(Boolean).map(t => `<span class="am-stueck">${t}</span>`).join("<br>") + ' <span class="am-stueck">(kein Kranktag)</span>';
-// Seite Übersicht: holt die Werte aller Kacheln gleichzeitig vom Dienst und baut daraus die Karten; eine überholte Anforderung liefert leer.
+// Seite Live-Stand: holt die Werte aller Kacheln gleichzeitig vom Dienst und baut daraus die Karten; eine überholte Anforderung liefert leer.
 async function seiteStart() {
   const mein = zeigenZaehler;                                         // Anforderung von zeigen(): eine überholte setzt DEMO nicht mehr
   const j = heute.getFullYear(), m = heute.getMonth() + 1;
   const [kwJ, kw] = kwJahr(heute);
+  // Gleichzeitig mit den anderen (Tempo C), fängt Fehler selbst ab. Beim allerersten Start (Einrichtung offen) ist die Abfrage einmal umsonst;
+  // gewollt hingenommen, damit der Alltag nicht auf /demo wartet (Entscheidung des Entwicklers 15.12.2026)
+  const qaLaden = quoteAmpelLaden(j, m);
   const [mo, ja, ho, wo, gz, kr, st, he, zt, jwAntwort, gv, dm] = await Promise.all([api("GET", `/monat/${j}/${m}`), api("GET", `/jahr/${j}`), api("GET", `/horest/${j}/${m}`),
     api("GET", `/woche/${kwJ}/${kw}`), api("GET", "/gleitzeit"), api("GET", `/krank/${j}`), api("GET", "/stempel"), api("GET", "/heute"), zutunLaden(),
-    api("GET", "/jahreswechsel").catch(() => null), gleitzeitVerlauf("woche", zeitHeuteIso(), true),   // nur Zusatz: ohne sie bleibt die Übersicht
+    api("GET", "/jahreswechsel").catch(() => null), gleitzeitVerlauf("woche", zeitHeuteIso(), true),   // nur Zusatz: ohne sie bleibt der Live-Stand
     api("GET", "/demo").catch(() => DEMO)]);   // jedes Mal neu: nach dem ersten Eintrag stimmen Demo-Karte und Einrichtung
   if (mein !== zeigenZaehler) return "";                              // zeigen() verwirft die Seite ohnehin
   DEMO = dm;
   const stempelZiel = hashTeile()[1] === "stempel";                    // Ziel „Gehen nachtragen“ aus „Zu tun“
-  window.nachher = () => { gzVerlaufEinpassen(); if (stempelZiel) { history.replaceState(history.state, "", "#/start"); stempelBlatt(); } };
+  const nachherSeite = () => { gzVerlaufEinpassen(); if (stempelZiel) { history.replaceState(history.state, "", "#/start"); stempelBlatt(); } };
+  window.nachher = nachherSeite;
   stempelDaten = st; stempelDaten.t0 = Date.now(); stempelAnzeige();
   const wahl = await einrichtungHtml();
   const stand = uebersichtLesen();
@@ -430,23 +444,23 @@ async function seiteStart() {
       <div class="knoepfe"><button class="prim" ${kl("demoStart")}>Mit Beispieldaten ausprobieren</button><a class="btn" href="#/einstellungen/arbeitszeit">Eigene Regeln einrichten</a></div></div>` : "";
   // Erster Start (UX-Prüfung 05.12.2026): vor der Einrichtung nur sie, das Demo-Angebot und die Karte Heute; Salden, Ampeln und Zu tun verunsicherten nur.
   if (wahl) { zutunZahlSetzen(0); return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`; }
-  const qa = await quoteAmpelLaden(j, m);
+  const qa = await qaLaden, qd = startQuoteDaten(qa, mo, ho, ja);
+  // Takt erst nach dem Einsetzen der Seite (window.nachher), sonst schriebe er noch ins alte DOM
+  window.nachher = () => { nachherSeite(); if (!einOrt() && mein === zeigenZaehler) quoteLiveSetzen(j, m, qa, q => startQuoteTeile(startQuoteDaten(q, mo, ho, ja))); };
   const ztSicht = zutunOhneAmpel(zt, ampelnWarnend(qa, stand.aus));
   zutunZahl(ztSicht);
   gehenVergessenPruefen();                                            // nicht neben der Karte „Erster Start“ (die Grundlage sieht sie erst nach dem Zeichnen)
-  const u = ja.urlaub, jp = ja.jahr_prognose;
+  const u = ja.urlaub;
   const teile = {
-    quotekarte_monat: quoteKarte("monat", [`Quote ${MONATE[m - 1]}`, mitGrenze() ? "horest" : "monat", `${QUOTE_KACHEL_NAME} ${MONATE[m - 1]}`],
-      quoteAmpelHtml(qa, "monat"), quoteZahlenMonat(mo, ho), [mo.summe.quote, mo.text.quote, mo.rot]),
-    quotekarte_jahr: quoteKarte("jahr", [`Quote ${j}`, "jahr", `${QUOTE_KACHEL_NAME} ${j}`], quoteAmpelHtml(qa, "jahr"), quoteZahlenJahr(ja),
-      [ja.gesamt.quote, ja.text.quote, ja.rot, jp?.grenze]),
+    quotekarte_monat: quoteKarte("monat", [`Quote ${MONATE[m - 1]}`, mitGrenze() ? "horest" : "monat", `${QUOTE_KACHEL_NAME} ${MONATE[m - 1]}`], ...qd.monat),
+    quotekarte_jahr: quoteKarte("jahr", [`Quote ${j}`, "jahr", `${QUOTE_KACHEL_NAME} ${j}`], ...qd.jahr),
     zutun: zutunKarte(ztSicht),                                                                         // enthält auch „Attest fehlt“ (früher eigene Warnung hier)
     jahreswechsel: jahreswechselKarte(jwAntwort),
     tag: heuteKachel(tagHeute, wo.tagesziel),
     woche: wocheKachel(wo, kw),
     gleitzeit: gleitzeitKachel(gz, gv),
     urlaub: urlaubKachel(u),
-    freizeit: kachel("Freizeitkonto", `<span class="saldo ${saldoKlasse(gz.freizeit_min)}">${gz.freizeit}</span>`, FREIZEIT_TEXT, "sondertage", "", "freizeit"),
+    freizeit: kachel("Freizeitkonto", freizeitStand(gz.freizeit_min, gz.freizeit), FREIZEIT_TEXT, "sondertage", "", "freizeit"),
     krank: kachel("Krank " + j, einheitFest(tage(kr.kranktage)), krankKachelZusatz(kr), "krank", "", "krank"),
   };
   return `<div class="dash">

@@ -120,7 +120,8 @@ class MonatRaster(unittest.TestCase):
         monat = block(lesen("app.js"), "async function seiteMonat()")
         self.assertIn('segHtml([["kalender", "Raster"], ["liste", "Liste"]], ansicht', monat)        # Baustein seit 25.11.2026: Raster vor Liste
         self.assertNotIn('"Kalender"]', monat)
-        self.assertIn('ansicht === "kalender" ? rasterHtml(m, heuteIso)', monat)
+        self.assertIn('ansicht === "kalender" ? raster : liste', monat)
+        self.assertIn('ansicht === "kalender" ? rasterHtml({...m, tage}, heuteIso)', block(lesen("app.js"), "function monatLive("))   # mit der laufenden Uhr (Auftrag 14.12.2026)
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -130,7 +131,7 @@ class MonatWerte(unittest.TestCase):
     def test_keine_eigene_liste_abwesender_arten(self):
         js = lesen("app.js")
         self.assertNotIn("ABWESEND", js)
-        self.assertIn("tagZeileHtml(z, heuteIso, saldoKlasse, false, true)", block(js, "async function seiteMonat()"))   # Tageszeile der Woche, rechts das Soll (25.11.2026)
+        self.assertIn("tagZeileHtml(z, heuteIso, saldoKlasse, false, true)", block(js, "function monatListeHtml("))   # Tageszeile der Woche, rechts das Soll (25.11.2026)
         self.assertIn("z.soll_konto_min > 0", block(js, "function tagZeileHtml("))
         self.assertIn("zeitText(z.ist_soll_min)", block(js, "function tagZeileHtml("))
 

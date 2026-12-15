@@ -33,7 +33,7 @@ function freizeitListe(f, art, titel) {
 }
 // Karte „Freizeitkonto“ (Auftrag 29.11.2026): Stand heute, Startsaldo mit Weg zu „Stand festlegen“, Listen seit Beginn der Konten.
 function freizeitKarte(f) {
-  return karteMitTitel("so-frei-t", "Freizeitkonto", `${wertZeile("Verfügbar (heute)", `<span class="saldo ${saldoKlasse(f.verfuegbar_min)}">${esc(f.verfuegbar)}</span>`)}
+  return karteMitTitel("so-frei-t", "Freizeitkonto", `${wertZeile("Verfügbar (heute)", freizeitStand(f.verfuegbar_min, f.verfuegbar))}
     ${wertZeile("Startsaldo", esc(f.start))}
     <div class="knoepfe"><a class="btn" href="${STAND_WEG}">Stand festlegen</a></div>
     <p class="hinweis">Arbeit an Samstagen, Sonntagen und Feiertagen kommt aufs Freizeitkonto. Abbauen kannst du es mit der Art „Freizeitausgleich“. Die Listen zeigen alles seit Beginn der Erfassung.</p>

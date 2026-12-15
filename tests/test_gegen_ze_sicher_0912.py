@@ -215,7 +215,7 @@ class S6KeinCodeImDienstLog(unittest.TestCase):
 
     def test_start_nennt_keinen_code(self):
         """Rot bis S6: die Meldungen von Übernahme und Nachtrag enthielten den Code."""
-        umgebung = {"PFOERTNER_UEBERNAHME": f"anna={self.alt}/anna", "PFOERTNER_PERSONEN": self.personen}
+        umgebung = {"ANMELDEDIENST_UEBERNAHME": f"anna={self.alt}/anna", "ANMELDEDIENST_PERSONEN": self.personen}
         with mock.patch.dict(os.environ, umgebung), mock.patch.object(anmeldedienst, "UEBERNAHME_VORGABE", self.alt), \
                 mock.patch.object(anmeldedienst, "Anmeldedienst", side_effect=RuntimeError("Halt")), \
                 contextlib.redirect_stdout(io.StringIO()) as aus, contextlib.redirect_stderr(io.StringIO()) as fehler:
@@ -454,16 +454,23 @@ class S11KoppelnAbrufeBegrenzt(unittest.TestCase):
         return anschluesse._freigabe["dienst"].server_address[1]
 
     @staticmethod
-    def abruf(port, methode="GET", kopf=None) -> int:
-        """GET (oder methode) auf /api/ablage/koppeln -> Status."""
+    def anfrage(port, methode="GET", kopf=None, abfrage="") -> tuple:
+        """methode auf /api/ablage/koppeln[?abfrage] -> (Status, Körper)."""
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         try:
-            c.request(methode, "/api/ablage/koppeln", headers={"Host": f"127.0.0.1:{port}", **(kopf or {})})
+            c.request(methode, "/api/ablage/koppeln" + abfrage, headers={"Host": f"127.0.0.1:{port}", **(kopf or {})})
             r = c.getresponse()
-            r.read()
-            return r.status
+            return r.status, r.read()
         finally:
             c.close()
+
+    def abruf(self, port, methode="GET", kopf=None) -> int:
+        """Abruf des Pakets wie das neue Gerät (GET: Herausforderung, dann mit Nachweis seit H1) oder methode -> Status."""
+        if methode != "GET":
+            return self.anfrage(port, methode, kopf)[0]
+        zufall = json.loads(self.anfrage(port)[1])["zufall"]
+        nachweis = sicherung.koppel_nachweis(kopplung._kopplung.get("schluessel", b""), zufall)
+        return self.anfrage(port, abfrage=f"?zufall={zufall}&nachweis={nachweis}")[0]
 
     def test_vierter_abruf_ist_404(self):
         """Rot bis S11: heute beliebig oft 200."""
@@ -473,7 +480,7 @@ class S11KoppelnAbrufeBegrenzt(unittest.TestCase):
         self.assertEqual(self.abruf(port), 404)
 
     def test_meldung_nennt_den_neuen_code(self):
-        """Nacharbeit S11: Auch Tippfehler verbrauchen Abrufe; die Meldung beim Annehmen nennt die Grenze und den Ausweg (neuer Code)."""
+        """Nacharbeit S11: Die Meldung beim Annehmen nennt die Grenze und den Ausweg (neuer Code); seit H1 verbrauchen Tippfehler keine Abrufe mehr."""
         self.assertIn("dreimal", kopplung.TEXT_KEINE_ANTWORT)
         self.assertIn("neuen Code", kopplung.TEXT_KEINE_ANTWORT)
 
@@ -496,7 +503,7 @@ class S11KoppelnAbrufeBegrenzt(unittest.TestCase):
 # --- S12: HSTS nur unter HTTPS, ohne includeSubDomains ---------------------------------------------------------------------------
 
 class S12Hsts(KleinBasis):
-    """Strict-Transport-Security im Anmeldedienst nur, wenn er HTTPS kennt (PFOERTNER_SICHER oder X-Forwarded-Proto vom eingetragenen Proxy)."""
+    """Strict-Transport-Security im Anmeldedienst nur, wenn er HTTPS kennt (ANMELDEDIENST_SICHER oder X-Forwarded-Proto vom eingetragenen Proxy)."""
 
     def kopf(self, pfad="/anmelden", **kw) -> list:
         """Werte des HSTS-Kopfs der Antwort auf GET pfad."""
@@ -541,6 +548,27 @@ class S13GradlePruefsummen(unittest.TestCase):
         self.assertIsNotNone(zxing, "com.google.zxing:core 3.5.4 fehlt")
         self.assertRegex(zxing[1], r'<sha256\s+value="[0-9a-f]{64}"')
         self.assertIn("chaquo", xml.lower())                                   # auch das Python-Plugin ist festgelegt
+
+    @unittest.skipUnless(os.path.isfile(DATEI), "S13 blockiert: verification-metadata.xml noch nicht erzeugt")
+    def test_signaturen_geprueft_ohne_schluesselserver(self):
+        """H3: verify-signatures an, vertraute Schlüssel festgelegt, Schlüssel aus dem Schlüsselbund im Projekt statt vom Schlüsselserver."""
+        with open(self.DATEI, encoding="utf-8") as f:
+            xml = f.read()
+        self.assertRegex(xml, r"<verify-signatures>\s*true\s*</verify-signatures>")
+        self.assertRegex(xml, r'<trusted-key\s+id="[0-9A-Fa-f]{16,40}"', "keine vertrauten Schlüssel eingetragen")
+        self.assertRegex(xml, r'<key-servers\s+enabled="false"\s*/>', "der Bau darf keinen Schlüsselserver fragen")
+        schluessel = os.path.join(os.path.dirname(self.DATEI), "verification-keyring.keys")
+        self.assertTrue(os.path.isfile(schluessel), "verification-keyring.keys fehlt")
+
+    def test_schluesselbund_ohne_mailadressen(self):
+        """Die Weitergabe bricht bei Mail-Adressen ab; die uid-Zeilen, die Gradle beim Export dazuschreibt, müssen raus."""
+        try:
+            from werkzeuge.bauen import weitergabe_bauen
+        except ImportError:                                                      # fehlt in der Weitergabe-Kopie
+            self.skipTest("nur im Quellprojekt")
+        rel = "mobil/android/gradle/verification-keyring.keys"
+        with open(os.path.join(STAMM, rel), "rb") as f:
+            self.assertEqual(weitergabe_bauen.zeilen_funde(rel, f.read()), [])
 
     def test_in_optimierung_eingetragen(self):
         """CLAUDE.md: jedes Bauwerkzeug mit Name, Version und Quelle in OPTIMIERUNG.md."""

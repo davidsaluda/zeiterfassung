@@ -199,12 +199,21 @@ def _tag_von(db, d: date):
 def _zuwachs(db, b: datetime, art: str) -> tuple:
     """([Zuwachs des Tagesist, wenn „Gehen“ in Minute i nach dem Beginn bucht] bis zum letzten möglichen Gehen, gebuchtes Ist des Tages).
     Gerechnet mit der Tagesrechnung (regeln.tag_rechnen) über alle Einträge des Tages wie stop; schneidet die Uhr schon gebuchte Zeit, zählen nur
-    die freien Minuten (_laufend), wo stop ablehnt."""
+    die freien Minuten (_laufend), wo stop ablehnt.
+    Gemerkt bis zum nächsten Schreiben (db._merken) je Regelstand: Jede Abfrage mit laufender Uhr (Stempeluhr, Woche, Kommen) brauchte sonst je
+    Gehen-Minute eine Tagesrechnung. Schlüssel ist die echte Minute k statt b, weil b in der doppelten Herbststunde je Aufrufer verschieden aussieht."""
     tag = b.date()
+    k = _achse(tag, b)
+    zuwachs, gebucht = db._merken(("zuwachs", tag, k, art, konfig.regelstand_nr()), lambda: _zuwachs_rechnen(db, tag, k, art))
+    return list(zuwachs), gebucht
+
+
+def _zuwachs_rechnen(db, tag: date, k: int, art: str) -> tuple:
+    """_zuwachs ohne Merken: Uhr seit der echten Minute k des Tages tag."""
     alt = _tag_von(db, tag)
     bisher, frei = _bisher(db, alt), bool(alt and alt.freigabe)
     gebucht = alt.ho + alt.dst if alt else 0
-    k, achse = _achse(tag, b), achse_von(tag)
+    achse = achse_von(tag)
     ende = _letztes_gehen(tag, k)
     belegt = _gebucht_um(db, tag)
     return [sum(e[4] for e in regeln.tag_rechnen(bisher + _laufend(belegt, art, k, g), tag, frei, achse)[0]) - gebucht for g in range(k, ende + 1)], gebucht
@@ -267,7 +276,8 @@ def _laufend(belegt: list, art: str, k: int, g: int) -> list:
 def _live(db, b: datetime, art: str) -> dict:
     """Live-Angaben der laufenden Uhr mit Beginn b (mit oder ohne Versatz; Pausenregel Punkt 7): live = Stücke [echte Minute ab Beginn, Zuwachs, Steigung 0 oder 1], aus denen
     die Oberfläche den Zuwachs des Tagesist für jede Minute abliest (was „Gehen“ jetzt buchen würde); konto_live = Stücke ebenso für die Änderung des
-    Gleitzeit-Kontos (woche.konto_zuwachs, Kachel „Gleitzeit“ der Übersicht); soll_erreicht_um (Tagessoll des Tages des
+    Gleitzeit-Kontos (woche.konto_zuwachs, Kachel „Gleitzeit“ der Übersicht), freizeit_live ebenso für das Freizeitkonto (woche.freizeit_zuwachs:
+    an freien Tagen wie das Ist, sonst Steigung 0); soll_erreicht_um (Tagessoll des Tages des
     Beginns mit Auffüllung „Krank im Dienst“, leer an Tagen ohne Soll) und grenze_10h_um (netto an der Tagesgrenze, vor regeln.KAPPZEIT_AB
     10 Stunden) als ISO-Zeitpunkt der Wanduhr ohne Versatz; schon erreicht = Beginn, leer, wenn nicht mehr erreichbar (Ende der Regelarbeitszeit, 23:59 ohne Regel
     stempel_mitternacht, Tagesgrenze aus). Keine Fehler."""
@@ -278,7 +288,9 @@ def _live(db, b: datetime, art: str) -> dict:
     eigene, abschnitte = db.eigene_frei_tage(tag.year), db.abschnitte()
     grenze = regeln.tagesgrenze(tag)
     soll = woche.soll_tag(tag, t, eigene, abschnitte) > 0
-    return {"live": _stuecke(zuwachs), "konto_live": _stuecke(woche.konto_zuwachs(db, tag, zuwachs)), "soll_erreicht_um": _erreicht_um(b, zuwachs, -woche.saldo_tag(tag, t, eigene, abschnitte)) if soll else "",
+    daten = (t or regeln.Tag(tag), eigene, abschnitte)                    # schon gelesen: woche.tag_daten nicht noch einmal je Anfrage
+    return {"live": _stuecke(zuwachs), "konto_live": _stuecke(woche.konto_zuwachs(db, tag, zuwachs, daten)),
+            "freizeit_live": _stuecke(woche.freizeit_zuwachs(db, tag, zuwachs, daten)), "soll_erreicht_um": _erreicht_um(b, zuwachs, -woche.saldo_tag(tag, t, eigene, abschnitte)) if soll else "",
             "grenze_10h_um": _erreicht_um(b, zuwachs, grenze - gebucht) if grenze else "", "pflichtpause": _pflicht_stufen(db, b, art)}
 
 

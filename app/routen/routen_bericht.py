@@ -18,7 +18,7 @@ from daten import sicherung
 from daten import stempel
 from daten import update
 from kern import zutun
-from daten.db import nacht_fehler, sicherung_stand
+from daten.db import nacht_fehler, probe_fehler, sicherung_stand
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _datum, _jahr
 
 ISO_DATUM = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -174,6 +174,7 @@ class BerichtRouten:
             nacht = sicherung_stand(os.path.join(self.daten_ordner, "sicherung"))
             daten.append(nacht["zeit"] if nacht else "")
             stand["nachtsicherung_fehler"] = nacht_fehler(os.path.join(self.daten_ordner, "sicherung"))
+            stand["probe_fehler"] = probe_fehler(os.path.join(self.daten_ordner, "sicherung"))
             stand["geraet_kaputt"] = g["geraet_kaputt"]
         stand["letzte_sicherung"] = max((d[:10] for d in daten if d), default="")
         return stand

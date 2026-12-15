@@ -1,8 +1,8 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-// Zustände der Seite start (Übersicht) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
+// Zustände der Seite start (Live-Stand) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {EINGERICHTET, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_NUR_MINUS, GZ_NUR_PLUS, GZ_OHNE_GRENZEN, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
+import {EINGERICHTET, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_NUR_MINUS, GZ_NUR_PLUS, GZ_OHNE_GRENZEN, QUOTE_LIVE, QUOTE_LIVE_TAKT, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_AUS, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
 import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
@@ -12,6 +12,29 @@ const SERVER_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip"
 // sättigt den Verlauf zusätzlich, mit 1,39 war die Pille im Bild kaum zu sehen; gemessen jetzt mindestens 1,78, Grenze 1,6. Hell mindestens 1,28 (Orange:
 // heller Ton nah am weißen Glas, dort trägt vor allem der Farbton); mehr Tönung drückte die blaue Schrift unter 4,5:1, Grenze 1,25.
 const PILLE_ABHEBUNG = {dunkel: 1.6, hell: 1.25};
+// Live-Zeichen im Kopf (Auftrag Z4, 14.12.2026): Punkt „läuft mit“ neben dem Titel der Übersicht, solange die Uhr seit heute läuft. Prüft Text, Vorlesetext ohne
+// aria-live, ganze Pixel, Ruhe bei reduzierter Bewegung (die Prüfung stellt sie immer ein), Kontrast (Text 4,5:1, Punkt 3:1 gegen den Grund) und die Lage rechts
+// vom Titel in dessen Zeile (bei großer Schrift darf er unter den Titel rutschen, nur nicht aus dem Kopf ragen).
+const LIVE_PUNKT_PRUEFEN = `const p = document.querySelector("#live-punkt"), t = document.querySelector("#titel");
+    if (!p || p.hidden || !p.offsetWidth) throw new Error("Punkt „läuft mit“ fehlt bei laufender Uhr");
+    if (p.closest("[aria-live], [role=status]")) throw new Error("Punkt „läuft mit“ in einer Live-Region");
+    if (!p.querySelector(".sr")?.textContent.includes("Werte laufen mit der Uhr mit")) throw new Error("Vorlesetext des Punkts fehlt");
+    if (!p.textContent.includes("läuft mit")) throw new Error("Text „läuft mit“ fehlt");
+    const i = p.querySelector("i"), ib = i.getBoundingClientRect(), pb = p.getBoundingClientRect(), tb = t.getBoundingClientRect();
+    const kb = [...document.querySelectorAll("#huelle > header, .kopfleiste")].map(e => e.getBoundingClientRect()).find(b => b.width > 0);   // am Handy ist der Kopf display:contents, die Leiste trägt
+    for (const v of [ib.left, ib.top, ib.width, ib.height]) if (Math.abs(v - Math.round(v)) > 0.01) throw new Error("Punkt auf halben Pixeln: " + [ib.left, ib.top, ib.width, ib.height]);
+    if (getComputedStyle(i).animationIterationCount !== "1") throw new Error("Punkt pulsiert trotz reduzierter Bewegung");
+    if (pb.right > kb.right + 0.5 || pb.left < kb.left - 0.5) throw new Error(\`Punkt ragt aus dem Kopf: \${Math.round(pb.left)}–\${Math.round(pb.right)} px, Kopf \${Math.round(kb.left)}–\${Math.round(kb.right)} px\`);
+    if (pb.top < tb.bottom - 1 && pb.left < tb.right - 0.5) throw new Error(\`Punkt nicht rechts vom Titel: Punkt \${Math.round(pb.left)}/\${Math.round(pb.top)}, Titel bis \${Math.round(tb.right)}/\${Math.round(tb.bottom)}\`);
+    const F = designFarbe, ueber = (o, u) => [0, 1, 2].map(n => o[n] * o[3] + u[n] * (1 - o[3])).concat(1);
+    const hell = c => { const g = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * g(c[0]) + 0.7152 * g(c[1]) + 0.0722 * g(c[2]); };
+    const kontrast = (a, b) => (Math.max(hell(a), hell(b)) + 0.05) / (Math.min(hell(a), hell(b)) + 0.05);
+    const h = document.createElement("i"); h.style.cssText = "position:absolute;visibility:hidden;background-color:var(--bg-schlimm, var(--bg))"; document.body.append(h);
+    let g = F(getComputedStyle(h).backgroundColor); h.remove(); g[3] = 1;
+    const kette = []; for (let e = p; e; e = e.parentElement) kette.unshift(e);
+    for (const e of kette) { const b = F(getComputedStyle(e).backgroundColor); if (b[3] > 0) g = ueber(b, g); }
+    const kt = kontrast(ueber(F(getComputedStyle(p).color), g), g), kp = kontrast(ueber(F(getComputedStyle(i).backgroundColor), g), g);
+    if (kt < 4.5 || kp < 3) throw new Error(\`Kontrast Text \${kt.toFixed(2)}:1, Punkt \${kp.toFixed(2)}:1\`);`;
 const ABSTAND_LEISTE = 12;                                      // px, F-SL1: Marke → erster Bereich der Navigation
 const ERSTE_KARTE_MAX = 140;                                    // px, D12 (Skizze „erste Karte bei ca. 120 px“): Oberkante der ersten Karte am Handy, gemessen vor den Bändern dieses Zustands
 const SYMBOL_ABSTAND = 8;                                       // px zwischen zwei Kopf-Symbolen (Tippziele, Sichtung 08.12.2026: vorher 3 px)
@@ -174,6 +197,12 @@ export const LEER_LEISTE = [
     const m = document.querySelector(".marke").getBoundingClientRect(), n = document.querySelector("#seitennav").getBoundingClientRect();
     if (n.top - m.bottom < ${ABSTAND_LEISTE}) throw new Error(\`Navigation \${Math.round(n.top - m.bottom)} px unter der Marke (mindestens ${ABSTAND_LEISTE})\`);`,
     {leiste: true, nur: "web", vorher: EINGERICHTET}],
+  // Auftrag 14.12.2026 (E1): Die Tableiste nennt die Seite start „Live-Stand“; jeder Name steht in einer Zeile, auch am Bindestrich kein Umbruch;
+  // gemessen bei 375 px, der schmalsten Prüfbreite (breiter hat die Leiste mehr Platz)
+  ["start/tab-name-einzeilig", "start", `const a = document.querySelector("#nav a[data-t=start] .nav-lang");
+    if (a?.textContent !== "Live-Stand") throw new Error("Tab der Seite start heißt " + JSON.stringify(a?.textContent));
+    for (const n of document.querySelectorAll("#nav :is(.nav-lang, .nav-kurz)")) { if (!n.offsetParent) continue;
+      if (n.getClientRects().length !== 1) throw new Error("Name in der Tableiste bricht um: " + n.textContent); }`, {nur: "handy", kombi: /^handy-375-dunkel$/, vorher: EINGERICHTET}],
 ];
 // Erster Start (funktionen.md 6.1): Karte „Erster Start“ auf der leeren App, Schritt für Schritt per Klick; die Vorlage „Mit Homeoffice-Grenze“
 // hat alle sechs Schritte mit Zahl. Befund, wenn ein Schritt fehlt oder ein Knopf der Vorlagen unter 44 px hoch ist.
@@ -244,9 +273,32 @@ export const LEER_EINRICHTUNG = [
   ["leer/start-mit-sync", "start", `if (document.querySelector("#einrichtung, .demo-angebot")) throw new Error("Einrichtung oder Demo-Karte trotz Synchronisieren");`, {vorher: EINGERICHTET}],
 ];
 export const DEMO_STEMPEL = [
+  // Auftrag Z4 (14.12.2026): Punkt „läuft mit“ erscheint mit „Kommen“ ohne Neuladen (geprüft vor zeigen()), danach im Bild der Übersicht
+  ["start/live-punkt-laeuft", "start", `${STEMPEL_LAEUFT} await __ruhig(); { ${LIVE_PUNKT_PRUEFEN} } await zeigen(); await __ruhig(); { ${LIVE_PUNKT_PRUEFEN} }`],
+  // Ohne laufende Uhr kein Punkt: nach Kommen und Verwerfen verschwindet er ohne Neuladen
+  // Der Inhalt springt dabei nicht: Unterkante des Kopfs mit und ohne Punkt gleich (nur bei Schrift 100 %; größere Schrift darf den Kopf wachsen lassen)
+  ["start/live-punkt-aus", "start", `const unten = () => Math.round(document.querySelector("#inhalt").getBoundingClientRect().top + scrollY);
+    const vorher = unten(); ${STEMPEL_LAEUFT} await __ruhig(); if (document.querySelector("#live-punkt")?.hidden !== false) throw new Error("Punkt „läuft mit“ fehlt bei laufender Uhr");
+    const mit = unten(), normal = getComputedStyle(document.documentElement).fontSize === "16px";
+    if (normal && mit !== vorher) throw new Error("Inhalt springt mit dem Punkt um " + (mit - vorher) + " px");
+    ${STEMPEL_AUS} await stempelLaden(); await __ruhig(); const p = document.querySelector("#live-punkt");
+    if (p && !p.hidden && p.offsetWidth) throw new Error("Punkt „läuft mit“ steht ohne laufende Uhr noch da");
+    await zeigen(); await __ruhig();`],   // Bild: Karte Heute wie nach „Verwerfen“ in der App (stempelUebernehmen zeichnet neu)
+  // Z11 (14.12.2026): Start der Web-App aus dem Seitenspeicher. Solange der Rechenkern lädt (data-kern), steht der gemerkte Live-Stand von heute mit dem Band
+  // „Wird aktualisiert …“ da, nicht bedienbar (inert) und ohne Schreibzugriffe; hier nachgestellt mit dem Merker statt eines echten Rechenkerns.
+  ["start/vorschau-beim-start", "start", `await zeigen(); document.documentElement.dataset.kern = KERN_LAEDT; zeigen.letzte = null; await zeigen(true);
+    const band = document.querySelector("#inhalt > .vorschau-band"); if (!band?.offsetHeight) throw new Error("Band „Wird aktualisiert“ fehlt");
+    const stand = [...band.querySelectorAll("span")].find(s => /^Stand von \\d\\d:\\d\\d$/.test(s.textContent));
+    if (!stand?.getClientRects().length || stand.closest(".band-lang")) throw new Error("Uhrzeit im Band nicht sichtbar: " + band.textContent);   // auch am Handy (band-lang nur Screenreader)
+    const rest = [...document.querySelectorAll("#inhalt > :not(.vorschau-band)")]; if (!rest.length || rest.some(k => !k.inert)) throw new Error("Vorschau bedienbar");
+    if (!document.querySelector("#inhalt .card")) throw new Error("Vorschau ohne Karten");
+    let abgelehnt = false; try { await api("PUT", "/konfig", {modus: "ueberall", werte: {}}); } catch (e) { abgelehnt = e.message === VORSCHAU_SPERRE; }
+    if (!abgelehnt) throw new Error("Schreibzugriff während der Vorschau nicht abgelehnt");`],
   // Prüfung 3 (30.11.2026): gescheiterte Nachtsicherung sofort rot in „Zu tun“, Knopf zur Seite Sicherung
   ["start/zutun-nachtsicherung", "start", `${ZUTUN_ALS([{id: "sicherung-nacht", stufe: "rot", text: "Nachtsicherung am 18.11.2026 fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz).", knopf: "Zur Sicherung", ziel: "#/sicherung"}])}
     if (!document.querySelector('#zutun li.zt-rot[data-zutun="sicherung-nacht"] a[href="#/sicherung"]')) throw new Error("Zu tun ohne Eintrag zur Nachtsicherung");`],
+  ["start/zutun-probe", "start", `${ZUTUN_ALS([{id: "sicherung-probe", stufe: "rot", text: "Probe der Sicherung am 18.11.2026 fehlgeschlagen: Die Sicherung ließ sich nicht fehlerfrei einspielen. Bitte „Daten prüfen“ starten. Die App probt erneut beim nächsten Start und nach der nächsten Nachtsicherung.", knopf: "Zur Sicherung", ziel: "#/sicherung"}])}
+    if (!document.querySelector('#zutun li.zt-rot[data-zutun="sicherung-probe"] a[href="#/sicherung"]')) throw new Error("Zu tun ohne Eintrag zur Probe der Sicherung");`],
   // Plan 08.12.2026 A1: Tag neben der laufenden Stempeluhr (nach Synchronisieren), Text wie zutun.LAUFENDE_UHR_TEXT; die Uhr läuft wirklich (Karte Heute stimmig)
   ["start/zutun-laufende-uhr", "start", `${STEMPEL_LAEUFT} ${ZUTUN_ALS([{id: "laufende-uhr", stufe: "rot", text: "Ein Eintrag am 18.11.2026 überschneidet sich mit der laufenden Stempeluhr. Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt.", knopf: "Tag ändern", ziel: "#/tag/2026-11-18/bearbeiten"}])}
     if (!document.querySelector('#zutun li.zt-rot[data-zutun="laufende-uhr"] a[href="#/tag/2026-11-18/bearbeiten"]')) throw new Error("Zu tun ohne Eintrag zur laufenden Stempeluhr");
@@ -268,6 +320,16 @@ export const DEMO_STEMPEL = [
     const soll = gzSaldo(+k.dataset.min + m); if (k.textContent !== soll) throw new Error("Konto " + k.textContent + " statt " + soll);
     if (!document.querySelector("#gz-kachel-satz")?.textContent.includes("Stand " + soll)) throw new Error("Bild der Kachel Gleitzeit ohne die laufende Zeit");
     document.querySelector("#inhalt .k-gleitzeit").scrollIntoView({block: "center"});`],
+  // Kachel „Freizeitkonto“ mit laufender Uhr an einem freien Tag (Auftrag 14.12.2026, T3): heute (FEST) wird ein eigener freier Tag, „Gehen“ bucht dann
+  // ins Freizeitkonto; der Stand zählt laufendeFreizeit mit (freizeit_live von GET /api/stempel)
+  ["start/freizeit-laeuft", "start", `if (!modulAn("freizeit") || !modulAn("stempel")) return "entfaellt";
+    const __frei = (await (await fetch("api/urlaub/" + zeitHeuteIso().slice(0, 4))).json()).eigene_frei;
+    if (await __api("PUT", "/urlaub", {jahr: +zeitHeuteIso().slice(0, 4), eigene_frei: [...__frei, {datum: zeitHeuteIso(), name: "Freier Tag"}]}) !== 200) throw new Error("Freier Tag lässt sich nicht anlegen");
+    seitenCacheLeeren(); ${STEMPEL_START} await __ruhig();
+    const k = document.querySelector("#fz-konto"), m = laufendeFreizeit();
+    if (!k) throw new Error("Stand der Kachel Freizeitkonto läuft nicht mit"); if (!(m > 0)) throw new Error("Uhr zählt nicht ins Freizeitkonto");
+    const soll = gzSaldo(+k.dataset.min + m); if (k.textContent !== soll) throw new Error("Freizeitkonto " + k.textContent + " statt " + soll);
+    k.closest(".kachel").scrollIntoView({block: "center"});`],
   // Skala der Kachel „Gleitzeit“ (Auftrag 12.12.2026, N10): Stunden links (mit 0 h), Zeitraum unten, Text der Grenzen sichtbar; mindestens 2 px zwischen den Texten, nichts ragt hinaus
   ["start/gleitzeit-skala", "start", `if (!modulAn("gleitzeit")) return "entfaellt";
     ${GZ_SKALA_FREI}`],
@@ -819,7 +881,7 @@ const FEHLERSEITE_DA = (knopf, text) => `await zeigen(); await __ruhig(); if (do
     if (document.querySelector("#inhalt [data-klick=${knopf}]")?.textContent !== "${text}") throw new Error("Knopf „${text}“ fehlt");`;
 export const DEMO_FEHLER = [
   ["start/fehler-laden", "start", `${LADEN_SCHEITERT("Interner Fehler (Details im Protokoll des Dienstes)", {status: 500})} ${FEHLERSEITE_DA("zeigen", "Neu versuchen")}
-    if (document.querySelector('#inhalt a[href="#/start"]')) throw new Error("„Zur Übersicht“ auf der Übersicht");`],
+    if (document.querySelector('#inhalt a[href="#/start"]')) throw new Error("„Zum Live-Stand“ auf dem Live-Stand");`],
   ["start/fehler-anmeldung-abgelaufen", "start", `${LADEN_SCHEITERT("Bitte neu anmelden.", {status: 401, anmelden: true})} ${FEHLERSEITE_DA("neuLaden", "Anmelden")}
     if (document.querySelector("#inhalt [data-klick=zeigen]")) throw new Error("„Neu versuchen“ ohne Sitzung");`],
   ["start/fehler-ohne-netz-letzter-stand", "start", `await zeigen(); await __ruhig(); ${LADEN_SCHEITERT("Keine Verbindung zur App. Die Seite lässt sich gerade nicht laden. Bitte die Verbindung prüfen und es noch einmal versuchen.", {ohneNetz: true})}
@@ -905,4 +967,9 @@ export const DEMO_PFLICHTHINWEIS = [
   ["start/pflichtpause-blatt", "start", `${PFLICHT_UM(42 * 60)} await stempelBlatt(); await __ruhig();
     const hb = document.querySelector("#blatt-inh .pp-hinweis");
     if (!hb || !hb.textContent.includes("Noch 00:42")) throw new Error("Hinweis im Blatt: " + hb?.textContent);`],
+];
+// Auftrag 14.12.2026 (T2): bei laufender Uhr gehen beide Quote-Karten mit dem Dienst (Ring, Prozent, Zeilen); Werte fest (QUOTE_LIVE)
+export const DEMO_QUOTE_LIVE = [
+  ["start/stempel-laeuft-quote", "start", `${QUOTE_LIVE} ${QUOTE_LIVE_TAKT("#inhalt .quote .ring", "#inhalt .quote.q-monat")}
+    document.querySelector("#inhalt .quote.q-monat").scrollIntoView({block: "center"});`],
 ];

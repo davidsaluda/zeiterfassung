@@ -36,6 +36,7 @@ from daten import konfig  # noqa: E402
 from kern.regeln import Abschnitt  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 NODE = shutil.which("node")
 MIT_BROWSER = unittest.skipUnless(BROWSER and NODE, "Chrome/Edge oder node fehlt")

@@ -19,7 +19,7 @@ from daten import konfig  # noqa: E402
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 MODULE_SEITE = "seiten/einstellungen_module.js"
 # Was die Seite zum Zeichnen und Schalten außerdem braucht (in der App aus grundlage.js und darstellung.js)
-MODULE_UMFELD = """const FERN = false, MIT_SYNC = [], PLATTFORM = "server"; let TOASTS = [], GEZEIGT = 0;
+MODULE_UMFELD = """const FERN = false, MIT_SYNC = [], PLATTFORM = "server", NAME_START = "Live-Stand"; let TOASTS = [], GEZEIGT = 0;
   const toast = t => TOASTS.push(t), seitenCacheLeeren = () => {}, navAnpassen = () => {}, syncSymbolLaden = () => {}, letzterSync = async () => {};
   const zeigen = async () => { GEZEIGT++; };"""
 # Module mit gezählten oder geplanten Einträgen (Zeit und Abwesenheit samt Urlaubsplanung): Eine Voreinstellung schaltet sie nie ab, sonst verschwänden

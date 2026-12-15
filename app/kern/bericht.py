@@ -1,6 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Auswertungen: Monat, Jahr, HO-Rest, Urlaub, Krank und Homeoffice-Übersicht (mit Export PDF und Excel)."""
 import calendar
+import copy
 import threading
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -20,6 +21,8 @@ from kern.zeit import fmt_dauer, fmt_hhmm, fmt_prozent
 
 _UEBERTRAG_SCHLOSS = threading.Lock()
 MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+MODUS_GRENZE = "grenze"                                     # HO-Modus mit Grenze: Ampel und Karte
+MODI_MIT_QUOTE = (MODUS_GRENZE, "ohne")                     # zwei Orte: es gibt eine Quote (konfig.HO_MODI)
 
 
 def de(d: date) -> str:
@@ -273,7 +276,7 @@ def _ueblich(werte) -> int:
     return max(zahl, key=lambda w: (zahl[w], w))
 
 
-def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None, ab=None, start=None, zeitformat="hhmm"):
+def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None, ab=None, start=None, zeitformat="hhmm", s=None):
     """Ausblick auf das Ende des Zeitraums von bis (Monat oder Jahr). Rückgabe None, wenn keine Soll-Zeit mehr geplant ist; keine Fehler.
     Eingaben: Tage, eigene freie Tage und Abschnitte, Zeitraum, rate_hand (0 bis BUERO_TAGE_MAX
     oder None = Automatisch), heute (Standard: heute; ab diesem Tag zählt die Restzeit), ab und start (R6): Tage vor ab zählen weder im Ist noch
@@ -287,10 +290,12 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
     ohne gearbeiteten Tag RATE_OHNE_DATEN und ohne_daten True. auto_quote, auto_rot und auto_buero_tage kommen immer mit, auch bei rate_hand.
     buero_reicht_nicht: auch mit Büro an allen Rest-Tagen (HO am Ende = bisherige HO-Zeit) bleibt die Quote über der Grenze, gleich bei
     jeder Zahl der Arbeitstage je Woche. Quote minutengenau gegen die Grenze des Profils (regeln.ueber_grenze, genau auf der Grenze nicht rot).
-    Dauern als Text im Zeitformat („hhmm“ oder „dezimal“); Antwort-Form wie bisher (test_altstand), darum keine neuen *_min-Felder."""
+    Dauern als Text im Zeitformat („hhmm“ oder „dezimal“); Antwort-Form wie bisher (test_altstand), darum keine neuen *_min-Felder.
+    s: summe mit genau diesen Eingaben, wenn der Aufrufer sie schon hat (quote_ampel), sonst None."""
     dauer = partial(fmt_dauer, zeitformat=zeitformat)
     heute = heute or date.today()
-    s = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab, start=start)
+    if s is None:
+        s = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab, start=start)
     g, h, ist = s["geplant_min"], s["ho_min"], s["ist_min"]
     if g <= 0:
         return None
@@ -330,14 +335,24 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
             "tag_laenge": dauer(tag), "geplant": dauer(g), "gesamt": dauer(gesamt), "grenze80": dauer(grenze), "grenze": gr, "varianten": varianten}
 
 
-def prognose(db, j: int, m=None, heute=None, zeitformat: str = "hhmm"):
+def prognose(db, j: int, m=None, heute=None, zeitformat: str = "hhmm", tage=None, s=None):
     """Prognose zum Monatsende (m gesetzt) oder Jahresende (m None) mit der gemerkten Annahme der Karte; ab „ab“, im Jahr die Startwerte (R6);
-    Dauern im Zeitformat („hhmm“ oder „dezimal“)."""
-    tage = db.tage(j)
+    Dauern im Zeitformat („hhmm“ oder „dezimal“). tage: die Tage des Jahres (ohne Angabe aus der Datenbank; quote_ampel gibt sie mit der laufenden Uhr).
+    s: die Summe des Zeitraums, wenn der Aufrufer sie schon hat (quote_ampel), sonst None.
+    Ohne tage gemerkt bis zum nächsten Schreiben, je Tag, Zeitformat und Regelstand (Tempo C, 15.12.2026): Monat, Jahr, HO-Rest, „Zu tun“ und
+    die Quote-Ampel ohne laufende Uhr brauchen dieselben Prognosen. Rückgabe: eine eigene tiefe Kopie (mit varianten), damit kein Aufrufer den gemerkten Wert verändert."""
+    if tage is not None:
+        return _prognose_rechnen(db, j, m, heute, zeitformat, tage, s)
+    heute = heute or date.today()
+    return copy.deepcopy(db._merken(("prognose", j, m, heute, zeitformat, konfig.regelstand_nr()), lambda: _prognose_rechnen(db, j, m, heute, zeitformat, db.tage(j), s)))
+
+
+def _prognose_rechnen(db, j: int, m, heute, zeitformat: str, tage, s):
+    """Rechnet die Prognose von prognose ohne Merker."""
     eigene = eigene_frei(db, (j,))
     von, bis = (date(j, m, 1), date(j, m, calendar.monthrange(j, m)[1])) if m else (date(j, 1, 1), date(j, 12, 31))
     return hochrechnung(tage, eigene, db.abschnitte(), von, bis, buero_rate(db, "monat" if m else "jahr"), heute,
-                        ab=_ab(db), start=None if m else db.startwerte_jahr(j), zeitformat=zeitformat)
+                        ab=_ab(db), start=None if m else db.startwerte_jahr(j), zeitformat=zeitformat, s=s)
 
 
 def jahr(db, j: int, zeitformat: str = "hhmm") -> dict:
@@ -360,19 +375,21 @@ def _in_tagen(s: dict, von, bis, eigene, abschnitte, zeitformat: str = "hhmm") -
             "ueber_tage": s["ueberschritten"] // tag, "ueber_tage_std": fmt_dauer(s["ueberschritten"] % tag, zeitformat)}
 
 
+def _rest_block(s, von, bis, titel, eigene, abschnitte, zeitformat: str = "hhmm") -> dict:
+    """Ein Block des HO-Rests (Monat oder Jahr) mit Summen s und Resttexten für den Zeitraum von bis; für horest und die Quote-Karte (quote_ampel)."""
+    dauer = partial(fmt_dauer, zeitformat=zeitformat)
+    return {"titel": titel, "soll": dauer(s["soll_min"]), "ist": dauer(s["ist_min"]), "geplant": dauer(s["geplant_min"]),
+            "gesamt": dauer(s["plan_min"]), "grenze80": dauer(s["grenze_min"]), "ho": dauer(s["ho_min"]), "dst": dauer(s["dst_min"]),
+            "rest": dauer(s["ho_rest"]), "ueberschritten": dauer(s["ueberschritten"]) if s["ueberschritten"] else "",
+            "rest_min": s["ho_rest"], "ueberschritten_min": s["ueberschritten"], "quote": fmt_prozent(s["quote"]), "quote_zahl": s["quote"],
+            "rot": s["quote_rot"], **_in_tagen(s, von, bis, eigene, abschnitte, zeitformat)}
+
+
 def horest(db, j: int, m: int, zeitformat: str = "hhmm") -> dict:
     """Rest der Homeoffice-Zeit für einen Monat und das Jahr: zwei Blöcke mit Soll, Ist, Grenze, HO, Büro (dst), Rest (Dauern im Zeitformat) und Quote
     (Text und quote_zahl als Anteil 0–1 oder None für den Ring), dazu die Prognosen für Monat und Jahr."""
     _, eigene, abschnitte, _ = _kontext(db, j)
-    dauer = partial(fmt_dauer, zeitformat=zeitformat)
-
-    def block(s, von, bis, titel):
-        """Ein Block (Monat oder Jahr) mit Summen s und Resttexten für den Zeitraum von bis."""
-        return {"titel": titel, "soll": dauer(s["soll_min"]), "ist": dauer(s["ist_min"]), "geplant": dauer(s["geplant_min"]),
-                "gesamt": dauer(s["plan_min"]), "grenze80": dauer(s["grenze_min"]), "ho": dauer(s["ho_min"]), "dst": dauer(s["dst_min"]),
-                "rest": dauer(s["ho_rest"]), "ueberschritten": dauer(s["ueberschritten"]) if s["ueberschritten"] else "",
-                "rest_min": s["ho_rest"], "ueberschritten_min": s["ueberschritten"], "quote": fmt_prozent(s["quote"]), "quote_zahl": s["quote"],
-                "rot": s["quote_rot"], **_in_tagen(s, von, bis, eigene, abschnitte, zeitformat)}
+    block = partial(_rest_block, eigene=eigene, abschnitte=abschnitte, zeitformat=zeitformat)
     return {"jahr": j, "monat": m, "jahr_prognose": prognose(db, j, zeitformat=zeitformat), "monat_prognose": prognose(db, j, m, zeitformat=zeitformat),
             "monat_block": block(_monat_summe(db, j, m), date(j, m, 1), date(j, m, calendar.monthrange(j, m)[1]), f"{MONATE[m - 1]} {j}"),
             "jahr_block": block(jahr_summe(db, j), date(j, 1, 1), date(j, 12, 31), f"Jahr {j}")}
@@ -385,22 +402,51 @@ def quote_ampel(db, jetzt: datetime, zeitformat: str = "hhmm", jahr: int | None 
     (Pause nach Regel); seit einem früheren Tag zählt sie nicht.
     Eingaben: Db, jetzt (Uhrzeit ohne Versatz), Zeitformat, jahr und monat (ohne Angabe der laufende Monat). Rückgabe: oben die Ampel des Monats
     (stufe, noetig(_min), geplant(_min), quote, jetzt_rot, grenze, laeuft), unter „jahr“ die des Jahres (ohne laeuft); ein vergangener Zeitraum
-    hat nichts mehr zu steuern: {"stufe": ""}. Ohne Modus „mit Grenze“ nur {"stufe": ""}. Keine Fehler (jahr und monat prüft die Route)."""
+    hat nichts mehr zu steuern: {"stufe": ""}. Dazu je Zeitraum, der heute enthält, „karte“ (Auftrag 14.12.2026, E2): alles, was die Quote-Karte
+    zeigt, mit derselben Uhr gerechnet (_karte_monat, _karte_jahr); bei gestoppter Uhr gleich /api/monat, /api/horest und /api/jahr. Vergangene
+    und künftige Zeiträume ändern sich mit der Uhr nicht und bekommen keine. Im Modus „ohne Grenze“ nur die Karten, Stufe leer (ohne laufendes Jahr
+    nur {"stufe": ""}); in den Modi mit einem Ort (keine Quote) nur {"stufe": ""}. Keine Fehler (jahr und monat prüft die Route)."""
     heute = jetzt.date()
-    if konfig.fuer(heute)["ho_modus"] != "grenze":
+    modus = konfig.fuer(heute)["ho_modus"]
+    if modus not in MODI_MIT_QUOTE:
         return {"stufe": ""}
     jahr, monat = jahr or heute.year, monat or heute.month
     tage, eigene, abschnitte, _ = _kontext(db, jahr)
     laufend = _laufend_heute(db, jetzt, heute)
     if laufend:
         tage = _mit_laufender_uhr(tage, heute, laufend)
-    ampel = partial(_ampel, tage, eigene, abschnitte, heute, _ab(db), zeitformat)
+    ab, start = _ab(db), db.startwerte_jahr(jahr)
     von = date(jahr, monat, 1)
     bis = date(jahr, monat, calendar.monthrange(jahr, monat)[1])
-    m = ampel(von, bis)
+    j_von, j_bis = date(jahr, 1, 1), date(jahr, 12, 31)
+    s_monat = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab)                  # eine Summe je Zeitraum für Ampel und Karte
+    s_jahr = summe(tage, eigene, abschnitte, j_von, j_bis, stichtag=heute, ab=ab, start=start)
+    tage_prognose = tage if laufend else None                                                  # ohne Uhr die gemerkten Prognosen der Routen
+    karte = {"karte": _karte_monat(db, s_monat, tage_prognose, (eigene, abschnitte), heute, zeitformat, von, bis)} if von <= heute <= bis else {}
+    karte_jahr = {"karte": _karte_jahr(db, s_jahr, tage_prognose, heute, zeitformat, jahr)} if jahr == heute.year else {}
+    if modus != MODUS_GRENZE:
+        return {"stufe": "", **karte, "jahr": {"stufe": "", **karte_jahr}} if karte_jahr else {"stufe": ""}
+    m = _ampel_aus(s_monat, heute, zeitformat, von, bis)
     if m["stufe"]:
         m["laeuft"] = bool(laufend) and von <= heute <= bis
-    return {**m, "jahr": ampel(date(jahr, 1, 1), date(jahr, 12, 31), db.startwerte_jahr(jahr))}
+    return {**m, **karte, "jahr": {**_ampel_aus(s_jahr, heute, zeitformat, j_von, j_bis), **karte_jahr}}
+
+
+def _karte_monat(db, s: dict, tage, frei_abschnitte: tuple, heute: date, zeitformat: str, von: date, bis: date) -> dict:
+    """Zahlen der Quote-Karte des Monats von bis wie /api/monat (summe, text, rot, monat_prognose) und /api/horest (monat_block) aus der
+    Monatssumme s (wie _monat_summe, aber mit laufender Uhr, wenn quote_ampel sie eingesetzt hat), den Tagen tage für die Prognose (dieselbe Uhr; None ohne Uhr) und
+    frei_abschnitte (eigene freie Tage und Abschnitte wie _kontext). Keine Fehler."""
+    eigene, abschnitte = frei_abschnitte
+    return {"summe": _zahlen(s), "text": _fmt(s, zeitformat), "rot": s["quote_rot"],
+            "monat_block": _rest_block(s, von, bis, f"{MONATE[von.month - 1]} {von.year}", eigene, abschnitte, zeitformat),
+            "monat_prognose": prognose(db, von.year, von.month, heute=heute, zeitformat=zeitformat, tage=tage, s=s)}
+
+
+def _karte_jahr(db, g: dict, tage, heute: date, zeitformat: str, j: int) -> dict:
+    """Zahlen der Quote-Karte des Jahres j wie /api/jahr (gesamt, text, rot, jahr_prognose) aus der Jahressumme g (wie jahr_summe,
+    aber mit laufender Uhr) und den Tagen tage für die Prognose (dieselbe Uhr; None ohne Uhr). Keine Fehler."""
+    return {"gesamt": _zahlen(g), "text": _fmt(g, zeitformat), "rot": g["quote_rot"],
+            "jahr_prognose": prognose(db, j, heute=heute, zeitformat=zeitformat, tage=tage, s=g)}
 
 
 def jahr_nicht_zu_halten(db, heute: date) -> bool:
@@ -416,9 +462,13 @@ def jahr_nicht_zu_halten(db, heute: date) -> bool:
 def _ampel(tage, eigene, abschnitte, heute: date, ab, zeitformat: str, von: date, bis: date, start=None) -> dict:
     """Eine Quote-Ampel für den Zeitraum von bis mit Stichtag heute (Grenze, die heute bzw. ab Beginn eines künftigen Zeitraums gilt);
     vor heute zu Ende: {"stufe": ""}."""
+    return _ampel_aus(summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab, start=start), heute, zeitformat, von, bis)
+
+
+def _ampel_aus(s: dict, heute: date, zeitformat: str, von: date, bis: date) -> dict:
+    """Die Quote-Ampel des Zeitraums von bis aus seiner Summe s (Stichtag heute); vor heute zu Ende: {"stufe": ""}. Keine Fehler."""
     if bis < heute:
         return {"stufe": ""}
-    s = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab, start=start)
     h, ist, g, gr = s["ho_min"], s["ist_min"], s["geplant_min"], regeln.ho_grenze_zeitraum(von, bis, heute)
     noetig = regeln.buero_noetig(h, ist, g, gr)
     dauer = partial(fmt_dauer, zeitformat=zeitformat)

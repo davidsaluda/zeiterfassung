@@ -1,10 +1,12 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Kleine Hilfen, die viele Tests brauchen (vorher je Datei kopiert): Dateien des Repos lesen, JavaScript in Node ausführen, freien Anschluss holen."""
+import functools
 import http.client
 import json
 import os
 import socket
 import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -31,6 +33,38 @@ def node_json(programm: str, letzte_zeile: bool = False):
     if lauf.returncode:
         raise AssertionError(lauf.stderr)
     return json.loads(lauf.stdout.strip().splitlines()[-1] if letzte_zeile else lauf.stdout)
+
+
+ANSCHLUSS_BELEGT = 10048                  # WSAEADDRINUSE beim Verbinden: Windows hat keinen freien kurzlebigen Anschluss (viele TIME_WAIT aus parallelen Läufen)
+VERBINDEN_VERSUCHE = 40
+VERBINDEN_PAUSE = 0.25                    # s; zusammen bis 10 s, so lange werden laufend alte TIME_WAIT frei
+
+
+def _mit_neuversuch(verbinden):
+    """Hüllt HTTPConnection.connect: Nur bei WinError 10048 bis VERBINDEN_VERSUCHE mal mit Pause erneut, danach der letzte Fehler;
+    jeder andere Fehler geht sofort durch. Merkmal neuversuch verhindert doppeltes Einbauen (testhilfen und tests.testhilfen im selben Prozess)."""
+    @functools.wraps(verbinden)
+    def neu(self):
+        """connect mit Neuversuch bei belegtem Anschluss."""
+        for _ in range(VERBINDEN_VERSUCHE - 1):
+            try:
+                return verbinden(self)
+            except OSError as fehler:
+                if getattr(fehler, "winerror", None) != ANSCHLUSS_BELEGT:
+                    raise
+            time.sleep(VERBINDEN_PAUSE)
+        return verbinden(self)
+    neu.neuversuch = True
+    return neu
+
+
+def neuversuch_einbauen() -> None:
+    """Baut den Neuversuch einmal je Prozess in http.client ein; gilt damit auch für urllib und HTTPS."""
+    if not getattr(http.client.HTTPConnection.connect, "neuversuch", False):
+        http.client.HTTPConnection.connect = _mit_neuversuch(http.client.HTTPConnection.connect)
+
+
+neuversuch_einbauen()
 
 
 def freier_anschluss() -> int:

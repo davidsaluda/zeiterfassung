@@ -19,6 +19,7 @@ from test_ui_zeit import STUBS  # noqa: E402
 from test_ui_zeit import node as node_zeit  # noqa: E402
 from daten import konfig  # noqa: E402
 from routen import routen_zeiten  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 WURZEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 BOESE = "<img src=x onerror=alert(1)>"

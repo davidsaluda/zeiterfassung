@@ -22,6 +22,13 @@ class AktionenSindDefiniert(unittest.TestCase):
             fehlt = [n for n in namen if not re.search(r"(function\s+" + re.escape(n) + r"\b|(const|let|var)\s+" + re.escape(n) + r"\s*=)", quelle)]
             self.assertEqual(fehlt, [], f"{tabelle}: Namen ohne Definition")
 
+    def test_jeder_klick_steht_in_aktionen(self):
+        """Jeder Name aus kl("…") steht in AKTIONEN; sonst tut der Knopf beim Klick nichts (Z10: „Sperre aufheben“ fehlte dort)."""
+        quelle = "\n".join(p.read_text(encoding="utf-8") for p in WEB.rglob("*.js"))
+        code = "\n".join(z for z in quelle.splitlines() if not z.lstrip().startswith("//"))
+        aktionen = {n.strip() for n in re.search(r"const AKTIONEN = \{([^}]*)\}", quelle).group(1).split(",")}
+        self.assertEqual(sorted(set(re.findall(r"\bkl\(\"(\w+)\"", code)) - aktionen), [])
+
 
 if __name__ == "__main__":
     unittest.main()

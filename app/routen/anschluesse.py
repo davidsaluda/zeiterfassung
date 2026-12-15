@@ -10,6 +10,7 @@ import socket
 import sys
 import threading
 import time
+from collections import deque
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 
@@ -51,36 +52,146 @@ class Dienst(ThreadingHTTPServer):
 ABLAGE_GLEICHZEITIG = 4                                    # 8793 ohne Zugangsgeheimnis: höchstens so viele Verbindungen zugleich (je bis 8 MB Körper, Fund 12)
 ABLAGE_WARTEN = 5.0                                        # Sekunden, die eine weitere Verbindung auf einen Platz wartet (in der Warteschlange des Systems)
 ABLAGE_ZEITLIMIT = 30                                      # Sekunden je Lesen auf 8793 (Socket-Zeitlimit): ein stummes Gerät hält einen Platz höchstens so lange
+# Fund F1 (14.12.2026): Das Zeitlimit gilt je Lesen. Ein Gerät, das im Takt sendet (Keep-alive, Kopfzeilen tröpfchenweise), hielt Plätze sonst dauerhaft.
+ABLAGE_FRIST = 120                                         # Sekunden je Verbindung insgesamt: 8 MB brauchen auch mit 1 Mbit/s nur rund 70 s, danach wird getrennt
+ABLAGE_JE_GERAET = 2                                       # Plätze je Absender-Adresse: Ein Gerät allein belegt nie alle; ein Synchronisieren braucht nur eine Verbindung
+ABLAGE_WARTEND_JE_GERAET = 32                              # weitere Verbindungen einer Adresse, die ohne Faden auf ihren Platz warten (viele gleichzeitige Anfragen eines Geräts); mehr: sofort zu
 _PLAETZE = threading.BoundedSemaphore                      # beim Laden gemerkt: Tests ersetzen „threading“ dieses Moduls
+_SCHLOSS = threading.Lock
+_WECKER = threading.Timer
 
 
 class AblageDienst(Dienst):
     """Dienst für 8793: Jede Anfrage liest ihren Körper, bevor die Route den Ablage-Schlüssel prüft. Darum höchstens ABLAGE_GLEICHZEITIG Verbindungen
-    zugleich; jede weitere wartet bis ABLAGE_WARTEN auf einen Platz und wird sonst ohne Faden und ohne Lesen geschlossen (ein Gerät im Netz kann so
-    den Speicher nicht füllen, Debugging 08.12.2026). Solange alle Plätze belegt sind, nimmt der Dienst keine neue Verbindung an."""
+    zugleich, davon höchstens ABLAGE_JE_GERAET je Absender-Adresse. Weitere Verbindungen einer Adresse mit vollen Plätzen warten ohne Faden in ihrer
+    eigenen Schlange (höchstens ABLAGE_WARTEND_JE_GERAET, je bis ABLAGE_WARTEN), damit die Annahme für andere Geräte nie auf sie wartet. Ist insgesamt
+    kein Platz frei, wartet die Annahme bis ABLAGE_WARTEN und schließt die Verbindung sonst ohne Faden und ohne Lesen (ein Gerät im Netz kann so den
+    Speicher nicht füllen, Debugging 08.12.2026). Jede Verbindung endet spätestens nach ABLAGE_FRIST und trägt nur eine Anfrage (_ablage_klasse)."""
 
     def __init__(self, *a, **k):
-        """Wie Dienst, dazu die Plätze."""
+        """Wie Dienst, dazu die Plätze, die belegten Plätze und die wartenden Verbindungen je Adresse."""
         super().__init__(*a, **k)
         self.plaetze = _PLAETZE(ABLAGE_GLEICHZEITIG)
+        self.je_geraet = {}                                # Absender-Adresse -> belegte Plätze
+        self.wartend = {}                                  # Absender-Adresse -> deque von (Verbindung, Absender, bis)
+        self.geraete_schloss = _SCHLOSS()
 
     def process_request(self, request, client_address):
-        """Nur mit freiem Platz (höchstens ABLAGE_WARTEN gewartet) einen Faden starten, sonst die Verbindung schließen."""
+        """Volle Adresse: in ihre Schlange (oder zu, wenn die voll ist). Sonst mit freiem Platz insgesamt (höchstens ABLAGE_WARTEN gewartet) einen
+        Faden starten, ohne Platz die Verbindung schließen."""
+        adresse = client_address[0]
+        with self.geraete_schloss:
+            voll = self.je_geraet.get(adresse, 0) >= ABLAGE_JE_GERAET
+            if voll:
+                schlange = self.wartend.setdefault(adresse, deque())
+                if len(schlange) < ABLAGE_WARTEND_JE_GERAET:
+                    schlange.append((request, client_address, time.monotonic() + ABLAGE_WARTEN))
+                    return
+            else:
+                self.je_geraet[adresse] = self.je_geraet.get(adresse, 0) + 1
+        if voll:
+            self.shutdown_request(request)
+            return
         if not self.plaetze.acquire(timeout=ABLAGE_WARTEN):
+            self._platz_abgeben(adresse)
             self.shutdown_request(request)
             return
         try:
             super().process_request(request, client_address)
         except Exception:
             self.plaetze.release()
+            self._platz_abgeben(adresse)
             raise
 
     def process_request_thread(self, request, client_address):
-        """Wie ThreadingMixIn, gibt den Platz am Ende frei."""
+        """Wie ThreadingMixIn, je Verbindung mit Frist ABLAGE_FRIST. Danach übernimmt der Faden mit beiden Plätzen die nächste wartende Verbindung
+        derselben Adresse; ohne eine gibt er die Plätze frei."""
         try:
-            super().process_request_thread(request, client_address)
+            while request is not None:
+                wecker = _WECKER(ABLAGE_FRIST, _trennen, (request,))
+                wecker.daemon = True
+                wecker.start()
+                try:
+                    super().process_request_thread(request, client_address)
+                finally:
+                    wecker.cancel()
+                request, client_address = self._naechste(client_address[0])
         finally:
             self.plaetze.release()
+
+    def _naechste(self, adresse: str):
+        """Die nächste noch nicht abgelaufene wartende Verbindung der Adresse (der Platz geht an sie über) -> (Verbindung, Absender); abgelaufene
+        werden geschlossen. Ohne eine gibt sie den Platz der Adresse frei -> (None, None)."""
+        weg, naechste = [], (None, None)
+        with self.geraete_schloss:
+            schlange = self.wartend.get(adresse) or deque()
+            while schlange and naechste[0] is None:
+                request, absender, bis = schlange.popleft()
+                if bis < time.monotonic():
+                    weg.append(request)
+                else:
+                    naechste = (request, absender)
+            if not schlange:
+                self.wartend.pop(adresse, None)
+            if naechste[0] is None:                        # unter demselben Schloss: Sonst reihte die Annahme dazwischen eine Verbindung ein, die keiner übernimmt
+                self._abziehen(adresse)
+        for request in weg:
+            self.shutdown_request(request)
+        return naechste
+
+    def _platz_abgeben(self, adresse: str) -> None:
+        """Gibt einen Platz der Adresse frei (leere Einträge fallen weg, die Liste wächst nicht mit jedem Gerät). Ihre wartenden Verbindungen
+        bleiben stehen, bis ein Faden dieser Adresse sie übernimmt oder service_actions sie nach ABLAGE_WARTEN schließt."""
+        with self.geraete_schloss:
+            self._abziehen(adresse)
+
+    def _abziehen(self, adresse: str) -> None:
+        """Zieht einen belegten Platz der Adresse ab; nur unter geraete_schloss."""
+        rest = self.je_geraet.pop(adresse, 1) - 1
+        if rest > 0:
+            self.je_geraet[adresse] = rest
+
+    def service_actions(self):
+        """Je Runde der Annahme: wartende Verbindungen nach ABLAGE_WARTEN schließen, auch wenn ihre Adresse ihre Plätze lange hält."""
+        jetzt, weg = time.monotonic(), []
+        with self.geraete_schloss:
+            for adresse, schlange in list(self.wartend.items()):
+                while schlange and schlange[0][2] < jetzt:
+                    weg.append(schlange.popleft()[0])
+                if not schlange:
+                    del self.wartend[adresse]
+        for request in weg:
+            self.shutdown_request(request)
+        super().service_actions()
+
+    def server_close(self):
+        """Wie Dienst, schließt dazu die wartenden Verbindungen."""
+        with self.geraete_schloss:
+            weg = [eintrag[0] for schlange in self.wartend.values() for eintrag in schlange]
+            self.wartend.clear()
+        for request in weg:
+            self.shutdown_request(request)
+        super().server_close()
+
+
+def _trennen(verbindung) -> None:
+    """Frist um: beide Richtungen schließen; ein wartendes Lesen des Handlers endet damit sofort. Schon geschlossen: nichts zu tun."""
+    try:
+        verbindung.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+class _EineAnfrage:
+    """Für 8793: Jede Antwort trägt „Connection: close“, danach schließt der Handler die Verbindung (send_header merkt sich das).
+    Keep-alive hielte sonst mit einer Anfrage je Zeitlimit einen Platz auf Dauer (Fund F1)."""
+
+    def end_headers(self):
+        """Hängt „Connection: close“ an, wenn die Antwort es nicht schon trägt (Fehler vor dem Körper), dann wie der Handler."""
+        if not any(zeile.lower().startswith(b"connection:") for zeile in getattr(self, "_headers_buffer", [])):
+            self.send_header("Connection", "close")
+        self.close_connection = True
+        super().end_headers()
 
 
 _freigabe = {"dienst": None, "handler": None}               # handler: Klasse für 8793, gemerkt beim Einschalten (auch wenn der Anschluss zu bleibt), None nach dem Ausschalten
@@ -165,9 +276,9 @@ def _dienst_schalten(an: bool, adresse: str = "") -> None:
 
 
 def _ablage_klasse(handler):
-    """Handler für 8793: nur /api/ablage, ohne Hosts, ohne Zugangsgeheimnis, eigene gemerkte Antworten, kürzeres Zeitlimit ABLAGE_ZEITLIMIT
+    """Handler für 8793: nur /api/ablage, eine Anfrage je Verbindung, ohne Hosts, ohne Zugangsgeheimnis, eigene gemerkte Antworten, kürzeres Zeitlimit ABLAGE_ZEITLIMIT
     (bei nur ABLAGE_GLEICHZEITIG Plätzen hielten stumme Verbindungen sonst bis zum Zeitlimit der Oberfläche alles zu)."""
-    return type("A", (handler,), {"nur_ablage": True, "erlaubte_hosts": frozenset(), "zugang": "", "antworten": {}, "timeout": ABLAGE_ZEITLIMIT})
+    return type("A", (_EineAnfrage, handler), {"nur_ablage": True, "erlaubte_hosts": frozenset(), "zugang": "", "antworten": {}, "timeout": ABLAGE_ZEITLIMIT})
 
 
 def _anschluss_schalten(stand: dict, an: bool, adresse: str, bauen) -> None:
@@ -253,8 +364,12 @@ def netz_frage(daten: str) -> bool:
     """Soll die Karte fragen „Ist das dein Heimnetz?“: Eine Freigabe (8793 oder 8794) ist für die Adresse eingeschaltet, die dieses Gerät gerade hat,
     aber das Netz ist nicht bestätigt (zum Beispiel ein fremdes WLAN mit derselben Adresse oder der erste Start nach dem Update)."""
     g = sicherung.geraet_lesen(daten)
-    adressen, router = eigene_adressen(), router_kennung()
-    return any(isinstance(a, str) and a in adressen and not _bestaetigt(g, a, router) for a in (_freigabe_gemerkt(g), g.get("oberflaeche")))
+    adressen = eigene_adressen()
+    hier = [a for a in (_freigabe_gemerkt(g), g.get("oberflaeche")) if isinstance(a, str) and a in adressen]
+    if not hier:
+        return False                                       # der Router-Aufruf kostet unter Windows ≈ 20 ms: nur fragen, wenn eine Freigabe-Adresse passt
+    router = router_kennung()
+    return any(not _bestaetigt(g, a, router) for a in hier)
 
 
 def netz_bestaetigen(daten: str, adresse: str = "") -> None:

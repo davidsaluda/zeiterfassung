@@ -1,6 +1,6 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-// Einstellungen, Unterseite „Geräte und Anmeldung“: Dieses Gerät, Person, Meine Geräte und Personen verwalten (nur hinter dem Anmeldedienst).
+// Einstellungen, Unterseite „Geräte und Anmeldung“: Dieses Gerät, Person, Angemeldete Geräte und Personen verwalten (nur hinter dem Anmeldedienst).
 const ZUGANG_LOESCHEN = "Zugang löschen";   // Knopf und Rückfrage: eigener Zugang und Zugang einer Person
 // Hinweis am Benutzernamen: Verschickt der Server Mails, nimmt er kein @ (die Adresse gälte sonst ohne Bestätigung); ob er das tut, weiß die Karte nicht.
 const BENUTZER_HINWEIS = "Verschickt dein Server E-Mails, ohne @. Deine E-Mail-Adresse gehört ins Feld darunter.";
@@ -26,7 +26,7 @@ function personKarte() {
 // Ändert den angezeigten Namen beim Anmeldedienst (eigene Person). Der Anmeldedienst prüft und meldet Fehler als Text; die Eingabe bleibt bei einem Fehler stehen.
 async function personUmbenennen() {
   const name = $("#ps-name").value.trim();
-  const d = await anAnmeldedienst("pfoertner/name", {name}, "Bitte einen Namen eingeben.", "Der Name ließ sich nicht ändern.", "#ps-name");
+  const d = await anAnmeldedienst("anmeldedienst/name", {name}, "Bitte einen Namen eingeben.", "Der Name ließ sich nicht ändern.", "#ps-name");
   if (!d) return;
   PERSON = d.name || name;
   const text = `Abmelden (${PERSON})`, k = $("#abmelden-knopf"), n = $("#nav-abmelden");
@@ -49,7 +49,7 @@ async function anAnmeldedienst(pfad, daten, leerText, fehlerText, feld) {
 // Ändert den Benutzernamen (Anmeldename) beim Anmeldedienst; die Person bleibt dieselbe, weil sie an ihrer festen ID hängt.
 async function benutzerAendern() {
   const benutzer = $("#ps-benutzer").value.trim().toLowerCase();
-  const d = await anAnmeldedienst("pfoertner/benutzer", {benutzer}, "Bitte einen Benutzernamen eingeben.", "Der Benutzername ließ sich nicht ändern.", "#ps-benutzer");
+  const d = await anAnmeldedienst("anmeldedienst/benutzer", {benutzer}, "Bitte einen Benutzernamen eingeben.", "Der Benutzername ließ sich nicht ändern.", "#ps-benutzer");
   if (!d) return;
   BENUTZER = d.benutzer || benutzer; $("#ps-benutzer").value = BENUTZER;
   toast("Benutzername gespeichert.");
@@ -58,7 +58,7 @@ async function benutzerAendern() {
 // Mit E-Mail-Versand gilt eine neue Adresse erst nach dem Link, den der Anmeldedienst an sie schickt (Antwort „ausstehend“); bis dahin bleibt die alte.
 async function mailAendern() {
   const mail = $("#ps-mail").value.trim().toLowerCase();
-  const d = await anAnmeldedienst("pfoertner/mail", {mail}, "", "Die E-Mail-Adresse ließ sich nicht ändern.", "#ps-mail");
+  const d = await anAnmeldedienst("anmeldedienst/mail", {mail}, "", "Die E-Mail-Adresse ließ sich nicht ändern.", "#ps-mail");
   if (!d) return;
   MAIL = d.mail || ""; $("#ps-mail").value = MAIL;
   if (d.ausstehend) toast(`Mail an ${d.ausstehend} geschickt. Die neue Adresse gilt nach dem Klick auf den Link darin.`);
@@ -67,11 +67,30 @@ async function mailAendern() {
 // Löscht den eigenen Zugang beim Anmeldedienst (nur mit Passwort; Daten in den Papierkorb) und lädt neu: Danach kommt die Anmeldeseite.
 async function selbstLoeschen() {
   if (!await frage("Deinen Zugang wirklich löschen? Du wirst abgemeldet.", ZUGANG_LOESCHEN, true)) return;
-  const d = await anAnmeldedienst("pfoertner/selbst-loeschen", {passwort: $("#ps-loeschen-pw").value}, "Bitte dein Passwort eingeben.", "Der Zugang ließ sich nicht löschen.", "#ps-loeschen-pw");
+  const d = await anAnmeldedienst("anmeldedienst/selbst-loeschen", {passwort: $("#ps-loeschen-pw").value}, "Bitte dein Passwort eingeben.", "Der Zugang ließ sich nicht löschen.", "#ps-loeschen-pw");
   if (!d) return;
   seitenCacheLeeren(); location.reload();
 }
 const PERSONEN_KORB_LEER = "Keine gelöschten Personen.";       // Papierkorb des Servers (gelöschte Personen), nicht der Tage auf diesem Gerät
+// Passwort-Regeln für neue Passwörter (anmeldedienst.py PASSWORT_REGELN_WERK, PASSWORT_LAENGE_MAX); gespeicherte Passwörter bleiben gültig.
+const PW_REGELN_WERK = {min: 12, gross: true, klein: true, zahl: true, sonder: true};
+const PW_LAENGE_MAX = 128;
+const PW_ARTEN = [["gross", "Mindestens ein Großbuchstabe"], ["klein", "Mindestens ein Kleinbuchstabe"], ["zahl", "Mindestens eine Zahl"], ["sonder", "Mindestens ein Sonderzeichen"]];
+const PW_REGELN_HINWEIS = "Gilt für neue Passwörter beim Anlegen, Festlegen und Zurücksetzen. Bestehende Passwörter bleiben gültig.";
+// Abschnitt „Passwort-Regeln“ in „Personen verwalten“: Mindestlänge und je Zeichenart „mindestens eins“; fehlt die Angabe (älterer Anmeldedienst), gilt ab Werk.
+function passwortRegeln(r) {
+  const regeln = {...PW_REGELN_WERK, ...(r || {})};
+  const art = ([k, name]) => `<div class="zeile"><span>${name}</span><input type="checkbox" id="ad-pw-${k}" aria-label="${name}"${regeln[k] ? " checked" : ""}></div>`;
+  return `<h3 class="unter">Passwort-Regeln</h3><p class="hinweis" id="ad-pw-hinweis">${PW_REGELN_HINWEIS}</p>
+    <label for="ad-pw-min">Mindestlänge (Zeichen)</label><input type="number" id="ad-pw-min" min="1" max="${PW_LAENGE_MAX}" step="1" inputmode="numeric" aria-describedby="ad-pw-hinweis" value="${esc(String(regeln.min))}">
+    ${PW_ARTEN.map(art).join("")}
+    <div class="knoepfe"><button type="button" ${kl("adminPasswortRegeln")}>Regeln speichern</button></div>`;
+}
+// Anmeldesperren nach Fehlversuchen (Z10): der Anmeldedienst nennt gesperrte Personen, unbekannte Namen und Adressen nur als Anzahl (Datenschutz)
+const ANMELDESPERREN_HINWEIS = "Nach zu vielen falschen Passwörtern sperrt der Anmeldedienst einen Namen eine Weile. Sperren einzelner Adressen enden von selbst.";
+const ANMELDESPERREN_LEER = "Gerade ist kein Name wegen zu vieler Fehlversuche gesperrt.";
+const ANMELDESPERREN_FEHLER = "Die Anmeldesperren ließen sich nicht laden.";
+const ANMELDESPERRE_FOLGE = "Die Person kann sich sofort wieder anmelden. Sperren einzelner Adressen bleiben bestehen.";   // Rückfrage vor dem Aufheben
 const NEU_ANLEGEN_OFFEN = "Offen: Wer die Anmeldeseite erreicht, kann sich selbst anlegen. Sperre das, wenn alle Personen angelegt sind.";   // U14
 // E-Mail-Versand des Anmeldedienstes (N15, N15c): eingerichtet nur hier in der Verwaltung; der Anmeldedienst speichert ihn im eigenen Datenordner
 const MAIL_VERSAND_AN = "Eingerichtet: Neue Personen bestätigen ihre Adresse per Link, „Passwort vergessen“ schickt einen Link an die bestätigte Adresse.";
@@ -127,27 +146,27 @@ function smtpSpeichern() {
   const wert = id => $(id).value.trim();
   const daten = {host: wert("#ad-sh"), port: Number(wert("#ad-sp")) || 0, verschluesselung: $("#ad-sa").value, benutzer: wert("#ad-sb"),
     absender: wert("#ad-sab").toLowerCase(), basis: wert("#ad-su"), passwort: $("#ad-spw").value};
-  adminSenden("pfoertner/admin/smtp", daten, "E-Mail-Versand gespeichert", "#ad-smtp-meldung", "", smtpFehlerFeld);
+  adminSenden("anmeldedienst/admin/smtp", daten, "E-Mail-Versand gespeichert", "#ad-smtp-meldung", "", smtpFehlerFeld);
 }
 // Wählt nach einer Ablehnung das Feld zum Fehlertext (SMTP_FEHLER_FELD), sonst den Server.
 function smtpFehlerFeld(text) { return (SMTP_FEHLER_FELD.find(([w]) => String(text).includes(w)) || [, "#ad-sh"])[1]; }
 // Entfernt das gespeicherte SMTP-Passwort nach Rückfrage; danach gehen Mails nur, wenn der Server keine Anmeldung braucht.
 async function smtpPasswortEntfernen() {
-  if (await frage("Gespeichertes Passwort des Mail-Kontos löschen?", "Passwort löschen", true)) adminSenden("pfoertner/admin/smtp/passwort-entfernen", {}, "Passwort entfernt", "#ad-smtp-meldung");
+  if (await frage("Gespeichertes Passwort des Mail-Kontos löschen?", "Passwort löschen", true)) adminSenden("anmeldedienst/admin/smtp/passwort-entfernen", {}, "Passwort entfernt", "#ad-smtp-meldung");
 }
 // Schaltet den E-Mail-Versand nach Rückfrage aus: Einrichtung und Passwort sind danach weg, alles wie ohne SMTP.
 async function smtpAus() {
-  if (await frage("E-Mail-Versand ausschalten? Die Einrichtung samt Passwort wird gelöscht. Neue Personen brauchen dann keine Bestätigung per Mail mehr.", "E-Mail-Versand ausschalten", true)) adminSenden("pfoertner/admin/smtp/aus", {}, "E-Mail-Versand ausgeschaltet", "#ad-smtp-meldung");
+  if (await frage("E-Mail-Versand ausschalten? Die Einrichtung samt Passwort wird gelöscht. Neue Personen brauchen dann keine Bestätigung per Mail mehr.", "E-Mail-Versand ausschalten", true)) adminSenden("anmeldedienst/admin/smtp/aus", {}, "E-Mail-Versand ausgeschaltet", "#ad-smtp-meldung");
 }
 // Karte „Personen verwalten“ in „Einstellungen“, nur für Admins hinter dem Anmeldedienst: Liste mit Sperren, Passwort zurücksetzen, Admin-Recht, Löschen,
 // dazu der Schalter für „Neu anlegen“ und der Papierkorb. Alle Rechte prüft der Anmeldedienst; die Karte zeigt nur an.
 async function adminKarte() {
   if (!PERSON || !ADMIN) return "";
   let d;
-  try { const r = await fetch("pfoertner/personen", {headers: {"Accept": "application/json"}}); if (!r.ok) return ""; d = await r.json(); } catch (e) { return ""; }
+  try { const r = await fetch("anmeldedienst/personen", {headers: {"Accept": "application/json"}}); if (!r.ok) return ""; d = await r.json(); } catch (e) { return ""; }
   const zeile = (p, i) => `<div class="profil"><div class="zeile"><span>${esc(p.anzeige)} <small>${esc(p.benutzer)}${p.mail && p.mail !== p.benutzer ? ` · ${esc(p.mail)}` : ""}${p.admin ? " · Admin" : ""}${p.gesperrt ? " · gesperrt" : ""}${p.passwort_offen ? " · Passwort offen" : ""}${d.mail_versand && p.mail && !p.mail_bestaetigt ? " · E-Mail unbestätigt" : ""}${Number(p.geraete) ? ` · ${anzahl(Number(p.geraete), "Gerät", "Geräte")}` : ""}</small></span></div>
     <div class="knoepfe"><button type="button" ${kl("adminSperren", p.id, !p.gesperrt)}>${p.gesperrt ? "Entsperren" : "Sperren"}</button><button type="button" ${kl("adminPasswort", p.id, p.anzeige)}>Passwort zurücksetzen</button>
-    <button type="button" ${kl("adminRolle", p.id, !p.admin)}>${p.admin ? "Admin-Recht nehmen" : "Zum Admin machen"}</button><button type="button" class="gef" ${kl("adminLoeschen", p.id, p.anzeige)}>Löschen</button></div>
+    <button type="button" ${kl("adminRolle", p.id, !p.admin)}>${p.admin ? "Admin-Recht nehmen" : "Zum Admin machen"}</button><button type="button" ${kl("adminSitzungenBeenden", p.id, p.anzeige)}>Überall abmelden</button><button type="button" class="gef" ${kl("adminLoeschen", p.id, p.anzeige)}>Löschen</button></div>
     <details class="auf"><summary>E-Mail-Adresse zum Anmelden</summary><label for="ad-m-${i}">E-Mail-Adresse (leer: keine)</label><input type="email" id="ad-m-${i}" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(p.mail || "")}">
       <div class="knoepfe"><button type="button" ${kl("adminMail", p.id, i)}>E-Mail speichern</button></div></details></div>`;
   const korb = (d.papierkorb || []).map((k, i) => `<div class="profil"><div class="zeile"><span>${esc(dateiNameAmStueck(k.name))} <small>${esc(korbDatum(k.datum))} · ${esc(korbGroesse(k.groesse))}</small></span></div>
@@ -155,32 +174,65 @@ async function adminKarte() {
     <div class="knoepfe"><button type="button" ${kl("adminPapierkorbZurueck", k.name, i)}>Wiederherstellen</button><button type="button" class="gef" ${kl("adminPapierkorbLeeren", k.name, k.datum)}>Endgültig löschen</button></div></div>`).join("");
   return `<div class="card"><h2>Personen verwalten</h2>
     ${(d.personen || []).map(zeile).join("")}
+    ${anmeldesperren(d.anmeldesperren)}
     <div class="zeile"><span>„Neu anlegen“ auf der Anmeldeseite</span><button type="button" ${kl("adminNeuAnlegen", !d.neu_anlegen_offen)}>${d.neu_anlegen_offen ? "Sperren" : "Freigeben"}</button></div>
     ${d.neu_anlegen_offen ? `<p class="hinweis">${NEU_ANLEGEN_OFFEN}</p>` : ""}
     ${d.neu_anlegen_grund ? `<p class="hinweis" role="status">${esc(d.neu_anlegen_grund)}</p>` : ""}
     <div class="zeile"><span>E-Mail-Versand</span>${d.mail_versand ? `<button type="button" ${kl("adminTestMail")}>Test-Mail an mich</button>` : ""}</div>
     <p class="hinweis">${d.mail_versand ? MAIL_VERSAND_AN : MAIL_VERSAND_AUS}</p>
     ${smtpEinrichtung(d.smtp_vorlagen, d.smtp)}
+    ${passwortRegeln(d.passwort_regeln)}
     <h3 class="unter">Gelöschte Personen</h3>${korb || leerHtml(PERSONEN_KORB_LEER)}
     <div id="ad-meldung" role="status"></div></div>`;
 }
-// Karte „Meine Geräte“, nur hinter dem Anmeldedienst: Desktop- und Android-Apps, die mit diesem Server synchronisieren. Entfernen macht ihren Schlüssel sofort ungültig.
+// Zeitpunkt in Sekunden seit 1970 (Anmeldedienst) deutsch als TT.MM.JJJJ HH:MM in der Zeit dieses Geräts (der Server läuft oft in UTC).
+const sperreBis = s => { const d = new Date(Number(s) * 1000), z = n => String(n).padStart(2, "0"); return `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+// Teil „Anmeldesperren“ der Verwaltung: je gesperrter Person „gesperrt bis“ und welche Sperre (Name an einer Adresse, alle Adressen), mit Knopf zum
+// Aufheben; unbekannte Namen und gesperrte Adressen nur als Anzahl. s: anmeldesperren aus GET /anmeldedienst/personen (fehlt bei älteren Anmeldediensten).
+function anmeldesperren(s) {
+  const titel = `<h3 class="unter">Anmeldesperren</h3><p class="hinweis">${ANMELDESPERREN_HINWEIS}</p>`;
+  if (!s) return titel + meldung(ANMELDESPERREN_FEHLER);
+  const art = n => [n.name && "Name", n.gesamt && "alle Adressen"].filter(Boolean).join(" und ");
+  const zeilen = (s.namen || []).map(n => `<div class="zeile"><span>${esc(n.anzeige)} <small>${esc(n.benutzer)} · gesperrt bis ${esc(sperreBis(n.bis))} · ${art(n)}</small></span>
+    <button type="button" aria-label="Sperre von ${esc(n.anzeige)} aufheben" ${kl("adminSperreAufheben", n.id, n.anzeige)}>Sperre aufheben</button></div>`).join("");
+  const rest = [Number(s.unbekannt) ? anzahl(Number(s.unbekannt), "unbekannter Name", "unbekannte Namen") : "", Number(s.adressen) ? anzahl(Number(s.adressen), "Adresse", "Adressen") : ""].filter(Boolean);
+  return titel + (zeilen || leerHtml(ANMELDESPERREN_LEER)) + (rest.length ? `<p class="hinweis">Außerdem gesperrt: ${rest.join(", ")}.</p>` : "");
+}
+// Karte „Angemeldete Geräte“, nur hinter dem Anmeldedienst (Z5, 14.12.2026): Browser mit Anmeldung und Apps, die mit diesem Server synchronisieren,
+// je mit grober Art, seit und zuletzt aktiv; „dieses Gerät“ steht zuerst und hat keinen Knopf (dafür gibt es „Abmelden“). Abmelden macht Sitzung oder
+// Geräte-Schlüssel sofort ungültig. Kennungen sind zufällig, nie Schlüssel; alle Texte maskiert.
 async function geraeteKarte() {
   if (!PERSON) return "";
   let d, fehler = "";
-  try { const r = await fetch("pfoertner/geraete", {headers: {"Accept": "application/json"}}); d = await r.json().catch(() => ({})); if (!r.ok) fehler = d.fehler || GERAETE_FEHLER; }
+  try { const r = await fetch("anmeldedienst/sitzungen", {headers: {"Accept": "application/json"}}); d = await r.json().catch(() => ({})); if (!r.ok) fehler = d.fehler || GERAETE_FEHLER; }
   catch (e) { fehler = KEINE_VERBINDUNG_LADEN; }
-  const liste = fehler ? meldung(fehler) : (d.geraete || []).map(g => `<div class="zeile geraet"><span>${esc(g.name)}<br><small>angemeldet seit ${esc(geraetSeit(g.seit))}</small></span><button type="button" class="gef" ${kl("geraetEntfernen", g.id, g.name)}>Entfernen</button></div>`).join("")
-    || leerHtml(GERAETE_KEINS);
-  return `<div class="card"><h2>Meine Geräte</h2><p class="hinweis">Diese Geräte tauschen deine Daten mit diesem Server aus. Ein neues Passwort meldet alle ab.</p>${liste}<div id="gr-meldung" role="status"></div></div>`;
+  const eintraege = fehler ? [] : d.sitzungen || [], andere = eintraege.some(e => !e.dieses);
+  // ohne App der Hinweis, wie man eine anmeldet (dieser Browser steht immer in der Liste)
+  const liste = fehler ? meldung(fehler) : eintraege.map(sitzungZeile).join("") + (eintraege.some(e => e.typ === "app") ? "" : leerHtml(GERAETE_KEINS));
+  return `<div class="card"><h2>Angemeldete Geräte</h2><p class="hinweis">${GERAETE_HINWEIS}</p>${liste}
+    ${andere ? `<div class="knoepfe"><button type="button" class="gef" ${kl("ueberallAbmelden")}>${UEBERALL_ABMELDEN}</button></div>` : ""}<div id="gr-meldung" role="status"></div></div>`;
 }
-const GERAETE_FEHLER = "Die Geräte ließen sich nicht laden.";
-const GERAETE_KEINS = "Noch kein Gerät angemeldet. In der Windows- oder Android-App unter Daten → Synchronisieren die Adresse dieses Servers mit Benutzername oder E-Mail und Passwort eintragen.";
-// Datum vom Anmeldedienst (JJJJ-MM-TT) deutsch als TT.MM.JJJJ.
-const geraetSeit = d => { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(d)); return m ? `${m[3]}.${m[2]}.${m[1]}` : String(d); };
-// Entfernt ein eigenes Gerät beim Anmeldedienst, nach Rückfrage; das Gerät muss sich danach neu anmelden.
+// Eine Zeile der Karte: App mit Namen und Art, Browser mit Art; darunter „Dieses Gerät“ (als Text, nicht nur farbig), seit und zuletzt aktiv.
+function sitzungZeile(e) {
+  const titel = e.typ === "app" ? `${e.name} (${e.art})` : e.art;
+  const zeit = `angemeldet seit ${esc(geraetSeit(e.seit))}<br>zuletzt aktiv ${esc(geraetSeit(e.zuletzt))}`;   // zwei Zeilen: am Handy sonst mitten im Wort umbrochen
+  const knopf = e.dieses ? "" : `<button type="button" class="gef" aria-label="${esc(titel)} abmelden" ${kl("geraetEntfernen", e.id, titel)}>Abmelden</button>`;
+  return `<div class="zeile geraet"><span>${esc(titel)}<br><small>${e.dieses ? `<b>${DIESES_GERAET}</b> · ` : ""}${zeit}</small></span>${knopf}</div>`;
+}
+const GERAETE_HINWEIS = "Hier bist du angemeldet: Browser und Apps, die mit diesem Server synchronisieren. Ein neues Passwort meldet alle ab.";
+const GERAETE_FEHLER = "Die angemeldeten Geräte ließen sich nicht laden.";
+const GERAETE_KEINS = "Noch keine App angemeldet. In der Windows- oder Android-App unter Daten → Synchronisieren die Adresse dieses Servers mit Benutzername oder E-Mail und Passwort eintragen.";
+const DIESES_GERAET = "Dieses Gerät";
+const UEBERALL_ABMELDEN = "Alle anderen Geräte abmelden";
+// Datum vom Anmeldedienst (JJJJ-MM-TT, mit Uhrzeit JJJJ-MM-TTTHH:MM) deutsch als TT.MM.JJJJ bzw. TT.MM.JJJJ HH:MM.
+const geraetSeit = d => { const m = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d:\d\d))?/.exec(String(d)); return m ? `${m[3]}.${m[2]}.${m[1]}${m[4] ? " " + m[4] : ""}` : String(d); };
+// Meldet einen eigenen Eintrag (Browser oder App) beim Anmeldedienst ab, nach Rückfrage; eine App muss sich danach mit Passwort neu anmelden.
 async function geraetEntfernen(id, name) {
-  if (await frage(`${name} entfernen? Das Gerät synchronisiert erst nach einer neuen Anmeldung wieder.`, "Gerät entfernen", true)) adminSenden("pfoertner/geraet-entfernen", {id}, "Gerät entfernt", "#gr-meldung");
+  if (await frage(`${name} abmelden? Dort ist danach eine neue Anmeldung mit Passwort nötig.`, "Gerät abmelden", true)) adminSenden("anmeldedienst/sitzung-beenden", {id}, "Abgemeldet", "#gr-meldung");
+}
+// „Alle anderen Geräte abmelden“: alle anderen Browser und alle Apps der eigenen Person, nach Rückfrage; dieses Gerät bleibt angemeldet.
+async function ueberallAbmelden() {
+  if (await frage("Alle anderen Geräte abmelden? Alle anderen Browser und alle Apps brauchen danach eine neue Anmeldung mit Passwort. Dieses Gerät bleibt angemeldet.", UEBERALL_ABMELDEN, true)) adminSenden("anmeldedienst/sitzungen-beenden", {}, "Alle anderen Geräte abgemeldet", "#gr-meldung");
 }
 // Papierkorb: Datum vom Anmeldedienst (JJJJ-MM-TTTHH:MM) deutsch als TT.MM.JJJJ HH:MM.
 const korbDatum = d => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(String(d)); return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}` : String(d); };
@@ -219,29 +271,43 @@ async function codeKopieren() {
 }
 // Löscht eine Person (Dienst stoppt, Daten unter „Gelöschte Personen“), nach Rückfrage.
 async function adminLoeschen(id, name) {
-  if (await frage(`${name} löschen? Der Zugang verschwindet, die Daten liegen danach unter „Gelöschte Personen“.`, ZUGANG_LOESCHEN, true)) adminSenden("pfoertner/admin/loeschen", {id}, "Gelöscht");
+  if (await frage(`${name} löschen? Der Zugang verschwindet, die Daten liegen danach unter „Gelöschte Personen“.`, ZUGANG_LOESCHEN, true)) adminSenden("anmeldedienst/admin/loeschen", {id}, "Gelöscht");
 }
 // Setzt das Passwort einer Person auf „beim nächsten Anmelden festlegen“ (der Admin sieht nie ein Passwort, nur den Einmal-Code dafür).
-async function adminPasswort(id, wer) { adminSenden("pfoertner/admin/passwort-zuruecksetzen", {id}, "Passwort zurückgesetzt", undefined, wer); }
+async function adminPasswort(id, wer) { adminSenden("anmeldedienst/admin/passwort-zuruecksetzen", {id}, "Passwort zurückgesetzt", undefined, wer); }
+// Beendet alle Browser-Sitzungen und Geräte einer Person (sie muss sich überall neu anmelden), nach Rückfrage.
+async function adminSitzungenBeenden(id, name) {
+  if (await frage(`${name} überall abmelden? Alle Browser und Apps dieser Person brauchen danach eine neue Anmeldung mit Passwort.`, "Überall abmelden", true)) adminSenden("anmeldedienst/admin/sitzungen-beenden", {id}, "Überall abgemeldet");
+}
+// Hebt nach Rückfrage die Anmeldesperre (zu viele Fehlversuche) für alle Namen einer Person auf; Sperren einzelner Adressen bleiben.
+async function adminSperreAufheben(id, name) {
+  if (await frage(`Anmeldesperre von ${name} aufheben?\n\n${ANMELDESPERRE_FOLGE}`, "Sperre aufheben")) adminSenden("anmeldedienst/admin/anmeldesperre-aufheben", {id}, "Sperre aufgehoben");
+}
 // Sperrt oder entsperrt eine Person, ohne Daten zu löschen.
-async function adminSperren(id, gesperrt) { adminSenden("pfoertner/admin/sperren", {id, gesperrt}, gesperrt ? "Gesperrt" : "Entsperrt"); }
+async function adminSperren(id, gesperrt) { adminSenden("anmeldedienst/admin/sperren", {id, gesperrt}, gesperrt ? "Gesperrt" : "Entsperrt"); }
 // Setzt oder entfernt (leer) die E-Mail-Adresse, mit der sich eine Person auch anmelden kann; Form und Eindeutigkeit prüft der Anmeldedienst.
-async function adminMail(id, i) { adminSenden("pfoertner/admin/mail", {id, mail: $(`#ad-m-${i}`).value.trim().toLowerCase()}, "E-Mail-Adresse gespeichert", undefined, "", `#ad-m-${i}`); }
+async function adminMail(id, i) { adminSenden("anmeldedienst/admin/mail", {id, mail: $(`#ad-m-${i}`).value.trim().toLowerCase()}, "E-Mail-Adresse gespeichert", undefined, "", `#ad-m-${i}`); }
 // Schickt eine Test-Mail an die eigene bestätigte Adresse; der Anmeldedienst meldet, ob der SMTP-Server sie angenommen hat.
-async function adminTestMail() { adminSenden("pfoertner/admin/test-mail", {}, "Test-Mail verschickt"); }
+async function adminTestMail() { adminSenden("anmeldedienst/admin/test-mail", {}, "Test-Mail verschickt"); }
 // Gibt oder nimmt das Admin-Recht (den letzten Admin schützt der Anmeldedienst).
-async function adminRolle(id, admin) { adminSenden("pfoertner/admin/rolle", {id, admin}, admin ? "Ist jetzt Admin" : "Admin-Recht genommen"); }
+async function adminRolle(id, admin) { adminSenden("anmeldedienst/admin/rolle", {id, admin}, admin ? "Ist jetzt Admin" : "Admin-Recht genommen"); }
 // Schaltet „Neu anlegen“ auf der Anmeldeseite frei oder sperrt es.
-async function adminNeuAnlegen(offen) { adminSenden("pfoertner/admin/neu-anlegen", {offen}, offen ? "Neu anlegen ist frei" : "Neu anlegen ist gesperrt"); }
+async function adminNeuAnlegen(offen) { adminSenden("anmeldedienst/admin/neu-anlegen", {offen}, offen ? "Neu anlegen ist frei" : "Neu anlegen ist gesperrt"); }
+// Speichert die Passwort-Regeln; Grenzen und Werte prüft der Anmeldedienst (eine falsche Länge kommt als Meldung am Feld zurück).
+async function adminPasswortRegeln() {
+  const regeln = {min: Number($("#ad-pw-min").value)};
+  for (const [k] of PW_ARTEN) regeln[k] = $(`#ad-pw-${k}`).checked;
+  adminSenden("anmeldedienst/admin/passwort-regeln", regeln, "Passwort-Regeln gespeichert", undefined, "", "#ad-pw-min");
+}
 // Löscht einen Eintrag im Papierkorb endgültig, nach Rückfrage.
 async function adminPapierkorbLeeren(name, datum) {
-  if (await frage(`Person aus dem Papierkorb endgültig löschen?\n\nGelöscht am ${korbDatum(datum)}. Das lässt sich nicht rückgängig machen.`, "Person endgültig löschen", true)) adminSenden("pfoertner/admin/papierkorb/leeren", {name}, "Endgültig gelöscht");
+  if (await frage(`Person aus dem Papierkorb endgültig löschen?\n\nGelöscht am ${korbDatum(datum)}. Das lässt sich nicht rückgängig machen.`, "Person endgültig löschen", true)) adminSenden("anmeldedienst/admin/papierkorb/leeren", {name}, "Endgültig gelöscht");
 }
 // Stellt einen Eintrag aus dem Papierkorb als neue Person wieder her (Passwort mit Einmal-Code beim ersten Anmelden).
 async function adminPapierkorbZurueck(name, i) {
   const benutzer = ($(`#pk-b-${i}`).value || "").trim().toLowerCase();
   if (!benutzer) { formFehler($("#ad-meldung"), "Bitte einen Benutzernamen eingeben.", {feld: $(`#pk-b-${i}`)}); return; }
-  adminSenden("pfoertner/admin/papierkorb/zurueck", {name, benutzer}, "Wiederhergestellt", undefined, benutzer);
+  adminSenden("anmeldedienst/admin/papierkorb/zurueck", {name, benutzer}, "Wiederhergestellt", undefined, benutzer);
 }
 const SYNC_GERAET_ADRESSE = "#/sync/geraet";   // Eintrag dieses Geräts auf der Seite Synchronisieren (dort Abschnitt SYNC_ZUM_GERAET)
 const FASSUNG_FERN = "Windows-App, vom Handy bedient";   // freigegebene Oberfläche: Die Daten gehören dem Rechner, eine eigene Kennung hat das Handy hier nicht
@@ -263,7 +329,7 @@ const GERAETE_LEER = "Anmeldung und Geräteliste gibt es nur, wenn die App über
 // Karte unter Einstellungen › Geräte und Anmeldung, die das Blatt öffnet.
 const umzugKarte = () => `<div class="card"><h2>${UMZUG_TITEL}</h2><p class="hinweis">Neues Handy, neuer Rechner oder Web-App: Synchronisieren oder Sicherung führt dich hin.</p>
   <div class="knoepfe"><button type="button" ${kl("umzugBlatt")}>Umzug starten</button></div></div>`;
-// Unterseite „Geräte und Anmeldung“: oben immer „Dieses Gerät“, dann Person, Meine Geräte und Personen verwalten (Anmeldedienst);
+// Unterseite „Geräte und Anmeldung“: oben immer „Dieses Gerät“, dann Person, Angemeldete Geräte und Personen verwalten (Anmeldedienst);
 // ohne diese der Hinweis; unten die Karte zum Umzug.
 async function einstGeraete() {
   const sync = await api("GET", "/abgleich").catch(() => null);

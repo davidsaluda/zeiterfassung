@@ -148,7 +148,7 @@ class LeistePille(unittest.TestCase):
     def test_toenung_aus_dem_akzent(self):
         self.assertIn(":root{--nav-aktiv:color-mix(in srgb,var(--acc) var(--nav-toenung),var(--nav-hebung))}", self.css)
         self.assertIn("--nav-toenung:34%;--nav-hebung:transparent;", self.css)                       # hell: nur Akzent
-        self.assertEqual(self.css.count("--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08)}}"), 1)  # Dunkel-Satz (einer seit Plan 09.12.2026 D7): leicht aufgehellt
+        self.assertEqual(self.css.count("--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08);"), 1)  # Dunkel-Satz (einer seit Plan 09.12.2026 D7): leicht aufgehellt
 
     def test_symbol_in_akzentschrift(self):
         for sel in ("body[data-design] #nav a.on svg", "body[data-design=web] #seitennav :is(a,button).on svg"):
@@ -161,6 +161,113 @@ class LeistePille(unittest.TestCase):
 
     def test_fokus_ring_am_eintrag(self):
         self.assertNotRegex(self.css, r"#nav a:focus-visible\{[^}]*outline:none")
+
+
+WEISS = (255.0, 255.0, 255.0, 1.0)   # hellster Inhalt, der hinter das Glas rollen kann (obere Grenze für Unschärfe und Sättigung)
+SCHRIFT_ZIEL = 4.5                    # WCAG 1.4.3, Beschriftung 11 px
+PILLE_ABHEBUNG = {"dunkel": 1.6, "hell": 1.25}   # wie werkzeuge/pruefen/zustaende/start.mjs
+ZUFLUCHT = ('@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{', ":root[data-glas=aus]{",
+            "@media (prefers-reduced-transparency:reduce){:root{")
+
+
+def _rumpf(css: str, kopf: str) -> str:
+    """Deklarationen von kopf bis zur ersten schließenden Klammer (CSS-Regeln haben innen keine Klammern)."""
+    ab = css.index(kopf)
+    return css[ab:css.index("}", ab)]
+
+
+def _token(satz: str, name: str) -> str:
+    """Wert der Variable name im Deklarationsblock satz."""
+    m = re.search(re.escape(name) + r":([^;}]+)", satz)
+    assert m, name
+    return m.group(1).strip()
+
+
+def _farbe(wert: str, satz: str) -> tuple:
+    """Rechnet #hex, rgba(), transparent, var(--x) und color-mix(in srgb,A p%,B) zu (r, g, b, alpha); Mischung wie im Browser (vormultipliziert)."""
+    wert = wert.strip()
+    if wert == "transparent":
+        return (0.0, 0.0, 0.0, 0.0)
+    if wert.startswith("#"):
+        h = wert[1:] if len(wert) == 7 else "".join(z * 2 for z in wert[1:])
+        return (*(float(int(h[i:i + 2], 16)) for i in (0, 2, 4)), 1.0)
+    if wert.startswith("var("):
+        return _farbe(_token(satz, wert[4:-1]), satz)
+    if wert.startswith("rgba("):
+        r, g, b, a = (float(z) for z in wert[5:-1].split(","))
+        return (r, g, b, a)
+    m = re.fullmatch(r"color-mix\(in srgb,(.+?) (\d+%|var\([^)]+\)),(.+)\)", wert)
+    assert m, wert
+    anteil = m.group(2) if m.group(2).endswith("%") else _token(satz, m.group(2)[4:-1])
+    a, p, b = _farbe(m.group(1), satz), int(anteil.rstrip("%")) / 100, _farbe(m.group(3), satz)
+    alpha = a[3] * p + b[3] * (1 - p)
+    return (*((a[i] * a[3] * p + b[i] * b[3] * (1 - p)) / alpha if alpha else 0.0 for i in range(3)), alpha)
+
+
+def _ueber(oben: tuple, unten: tuple) -> tuple:
+    """Legt die Farbe oben (mit Deckung) auf den deckenden Grund unten."""
+    return (*(oben[i] * oben[3] + unten[i] * (1 - oben[3]) for i in range(3)), 1.0)
+
+
+def _kontrast(a: tuple, b: tuple) -> float:
+    """WCAG-Kontrast zweier deckender Farben."""
+    def hell(c):
+        """Relative Helligkeit nach WCAG."""
+        k = [v / 255 for v in c[:3]]
+        k = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in k]
+        return 0.2126 * k[0] + 0.7152 * k[1] + 0.0722 * k[2]
+    x, y = sorted((hell(a), hell(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+class LeisteGlasKontrast(unittest.TestCase):
+    """G2 (Auftrag 14.12.2026, WCAG 1.4.3): Beschriftung der Tableiste mindestens 4,5:1, auch wenn heller Inhalt hinter das Glas rollt.
+    Die Leiste legt --leiste-deckung feste Karte über das Glas (--card), die aktive Pille ist deckend; gerechnet gegen Weiß hinter dem Glas."""
+
+    def setUp(self):
+        """Liest den hellen und den dunklen Farbsatz aus grundlage.css (Akzent Blau, wie ab Werk) und den Grund der Tableiste."""
+        css = lesen("grundlage.css")
+        self.css = css
+        hell = _rumpf(css, ":root{color-scheme:light;")
+        self.saetze = {"hell": hell, "dunkel": _rumpf(css, "@media screen{:root[data-theme=dark]{") + ";" + hell}
+        self.nav = _rumpf(css, "body[data-design] #nav{")
+        self.grund = _token(self.nav, "background")
+
+    def leiste(self, modus: str, dahinter: tuple = WEISS) -> tuple:
+        """Grund der Tableiste über dem Inhalt dahinter (ab Werk Weiß, der ungünstigste Fall für helle Schrift)."""
+        return _ueber(_farbe(self.grund, self.saetze[modus]), dahinter)
+
+    def test_beschriftung_ueber_hellem_inhalt(self):
+        """Beschriftung (--mut = --tx-2) auf der Leiste mit Weiß dahinter mindestens 4,5:1."""
+        for modus in ("hell", "dunkel"):
+            with self.subTest(modus):
+                k = _kontrast(_farbe("var(--tx-2)", self.saetze[modus]), self.leiste(modus))
+                self.assertGreaterEqual(k, SCHRIFT_ZIEL, f"{modus}: {k:.2f}:1")
+
+    def test_aktive_pille_deckend_und_lesbar(self):
+        """Aktive Pille deckend, Akzentschrift darauf mindestens 4,5:1, Abhebung von der Leiste wie im Gate."""
+        for modus in ("hell", "dunkel"):
+            with self.subTest(modus):
+                satz = self.saetze[modus]
+                pille = _farbe(_token(self.nav, "--nav-aktiv"), satz)   # die Tableiste setzt ihre eigene Pille
+                self.assertEqual(pille[3], 1.0, "Pille scheint durch: Inhalt hinter dem Glas ändert ihren Grund")
+                self.assertGreaterEqual(_kontrast(_farbe("var(--acc-fg)", satz), pille), SCHRIFT_ZIEL)
+                leiste = self.leiste(modus, _farbe("var(--bg)", satz))   # Abhebung wie im Gate über dem Seitengrund
+                self.assertGreaterEqual(_kontrast(pille, leiste), PILLE_ABHEBUNG[modus])
+
+    def test_ohne_glas_deckt_die_leiste_ganz(self):
+        """Glas aus, weniger Transparenz oder kein backdrop-filter: --card ist fest, die Leiste deckt ganz."""
+        for anfang in ZUFLUCHT:
+            with self.subTest(anfang):
+                self.assertIn("--card:var(--card-fest)!important", _rumpf(self.css, anfang))
+        for modus in ("hell", "dunkel"):
+            with self.subTest(modus):
+                ohne_glas = "--card:var(--card-fest);" + self.saetze[modus]
+                self.assertEqual(_farbe(self.grund, ohne_glas)[3], 1.0, "Leiste ohne Glas scheint durch")
+
+    def test_hell_unveraendert(self):
+        """Hell bleibt die Leiste wie vorher (--card, 72 % Weiß)."""
+        self.assertEqual(_farbe(self.grund, self.saetze["hell"]), (255.0, 255.0, 255.0, 0.72))
 
 
 class KopfHeute(unittest.TestCase):

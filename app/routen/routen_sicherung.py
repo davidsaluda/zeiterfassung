@@ -16,7 +16,7 @@ from daten import konfig
 from kern import eintraege_pruefen
 from routen import kopplung
 from daten import sicherung
-from daten.db import Db, nacht_fehler, sicherung_liste, sicherung_stand
+from daten.db import Db, letzte_probe, nacht_fehler, sicherung_liste, sicherung_stand
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _text, base64_lesen, plattform
 
 VOR_WIEDERHERSTELLUNG = re.compile(r"vor-wiederherstellung-[0-9_\-]+\.db")
@@ -35,7 +35,8 @@ class SicherungRouten:
             ordner = os.path.join(self.daten_ordner, "sicherung") if self.daten_ordner else ""
             davor = next((s for s in sicherung_liste(ordner) if VOR_WIEDERHERSTELLUNG.fullmatch(s["name"])), None) if ordner and not demo_an else None
             return {"lokal": sicherung_stand(ordner) if ordner else None, "plattform": plattform(), "davor": davor,
-                    "nacht_fehler": nacht_fehler(ordner) if ordner and not demo_an else None}   # Zeitpunkt der gescheiterten Nachtsicherung, sonst None
+                    "nacht_fehler": nacht_fehler(ordner) if ordner and not demo_an else None,   # Zeitpunkt der gescheiterten Nachtsicherung, sonst None
+                    "probe": letzte_probe(ordner) if ordner and not demo_an else None}           # letzte Wiederherstell-Probe {"zeit", "ok"}, sonst None
         if m == "GET" and p == "/api/sicherung/liste":       # Sicherungen im Datenordner (nur API, die Oberfläche spielt nur Dateien vom Gerät ein)
             return {"sicherungen": sicherung_liste(os.path.join(self.daten_ordner, "sicherung")) if self.daten_ordner else []}
         if self.fern and m == "POST" and p in ("/api/sicherung/wiederherstellen", "/api/werkseinstellungen"):   # das Handy an der freigegebenen Oberfläche ersetzt oder löscht nicht alles

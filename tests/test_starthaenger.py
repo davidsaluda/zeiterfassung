@@ -64,12 +64,21 @@ class BrowserAnfrageMitZeitlimit(unittest.TestCase):
             self.lauf(abbrechen)
         self.assertNotIn("geheim", str(f.exception))
 
+    def test_zu_grosse_antwort_wird_abgewiesen(self):
+        """Wie der native Weg: Eine Antwort über MAX_KLAR gilt nicht, die Meldung sagt warum (Sicherheitsfund S3)."""
+        def gross(x):
+            """Ersatz für das Senden: eine gültige, aber zu große JSON-Antwort."""
+            x.responseText = '{"a": "' + "x" * 20 + '"}'
+        with mock.patch.object(sicherung, "MAX_KLAR", 10), self.assertRaises(sicherung.GitHubFehler) as f:
+            self.lauf(gross)
+        self.assertEqual(str(f.exception), sicherung.GITHUB_ZU_GROSS)
+
 
 # Attrappen für start.js: Seite, Dienst-Skript, Sperren und Rechenkern. HAENGT: register() oder der Rechenkern antworten nie.
 START_UMGEBUNG = """
 const p = {entfernt: false, reload: 0, knoepfe: 0, fehler: false};
 class El {
-  constructor(tag) { this.tag = tag; this.dataset = {}; this.textContent = ""; this.classList = {add: c => { if (c === "fehler") p.fehler = true; }}; }
+  constructor(tag) { this.tag = tag; this.dataset = {}; this.textContent = ""; this.classList = {add: c => { if (c === "fehler") p.fehler = true; }, remove: () => {}}; }
   setAttribute() {}
   set innerHTML(h) { this.textEl = new El("p"); this.knopfEl = new El("div"); }
   querySelector(s) { return s === "#start-text" ? this.textEl : this.knopfEl; }
@@ -78,7 +87,7 @@ class El {
   appendChild(k) { if (k.tag === "script") setTimeout(() => k.onload && k.onload(), 0); }
 }
 const body = new El("body"); body.dataset.skripte = "a.js";
-globalThis.document = {createElement: t => new El(t), body, currentScript: {src: "https://x.test/start.js?v=1"}, cookie: ""};
+globalThis.document = {createElement: t => new El(t), body, documentElement: new El("html"), currentScript: {src: "https://x.test/start.js?v=1"}, cookie: ""};
 globalThis.window = globalThis; globalThis.top = globalThis; globalThis.self = globalThis; globalThis.isSecureContext = true; globalThis.indexedDB = {};
 globalThis.location = {href: "https://x.test/", pathname: "/", search: "", reload: () => p.reload++};
 const ablage = {}; globalThis.localStorage = {getItem: k => ablage[k] ?? null, setItem: (k, v) => { ablage[k] = v; }};

@@ -11,9 +11,9 @@ from unittest import mock
 
 from tests.test_anmeldedienst import GLEICH, TEST_RUNDEN, WURZEL, KleinBasis, anmeldedienst, formular, merker_setzen, passwort
 
-ANNAHME_FELD = "benutzer"                                   # Eingabefeld „Benutzername oder E-Mail“ auf /anmelden (wie bei /pfoertner/geraet)
-ANNAHME_MAIL_WEG = "/pfoertner/mail"                        # eigene Kontoseite: {"mail": …} (wie /pfoertner/benutzer)
-ANNAHME_ADMIN_MAIL_WEG = "/pfoertner/admin/mail"            # Admin: {"id": …, "mail": …} (wie die anderen Admin-Aktionen)
+ANNAHME_FELD = "benutzer"                                   # Eingabefeld „Benutzername oder E-Mail“ auf /anmelden (wie bei /anmeldedienst/geraet)
+ANNAHME_MAIL_WEG = "/anmeldedienst/mail"                        # eigene Kontoseite: {"mail": …} (wie /anmeldedienst/benutzer)
+ANNAHME_ADMIN_MAIL_WEG = "/anmeldedienst/admin/mail"            # Admin: {"id": …, "mail": …} (wie die anderen Admin-Aktionen)
 TEXT_FALSCH_NEU = "Benutzername/E-Mail oder Passwort falsch"
 FREMD = {"Sec-Fetch-Site": "cross-site", "Origin": "https://fremd.example"}
 JSON_KOPF = {**GLEICH, "Content-Type": "application/json"}
@@ -47,8 +47,8 @@ class Basis(KleinBasis):
         return wert
 
     def geraet(self, name, pw):
-        """POST /pfoertner/geraet -> (Status, Körper als dict)."""
-        status, _, koerper = self.anfrage("POST", "/pfoertner/geraet", {"benutzer": name, "passwort": pw, "name": GERAET}, GLEICH)
+        """POST /anmeldedienst/geraet -> (Status, Körper als dict)."""
+        status, _, koerper = self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": name, "passwort": pw, "name": GERAET}, GLEICH)
         return status, json.loads(koerper or b"{}")
 
     def person(self, benutzer):
@@ -123,7 +123,7 @@ class Suchen(Basis):
         self.pf.bereit(self.person("dora"))
         status, _, _ = self.anfrage("POST", "/anmelden", {ANNAHME_FELD: "DORA", "passwort": code}, GLEICH)
         self.assertEqual(status, 409)
-        neu = "neues-passwort-1"
+        neu = "Neues-Passwort-1"
         status, kopf, _ = self.anfrage("POST", "/anmelden", {ANNAHME_FELD: "dora", "passwort": neu, "passwort2": neu,
                                                              anmeldedienst.CODE_FELD: code}, GLEICH)
         self.assertEqual(status, 200)
@@ -214,7 +214,7 @@ class SperreJeName(Basis):
 
 
 class GeraetMitMail(Basis):
-    """/pfoertner/geraet nimmt Benutzername oder Mail (ohne Groß/klein)."""
+    """/anmeldedienst/geraet nimmt Benutzername oder Mail (ohne Groß/klein)."""
 
     def test_mit_mail(self):
         status, koerper = self.geraet(ANNA_MAIL.upper(), passwort("anna"))
@@ -225,10 +225,10 @@ class GeraetMitMail(Basis):
         self.assertEqual(self.geraet("Anna", passwort("anna"))[0], 200)
 
     def test_ohne_json_415_und_fremd_403(self):
-        status, _, _ = self.anfrage("POST", "/pfoertner/geraet", formular(benutzer=ANNA_MAIL, passwort=passwort("anna"), name=GERAET),
+        status, _, _ = self.anfrage("POST", "/anmeldedienst/geraet", formular(benutzer=ANNA_MAIL, passwort=passwort("anna"), name=GERAET),
                                     {**GLEICH, "Content-Type": "application/x-www-form-urlencoded"})
         self.assertEqual(status, 415)
-        status, _, _ = self.anfrage("POST", "/pfoertner/geraet", {"benutzer": ANNA_MAIL, "passwort": passwort("anna"), "name": GERAET}, FREMD)
+        status, _, _ = self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": ANNA_MAIL, "passwort": passwort("anna"), "name": GERAET}, FREMD)
         self.assertEqual(status, 403)
 
 
@@ -290,13 +290,13 @@ class MailSetzen(Basis):
         self.assertNotIn("mail", self.person(BEN))
 
     def test_benutzername_gleich_fremder_mail_abgelehnt(self):
-        status, _, _ = self.anfrage("POST", "/pfoertner/benutzer", {"benutzer": ANNA_MAIL.upper()}, GLEICH, sitzung=self.sitzung(BEN))
+        status, _, _ = self.anfrage("POST", "/anmeldedienst/benutzer", {"benutzer": ANNA_MAIL.upper()}, GLEICH, sitzung=self.sitzung(BEN))
         self.assertEqual(status, 400)
         self.assertEqual(self.person(BEN)["benutzer"], BEN)
 
     def test_neu_anlegen_mit_fremder_mail_abgelehnt(self):
-        status, _, _ = self.anfrage("POST", "/neu", {"benutzer": ANNA_MAIL, "anzeige": "Doppelt", "passwort": "geheim-123",
-                                                     "passwort2": "geheim-123"}, GLEICH)
+        status, _, _ = self.anfrage("POST", "/neu", {"benutzer": ANNA_MAIL, "anzeige": "Doppelt", "passwort": "Geheim-12345",
+                                                     "passwort2": "Geheim-12345"}, GLEICH)
         self.assertEqual(status, 400)
         self.assertEqual(len(anmeldedienst.personen_lesen(self.liste)), 2)
 
@@ -305,7 +305,7 @@ class AdminMail(Basis):
     """Admins sehen und setzen die Mail; die Liste trägt weiter keine Hashes."""
 
     def test_liste_mit_mail(self):
-        status, _, koerper = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=self.sitzung("anna"))
+        status, _, koerper = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=self.sitzung("anna"))
         self.assertEqual(status, 200)
         personen = {p["id"]: p for p in json.loads(koerper)["personen"]}
         self.assertEqual(personen[self.ids["anna"]]["mail"], ANNA_MAIL)

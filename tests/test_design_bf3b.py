@@ -63,7 +63,7 @@ class ZahlUndEinheitZusammen(unittest.TestCase):
 
     def test_monat_zahl_und_wort(self):
         monat = lesen("seiten/monat.js")
-        for teil in ("${t.ho}\\u00a0HO · ${t.dst}\\u00a0Büro", '<span class="am-stueck">Jahres-Prognose ${p.jahr}</span>', '<span class="am-stueck">'):
+        for teil in ("${esc(t.ho)}\\u00a0HO · ${esc(t.dst)}\\u00a0Büro", '<span class="am-stueck">Jahres-Prognose ${p.jahr}</span>', '<span class="am-stueck">'):
             with self.subTest(teil=teil):
                 self.assertIn(teil, monat)
         self.assertIn("white-space:nowrap", regel(alle_stile(), ".am-stueck"))

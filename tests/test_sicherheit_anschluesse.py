@@ -2,6 +2,7 @@
 """Sicherheit der Anschlüsse und der Kopplung (Prüfung vom 19.11.2026): Stand der Kopplung unter dem Schloss lesen, Freigabe der Ablage (8793)
 nur im Netz, in dem die Person sie eingeschaltet hat, Koppeln ersetzt einen eigenen Server nur nach Bestätigung. Nur Wegwerf-Ordner, nur 127.0.0.1."""
 import base64
+import http.server
 import inspect
 import json
 import os
@@ -20,6 +21,7 @@ import urllib.request
 from routen import anschluesse
 from routen import kopplung
 from routen import routen_sync
+from routen.ziele import zufall_neu
 import server
 from daten import sicherung
 from daten.db import Db
@@ -29,7 +31,7 @@ from tests.webtext import WEB
 # Zwei Adressen im eigenen Rechner (Loopback): 8793 und 8794 binden an die Adresse des Netzes, also muss sie hier bindbar sein. Kein Heimnetz.
 HIER, FREMD = "127.0.0.1", "127.0.0.2"
 PASSWORT = "pruef-passwort-1"
-CODE = base64.b32encode(bytes([127, 0, 0, 1]) + b"abcdef").decode()      # gültige Form: Adresse im eigenen Rechner, sechs Byte Geheimnis
+CODE = base64.b32encode(bytes([10, 0, 0, 1]) + b"abcdef").decode()       # gültige Form: private Adresse im eigenen Netz, sechs Byte Geheimnis
 
 
 def von_aussen_gesperrt(schloss) -> bool:
@@ -770,6 +772,54 @@ class KoppelnErsetztKeinenServer(MitOrdner):
         self.assertNotIn("bestätige", sicherung.SERVER_STATT_KOPPELN)
 
 
+class KoppelCodeNurImEigenenNetz(unittest.TestCase):
+    """Härtung R3: Ein Koppel-Code zeigt nur auf private Adressen des eigenen Netzes, nie auf diesen Rechner, Link-Local, 0.x oder das Internet."""
+
+    @staticmethod
+    def code(*adresse) -> str:
+        """Koppel-Code mit der Adresse (4 Byte) und einem festen Geheimnis."""
+        return base64.b32encode(bytes(adresse) + b"abcdef").decode()
+
+    def test_adressen_ausserhalb_des_eigenen_netzes_abgelehnt(self):
+        for adresse in ((127, 0, 0, 1), (169, 254, 1, 1), (0, 1, 2, 3), (0, 0, 0, 0), (8, 8, 8, 8), (224, 0, 0, 1), (255, 255, 255, 255)):
+            with self.subTest(adresse=adresse), self.assertRaises(kopplung.Fehler):
+                kopplung.koppel_lesen(self.code(*adresse))
+
+    def test_private_adressen_gelten(self):
+        for adresse in ((10, 0, 0, 1), (172, 16, 0, 1), (192, 168, 0, 1), (100, 64, 0, 1)):   # 100.64/10: VPN wie Tailscale (CGNAT)
+            with self.subTest(adresse=adresse):
+                self.assertEqual(kopplung.koppel_lesen(self.code(*adresse))[0], ".".join(map(str, adresse)))
+
+
+class KoppelnNurGanz(MitOrdner):
+    """Prüft, dass ein gescheitertes Zurückgeben des eigenen Schlüssels (PUT) das Gerät nicht halb gekoppelt zurücklässt."""
+    def herausforderung(self) -> bytes:
+        """Die Herausforderung, die das andere Gerät auf GET /koppeln ohne Nachweis liefert (H1): Zufall, Salz und Runden des Pakets."""
+        return json.dumps({"zufall": zufall_neu(), "salz": (b"s" * 16).hex(), "runden": sicherung.RUNDEN_MIN}).encode()
+
+    def paket_des_anderen(self) -> bytes:
+        """Das Paket, das das andere Gerät per GET /koppeln mit Nachweis liefert: Schlüssel und GitHub-Angaben, verschlüsselt mit CODE."""
+        salz = b"s" * 16
+        schluessel = sicherung.schluessel_ableiten(kopplung.koppel_lesen(CODE)[1], salz, sicherung.RUNDEN_MIN)
+        inhalt = json.dumps({"salz": "cc" * 16, "schluessel": "dd" * 64, "runden": sicherung.RUNDEN_MIN,
+                             "github": {"repo": "konto/repo", "token": "github_pat_" + "t" * 40, "privat": True}}).encode()
+        return sicherung.packen(inhalt, "kopplung", schluessel, salz, sicherung.RUNDEN_MIN, geraet="Anderes")
+
+    def test_put_scheitert_geraet_unveraendert(self):
+        for mit_passwort in (False, True):
+            with self.subTest(mit_passwort=mit_passwort):
+                if mit_passwort:
+                    with unittest.mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN):
+                        sicherung.passwort_setzen(self.ordner, PASSWORT)
+                vorher = sicherung.geraet_lesen(self.ordner)
+                with unittest.mock.patch.object(sicherung, "NetzZiel") as ziel:
+                    ziel.return_value._holen.side_effect = [self.herausforderung(), self.paket_des_anderen(), OSError("PUT scheitert")]
+                    with self.assertRaises(kopplung.Fehler) as f:
+                        kopplung.koppeln_annehmen(self.ordner, CODE)
+                self.assertIn("nicht angenommen", str(f.exception))
+                self.assertEqual(sicherung.geraet_lesen(self.ordner), vorher)
+
+
 class KopplungUnterSchloss(MitOrdner):
     """Prüft, dass das Merken der Kopplung unter dem Schloss läuft, keinen Passwortwechsel verliert und mit den Werkseinstellungen endet."""
     def test_merken_verliert_keinen_passwortwechsel(self):
@@ -855,9 +905,10 @@ class AblageGleichzeitig(unittest.TestCase):
                 gestartet.release()
                 frei.wait(10)
 
-        warten = unittest.mock.patch.object(anschluesse, "ABLAGE_WARTEN", 0.3)
-        warten.start()
-        self.addCleanup(warten.stop)
+        for name, wert in (("ABLAGE_WARTEN", 0.3), ("ABLAGE_JE_GERAET", anschluesse.ABLAGE_GLEICHZEITIG)):   # alle Plätze von einer Adresse
+            patch = unittest.mock.patch.object(anschluesse, name, wert, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
         dienst = anschluesse.AblageDienst(("127.0.0.1", 0), Langsam)
         threading.Thread(target=dienst.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
         self.addCleanup(dienst.server_close)
@@ -908,6 +959,168 @@ class AblageGleichzeitig(unittest.TestCase):
 
     def test_freigabe_nutzt_den_begrenzten_dienst(self):
         self.assertIn("AblageDienst((adresse, FREIGABE_PORT)", inspect.getsource(anschluesse._dienst_schalten))
+
+
+class AblageNichtHalten(unittest.TestCase):
+    """Fund F1 (Sicherheitsprüfung 14.12.2026): Ein Gerät im Netz hielt mit ABLAGE_GLEICHZEITIG Keep-alive-Verbindungen (je eine Anfrage unter dem
+    Zeitlimit) alle Plätze von 8793 dauerhaft, denn das Zeitlimit galt je Lesen, nicht je Verbindung. Jetzt: eine Anfrage je Verbindung
+    (Connection: close), Gesamtfrist je Verbindung (ABLAGE_FRIST) und höchstens ABLAGE_JE_GERAET Plätze je Absender-Adresse."""
+
+    class Antwortet(__import__("http.server").server.BaseHTTPRequestHandler):
+        """Antwortet auf GET sofort mit 200 und lässt die Verbindung offen (HTTP/1.1 wie server.Handler)."""
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            """Kurze Antwort mit Länge, Keep-alive bleibt möglich."""
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            """Kein Protokoll."""
+
+    def _dienst(self, klasse, **werte):
+        """Startet einen AblageDienst mit kurzen Grenzen (werte: Konstanten von anschluesse) und gibt ihn zurück."""
+        for name, wert in {"ABLAGE_WARTEN": 0.3, **werte}.items():
+            patch = unittest.mock.patch.object(anschluesse, name, wert)
+            patch.start()
+            self.addCleanup(patch.stop)
+        dienst = anschluesse.AblageDienst(("127.0.0.1", 0), klasse)
+        threading.Thread(target=dienst.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.addCleanup(dienst.server_close)
+        self.addCleanup(dienst.shutdown)
+        return dienst
+
+    def test_keep_alive_im_takt_haelt_keine_plaetze(self):
+        klasse = anschluesse._ablage_klasse(self.Antwortet)
+        unittest.mock.patch.object(klasse, "timeout", 1.0).start()
+        self.addCleanup(unittest.mock.patch.stopall)
+        dienst = self._dienst(klasse)
+        anfrage = f"GET /api/ablage HTTP/1.1\r\nHost: 127.0.0.1:{dienst.server_address[1]}\r\n\r\n".encode()
+        stopp = time.monotonic() + 3
+
+        def halten():
+            """Schickt im Takt unter dem Zeitlimit eine Anfrage auf derselben Verbindung, bis die Gegenseite schließt."""
+            with socket.create_connection(dienst.server_address, timeout=5) as v:
+                try:
+                    while time.monotonic() < stopp:
+                        v.sendall(anfrage)
+                        if not v.recv(65536):
+                            return
+                        time.sleep(0.2)
+                except OSError:
+                    return
+
+        halter = [threading.Thread(target=halten, daemon=True) for _ in range(anschluesse.ABLAGE_GLEICHZEITIG)]
+        for f in halter:
+            f.start()
+        time.sleep(1.5)                                                  # länger als Zeitlimit und Warten zusammen
+        with socket.create_connection(dienst.server_address, timeout=5) as fuenfte:
+            fuenfte.sendall(anfrage)
+            try:
+                antwort = fuenfte.recv(200)
+            except ConnectionResetError:
+                antwort = b""
+        self.assertTrue(antwort.startswith(b"HTTP/1.1 200"), antwort)
+        self.assertIn(b"Connection: close", antwort)
+        for f in halter:
+            f.join(5)
+
+    def test_echter_handler_schliesst_nach_der_antwort(self):
+        """server.Handler auf 8793: eine Antwort mit genau einem „Connection: close“, danach ist die Verbindung zu."""
+        import server
+        dienst = self._dienst(anschluesse._ablage_klasse(server.Handler))
+        patch = unittest.mock.patch.dict(anschluesse._freigabe, dienst=dienst)
+        patch.start()
+        self.addCleanup(patch.stop)
+        anfrage = f"GET /api/ablage HTTP/1.1\r\nHost: 127.0.0.1:{dienst.server_address[1]}\r\n\r\n".encode()
+        with socket.create_connection(dienst.server_address, timeout=5) as v:
+            v.sendall(anfrage + anfrage)
+            antwort = b""
+            while stueck := v.recv(65536):
+                antwort += stueck
+        self.assertEqual(antwort.count(b"HTTP/1.1 "), 1, antwort[:200])
+        self.assertEqual(antwort.lower().count(b"connection: close"), 1, antwort[:400])
+
+    def test_ein_geraet_belegt_nicht_alle_plaetze(self):
+        gestartet, frei = threading.Semaphore(0), threading.Event()
+
+        class Langsam(http.server.BaseHTTPRequestHandler):
+            """Hält jede Verbindung, bis der Test sie freigibt."""
+            def handle(self):
+                """Hält die Verbindung bis zur Freigabe."""
+                gestartet.release()
+                frei.wait(10)
+
+        dienst = self._dienst(Langsam, ABLAGE_JE_GERAET=2)
+        self.addCleanup(frei.set)
+        offen = [socket.create_connection(dienst.server_address, timeout=5) for _ in range(anschluesse.ABLAGE_JE_GERAET + 1)]
+        for v in offen:
+            self.addCleanup(v.close)
+        for _ in range(anschluesse.ABLAGE_JE_GERAET):
+            self.assertTrue(gestartet.acquire(timeout=5))
+        try:
+            self.assertEqual(offen[-1].recv(1), b"")                     # nach ABLAGE_WARTEN zu: die Adresse hat ihre Plätze schon
+        except ConnectionResetError:
+            pass
+        self.assertFalse(gestartet.acquire(timeout=0.2))
+        self.assertEqual(dienst.plaetze._value, anschluesse.ABLAGE_GLEICHZEITIG - anschluesse.ABLAGE_JE_GERAET)
+        self.assertLess(anschluesse.ABLAGE_JE_GERAET, anschluesse.ABLAGE_GLEICHZEITIG)
+
+    def test_volles_geraet_haelt_andere_nicht_auf(self):
+        """Hat ein Gerät seine Plätze voll und schickt weitere Verbindungen, wartet keine davon in der Annahme: Ein zweites Gerät kommt sofort dran.
+        Die weiteren Verbindungen des ersten Geräts warten ohne Faden, bis es einen Platz frei macht (sie bekommen dann noch eine Antwort)."""
+        frei, angenommen = threading.Event(), []
+
+        class Langsam(http.server.BaseHTTPRequestHandler):
+            """Merkt die Adresse und hält die Verbindung, bis der Test sie freigibt."""
+            def handle(self):
+                """Merkt die Adresse, hält bis zur Freigabe und antwortet dann mit einem Zeichen."""
+                angenommen.append(self.client_address[0])
+                frei.wait(10)
+                self.wfile.write(b"x")
+
+        dienst = self._dienst(Langsam, ABLAGE_WARTEN=2.0, ABLAGE_JE_GERAET=2)
+        self.addCleanup(frei.set)
+        erstes = [socket.create_connection(dienst.server_address, timeout=5) for _ in range(anschluesse.ABLAGE_JE_GERAET + 5)]
+        for v in erstes:
+            self.addCleanup(v.close)
+        time.sleep(0.2)
+        zweites = socket.create_connection(dienst.server_address, timeout=5, source_address=("127.0.0.2", 0))
+        self.addCleanup(zweites.close)
+        for _ in range(50):                                              # deutlich unter ABLAGE_WARTEN
+            if "127.0.0.2" in angenommen:
+                break
+            time.sleep(0.02)
+        self.assertIn("127.0.0.2", angenommen)
+        self.assertEqual(angenommen.count("127.0.0.1"), anschluesse.ABLAGE_JE_GERAET)
+        frei.set()
+        self.assertEqual([v.recv(1) for v in erstes], [b"x"] * len(erstes))   # die wartenden Verbindungen kommen nacheinander dran
+
+    def test_troepfeln_endet_nach_der_frist(self):
+        """Ein Gerät, das die Kopfzeilen Zeichen für Zeichen unter dem Zeitlimit schickt, verliert seinen Platz nach ABLAGE_FRIST."""
+        klasse = anschluesse._ablage_klasse(self.Antwortet)
+        unittest.mock.patch.object(klasse, "timeout", 0.5).start()
+        self.addCleanup(unittest.mock.patch.stopall)
+        dienst = self._dienst(klasse, ABLAGE_FRIST=0.6)
+        with socket.create_connection(dienst.server_address, timeout=5) as v:
+            v.sendall(b"GET /api/ablage HTTP/1.1\r\nX-Lang: ")
+            for _ in range(100):                                         # erst belegt
+                if dienst.plaetze._value < anschluesse.ABLAGE_GLEICHZEITIG:
+                    break
+                time.sleep(0.02)
+            self.assertLess(dienst.plaetze._value, anschluesse.ABLAGE_GLEICHZEITIG)
+            frei = False
+            ende = time.monotonic() + 3                                  # tröpfelt fünfmal so lange wie die Frist
+            while not frei and time.monotonic() < ende:
+                try:
+                    v.sendall(b"a")
+                except OSError:
+                    pass
+                time.sleep(0.1)
+                frei = dienst.plaetze._value == anschluesse.ABLAGE_GLEICHZEITIG
+        self.assertTrue(frei, "Platz blieb trotz Frist belegt")
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Gegentests (nur aus dem Auftrag geschrieben, ohne den Bau-Zweig zu kennen) für das Release- und Gate-Werkzeug:
 (a) schnelleres Design-Gate (--gate: betroffene Seiten voll, der Rest nur als Stichprobe, gemeinsame Datei oder kein Tag -> alles),
-(b) Befunde vom Release 23.11.2026 (Sperrliste als Test, Merker nur an App und Prüfwerkzeug, höchstens 6 Teile, Port-Fehler einmal wiederholen),
+(b) Befunde vom Release 23.11.2026 (Sperrliste als Test, Merker nur an App und Prüfwerkzeug, höchstens GATE_TEILE_HOECHSTENS Teile (am 23.11.2026: 6, seit 14.12.2026: 8), Port-Fehler einmal wiederholen),
 (c) Kopie-Tests: ein reiner Aufräum-Fehler (WinError 145) wird einmal wiederholt, (d) release.py ab einem Schritt neu starten ohne neuen Bau.
 Nie ein echter Chrome, nie ein echter Bau, nie Netz: Prozesse, git und Prüfsummen über die Referenzbilder laufen gegen Attrappen,
 alle Ablagen liegen im Temp-Ordner. release.py und pruef_design.py gehen nicht in die Weitergabe: Fehlen sie, werden diese Klassen übersprungen."""
@@ -29,7 +29,7 @@ except ImportError:
 # ---- Namen, die der Bau festlegt (an den Bau anpassen) ----
 GATE_SCHALTER = "--gate"                                     # Schalter von pruef_design.py für das Release-Gate
 STICHPROBE = ("handy-375-dunkel", "web-1280-dunkel")         # Kombinationen, in denen nicht betroffene Seiten im Gate laufen
-GATE_TEILE_HOECHSTENS = 6                                    # so viele Teile (je ein Chrome) im Gate höchstens
+GATE_TEILE_HOECHSTENS = 8                                    # so viele Teile (je ein Chrome) im Gate höchstens
 PORT_FEHLER = "Der Prüf-Dienst startet nicht"                # Meldung eines Teils, dessen Prüf-Dienst keinen Port bekam
 PORT_AUSGANG = 3                                             # Ausgang eines Teils mit PORT_FEHLER (pruef_design.mjs, eigener Ausgang statt 2 = anderer Abbruch)
 WORT_VOLL, WORT_STICHPROBE = "voll", "Stichprobe"            # so nennt die Ausgabe des Gates, was voll und was als Stichprobe lief
@@ -220,10 +220,10 @@ class GateAuswahl(GateGrundlage):
 
 
 class GateTeileUndPort(GateGrundlage):
-    """(b4) Im Gate höchstens 6 Teile; ein Teil mit Port-Fehler läuft genau einmal neu, Befunde nie."""
+    """(b4) Im Gate höchstens GATE_TEILE_HOECHSTENS Teile; ein Teil mit Port-Fehler läuft genau einmal neu, Befunde nie."""
 
-    def test_hoechstens_sechs_teile(self):
-        """32 Kerne und viel Speicher (heute 16 Teile, bei 10 Kombinationen 10): im Gate höchstens 6."""
+    def test_hoechstens_acht_teile(self):
+        """32 Kerne und viel Speicher (heute 16 Teile, bei 10 Kombinationen 10): im Gate höchstens GATE_TEILE_HOECHSTENS."""
         code, aus, teile = self.gate_lauf(None, kombis=VIELE_KOMBIS)
         self.assertEqual(0, code, aus)
         anzahl = {b[b.index("--teil") + 1].split("/")[1] for b in teile if "--teil" in b}

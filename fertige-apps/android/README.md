@@ -1,6 +1,6 @@
 # Zeiterfassung für Android
 
-Zeiterfassung · Version 20261213.2010
+Zeiterfassung · Version 20261215.1746
 
 - Installieren und starten: https://github.com/davidsaluda/zeiterfassung-app/wiki/Android#installieren
 - Erste Schritte in der App: https://github.com/davidsaluda/zeiterfassung-app/wiki/Bedienung-Erste-Schritte
@@ -8,4 +8,4 @@ Zeiterfassung · Version 20261213.2010
 - Synchronisieren über GitHub: https://github.com/davidsaluda/zeiterfassung-app/wiki/GitHub-Synchronisieren
 
 ---
-Zeiterfassung Version 20261213.2010
+Zeiterfassung Version 20261215.1746

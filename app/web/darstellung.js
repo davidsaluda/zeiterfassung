@@ -767,7 +767,7 @@ const WEGE = {
   browser: ["<b>Sync-Dateien von Hand</b> austauschen, zum Beispiel über iCloud Drive"],
   server: ["<b>Dieser Server ist der Speicherort:</b> Windows-App, Android-App und die Web-App fürs Handy synchronisieren über ihn"],
   fern: [],
-  anmeldedienst: ["<b>Windows-App und Android-App</b> synchronisieren mit diesem Server: dort unter „Synchronisieren“ Adresse, Benutzername oder E-Mail und Passwort eintragen. Die Geräte stehen in den Einstellungen unter „Geräte und Anmeldung“, Karte „Meine Geräte“", "<b>iPhone und iPad</b>: in Safari die Adresse dieses Servers mit <b>/mobil/</b> am Ende öffnen, anmelden und „Zum Home-Bildschirm“ wählen. Diese Web-App synchronisiert über diesen Server"],
+  anmeldedienst: ["<b>Windows-App und Android-App</b> synchronisieren mit diesem Server: dort unter „Synchronisieren“ Adresse, Benutzername oder E-Mail und Passwort eintragen. Die Geräte stehen in den Einstellungen unter „Geräte und Anmeldung“, Karte „Angemeldete Geräte“", "<b>iPhone und iPad</b>: in Safari die Adresse dieses Servers mit <b>/mobil/</b> am Ende öffnen, anmelden und „Zum Home-Bildschirm“ wählen. Diese Web-App synchronisiert über diesen Server"],
 };
 const WEGE_NICHT = {netz: "Direkt mit der Windows-App oder per Code geht es in der Web-App nicht: Der Browser lässt das nicht zu.", browser: "Per Code, Cloud-Ordner oder direkt mit der Windows-App geht es in der Web-App nicht: Der Browser lässt das nicht zu.",
   fern: "Du bedienst hier die Zeiterfassung auf deinem Rechner. Alles, was du einträgst, steht sofort dort: Es gibt nichts zu synchronisieren. Das Synchronisieren mit weiteren Geräten richtest du am Rechner ein."};
@@ -778,7 +778,7 @@ function wegeHtml(art, ohneGithub) {
   const wege = art === "fern" ? [] : [...(WEGE[art] || []), ...(modulAn("github") && !ohneGithub ? [`${WEG_GITHUB} ${GITHUB_PRIVAT}`] : [])];
   return `${wege.length ? `<p class="hinweis"><b>So synchronisiert diese Fassung:</b></p><ul class="hinweis">${wege.map(w => `<li>${w}</li>`).join("")}</ul>` : ""}${WEGE_NICHT[art] ? `<p class="hinweis">${WEGE_NICHT[art]}</p>` : ""}`;
 }
-// Desktop-Fassung: in welchem Browser das Fenster der App aufgeht. erstesMal: Frage auf der Übersicht, solange nichts gewählt ist und es eine Wahl gibt.
+// Desktop-Fassung: in welchem Browser das Fenster der App aufgeht. erstesMal: Frage auf dem Live-Stand, solange nichts gewählt ist und es eine Wahl gibt.
 async function browserWahlHtml(erstesMal) {
   let b;
   try { b = await api("GET", "/desktop/browser"); } catch (e) { return ""; }
@@ -796,7 +796,7 @@ async function browserWaehlen(k) {
 // Band „Seit … Tagen nicht gesichert“ mit Knopf zur Sicherung; rot ab der Rot-Grenze aus GET /konfig (sicherung_rot_tage, wie „Zu tun“).
 function sichernBand() {
   if (!sichernFaellig() || seitenName() === "sicherung" || !modulAn("sicherung")) return "";
-  if (seitenName() === "start" && ZUTUN_IDS.some(id => String(id).startsWith("sicherung-"))) return "";   // auf der Übersicht sagt es die Karte „Zu tun“
+  if (seitenName() === "start" && ZUTUN_IDS.some(id => String(id).startsWith("sicherung-"))) return "";   // auf dem Live-Stand sagt es die Karte „Zu tun“
   const tage = tageSeitSicherung(), rot = tage !== null && tage >= KONFIG.sicherung_rot_tage;
   return `<div class="demo-band${rot ? " rot" : ""}" id="sichern-band" role="status"><span><b>${tage === null ? "Noch nie gesichert" : `Seit ${tage} Tagen nicht gesichert`}</b><span class="band-lang"> · Deine Daten liegen nur auf diesem Gerät</span></span><a class="btn" href="#/sicherung">Jetzt sichern</a></div>`;
 }
@@ -819,8 +819,9 @@ function baender() {
 // die Aktionen (anlauf.js AKTIONEN) ihn von dort öffnen. Seiten zu abgeschalteten Modulen und ohne Homeoffice fallen weg.
 // Zählt Teile als Text auf („a, b und c“, bindewort statt „und“, z. B. „oder“); leere Teile (abgeschaltetes Modul) fallen weg. Für Rundgang, Hilfe und Seiten.
 const aufzaehlung = (teile, bindewort = "und") => { const t = teile.filter(Boolean); return t.length > 1 ? t.slice(0, -1).join(", ") + ` ${bindewort} ` + t.at(-1) : t.join(""); };
+// Titel der ersten Seite als Getter: NAME_START steht in grundlage.js, Tests laden darstellung.js auch allein.
 const RUNDGANG_SEITEN = [
-  {titel: "Übersicht", text: () => `Die Übersicht zeigt ${aufzaehlung(["heute", modulAn("gleitzeit") && "Gleitzeit", modulAn("urlaub") && "Urlaub", modulAn("zutun") && "was zu tun ist"])} auf einen Blick. ${rundgangStempeln()}${hoModus() === "grenze" ? " Über den Quoten zeigen zwei Ampeln, wie viel Büro-Zeit bis Monatsende und bis Jahresende noch nötig ist." : ""}`},
+  {get titel() { return NAME_START; }, text: () => `Der ${NAME_START} zeigt ${aufzaehlung(["heute", modulAn("gleitzeit") && "Gleitzeit", modulAn("urlaub") && "Urlaub", modulAn("zutun") && "was zu tun ist"])} auf einen Blick. ${rundgangStempeln()}${hoModus() === "grenze" ? " Über den Quoten zeigen zwei Ampeln, wie viel Büro-Zeit bis Monatsende und bis Jahresende noch nötig ist." : ""}`},
   {titel: "Zeit", text: () => "Unter Zeit siehst du Tag, Woche und Monat. Tippe auf einen Tag, um ihn zu ändern; ist er leer, trägst du ihn mit „Für diesen Tag eintragen“ ein. „Heute“ oben in der Leiste öffnet den heutigen Tag."},
   {titel: "Homeoffice", text: () => ({nur: "Hier steht deine Jahresübersicht. Du arbeitest nur im Homeoffice, darum gibt es keine Grenze.",
     ohne: "Hier stehen deine Homeoffice-Quote (nur zur Info) und die Jahresübersicht. Eine Grenze gibt es bei dir nicht."})[hoModus()]

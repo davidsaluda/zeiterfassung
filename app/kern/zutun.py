@@ -21,6 +21,7 @@ JETZT_AKTUALISIEREN = "Jetzt aktualisieren"         # Knopf zur Datei des neuest
 SYNC_ALT_TAGE = 7
 NETZ_FRAGE_TEXT = "Die Freigabe für andere Geräte ist zu, bis du dieses Netz bestätigst (Synchronisieren → Ist das dein Heimnetz?)."
 TEXT_NACHT_FEHLER = "Nachtsicherung am {datum} fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz)."
+TEXT_PROBE_FEHLER = "Probe der Sicherung am {datum} fehlgeschlagen: Die Sicherung ließ sich nicht fehlerfrei einspielen. Bitte „Daten prüfen“ starten. Die App probt erneut beim nächsten Start und nach der nächsten Nachtsicherung."
 GERAET_KAPUTT_TAGE = 30                           # so lange meldet Zu tun eine neu angelegte Gerätedatei
 GERAET_KAPUTT_TEXT = ("Die Gerätedatei war beschädigt und wurde am {datum} neu angelegt. Passwort, Synchronisieren und Anmeldungen bitte neu einrichten."
                       " Die alte Datei liegt als „geraet.json.kaputt-…“ im Datenordner.")
@@ -90,7 +91,7 @@ def eintraege(db, heute: date, stand: dict) -> list:
     an = aus.isdisjoint
     r = []
     if an({"sicherung"}):
-        r += _nachtsicherung(stand) + _sicherung(db, _tag(heute), stand)
+        r += _nachtsicherung(stand) + _probe(stand) + _sicherung(db, _tag(heute), stand)
     if an({"abgleich"}) and not stand.get("modul_aus"):
         r += _sync(_tag(heute), stand)
     vergessen = vergessener_tag(db, _tag(heute)) if an({"stempel"}) else None
@@ -235,6 +236,13 @@ def _nachtsicherung(stand: dict) -> list:
     Zeitpunkt (ISO) des Versuchs; fehlt er oder ist er unlesbar, nichts. Auch mit Synchronisieren: die Sicherung im Datenordner fehlt trotzdem."""
     d = _datum(stand.get("nachtsicherung_fehler") or "")
     return [_eintrag("sicherung-nacht", "rot", TEXT_NACHT_FEHLER.format(datum=bericht.de(d)), "Zur Sicherung", "#/sicherung")] if d else []
+
+
+def _probe(stand: dict) -> list:
+    """sicherung-probe, rot und sofort: Die Wiederherstell-Probe der letzten Sicherung ist gescheitert (server._probe_versuchen). stand["probe_fehler"]:
+    Zeitpunkt (ISO) der Probe; fehlt er oder ist er unlesbar, nichts."""
+    d = _datum(stand.get("probe_fehler") or "")
+    return [_eintrag("sicherung-probe", "rot", TEXT_PROBE_FEHLER.format(datum=bericht.de(d)), "Zur Sicherung", "#/sicherung")] if d else []
 
 
 def _geraet_kaputt(heute: date, stand: dict) -> list:

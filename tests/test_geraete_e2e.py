@@ -31,11 +31,11 @@ APP = os.path.join(WURZEL, "app", "server.py")
 TEST_RUNDEN = 1000                                         # schnelle Hashes nur im Test
 WARTEN = 30.0                                              # so lange darf der Dienst zum Starten brauchen
 BENUTZER = "anna"
-PW = "passwort-anna-123"
-PW_NEU = "passwort-anna-456"
+PW = "Passwort-anna-123"
+PW_NEU = "Passwort-anna-456"
 SYNC_PW = "abgleich-passwort-1"
 GLEICH = {"Sec-Fetch-Site": "same-origin"}
-KOPF = "X-Zeiterfassung-Pfoertner"
+KOPF = "X-Zeiterfassung-Anmeldedienst"
 GROSS = 64 * 1024                                          # alte Körpergrenze des Anmeldedienstes ohne Sitzung
 
 
@@ -174,7 +174,7 @@ class GeraeteHinterAnmeldedienst(unittest.TestCase):
     @classmethod
     def geraete_liste(cls):
         """„Meine Geräte“ mit Browser-Sitzung -> Liste."""
-        status, _, roh = anfrage_an(cls.port, "GET", "/pfoertner/geraete", sitzung=anmelden(cls.port, cls.kennung, cls.aktuelles_pw()))
+        status, _, roh = anfrage_an(cls.port, "GET", "/anmeldedienst/geraete", sitzung=anmelden(cls.port, cls.kennung, cls.aktuelles_pw()))
         assert status == 200, (status, roh)
         return json.loads(roh)["geraete"], roh
 
@@ -250,7 +250,7 @@ class GeraeteHinterAnmeldedienst(unittest.TestCase):
         """Der Schlüssel öffnet nur /api/ablage; alles andere 401 mit Kopf „anmeldung“."""
         bearer = {"Authorization": "Bearer " + self.schluessel("zwei")}
         self.assertEqual(self.mit_schluessel(self.schluessel("zwei"))[0], 200)
-        for pfad in ("/api/version", "/api/export.json", "/pfoertner/geraete"):
+        for pfad in ("/api/version", "/api/export.json", "/anmeldedienst/geraete"):
             status, kopf, _ = anfrage_an(self.port, "GET", pfad, kopf=bearer)
             self.assertEqual(status, 401, pfad)
         status, kopf = self.mit_schluessel(secrets.token_urlsafe(32))
@@ -262,7 +262,7 @@ class GeraeteHinterAnmeldedienst(unittest.TestCase):
         """„Meine Geräte“: Gerät 1 entfernen -> seine Synchronisierung meldet geraet-ungueltig, Gerät 2 läuft weiter."""
         alt_eins = self.schluessel("eins")
         sitzung = anmelden(self.port, self.kennung)
-        status, _, roh = anfrage_an(self.port, "POST", "/pfoertner/geraet-entfernen", {"id": self.ids["eins"]}, GLEICH, sitzung)
+        status, _, roh = anfrage_an(self.port, "POST", "/anmeldedienst/geraet-entfernen", {"id": self.ids["eins"]}, GLEICH, sitzung)
         self.assertEqual(status, 200, roh)
         self.assertEqual([g["id"] for g in self.geraete_liste()[0]], [self.ids["zwei"]])
         status, kopf = self.mit_schluessel(alt_eins)

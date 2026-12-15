@@ -13,7 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import webtext  # noqa: E402
 from test_ui_abwesenheit import ZEIT_HELFER, jahr_antwort, krank_antwort, node, urlaub_antwort  # noqa: E402
-from test_freizeit_2911 import SALDO_KLASSE, freizeit_antwort  # noqa: E402
+from test_freizeit_2911 import FREIZEIT_STAND, SALDO_KLASSE, freizeit_antwort  # noqa: E402
 from test_ui_auswertung import STEUER, nachweis_api  # noqa: E402
 from test_ui_auswertung import node as node_auswertung  # noqa: E402
 
@@ -104,7 +104,7 @@ class Karten(unittest.TestCase):
             self.assertAbschnitte(urlaub_seite(ansicht))
 
     def test_sondertage(self):
-        html = node("seiten/sondertage.js", "seiteSondertage()", {"GET /urlaub/2026": urlaub_antwort(), "GET /freizeit/verlauf": freizeit_antwort()}, vorher=SALDO_KLASSE)
+        html = node("seiten/sondertage.js", "seiteSondertage()", {"GET /urlaub/2026": urlaub_antwort(), "GET /freizeit/verlauf": freizeit_antwort()}, vorher=SALDO_KLASSE + "\n" + FREIZEIT_STAND)
         self.assertAbschnitte(html)
         self.assertIn('<div class="gitter paar">', html)
 

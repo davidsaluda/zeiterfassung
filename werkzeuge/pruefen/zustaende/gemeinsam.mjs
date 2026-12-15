@@ -3,12 +3,19 @@
 // Teile von Klick-Skripten, die mehrere Seiten oder pruef_design.mjs selbst brauchen. Die Zustände stehen je Seite in zustaende/<Seite>.mjs.
 export const FEST = "2026-11-18";                                   // derselbe Tag wie FEST in pruef_design.py
 export const SEITEN = ["start", "tag", "woche", "monat", "horest", "jahr", "urlaub", "krank", "sondertage", "monatsnachweis", "export", "steuer", "sicherung", "sync", "einstellungen", "hilfe"];   // Urlaubsplanung und Aussehen sind Abschnitte (18.11.2026)
-export const PW = "pruef-passwort-1";
-// Hinter dem Anmeldedienst: Liste „Meine Geräte“ ohne echten Anmeldedienst
-// Zwei angemeldete Geräte (Antwort von GET pfoertner/geraete), auch für die Admin-Zustände, in denen die Person „2 Geräte“ hat
-export const ZWEI_GERAETE = `[{id: "g1", name: "Windows Arbeitsrechner", seit: "2026-11-18"}, {id: "g2", name: "Android Pixel mit einem sehr langen Gerätenamen zum Umbrechen", seit: "2026-11-02"}]`;
-export const GERAETE_STUB = (liste = ZWEI_GERAETE) =>
-  `const holen = fetch; window.fetch = (u, o) => String(u).startsWith("pfoertner/geraete") ? Promise.resolve(new Response(JSON.stringify({geraete: ${liste}}), {status: 200})) : holen(u, o); `;
+export const PW = "Pruef-Passwort-1";
+// Hinter dem Anmeldedienst: Liste „Angemeldete Geräte“ ohne echten Anmeldedienst (Antwort von GET anmeldedienst/sitzungen, Z5)
+// Dieser Browser und zwei Apps, auch für die Admin-Zustände, in denen die Person „2 Geräte“ hat
+const DIESER_BROWSER = `{id: "s1", typ: "browser", art: "Browser · Chrome · Windows", name: "", seit: "2026-11-18T07:58", zuletzt: "2026-11-18T08:02", dieses: true}`;
+export const ZWEI_GERAETE = `[${DIESER_BROWSER}, {id: "g1", typ: "app", art: "Windows-App", name: "Windows Arbeitsrechner", seit: "2026-11-18", zuletzt: "2026-11-18T07:45", dieses: false},
+  {id: "g2", typ: "app", art: "Android-App", name: "Android Pixel mit einem sehr langen Gerätenamen zum Umbrechen", seit: "2026-11-02", zuletzt: "2026-11-17T21:10", dieses: false}]`;
+// Nur dieser Browser: ohne „Alle anderen Geräte abmelden“
+export const NUR_DIESER = `[${DIESER_BROWSER}]`;
+// Dazu ein zweiter Browser am Handy
+export const MIT_HANDY = `[${DIESER_BROWSER}, {id: "s2", typ: "browser", art: "Browser · Safari · iPhone", name: "", seit: "2026-11-10T12:30", zuletzt: "2026-11-17T18:44", dieses: false},
+  ${ZWEI_GERAETE.slice(DIESER_BROWSER.length + 3)}`;
+export const GERAETE_STUB = (liste = ZWEI_GERAETE, status = 200) =>
+  `const holen = fetch; window.fetch = (u, o) => String(u).startsWith("anmeldedienst/sitzungen") ? Promise.resolve(new Response(JSON.stringify(${status === 200 ? `{sitzungen: ${liste}}` : `{fehler: ${liste}}`}), {status: ${status}})) : holen(u, o); `;
 // Seite „Sync“, als liefe sie in einer anderen Fassung (Desktop, Android) mit eigenem Server: nur die Antwort von GET /abgleich wird ergänzt, nichts wird gespeichert
 export const SYNC_ALS = mehr => `const echt = api; api = async (m, p, b) => m === "GET" && p === "/abgleich" ? {...await echt(m, p, b), ...${JSON.stringify(mehr)}} : echt(m, p, b); await zeigen();`;   // zeigen() zeichnet über syncKarte auch die Wolke
 // Karte „Zu tun“ auf der Übersicht mit vorgetäuschter Antwort von GET /zutun (nur angezeigt, nichts gespeichert)
@@ -29,6 +36,28 @@ export const GZ_KEINE_GRENZE = k => `{ const svg = ${k}; if (!svg) throw new Err
 export const STEMPEL_AUS = `if (await __api("POST", "/stempel", {aktion: "verwerfen"}) !== 200) throw new Error("Stempeluhr lässt sich nicht verwerfen");`;
 export const STEMPEL_LAEUFT = `await __api("POST", "/stempel", {aktion: "start", art: "ho", beginn: "08:00"}); await stempelLaden();`;
 export const STEMPEL_START = `${STEMPEL_LAEUFT} await zeigen();`;   // Übersicht: auch die Karte des Tages zeigt die laufende Uhr (sonst „Noch nichts“ unter der Leiste)
+// Quote-Karte live (Auftrag 14.12.2026, T2/T2b): Uhr seit 08:00 wie STEMPEL_LAEUFT. GET /quote/ampel kommt echt vom Dienst (feste Uhr der Prüfung),
+// nur die Quote der Karten steht fest (window.__qlive: Anteil, Text, HO; HO null: vom Dienst), damit der Takt einen Wechsel zeigen kann. HO, Büro und
+// Ist bleiben die des Dienstes und passen so zueinander (Befund Runde 2: feste HO zeigten im Jahr dieselbe Summe wie im Monat). Die letzte echte
+// Antwort steht in window.__qlEcht.
+export const QUOTE_LIVE = `${STEMPEL_LAEUFT} window.__qlive = [0.7777, "77,77 %", null]; const echtQL = api;
+    api = async (m, p, b) => { const r = await echtQL(m, p, b); if (m !== "GET" || !String(p).startsWith("/quote/ampel") || !r) return r;
+      window.__qlEcht = r; const [q, t, ho] = window.__qlive, fest = (k, s) => k && {...k, [s]: {...k[s], quote: q}, text: {...k.text, quote: t, ...(ho ? {ho} : {})}};
+      return {...r, karte: fest(r.karte, "summe"), jahr: r.jahr && {...r.jahr, karte: fest(r.jahr.karte, "gesamt")}}; };
+    await zeigen(); await __ruhig();`;
+// Prüft nach QUOTE_LIVE die Karten unter wahl (Auswahl der Ringe, je Karte einer) und die Karte karte, deren HO hoEcht nennt (Ausdruck über
+// window.__qlEcht): Ring und HO zeigen die Werte des Dienstes; der 60-s-Takt (quoteAmpelLaufend) stellt einen neuen Wert sofort um; ein zweiter Takt
+// ohne Änderung schreibt nichts neu (dieselben Knoten); danach wie vorher fürs Bild.
+export const QUOTE_LIVE_TAKT = (wahl, karte, hoEcht = "window.__qlEcht.karte.text.ho") => `{ const ringe = () => [...document.querySelectorAll("${wahl}")], k = () => document.querySelector("${karte}");
+    const text = e => e?.innerText.replace(/[\\s\\u2060]+/g, " ") || "";   // geschützte Leerzeichen und U+2060 (Zahl und Einheit am Stück) wie Leerzeichen
+    const zeigt = (t, ho) => ringe().length && ringe().every(r => text(r).includes(t)) && text(k()).includes(ho);
+    if (!zeigt("77,77 %", ${hoEcht})) throw new Error("Quote-Karte ohne die Werte des Dienstes: " + ringe().map(text).join(" ; ") + " / " + text(k()));
+    window.__qlive = [0.6543, "65,43 %", "98:76"]; await quoteAmpelLaufend(); await __ruhig();
+    if (!zeigt("65,43 %", "98:76")) throw new Error("Der Takt stellt Ring, Prozent oder HO nicht um: " + k()?.innerText);
+    const vorher = ringe(); await quoteAmpelLaufend(); await __ruhig();
+    if (ringe().some((r, i) => r !== vorher[i])) throw new Error("Der Takt schreibt ohne Änderung neu");
+    window.__qlive = [0.7777, "77,77 %", null]; await quoteAmpelLaufend(); await __ruhig();
+    if (!zeigt("77,77 %", ${hoEcht})) throw new Error("Nach dem Takt nicht wieder die HO des Dienstes: " + text(k())); }`;
 const PLAN_ABSTAND_TAGE = 14, PLAN_SUCHE_TAGE = 60;                // Zeitraum frühestens so viele Tage nach heute, gesucht höchstens so viele Tage
 // Zeitraum der Planung (__plan = {von, bis}): die ersten drei Kalendertage frühestens PLAN_ABSTAND_TAGE nach heute der Prüf-Uhr, die alle Werktage
 // ohne Feiertag und ohne Eintrag sind. Die App entscheidet selbst (POST /planung/vorschau schreibt nichts), sonst hinge die Vorschau an Demo-Tagen.
@@ -185,6 +214,17 @@ ${messen}`, {...schalter, sonder: true, kombi}];
 export const KANTEN_KOMBIS = /-(glas-aus|bewegung-reduziert)-/;
 // Zwilling „<Zustand>/kanten“ (vorher Teil der Hintergrund-Zwillinge, seit 10.12.2026 ohne Hintergründe und Akzente): Kanten auf ganzen Pixeln.
 export const KANTEN_ZWILLING = zwilling("kanten", KANTEN_SKRIPT, KANTEN_KOMBIS);
+// ---- Glas-Kontrast (Fund G1, 14.12.2026): Inhalt hinter einer festen, durchscheinenden Fläche; nur Messung (Schalter glas, glasMessen in
+// pruef_design.mjs, Befundart „glas-kontrast“), ohne Bild, in einer Handy-Kombination mit Glas.
+export const GLAS_KOMBI = /^handy-375-bewegung-reduziert-/;
+// Zustand name der Seite seite: rollt das Element inhalt (JS-Ausdruck) mittig hinter das Element leiste (JS-Ausdruck, darf inhalt nutzen) und prüft,
+// dass es die Höhe der Leiste ganz abdeckt; was: Name für die Fehlermeldung.
+export const GLAS_DAHINTER = (name, seite, inhalt, leiste, was) => [name, seite, `await __ruhig(); const inhalt = ${inhalt}, leiste = inhalt && ${leiste};
+    if (!leiste) throw new Error("${was} fehlt"); const mitte = r => (r.top + r.bottom) / 2;
+    scrollBy(0, mitte(inhalt.getBoundingClientRect()) - mitte(leiste.getBoundingClientRect()));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const i = inhalt.getBoundingClientRect(), l = leiste.getBoundingClientRect();
+    if (i.top > l.top || i.bottom < l.bottom) throw new Error("${was}: Inhalt liegt nicht hinter der Leiste");`, {sonder: true, kombi: GLAS_KOMBI, glas: true}];
 // ---- Messwert „Hintergrund im ersten Bildschirm erkennbar“ (Auftrag 05.12.2026): größter Farbabstand zweier von 9 Punkten des ersten Bildschirms,
 // Inhalt unsichtbar (pruef_design.mjs, erkennbarMessen). Grenzwert 8 (Entscheidung der Leitung 06.12.2026) nach der Messung des Teams Verlauf
 // (doku/verlauf-0512-nachher.md): Graphit hell ΔE 8 bis 10, alle anderen Akzente ab 14; darunter wirkt der Hintergrund flach. Gemessen wird wie

@@ -1,7 +1,7 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Baustein Gleitzeit-Verlauf: Karte für die Seiten Tag, Woche, Monat (Zeitraum, GET /api/gleitzeit/verlauf?von=&bis=) und Jahr (Jahresrückblick,
-// GET /api/gleitzeit/verlauf/<J>), dazu das Bild der Kachel „Gleitzeit“ der Übersicht (Wunsch 25.11.2026).
+// GET /api/gleitzeit/verlauf/<J>), dazu das Bild der Kachel „Gleitzeit“ des Live-Stands (Wunsch 25.11.2026).
 // Maße des Gleitzeit-Verlaufs (viewBox): kleinste Breite, höchster Maßstab (px je Einheit), Höhe, Rand oben/unten für Grenztexte und die zwei Zeilen der KW-Achse, Rand links für die Stunden;
 // Abstand der KW-Achse zur Zeichenfläche: unten liegt oft die Grenzlinie, die Texte klebten sonst daran (Debugging 29.11.2026).
 const GZ_BREITE = 360, GZ_SKALA = 4 / 3, GZ_HOEHE = 152, GZ_OBEN = 16, GZ_UNTEN = 37, GZ_KW_ABSTAND = 5, GZ_LINKS = 40, GZ_STRICH = "6 4", GZ_PUNKT_R = 3;
@@ -240,7 +240,7 @@ function gzMitLaufend(v) {
   if (!m || letzt?.datum !== zeitHeuteIso()) return v;
   return {...v, punkte: [...punkte.slice(0, -1), {...letzt, saldo_min: (Number(letzt.saldo_min) || 0) + m}]};
 }
-// Bild der Kachel „Gleitzeit“ der Übersicht (Wunsch 25.11.2026: genau der Verlauf der Karte der Seite Woche, die letzten 3 Wochen): [SVG, Satz für den
+// Bild der Kachel „Gleitzeit“ des Live-Stands (Wunsch 25.11.2026: genau der Verlauf der Karte der Seite Woche, die letzten 3 Wochen): [SVG, Satz für den
 // Screenreader]; ohne Punkte ["", ""]. Merkt sich die Antwort für gzVerlaufEinpassen (die Kachel passt ihr Bild wie die Karte an ihre Breite an).
 function gzKachelBild(v) {
   if (!v?.punkte?.length) return ["", ""];
@@ -251,8 +251,7 @@ function gzKachelBild(v) {
 // Farbe, Bild und Satz für den Screenreader den neuen Stand; sonst nichts (kein aria-live, Fokus bleibt). Ohne Kachel nichts.
 function gzKachelLaufend() {
   const e = $("#gz-konto"), svg = $("#gz-kachel")?.querySelector("svg.gz-verlauf"), m = e ? +e.dataset.min + laufendesKonto() : 0;
-  if (!e || (e.zuletzt ?? +e.dataset.gezeigt) === m) return;       // erster Aufruf: Vergleich mit dem Stand, den gleitzeitKachel gezeichnet hat
-  e.zuletzt = m; e.textContent = gzSaldo(m); e.className = `saldo ${saldoKlasse(m)}`;
+  if (!saldoLaufend(e, m)) return;       // erster Aufruf: Vergleich mit dem Stand, den gleitzeitKachel gezeichnet hat (data-gezeigt)
   if (!svg || !gzZuletzt) return;
   const schrift = Number(svg.dataset.schrift) || GZ_SCHRIFT;      // Breite und Schrift wie zuletzt eingepasst (gzEinpassen)
   svg.outerHTML = gzKachelSvg(gzZuletzt, Number(svg.viewBox.baseVal.width), schrift, Number(svg.dataset.pfeilSchrift) || schrift);
@@ -297,7 +296,7 @@ function gzTexteEntzerren(svg) {
     }
   }
 }
-// window.nachher der Seiten Tag, Woche, Monat, Jahr und der Übersicht (läuft, sobald die Seite im Dokument steht): Bild an die echte Breite anpassen, danach
+// window.nachher der Seiten Tag, Woche, Monat, Jahr und des Live-Stands (läuft, sobald die Seite im Dokument steht): Bild an die echte Breite anpassen, danach
 // bei jeder Größenänderung der Karte (Fenster, Spalte daneben) erneut, im nächsten Bild, damit das Neuzeichnen nicht in den Beobachter zurückläuft. Gemessen
 // wird erst im Dokument, weil die Breite vom Aufbau der Seite abhängt. Gehört das Bild zu einer anderen Antwort (Seite gewechselt), nichts.
 function gzVerlaufEinpassen() {
@@ -325,7 +324,7 @@ async function gleitzeitVerlauf(art, d, roh = false) {
     return roh ? gzZuletzt : gleitzeitVerlaufHtml(gzZuletzt);
   } catch (e) { return roh ? null : ""; }
 }
-// Ziel der Kachel „Gleitzeit“ der Übersicht (Wunsch vom 23.11.2026): die Woche von heute, gleich bei der Karte „Gleitzeit-Verlauf“.
+// Ziel der Kachel „Gleitzeit“ des Live-Stands (Wunsch vom 23.11.2026): die Woche von heute, gleich bei der Karte „Gleitzeit-Verlauf“.
 const WOCHE_GLEITZEIT = "woche/gleitzeit";
 // Nach dem Zeichnen mit #/woche/gleitzeit: Verlauf oben ins Bild, Fokus auf seine Überschrift, danach die schlichte Adresse der Woche
 // (Blättern und Neuzeichnen nach dem Speichern springen dann nicht wieder). Ohne Verlauf (Modul aus, Abruf gescheitert) bleibt die Woche oben.

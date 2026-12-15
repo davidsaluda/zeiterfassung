@@ -9,7 +9,6 @@ data/
 # Geräte-Schlüssel und Token, Listen und Sitzungen des Anmeldedienstes, Signier-Schlüssel
 geraet.json
 anmeldedienst.json
-pfoertner.json
 sitzungen.json
 *.sperre
 keystore.properties

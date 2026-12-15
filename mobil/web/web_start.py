@@ -38,6 +38,13 @@ class _Verbindung:
         """Ohne Wirkung: Es gibt keinen Anschluss."""
         pass
 
+    def shutdown(self, _):
+        """Ohne Wirkung: Nach einer frühen Ablehnung (Anfrage zu groß) gibt es keine Senderichtung zu schließen."""
+
+    def recv(self, _):
+        """Nichts nachzulesen: Die ganze Anfrage liegt schon im Speicher; das Verwerfen nach einer Ablehnung endet sofort."""
+        return b""
+
 
 def starten(daten: str, plattform: str = "browser") -> None:
     """daten: Ordner der Datenbank (im Browser ein Ordner, den die Seite dauerhaft im Gerät speichert)."""

@@ -605,17 +605,6 @@ class Teile(unittest.TestCase):
         self.assertEqual(len(set(ports)), 8)
         self.assertEqual(belegt, set())                                    # danach sind alle wieder frei
 
-    def test_gewichte_aus_dauern_sonst_schaetzung(self):
-        """Gewicht aus der gemessenen Dauer, anteilig nach gewählten Zuständen; fehlt eine Messung, für alle geschätzt."""
-        kombis = [{"name": "a", "gewaehlt": 10, "alle": 20, "bilder": True, "rundgang": False},
-                  {"name": "b", "gewaehlt": 20, "alle": 20, "bilder": False, "rundgang": False}]
-        voll = [dict(k, gewaehlt=k["alle"]) for k in kombis]
-        self.assertEqual(pruef_design.gewichte(voll, {"a": 100, "b": 30}), {"a": 100, "b": 30})   # ungefiltert: gemessen
-        self.assertEqual(pruef_design.gewichte(kombis, {"a": 100, "b": 30}), {"a": 20, "b": 20})  # gefiltert: geschätzt
-        geschaetzt = pruef_design.gewichte(voll, {"a": 100})          # eine Dauer fehlt: alle geschätzt (gleiche Einheit)
-        self.assertEqual(set(geschaetzt), {"a", "b"})
-        self.assertGreater(geschaetzt["b"], 0)
-
     # Beispiel vom 06.12.2026: --nur "start/zutun|hilfe|einstellungen/geraete-update|sync" --gate-bilder (Name, gewählt, alle, Bilder, gemessene
     # Volldauer in s). Die Gate-Breiten 390/430/768/1920 waren im vollen Lauf viermal so teuer wie 375/1280; im Teillauf brauchten alle Kombinationen
     # mit Bildern gleich lang (rund 250 s je 93 Zustände, Bildzeiten der Runde). Skaliert verteilt lagen 11, 9, 5, 5, 2 und 2 Kombinationen in den Teilen.
@@ -636,7 +625,8 @@ class Teile(unittest.TestCase):
 
     def test_teillauf_teile_gleich_lang(self):
         """Teillauf (--nur): Gewicht aus gewählten Zuständen und Bildern, nicht aus der Volldauer; gleich teure Kombinationen wiegen gleich,
-        und die sechs Teile liegen höchstens Faktor 1,5 auseinander (gemessen an der Zahl der Aufnahmen: Zustände, Bilder doppelt)."""
+        und die sechs Teile liegen höchstens Faktor 1,5 auseinander (gemessen an der Zahl der Aufnahmen: Zustände, Bilder doppelt).
+        Altes Format der Dauern (Sekunden je Kombination) zählt nicht als Messung: geprüft wird die Schätzung."""
         kombis = [{"name": n, "gewaehlt": g, "alle": a, "bilder": b, "rundgang": False} for n, g, a, b, _ in self.BEISPIEL_NUR]
         dauern = {n: d for n, *_, d in self.BEISPIEL_NUR}
         gewichte = pruef_design.gewichte(kombis, dauern)
@@ -651,12 +641,12 @@ class Teile(unittest.TestCase):
         self.addCleanup(shutil.rmtree, ordner, True)
         ziel, teil = os.path.join(ordner, "dauer.json"), os.path.join(ordner, "teil-1.json")
         with open(ziel, "w", encoding="utf-8") as f:
-            json.dump({"a": 5, "b": 6}, f)
+            json.dump({"a": {"je": 5}, "b": {"je": 6}}, f)
         with open(teil, "w", encoding="utf-8") as f:
-            json.dump({"b": 7}, f)
+            json.dump({"b": {"je": 7}}, f)
         pruef_design.dauern_zusammenfuehren([teil, os.path.join(ordner, "fehlt.json")], ziel)
         with open(ziel, encoding="utf-8") as f:
-            self.assertEqual(json.load(f), {"a": 5, "b": 7})
+            self.assertEqual(json.load(f), {"a": {"je": 5}, "b": {"je": 7}})
 
 
 # Zustandsnamen je Phase vor der Teilung auf zustaende/*.mjs (19.11.2026, aus pruef_design.mjs: LEER, DEMO, ROT);
@@ -752,14 +742,17 @@ class Teile(unittest.TestCase):
 #   start/hintergrund-*, monat/hintergrund-* entfallen; neu je Vertreter der Kanten-Zwilling „<Zustand>/kanten“
 # 12.12.2026 (Hilfe-Lücken N3): hilfe/zutun-liste (Abschnitt „Zu tun“ offen, Einträge als Liste)
 # 13.12.2026 (Funde G1, G4): start/gleitzeit-skala-gross, start/gleitzeit-ohne-grenzen-*, woche/gleitzeit-verlauf-ohne-grenzen
+# 14.12.2026 (Quote, Monat und Jahr live): start/stempel-laeuft-quote, monat/stempel-laeuft-liste
 # 13.12.2026 (N15c E-Mail-Versand in der App einrichten): leer/einstellungen-admin-mail-gespeichert, -kaputt, -einrichten-fehler, -test
+# 14.12.2026 (Auftrag E1, Live-Stand): start/tab-name-einzeilig (Tab heißt „Live-Stand“, kein Name der Tableiste bricht um)
 PHASEN_VOR_DER_TEILUNG = {
     "leer": """
 leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer
 leer/sicherung leer/sync leer/einstellungen leer/hilfe leer/sync-passwort-zu-kurz leer/sync-passwort-gesetzt leer/sync-passwort-feld-fokus
 leer/sync-passwort-neu-offen leer/sync-passwort-neu-zu-kurz leer/sync-abgeglichen leer/sync-automatisch-an leer/sync-status-andere-offen leer/sync-status-rot
-leer/sync-status-aktiv-oben start/seitenleiste-gruppen leiste/passt start/kopf-symbole start/kopf-lange-titel start/banner-einzeilig leiste/abstand
-leer/einstellungen-person leer/einstellungen-person-mail leer/einstellungen-geraete-leer leer/einstellungen-geraet-entfernen-rueckfrage leer/einstellungen-arbeitszeit
+leer/sync-status-aktiv-oben start/seitenleiste-gruppen leiste/passt start/kopf-symbole start/kopf-lange-titel start/banner-einzeilig leiste/abstand start/tab-name-einzeilig
+leer/einstellungen-person leer/einstellungen-person-mail leer/einstellungen-geraete-leer leer/einstellungen-geraet-entfernen-rueckfrage leer/einstellungen-sitzungen-liste leer/einstellungen-sitzungen-leer
+leer/einstellungen-sitzungen-abmelden-rueckfrage leer/einstellungen-sitzungen-fehler leer/einstellungen-arbeitszeit
 einstellungen/arbeitszeit-vorlage leer/einstellungen-module leer/einstellungen-module-daten einstellungen/module-gruppe-offen einstellungen/module-vorlage
 leer/einstellungen-demo leer/einstellungen-mit-sync einstellungen/regeln-kind-krank-limit einstellungen/regeln-kind-krank-folgejahr
 einstellungen/regeln-kind-krank-wechsel einstellungen/arbeitszeit-kappzeit einstellungen/arbeitszeit-mitternacht-kapp einstellungen/arbeitszeit-folgejahr
@@ -783,10 +776,10 @@ leer/sync-einrichten-4 leer/sync-einrichten-koppeln-android
 leer/sync-einrichten-ordner-android leer/sync-einrichten-github leer/sync-koppeln-code leer/sync-iphone-bedienen
 leer/sync-heimnetz-frage leer/sync-iphone-handys leer/sync-handy-abmelden-rueckfrage leer/sync-browser-dateien leer/sync-webapp-github
 leer/sync-webapp-server-github leer/sync-github-fehler leer/sync-cloud-ordner-android leer/sync-server-ohne-anmeldung leer/sync-anderes-geraet-wartet
-leer/sync-dieses-geraet-ohne-sync leer/sync-geraete-name-gespeichert leer/sync-geraete-name-fehler leer/einstellungen-admin leer/einstellungen-admin-mail-versand leer/einstellungen-admin-mail-einrichten leer/einstellungen-admin-mail-gespeichert leer/einstellungen-admin-mail-kaputt
-leer/einstellungen-admin-mail-einrichten-fehler leer/einstellungen-admin-mail-test leer/einstellungen-admin-mail leer/einstellungen-admin-mail-fehler leer/einstellungen-admin-code
+leer/sync-dieses-geraet-ohne-sync leer/sync-geraete-name-gespeichert leer/sync-geraete-name-fehler leer/einstellungen-sitzungen-admin-rueckfrage leer/einstellungen-admin leer/einstellungen-admin-mail-versand leer/einstellungen-admin-mail-einrichten leer/einstellungen-admin-mail-gespeichert leer/einstellungen-admin-mail-kaputt
+leer/einstellungen-admin-mail-einrichten-fehler leer/einstellungen-admin-mail-test leer/einstellungen-admin-mail leer/einstellungen-admin-mail-fehler leer/einstellungen-admin-passwort-regeln leer/einstellungen-admin-passwort-regeln-fehler leer/einstellungen-admin-code
 leer/einstellungen-admin-passwort-offen leer/einstellungen-admin-neu-zu leer/einstellungen-admin-papierkorb-rueckfrage leer/einstellungen-admin-letzter-admin
-leer/einstellungen-profil-aus leer/start-einrichtung-0 leer/start-einrichtung-1 leer/start-einrichtung-2 leer/start-einrichtung-3 leer/start-einrichtung-4
+leer/einstellungen-admin-sperren leer/einstellungen-admin-sperren-leer leer/einstellungen-admin-sperren-rueckfrage leer/einstellungen-admin-sperren-fehler leer/einstellungen-profil-aus leer/start-einrichtung-0 leer/start-einrichtung-1 leer/start-einrichtung-2 leer/start-einrichtung-3 leer/start-einrichtung-4
 leer/start-einrichtung-5 leer/start-einrichtung-6 leer/start-erststart-ruhig leer/start-einrichtung-seit leer/start-einrichtung-fehler
 leer/start-einrichtung-zurueck leer/start-einrichtung-vorlage leer/start-einrichtung-dienst leer/start-umzug leer/start-umzug-fern leer/start-rundgang-1
 leer/start-rundgang-2 leer/start-rundgang-3 leer/start-rundgang-4 leer/start-rundgang-5 leer/start-rundgang-angebot leer/start-demo-angebot
@@ -797,15 +790,15 @@ einstellungen/ueber-leeren-rueckfrage/kanten
     "demo": """
 start tag woche monat horest jahr urlaub krank sondertage monatsnachweis export steuer sicherung sync einstellungen hilfe start/aufgeklappt tag/aufgeklappt
 woche/aufgeklappt monat/aufgeklappt horest/aufgeklappt jahr/aufgeklappt urlaub/aufgeklappt krank/aufgeklappt sondertage/aufgeklappt monatsnachweis/aufgeklappt
-export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/zutun-nachtsicherung
-start/zutun-laufende-uhr start/zutun start/gleitzeit-kappung start/gleitzeit-laeuft start/gleitzeit-skala start/gleitzeit-skala-gross start/gleitzeit-ohne-grenzen-nur-plus start/gleitzeit-ohne-grenzen-nur-minus
+export/aufgeklappt steuer/aufgeklappt sicherung/aufgeklappt sync/aufgeklappt einstellungen/aufgeklappt hilfe/aufgeklappt fusszeile start/live-punkt-laeuft start/live-punkt-aus start/vorschau-beim-start start/zutun-nachtsicherung start/zutun-probe
+start/zutun-laufende-uhr start/zutun start/gleitzeit-kappung start/gleitzeit-laeuft start/freizeit-laeuft start/gleitzeit-skala start/gleitzeit-skala-gross start/gleitzeit-ohne-grenzen-nur-plus start/gleitzeit-ohne-grenzen-nur-minus
 start/gleitzeit-ohne-grenzen-gemischt start/gleitzeit-ohne-grenzen-gross start/zutun-tage start/zutun-tage-alle start/zutun-nachtragen start/zutun-kompakt
 start/zutun-ausblenden-offen start/zutun-leer start/reihenfolge start/angeordnet start/zutun-ausgeblendet start/anordnen-knopf start/gleitzeit-sprung
 start/warnung-unter-quote start/kacheln-paarweise start/kacheln-grosse-schrift start/stempel-ohne-band start/zahl-am-symbol start/kachel-fokus
 start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version start/zutun-neue-version-server start/zutun-anderes-geraet
 start/zutun-update-erlaubnis start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
 start/menue-oft start/menue-ansicht start/menue-oft-android start/abmelden start/abmelden-menue start/menue-schliessen start/stempel-blatt start/stempel-fehler
-start/stempel-beginn-fokus start/stempel-laeuft tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft horest/stempel-laeuft jahr/stempel-laeuft
+start/stempel-beginn-fokus start/stempel-laeuft tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft monat/stempel-laeuft-liste horest/stempel-laeuft jahr/stempel-laeuft
 urlaub/stempel-laeuft krank/stempel-laeuft sondertage/stempel-laeuft monatsnachweis/stempel-laeuft export/stempel-laeuft steuer/stempel-laeuft
 sicherung/stempel-laeuft sync/stempel-laeuft einstellungen/stempel-laeuft hilfe/stempel-laeuft start/gehen-uhrzeit start/leiste-aktiv-pille
 start/kopfleiste-reihenfolge start/kopfleiste-feste-plaetze start/stempel-gehen-blatt start/stempel-gehen-fehler start/stempel-gehen-ok start/frage-verwerfen
@@ -830,15 +823,15 @@ einstellungen/aussehen-glas-aus einstellungen/aussehen-glas einstellungen/ausseh
 einstellungen/aussehen-kuerzel einstellungen/aussehen-anordnen einstellungen/aussehen-anordnen-ziehen einstellungen/aussehen-ohne-sprung
 einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat einstellungen/regeln-ab-datum einstellungen/regeln-ho-modus
 einstellungen/feiertag-eigener einstellungen/arbeitszeit einstellungen/arbeitszeit-gruppen-offen einstellungen/person einstellungen/module
-einstellungen/module-gruppen-offen einstellungen/geraete einstellungen/demo-beenden einstellungen/kombi urlaub/angespart-konten urlaub/familientage-an
+einstellungen/module-gruppen-offen einstellungen/geraete einstellungen/demo-beenden einstellungen/aussehen-tableiste-ueber-schalter einstellungen/kombi urlaub/angespart-konten urlaub/familientage-an
 urlaub/erweitert-aufgeklappt urlaub/minus-einfach urlaub/minus-erweitert horest/quote-ring horest/erklaerung horest/prognose-automatisch horest/prognose-hand
 horest/ohne-daten krank/attest-nachtragen krank/attest-blatt krank/attest-kid-erster-tag krank/eintragen-blatt krank/phasen-gemischt krank/leer krank/phase-frei krank/vor-beginn
 jahr/mit-startwerten jahr/vor-beginn-zusammen jahr/volles-jahr-saeulen jahr/gleitzeit-gekappt jahr/lange-werte jahr/quote-grosse-schrift jahr/ohne-spielraum jahr/ohne-homeoffice
 jahr/rueckblick jahr/quote-ampel jahr/ist-zeit-auffuellung jahr/vergangen-ohne-ampel jahr/summe-lange-werte sondertage/zaehler sondertage/dienstbefreiung
 sondertage/dienstbefreiung-aus sondertage/limit-erreicht
 sondertage/zaehler-gesetzlich sondertage/limit-gesetzlich sondertage/freizeit sondertage/freizeit-leer monat/prognose-monat monat/karten-entflochten
-monat/zaehler-ohne-gleittage monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln
-start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/quote-grosse-schrift start/hauptkarte
+monat/zaehler-ohne-gleittage monat/tableiste-ueber-prognose monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln
+start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/quote-grosse-schrift start/stempel-laeuft-quote start/hauptkarte
 start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kuerzel-fusszeile
 start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht start/gehen-rueckgaengig start/kommen-rueckgaengig start/gehen-vergessen-abend
 start/gehen-vergessen start/gleittag-heute start/wochenende-arbeit start/frei-wochenende start/frei-feiertag start/frei-teilzeit start/urlaub-bis
@@ -855,7 +848,7 @@ woche/gleitzeit-verlauf-ohne-grenzen woche/gleitzeit-verlauf-ohne-minus woche/gl
 woche/sichern-band woche/sichern-band-rot woche/sichern-band-sync woche/hilfe-knopf woche/wochenende-erklaerung export/reiter-breite export/klar
 export/module-aus steuer/zeitraeume steuer/mit-startwerten steuer/startwerte-ohne-krank steuer/ohne-elternzeit steuer/mit-elternzeit monatsnachweis/mit-zeiten
 monatsnachweis/unterschrift monatsnachweis/vormonat monatsnachweis/nur-zutreffend monatsnachweis/angespart-getrennt monatsnachweis/zaehlt-nicht
-sicherung/nachtsicherung-fehler sicherung/papierkorb sicherung/papierkorb-belegt sicherung/papierkorb-laufende-uhr sicherung/papierkorb-loeschen-frage sicherung/papierkorb-geloescht sicherung/papierkorb-leer
+sicherung/nachtsicherung-fehler sicherung/probe-ok sicherung/probe-fehler sicherung/papierkorb sicherung/papierkorb-belegt sicherung/papierkorb-laufende-uhr sicherung/papierkorb-loeschen-frage sicherung/papierkorb-geloescht sicherung/papierkorb-leer
 sicherung/papierkorb-entfernt-am sicherung/wiederhergestellt-uhr-beendet sicherung/wiederherstellen-rueckfrage sicherung/app-pruefen-ok sicherung/handy-android
 sicherung/handy-android-neu
 sicherung/handy-browser sicherung/zsich-gewaehlt sicherung/drei-karten sicherung/erweitert-offen sicherung/browser-passwort sicherung/pruefen-leer
@@ -877,7 +870,7 @@ anmeldedienst/anmelden-fehler anmeldedienst/neu-zu anmeldedienst/abmelden anmeld
 anmeldedienst/abmelden-haken-an-fokus
 """.split(),                                                  # Seiten des Anmeldedienstes (20.11.2026, zustaende/anmeldedienst.mjs)
     "anmeldung": """
-anmeldung/neu anmeldung/neu-fokus-benutzer anmeldung/neu-mail-fehler anmeldung/passwort-festlegen-code anmeldung/passwort-festlegen-code-fehler
+anmeldung/neu anmeldung/neu-fokus-benutzer anmeldung/neu-mail-fehler anmeldung/neu-passwort-regeln anmeldung/passwort-festlegen-code anmeldung/passwort-festlegen-code-fehler
 """.split(),                                                  # Neu anlegen, Passwort festlegen mit Einmal-Code (Runde 2.5, zustaende/anmeldung.mjs)
     "mail": """
 anmeldung/mail-anmelden anmeldung/mail-vergessen anmeldung/mail-vergessen-gesendet anmeldung/mail-neu anmeldung/mail-neu-gesendet anmeldung/mail-bestaetigen anmeldung/mail-bestaetigen-fehler
@@ -1056,6 +1049,11 @@ class Liste(unittest.TestCase):
         self.assertEqual(sorted(n for n, k in kombis.items() if k["rundgang"]), ["handy-375-dunkel", "web-1280-dunkel"])
         self.assertFalse(any(k["rundgang"] for k in self.liste("--nur", "start")["kombis"]))
 
+    def test_rundgang_seiten_wie_liste(self):
+        """RUNDGANG_SEITEN (Schätzung ohne Messung, pruef_design.py) ist die Seitenzahl des vollen Rundgangs: Kommt eine Seite dazu, verschöbe
+        sich die Schätzung sonst still."""
+        self.assertEqual(pruef_design.RUNDGANG_SEITEN, max(k["rundgang"] for k in self.liste()["kombis"]))
+
     def test_anmeldedienst_nur_in_zwei_kombinationen(self):
         """Die Zustände des Anmeldedienstes laufen nur bei 375 und 1280 px, dunkel (Schalter kombi; seit 10.12.2026 nur Dunkel), nicht in den übrigen Kombinationen."""
         kombis = [k["name"] for k in self.liste("--seiten", "anmeldedienst")["kombis"]]
@@ -1140,7 +1138,7 @@ class Aufnahme(unittest.TestCase):
         self.assertIn("abweichungAblegen(", p)
         aufruf = "if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt))) textBild = await textLesen();"
         self.assertEqual(self.quelle.count(aufruf), 1)
-        self.assertLess(self.quelle.index(aufruf), self.quelle.index("if (ERNEUERN && ERNEUERN.test(name))"))   # auch vor dem Ablegen einer neuen Referenz
+        self.assertLess(self.quelle.index(aufruf), self.quelle.index("if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, name))"))   # auch vor dem Ablegen einer neuen Referenz
 
     def test_entwickler_nennt_stabilitaetsprobe_vor_dem_gate(self):
         """Das Gate und --geaendert laufen ohne Stabilitätsprobe (sonst doppelte Dauer): ENTWICKLER.md sagt, dass neue Zustände vorher einmal mit --nur laufen."""
@@ -1218,9 +1216,11 @@ class Aufnahme(unittest.TestCase):
         self.assertIn("fuss", self.funktion("window.__nachBild"))
 
     def test_ein_weg_zum_bild(self):
-        """Page.captureScreenshot steht nur in aufnehmen(): Auch das Bild eines Befunds ohne Referenz entsteht im fertigen Zustand."""
-        self.assertEqual(self.quelle.count("Page.captureScreenshot"), 1)
+        """Page.captureScreenshot steht nur in aufnehmen(): Auch das Bild eines Befunds ohne Referenz entsteht im fertigen Zustand. Einzige
+        Ausnahme glasMessen (Fund G1, 14.12.2026): ein PNG nur zum Messen, nie abgelegt, im Rollstand der Messung (__vorBild rollte auf 0)."""
+        self.assertEqual(self.quelle.count("Page.captureScreenshot"), 2)
         self.assertIn("Page.captureScreenshot", self.funktion("async function aufnehmen("))
+        self.assertIn('Page.captureScreenshot", {format: "png"}', self.funktion("async function glasMessen("))
 
     def test_vor_dem_bild_fertig_danach_zurueck(self):
         """aufnehmen() ruft vorher __vorBild (Schrift fest, zwei Frames) und danach __nachBild (Schrift wieder frei für den Rundgang auf derselben Seite)."""
@@ -1286,7 +1286,7 @@ class Aufnahme(unittest.TestCase):
         """--erneuern legt eine Referenz erst ab, wenn zwei Bilder nacheinander gleich sind (abweichung ohne Befund); bleibt die Seite unruhig
         (am 23.11.2026 eine verschobene Seite hinter einem Popup), ist das ein Befund und nichts wird abgelegt."""
         m = self.quelle[self.quelle.index("async function messen("):]
-        teil = m[m.index("if (ERNEUERN && ERNEUERN.test(name))"):m.index("const bezug = BEZUG")]
+        teil = m[m.index("if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, name))"):m.index("const bezug = BEZUG")]
         self.assertLess(teil.index("await ruhigAufnehmen("), teil.index('melden(k, zustand, "referenz"'))
         self.assertLess(teil.index('melden(k, zustand, "referenz"'), teil.index("referenzSchreiben("))
         r = self.funktion("async function ruhigAufnehmen(")
@@ -1430,7 +1430,7 @@ class TextAbdruck(unittest.TestCase):
         doku/design/abweichung), mit --ohne-bildbefund nur gezählt; früher legte jeder Lauf sie still an (Rückgabe 0)."""
         m = self.funktion("async function messen(")
         self.assertEqual(m.count("referenzSchreiben("), 1)
-        self.assertIn("if (ERNEUERN && ERNEUERN.test(name)) {", m)
+        self.assertIn("if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, name)) {", m)
         self.assertNotIn("!existsSync(ref) ||", m)
         f = self.funktion("function referenzFehlt(")
         self.assertIn('"Referenz fehlt', f)
@@ -1997,9 +1997,10 @@ class Uebergabe(unittest.TestCase):
         self.assertEqual(pathlib.Path(liste).read_text(encoding="utf-8"), "")
 
     def test_gefiltert_nicht_gemerkt_und_uebergabe_geloescht(self):
-        """Ein gefilterter Lauf (--nur) behält die alten Dauern, löscht die Übergaben und nennt bei einem Dienst-Fehler das Protokoll."""
+        """Ein gefilterter Lauf (--nur) übernimmt, was die Teile übergeben (Zeit je Zustand, Auftrag Z3 14.12.2026; mit Stabilitätsprobe
+        übergibt pruef_design.mjs nichts), löscht die Übergaben und nennt bei einem Dienst-Fehler das Protokoll."""
         code, aus = self.lauf("--nur", "x", dienst="Fehler bei GET /api/x: KeyError('a')\n")
-        self.assertEqual(_json_lesen(self.dauer), {"a": 5, "b": 6})                 # gefiltert: nur anteilig gemessen
+        self.assertEqual(_json_lesen(self.dauer), {"a": 7, "b": 7})                 # je Zustand gemessen: gilt auch gefiltert
         self.assertEqual(self.teil_dateien(), [])
         self.assertIn("design-dienst.log", aus)                                     # Fehler eines Dienstes: Name des Protokolls
 
@@ -2067,14 +2068,14 @@ class Uebergabe(unittest.TestCase):
 
     def test_gate_betroffene_seite_voll_rest_stichprobe(self):
         """--gate: Die Seiten der Änderungen laufen voll, die übrigen nur in der Stichprobe (--voll an die Teile, nie --gate); die Ausgabe nennt
-        beides. Der Stand gilt danach für vor_dem_bau, die Seiten-Merker nur für die voll geprüften, die Dauern bleiben (nur anteilig gemessen)."""
+        beides. Der Stand gilt danach für vor_dem_bau, die Seiten-Merker nur für die voll geprüften; die Dauern je Zustand der Teile gelten (Auftrag Z3)."""
         code, aus = self.gate(["app/web/seiten/urlaub.js", "README.md"])
         self.assertEqual(code, 0)
         self.assertTrue(all(b[b.index("--voll") + 1] == "urlaub" and pruef_design.GATE not in b for b in self.befehle), self.befehle)
         self.assertIn("voll: urlaub", aus)
         self.assertIn("Stichprobe (" + ", ".join(pruef_design.STICHPROBE) + "): start", aus)
         self.assertEqual(_json_lesen(self.merker), {"stand": "s", "seiten": {"urlaub": "b"}})
-        self.assertEqual(_json_lesen(self.dauer), {"a": 5, "b": 6})
+        self.assertEqual(_json_lesen(self.dauer), {"a": 7, "b": 7})
 
     def test_gate_nur_doku_alles_stichprobe(self):
         """--gate ohne betroffene Seite: alle Seiten nur in der Stichprobe (--voll -), ausdrücklich genannt; nur die Kombinationen der
@@ -2158,7 +2159,7 @@ class Uebergabe(unittest.TestCase):
 
     def test_leerer_teil_startet_nicht(self):
         """Ein Teil ohne Kombination (alle Gewichte 0) startet nicht; mit leerem --kombis prüfte er sonst alle Kombinationen."""
-        _schreiben(self.dauer, json.dumps({"a": 0, "b": 0}))
+        _schreiben(self.dauer, json.dumps({"a": {"je": 0, "rundgang": 0}, "b": {"je": 0, "rundgang": 0}}))
         self.lauf()
         self.assertTrue(self.befehle)
         self.assertTrue(all(b[b.index("--kombis") + 1] for b in self.befehle))
@@ -2359,7 +2360,7 @@ class AnmeldedienstDienst(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        dienst = subprocess.Popen([sys.executable, os.path.join(pruef_design.HIER, "pruef_design.py"), "--anmeldedienst", str(port), daten, "pruef-passwort-1"],
+        dienst = subprocess.Popen([sys.executable, os.path.join(pruef_design.HIER, "pruef_design.py"), "--anmeldedienst", str(port), daten, "Pruef-Passwort-1"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
         self.addCleanup(dienst.stdout.close)
         self.addCleanup(dienst.wait)
@@ -2963,21 +2964,23 @@ class GateAuswahl(unittest.TestCase):
         self.assertEqual({"monat"}, pruef_design.gate_seiten(["app/urheber.py", "app/web/seiten/monat.js"], self.ZUSTAENDE))
         self.assertIsNone(pruef_design.gate_seiten(["app/urheber.py", "app/kern/woche.py"], self.ZUSTAENDE))
 
-    def test_hoechstens_sechs_teile(self):
-        """Im Gate höchstens GATE_TEILE Teile (am 23.11.2026 brach ein Teil von 8 mit einem Port-Fehler ab), eine kleinere Grenze gilt weiter."""
-        self.assertEqual(pruef_design.GATE_TEILE, 6)
-        self.assertEqual(pruef_design.gate_grenze(None), 6)
-        self.assertEqual(pruef_design.gate_grenze(8), 6)
+    def test_hoechstens_acht_teile(self):
+        """Im Gate höchstens GATE_TEILE Teile (8 seit Z3 14.12.2026, gemessen in doku/messwerte.md; am 23.11.2026 brach ein Teil von 8 mit einem
+        Port-Fehler ab, der läuft seitdem einmal neu), eine kleinere Grenze gilt weiter."""
+        self.assertEqual(pruef_design.GATE_TEILE, 8)
+        self.assertEqual(pruef_design.gate_grenze(None), 8)
+        self.assertEqual(pruef_design.gate_grenze(16), 8)
         self.assertEqual(pruef_design.gate_grenze(2), 2)
 
     def test_fortsetzen_mit_gate_bilder_hat_dieselbe_grenze(self):
-        """Das Fortsetzen (release.py: --gate-bilder ohne --gate) lief mit 8 Teilen statt höchstens GATE_TEILE (Flackern 02.12.2026):
-        jeder Lauf mit GATE_BILDER hat die Grenze des Gates, ein Lauf ohne nur HO_DESIGN_TEILE."""
-        self.assertEqual(pruef_design.lauf_grenze([pruef_design.GATE_BILDER], {}), 6)
-        self.assertEqual(pruef_design.lauf_grenze([pruef_design.GATE_BILDER], {"HO_DESIGN_TEILE": "8"}), 6)
+        """Das Fortsetzen (release.py: --gate-bilder ohne --gate) lief am 02.12.2026 mit 8 Teilen statt der damaligen Grenze 6 (Flackern):
+        jeder Lauf mit GATE_BILDER hat die Grenze des Gates, ein Lauf ohne nur HO_DESIGN_TEILE. Die Grenze ist seit Z3 (14.12.2026) 8, gemessen im
+        Teillauf (doku/messwerte.md); das volle Gate mit 8 Teilen ist noch nicht gelaufen."""
+        self.assertEqual(pruef_design.lauf_grenze([pruef_design.GATE_BILDER], {}), 8)
+        self.assertEqual(pruef_design.lauf_grenze([pruef_design.GATE_BILDER], {"HO_DESIGN_TEILE": "16"}), 8)
         self.assertEqual(pruef_design.lauf_grenze([pruef_design.GATE_BILDER], {"HO_DESIGN_TEILE": "2"}), 2)
         self.assertIsNone(pruef_design.lauf_grenze([], {}))
-        self.assertEqual(pruef_design.lauf_grenze([], {"HO_DESIGN_TEILE": "8"}), 8)
+        self.assertEqual(pruef_design.lauf_grenze([], {"HO_DESIGN_TEILE": "16"}), 16)
 
 
 @unittest.skipIf(pruef_design is None, "nur im Quellprojekt")
@@ -3318,3 +3321,59 @@ class KrankImDienstWortwahl(unittest.TestCase):
         quelle = _zustand_quelle("monat.mjs", "monat/tag-krank-im-dienst")
         self.assertIn("includes(KD_AUFGEFUELLT)", quelle)
         self.assertNotIn("Aufgefüllt:", quelle)
+
+
+@unittest.skipIf(pruef_design is None or not shutil.which("node"), "nur im Quellprojekt mit Node")
+class MusterWahl(unittest.TestCase):
+    """--nur und --erneuern wählen mit demselben Muster (Block „Muster-Wahl“ in pruef_design.mjs). Am 15.12.2026 erneuerte
+    `--nur start/anordnen-knopf --erneuern start/anordnen-knopf` nichts: --nur prüfte „<Kombination> <Zustand>“, --erneuern nur den Bildnamen,
+    in dem „/“ zu „-“ wird. Jetzt gelten beide Schreibweisen für beide Schalter."""
+
+    ANFANG, ENDE = "// ---- Muster-Wahl", "// ---- Ende Muster-Wahl"
+
+    def setUp(self):
+        """Liest den Quelltext von pruef_design.mjs."""
+        with open(os.path.join(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs"), encoding="utf-8") as f:
+            self.quelle = f.read()
+
+    def rechnen(self, ausdruck):
+        """Wertet ausdruck mit dem Block „Muster-Wahl“ allein in Node aus."""
+        block = self.quelle[self.quelle.index(self.ANFANG):self.quelle.index(self.ENDE)]
+        aus = subprocess.run([shutil.which("node"), "-e", f"{block}\nconsole.log(JSON.stringify({ausdruck}));"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+        return json.loads(aus.stdout)
+
+    def test_beide_schreibweisen(self):
+        """Zustand mit „/“, Bildname mit „-“ und der Teil ohne Seite passen; ein fremder Zustand nicht."""
+        kombi, zustand = "handy-375-dunkel", "start/anordnen-knopf"
+        for muster in ("start/anordnen-knopf", "start-anordnen-knopf", "anordnen-knopf", "handy-375-dunkel start/anordnen-knopf$"):
+            with self.subTest(muster=muster):
+                self.assertTrue(self.rechnen(f"musterPasst(new RegExp({json.dumps(muster)}), {json.dumps(kombi)}, {json.dumps(zustand)})"))
+        self.assertFalse(self.rechnen(f"musterPasst(/start\\/heute/, {json.dumps(kombi)}, {json.dumps(zustand)})"))
+
+    def test_kachel_und_wiki_name(self):
+        """Mit eigenem Dateinamen (Kachel, Wiki-Ausschnitt) passt das Muster auf den Zustand oder auf diesen Namen."""
+        datei = "handy-375-dunkel--start-anordnen-knopf--wiki-knopf.jpg"
+        self.assertTrue(self.rechnen(f'musterPasst(/start\\/anordnen-knopf/, "handy-375-dunkel", "start/anordnen-knopf", {json.dumps(datei)})'))
+        self.assertTrue(self.rechnen(f'musterPasst(/wiki-knopf/, "handy-375-dunkel", "start/anordnen-knopf", {json.dumps(datei)})'))
+
+    def test_release_muster_wiki_wirkt_wie_vorher(self):
+        """Das Release erneuert mit „-wiki-“ (wiki_bilder.NEU_AUFNEHMEN) nur Wiki-Ausschnitte: Der Zustandsname allein passt nie,
+        nur der Dateiname des Ausschnitts (Prüfer-Hinweis 15.12.2026)."""
+        self.assertFalse(self.rechnen('musterPasst(new RegExp("-wiki-"), "handy-375-dunkel", "start/anordnen-knopf")'))
+        self.assertTrue(self.rechnen('musterPasst(new RegExp("-wiki-"), "handy-375-dunkel", "start/anordnen-knopf", "handy-375-dunkel--start-anordnen-knopf--wiki-x.jpg")'))
+
+    def test_nur_und_erneuern_nutzen_es(self):
+        """Auswahl (gewaehlt), Bild-Referenz (kachelMessen) und Wiki-Referenz (wikiAusschnitt) gehen über musterPasst, kein eigenes .test() mehr."""
+        self.assertNotIn("ERNEUERN.test(", self.quelle)
+        self.assertNotIn("NUR.test(", self.quelle)
+        self.assertIn("musterPasst(NUR, k.name, z[0])", self.quelle)
+        self.assertEqual(self.quelle.count("ERNEUERN && musterPasst(ERNEUERN, k.name, zustand,"), 2)
+
+    def test_liste_mit_schraegstrich_und_minus(self):
+        """--liste --nur wählt den Zustand in beiden Schreibweisen."""
+        for muster in ("start/anordnen-knopf", "start-anordnen-knopf"):
+            with self.subTest(muster=muster):
+                aus = subprocess.run([shutil.which("node"), os.path.join(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs"), "--liste", "--nur", muster],
+                                     capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+                self.assertTrue(any(k["gewaehlt"] for k in json.loads(aus.stdout)["kombis"]))

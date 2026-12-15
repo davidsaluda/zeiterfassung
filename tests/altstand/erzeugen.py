@@ -228,7 +228,7 @@ def _tage(db) -> list:
 
 
 def _anmeldedienst_alt(quelle: str, ordner: str) -> None:
-    """pfoertner-1825.json und sitzungen-1825.json mit dem alten Pförtner: drei Personen, Ben mit einem Geräte-Schlüssel, Clara gesperrt."""
+    """personen-1825.json und sitzungen-1825.json mit dem alten Pförtner: drei Personen, Ben mit einem Geräte-Schlüssel, Clara gesperrt."""
     pf = _module_laden("pfoertner_1825", os.path.join(quelle, "pfoertner", "pfoertner.py"))
     liste = os.path.join(ordner, pf.PERSONEN_DATEI)
     with _posix_pfade():
@@ -244,7 +244,7 @@ def _anmeldedienst_alt(quelle: str, ordner: str) -> None:
     pf.sperre_setzen(liste, personen[2]["kennung"], True)
     sitzungen = os.path.join(ordner, pf.SITZUNGEN_DATEI)
     pf.sitzungen_schreiben(sitzungen, {pf.schluessel_hash(SITZUNG_COOKIE): (personen[0]["kennung"], personen[0]["salz"], SITZUNG_ABLAUF, SITZUNG_BEGINN)})
-    shutil.copy(liste, os.path.join(HIER, "pfoertner-1825.json"))
+    shutil.copy(liste, os.path.join(HIER, "personen-1825.json"))
     shutil.copy(sitzungen, os.path.join(HIER, "sitzungen-1825.json"))
 
 

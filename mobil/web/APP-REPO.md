@@ -11,7 +11,7 @@ Kleine, private Zeiterfassung für Büro und Homeoffice. Ohne Benutzerkonto, ohn
 - Urlaub mit Übertrag, Frist für den Resturlaub (je Dienstverhältnis) und Zusatzurlaub, Angesparter Urlaub, Gleittage, Familientage, Urlaubsplanung und Vorschläge für Brückentage
 - Krank und Attest, auch mehrere Tage am Stück (die App erinnert, wenn ein Attest fehlt)
 - Homeoffice-Quote mit einstellbarer Grenze, oder ohne Grenze, ohne Homeoffice oder nur Homeoffice
-- Module: Was du nicht brauchst, schaltest du unter „Einstellungen → Module und Profile“ ab (jede Seite des Menüs außer „Übersicht“ und „Einstellungen“, dazu zum Beispiel Gleittage, Familientage, Stempeluhr, einzelne Export-Formate). Es erscheint dann nirgends mehr
+- Module: Was du nicht brauchst, schaltest du unter „Einstellungen → Module und Profile“ ab (jede Seite des Menüs außer „Live-Stand“, „Tag“ und „Einstellungen“, dazu zum Beispiel Gleittage, Familientage, Stempeluhr, einzelne Export-Formate). Es erscheint dann nirgends mehr
 - Teilzeit, Elternzeit, Altersteilzeit und andere Arbeitszeiten als Abschnitte
 - Homeoffice-Übersicht und Export als PDF, Excel und CSV, dazu Kalender (.ics); Word beim Monatsnachweis
 - Feiertage aller 16 Bundesländer

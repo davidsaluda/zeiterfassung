@@ -258,7 +258,7 @@ class WikiGleich(unittest.TestCase):
 
     def test_datenschutz_web_app_satz_einmal(self):
         """Datenschutz: Der Absatz zur Web-App nennt die eigene Adresse höchstens einmal."""
-        zeile = next(z for z in wiki("Datenschutz").splitlines() if z.startswith("- Die Web-App fragt nicht bei GitHub"))
+        zeile = next(z for z in wiki("Datenschutz").splitlines() if z.startswith("- Die Web-App ohne Server spricht nur"))
         self.assertLessEqual(len(re.findall(r"eigenen? Adresse|Adresse, die sie ausliefert", zeile)), 1)
 
 

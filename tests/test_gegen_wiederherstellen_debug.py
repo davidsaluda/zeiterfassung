@@ -21,6 +21,7 @@ from daten import konfig, sicherung
 from daten.db import Db, SICHERUNG_FREMD
 from kern import bericht
 from kern.regeln import Abschnitt
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 TAG = ("datum TEXT PRIMARY KEY, ho INTEGER NOT NULL DEFAULT 0, dst INTEGER NOT NULL DEFAULT 0, art TEXT NOT NULL DEFAULT '', "
        "notiz TEXT NOT NULL DEFAULT ''")

@@ -202,6 +202,16 @@ def update_pfad(beim_start: bool = False) -> str:
     return pfad
 
 
+def update_signatur(sha256hex):
+    """-> [version, datei, signatur] des bereiten Pakets, wenn seine Ed25519-Signatur über sha256hex gilt (daten.update.signiert), sonst None
+    (auch vor dem Start des Dienstes). sha256hex rechnet die Hülle über genau die Bytes, die sie an Android übergibt."""
+    daten = _zustand.get("daten")
+    if not daten:
+        return None
+    from daten import update
+    return update.signiert(daten, sha256hex)
+
+
 def update_ergebnis(daten: str, status: int) -> None:
     """Merkt das Ergebnis der Installation (Status des PackageInstallers oder der Hülle) nach festen Regeln: Erfolg nichts; Abbruch im Dialog den Text
     „abgebrochen“ und die Version (beim Start nicht erneut fragen, das Paket bleibt für „Jetzt installieren“); alles andere wie

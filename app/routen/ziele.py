@@ -272,7 +272,7 @@ def adresse_vervollstaendigen(adresse: str) -> str:
 
 def ablage_einrichten(daten: str, adresse: str, benutzer: str = "", passwort: str = "") -> dict:
     """Prüft die Server-Adresse und gibt die Felder für geraet.json zurück. Verlangt der Anmeldedienst davor eine Anmeldung, meldet sich dieses Gerät
-    mit Benutzername oder E-Mail und Passwort an (POST /pfoertner/geraet) und merkt sich nur den Geräte-Schlüssel; das Passwort wird verworfen.
+    mit Benutzername oder E-Mail und Passwort an (POST /anmeldedienst/geraet) und merkt sich nur den Geräte-Schlüssel; das Passwort wird verworfen.
     Ein gültiger Schlüssel für dieselbe Adresse bleibt. Fehler: Fehler mit Text für die Person (nie Schlüssel oder Passwort)."""
     adresse = adresse_vervollstaendigen(adresse)
     if not adresse:

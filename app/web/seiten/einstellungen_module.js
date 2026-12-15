@@ -1,9 +1,10 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Einstellungen, Unterseite „Module und Profile“: Module, Vorbelegung (Profile) und Werkseinstellungen.
-// Modul-Schalter nach Bereichen geordnet (aufbau.md 9); Zeit steht an zweiter Stelle, weil die Übersicht vorn steht. Die Dateiformate der Auswertung
+// Modul-Schalter nach Bereichen geordnet (aufbau.md 9); Zeit steht an zweiter Stelle, weil der Live-Stand vorn steht. Die Dateiformate der Auswertung
 // (U9) sind eine eigene Gruppe mit einem Satz, was sie schalten.
-const MODUL_GRUPPEN = [["Übersicht", ["zutun"]], ["Zeit", ["woche", "monat", "stempel", "gleitzeit", "freizeit"]], ["Homeoffice", ["horest", "jahr"]],
+// Name der ersten Gruppe wie NAME_START (grundlage.js), als Text, damit MODUL_GRUPPEN als JSON lesbar bleibt.
+const MODUL_GRUPPEN = [["Live-Stand", ["zutun"]], ["Zeit", ["woche", "monat", "stempel", "gleitzeit", "freizeit"]], ["Homeoffice", ["horest", "jahr"]],
   ["Abwesenheit", ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank", "dienstbefreiung"]],
   ["Auswertung", ["monatsnachweis", "export", "nachweis"]], ["Dateiformate", ["ex_pdf", "ex_office", "ex_daten", "ex_kalender"]],
   ["Daten", ["sicherung", "abgleich", "github", "koppeln"]], ["Hilfe", ["hilfe"]]];
@@ -40,7 +41,7 @@ function modulVorlagenKnoepfe() {
 }
 // Karte „Module“: Voreinstellungen, dann Schalter je Seite und Funktion in eingeklappten Gruppen; Abgeschaltetes zeigt die App nirgends mehr.
 function moduleKarte(namen, allein) {
-  return `<div class="card" id="module-karte"><h2>Module</h2><p class="hinweis">Was du abschaltest, zeigt die App nirgends mehr an. Gerechnet wird unverändert, vorhandene Einträge bleiben erhalten. Die Auswahl gilt sofort und für alle Zeiträume. Jeder Reiter ist ein Modul, nur Übersicht, Tag und Einstellungen bleiben immer.</p>
+  return `<div class="card" id="module-karte"><h2>Module</h2><p class="hinweis">Was du abschaltest, zeigt die App nirgends mehr an. Gerechnet wird unverändert, vorhandene Einträge bleiben erhalten. Die Auswahl gilt sofort und für alle Zeiträume. Jeder Reiter ist ein Modul, nur ${NAME_START}, Tag und Einstellungen bleiben immer.</p>
     ${modulVorlagenKnoepfe()}${MODUL_GRUPPEN.map(gr => modulGruppe(gr, namen, allein)).join("")}<div id="mo-fehler"></div></div>`;
 }
 // Zieht nach einem Schalter die Zähler und die gedrückte Voreinstellung nach, ohne neu zu zeichnen (die offene Gruppe bleibt offen).

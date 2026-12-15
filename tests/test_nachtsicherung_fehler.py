@@ -184,7 +184,7 @@ class Hilfe(unittest.TestCase):
     def test_satz_je_fassung(self):
         for plattform, soll in (("server", True), ("desktop", True), ("android", True), ("browser", False)):
             with self.subTest(plattform=plattform):
-                self.assertIs("Scheitert eine Sicherung" in abschnitt(hilfe(plattform=plattform)["html"], "sicherung"), soll)
+                self.assertIs("scheitert eine Sicherung" in abschnitt(hilfe(plattform=plattform)["html"], "sicherung"), soll)
 
 
 if __name__ == "__main__":

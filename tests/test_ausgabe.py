@@ -630,11 +630,17 @@ class Jahreswechsel(unittest.TestCase):
 
 class FesterTag(date):
     """date mit festem heute (10.01.2028) für die Routen des Jahreswechsels."""
+    TAG = (2028, 1, 10)
 
     @classmethod
     def today(cls):
-        """Fester Tag im Januar."""
-        return cls(2028, 1, 10)
+        """Fester Tag (Ausgang Januar)."""
+        return cls(*cls.TAG)
+
+
+class DezemberTag(FesterTag):
+    """Wie FesterTag, aber 31.12.2027: außerhalb Januar."""
+    TAG = (2027, 12, 31)
 
 
 class JahreswechselRouten(MitDienst):
@@ -665,6 +671,16 @@ class JahreswechselRouten(MitDienst):
     def test_demo_null(self):
         s, _, b = self.roh("GET", "/api/jahreswechsel", kopf={"Cookie": "ho_demo=1"})
         self.assertEqual((s, b), (200, b"null"))
+
+    def test_stand_nur_im_januar_gebaut(self):
+        """Nur im Januar wird der Stand gebaut (Kosten); die Antwort außerhalb ist wie vorher null, an den Jahresgrenzen (31.12., 01.01., 31.01., 01.02.) gleich."""
+        grenzen = {(2027, 12, 31): False, (2028, 1, 1): True, (2028, 1, 31): True, (2028, 2, 1): False}
+        for tag, gebaut in grenzen.items():
+            fest = type("T", (FesterTag,), {"TAG": tag})
+            with mock.patch.object(routen_urlaub, "date", fest), \
+                    mock.patch("routen.routen_bericht.BerichtRouten._zutun_stand", return_value={}) as stand:
+                s, k = self.js("GET", "/api/jahreswechsel")
+            self.assertEqual((s, stand.called, k is not None), (200, gebaut, gebaut), tag)
 
 
 class DatenPruefenRoute(MitDienst):

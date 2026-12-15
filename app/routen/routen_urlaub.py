@@ -126,7 +126,9 @@ class UrlaubRouten:
         """Jahreswechsel-Helfer (funktionen.md 4): GET /api/jahreswechsel (Karte oder null; in der Demo immer null),
         POST /api/jahreswechsel/erledigt {"id": Schritt oder "aus"}. Fehler 400 bei falscher Eingabe."""
         if m == "GET" and p == "/api/jahreswechsel":
-            self._senden(200, None if demo_an else zutun.jahreswechsel(db, date.today(), self._zutun_stand()))
+            heute = date.today()
+            karte = None if demo_an or heute.month != zutun.JAHRESWECHSEL_MONAT else zutun.jahreswechsel(db, heute, self._zutun_stand())   # außerhalb Januar ist die Karte leer: Stand gar nicht erst bauen
+            self._senden(200, karte)
             return None
         if m != "POST" or p != JAHRESWECHSEL_ERLEDIGT:
             return NICHT_ZUSTAENDIG

@@ -30,16 +30,17 @@ ZEIT = 60                                                  # Sekunden je Anfrage
 SITZUNG = "ho_sitzung"
 PERSON = "ho_person"
 PERSON_KOPF = "x-zeiterfassung-person"
+INTERN_TOKEN = "test-token-intern"                         # Testwert: die internen Anschlüsse verlangen immer ein Token (D1)
 BENUTZER_KOPF = "x-zeiterfassung-benutzer"
 SPERR_GRENZE = 5                                           # README: Sperre nach 5 Fehlversuchen je Person
 SPERR_PUFFER = 1                                           # anmeldedienst.py: höchstens GLEICHZEITIG_RECHNEN - 1 Versuche über der Grenze
 PARALLEL = 20
-UMGEBUNG_WEG = ("PFOERTNER_UEBERNAHME", "PFOERTNER_PROXY", "PFOERTNER_SICHER", "HO_PLATTFORM", "HO_DATEN")
-UMGEBUNG_NEU = "ANMELDEDIENST_"                           # neue Namen gewinnen über PFOERTNER_*: geerbte fallen ganz weg
-DIENST_START_ZEILE = re.compile(r"(?:Anmeldedienst|Pförtner) läuft auf Port (\d+)")   # mit PORT=0 wählt der Anmeldedienst beim Binden selbst; seine Startzeile nennt den Anschluss
+UMGEBUNG_WEG = ("ANMELDEDIENST_UEBERNAHME", "ANMELDEDIENST_PROXY", "ANMELDEDIENST_SICHER", "HO_PLATTFORM", "HO_DATEN")
+UMGEBUNG_NEU = "ANMELDEDIENST_"                           # geerbte Namen des Dienstes fallen ganz weg
+DIENST_START_ZEILE = re.compile(r"Anmeldedienst läuft auf Port (\d+)")   # mit PORT=0 wählt der Anmeldedienst beim Binden selbst; seine Startzeile nennt den Anschluss
 DIENST_START = "Zeiterfassung-App läuft auf Port"
 EXPORT = "/api/export.json"
-PERSONEN_DATEI = "anmeldedienst.json"                      # neue Installation; den Bestand pfoertner.json prüft test_anmeldedienst_alt
+PERSONEN_DATEI = "anmeldedienst.json"                      # Personenliste im Datenordner
 CLARAS_TAG = "2031-06-09"                                  # steht nur in claras Daten
 UMZUG_RUNDEN = 1000                                        # schnelle Hashes im Bestand des Umzugs; die Rundenzahl steht je Eintrag
 
@@ -49,15 +50,15 @@ class LaufenderAnmeldedienst:
 
     def __init__(self, tmp: str = None, **werte):
         """Startet den Anmeldedienst und wartet, bis /health 200 meldet; scheitert der Start, ist schon aufgeräumt.
-        tmp: vorhandener Ordner (bleibt beim Beenden liegen), werte: Umgebung über der Vorgabe (z. B. PFOERTNER_DATEN eines Bestands)."""
+        tmp: vorhandener Ordner (bleibt beim Beenden liegen), werte: Umgebung über der Vorgabe (z. B. ANMELDEDIENST_DATEN eines Bestands)."""
         self.eigener_ordner = tmp is None
         self.tmp = tmp or tempfile.mkdtemp(prefix="anmeldedienst-ablauf-")
-        self.daten = werte.get("PFOERTNER_DATEN", os.path.join(self.tmp, "daten"))
+        self.daten = werte.get("ANMELDEDIENST_DATEN", os.path.join(self.tmp, "daten"))
         self.port = None
         env = {k: v for k, v in os.environ.items() if k not in UMGEBUNG_WEG and not k.startswith(UMGEBUNG_NEU)}
-        env.update(PFOERTNER_DATEN=self.daten, PFOERTNER_PERSONEN=os.path.join(self.tmp, "personen"),
-                   PFOERTNER_PAPIERKORB=os.path.join(self.tmp, "papierkorb"), PFOERTNER_PROFILE="", PFOERTNER_APP=APP,
-                   PFOERTNER_INTERN_HOST="127.0.0.1", HOST="127.0.0.1", PORT="0", HO_HOSTS="127.0.0.1:{port}",
+        env.update(ANMELDEDIENST_DATEN=self.daten, ANMELDEDIENST_PERSONEN=os.path.join(self.tmp, "personen"),
+                   ANMELDEDIENST_PAPIERKORB=os.path.join(self.tmp, "papierkorb"), ANMELDEDIENST_PROFILE="", ANMELDEDIENST_APP=APP,
+                   ANMELDEDIENST_INTERN_HOST="127.0.0.1", HOST="127.0.0.1", PORT="0", HO_HOSTS="127.0.0.1:{port}",
                    PYTHONIOENCODING="utf-8")
         env.update(werte)
         os.makedirs(self.daten, exist_ok=True)
@@ -175,7 +176,7 @@ class Person:
 
     def __init__(self, benutzer: str, anzeige: str):
         """Passwort aus dem Benutzernamen (nur Test)."""
-        self.benutzer, self.anzeige, self.passwort, self.kennung = benutzer, anzeige, f"pw-{benutzer}-12345", ""
+        self.benutzer, self.anzeige, self.passwort, self.kennung = benutzer, anzeige, f"Pw-{benutzer}-123456", ""
 
 
 def neu_anlegen(pf: LaufenderAnmeldedienst, person: Person) -> Browser:
@@ -192,7 +193,7 @@ def neu_anlegen(pf: LaufenderAnmeldedienst, person: Person) -> Browser:
 def alle_neu_anlegen(pf: LaufenderAnmeldedienst, *personen: Person) -> None:
     """Legt die Personen nacheinander über „Neu anlegen“ an. Nach der ersten (Admin) öffnet sie „Neu anlegen“: Eine neue Einrichtung schließt es."""
     erste = neu_anlegen(pf, personen[0])
-    if erste.json("POST", "/pfoertner/admin/neu-anlegen", {"offen": True})[0] != 200:
+    if erste.json("POST", "/anmeldedienst/admin/neu-anlegen", {"offen": True})[0] != 200:
         raise AssertionError("Die erste Person öffnet „Neu anlegen“ nicht")
     for person in personen[1:]:
         neu_anlegen(pf, person)
@@ -207,11 +208,11 @@ def anmelden(pf: LaufenderAnmeldedienst, person: Person, passwort: str = None):
     return b.anfrage("POST", "/anmelden", daten)[0], b
 
 
-def direkt_lesen(port: int, pfad: str) -> bytes:
-    """GET direkt an 127.0.0.1:port, am Anmeldedienst vorbei -> Körper einer Antwort 200, sonst leer (dort lauscht niemand oder etwas anderes)."""
+def direkt_lesen(port: int, pfad: str, kopf: dict = None) -> bytes:
+    """GET direkt an 127.0.0.1:port, am Anmeldedienst vorbei, mit den Köpfen kopf -> Körper einer Antwort 200, sonst leer (dort lauscht niemand oder etwas anderes)."""
     v = http.client.HTTPConnection("127.0.0.1", port, timeout=ZEIT)
     try:
-        v.request("GET", pfad)
+        v.request("GET", pfad, headers=kopf or {})
         r = v.getresponse()
         return r.read() if r.status == 200 else b""
     except OSError:
@@ -221,8 +222,8 @@ def direkt_lesen(port: int, pfad: str) -> bytes:
 
 
 def admin_gebaut(b: Browser) -> bool:
-    """Feature-Erkennung: Liefert /pfoertner/personen die Personenliste? (Ohne Admin-Verwaltung ginge der Pfad als 404 an die App.)"""
-    status, _, daten = b.json("GET", "/pfoertner/personen")
+    """Feature-Erkennung: Liefert /anmeldedienst/personen die Personenliste? (Ohne Admin-Verwaltung ginge der Pfad als 404 an die App.)"""
+    status, _, daten = b.json("GET", "/anmeldedienst/personen")
     return status in (200, 403) and isinstance(daten, dict) and ("personen" in daten or status == 403)
 
 
@@ -260,13 +261,13 @@ class LeererAnmeldedienstTest(unittest.TestCase):
             self.skipTest("Admin-Verwaltung noch nicht gebaut")
         self.assertIn("Admin", leer, "Hinweis für die erste Person")
         self.assertEqual(Browser(self.pf).anfrage("POST", "/neu", {"benutzer": "bert", "passwort": bert.passwort, "passwort2": bert.passwort})[0], 403)   # neue Einrichtung: zu
-        self.assertEqual(a.json("POST", "/pfoertner/admin/neu-anlegen", {"offen": True})[0], 200)
+        self.assertEqual(a.json("POST", "/anmeldedienst/admin/neu-anlegen", {"offen": True})[0], 200)
         b = neu_anlegen(self.pf, bert)
-        status, _, daten = a.json("GET", "/pfoertner/personen")
+        status, _, daten = a.json("GET", "/anmeldedienst/personen")
         self.assertEqual(status, 200)
         rollen = {p["benutzer"]: p["admin"] for p in daten["personen"]}
         self.assertEqual(rollen, {"anna": True, "bert": False})
-        self.assertEqual(b.anfrage("GET", "/pfoertner/personen")[0], 403)
+        self.assertEqual(b.anfrage("GET", "/anmeldedienst/personen")[0], 403)
 
 
 class AblaufTest(unittest.TestCase):
@@ -337,7 +338,7 @@ class AblaufTest(unittest.TestCase):
     def test_anzeigename_aendern_wirkt_im_kopf(self):
         """Der neue Anzeigename steht im Kopf der Antworten, der alte nicht mehr; die Anmeldeseite nennt keinen von beiden (N14)."""
         b = self.anmelden_ok(self.bert)
-        status, _, daten = b.json("POST", "/pfoertner/name", {"name": "Bert Neu"})
+        status, _, daten = b.json("POST", "/anmeldedienst/name", {"name": "Bert Neu"})
         self.assertEqual((status, daten), (200, {"ok": True, "name": "Bert Neu"}))
         try:
             seite = Browser(self.pf).anfrage("GET", "/anmelden")[2].decode()
@@ -346,12 +347,12 @@ class AblaufTest(unittest.TestCase):
             kopf = b.anfrage("GET", "/api/version")[1]
             self.assertEqual(urllib.parse.unquote(kopf.get(PERSON_KOPF, "")), "Bert Neu")
         finally:
-            b.json("POST", "/pfoertner/name", {"name": self.bert.anzeige})
+            b.json("POST", "/anmeldedienst/name", {"name": self.bert.anzeige})
 
     def test_anzeigename_doppelt_wird_abgelehnt(self):
         """Den Anzeigenamen einer anderen Person (groß/klein egal) bekommt man nicht."""
         b = self.anmelden_ok(self.bert)
-        status, _, daten = b.json("POST", "/pfoertner/name", {"name": self.anna.anzeige.upper()})
+        status, _, daten = b.json("POST", "/anmeldedienst/name", {"name": self.anna.anzeige.upper()})
         self.assertEqual(status, 400)
         self.assertIn("fehler", daten)
 
@@ -359,9 +360,9 @@ class AblaufTest(unittest.TestCase):
         """Neuer Benutzername gilt sofort (Kopf der Antworten). War der Anzeigename die Vorgabe (= Benutzername), wandert er mit:
         Mit dem neuen Namen klappt die Anmeldung, mit dem alten nicht mehr."""
         b = self.anmelden_ok(self.bert)
-        self.assertEqual(b.json("POST", "/pfoertner/name", {"name": self.bert.benutzer})[0], 200)   # Anzeigename = Benutzername wie ab Werk
+        self.assertEqual(b.json("POST", "/anmeldedienst/name", {"name": self.bert.benutzer})[0], 200)   # Anzeigename = Benutzername wie ab Werk
         try:
-            status, _, daten = b.json("POST", "/pfoertner/benutzer", {"benutzer": "bert.neu"})
+            status, _, daten = b.json("POST", "/anmeldedienst/benutzer", {"benutzer": "bert.neu"})
             self.assertEqual((status, daten), (200, {"ok": True, "benutzer": "bert.neu"}))
             self.assertTrue(angemeldet(b), "Sitzung bleibt nach dem Umbenennen")
             self.assertEqual(urllib.parse.unquote(b.anfrage("GET", "/api/version")[1].get(BENUTZER_KOPF, "")), "bert.neu")
@@ -372,20 +373,20 @@ class AblaufTest(unittest.TestCase):
             self.assertEqual(status, 200, "Anmeldung mit dem neuen Namen")
             self.assertTrue(angemeldet(neu_b))
         finally:
-            b.json("POST", "/pfoertner/benutzer", {"benutzer": self.bert.benutzer})
-            b.json("POST", "/pfoertner/name", {"name": self.bert.anzeige})
+            b.json("POST", "/anmeldedienst/benutzer", {"benutzer": self.bert.benutzer})
+            b.json("POST", "/anmeldedienst/name", {"name": self.bert.anzeige})
 
     def test_admin_routen_nur_fuer_admins(self):
         """bert (kein Admin) bekommt auf Liste und Aktionen 403 und kann niemanden löschen."""
         b = self.anmelden_ok(self.bert)
         if not admin_gebaut(b):
             self.skipTest("Admin-Verwaltung noch nicht gebaut")
-        self.assertEqual(b.anfrage("GET", "/pfoertner/personen")[0], 403)
-        for pfad, daten in (("/pfoertner/admin/loeschen", {"id": self.anna.kennung}), ("/pfoertner/admin/rolle", {"id": self.bert.kennung, "admin": True}),
-                            ("/pfoertner/admin/sperren", {"id": self.anna.kennung, "gesperrt": True})):
+        self.assertEqual(b.anfrage("GET", "/anmeldedienst/personen")[0], 403)
+        for pfad, daten in (("/anmeldedienst/admin/loeschen", {"id": self.anna.kennung}), ("/anmeldedienst/admin/rolle", {"id": self.bert.kennung, "admin": True}),
+                            ("/anmeldedienst/admin/sperren", {"id": self.anna.kennung, "gesperrt": True})):
             self.assertEqual(b.anfrage("POST", pfad, daten)[0], 403, pfad)
         self.assertEqual(anmelden(self.pf, self.anna)[0], 200)
-        self.assertEqual(Browser(self.pf).anfrage("GET", "/pfoertner/personen")[0], 401)
+        self.assertEqual(Browser(self.pf).anfrage("GET", "/anmeldedienst/personen")[0], 401)
 
     def test_admin_loescht_person(self):
         """anna löscht clara: claras Sitzung ist tot, ihr Dienst gestoppt, sie steht nicht mehr auf der Anmeldeseite und kommt nicht mehr hinein."""
@@ -399,7 +400,7 @@ class AblaufTest(unittest.TestCase):
             """Antwortet auf ihrem Anschluss noch ihr Dienst? Ihr Tag zeigt es, nicht nur „Anschluss offen“: Den kann inzwischen ein anderer Prozess nutzen."""
             return CLARAS_TAG.encode() in direkt_lesen(port, EXPORT)
         self.assertTrue(claras_dienst())
-        status, _, daten = a.json("POST", "/pfoertner/admin/loeschen", {"id": self.clara.kennung})
+        status, _, daten = a.json("POST", "/anmeldedienst/admin/loeschen", {"id": self.clara.kennung})
         self.assertEqual(status, 200, daten)
         self.assertEqual(c.anfrage("GET", "/api/version")[0], 401)
         ende = time.monotonic() + ENDE_WARTEN
@@ -472,17 +473,17 @@ def passwort_eintrag(passwort: str) -> dict:
 
 
 class UmzugAblaufTest(unittest.TestCase):
-    """Umzug wie auf der NAS: Ein Anmeldedienst mit pfoertner.json und zwei übernommenen Ordnern (ida mit internem Anschluss und Admin, jonas)
-    läuft, beide schreiben einen Tag; Dienst stoppen, „umziehen <neuer Datenordner>“, Dienst ohne PFOERTNER_UEBERNAHME auf dem neuen Datenordner starten:
+    """Umzug wie auf der NAS: Ein Anmeldedienst mit seiner Liste und zwei übernommenen Ordnern (ida mit internem Anschluss und Admin, jonas)
+    läuft, beide schreiben einen Tag; Dienst stoppen, „umziehen <neuer Datenordner>“, Dienst ohne ANMELDEDIENST_UEBERNAHME auf dem neuen Datenordner starten:
     beide melden sich mit ihrem Passwort an und sehen nur ihre Daten, ida bleibt Admin, sein interner Anschluss antwortet."""
 
     def setUp(self):
-        """Bestand von Hand schreiben (ohne Import des Moduls), wie ihn PFOERTNER_UEBERNAHME hinterlässt."""
+        """Bestand von Hand schreiben (ohne Import des Moduls), wie ihn ANMELDEDIENST_UEBERNAHME hinterlässt."""
         self.tmp = tempfile.mkdtemp(prefix="anmeldedienst-umzug-")
         self.addCleanup(self._aufraeumen)
         self.ida, self.jonas = Person("ida", "ida"), Person("jonas", "jonas")
         self.ida.kennung, self.jonas.kennung = str(uuid.uuid4()), str(uuid.uuid4())
-        self.alt, self.neu = os.path.join(self.tmp, "pfoertner-daten"), os.path.join(self.tmp, "anmeldedienst-daten")
+        self.alt, self.neu = os.path.join(self.tmp, "alt-daten"), os.path.join(self.tmp, "anmeldedienst-daten")
         self.ablage, self.intern = os.path.join(self.tmp, "personen-ablage", "personen"), freier_anschluss()
         personen = []
         for p in (self.ida, self.jonas):
@@ -491,7 +492,7 @@ class UmzugAblaufTest(unittest.TestCase):
                              "ordner": os.path.join(self.tmp, "uebernahme", p.benutzer), **passwort_eintrag(p.passwort)})
         personen[0].update(intern=self.intern, admin=True)
         os.makedirs(self.alt)
-        with open(os.path.join(self.alt, "pfoertner.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(self.alt, PERSONEN_DATEI), "w", encoding="utf-8") as f:
             json.dump({"personen": personen, "geloescht": [], "geloescht_ordner": []}, f)
 
     def _aufraeumen(self) -> None:
@@ -504,7 +505,7 @@ class UmzugAblaufTest(unittest.TestCase):
 
     def starten(self, daten: str) -> LaufenderAnmeldedienst:
         """Anmeldedienst auf diesem Datenordner mit der Ablage des Bestands; beim Testende beendet."""
-        pf = LaufenderAnmeldedienst(self.tmp, PFOERTNER_DATEN=daten, PFOERTNER_PERSONEN=self.ablage)
+        pf = LaufenderAnmeldedienst(self.tmp, ANMELDEDIENST_DATEN=daten, ANMELDEDIENST_PERSONEN=self.ablage, ANMELDEDIENST_INTERN_TOKEN=INTERN_TOKEN)
         self.addCleanup(pf.beenden)
         return pf
 
@@ -517,7 +518,7 @@ class UmzugAblaufTest(unittest.TestCase):
     def umziehen(self, *args) -> subprocess.CompletedProcess:
         """Befehl „umziehen <neu> …“ bei gestopptem Dienst, Umgebung wie im Container."""
         env = {k: v for k, v in os.environ.items() if k not in UMGEBUNG_WEG and not k.startswith(UMGEBUNG_NEU)}
-        env.update(PFOERTNER_DATEN=self.alt, PFOERTNER_PERSONEN=self.ablage, PORT=str(freier_anschluss()), PYTHONIOENCODING="utf-8")
+        env.update(ANMELDEDIENST_DATEN=self.alt, ANMELDEDIENST_PERSONEN=self.ablage, PORT=str(freier_anschluss()), PYTHONIOENCODING="utf-8")
         return subprocess.run([sys.executable, DIENST_PY, "umziehen", self.neu, *args], env=env, capture_output=True, text=True,
                               encoding="utf-8", timeout=ZEIT)
 
@@ -536,14 +537,14 @@ class UmzugAblaufTest(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.ablage)), sorted([self.ida.kennung, self.jonas.kennung]))
         self.assertEqual(self.umziehen().returncode, 0)
         nachher = self.starten(self.neu)
-        self.assertNotIn("PFOERTNER_UEBERNAHME", nachher.protokoll())
+        self.assertNotIn("ANMELDEDIENST_UEBERNAHME", nachher.protokoll())
         ida, jonas = self.angemeldet_ok(nachher, self.ida), self.angemeldet_ok(nachher, self.jonas)
         export_ida, export_jonas = (b.anfrage("GET", EXPORT)[2] for b in (ida, jonas))
         self.assertIn(b"2031-03-03", export_ida)
         self.assertNotIn(b"2031-03-04", export_ida)
         self.assertIn(b"2031-03-04", export_jonas)
-        self.assertEqual((ida.json("GET", "/pfoertner/personen")[0], jonas.json("GET", "/pfoertner/personen")[0]), (200, 403))
-        self.assertTrue(direkt_lesen(self.intern, "/api/version"), "interner Anschluss antwortet nach dem Umzug nicht")
+        self.assertEqual((ida.json("GET", "/anmeldedienst/personen")[0], jonas.json("GET", "/anmeldedienst/personen")[0]), (200, 403))
+        self.assertTrue(direkt_lesen(self.intern, "/api/version", {"Authorization": f"Bearer {INTERN_TOKEN}"}), "interner Anschluss antwortet nach dem Umzug nicht")
 
 
 if __name__ == "__main__":

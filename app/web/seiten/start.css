@@ -1,11 +1,11 @@
-/* Übersicht: Raster und Kacheln (F-M1); spezifischer als die Kartenregel, darum ohne !important. Nach der Breite der Inhaltsspalte (Container), nicht
+/* Live-Stand: Raster und Kacheln (F-M1); spezifischer als die Kartenregel, darum ohne !important. Nach der Breite der Inhaltsspalte (Container), nicht
    nach Gerät, weil Web-App, Android, Server (Docker) und Windows dieselbe Oberfläche zeigen. Karten untereinander in der Folge der Anordnung
-   (Lesereihenfolge = Bild); Reihen bilden die Gruppen (Block „Layout der Übersicht“ unten). */
+   (Lesereihenfolge = Bild); Reihen bilden die Gruppen (Block „Layout des Live-Stands“ unten). */
 /* Spaltenabstand: Ist die Breite minus Lücke ungerade, nimmt er das übrige Pixel auf, sonst lägen zwei gleich wachsende Kacheln auf halben Pixeln
    (375 px: (343 − 16) / 2 = 163,5; Befund 2 der Design-Abdeckung 05.12.2026). Die erste Angabe gilt ohne mod(). */
 .dash{display:flex;flex-wrap:wrap;gap:var(--karte-luecke);column-gap:calc(var(--karte-luecke) + mod(100% - var(--karte-luecke), 2px));align-items:stretch;container:uebersicht/inline-size}
 .dash>*{flex:1 1 100%;min-width:0}
-/* ---- Layout der Übersicht (Plan 09.12.2026, D1, D2; Skizzen Main, Handy, Breit vom Entwickler freigegeben). Ein Designwechsel ändert nur diese Token:
+/* ---- Layout des Live-Stands (Plan 09.12.2026, D1, D2; Skizzen Main, Handy, Breit vom Entwickler freigegeben). Ein Designwechsel ändert nur diese Token:
    --start-hero-spalten, --start-hero-knoepfe-zeile, --start-hero-ausrichtung, --start-hero-prim-folge, --start-hero-prim-basis: Hauptkarte Heute
      (schmal eine Spalte, Hauptknopf über die Breite, Textknöpfe mittig darunter; breit Text | Knöpfe, Hauptknopf rechts außen)
    --start-kennzahlen: Kacheln je Reihe in Heute | Woche | Gleitzeit; --start-gleitzeit-breite: Gleitzeit schmal über die ganze Reihe
@@ -14,7 +14,7 @@
    --start-min-kennzahl, --start-min-quote, --start-min-konto: Mindestbreite einer Kachel je Reihe (in em, große Schrift bricht um)
    --start-ring: Ring der Quote-Karten in px bei normaler Schrift (wächst mit ihr, D16); --start-balken: Höhe der Balken in Heute und Woche;
    --start-balken-bahn, --start-balken-fuell: Farbe von Bahn und Füllung dieser Balken (Kontrastmodus: Systemfarben, grundlage.css)
-   --start-spalten-breit, --start-konten-neben: Spalten der Übersicht sehr breit (D21): 1 wie bisher, 3 setzt Quote Monat | Quote Jahr | Konten in
+   --start-spalten-breit, --start-konten-neben: Spalten des Live-Stands sehr breit (D21): 1 wie bisher, 3 setzt Quote Monat | Quote Jahr | Konten in
      eine Reihe unter die Kennzahlen, die Konten dann in --start-konten-neben Spalten; nur, wenn die Konten direkt auf die Quote folgen */
 .dash>*{--start-hero-spalten:1fr;--start-hero-knoepfe-zeile:auto;--start-hero-ausrichtung:center;--start-hero-prim-folge:0;--start-hero-prim-basis:100%;
   --start-kennzahlen:2;--start-gleitzeit-breite:100%;--start-quote:1;--start-quote-monat-folge:0;--start-konten:3;--start-ring:112;
@@ -126,7 +126,7 @@ body[data-design] .dash :is(.zutun,.jahreswechsel) h2{margin:0;padding:0;font-si
 :is(.demo-angebot,#einrichtung) small{display:block;margin-top:6px;color:var(--tx-2)}
 #einrichtung>h2{margin:0;padding:0;font-size:var(--schrift-5);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}   /* Kartentitel wie „Zu tun“; die Kachel hat schon ihren Innenrand */
 #einrichtung #ei-titel{display:block;width:fit-content;margin:var(--a-3) 0 var(--a-1);font-size:var(--schrift-10);font-weight:600;color:var(--tx);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px)}   /* Frage des Schritts als Titelstufe in --tx wie #sync-schritt-titel (D36); Block: ein Fokusrahmen um den Titel, nicht je Zeile */
-/* Knöpfe wie in Karten außerhalb der Übersicht (grundlage.css, D24): im Web rechts außen, der Hauptknopf so breit wie sein Text */
+/* Knöpfe wie in Karten außerhalb des Live-Stands (grundlage.css, D24): im Web rechts außen, der Hauptknopf so breit wie sein Text */
 #einrichtung>.knoepfe{justify-content:var(--karte-knoepfe-lage,normal)}
 #einrichtung>.knoepfe>.prim{flex:var(--karte-prim-flex,1 0 auto);min-width:var(--karte-prim-min,0)}
 #einrichtung #ei-titel:focus{outline:none}
@@ -142,7 +142,7 @@ body[data-design] .dash :is(.zutun,.jahreswechsel) h2{margin:0;padding:0;font-si
 .profil-wahl button.gew{border:2px solid var(--acc-ui)}
 #einrichtung select,#einrichtung input[type=text],#einrichtung input[type=number]{max-width:320px}
 #ei-seit label{height:auto;min-height:var(--h);padding-block:var(--a-1);text-align:center}   /* „Seit Jahresbeginn“ bricht bei großer Schrift um: die Pille wächst mit, statt aus ihrer festen Höhe zu ragen */
-/* Das Band der laufenden Stempeluhr wiederholt nur die Karte „Heute“ (Wahl vom 23.11.2026): auf der Übersicht weg, sonst überall */
+/* Das Band der laufenden Stempeluhr wiederholt nur die Karte „Heute“ (Wahl vom 23.11.2026): auf dem Live-Stand weg, sonst überall */
 body[data-seite=start] #stempel-banner{display:none}
 /* Jahreswechsel (Januar): wie „Zu tun“, erledigte Schritte mit Haken und gedämpft */
 .dash .jahreswechsel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--a-3)}
@@ -166,8 +166,20 @@ body[data-seite=start] #stempel-banner{display:none}
 #stempel-banner>button:focus-visible{outline:2px solid currentColor;outline-offset:2px;border-radius:var(--r-klein)}   /* Akzentring wäre auf dem Akzent-Band unsichtbar */
 #stempel-banner>#b-ziel{flex-basis:100%;margin-top:-6px;padding-bottom:8px;font-size:round(.85em,1px);font-weight:500;cursor:default}   /* Feierabend-Zeile unter Ort und Uhr, ohne Deckkraft: Kontrast wie das Band */
 :is(#b-ziel,summary) .am-stueck{display:inline-block;max-width:100%;white-space:normal}   /* Teil bleibt am Stück, solange er in die Zeile passt; bei Schrift 200 % (10-Stunden-Grenze ragte 5 px aus dem Bild, „Jahres-Prognose 2026“ 4 px aus der Karte) bricht er in sich um */
-/* Knopf „Kacheln anpassen“ mittig unten auf der Übersicht (Entscheidung des Entwicklers 24.11.2026): leiser Link mit Symbol, Tippfläche 44 px, führt zu Einstellungen → Aussehen */
+/* Knopf „Kacheln anpassen“ mittig unten auf dem Live-Stand (Entscheidung des Entwicklers 24.11.2026): leiser Link mit Symbol, Tippfläche 44 px, führt zu Einstellungen → Aussehen */
 .dash .anordnen-link{display:flex;justify-content:center}
 .anordnen-link a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--rr);color:var(--tx-2);font-size:var(--schrift-4);text-decoration:none}
 .anordnen-link a:hover{color:var(--tx);text-decoration:underline}
 .anordnen-link .ic{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+/* Live-Zeichen im Kopf (Auftrag Z4, 14.12.2026): Punkt „läuft mit“ neben dem Titel des Live-Stands, solange die Uhr seit heute läuft (stempeluhr.js livePunktLaufend).
+   Farben über Token, damit ein Stil sie umstellen kann. Der Titel teilt sich dann seine Zeile mit dem Punkt; wird es eng (schmales Handy, große Schrift),
+   rutscht der Text unter den Titel statt das Wort zu brechen. order 2, weil „header h1“ order 1 trägt. Im Druck aus (Druck-Block in grundlage.css),
+   bei reduzierter Bewegung still (Block in grundlage.css). */
+:root{--live-punkt:var(--ok);--live-punkt-text:var(--ok-t,var(--ok));--live-punkt-ueberstand:3px}
+#live-punkt{display:none}
+body[data-seite=start] #live-punkt:not([hidden]){display:inline-flex;order:2;align-items:center;gap:6px;flex:none;white-space:nowrap;font-size:var(--schrift-3);font-weight:600;color:var(--live-punkt-text);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px)}
+#live-punkt i{width:8px;height:8px;border-radius:var(--r-pille);background:var(--live-punkt);animation:puls 1.4s infinite}
+/* Umbruch am schmalen Handy: Titel 34 + Text 16 = 50 px statt der 44 px hohen Zeile der Symbole. Der Rand nimmt den Überstand je zur Hälfte zurück, damit
+   der Inhalt beim Kommen und Gehen nicht springt; mittig in der Zeile bleibt der Titel ohne Umbruch an seinem Platz (Handy und Rechner, ohne Design-Schalter). */
+body[data-seite=start] .titel-allein:has(>#live-punkt:not([hidden])){display:flex;flex-wrap:wrap;align-items:center;align-self:center;column-gap:var(--a-2);flex:1 1 min-content;min-width:0;margin-block:calc(-1 * var(--live-punkt-ueberstand))}
+body[data-seite=start] .titel-allein:has(>#live-punkt:not([hidden]))>h1{flex:0 1 auto;min-width:0;width:fit-content;width:calc-size(fit-content,round(up,size,1px))}   /* Punkt auf ganzen Pixeln: die Breite des Titels aufgerundet */

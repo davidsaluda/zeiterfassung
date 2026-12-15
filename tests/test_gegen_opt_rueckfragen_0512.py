@@ -26,6 +26,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
 from webtext import WEB, block, lesen, ohne_kommentare, skripte  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 ZUSTAENDE = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen", "zustaende")

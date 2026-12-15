@@ -11,6 +11,9 @@
   const NICHT_ANGEMELDET = "Deine Anmeldung ist abgelaufen. Tippe auf „Anmelden“ und melde dich neu an. Deine Einträge bleiben auf diesem Gerät.";
   const START_FEHLER = "Die App lässt sich gerade nicht starten. Beim ersten Start braucht sie eine Verbindung zum Internet. Bitte neu laden.";
   const NICHT_BEREIT = "Die App ist nicht bereit. Bitte die Seite neu laden.";
+  // Merker an <html>, solange der Rechenkern lädt: Die Oberfläche zeigt dann die gemerkte Seite als Vorschau (grundlage.js KERN_LAEDT).
+  const KERN_LAEDT = "laedt";
+  const TAFEL_AUS = "aus";                    // Starttafel ausgeblendet, nicht entfernt: halt() und der Start-Wächter schreiben noch hinein
   const WARTET = "wartet";                    // an das Dienst-Skript (sw.js): Der Rechenkern lädt noch
   const PERSON_MUSTER = /^[0-9a-z-]{1,40}$/;                 // IDs des Anmeldedienstes; dasselbe Muster prüft kern.js
   const MERKER_ANMELDUNG = "ho_mit_anmeldung";
@@ -33,6 +36,7 @@
   // Zeigt einen Fehler auf der Starttafel mit einem Knopf (ohne Angabe „Neu laden“, sonst Beschriftung und Aktion); knopf === false lässt ihn weg.
   function halt(meldung, knopf = "Neu laden", aktion = () => location.reload()) {
     clearTimeout(waechter);                                  // eine genauere Meldung bleibt stehen
+    tafel.classList.remove(TAFEL_AUS);                       // auch über einer Vorschau: sonst stünde sie ohne Ausweg gesperrt
     tafel.classList.add("fehler");
     text(meldung);
     if (knopf !== false) knopfSetzen(knopf, aktion);
@@ -205,6 +209,7 @@
     // Start-Wächter: Beim Folgestart ein Fehler. Beim ersten Start (lädt die ganze App) läuft das Laden weiter, die Tafel bekommt nur den Knopf.
     waechter = setTimeout(() => {
       if (!erst) return halt(START_ZU_LANG);
+      tafel.classList.remove(TAFEL_AUS);                     // auch erster Start über einer gemerkten Seite: sonst gesperrte Vorschau ohne Ausweg
       text(ERSTER_START + " " + ERSTER_START_LANG);
       knopfSetzen("Neu laden", () => location.reload());
     }, START_WAECHTER_MS);
@@ -225,10 +230,13 @@
     }))) : Promise.reject(new Error(LADEFEHLER));
     // Die Oberfläche lädt gleichzeitig mit dem Rechenkern; ihre Anfragen warten im Dienst-Skript, bis er bereit ist.
     // Gemessen (22.11.2026, 4× gedrosselt): Folgestart rund 1,4 s schneller, seit der Rechenkern als Bytecode kommt; beim ersten Start rund 0,4 s.
+    if (!selbsttest) document.documentElement.dataset.kern = KERN_LAEDT;
     const frueh = selbsttest ? null : oberflaecheLaden();
-    frueh?.catch(() => {});
+    // Steht die gemerkte Seite schon da (Vorschau), weicht die Tafel; sonst bleibt sie bis „bereit“ wie bisher.
+    frueh?.then(() => { if (document.body.dataset.vorschau !== undefined) tafel.classList.add(TAFEL_AUS); }, () => {});
     if (!erst) await dienstAnmelden();
     const kernMs = await bereit;
+    delete document.documentElement.dataset.kern;
     speicherFest();
     window.ZEIT_START = { kern_ms: kernMs, gesamt_ms: Math.round(performance.now() - t0) };
     if (selbsttest) {

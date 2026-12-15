@@ -25,7 +25,7 @@ SEITEN_C = ("monatsnachweis", "export", "steuer", "sicherung", "sync", "einstell
 # --bg-verlauf steht seit 29.11.2026 (Auftrag H1) nur einmal für beide Modi (aus --bg-oben, --bg-unten, --bg), daher nicht mehr in der Liste
 MODUS_VARIABLEN = ("--bg --bg-oben --bg-unten --bg-schlimm --card --card-fest --pop --frei --rand --rand-aussen --line --knopf-rand --feld-rand --glanz --sh --sh-hoch "
                    "--tx --tx-2 --tx-3 --pille --pille-tx --reiter-zeichen --ho --ho-t --dst --dst-t --ok --ok-t --rot --rot-t --gelb --gelb-t "
-                   "--gelbbg --c-urlaub --c-gleit --c-krank --c-kd --c-ez --c-frei --c-fam --nav-toenung --nav-hebung").split()
+                   "--gelbbg --c-urlaub --c-gleit --c-krank --c-kd --c-ez --c-frei --c-fam --nav-toenung --nav-hebung --leiste-hebung --leiste-deckung").split()
 # Die Elemente mit Kachel-Charakter: dieselbe Auswahl in allen fünf Bewegungs-Regeln (design.md 3.14)
 BEWEGT = ":is(.kachel.klickbar,.phase,.profil-wahl button,.varianten button)"
 BAND_ACC = re.compile(r"(?:outline|border[a-z-]*|stroke|box-shadow)\s*:[^;{}]*var\(--acc\)")      # roher Akzent als Umriss, Rand, Ring, Fortschritt (F-FO1)
@@ -187,6 +187,22 @@ class DesignGlas(unittest.TestCase):
             with self.subTest(regel=kopf, variable="--kopf-deckung"):
                 self.assertIn("--kopf-deckung:100%!important", "".join(bloecke(css, kopf)))
         self.assertIn("background:color-mix(insrgb,var(--bg)var(--kopf-deckung),transparent)", "".join(bloecke(css, "body.gescrollt[data-design=handy].kopfleiste")))
+
+    def test_glas_vorwaermen_beim_start(self):
+        """Tempo B (Entscheidung des Entwicklers 15.12.2026): Chrome übersetzt die Unschärfe-Pipeline der GPU beim ersten Zeichnen einer kleinen
+        Glas-Fläche (rund 100 ms); seit der Vorschau beim Start fiel das auf den ersten Besuch einer Jahresseite. Kurz nach der ersten echten Seite (nachErsterSeite)
+        zeichnet die App einmal eine unsichtbare 1-px-Fläche mit demselben Glas und entfernt sie wieder; ohne Glas (aus, reduzierte Transparenz) ist
+        var(--glas-karte) none, dann gibt es nichts zu übersetzen."""
+        regel = "".join(bloecke(alle_stile(), ".glas-vorwaermen"))
+        for teil in ("position:fixed", "width:1px", "height:1px", "pointer-events:none", "-webkit-backdrop-filter:var(--glas-karte)", "backdrop-filter:var(--glas-karte)"):
+            self.assertIn(teil, regel)
+        self.assertRegex(regel, r"opacity:\.0\d")
+        grund, anlauf = lesen("grundlage.js"), lesen("anlauf.js")
+        rumpf = grund[grund.index("function glasVorwaermen"):]
+        rumpf = rumpf[:rumpf.index("\n}") + 2]
+        for teil in ('"glas-vorwaermen"', 'setAttribute("aria-hidden", "true")', "document.body.append(", ".remove()", "requestAnimationFrame"):
+            self.assertIn(teil, rumpf)
+        self.assertIn("nachErsterSeite(glasVorwaermen)", anlauf)
 
     def test_glas_schalter(self):
         """Schalter „Glaseffekt“ (seit 29.11.2026 nur An und Aus, Entscheidung des Entwicklers) unter Einstellungen › Aussehen,
@@ -760,6 +776,7 @@ ALTER_TAG_SONDER = ["monat/alter-tag-kein-werktag/kombi", "urlaub/planen-alter-t
 # Zwillinge „<Zustand>/kanten“ (Kanten auf ganzen Pixeln) auf 6 Vertretern je Kombination in KANTEN_KOMBIS; Erkennbarkeit (2 Zustände) je Design in bewegung-reduziert
 KANTEN_ZWILLINGE = 6
 ERKENNBAR_ZUSTAENDE = 2
+GLAS_ZUSTAENDE = 2                                     # Fund G1: Glas-Kontrast, nur in handy-375-bewegung-reduziert (GLAS_KOMBI)
 ZWILLING_ENDUNGEN = ("/kanten", "/hintergrund-erkennbar")
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -775,13 +792,14 @@ class DesignPruefungNeu(unittest.TestCase):
 
     def test_sonder_kombinationen(self):
         """Die Sonder-Kombinationen (Glas aus, Bewegung, Druck) gibt es; jede misst je Hauptseite einmal, Glas aus und der Rechner mit Glas dazu die Kanten-Zwillinge,
-        der Rechner mit Glas die Erkennbarkeit, und keine macht Bilder."""
+        der Rechner mit Glas die Erkennbarkeit, das Handy mit Glas den Glas-Kontrast, und keine macht Bilder."""
         kombis = {k["name"]: k for k in self.liste()["kombis"]}
         for name in SONDER_KOMBIS:
             with self.subTest(kombi=name):
                 self.assertIn(name, kombis)
                 zwillinge = KANTEN_ZWILLINGE if re.search(r"-(glas-aus|bewegung-reduziert)-", name) else 0
                 zwillinge += ERKENNBAR_ZUSTAENDE if "-bewegung-reduziert-" in name else 0
+                zwillinge += GLAS_ZUSTAENDE if name == "handy-375-bewegung-reduziert-dunkel" else 0
                 self.assertEqual(kombis[name]["gewaehlt"], len(HAUPTSEITEN) + len(ALTER_TAG_SONDER) + zwillinge)
                 self.assertFalse(kombis[name]["bilder"])
                 self.assertFalse(kombis[name]["rundgang"])

@@ -1,7 +1,7 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 const WOCHE_ERKLAERUNG = "So zählt die Woche";   // Erklärtext einklappbar (D19): vier Zeilen Fließtext standen direkt auf der Karte
-// ---- Woche: Karte der Woche, Tage, danach der Gleitzeit-Verlauf (UX-Prüfung 05.12.2026: die Tage sucht man, die Grafik ist Zusatz; Tageskarte und Konten seit 26.11.2026 nur auf Tag, Übersicht und Einstellungen)
+// ---- Woche: Karte der Woche, Tage, danach der Gleitzeit-Verlauf (UX-Prüfung 05.12.2026: die Tage sucht man, die Grafik ist Zusatz; Tageskarte und Konten seit 26.11.2026 nur auf Tag, Live-Stand und Einstellungen)
 async function seiteWoche() {
   const d = zeitAnkommen(), [kj, kw] = kwJahr(isoZuDatum(d));
   const w = await api("GET", `/woche/${kj}/${kw}`), verlauf = await gleitzeitVerlauf("woche", d);   // letzte 3 Wochen (Wunsch 25.11.2026), das Jahr steht auf der Seite Jahr

@@ -26,6 +26,7 @@ from kern.regeln import Abschnitt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.…“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 # Stand der Tabellen vor Phase 2 (App bis 19.11.2026): ohne abschnitt.tagesminuten; eigene freie Tage als Texte
 ALT_SCHEMA = """
@@ -679,6 +680,13 @@ class KonfigNeueRegeln(Basis):
             with self.subTest(schlecht=schlecht):
                 with self.assertRaises(konfig.KonfigFehler):
                     konfig.pruefen({"feiertage_eigen": schlecht})
+
+    def test_feiertage_eigen_fehler_ohne_echo(self):
+        """Fehlermeldungen ohne Echo: Ein falscher Tag (bis 8 MB aus Import oder Anfrage) steht nicht in der Meldung, nur die Nummer des Eintrags."""
+        with self.assertRaises(konfig.KonfigFehler) as fehler:
+            konfig.pruefen({"feiertage_eigen": [["12-30", "a"], ["<x>" * 1000, "a"]]})
+        self.assertNotIn("<x>", str(fehler.exception))
+        self.assertIn("Eintrag 2", str(fehler.exception))
 
     def test_feiertage_aus(self):
         self.assertEqual(konfig.STANDARD["feiertage_aus"], [])
@@ -1644,10 +1652,10 @@ class JahreswechselMerker(Basis):
         self.assertEqual(sync.inhalt_text("meta", "jahreswechsel_2026_steuer", {"v": "1"}), "Schritt erledigt")
 
     def test_eintrag_gueltig(self):
-        # eine Regel für Wiederherstellen und Sync (Übergabe an sync._wert_meta); U+2028 ist kein Steuerzeichen im Sinn von STEUERZEICHEN
+        # eine Regel für Wiederherstellen und Sync (Übergabe an sync._wert_meta); U+2028 ist seit 14.12.2026 ein Steuerzeichen im Sinn von STEUERZEICHEN
         g = dbmod.meta_eintrag_gueltig
         self.assertEqual([g("jahreswechsel_2026_aus", v) for v in ("1", "0", "", 1, None)], [True, False, False, False, False])
-        self.assertEqual([g("nachweis_name", v) for v in ("", "a" * 80, "a" * 81, "a\x00", "a b", 5)], [True, True, False, False, True, False])
+        self.assertEqual([g("nachweis_name", v) for v in ("", "a" * 80, "a" * 81, "a\x00", "a\u2028b", 5)], [True, True, False, False, False, False])
         self.assertTrue(g("konfig", "{}"))                                                    # andere Schlüssel prüfen andere Stellen
 
 

@@ -1,5 +1,5 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Anmeldedienst (Entscheidungen des Entwicklers 09.12.2026): S14 optionales Token PFOERTNER_INTERN_TOKEN für die internen Anschlüsse,
+"""Anmeldedienst (Entscheidungen des Entwicklers 09.12.2026): S14 optionales Token ANMELDEDIENST_INTERN_TOKEN für die internen Anschlüsse,
 S16 Sperren gegen Raten überleben einen Neustart (kleine JSON-Datei neben sitzungen.json, Wanduhr). Nur Wegwerf-Ordner und 127.0.0.1."""
 import http.client
 import json
@@ -36,17 +36,34 @@ class InternMitToken(KleinBasis):
         self.assertEqual(self.holen(intern, {"Authorization": "Bearer falsch"}), 401)
         self.assertEqual(self.holen(intern, {"Authorization": f"Bearer {TOKEN}"}), 200)
 
-    def test_ohne_token_wie_bisher(self):
+    def test_ohne_gesetztes_token_trotzdem_401(self):
+        """D1 (14.12.2026): Ohne ANMELDEDIENST_INTERN_TOKEN bleibt der Anschluss nicht offen; ein Nachbar, der <container-ip>:8099 erreicht
+        (Docker Engine vor 28), liest ohne Token nichts. Auch ein leerer Bearer-Kopf passt nie."""
         intern = frei()
         self.starten(("anna", {"intern": intern}))
-        self.assertEqual(self.holen(intern), 200)
+        self.assertEqual(self.holen(intern), 401)
+        self.assertEqual(self.holen(intern, {"Authorization": "Bearer "}), 401)
+        self.assertEqual(self.holen(intern, {"Authorization": f"Bearer {self.pf.intern_token}"}), 200)
+
+    def test_erzeugtes_token_zufaellig_und_lang(self):
+        """D1: Das selbst erzeugte Token hat mindestens 256 Bit (43 Zeichen urlsafe) und ist je Anmeldedienst anders; ein gesetztes gilt unverändert."""
+        tokens = []
+        for _ in range(2):
+            pf = anmeldedienst.Anmeldedienst(self.tmp, host="127.0.0.1", port=0)
+            self.addCleanup(pf.httpd.server_close)
+            tokens.append(pf.intern_token)
+        self.assertGreaterEqual(min(map(len, tokens)), 43)
+        self.assertNotEqual(*tokens)
+        pf = anmeldedienst.Anmeldedienst(self.tmp, host="127.0.0.1", port=0, intern_token=TOKEN)
+        self.addCleanup(pf.httpd.server_close)
+        self.assertEqual(pf.intern_token, TOKEN)
 
     def test_token_aus_der_umgebung_und_nie_im_protokoll(self):
-        with mock.patch.dict(os.environ, {"PFOERTNER_INTERN_TOKEN": TOKEN}):
+        with mock.patch.dict(os.environ, {"ANMELDEDIENST_INTERN_TOKEN": TOKEN}):
             self.assertEqual(anmeldedienst.umgebung_wert("INTERN_TOKEN", ""), TOKEN)
         with open(anmeldedienst.__file__, encoding="utf-8") as f:
             quelle = f.read()
-        self.assertIn("PFOERTNER_INTERN_TOKEN", quelle)                       # in der Hilfe des Befehls genannt
+        self.assertIn("ANMELDEDIENST_INTERN_TOKEN", quelle)                       # in der Hilfe des Befehls genannt
         self.assertNotRegex(quelle, r"print\([^)]*intern_token")
 
 

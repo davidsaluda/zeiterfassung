@@ -36,6 +36,8 @@ final class Wolke {
     private static final Pattern SYNC_DATEI = Pattern.compile("abgleich-([0-9a-f]{16})\\.zsich");
     /** Endung der Hilfsdatei beim Hochladen (Fund 11): andere Geräte lesen nur fertige Dateien, die Muster oben passen nicht auf sie. */
     static final String TEIL = ".teil";
+    /** Größte Datei aus dem Ordner (Sicherheitsfund S2): gleicher Wert wie MAX_DATEI in app/daten/sicherung.py, größere füllten nur den Speicher. */
+    static final long MAX_DATEI = 65L * 1024 * 1024;
 
     /** Nur statische Hilfen, keine Objekte. */
     private Wolke() {
@@ -101,6 +103,23 @@ final class Wolke {
         }
     }
 
+    /** Holt eine Datei eines anderen Geräts aus dem Ordner: erst fertig schreiben, dann umbenennen. Höchstens MAX_DATEI Bytes; bei einem Fehler
+     *  bleibt keine Teil-Datei liegen. Fehler: IOException (zu groß, nicht lesbar, nicht ablegbar). */
+    private static void herunterladen(ContentResolver r, Uri quelle, File ziel) throws IOException {
+        File teil = new File(ziel.getPath() + TEIL);
+        try {
+            try (InputStream ein = r.openInputStream(quelle); OutputStream aus = new FileOutputStream(teil)) {
+                MainActivity.kopieren(ein, aus, MAX_DATEI);
+            }
+            if (!teil.renameTo(ziel)) {
+                throw new IOException("Datei nicht ablegbar");
+            }
+        } catch (IOException | RuntimeException e) {
+            teil.delete();
+            throw e;
+        }
+    }
+
     /** Ein Durchgang in beide Richtungen. Liefert false, wenn etwas nicht übertragen werden konnte (kein Netz, Ordner entfernt); die App meldet
      *  die Sicherung dann als fehlgeschlagen. Die Daten der App bleiben in jedem Fall, wie sie sind. */
     static synchronized boolean uebertragen(Context c, String geraet) {
@@ -158,13 +177,7 @@ final class Wolke {
                     DocumentsContract.deleteDocument(r, quelle);    // lokal entfernt (Gerät entfernen), seit dem Herunterladen unverändert: auch im Ordner
                     neu.remove("ab:" + name);
                 } else if (!hier.containsKey(name) || !e.getValue()[1].equals(merker.getString("ab:" + name, ""))) {
-                    File teil = new File(lokal, name + ".teil");        // Dateien anderer Geräte herunter: erst fertig schreiben, dann umbenennen
-                    try (InputStream ein = r.openInputStream(quelle); OutputStream aus = new FileOutputStream(teil)) {
-                        MainActivity.kopieren(ein, aus);
-                    }
-                    if (!teil.renameTo(new File(lokal, name))) {
-                        throw new IOException("Datei nicht ablegbar");
-                    }
+                    herunterladen(r, quelle, new File(lokal, name));
                     neu.putString("ab:" + name, e.getValue()[1]);
                 }
             }

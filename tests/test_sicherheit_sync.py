@@ -713,5 +713,59 @@ class KoppelnNebenEigenemServer(unittest.TestCase):
         self.pruefen()
 
 
+class NetzZielOhneNachweis(unittest.TestCase):
+    """Sicherheitsfund S1 (14.12.2026): Eine Gegenstelle ohne Schlüssel-Ankündigung bekommt die verschlüsselte Sync-Datei nicht (sonst Orakel zum
+    Offline-Raten des Sync-Passworts), und eine Ankündigung mit weniger als RUNDEN Runden nimmt das Gerät nicht an."""
+
+    NAME = "abgleich-0123456789abcdef.zsich"
+
+    def _ziel(self, liste: dict):
+        """NetzZiel, dessen Server mit dieser Liste antwortet und jede Anfrage mit Daten festhält."""
+        ziel = sicherung.NetzZiel("http://ablage.test:8793")
+        gesendet = []
+
+        def anfrage(adresse, daten=None, methode="", schluessel=""):
+            """Attrappe der Serveranfrage: hält Sendungen fest, sonst kommt die Liste zurück."""
+            if daten is not None:
+                gesendet.append(adresse)
+                return b"{}"
+            return json.dumps(liste).encode()
+        ziel._anfrage = anfrage
+        return ziel, gesendet
+
+    def test_ohne_ankuendigung_kein_hochladen(self):
+        ziel, gesendet = self._ziel({"dateien": []})
+        ziel.sync_namen()
+        with self.assertRaises(sicherung.NachweisFehler) as f:
+            ziel.ablegen(self.NAME, b"verschluesselt")
+        self.assertEqual(gesendet, [])
+        self.assertEqual(str(f.exception), sicherung.ABLAGE_OHNE_PASSWORT)
+
+    def test_ohne_schluessel_kein_hochladen(self):
+        ziel, gesendet = self._ziel({"dateien": [], "nachweis": {"salz": "01" * 16, "runden": sicherung.RUNDEN}})
+        ziel.sync_namen()
+        with self.assertRaises(sicherung.NachweisFehler) as f:
+            ziel.ablegen(self.NAME, b"verschluesselt")
+        self.assertEqual(gesendet, [])
+        self.assertEqual(str(f.exception), sicherung.ABLAGE_NACHWEIS)
+
+    def test_zu_wenige_runden_abgelehnt(self):
+        schwach = {"dateien": [], "nachweis": {"salz": "01" * 16, "runden": sicherung.RUNDEN - 1}}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+            db, ordner = testhilfen.geraet_anlegen(t, "a", PASSWORT, "zeiterfassung.db")
+            ziel, gesendet = self._ziel(schwach)
+            ableiten = unittest.mock.patch.object(sicherung, "schluessel_ableiten", wraps=sicherung.schluessel_ableiten)
+            with ableiten as abgeleitet, self.assertRaises(sicherung.SicherungFehler) as f:
+                sync.synchronisieren(db, ordner, ziel, PASSWORT)
+        self.assertEqual(str(f.exception), sicherung.ABLAGE_ZU_SCHWACH)
+        self.assertEqual((gesendet, abgeleitet.call_count), ([], 0))
+
+    def test_zu_wenige_runden_keine_passwortpruefung(self):
+        ziel, _ = self._ziel({"dateien": [], "nachweis": {"salz": "01" * 16, "runden": sicherung.RUNDEN - 1}})
+        with unittest.mock.patch.object(sicherung, "schluessel_ableiten") as abgeleitet:
+            self.assertFalse(sicherung.passwort_bekannt(PASSWORT, [ziel]))
+        abgeleitet.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

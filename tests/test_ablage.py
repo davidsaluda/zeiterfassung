@@ -11,7 +11,6 @@ import os
 import sys
 import tempfile
 import threading
-import time
 import unittest
 import unittest.mock
 import urllib.error
@@ -23,6 +22,7 @@ from daten import sync  # noqa: E402
 from daten import konfig  # noqa: E402
 import server  # noqa: E402
 from daten import sicherung  # noqa: E402
+from routen import kopplung  # noqa: E402
 from daten.db import Db  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
 from tests import testhilfen
@@ -40,10 +40,6 @@ def im_netz_dieses_rechners(test: unittest.TestCase) -> None:
         test.addCleanup(netz.stop)
 
 
-
-KEIN_ANSCHLUSS = 10048            # WinError: alle Anschlüsse für ausgehende Verbindungen belegt (viele Tests parallel), kein Fehler der App
-KEIN_ANSCHLUSS_VERSUCHE = 3
-KEIN_ANSCHLUSS_PAUSE_S = 0.5
 
 class Ablage(unittest.TestCase):
     """Prüft die Ablage der Sync-Dateien auf dem Server und die Freigaben der Desktop-Fassung: Annahme, Kopplung, Oberfläche fürs Handy und
@@ -87,17 +83,12 @@ class Ablage(unittest.TestCase):
         """Schickt eine Anfrage an den Server (JSON-Körper optional) und liefert (Status, Kopfzeilen, Körper), auch bei HTTP-Fehlern."""
         a = urllib.request.Request(self.adresse + pfad, data=json.dumps(daten).encode() if daten is not None else None, method=methode,
                                    headers={"Content-Type": "application/json"} if daten is not None else {})
-        for versuch in range(KEIN_ANSCHLUSS_VERSUCHE):
-            try:
-                with urllib.request.urlopen(a, timeout=10) as r:
-                    return r.status, dict(r.headers), r.read()
-            except urllib.error.HTTPError as e:
-                with e:
-                    return e.code, dict(e.headers), e.read()
-            except urllib.error.URLError as e:                      # Windows unter Testlast: kein freier Anschluss für die Verbindung (10048)
-                if getattr(e.reason, "winerror", None) != KEIN_ANSCHLUSS or versuch == KEIN_ANSCHLUSS_VERSUCHE - 1:
-                    raise
-                time.sleep(KEIN_ANSCHLUSS_PAUSE_S)
+        try:                                                        # WinError 10048 wiederholt schon tests.testhilfen beim Verbinden
+            with urllib.request.urlopen(a, timeout=10) as r:
+                return r.status, dict(r.headers), r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, dict(e.headers), e.read()
 
     def geraet(self, name):
         """Ein lokales Gerät (Desktop oder Handy) mit eigener Datenbank und demselben Passwort."""
@@ -274,6 +265,9 @@ class Ablage(unittest.TestCase):
             server._kopplung["schluessel"] = sicherung.schluessel_ableiten(eigen, b"k" * 16, sicherung.RUNDEN_MIN)
             neu = os.path.join(self.t.name, "neues-geraet")
             os.makedirs(neu)
+            nur_privat = unittest.mock.patch.object(kopplung, "_im_eigenen_netz", lambda ip: ip.is_private)   # im Test ist das andere Gerät dieser Rechner (Loopback)
+            nur_privat.start()
+            self.addCleanup(nur_privat.stop)
             with self.assertRaises(server.Fehler):
                 server.koppeln_annehmen(neu, base64.b32encode(bytes([8, 8, 8, 8]) + b"falsch").decode())                     # zeigt ins Internet: abgelehnt, es wird nichts aufgerufen
             falsch = base64.b32encode(bytes([127, 0, 0, 1]) + b"falsch").decode()
@@ -361,7 +355,8 @@ class Ablage(unittest.TestCase):
                 c.close()
                 return r.status
 
-            server._kopplung.update(paket=b"paket", schluessel=b"s" * 32, bis=time.monotonic() + 60, versuche={})
+            paket = sicherung.packen(b"{}", "kopplung", b"s" * 64, b"k" * 16, sicherung.RUNDEN_MIN)
+            server._kopplung.update(paket=paket, schluessel=b"s" * 64, bis=time.monotonic() + 60, versuche={})
             for methode in ("POST", "DELETE"):
                 self.assertEqual(abruf(methode, b"{}"), 404, methode)
             self.assertEqual(server._kopplung.get("versuche"), {})
@@ -424,10 +419,11 @@ class Ablage(unittest.TestCase):
                                                                               schluessel, b"k" * 16, sicherung.RUNDEN_MIN)).decode()}).encode()
             falsch = json.dumps({"daten": base64.b64encode(b"falsch").decode()}).encode()
             for fehlversuche, letzter, erwartet in ((server.KOPPEL_VERSUCHE - 1, richtig, 200), (server.KOPPEL_VERSUCHE, falsch, 404)):
-                server._kopplung.update(paket=b"paket", schluessel=schluessel, bis=time.monotonic() + 60, versuche={}, abrufe=0)
-                for i in range(server.KOPPEL_ABRUFE + 1):         # Sicherheit Nr. 11: das Paket höchstens KOPPEL_ABRUFE Mal (Raten offline)
-                    self.assertEqual(abruf(f"127.0.0.1:{port}", pfad="/api/ablage/koppeln"), 200 if i < server.KOPPEL_ABRUFE else 404)
-                self.assertEqual(server.KOPPEL_ABRUFE, 3)          # Abrufe zählen nicht als Versuch: der Code koppelt danach noch
+                paket = sicherung.packen(b"{}", "kopplung", schluessel, b"k" * 16, sicherung.RUNDEN_MIN)
+                server._kopplung.update(paket=paket, schluessel=schluessel, bis=time.monotonic() + 60, versuche={}, abrufe=0)
+                for _ in range(server.KOPPEL_ABRUFE + 1):         # ohne Nachweis nur die Herausforderung (H1): verbraucht nichts (Grenze: test_sicherheit_kopplung)
+                    self.assertEqual(abruf(f"127.0.0.1:{port}", pfad="/api/ablage/koppeln"), 200)
+                self.assertEqual(server._kopplung["abrufe"], 0)    # Abrufe zählen nicht als Versuch: der Code koppelt danach noch
                 for _ in range(fehlversuche):
                     self.assertEqual(abruf(f"127.0.0.1:{port}", "PUT", "/api/ablage/koppeln", falsch), 400)
                 self.assertEqual(abruf(f"127.0.0.1:{port}", "PUT", "/api/ablage/koppeln", letzter), erwartet)   # nach vier falschen koppelt der richtige Code noch, nach fünf ist Schluss
@@ -648,13 +644,13 @@ class Ablage(unittest.TestCase):
 
 
 BENUTZER, ANMELDE_PASSWORT = "ich", "anmeldedienst-passwort-1"
-KOPF_NEU, KOPF_ALT = "X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner"   # neuer Dienst schickt beide, ein alter nur KOPF_ALT
+KOPF_NEU = "X-Zeiterfassung-Anmeldedienst"                 # an jeder 401 des Dienstes
 
 
 class FalscherAnmeldedienst(http.server.BaseHTTPRequestHandler):
-    """Ein Anmeldedienst wie vor dem eigenen Server (Vertrag 18.11.2026): /pfoertner/geraet gibt einen Geräte-Schlüssel aus, /api/ablage nur mit Bearer."""
+    """Ein Anmeldedienst wie vor dem eigenen Server (Vertrag 18.11.2026): /anmeldedienst/geraet gibt einen Geräte-Schlüssel aus, /api/ablage nur mit Bearer."""
     schluessel, dateien, protokoll, sperre, umleiten = set(), {}, [], False, ""
-    koepfe = (KOPF_NEU, KOPF_ALT)                              # welche Kopfnamen an einer 401 stehen
+    koepfe = (KOPF_NEU,)                                       # welche Kopfnamen an einer 401 stehen
 
     def log_message(self, *a):
         """Schaltet das Protokoll des Testdienstes stumm."""
@@ -678,7 +674,7 @@ class FalscherAnmeldedienst(http.server.BaseHTTPRequestHandler):
         sie im Protokoll."""
         koerper = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self.protokoll.append((self.command, self.path, self.headers.get("Authorization", ""), koerper))
-        if self.path == "/pfoertner/geraet" and self.command == "POST":
+        if self.path == "/anmeldedienst/geraet" and self.command == "POST":
             if self.sperre:
                 return self._antwort(429, b'{"fehler": "gesperrt"}')
             d = json.loads(koerper)
@@ -700,7 +696,8 @@ class FalscherAnmeldedienst(http.server.BaseHTTPRequestHandler):
             return self._antwort(200, b'{"ok": true}')
         if name:
             return self._antwort(200, self.dateien[name])
-        return self._antwort(200, json.dumps({"dateien": [{"name": n} for n in self.dateien]}).encode())
+        ankuendigung = {"salz": "00" * 16, "runden": sicherung.RUNDEN}             # wie eine Ablage mit Passwort: ohne Ankündigung legt das Gerät nichts ab
+        return self._antwort(200, json.dumps({"dateien": [{"name": n} for n in self.dateien], "nachweis": ankuendigung}).encode())
 
     do_GET = do_PUT = do_POST = _bearbeiten
 
@@ -813,7 +810,7 @@ class Anmeldedienst(unittest.TestCase):
         FalscherAnmeldedienst.schluessel.clear()
         FalscherAnmeldedienst.dateien.clear()
         FalscherAnmeldedienst.protokoll.clear()
-        FalscherAnmeldedienst.sperre, FalscherAnmeldedienst.umleiten, FalscherAnmeldedienst.koepfe = False, "", (KOPF_NEU, KOPF_ALT)
+        FalscherAnmeldedienst.sperre, FalscherAnmeldedienst.umleiten, FalscherAnmeldedienst.koepfe = False, "", (KOPF_NEU,)
         sicherung.geraet_aendern(self.daten, ablage_adresse="", ablage_schluessel="", ablage_geraet="", ablage_fehler="")
 
     def anfrage(self, methode, pfad, daten=None):
@@ -869,6 +866,8 @@ class Anmeldedienst(unittest.TestCase):
         ziel = server.netz_ziel(self.daten)
         self.assertIsInstance(ziel, sicherung.NetzZiel)
         name = sicherung.sync_name("0" * 15 + "a")
+        ziel.sync_namen()
+        ziel.schreib_schluessel = b"\x01" * 64                                            # die Attrappe prüft den Nachweis nicht
         ziel.ablegen(name, b"ZEITSICH-probe")
         self.assertEqual((ziel.sync_namen(), ziel.lesen(name)), ([name], b"ZEITSICH-probe"))
         for methode, pfad, traeger, koerper in FalscherAnmeldedienst.protokoll:              # der Schlüssel nur an die Ablage, das Passwort nur an die Anmeldung
@@ -876,7 +875,7 @@ class Anmeldedienst(unittest.TestCase):
             if traeger:
                 self.assertTrue(pfad.startswith("/api/ablage"), pfad)
             if ANMELDE_PASSWORT.encode() in koerper:
-                self.assertEqual((methode, pfad), ("POST", "/pfoertner/geraet"))
+                self.assertEqual((methode, pfad), ("POST", "/anmeldedienst/geraet"))
         self.assertTrue(any(t for _, p, t, _ in FalscherAnmeldedienst.protokoll if p.startswith("/api/ablage")))
         # Entzug: Gerät am Anmeldedienst entfernt -> Wolke rot, Automatik ruht bis zur neuen Anmeldung
         FalscherAnmeldedienst.schluessel.clear()
@@ -911,9 +910,9 @@ class Anmeldedienst(unittest.TestCase):
         for falsch in ({"benutzer": 5, "passwort": "x" * 10}, {"benutzer": "x" * 201, "passwort": "x" * 10}, {"benutzer": BENUTZER, "passwort": "x" * 201}):
             self.assertEqual(self.anfrage("PUT", "/api/abgleich", {"server": self.pf_adresse, **falsch})[0], 400, falsch)
 
-    def test_2b_koepfe_alt_neu_beide(self):
-        """„anmeldung“ und „geraet-ungueltig“ gelten am alten Kopf (Dienst vor 19.11.2026), am neuen und an beiden; der Weg bleibt /pfoertner/geraet."""
-        for koepfe in ((KOPF_ALT,), (KOPF_NEU,), (KOPF_NEU, KOPF_ALT)):
+    def test_2b_kopf_des_dienstes(self):
+        """„anmeldung“ und „geraet-ungueltig“ gelten am Kopf X-Zeiterfassung-Anmeldedienst; der Weg ist /anmeldedienst/geraet."""
+        for koepfe in ((KOPF_NEU,),):
             with self.subTest(koepfe=koepfe):
                 FalscherAnmeldedienst.koepfe = koepfe
                 ziel = sicherung.NetzZiel(self.pf_adresse)
@@ -929,7 +928,7 @@ class Anmeldedienst(unittest.TestCase):
                 with self.assertRaises(sicherung.AnmeldeFehler) as e:
                     mit_schluessel.sync_namen()
                 self.assertEqual(e.exception.grund, "geraet-ungueltig")
-        self.assertEqual({p for m, p, _, _ in FalscherAnmeldedienst.protokoll if m == "POST"}, {"/pfoertner/geraet"})
+        self.assertEqual({p for m, p, _, _ in FalscherAnmeldedienst.protokoll if m == "POST"}, {"/anmeldedienst/geraet"})
 
     def test_3_neue_adresse_verwirft_den_schluessel(self):
         """Der Schlüssel gilt nur für den Server, der ihn ausgegeben hat; nie an eine andere Adresse schicken (auch nicht nach einer Kopplung)."""

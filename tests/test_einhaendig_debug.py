@@ -76,7 +76,7 @@ def plus(lage: dict) -> str:
     return node("\n".join([f"const L = {json.dumps(lage)};",
                            "const modulAn = () => L.stempel, pauseHeute = () => L.pause; let stempelDaten = {laeuft: L.laeuft};",
                            "const heuteEintragen = () => 'heuteEintragen', schnellGehen = () => 'schnellGehen', schnellKommen = () => 'schnellKommen', weiterMachen = () => 'weiterMachen';",
-                           block(js, "function plusTaste("), "console.log(JSON.stringify(plusTaste()));"]))
+                           "const vorschauMeldet = () => false;", block(js, "function plusTaste("), "console.log(JSON.stringify(plusTaste()));"]))
 
 
 @MIT_NODE

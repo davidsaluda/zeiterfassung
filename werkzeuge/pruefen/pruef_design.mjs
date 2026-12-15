@@ -83,7 +83,7 @@ const BROWSER = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application
 if (!BROWSER && !LISTE) { konfigFehler("Kein Chrome oder Edge gefunden (Umgebungsvariable CHROME setzen)."); }
 // Wartet ms Millisekunden.
 const warte = ms => new Promise(r => setTimeout(r, ms));
-// Zeit und Zahl je Schritt eines Teils (Dienst, Demo, Laden, Skript, Messen, Aufnahme, Vergleich, Rundgang), am Ende ausgegeben: zeigt, wo die Laufzeit hingeht.
+// Zeit und Zahl je Schritt eines Teils (Dienst, Demo, Laden, Skript, Messen, Sprung, Aufnahme, Vergleich, Rundgang; Sprung, Aufnahme und Vergleich stecken auch in Messen), am Ende ausgegeben: zeigt, wo die Laufzeit hingeht.
 const ZEITEN = {};
 // Führt f aus und schreibt die Dauer dem Schritt zu.
 async function gestoppt(schritt, f) {
@@ -182,7 +182,9 @@ const DEMO = [
   // Die Fußzeile allein (in allen anderen Bildern unsichtbar, __vorBild): in jeder Standard-Kombination ein Bild, auch ohne Referenzbilder sonst
   ["fusszeile", "start", "", {kombi: STANDARD_KOMBI, bild: OHNE_TABLET, ausschnitt: {element: `${FUSSZEILE} > *`, rand: 8, leiste: true}}],
   ...start.DEMO_STEMPEL,
-  ...SEITEN.filter(s => s !== "start").map(s => [`${s}/stempel-laeuft`, s, `${STEMPEL_LAEUFT} ${s === "urlaub" ? URLAUB_START() : "await zeigen();"}`]),
+  // Monat und Jahr: dieselben Zustände mit den Live-Werten der Quote-Karte und der Summen (Auftrag 14.12.2026, T2b)
+  ...SEITEN.filter(s => s !== "start").flatMap(s => ({monat: monat.DEMO_QUOTE_LIVE, jahr: jahr.DEMO_QUOTE_LIVE})[s]
+    || [[`${s}/stempel-laeuft`, s, `${STEMPEL_LAEUFT} ${s === "urlaub" ? URLAUB_START() : "await zeigen();"}`]]),
   ...start.DEMO_GEHEN,
   ...monat.DEMO_TAG,
   ...tag.DEMO_ZEIT,
@@ -212,6 +214,7 @@ const DEMO = [
   ...monat.DEMO_PROGNOSE,
   ...monat.DEMO_QUOTE_AMPEL,
   ...start.DEMO_QUOTE_AMPEL,
+  ...start.DEMO_QUOTE_LIVE,
   ...start.DEMO_HAUPTKARTE,
   ...start.DEMO_PAUSE,
   ...start.DEMO_PLUS,
@@ -251,7 +254,7 @@ for (const phase of [LEER, DEMO]) phase.push(...phase.filter(z => KANTEN_VERTRET
 // „Hintergrund im ersten Bildschirm erkennbar“ (Auftrag 05.12.2026) auf zwei langen Seiten, seit 10.12.2026 nur Standard-Hintergrund und Standard-Akzent.
 DEMO.push(...["start", "einstellungen"].map(ERKENNBAR_ZUSTAND));
 // Knöpfe, die der Rundgang „jeden Knopf einmal drücken“ auslässt: verlassen die Seite, beenden etwas oder sprechen fremde Adressen an
-const KLICK_AUS = /^(demoStart|demoEnde|appBeenden|werkseinstellungen|wiederherstellen|handyWieder|neuLaden|dateiWaehlen|profilDateiWaehlen|personAbmelden|personUmbenennen|benutzerAendern|selbstLoeschen|admin[A-Za-z]+|syncServerAbmelden|syncGeraetEntfernen|geraetEntfernen|syncDateiWaehlen|syncScannen|zutunSpaeter|zutunAus|profilWaehlen|browserWaehlen|syncGithub|syncGithubTrennen|syncServer|syncKoppeln|syncKoppelnAnnehmen|exportHeute)$/.source;
+const KLICK_AUS = /^(demoStart|demoEnde|appBeenden|werkseinstellungen|wiederherstellen|handyWieder|neuLaden|dateiWaehlen|profilDateiWaehlen|personAbmelden|personUmbenennen|benutzerAendern|selbstLoeschen|admin[A-Za-z]+|syncServerAbmelden|syncGeraetEntfernen|geraetEntfernen|ueberallAbmelden|syncDateiWaehlen|syncScannen|zutunSpaeter|zutunAus|profilWaehlen|browserWaehlen|syncGithub|syncGithubTrennen|syncServer|syncKoppeln|syncKoppelnAnnehmen|exportHeute)$/.source;
 
 // ---- Bekannte, bewusst belassene Stellen: [Muster, Grund, nur in diesen Kombinationen]. Alles andere ist ein Befund.
 // Abgelehnte Eingabe (400) nur in den Zuständen, die sie mit Absicht auslösen, und im Rundgang (Zustand „<seite>/klick …“)
@@ -847,10 +850,16 @@ for (const [datei, abschnitte] of Object.entries(ZUSTAND_DATEIEN))
     if (!(z[0] in VORSILBE_AUSNAHMEN) && !new RegExp(`^((leer|rot)/)?${datei}([/-]|$)`).test(z[0])) throw new Error(`zustaende/${datei}.mjs: ${z[0]} beginnt nicht mit ${datei}`);
     if (!ZUSTAENDE.includes(z)) throw new Error(`zustaende/${datei}.mjs: ${z[0]} steht in keiner Phase (LEER, DEMO, ROT in pruef_design.mjs)`);
   }
+// ---- Muster-Wahl: --nur und --erneuern wählen mit demselben Muster
 const bildTeil = z => z.replace(/\//g, "-").replace(/[^\w.\-äöüß]/g, "_");   // Zustand, wie er im Bildnamen steht
+// Passt muster (RegExp) zu Kombination kombi und Zustand zustand? Geprüft wird „<Kombination> <Zustand>“ (Zustand mit /) und der Bildname datei
+// (ab Werk „<Kombination>--<Zustand mit ->“, bei Kacheln und Wiki-Ausschnitten mit Zusatz). Beide Schreibweisen, weil --nur früher nur die erste
+// und --erneuern nur die zweite kannte: „start/anordnen-knopf“ wählte aus, erneuerte aber nichts (15.12.2026).
+const musterPasst = (muster, kombi, zustand, datei = `${kombi}--${bildTeil(zustand)}`) => muster.test(`${kombi} ${zustand}`) || muster.test(datei);
+// ---- Ende Muster-Wahl
 // filter: --nur und --seiten anwenden (ohne: alle Zustände, die zur Kombination gehören, für den Anteil an der gemessenen Dauer)
 const gewaehlt = (k, z, filter = true) => !!k.sonder === !!z[3]?.sonder && (!k.nurFokus || z[3]?.fokus) && (!k.nurLeiste || z[3]?.leiste) && (!z[3]?.nurVorlesen || VORLESEN) && (!z[3]?.nur || z[3].nur === k.design) && (!z[3]?.kombi || z[3].kombi.test(k.name))
-  && (!filter || ((!NUR || NUR.test(`${k.name} ${z[0]}`)) && (!SEITEN_WAHL || SEITEN_WAHL.includes(seiteVon(z))) && vollOderStichprobe(k, seiteVon(z))));
+  && (!filter || ((!NUR || musterPasst(NUR, k.name, z[0])) && (!SEITEN_WAHL || SEITEN_WAHL.includes(seiteVon(z))) && vollOderStichprobe(k, seiteVon(z))));
 // Seiten, deren Rundgang diese Kombination fährt (nur Klick-Kombinationen, nie mit --nur; mit --voll nur voll geprüfte Seiten oder in der Stichprobe).
 const rundgangSeiten = k => k.klicks && !NUR ? SEITEN.filter(s => (!SEITEN_WAHL || SEITEN_WAHL.includes(s)) && vollOderStichprobe(k, s)) : [];
 // Phasen einer Kombination: leer (ohne Daten), Demo, rot (laufender Monat über der HO-Grenze); demo: Daten zusätzlich zur Demo
@@ -866,7 +875,7 @@ if (LISTE) {                                                  // für pruef_desi
   console.log(JSON.stringify({zustaende: Object.fromEntries(ZUSTAENDE.map(z => [bildTeil(z[0]), seiteVon(z)])), ausnahmen: ERLAUBT.length,
     phasen: Object.fromEntries(PHASEN.map(p => [p.name, p.zustaende.map(z => z[0])])),
     folge: AUSWAHL.length ? phasenVon(AUSWAHL[0]).flatMap(p => p.liste.map(z => z[0])) : [],
-    kombis: AUSWAHL.map(k => ({name: k.name, gewaehlt: ZUSTAENDE.filter(z => gewaehlt(k, z)).length, alle: ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length, bilder: !!k.bilder, rundgang: rundgangSeiten(k).length > 0}))}));
+    kombis: AUSWAHL.map(k => ({name: k.name, gewaehlt: ZUSTAENDE.filter(z => gewaehlt(k, z)).length, alle: ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length, bilder: !!k.bilder, rundgang: rundgangSeiten(k).length}))}));
   process.exit(0);
 }
 
@@ -1093,7 +1102,7 @@ async function messen(k, zustand, bild = k.bilder, ausschnitt = null) {
     if (befunde.length > zuvor) writeFileSync(new URL(dateiName(k, zustand).replace(/[^\w.\-äöüß]/g, "_"), ABWEICHUNG), Buffer.from(await aufnehmen(BEFUND_QUALITAET, ausschnitt, dateiName(k, zustand)), "base64"));
     return;
   }
-  await warte(SPRUNG_MS);
+  await gestoppt("sprung", () => warte(SPRUNG_MS));          // eigener Schritt in ZEITEN: zeigt die feste Wartezeit (Restzeit statt voller Zeit brachte zu wenig, doku/messwerte.md Z3)
   if (await js(`return __lage();`) !== lage) melden(k, zustand, "sprung", "Layout springt nach dem Aufbau noch (Lage der Karten ändert sich)");
   try { for (kachel = 0, kacheln = 1; kachel < kacheln; kachel++) await kachelMessen(k, zustand, ausschnitt); }   // nur ganzeSeite setzt kacheln über 1
   finally { kachel = 0; }
@@ -1105,7 +1114,7 @@ async function kachelMessen(k, zustand, ausschnitt) {
   const name = kachelName(dateiName(k, zustand), kachel, kacheln), ref = new URL(name, REFERENZ), teil = kacheln > 1 ? ` (Teil ${kachel + 1} von ${kacheln})` : "";   // Name erst nach dem Bild: dann steht kacheln fest
   bilder++;
   if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt))) textBild = await textLesen();   // erst spät ruhig: Text zum dritten Bild
-  if (ERNEUERN && ERNEUERN.test(name)) {                    // Bild und Text immer zusammen
+  if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, name)) {                    // Bild und Text immer zusammen
     // Erst ablegen, wenn die Seite ruhig ist: zwei Bilder nacheinander ohne Abweichung (23.11.2026 lag eine Referenz mit verschobener Seite
     // hinter einem Popup ab und machte das nächste Gate rot). Bleibt sie unruhig, ist das ein Befund und die alte Referenz bleibt.
     let ruhig;
@@ -1347,7 +1356,7 @@ async function wikiAusschnitt(k, zustand, name, a) {
   writeFileSync(new URL(datei, RUNDE), Buffer.from(neu, "base64"));
   abgelegt.add(datei);
   const alt = existsSync(ref) ? readFileSync(ref).toString("base64") : null;
-  if (ERNEUERN && ERNEUERN.test(datei)) {
+  if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, datei)) {
     if (alt && !await abweichung(alt, neu)) { hinweise.push(`Wiki-Ausschnitt ohne sichtbare Änderung, Referenz bleibt: ${datei}`); return; }
     hinweise.push(`Referenz ${alt ? "abgelegt" : "neu"}: ${datei}`);
     writeFileSync(ref, Buffer.from(neu, "base64"));
@@ -1497,6 +1506,7 @@ async function zustand(k, p, [name, seite, skript, schalter = {}]) {
     for (const [wo, art, text] of ergebnis?.funde || []) melden(k, `${name} ${wo}`, art, text);
     if (VORLESEN) { await vorlesenAblegen(k, name); erledigt++; return; }
     const bild = k.bilder || (schalter.bild instanceof RegExp ? schalter.bild.test(k.name) : !!schalter.bild), mit = () => messen(k, name, bild, schalter.ausschnitt);   // bild: Schalter erzwingt ein Bild in jeder Kombination
+    if (schalter.glas) await gestoppt("messen", () => glasMessen(k, name));   // vor messen: dort rollt ein Bild auf 0, die Meldung unten blendet aus
     if (schalter.druecke) await mitDruck(schalter, mit); else await gestoppt("messen", mit);
     if (schalter.erkennbar) await gestoppt("messen", () => erkennbarMessen(k, name));   // nach messen: blendet den Inhalt aus
     if (k.bilder && WIKI_KOMBIS.includes(k.name)) for (const [wiki, a] of WIKI_JE_ZUSTAND[name]?.[k.name] || []) await wikiAusschnitt(k, name, wiki, a);
@@ -1508,6 +1518,33 @@ async function zustand(k, p, [name, seite, skript, schalter = {}]) {
     melden(k, name, "skript", "Zustand ließ sich nicht herstellen: " + e.message);
   }
 }
+
+// ---- Glas-Messung (braucht nur js, cdp, warte und melden: Prüfhilfen führen den Block mit eigenen Fassungen davon aus)
+const GLAS_RASTER_MS = 1500;                                 // Glas (backdrop-filter) rastert erst nach 0,3–1,1 s endgültig (siehe RASTER_WARTEN)
+// Kontrast auf festen, durchscheinenden Flächen (Schalter glas, Befundart „glas-kontrast“, Fund G1 14.12.2026): designMessen rechnet nur die Hintergründe
+// der Vorfahren, Inhalt, der hinter die Tableiste rollt, kommt dort nie vor. Gemessen wird im Rollstand des Zustands und oben, in der Mitte und unten:
+// Texte der Flächen unsichtbar (designGlasVerbergen), ein PNG des Fensters, jede Textfarbe gegen den Median des gezeichneten Hintergrunds
+// (designGlasAuswerten). Die scroll-Ereignisse erreichen die App mit Absicht: Die Kopfleiste wird erst gerollt zu Glas (body.gescrollt).
+// Danach Rollstand und Texte wie vorher.
+// shortcut: ein offenes Blatt oder Erklär-Fenster über der Tableiste deckt sie, gemessen würde sie trotzdem; Zustände mit glas lassen beides zu.
+async function glasMessen(k, zustand) {
+  const lagen = await js(`const ende = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+    return [...new Set([scrollY, 0, ende / 2, ende].map(y => Math.round(y)))];`);
+  try {
+    for (const y of lagen) {
+      const ziele = await js(`scrollTo(0, ${y}); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const z = designGlasZiele(); designGlasVerbergen(true); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return z;`);
+      if (!ziele.length) { await js(`designGlasVerbergen(false);`); continue; }
+      await warte(GLAS_RASTER_MS);
+      const png = (await cdp("Page.captureScreenshot", {format: "png"})).data;
+      await js(`designGlasVerbergen(false);`);
+      for (const t of await js(`return await designGlasAuswerten(${JSON.stringify(png)}, ${JSON.stringify(ziele)});`)) melden(k, zustand, "glas-kontrast", `${t}, Bildlauf ${y} px`);
+    }
+  } finally {
+    await js(`designGlasVerbergen(false); scrollTo(0, ${lagen[0]}); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));`);
+  }
+}
+// ---- Ende Glas-Messung
 
 const ERKENNBAR_QUALITAET = 95;                              // JPEG fast ohne Verlust: der Mittelwert eines Streifens soll nicht an der Kompression hängen
 // Messwert „Hintergrund im ersten Bildschirm erkennbar“ (Auftrag 05.12.2026): Inhalt unsichtbar (Lage bleibt, die Seite behält ihre Höhe), oben
@@ -1653,10 +1690,22 @@ async function rundgang(k, p) {
   }
 }
 
+// ---- Dauer je Zustand
+// Weniger Zustände in einer Kombination geben keine Messung: Start von Dienst und Chrome überwiegt dann (Gewicht der Verteilung in pruef_design.py).
+const DAUER_MIN_ZUSTAENDE = 10;
+// Eintrag für DAUERN: Sekunden je Zustand ohne den Rundgang und Rundgang je Seite (gesamt, rundgang in s; zustaende geplant; seiten im Rundgang;
+// alle: Zustände der Kombination ohne Auswahl). null bei weniger als DAUER_MIN_ZUSTAENDE Zuständen oder unter der Hälfte von alle: Im Gate laufen
+// die Gate-Breiten oft nur mit einer Seite, deren Zeit je Zustand nicht für die ganze Kombination steht.
+const dauerEintrag = (gesamt, rundgang, zustaende, seiten, alle) => zustaende < DAUER_MIN_ZUSTAENDE || zustaende * 2 < alle ? null
+  : {je: Math.round((gesamt - rundgang) / zustaende * 1000) / 1000, rundgang: seiten ? Math.round(rundgang / seiten * 10) / 10 : 0};
+// Schlüssel in DAUERN wie dauer_schluessel in pruef_design.py: mit Bildern misst eine Kombination anders (Gate-Breiten).
+const dauerSchluessel = k => k.name + (k.bilder ? "+bilder" : "");
+// ---- Ende Dauer je Zustand
 // Eine Kombination: Dienst und Browser einrichten, je Phase (leer, Demo, rot, anmeldedienst) alle gewählten Zustände, gleich nach der Phase rot der Rundgang mit ihren Daten;
-// Dauer in DAUERN.
+// Dauer je Zustand und Rundgang je Seite in DAUERN (nicht mit Stabilitätsprobe: zweite Bilder kosten dort mit).
 async function kombi(k) {
-  const t0 = Date.now(), phasen = phasenVon(k), klicks = rundgangSeiten(k).length > 0;
+  const t0 = Date.now(), phasen = phasenVon(k), seiten = rundgangSeiten(k).length, klicks = seiten > 0, zuvor = geplant;
+  let rundgangMs = 0;
   try {
     dienst = await dienstStarten();
     await cdp("Storage.clearDataForOrigin", {origin: ADRESSE, storageTypes: "all"});
@@ -1674,11 +1723,12 @@ async function kombi(k) {
       await phaseBeginnen(k, p, grund);
       geplant += p.liste.length;
       for (const z of p.liste) await zustandMitWiederholung(k, p, z);
-      if (p.name === "rot" && klicks) await gestoppt("rundgang", () => rundgang(k, p));   // vor der Phase anmeldedienst: die ersetzt den Dienst der App (sonst 502 im Rundgang)
+      if (p.name === "rot" && klicks) { const t = Date.now(); await gestoppt("rundgang", () => rundgang(k, p)); rundgangMs = Date.now() - t; }   // vor der Phase anmeldedienst: die ersetzt den Dienst der App (sonst 502 im Rundgang)
     }
   } finally { await seiteVerlassen(); await dienstBeenden(dienst); dienst = null; }
-  DAUERN[k.name] = Math.round((Date.now() - t0) / 1000);
-  console.log(`  ${k.name}: ${DAUERN[k.name]} s`);
+  const sekunden = Math.round((Date.now() - t0) / 1000), eintrag = dauerEintrag(sekunden, Math.round(rundgangMs / 1000), geplant - zuvor, seiten, ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length);
+  if (!STABIL && eintrag) DAUERN[dauerSchluessel(k)] = eintrag;
+  console.log(`  ${k.name}: ${sekunden} s`);
 }
 
 let code = 1;
@@ -1726,7 +1776,7 @@ ${MESS}`});
   if (hinweise.length > 12) console.log(`  … und ${hinweise.length - 12} weitere Hinweise`);
   if (zweitesBild.length) console.log(`Bild erst im zweiten Versuch gleich (${zweitesBild.length}): ${zweitesBild.join(", ")}`);
   if (erledigt + entfallen + gescheitert < geplant) melden({name: "Lauf"}, "Zählung", "zaehlung", `${geplant - erledigt - entfallen - gescheitert} Zustände ohne Messung und ohne Grund`);
-  console.log("Zeit je Schritt: " + Object.entries(ZEITEN).map(([s, [ms, n]]) => `${s} ${Math.round(ms / 1000)} s/${n}×`).join(", "));
+  console.log(`Zeit je Schritt (Teil ${TEIL}/${TEILE}, ${Math.round(performance.now() / 1000)} s): ` + Object.entries(ZEITEN).map(([s, [ms, n]]) => `${s} ${Math.round(ms / 1000)} s/${n}×`).join(", "));
   console.log(`gemessen ${erledigt} von ${geplant} Zuständen (${entfallen} entfallen, ${gescheitert} nicht herstellbar), ${gemessen} Messungen mit Rundgang, ${bilder} Bilder verglichen oder abgelegt.`);
   console.log(`Wiederholt wegen ${PUFFER_FEHLER} (Windows, kein Befund): ${wiederholt.length}${wiederholt.length ? " – " + wiederholt.join(", ") : ""}`);
   console.log(`Neu aufgenommen wegen Raster-Zeitpunkt: ${rasterNeu.length}${rasterNeu.length ? " – " + rasterNeu.join(", ") : ""}`);

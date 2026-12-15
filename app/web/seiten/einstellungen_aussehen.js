@@ -59,7 +59,7 @@ function abmeldeFrageSchalten(an) {
 }
 // Karte „Tastenkürzel“ (Debugging 29.11.2026): K, G, P und ? an oder aus, nur auf diesem Gerät.
 function kuerzelKarte() {
-  return `<div class="card"><h2>Tastenkürzel</h2><div class="zeile"><span>Kommen (K), Gehen (G), Pause oder Weiter (P), Übersicht (?)<br><small>Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${kuerzelAn() ? "checked" : ""} data-wechsel="kuerzelSchalten" data-nur-geraet aria-label="Tastenkürzel (K, G, P und Fragezeichen)"></div></div>`;
+  return `<div class="card"><h2>Tastenkürzel</h2><div class="zeile"><span>Kommen (K), Gehen (G), Pause oder Weiter (P), Liste der Kürzel (?)<br><small>Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${kuerzelAn() ? "checked" : ""} data-wechsel="kuerzelSchalten" data-nur-geraet aria-label="Tastenkürzel (K, G, P und Fragezeichen)"></div></div>`;
 }
 // Schalter „Tastenkürzel“: an oder aus auf diesem Gerät.
 function kuerzelSchalten(an) {
@@ -70,7 +70,7 @@ function kuerzelSchalten(an) {
 // Griff zum Ziehen (D9, nur am Rechner sichtbar): sechs Punkte, nur Zeichen; mit Tastatur und am Handy verschieben die Pfeile.
 const GRIFF = `<span class="griff" data-ziehen="uebersichtZiehen" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg></span>`;
 const PFEIL_HOCH = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>`, PFEIL_RUNTER = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-// Karte „Kacheln anpassen“ (bis 24.11.2026 „Übersicht anordnen“): je Karte der Übersicht Knöpfe nach oben/unten und ein Schalter „zeigen“, dazu „Standard“. Nur Karten, deren Modul an ist.
+// Karte „Kacheln anpassen“ (bis 24.11.2026 „Übersicht anordnen“): je Karte des Live-Stands Knöpfe nach oben/unten und ein Schalter „zeigen“, dazu „Standard“. Nur Karten, deren Modul an ist.
 function uebersichtKarte() {
   const liste = uebersichtListe(), aus = uebersichtLesen().aus;
   const zeile = (k, i) => `<li class="zeile nur-schalter" data-kachel="${k.id}">${GRIFF}<span>${esc(k.name)}</span><span class="pfeile">
@@ -78,11 +78,11 @@ function uebersichtKarte() {
     <button type="button" id="ua-${k.id}-runter" ${kl("uebersichtRunter", k.id)} aria-label="${k.name} nach unten"${i < liste.length - 1 ? "" : " disabled"}>${PFEIL_RUNTER}</button></span>
     <input type="checkbox" ${aus.includes(k.id) ? "" : "checked"} data-wechsel="uebersichtZeigen" data-nur-geraet data-kachel="${k.id}" aria-label="${k.name} zeigen"></li>`;
   return `<div class="card" id="uebersicht-anordnen"><h2>Kacheln anpassen</h2>
-    <p class="hinweis">Welche Karten die Übersicht zeigt und in welcher Folge. Gilt nur auf diesem Gerät. „Heute“ mit der Stempeluhr steht immer oben. Ist „Zu tun“ aus, zeigt die Übersicht nichts daraus.</p>
+    <p class="hinweis">Welche Karten der Live-Stand zeigt und in welcher Folge. Gilt nur auf diesem Gerät. „Heute“ mit der Stempeluhr steht immer oben. Ist „Zu tun“ aus, zeigt der Live-Stand nichts daraus.</p>
     <ol class="anordnen">${liste.map(zeile).join("")}</ol>
     <div class="knoepfe"><button type="button" id="ua-standard" ${kl("uebersichtStandard")}>Standard</button></div></div>`;
 }
-// Zeichnet die Karte neu und setzt den Fokus wieder auf den Knopf mit fokusId (am Rand ist er gesperrt: dann der andere der Zeile). Die gemerkte Übersicht ist veraltet.
+// Zeichnet die Karte neu und setzt den Fokus wieder auf den Knopf mit fokusId (am Rand ist er gesperrt: dann der andere der Zeile). Der gemerkte Live-Stand ist veraltet.
 function uebersichtNeu(fokusId) {
   seitenCacheLeeren();
   const k = $("#uebersicht-anordnen"); if (!k) return;
@@ -124,15 +124,15 @@ function uebersichtZeigen(an, e) {
   speicher.s(UEBERSICHT_SPEICHER, JSON.stringify(stand)); seitenCacheLeeren(); zutunZahlLaden();   // „Zu tun“ aus oder an: Zahl am Symbol gleich mit
 }
 // „Standard“: vergisst die Anordnung (leer, damit spätere Karten an ihrem Standardplatz stehen).
-function uebersichtStandard() { speicher.s(UEBERSICHT_SPEICHER, ""); uebersichtNeu("ua-standard"); zutunZahlLaden(); toast("Übersicht wie ab Werk."); }
-// Ziel des Knopfs „Kacheln anpassen“ der Übersicht (#/einstellungen/aussehen/anordnen): Karte „Kacheln anpassen“ oben ins Bild, Fokus auf ihre Überschrift,
+function uebersichtStandard() { speicher.s(UEBERSICHT_SPEICHER, ""); uebersichtNeu("ua-standard"); zutunZahlLaden(); toast(`${NAME_START} wie ab Werk.`); }
+// Ziel des Knopfs „Kacheln anpassen“ des Live-Stands (#/einstellungen/aussehen/anordnen): Karte „Kacheln anpassen“ oben ins Bild, Fokus auf ihre Überschrift,
 // danach die schlichte Adresse ohne Eintrag im Verlauf: Sonst spränge jedes spätere Neuzeichnen (Zeitformat, Hell/Dunkel oben) wieder zur Karte.
 // zeigen.letzte nachziehen, damit zeigen() das nicht als Seitenwechsel nimmt (die Seite stünde sonst oben).
 function uebersichtAnordnenZeigen() {
   history.replaceState(history.state, "", AUSSEHEN_ADRESSE); zeigen.letzte = location.hash;
   ueberschriftZeigen($("#uebersicht-anordnen h2"));
 }
-// Unterseite „Aussehen“: lädt nur die Regeln (Zeitformat) und den Browser des Fensters (Desktop). Mit …/anordnen (Knopf der Übersicht) steht die Karte „Kacheln anpassen“ oben.
+// Unterseite „Aussehen“: lädt nur die Regeln (Zeitformat) und den Browser des Fensters (Desktop). Mit …/anordnen (Knopf des Live-Stands) steht die Karte „Kacheln anpassen“ oben.
 async function einstAussehen() {
   const [kf, browser] = await Promise.all([api("GET", "/konfig"), browserWahlHtml(false)]);
   KONFIG = kf.werte;

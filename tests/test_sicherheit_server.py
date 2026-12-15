@@ -342,10 +342,10 @@ class AbschaltenSchliesstOffeneVerbindungen(unittest.TestCase):
                     abschalten()
                 try:
                     s.sendall(anfrage)
-                except OSError:
+                    zeile = f.readline().strip()
+                except OSError:                            # 8793 schließt seit F1 nach jeder Anfrage: Windows meldet das Lesen danach als Abbruch
                     ergebnis.append(b"")
                     break
-                zeile = f.readline().strip()
                 ergebnis.append(zeile)
                 laenge = 0
                 while True:

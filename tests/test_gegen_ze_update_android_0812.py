@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_sicherheit_android import HAUPT, _lesen, _ohne_kommentare  # noqa: E402
 
 from daten import update as _update  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 # Diese Fälle brauchen update.FEHLER und die Routen von A5; bis zum Merge mit ze-update-windows-0812 übersprungen statt rot
 BRAUCHT_A5 = unittest.skipUnless(hasattr(_update, "FEHLER"), "braucht A5 (daten.update.FEHLER, Routen)")

@@ -247,9 +247,11 @@ class T(unittest.TestCase):
         namen = {ast.unparse(k) for k in ast.walk(ast.parse(apptext.alle())) if isinstance(k, ast.Attribute)}
         self.assertLessEqual({n for n in namen if re.fullmatch(r"urllib(\.\w+)+", n)}, {"urllib.parse", "urllib.parse.parse_qs"})
         # Seit 18.11.2026 (Auftrag, Sync hinter dem Anmeldedienst): NetzZiel spricht an der eingetragenen Adresse nur die Ablage und die Geräte-Anmeldung an
-        pfade = {k.value for k in ast.walk(ast.parse(open(os.path.join(ordner, "daten/sicherung.py"), encoding="utf-8").read()))
-                 if isinstance(k, ast.Constant) and isinstance(k.value, str) and re.match(r"/(api|pfoertner|anmeldedienst)/", k.value)}
-        self.assertEqual(pfade, {"/api/ablage", "/pfoertner/geraet"})
+        with open(os.path.join(ordner, "daten/sicherung.py"), encoding="utf-8") as datei:
+            sicherung_text = datei.read()
+        pfade = {k.value for k in ast.walk(ast.parse(sicherung_text))
+                 if isinstance(k, ast.Constant) and isinstance(k.value, str) and re.match(r"/(api|anmeldedienst)/", k.value)}
+        self.assertEqual(pfade, {"/api/ablage", "/anmeldedienst/geraet"})
         self.rechnernamen_nur_erlaubte(ordner)
         self.mail_nur_im_anmeldedienst(ordner)
         # funktionen.md 8.1 (b): update.py bindet nur diese Module ein
@@ -273,7 +275,8 @@ class T(unittest.TestCase):
         for wurzel, _, namen in os.walk(os.path.join(ordner, "web")):                 # auch Unterordner der Oberfläche
             for name in sorted(n for n in namen if n.endswith((".js", ".html", ".css", ".webmanifest", ".svg"))):
                 datei = os.path.relpath(os.path.join(wurzel, name), ordner).replace(os.sep, "/")
-                text = open(os.path.join(wurzel, name), encoding="utf-8").read()
+                with open(os.path.join(wurzel, name), encoding="utf-8") as datei_web:
+                    text = datei_web.read()
                 self.assertIsNone(verboten.search(text), datei)
                 for ziel in re.findall(r"fetch\(\s*([^,)]+)", text):                    # geladen wird nur von der eigenen Adresse (relative Pfade)
                     self.assertNotRegex(ziel, r"^[\"'`](https?:)?//", datei)

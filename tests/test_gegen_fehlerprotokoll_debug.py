@@ -27,6 +27,7 @@ import server  # noqa: E402
 from daten import protokoll  # noqa: E402
 from routen import routen_oberflaeche  # noqa: E402
 from webtext import block, lesen  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 HEALTH_FELDER = {"ok", "version", "alter_nachtsicherung_stunden", "platz_frei_prozent"}

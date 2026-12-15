@@ -39,6 +39,8 @@ sicherung.GitHubZiel.api = os.environ["ZG_GITHUB"]
 anschluesse.FREIGABE_PORT = int(os.environ["ZG_FREIGABE"])
 anschluesse.netz_adresse = lambda: "127.0.0.1"
 anschluesse.eigene_adressen = lambda: ["127.0.0.1"]
+from routen import kopplung
+kopplung._im_eigenen_netz = lambda ip: ip.is_private   # beide Geräte laufen auf diesem Rechner (Loopback)
 from datetime import datetime
 from routen import routen_zeiten
 from daten import stempel

@@ -197,6 +197,9 @@ async function wiederherstellen() {
 const istZsich = datei => !!datei && datei.name.toLowerCase().endsWith(WH_ZSICH) && $("#wh-datei").accept.includes(WH_ZSICH);
 // Fehlerzeile, wenn die letzte Nachtsicherung gescheitert ist (Zeitpunkt aus GET /sicherung/info, nacht_fehler); sonst leer
 const nachtFehler = zeit => zeit ? meldung(`Nachtsicherung am ${zeitpunktText(zeit)} fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz).`) : "";
+// Zeile „Letzte Probe“ (Wiederherstell-Probe nach der Sicherung, GET /sicherung/info, probe {zeit, ok}); gescheitert als Fehlerzeile, ohne Probe leer
+const probeZeile = p => !p ? "" : p.ok ? `<div class="zeile"><span>Letzte Probe der Sicherung</span><b>${esc(zeitpunktText(p.zeit))}, in Ordnung</b></div>`
+  : meldung(`Letzte Probe der Sicherung am ${zeitpunktText(p.zeit)} fehlgeschlagen: Die Sicherung ließ sich nicht fehlerfrei einspielen. Bitte „Daten prüfen“ starten. Die App probt erneut beim nächsten Start und nach der nächsten Nachtsicherung.`);
 
 // Stand der Sicherungen: letzte Sicherung von Hand; in der Android-App und der Web-App ohne Server zusätzlich die Sicherung über das Konto des Geräts
 async function sichInfo() {
@@ -206,7 +209,7 @@ async function sichInfo() {
   try {
     const i = await api("GET", "/sicherung/info");
     davor = i.davor;
-    html += nachtFehler(i.nacht_fehler);
+    html += nachtFehler(i.nacht_fehler) + probeZeile(i.probe);
     if (ZSICH_FASSUNGEN.includes(i.plattform)) handySicherung();
   } catch (e) {}
   html += `<div class="zeile"><span>Zuletzt von Hand gesichert (dieses Gerät)</span><b>${zeit(speicher.l("ho_gesichert", ""))}</b></div>`;

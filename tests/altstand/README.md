@@ -48,7 +48,7 @@ PYTHONPATH=<scratch>/bezug/app py -3.15 tests/altstand/erzeugen.py bezug <scratc
 | `tage-1825.json` | alle Tage dieser Datenbank, wie sie 1825 gelesen wurden |
 | `werte-1825.json` | Rechenwerte von 1825: Prüfdatensatz (`pruefdaten.ERWARTET`), je Monat und Jahr die Kernzahlen der Berichte, Konten an Stichtagen |
 | `geraet-1825.json` | `geraet.json` von 1825 mit allen Feldern, Sync aus und abgemeldet, Server- und GitHub-Angaben als Testwerte |
-| `pfoertner-1825.json`, `sitzungen-1825.json` | Personenliste und Sitzungen des Pförtners von 1825: Anna Beispiel (Admin), Ben Muster (ein Geräte-Schlüssel), Clara Test (gesperrt) |
+| `personen-1825.json`, `sitzungen-1825.json` | Personenliste und Sitzungen des Pförtners von 1825: Anna Beispiel (Admin), Ben Muster (ein Geräte-Schlüssel), Clara Test (gesperrt) |
 | `app-wege-1825.json` | alle API-Aufrufe der Oberfläche von 1825 (`app.js`) |
 | `routen-1825.json` | die Anfragen des Golden Masters mit dem Status und den obersten Antwortfeldern von 1825 |
 | `routen.json` | Golden Master: dieselben Anfragen (und angehängte weitere) mit Status, Content-Type, Content-Disposition, Form der JSON-Antwort und bei kleinen Antworten dem Wert (Stand `6ce06b3`) |

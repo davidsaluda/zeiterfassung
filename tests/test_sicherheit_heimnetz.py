@@ -108,6 +108,29 @@ class NurBestaetigtesNetz(MitFreigabe):
 
 
 
+class RouterNurWennNoetig(MitFreigabe):
+    """Die Router-Abfrage (unter Windows ≈ 20 ms) läuft nur, wenn eine gemerkte Freigabe-Adresse zu diesem Gerät passt."""
+
+    def test_ohne_freigabe_keine_abfrage(self):
+        sicherung.geraet_aendern(self.ordner, freigabe=False)
+        with unittest.mock.patch.object(anschluesse, "router_kennung") as r:
+            self.assertFalse(anschluesse.netz_frage(self.ordner))
+        r.assert_not_called()
+
+    def test_fremde_adresse_keine_abfrage(self):
+        sicherung.geraet_aendern(self.ordner, freigabe=VPN)
+        with unittest.mock.patch.object(anschluesse, "router_kennung") as r:
+            self.assertFalse(anschluesse.netz_frage(self.ordner))
+        r.assert_not_called()
+
+    def test_passende_adresse_fragt_und_antwortet_wie_vorher(self):
+        with unittest.mock.patch.object(anschluesse, "router_kennung", side_effect=lambda: self.router) as r:
+            self.assertTrue(anschluesse.netz_frage(self.ordner))
+            anschluesse.netz_bestaetigen(self.ordner)
+            self.assertFalse(anschluesse.netz_frage(self.ordner))
+        self.assertTrue(r.called)
+
+
 class RouterKennung(unittest.TestCase):
     """Die echte Abfrage ohne Vortäuschung."""
 

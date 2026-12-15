@@ -105,7 +105,7 @@ class DemoEinmalBeimStart(unittest.TestCase):
         self.assertEqual(self._lauf("monat", fehler=True)["demo"], {})
 
     def test_zeigen_nutzt_es(self):
-        self.assertIn("const demoLaden = demoVorLaden(seitenName());", block(lesen("grundlage.js"), "async function zeigen("))
+        self.assertIn("demoVorLaden(seitenName());", block(lesen("grundlage.js"), "async function zeigen("))   # nurVorschau (Z11) fragt nichts ab
 
 
 @MIT_NODE
@@ -113,10 +113,10 @@ class AmpelNichtImHintergrund(unittest.TestCase):
     """Nr. 6: Der Minutentakt der Quote-Ampel fragt bei verborgener App nicht; beim Zurückkommen holt die App die Ampel gleich."""
 
     def _ladungen(self, verborgen: bool) -> int:
-        """Wie oft quoteAmpelLaufend bei laufender Uhr mit einer sichtbaren Ampel den Stand holt."""
-        el = "{dataset: {zeitraum: '2037/3', ampel: 'monat'}}"
-        return _node(f"let n = 0; const document = {{hidden: {json.dumps(verborgen)}, querySelectorAll: () => [{el}]}};",
-                     "const stempelHeute = () => true, quoteAmpelLaden = async () => { n++; return {}; }, quoteAmpelWahl = () => null;",
+        """Wie oft quoteAmpelLaufend bei laufender Uhr mit einer Seite, die ihre Quote-Karte live zeigt (quoteLiveStand), den Stand holt."""
+        return _node(f"let n = 0; const document = {{hidden: {json.dumps(verborgen)}}};",
+                     "let quoteLiveStand = {zeitraum: [2037, 3], qa: {}, teile: () => ({}), zuletzt: {}}; const quoteLiveZeichnen = () => {};",
+                     "const stempelHeute = () => true, einOrt = () => '', quoteAmpelLaden = async () => { n++; return {}; };",
                      block(lesen("bausteine/quote_ampel.js"), "async function quoteAmpelLaufend("),
                      "await quoteAmpelLaufend(); aus(n);")
 

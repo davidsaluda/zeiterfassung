@@ -12,6 +12,7 @@ from unittest import mock
 
 from daten import konfig
 from daten.db import OHNE_GERAET, Db
+from tests import testhilfen  # noqa: F401  baut beim Laden den Neuversuch beim Verbinden ein
 
 SERVER_TAKT = {"poll_interval": 0.05}     # für serve_forever im Test-Faden: so oft prüft er auf shutdown(); der Standard 0,5 s kostete je Test-Dienst bis 0,5 s beim Beenden
 

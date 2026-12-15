@@ -155,7 +155,7 @@ function blockLesen(r) {
   return kommen && kommen === b.kommen && gehen === b.gehen ? {...b, echt: [+k, +g]} : b;
 }
 // ---- Fehlende Tage nachtragen (U3, Plan 09.12.2026): Ein Tipp auf einen fehlenden Tag unter „Zu tun“ merkt die ganze Liste (nachtragMerken in start.js).
-// Das Tagesblatt bietet dann neben „Speichern“ den Sprung zum nächsten fehlenden Tag, statt über die Übersicht zurückzugehen.
+// Das Tagesblatt bietet dann neben „Speichern“ den Sprung zum nächsten fehlenden Tag, statt über den Live-Stand zurückzugehen.
 let nachtragTage = null;                       // gemerkte fehlende Tage (ISO) oder null; gilt nur für das nächste Öffnen
 const NACHTRAG_KNOPF = "Speichern und weiter";            // kurz: steht im Fuß des Blatts in einer Zeile (Fund D5); das Ziel nennt der Name
 const NACHTRAG_ZIEL = "zum nächsten fehlenden Tag";
@@ -200,14 +200,14 @@ function tagFormularHtml(z, datum, ziel, nachtrag) {
     <div id="konto-zeile" data-stil="display:none"><label for="e-konto">Konto (Angesparter Urlaub)</label><select id="e-konto"></select></div></section>
     <section class="tb-karte" aria-labelledby="e-zeiten-titel"><h4 id="e-zeiten-titel">Zeiten</h4>
     <details class="auf e-tages" open><summary>Tageserfassung</summary>
-    <div class="reihe"><div${ortVersteckt("ho", z.ho)}><label for="e-ho">Stunden HO</label><input id="e-ho" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${z.ho}"></div>
-    <div${ortVersteckt("dst", z.dst)}><label for="e-dst">Stunden Büro</label><input id="e-dst" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${z.dst}"></div></div></details>
+    <div class="reihe"><div${ortVersteckt("ho", z.ho)}><label for="e-ho">Stunden HO</label><input id="e-ho" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${esc(z.ho)}"></div>
+    <div${ortVersteckt("dst", z.dst)}><label for="e-dst">Stunden Büro</label><input id="e-dst" data-zeit="stunden" inputmode="numeric" placeholder="hh:mm" value="${esc(z.dst)}"></div></div></details>
     <details class="auf" id="e-einzel" ${z.kommen || z.eintraege?.length ? "open" : ""}><summary>Einzelerfassung</summary>
       <div id="e-klassisch">${einOrt() ? festerOrt("e-ort") : `<label id="e-ort-titel">Wo?</label>${segHtml([["ho", "Homeoffice"], ["dst", "Büro"], ["beides", "Beides"]], z.ho && z.dst ? "beides" : z.dst ? "dst" : "ho", {id: "e-ort", beschriftet: "e-ort-titel"})}`}
       <div id="e-bloecke" data-stil="display:none"><div class="reihe"><div><label for="e-hv">Homeoffice von</label><input id="e-hv" data-zeit="uhr" inputmode="numeric" placeholder="07:30"></div><div><label for="e-hb">Homeoffice bis</label><input id="e-hb" data-zeit="uhr" inputmode="numeric" placeholder="11:00"></div></div>
       <div class="reihe"><div><label for="e-dv">Büro von</label><input id="e-dv" data-zeit="uhr" inputmode="numeric" placeholder="12:00"></div><div><label for="e-db">Büro bis</label><input id="e-db" data-zeit="uhr" inputmode="numeric" placeholder="16:00"></div></div></div>
-      <div class="reihe"><div class="e-kg-feld"><label for="e-kommen">Kommen</label><input id="e-kommen" data-zeit="uhr" inputmode="numeric" placeholder="07:30" value="${z.kommen || ""}"></div><div class="e-kg-feld"><label for="e-gehen">Gehen</label><input id="e-gehen" data-zeit="uhr" inputmode="numeric" placeholder="16:00" value="${z.gehen || ""}"></div>
-      <div><label for="e-pause">Pause</label><input id="e-pause" data-zeit="dauer" inputmode="numeric" placeholder="hh:mm" value="${z.kommen ? z.pause_gebucht ?? z.pause : ""}" data-eigen="${z.kommen && minuten(z.pause_gebucht ?? z.pause) !== pauseAuto(minuten(z.gehen) - minuten(z.kommen)) ? 1 : ""}"></div></div></div>
+      <div class="reihe"><div class="e-kg-feld"><label for="e-kommen">Kommen</label><input id="e-kommen" data-zeit="uhr" inputmode="numeric" placeholder="07:30" value="${esc(z.kommen || "")}"></div><div class="e-kg-feld"><label for="e-gehen">Gehen</label><input id="e-gehen" data-zeit="uhr" inputmode="numeric" placeholder="16:00" value="${esc(z.gehen || "")}"></div>
+      <div><label for="e-pause">Pause</label><input id="e-pause" data-zeit="dauer" inputmode="numeric" placeholder="hh:mm" value="${esc(z.kommen ? z.pause_gebucht ?? z.pause : "")}" data-eigen="${z.kommen && minuten(z.pause_gebucht ?? z.pause) !== pauseAuto(minuten(z.gehen) - minuten(z.kommen)) ? 1 : ""}"></div></div></div>
       <div id="e-liste"></div><button type="button" class="leise" id="e-plus">+ Block</button>
       <div id="e-kg" class="hinweis">Die Pause wird nach der Pausenregel vorbelegt (${pausenText()}, unter ${esc(weg("einstellungen", "arbeitszeit"))} einstellbar) und lässt sich ändern.</div></details>
     ${befreitZeileHtml(z)}
@@ -285,7 +285,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   const ziel = zeitDaneben() ? document.querySelector("#tag-daneben") : null, w = ziel || document.querySelector("#blatt-inh");
   if (!ziel && document.querySelector("#tag-daneben")?.dataset.geparkt) zeitDanebenZu();   // das Blatt ersetzt eine am Handy geparkte Spalte, sonst käme deren älterer Stand am Rechner zurück
   const $ = s => w.querySelector(s);                     // alle Feldzugriffe über die Wurzel des Formulars: Spalte und Blatt stören sich nie
-  // Der Tag kommt aus der zuletzt gezeigten Monats- oder Wochenseite. Kennt die ihn nicht (Aufruf von der Übersicht, anderer Monat, andere Woche),
+  // Der Tag kommt aus der zuletzt gezeigten Monats- oder Wochenseite. Kennt die ihn nicht (Aufruf vom Live-Stand, anderer Monat, andere Woche),
   // wird sein Monat geholt: sonst öffnete sich nichts oder ein leeres Formular über einem Tag, der schon Einträge hat.
   let z = ((window.monatDaten || {}).tage || []).find(x => x.datum === datum);
   if (!z) {
@@ -475,7 +475,7 @@ function tagKarteHtml(t, vorz, titel) {
     ${kappzeitZeile(t)}
     ${t.art ? wertZeile("Art", ARTEN[t.art]) : ""}</div>`;
 }
-// ---- Laufende Stempeluhr auf der Seite Tag (Wunsch vom 23.11.2026): nur heute, mit denselben Minuten wie die Kacheln der Übersicht (laufendeMinuten)
+// ---- Laufende Stempeluhr auf der Seite Tag (Wunsch vom 23.11.2026): nur heute, mit denselben Minuten wie die Kacheln des Live-Stands (laufendeMinuten)
 let tagLiveStand = null;                                             // {t, titel, einzeln} des zuletzt gezeichneten Tages, für den Sekundentakt
 // Tag mit m laufenden Minuten dazu: Ist und Ist fürs Soll wachsen, den Saldo rechnet tagKarteHtml daraus (keine eigene Rechnung).
 const tagMitLaufend = (t, m) => m > 0 ? {...t, ist_min: (t.ist_min || 0) + m, ist_soll_min: (t.ist_soll_min || 0) + m} : t;
@@ -528,7 +528,7 @@ function wochenzielHtml(z, laufend) {
 // mit (Tagesrechnung des Dienstes mit Pflichtpause und Kappzeit, 0 bei einer Uhr seit einem früheren Tag); nur in der laufenden Woche.
 let wocheLiveStand = null;                                           // Antwort von GET /woche der laufenden Woche, für den Sekundentakt; sonst null
 // Woche w mit m laufenden Minuten dazu: Ist, Saldo und Balken wachsen um m (wie tagMitLaufend), andere Wochen und m = 0 bleiben, wie sie sind.
-// Heute frei oder vor „ab“ zählt nicht (uhrZaehltInWoche, dieselbe Regel wie die Kachel der Übersicht).
+// Heute frei oder vor „ab“ zählt nicht (uhrZaehltInWoche, dieselbe Regel wie die Kachel des Live-Stands).
 function wocheMitLaufend(w, m) {
   if (!(m > 0) || !w.heute_in_woche || !uhrZaehltInWoche(w.tage)) return w;
   const z = w.wochenziel, ist = z ? z.ist_min + m : 0;
@@ -638,8 +638,8 @@ function zeitTagSprung() {
   document.querySelectorAll(ZEIT_TAGE).forEach(e => e.onclick = async () => { if (await zeitVerwerfenOk()) location.hash = zeitAdresse("tag", e.dataset.d); });
 }
 // Kennzeichen eines Tages für Zeilen in Monat, Woche und Tag: Homeoffice, Büro, Art und stundenweise Dienstbefreiung.
-const tagChips = z => [z.ho ? `<span class="chip ho">HO ${z.ho}</span>` : "", z.dst ? `<span class="chip ds">Büro ${z.dst}</span>` : "",
-  z.art ? `<span class="chip art a-${z.art}">${ARTEN[z.art]}</span>` : "",
+const tagChips = z => [z.ho ? `<span class="chip ho">HO ${esc(z.ho)}</span>` : "", z.dst ? `<span class="chip ds">Büro ${esc(z.dst)}</span>` : "",
+  z.art ? `<span class="chip art a-${esc(z.art)}">${esc(ARTEN[z.art])}</span>` : "",
   z.befreit_min > 0 ? `<span class="chip art a-dienstbefreiung_tag">${BEFREIT_NAME} ${esc(z.befreit)}</span>` : ""].join("");
 // Text unter den Kennzeichen (noch nicht maskiert): Feiertag, Hinweis „Zeitumstellung“, Kommen–Gehen, Notiz (die Auffüllung bei „Krank im Dienst“ hat eine eigene Zeile, kdZeileHtml).
 // einzeln: die Einträge des Tages stehen darunter (Seite Tag), siehe uhrText. Der Hinweis (zeitumstellung vom Dienst, stempel.ueber_umstellung) erklärt
@@ -667,7 +667,7 @@ function tagZeileHtml(z, heuteIso, vorz, einzeln, rechtsSoll) {
   if (rechtsSoll) z = {...z, zukunft: z.datum > heuteIso, soll_min: z.soll_konto_min};
   const chips = tagChips(z), info = tagInfo(z, einzeln);
   const rechts = rechtsSoll ? (z.soll_konto_min > 0 && (chips || !z.zukunft) ? `<small>Soll ${zeitText(z.soll_konto_min)}</small>` : "") : tagSaldoHtml(z, vorz);
-  return `<div class="tag ${z.frei ? "frei" : ""} ${z.datum === heuteIso ? "heute" : ""}" data-d="${z.datum}"><div class="dat"><b>${z.tag}</b><small>${z.wt}</small></div>
+  return `<div class="tag ${z.frei ? "frei" : ""} ${z.datum === heuteIso ? "heute" : ""}" data-d="${esc(z.datum)}"><div class="dat"><b>${esc(z.tag)}</b><small>${esc(z.wt)}</small></div>
       <div class="mitte"><div class="zeiten">${chips || tagLeerHtml(z, rechtsSoll ? "" : heuteIso)}</div>${info ? `<div class="info">${esc(info)}</div>` : ""}${kdZeileHtml(z)}${alterTagHinweis(z) && !einzeln ? `<div class="info kein-werktag">${alterTagHinweis(z)}</div>` : ""}</div>
       <div class="ist">${z.ist_soll_min ? zeitText(z.ist_soll_min) : ""}${rechts}</div></div>`;
 }

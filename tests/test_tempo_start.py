@@ -16,13 +16,28 @@ from ausgabe import export as exportformat
 from daten import konfig, sicherung, sync
 from daten.db import Db
 from daten.profil_nur_buero import NAME as NUR_BUERO
-from kern import bericht
+from kern import bericht, feiertage
 from tests.speicherziel import TestZiel  # noqa: E402
 from tests import vorlage  # noqa: E402
 from tests import testhilfen
 
 J = 2024                                                     # Schaltjahr
 PASSWORT = "Sync-Test-2024"                               # Form aus weitergabe_bauen.PRUEFWERTE: kein Fund der Sperrliste
+
+
+PLAN_TAGE = 5                                                # Montag bis Freitag
+
+
+def plan_woche(heute: date) -> tuple:
+    """Erste ganze Woche Montag bis Freitag nach heute ohne freie Tage (Feiertage, 24.12./31.12.), alle Tage im selben Jahr.
+    Rückgabe (von, bis) als date; die Planung nimmt nur heutige und künftige Tage an, darum nie ein festes Datum."""
+    von = heute + timedelta(days=7 - heute.weekday())
+    while True:
+        tage = [von + timedelta(days=i) for i in range(PLAN_TAGE)]
+        frei = feiertage.freie_tage(von.year)
+        if tage[-1].year == von.year and not any(t in frei for t in tage):
+            return von, tage[-1]
+        von += timedelta(days=7)
 
 
 def frisch(db, j: int = J) -> dict:
@@ -95,15 +110,27 @@ class JahressummeGemerkt(MitDienst):
     def test_vorschau_der_planung_bleibt_getrennt(self):
         """Die Vorschau der Planung rechnet mit Plan-Tagen im Speicher (planung._MitPlan): Ihre Summen gelangen nie in den Zwischenspeicher der
         Datenbank, und die gemerkten Summen der Datenbank nie in die Vorschau."""
-        jetzt = date.today().year
+        von, bis = plan_woche(date.today())
+        jetzt = von.year
         vorher = bericht.urlaub_stand(self.db, jetzt)["genommen"]
-        plan = {"art": "urlaub", "von": f"{jetzt}-12-14", "bis": f"{jetzt}-12-18", "angespart": 0}
+        plan = {"art": "urlaub", "von": von.isoformat(), "bis": bis.isoformat(), "angespart": 0}
         s, v = self.js("POST", "/api/planung/vorschau", plan)
         self.assertEqual(200, s, v)
         self.assertEqual(vorher, bericht.urlaub_stand(self.db, jetzt)["genommen"])
         self.assertEqual(frisch(self.db, jetzt), bericht.jahr_summe(self.db, jetzt))
         jahr = next(x for x in v["jahre"] if x["jahr"] == jetzt)
         self.assertEqual(5, jahr["vor"] - jahr["nach"], "die Vorschau zählt die fünf Plan-Tage")
+
+    def test_plan_woche_liegt_in_der_zukunft_ohne_freie_tage(self):
+        """Die Plan-Woche des Tests liegt nach heute, im selben Jahr und ohne Feiertag, auch kurz vor Weihnachten und zum Jahreswechsel."""
+        for heute in (date(2026, 12, 15), date(2026, 12, 28), date(2026, 7, 15), date(2028, 2, 25)):
+            von, bis = plan_woche(heute)
+            frei = feiertage.freie_tage(von.year)
+            with self.subTest(heute=heute):
+                self.assertGreater(von, heute)
+                self.assertEqual((0, von.year), (von.weekday(), bis.year))
+                self.assertEqual(PLAN_TAGE - 1, (bis - von).days)
+                self.assertFalse([von + timedelta(days=i) for i in range(PLAN_TAGE) if von + timedelta(days=i) in frei])
 
     def test_anderer_tag_rechnet_neu(self):
         """Das Datum gehört zum Schlüssel: summe plant ab heute (stichtag), am nächsten Tag gilt ein anderer Stand."""

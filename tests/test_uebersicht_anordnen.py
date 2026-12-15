@@ -1,5 +1,5 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Übersicht anordnen (Wunsch 22.11.2026): Karten der Übersicht ein- und ausblenden und die Reihenfolge wählen, je Gerät (speicher, nicht im Profil,
+"""Übersicht anordnen (Wunsch 22.11.2026): Karten des Live-Stands ein- und ausblenden und die Reihenfolge wählen, je Gerät (speicher, nicht im Profil,
 nicht synchronisiert). Die Leseregel, das Schieben und die Reihe laufen in Node mit erfundenem Speicher; was am DOM hängt, prüfen Ausschnitte."""
 import json
 import os
@@ -57,7 +57,7 @@ class Leseregel(unittest.TestCase):
     """Gespeichertes wird robust gelesen: nur bekannte Namen, keine Doppelten, neue Karten hängen am Ende an, Unlesbares ist der Standard."""
 
     def lesen(self, gespeichert):
-        """Liefert die Anordnung der Übersicht, wie uebersichtLesen() sie aus dem gespeicherten Wert liest."""
+        """Liefert die Anordnung des Live-Stands, wie uebersichtLesen() sie aus dem gespeicherten Wert liest."""
         return node("uebersichtLesen()", gespeichert)["r"]
 
     def test_nichts_gespeichert_ist_standard(self):
@@ -137,7 +137,7 @@ class Liste(unittest.TestCase):
 
 @MIT_NODE
 class Reihe(unittest.TestCase):
-    """Die Übersicht setzt die Karten in der gemerkten Folge, ohne ausgeblendete. Seit Auftrag 29.11.2026 gibt es keine Warnkarte mehr (die Jahres-Ampel
+    """Der Live-Stand setzt die Karten in der gemerkten Folge, ohne ausgeblendete. Seit Auftrag 29.11.2026 gibt es keine Warnkarte mehr (die Jahres-Ampel
     sagt es). Seit Plan 09.12.2026 (D1) stehen benachbarte Kacheln einer Gruppe in einer Hülle (Kennzahlen, Quote, Konten); umsortiert wird nicht, darum
     stimmt die Lesereihenfolge des Screenreaders mit dem Bild überein."""
 
@@ -217,7 +217,7 @@ class KleinOderBreit(unittest.TestCase):
 
 
 class KachelnNachBreite(unittest.TestCase):
-    """Layout der Übersicht nach der Breite der Inhaltsspalte (Container), nicht nach Gerät: dieselbe Oberfläche in Web-App, Android, Server (Docker)
+    """Layout des Live-Stands nach der Breite der Inhaltsspalte (Container), nicht nach Gerät: dieselbe Oberfläche in Web-App, Android, Server (Docker)
     und Windows. Seit Plan 09.12.2026 (D1, Skizzen): Hauptkarte Heute über die volle Breite, Kennzahlen schmal Heute | Woche und Gleitzeit darunter, ab 860 px
     zu dritt; Quote je Zeitraum eine Karte, ab 860 px Monat | Jahr; Konten als eine Karte mit drei Spalten. Alles über Token in einem Block von start.css."""
 
@@ -303,8 +303,8 @@ GELB = {"id": "tage-fehlen", "stufe": "gelb", "text": "3 Tage ohne Eintrag.", "k
 
 @MIT_NODE
 class ZuTunAus(unittest.TestCase):
-    """„Zu tun“ ausgeblendet heißt ganz aus (Entscheidung 23.11.2026): auch keine roten Einträge oben auf der Übersicht.
-    Die Warnungen an den Quoten-Karten bleiben, weil die Übersicht die Antwort von GET /api/zutun dann gar nicht erst holt (test_bereiche)."""
+    """„Zu tun“ ausgeblendet heißt ganz aus (Entscheidung 23.11.2026): auch keine roten Einträge oben auf dem Live-Stand.
+    Die Warnungen an den Quoten-Karten bleiben, weil der Live-Stand die Antwort von GET /api/zutun dann gar nicht erst holt (test_bereiche)."""
 
     def karte(self, eintraege):
         """Liefert das HTML der Zu-tun-Karte für die Einträge."""
@@ -402,7 +402,7 @@ class Quelltext(unittest.TestCase):
         self.assertRegex(lesen("seiten/einstellungen.css"), r"\.anordnen button\{[^}]*min-width:44px[^}]*min-height:44px")
 
     def test_knopf_auf_der_uebersicht(self):
-        """Knopf „Kacheln anpassen“ unten auf der Übersicht (Entscheidung des Entwicklers 24.11.2026, vorher „Anordnen“): leise, mit Symbol, 44 px,
+        """Knopf „Kacheln anpassen“ unten auf dem Live-Stand (Entscheidung des Entwicklers 24.11.2026, vorher „Anordnen“): leise, mit Symbol, 44 px,
         führt zur Karte in Einstellungen → Aussehen."""
         start = block(lesen("seiten/start.js"), "async function seiteStart(")
         self.assertIn('href="#/einstellungen/aussehen/anordnen"', start)

@@ -43,6 +43,10 @@ PLANBLATT = "bausteine/planblatt.js"
 MIT_PLANBLATT = ("seiten/urlaub.js", "seiten/krank.js")      # Seiten, die das Planen-Blatt öffnen
 
 
+# Stempeluhr aus (Monat und Jahr zählen mit laufendeMinuten und laufendesKonto mit, Auftrag 14.12.2026): ohne stempeluhr.js steht sie, heute wie oben
+UHR_STEHT = "const laufendeMinuten = () => 0, laufendesKonto = () => 0; const zeitHeuteIso = () => datumZuIso(heute);"
+
+
 def node(seite: str, aufruf: str, api: dict = None, konfig: dict = None, vorher: str = "") -> object:
     """Lädt die Helfer, dauer.js und die Seite in Node, beantwortet api(m, pfad) aus dem Wörterbuch api (Schlüssel „GET /pfad“) und gibt das
     Ergebnis von aufruf (await erlaubt) als JSON zurück."""
@@ -58,6 +62,7 @@ def node(seite: str, aufruf: str, api: dict = None, konfig: dict = None, vorher:
                       f"const ANTWORT = {json.dumps(api or {})}; const GESENDET = [];",
                       "async function api(m, p, b) { GESENDET.push([m, p, b]); const a = ANTWORT[m + ' ' + p]; if (a === undefined) throw new Error('keine Antwort: ' + m + ' ' + p); return a; }",
                       _helfer(), DATUM_ZU_ISO, webtext.lesen("bausteine/dauer.js"), webtext.lesen("bausteine/quote_ampel.js"), *map(webtext.lesen, seiten), vorher,
+                      "" if "laufendeMinuten" in vorher else UHR_STEHT,
                       f"(async () => console.log(JSON.stringify(await ({aufruf}))))();"])
     return node_json(prog)
 

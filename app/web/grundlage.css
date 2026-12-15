@@ -10,7 +10,7 @@
   --aurora-kern:50%;   /* Aurora-Flecken hell bis hierhin voll (am PC sonst nur ein blasser Rand), dunkel ohne Kern (dort schon klar) */
   --bg-schlimm:color-mix(in srgb,var(--bg-unten) calc(100% - var(--schlimm-anteil,var(--schimmer))),var(--acc));   /* ungünstigster Punkt des Hintergrunds (Aurora setzt --schlimm-anteil), nur für die Messung */
   --card:rgba(255,255,255,.72);--card-fest:#fff;--pop:#fbfbfd;--frei:rgba(120,120,128,.12);
-  --glas:blur(24px) saturate(180%);--glas-karte:var(--glas);--glas-blatt:blur(8px);--kopf-deckung:72%;
+  --glas:blur(24px) saturate(180%);--glas-karte:var(--glas);--glas-blatt:blur(8px);--kopf-deckung:72%;--leiste-deckung:0%;
   --rand:rgba(255,255,255,.85);--rand-aussen:rgba(17,19,24,.08);--line:rgba(17,19,24,.10);--knopf-rand:rgba(60,60,67,.3);--feld-rand:rgba(60,60,67,.6);
   --glanz:inset 0 1px 0 #fff;
   --sh:0 1px 2px rgba(17,19,24,.06),0 8px 24px rgba(17,19,24,.08),0 0 0 1px var(--rand-aussen);
@@ -26,7 +26,7 @@
   --okbg-fest:linear-gradient(var(--okbg),var(--okbg)) var(--card-fest);--gelbbg-fest:linear-gradient(var(--gelbbg),var(--gelbbg)) var(--card-fest);--rotbg-fest:linear-gradient(var(--rotbg),var(--rotbg)) var(--card-fest);
   --c-urlaub:#2f9e44;--c-gleit:#6f46e0;--c-krank:#e03131;--c-kd:#828894;--c-ez:#d6336c;--c-frei:#26968a;--c-fam:#b07d00;--c-feiertag:#b92727;
   --zahl-grund:#c92a2a;   /* Zahl am Symbol, beide Modi: weiße Schrift 5,46:1 */
-  --acc:#007aff;--acc-t:#fff;--acc-k:#006fe8;--acc-rand:#007aff;--acc-fg:#004ea3;--acc-ui:#0068d9;--acc-bg:color-mix(in srgb,var(--acc) 14%,var(--card));--nav-toenung:34%;--nav-hebung:transparent;
+  --acc:#007aff;--acc-t:#fff;--acc-k:#006fe8;--acc-rand:#007aff;--acc-fg:#004ea3;--acc-ui:#0068d9;--acc-bg:color-mix(in srgb,var(--acc) 14%,var(--card));--nav-toenung:34%;--nav-hebung:transparent;--leiste-hebung:var(--card-fest);
   /* Maße: Abstände im 4er-Raster, Radien, Bedienhöhe */
   --a-1:4px;--a-2:8px;--a-3:12px;--a-4:16px;--a-5:20px;--a-6:24px;--a-8:32px;--a-10:40px;
   --r-klein:10px;--r-feld:12px;--r-mittel:16px;--r:20px;--r-gross:26px;--r-blatt:30px;--r-leiste:30px;--r-pille:999px;
@@ -52,7 +52,8 @@
   --ho:#ff9f0a;--ho-t:#ffa820;--dst:#40c8e0;--dst-t:#4bcbe2;--ok:#30d158;--ok-t:#3cd462;--rot:#ff453a;--rot-t:#ff918a;--gelb:#ffd60a;--gelb-t:#ffd60a;
   --gelbbg:color-mix(in srgb,#ffd60a 16%,transparent);
   --c-urlaub:#51cf66;--c-gleit:#9b7bff;--c-krank:#ff6b6b;--c-kd:#9aa1ac;--c-ez:#f06595;--c-frei:#38c7b4;--c-fam:#fcc419;--c-feiertag:#ff8787;
-  --acc-fg:#91c6ff;--acc-ui:#4da2ff;--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08)}}
+  --acc-fg:#91c6ff;--acc-ui:#4da2ff;--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08);
+  --leiste-hebung:color-mix(in srgb,#fff 8%,var(--card-fest));--leiste-deckung:82%}}   /* Tableiste: 6 % Weiß ließ hellen Inhalt durch, „Abwesend“ fiel auf 3,1:1 (G2); 82 % feste Karte über dem Glas (--card) hält auch Weiß dahinter über 4,5:1, das Glas bleibt angedeutet; ohne Glas ist --card selbst fest */
 /* Milchglas mit Rückfall „ohne Durchscheinen“. !important, weil der Dunkel-Satz höhere Spezifität hat (F-F0) */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--card:var(--card-fest)!important;--kopf-deckung:100%!important}}
 /* Hintergründe zur Wahl (26.11.2026), drei Charaktere seit 29.11.2026 (vorher sahen alle fast gleich aus), je einer für Hell und Dunkel aus den
@@ -126,7 +127,7 @@ main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
 
 /* Navigation: Seitenleiste (Web) und Tableiste (Handy) */
 #seite{display:none}
-#nav{position:fixed;left:12px;right:calc(12px + mod(100%,2px));bottom:calc(10px + env(safe-area-inset-bottom));background:var(--card);
+#nav{position:fixed;left:12px;right:calc(12px + mod(100%,2px));bottom:calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card-fest) var(--leiste-deckung),var(--card));
   border:1px solid var(--rand);border-radius:var(--r-gross);box-shadow:0 8px 30px rgba(20,24,34,.18);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:4px 6px;z-index:6;max-width:536px;margin:0 auto}
 .nav-haelfte{display:flex;align-items:center;height:auto;height:calc-size(auto,round(up,size,2px))}   /* gerade Höhe: der 48 px hohe Stempelknopf steht mittig auf ganzen Pixeln; right mit mod(100%,2px) hält die Leiste gerade breit */   /* gleich breite Hälften: der Stempelknopf sitzt mittig, auch wenn „Abwesenheit“ breiter ist als „Zeit“ */
 #nav a{flex:1;text-align:center;padding:7px 5px 6px;color:var(--mut);text-decoration:none;border-radius:20px}
@@ -134,8 +135,8 @@ main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
 #nav .fab svg{width:26px;height:26px;stroke-width:2.4}
 #nav a svg{display:block;margin:0 auto 2px;width:24px;height:24px;padding:0 5px;box-sizing:content-box}   /* Inhalt mindestens 34 px: mit Innenabstand 44 px Tippfläche (min-width:max-content) */
 /* Kurznamen der Tableiste bis 375 px (design.md F-NV1, seit 21.11.2026; vorher unter 360 px: bei 375 px brauchten „Homeoffice“ und „Abwesenheit“ 140 px, die Hälfte hatte 139,6,
-   breitere Gerätschrift schob den Mittelknopf aus der Mitte), nur wo es einen gibt: „Übersicht“ und „Zeit“ behalten ihren Namen (sonst leere Pille) */
-.nav-kurz{display:none}@media (max-width:375px){#nav .nav-lang:has(+ .nav-kurz:not(:empty)){display:none}#nav .nav-kurz{display:inline}}
+   breitere Gerätschrift schob den Mittelknopf aus der Mitte), nur wo es einen gibt: „Live-Stand“ und „Zeit“ behalten ihren Namen (sonst leere Pille). Der Name bricht nie um, auch nicht am Bindestrich von „Live-Stand“ */
+.nav-lang{white-space:nowrap}.nav-kurz{display:none}@media (max-width:375px){#nav .nav-lang:has(+ .nav-kurz:not(:empty)){display:none}#nav .nav-kurz{display:inline}}
 /* Zahl am Symbol (3.17): feste rote Fläche in beiden Modi; nur in den Leisten, damit eine spätere .zahl anderswo nicht verrutscht */
 :is(#nav,#seitennav) a{position:relative}
 :is(#nav,#seitennav) .zahl{position:absolute;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-pille);background:var(--zahl-grund);color:#fff;
@@ -239,7 +240,7 @@ td.rot{color:var(--rot-t,var(--rot));font-weight:700}
 .hinweis{font-size:var(--schrift-3);color:var(--mut);margin:10px 0 0}
 .fehler{background:var(--rotbg);color:var(--rot-t,var(--rot));padding:10px 12px;border-radius:var(--rr);margin-bottom:12px;overflow-wrap:break-word}   /* festText hält Angaben zusammen; breiter als der Kasten (200 %: 98 px) bricht es doch */
 .leer:not(.card){color:var(--mut);padding:8px 0}
-.hinweis+.leer:not(.card){font-size:var(--schrift-3)}   /* Leer-Text direkt unter einem Hinweis (z. B. „Meine Geräte“) so groß wie der Satz darüber */
+.hinweis+.leer:not(.card){font-size:var(--schrift-3)}   /* Leer-Text direkt unter einem Hinweis (z. B. „Angemeldete Geräte“) so groß wie der Satz darüber */
 .liste a{display:flex;justify-content:space-between;align-items:center;padding:15px 4px;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none;font-weight:500}
 .liste a:last-child{border-bottom:0}
 .liste a span{color:var(--mut)}
@@ -308,7 +309,7 @@ body[data-design=handy] .card{overflow:hidden}
 body[data-design] .card{background:var(--card);border:1px solid var(--rand);border-radius:var(--r);box-shadow:var(--glanz),var(--sh);
   -webkit-backdrop-filter:var(--glas-karte);backdrop-filter:var(--glas-karte);padding:var(--karte-innen);margin:0 0 var(--karte-luecke)}
 body[data-design=handy] .card>h2{padding:14px 16px 4px;margin:0;font-size:var(--schrift-5);letter-spacing:0;text-transform:none;color:var(--tx-2);font-weight:600}
-body[data-design=handy] .card:not(.dash .kachel)>*:not(h2):not(.zeile):not(table):not(.tbl):not(.tag):not(.kw):not(.balken):not(.kal):not(.karte-kopf):not(.zaehler){margin-left:16px;margin-right:16px}   /* das Monats-Raster nimmt seinen eigenen Rand (Z2); Kacheln der Übersicht haben Innenabstand, dort käme der Rand doppelt; Kartenkopf und Zählerliste polstern selbst 16 px (D11) */
+body[data-design=handy] .card:not(.dash .kachel)>*:not(h2):not(.zeile):not(table):not(.tbl):not(.tag):not(.kw):not(.balken):not(.kal):not(.karte-kopf):not(.zaehler){margin-left:16px;margin-right:16px}   /* das Monats-Raster nimmt seinen eigenen Rand (Z2); Kacheln des Live-Stands haben Innenabstand, dort käme der Rand doppelt; Kartenkopf und Zählerliste polstern selbst 16 px (D11) */
 body[data-design=handy] .card>.hero{margin-top:16px}
 body[data-design=handy] .card>.schnell,body[data-design=handy] .card>.raster{margin-bottom:16px}
 body[data-design=handy] .card>.hinweis{margin-bottom:14px}
@@ -362,7 +363,8 @@ body[data-design=web] #huelle{display:flow-root;padding-left:mod(100%,2px);box-s
 body[data-design=web] #seite{width:var(--leiste-breite);padding:22px var(--leiste-innen);background:none;-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz)}
 /* Seitenleiste und Tableiste aus Glas. Aktive Seite in beiden (Entscheidung des Entwicklers 30.11.2026, vorher weiße Pille bzw. Kreis): flache Pille in
    Akzent-Tönung um Symbol und Text, beide in --acc-fg. 34 % Akzent (--nav-toenung), dunkel mit leicht aufgehelltem Rest (--nav-hebung): Der blaue
-   Verlauf schluckte eine reine Akzent-Tönung, erst die Aufhellung hebt die Pille sichtbar ab. Mehr ging nicht: bei 40 % fiel die Schrift in Orange
+   Verlauf schluckte eine reine Akzent-Tönung, erst die Aufhellung hebt die Pille sichtbar ab. In der Tableiste ist der Rest deckend (--leiste-hebung): Inhalt rollt dort hinter das Glas und drückte
+   die Schrift sonst unter 4,5:1 (G2); die Seitenleiste behält den durchscheinenden, sonst fiele Orange hell unter die Abhebung 1,25. Mehr ging nicht: bei 40 % fiel die Schrift in Orange
    unter 4,5:1. start/leiste-aktiv-pille misst Schrift, Symbol und Abhebung von der Leiste in 6 Akzenten × 3 Hintergründen × Glas an/aus.
    Ohne Fett, sonst würde der Text breiter und die Einträge sprängen beim Wechsel. Der Fokus-Ring ist der allgemeine am Eintrag. */
 :root{--nav-aktiv:color-mix(in srgb,var(--acc) var(--nav-toenung),var(--nav-hebung))}
@@ -374,7 +376,7 @@ body[data-design=web] #seitennav :is(a,button).on svg{color:var(--acc-fg)}
 body[data-design=web] #seitennav :is([data-t=daten],[data-t=daten][style*="none"]+[data-t=einstellungen]){margin-top:var(--a-4)}
 #nav-abmelden>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}   /* Leiste 248 px: ein langer Name bräche sonst in zwei Zeilen */
 body[data-design=web] #seitennav :is([data-t=daten],[data-t=daten][style*="none"]+[data-t=einstellungen])::before{content:"";position:absolute;top:calc(-1 * var(--a-2) - 1px);left:var(--nav-polster);right:var(--nav-polster);height:1px;background:var(--line)}
-body[data-design] #nav{background:var(--card);border:1px solid var(--rand);-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz),var(--sh)}
+body[data-design] #nav{--nav-aktiv:color-mix(in srgb,var(--acc) var(--nav-toenung),var(--leiste-hebung));background:color-mix(in srgb,var(--card-fest) var(--leiste-deckung),var(--card));border:1px solid var(--rand);-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz),var(--sh)}
 body[data-design] #nav a.on{background:var(--nav-aktiv);color:var(--acc-fg)}
 body[data-design] #nav a.on svg{color:var(--acc-fg)}
 body[data-design] main{padding:var(--main-pad);max-width:var(--main-max)}
@@ -426,6 +428,8 @@ i.p.a-sonderurlaub_tag{background:transparent;box-shadow:inset 0 0 0 2px var(--c
 .tag .ist small.saldo{font-weight:600}
 
 body[data-design] :is(.jahr,.prognose){-webkit-backdrop-filter:var(--glas-karte);backdrop-filter:var(--glas-karte)}
+/* Glas vorwärmen (grundlage.js glasVorwaermen): 1 px, fast durchsichtig, nur kurz da; ohne Glas ist var(--glas-karte) none */
+.glas-vorwaermen{position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;pointer-events:none;-webkit-backdrop-filter:var(--glas-karte);backdrop-filter:var(--glas-karte)}
 body[data-design] #blatt .inh{background:var(--pop);border:1px solid var(--rand);box-shadow:var(--glanz),var(--sh-hoch)}
 body[data-design] header{background:transparent}
 body[data-design] input,body[data-design] select{background:color-mix(in srgb,var(--tx) 6%,transparent);border-color:var(--feld-rand)}
@@ -438,7 +442,7 @@ body[data-design=handy] .kw{background:color-mix(in srgb,var(--tx) 6%,transparen
 
 .prognose .var{display:inline-block;margin:3px 0;--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px)}.prognose .var span{white-space:nowrap}
 
-/* ===== Übersicht ===== */
+/* ===== Live-Stand ===== */
 
 select option{background:var(--pop,var(--card));color:var(--tx)}
 
@@ -634,7 +638,7 @@ body[data-design=handy] .fuss{margin:16px 0 0;padding-bottom:var(--nav-platz);--
 .hero .ring{margin-left:30px;margin-right:0}
 body[data-design=handy] .hero .ring{margin-left:28px}
 .hero{flex-wrap:wrap;row-gap:10px}.hero .txt{flex:1 1 130px;min-width:130px}
-body[data-design=handy] .card:not(.kachel) .hero .txt{flex-basis:8.125em;min-width:8.125em}   /* Monat, Jahr, HO-Spielraum (nicht die Kacheln der Übersicht, dort 34 px Schrift): 130 px bei 16 px; bei Schrift 200 % rückt der Monat unter den Ring, statt 11 px aus der Karte zu ragen */
+body[data-design=handy] .card:not(.kachel) .hero .txt{flex-basis:8.125em;min-width:8.125em}   /* Monat, Jahr, HO-Spielraum (nicht die Kacheln des Live-Stands, dort 34 px Schrift): 130 px bei 16 px; bei Schrift 200 % rückt der Monat unter den Ring, statt 11 px aus der Karte zu ragen */
 
 /* Monatskopf: Die Marke „Unter der 80-%-Grenze“ steht in einer eigenen Zeile (bei 768 px klebte sie an der Ist-Zeit) */
 .hero .txt>span:first-of-type{display:block}
@@ -707,9 +711,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
    Danach (body.gestartet) bleibt er unsichtbar, damit ein schneller Seitenwechsel nicht flackert. Sofort sichtbar, ohne verzögertes Einblenden:
    Solange der Haupt-Faden die Skripte lädt, startet keine Animation (Emulator 30.11.2026: der Kreis blieb mit opacity:0 unsichtbar). */
 body:not(.gestartet) .lade:not(.klein){display:grid;place-items:center}
-body:not(.gestartet) .lade:not(.klein)::after{content:"";width:36px;height:36px;border-radius:50%;border:3px solid color-mix(in srgb,var(--mut) 35%,transparent);
+body:not(.gestartet) .lade:not(.klein)::after,.vorschau-band b::before{content:"";width:36px;height:36px;border-radius:50%;border:3px solid color-mix(in srgb,var(--mut) 35%,transparent);
   border-top-color:var(--acc-ui);animation:lade-dreht 1s linear infinite}
 @keyframes lade-dreht{to{transform:rotate(360deg)}}
+/* Vorschau beim Start der Web-App (grundlage.js vorschauBand): kleiner Kreis vor „Wird aktualisiert“, die Seite darunter gesperrt (inert) */
+body[data-vorschau] #inhalt{cursor:progress}
+.vorschau-band b::before{display:inline-block;vertical-align:-2px;margin-right:var(--a-2);width:14px;height:14px;border-width:2px}   /* Kreis wie der Ladekreis oben, nur klein; inline statt inline-flex, sonst sitzt „Stand von“ daneben tiefer */
 /* Heute an einem freien Tag: Zahl bleibt in der Schriftfarbe auf Akzent (vorher grau auf Blau) */
 body[data-design] .tag.heute .dat b,body[data-design] .tag.heute .dat small{color:var(--acc-t)}
 /* ---- Entscheidungen 15.11.2026: Knopf-Blau, Akzentschrift und kleine Schrift ---- */
@@ -867,7 +874,7 @@ body[data-design=web] #seite{overflow-y:auto;overscroll-behavior:contain;scrollb
 body[data-design] .schnell>button,body[data-design] .schnell>.btn,body[data-design] .knoepfe>button,body[data-design] .knoepfe>.btn{height:auto}
 .knoepfe>button,.knoepfe>.btn{flex-shrink:0}.knoepfe .prim{flex:1 0 auto}
 /* Hauptknopf einer Karte (D24): volle Breite nur am Handy; im Web (Token --karte-*) steht die Knopfgruppe rechts außen, der Hauptknopf so breit wie sein Text.
-   Die feste Leiste in #tag-daneben (Speichern, Änderungen verwerfen) füllt ihre Zeile weiter, die Übersicht (.dash, start.css) ordnet ihre Knöpfe selbst; :where hält die Spezifität bei der von .knoepfe .prim, damit Seitenregeln vorgehen */
+   Die feste Leiste in #tag-daneben (Speichern, Änderungen verwerfen) füllt ihre Zeile weiter, der Live-Stand (.dash, start.css) ordnet ihre Knöpfe selbst; :where hält die Spezifität bei der von .knoepfe .prim, damit Seitenregeln vorgehen */
 .knoepfe:where(.card>:not(#tag-daneben *,.dash *)){justify-content:var(--karte-knoepfe-lage,normal)}
 .knoepfe:where(.card>:not(#tag-daneben *,.dash *))>.prim{flex:var(--karte-prim-flex,1 0 auto);min-width:var(--karte-prim-min,0)}
 #stempel-banner{flex-wrap:wrap;row-gap:2px}#stempel-banner span{min-width:0;overflow-wrap:anywhere}
@@ -1002,7 +1009,7 @@ body[data-design] .card.leer{display:flex;flex-direction:column;align-items:cent
   #huelle{box-shadow:none!important}   /* sein Schatten ist der Rand zur Seitenleiste; ohne Leiste blieb er als graue Linie links auf jedem Blatt (Firefox) */
   .card>:not(table,:has(table)){break-inside:avoid}
   .card>h2{break-after:avoid}
-  header>:not(.kopfleiste),.kopfleiste>:not(.titel-allein),nav,#seite,#reiter,#tag-daneben,.knoepfe,.keindruck,.schnell,#toast,#rueck,.kopf>button,.kopf-rechts,.demo-band button,.demo-band .btn,.fuss-zwei,#sprung{display:none!important}
+  header>:not(.kopfleiste),.kopfleiste>:not(.titel-allein),nav,#seite,#reiter,#tag-daneben,.knoepfe,.keindruck,.schnell,#toast,#rueck,.kopf>button,.kopf-rechts,.demo-band button,.demo-band .btn,.fuss-zwei,#sprung,#live-punkt{display:none!important}
   /* Platz für die Leiste unten (Innenrand von main, Fuß) schob sonst eine leere Seite nach (Druckbild Monat 30.11.2026) */
   main{padding-bottom:0!important}
   .fuss{margin:16px 0 0!important;padding-bottom:0!important}

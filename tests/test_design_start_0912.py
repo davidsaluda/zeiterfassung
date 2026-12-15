@@ -1,5 +1,5 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Design der Übersicht und der Quote (Plan 09.12.2026, design.md D1, D2, D3, D16, D23; Skizzen vom Entwickler freigegeben): Quote-Ampel und Ring je
+"""Design des Live-Stands und der Quote (Plan 09.12.2026, design.md D1, D2, D3, D16, D23; Skizzen vom Entwickler freigegeben): Quote-Ampel und Ring je
 Zeitraum als eine Karte mit Umstellung der gemerkten Kachelwahl, Ring in Ampelfarbe mit Grenzmarke außerhalb der Bahn, Hauptkarte Heute, Kennzahlen-
 und Kontenreihe, zwei Stufen Kartentitel, Ring wächst mit der Schrift. Logik in Node, Stile als Ausschnitte."""
 import json
@@ -185,20 +185,21 @@ class RingStil(unittest.TestCase):
 
 
 class QuoteKarte(unittest.TestCase):
-    """D2: Ampel und Ring je Zeitraum in einer Karte (Ring links, Ampel-Wort, Satz, Zahlen) auf Übersicht, Monat und Jahr."""
+    """D2: Ampel und Ring je Zeitraum in einer Karte (Ring links, Ampel-Wort, Satz, Zahlen) auf Live-Stand, Monat und Jahr."""
 
     def test_uebersicht_baut_die_karten(self):
         start = lesen("seiten/start.js")
         self.assertNotIn("quoteKachel", start + lesen("bausteine/quote_ampel.js"))
         for art in ("monat", "jahr"):
             zeile = re.search(rf"\n    quotekarte_{art}: [^\n]*(\n      [^\n]*)*", start)[0]
-            self.assertIn(f'quoteAmpelHtml(qa, "{art}")', zeile)
+            self.assertIn(f"...qd.{art}", zeile)                                  # Inhalt aus startQuoteDaten, auch für den Takt (Auftrag 14.12.2026)
             self.assertIn(f'quoteKarte("{art}", ', zeile)
+            self.assertIn(f'quoteAmpelHtml(qa, "{art}")', block(start, "function startQuoteDaten("))
         self.assertIn('class="card kachel klickbar quote q-${art}">${quoteKopfHtml(', block(start, "function quoteKarte("))
 
     def test_monat_und_jahr_ampel_im_kopf(self):
-        self.assertIn("quoteKopfHtml(q, t.quote, rot, `<b>${m.name}</b>${quoteAmpelHtml(qa)}`", lesen("seiten/monat.js"))
-        self.assertIn("`<b>${jahr} gesamt</b>${quoteAmpelHtml(qa, \"jahr\")}`", lesen("seiten/jahr.js"))
+        self.assertIn("quoteKopfHtml(s.quote, t.quote, rot, `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`", lesen("seiten/monat.js"))
+        self.assertIn("`<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, \"jahr\")}`", lesen("seiten/jahr.js"))
 
 
 def reihe(gemerkt=None) -> str:
@@ -273,7 +274,7 @@ class Balken(unittest.TestCase):
 
 
 class Layoutblock(unittest.TestCase):
-    """Designwechsel schnell (Vorgabe des Entwicklers): Layout der Übersicht über Token in einem Block von start.css, keine verstreuten Maße."""
+    """Designwechsel schnell (Vorgabe des Entwicklers): Layout des Live-Stands über Token in einem Block von start.css, keine verstreuten Maße."""
 
     def test_token_im_block(self):
         css = css_start()

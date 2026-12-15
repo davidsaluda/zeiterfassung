@@ -12,6 +12,7 @@ import {PW} from "./gemeinsam.mjs";
 const KOMBI = /^(handy-375|web-1280)-dunkel$/;
 export const CODE_PERSON = "carla";                           // Benutzername wie pruef_design.ANMELDEDIENST_CODE_PERSON (N14: Anmelden mit dem Namen)
 const CODE_FALSCH = "falscher-code-1";
+const REGELN_WERK = "Mindestens 12 Zeichen, mit Groß- und Kleinbuchstaben, Zahl und Sonderzeichen.", SCHWACH = "nur-klein-1234";   // anmeldedienst.passwort_regeln_text ab Werk (Z9)
 const NEU_BENUTZER = "dora", MAIL_FALSCH = "dora@beispiel";   // Neu anlegen: freier Name, Adresse ohne Punkt in der Domain (anmeldedienst.TEXT_MAIL)
 // Fokus auf ein Feld; Pflicht: Der Fokusrahmen ist wirklich zu sehen.
 const fokus = sel => `const e = document.querySelector("${sel}"); e.focus();
@@ -53,6 +54,10 @@ export const ANMELDUNG = [
   // N14 Nacharbeit: Neu anlegen mit ungültiger E-Mail-Adresse; Meldung, Fokus und Markierung am Feld „E-Mail-Adresse“, Eingaben bleiben stehen
   ["anmeldung/neu-mail-fehler", "anmeldung", `${fokus("#mail")} if (e.getAttribute("aria-invalid") !== "true" || e.value !== "${MAIL_FALSCH}" || !document.querySelector("[role=alert]")) throw new Error("Fehler nicht am Feld E-Mail");`,
     {...neu, festlegen: {benutzer: NEU_BENUTZER, anzeige: "", mail: MAIL_FALSCH, passwort: PW, passwort2: PW}, status: 400}],
+  // Z9: Passwort verletzt die Regeln ab Werk; Meldung nennt die Regeln, Fokus und Markierung am Feld „Passwort“, der Hinweis steht schon vorher da
+  ["anmeldung/neu-passwort-regeln", "anmeldung", `${fokus("#passwort")} if (e.getAttribute("aria-invalid") !== "true" || !document.querySelector("[role=alert]")?.innerText.includes(${JSON.stringify(REGELN_WERK)})
+    || !document.querySelector("#passwort-regeln")?.innerText.includes(${JSON.stringify(REGELN_WERK)})) throw new Error("Regeln nicht am Feld Passwort");`,
+    {...neu, festlegen: {benutzer: NEU_BENUTZER, anzeige: "", passwort: SCHWACH, passwort2: SCHWACH}, status: 400}],
   ["anmeldung/passwort-festlegen-code", "anmeldung", fokus("#passwort"), {...festlegen, festlegen: {passwort: PW}}],
   ["anmeldung/passwort-festlegen-code-fehler", "anmeldung", "", {...festlegen, festlegen: {passwort: CODE_FALSCH}, status: 401}],
 ];

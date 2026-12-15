@@ -13,7 +13,8 @@ import time
 import unittest
 from unittest import mock
 
-from tests.test_anmeldedienst import KleinBasis, anmeldedienst
+from tests.test_anmeldedienst import KleinBasis, anmeldedienst, passwort
+from tests.test_sicherheit import WSL_FEHLT_POSIX, in_wsl
 from tests.vorlage import SERVER_TAKT
 
 BRICHT_AB = '''"""Ersatz-Dienst: /health antwortet sauber, alles andere bricht mitten in einer chunked-Antwort ab."""
@@ -308,13 +309,37 @@ class HstsTest(KleinBasis):
         return werte
 
     def test_unter_https_mit_hsts(self):
-        """PFOERTNER_SICHER=1: beide Antworten mit genau max-age=31536000."""
+        """ANMELDEDIENST_SICHER=1: beide Antworten mit genau max-age=31536000."""
         self.assertEqual(self.hsts(sicher=True), [anmeldedienst.HSTS] * 2)
         self.assertNotIn("includeSubDomains", anmeldedienst.HSTS)
 
     def test_ueber_http_ohne_hsts(self):
         """Ohne HTTPS kein HSTS (Browser würden ihn über http ohnehin verwerfen)."""
         self.assertEqual(self.hsts(), [])
+
+
+class RechteTest(KleinBasis):
+    """Sicherheit D2: Neue Datenordner und Dateien (Datenbank, Nachtsicherungen) sind nur für den Besitzer lesbar, nicht 0755/0644 am Host."""
+
+    def test_main_setzt_umask_vor_jedem_befehl(self):
+        """main() setzt die umask 0o077 vor dem Dienst und vor jedem Befehl (auch per docker exec, etwa person-anlegen); die Apps der Personen
+        erben sie über Popen."""
+        for argv, ersatz in (([], "dienst"), (["liste"], "personen_lesen")):
+            reihenfolge = []
+            with mock.patch.object(os, "umask", side_effect=lambda m: reihenfolge.append(("umask", m)) or 0o022),                     mock.patch.object(anmeldedienst, ersatz, side_effect=lambda *_, **__: reihenfolge.append("befehl") or []):
+                anmeldedienst.main(argv, daten=self.tmp)
+            self.assertEqual(reihenfolge[:2], [("umask", anmeldedienst.UMASK_NUR_BESITZER), "befehl"], argv)
+        self.assertEqual(anmeldedienst.UMASK_NUR_BESITZER, 0o077)
+
+    def test_neuer_datenordner_nur_fuer_besitzer(self):
+        """Auch bei offener umask 0o022 legt „Neu anlegen“ den Datenordner der Person mit 0700 an. Unter Windows in WSL (0 übersprungene im Gate)."""
+        if os.name != "posix":
+            return in_wsl(self, WSL_FEHLT_POSIX)
+        alt = os.umask(0o022)
+        self.addCleanup(os.umask, alt)
+        self.anmeldedienst_starten()
+        person = self.pf.person_neu("bert", "Bert", passwort("bert"))
+        self.assertEqual(os.stat(person["ordner"]).st_mode & 0o077, 0)
 
 
 if __name__ == "__main__":

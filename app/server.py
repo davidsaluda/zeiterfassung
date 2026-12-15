@@ -70,7 +70,7 @@ from daten import rueckgaengig
 from daten import sicherung
 from daten import update
 from routen.anschluesse import Dienst, freigabe_an, freigabe_schalten, oberflaeche_schalten
-from daten.db import Db, nacht_versuch_merken, sicherung_stand
+from daten.db import Db, nacht_versuch_merken, probe_merken, sicherung_stand, wiederherstell_probe
 from routen.eingabe import Fehler, MIT_ADRESSE, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, SERVER_ADMIN, _jahr, plattform, update_gesperrt
 from routen.routen_ablage import AblageRouten
 from routen.routen_bericht import BerichtRouten
@@ -133,7 +133,7 @@ NUR_SYNC_SCHLOSS = ("/api/werkseinstellungen",)
 # „Jetzt auf Update prüfen“ wartet bis zu update.ZEITLIMIT auf GitHub und darf Kommen und Gehen nicht aufhalten (wie die Automatik): Die Rate
 # hat ein eigenes Schloss, geraet.json schreibt sicherung.geraet_aendern unter seinem Schloss.
 EIGENES_SCHLOSS = ("/api/selbsttest", "/api/update/pruefen")
-NICHT_MERKEN = ("/health", "/api/stempel", "/api/zutun", "/api/heute", "/api/quote/ampel", "/api/version", "/api/demo", "/api/sicherung/info", "/api/handysicherung", "/api/abgleich", "/api/ablage", "/api/desktop/browser", "/api/update",
+NICHT_MERKEN = ("/health", "/api/stempel", "/api/zutun", "/api/heute", "/api/quote/ampel", "/api/version", "/api/demo", "/api/sicherung/info", "/api/handysicherung", "/api/abgleich", "/api/ablage", "/api/ablage/koppeln", "/api/desktop/browser", "/api/update",
                 "/api/startwerte", "/api/jahreswechsel", "/api/einrichtung", "/api/pruefen", "/api/gleitzeit/verlauf", "/api/feiertage", "/api/suche", "/api/papierkorb", "/api/konfig", "/api/sicherung/liste")   # hängen von der Uhrzeit, von Dateien oder (verlauf, startwerte, suche) von der Abfrage nach „?“ ab
 NICHT_MERKEN_ANFANG = ("/api/feiertage/", "/api/gleitzeit/verlauf/", "/api/monatsnachweis/", "/api/jahreswechsel/",
                        "/api/woche/", "/api/monat/", "/api/quote/ampel/")   # dieselben Gründe, Pfade mit Jahr oder Unterpfad; /api/woche, /api/monat: rechnen mit der laufenden Uhr
@@ -571,9 +571,11 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
 
     def _route(self, m, p):
         """Die Schnittstelle: ordnet Methode „m“ und Pfad „p“ der passenden Aktion zu und gibt die JSON-Antwort zurück (None, wenn schon gesendet).
-            Wählt die Demo-Datenbank, wenn das Demo-Cookie gesetzt ist. Unbekannte Pfade ergeben Fehler 404."""
-        design.setze("#" + dict(self._kekse).get("ho_akzent_hex", "").lstrip("#"))      # Akzentfarbe der Oberfläche für die Exportdateien
-        demo_an = self._demo_an()
+            Wählt die Demo-Datenbank, wenn das Demo-Cookie gesetzt ist (nicht auf dem Anschluss der Freigabe). Unbekannte Pfade ergeben Fehler 404."""
+        oberflaeche = not self.nur_ablage                     # auf 8793 wirkt kein Cookie der Oberfläche: ein fremdes Gerät legte sonst die Demo-Datenbank an
+        if oberflaeche:
+            design.setze("#" + dict(self._kekse).get("ho_akzent_hex", "").lstrip("#"))      # Akzentfarbe der Oberfläche für die Exportdateien
+        demo_an = oberflaeche and self._demo_an()
         db = self._demo_db() if demo_an else self.db
         for gruppe in (self._routen_oberflaeche, self._routen_export, self._routen_bericht, self._routen_zeiten, self._routen_urlaub,
                        self._routen_sicherung, self._routen_sync, self._routen_ablage, self._routen_einstellungen):
@@ -806,24 +808,50 @@ def _sicherung_schleife(db: Db, daten: str, warten=time.sleep):
         _sicherung_versuchen(ordner, lambda: db.tage_alle() and db.sicherung(ordner))   # wie tagessicherung: eine leere Datenbank verdrängte sonst nach 7 Nächten jede Sicherung mit Daten
 
 
-def _sicherung_versuchen(ordner: str, schritt) -> None:
+def _sicherung_versuchen(ordner: str, schritt):
     """Führt schritt (eine Sicherung nach ordner) aus und merkt Zeit und Ergebnis (nacht_versuch_merken), damit die Seite Sicherung und „Zu tun“
     einen Fehler sofort zeigen. Ein Fehler steht nur mit seiner Art im Log und geht nie weiter: Start und Nachtschleife laufen weiter.
-    Die Web-App ohne Server (browser) hat keine Nachtsicherung: dort wird nichts gemerkt."""
+    Gelingt er, probt _probe_starten die jüngste Sicherung im Hintergrund. Die Web-App ohne Server (browser) hat keine Nachtsicherung: dort wird nichts gemerkt.
+    Rückgabe: der Faden der Probe oder None."""
     try:
         schritt()
         ok = True
     except Exception as e:                                   # jede Art (Rechte, voller Datenträger, kaputte Datei): nur sichtbar machen
         print("Sicherung fehlgeschlagen:", type(e).__name__, flush=True)
         ok = False
-    if plattform() != "browser":
-        nacht_versuch_merken(ordner, ok)
+    if plattform() == "browser":
+        return None
+    nacht_versuch_merken(ordner, ok)
+    return _probe_starten(ordner) if ok else None
 
 
-def tagessicherung(db: Db, daten: str) -> None:
+def _probe_starten(ordner: str) -> threading.Thread:
+    """Startet _probe_versuchen in einem eigenen Faden: Die Probe hält weder den Start (Android sichert vor dem Dienst) noch Kommen und Gehen auf,
+    sie nimmt das Schloss der echten Datenbank nie. Rückgabe: der Faden."""
+    faden = threading.Thread(target=_probe_versuchen, args=(ordner,), daemon=True)
+    faden.start()
+    return faden
+
+
+def _probe_versuchen(ordner: str) -> None:
+    """Wiederherstell-Probe (db.wiederherstell_probe) der jüngsten Sicherung in ordner, auch einer, die beim Start schon da war (nach einem Neustart
+    ist das gemerkte Ergebnis weg). Merkt Zeit und Ergebnis (probe_merken); ein Fehler steht nur mit seiner Art im Log. Ohne Sicherung nichts."""
+    stand = sicherung_stand(ordner)
+    if not stand:
+        return
+    try:
+        wiederherstell_probe(os.path.join(ordner, stand["datei"]))
+        ok = True
+    except Exception as e:                                   # jede Art: nur sichtbar machen, nie den Faden der Nachtsicherung beenden
+        print("Wiederherstell-Probe fehlgeschlagen:", type(e).__name__, flush=True)
+        ok = False
+    probe_merken(ordner, ok)
+
+
+def tagessicherung(db: Db, daten: str):
     """Beim Start: Gibt es für heute noch keine Sicherung, die Datenbank jetzt in den Ordner „sicherung“ legen (die letzten sieben bleiben).
     Lokale Fassungen laufen nachts meist nicht; auf dem Server holt das eine Nachtsicherung nach, die wegen eines Neustarts ausfiel.
-    Scheitert sie, merkt _sicherung_versuchen das, der Start geht weiter."""
+    Scheitert sie, merkt _sicherung_versuchen das, der Start geht weiter. Rückgabe: der Faden der Wiederherstell-Probe oder None."""
     ordner = os.path.join(daten, SICHERUNG_ORDNER)
 
     def schritt():
@@ -831,7 +859,7 @@ def tagessicherung(db: Db, daten: str) -> None:
         stand = sicherung_stand(ordner)
         if db.tage_alle() and (stand is None or stand["datei"] != f"zeiterfassung-{date.today().isoformat()}.db"):
             db.sicherung(ordner)
-    _sicherung_versuchen(ordner, schritt)
+    return _sicherung_versuchen(ordner, schritt)
 
 
 HOST_ANGABE = re.compile(r"\[([^\]]+)\](?::[0-9]{1,5})?|([^:\[\]]+)(?::[0-9]{1,5})?")   # [IPv6]:Anschluss oder Name/IPv4:Anschluss

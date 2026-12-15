@@ -1,6 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Sicherungsnetz N2 (Pflichtenheft namen.md 9.1 und 9.3): Daten vom Stand 1825 und die Schnittstellen bleiben gültig, auch wenn Namen im Code
-und Ordner umziehen (Abgleich -> Sync, Pförtner -> Anmeldedienst) und die Git-Geschichte beim Release neu aufgebaut wird.
+und Ordner umziehen (Abgleich -> Sync, alter Name des Anmeldedienstes -> Anmeldedienst) und die Git-Geschichte beim Release neu aufgebaut wird.
 
 Testdaten in tests/altstand/, erzeugt von tests/altstand/erzeugen.py mit dem Code von fb9a58a (Version 20261118.1825) bzw. des Bezugs-Commits
 6ce06b3 (Golden Master, vorher bb2cee9). Nie neu erzeugen: Eine gewollte Abweichung steht einzeln mit Grund in GEWOLLT_WERTE bzw. GEWOLLT_FELDER.
@@ -36,7 +36,7 @@ from tests.vorlage import SERVER_TAKT
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALTSTAND = os.path.join(WURZEL, "tests", "altstand")
 APP = os.path.dirname(os.path.abspath(server.__file__))        # die App, gegen die der Test läuft (PYTHONPATH)
-ANMELDEDIENST = os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py")   # seit N1 S4; vorher pfoertner/pfoertner.py
+ANMELDEDIENST = os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py")   # seit N1 S4; vorher unter altem Namen
 
 
 def modul_laden(name: str, pfad: str):
@@ -183,8 +183,10 @@ KAPPZEIT_LIVE = ("Pause und Kappzeit (Auftrag vom 25.11.2026): die laufende Stem
                  "die Oberfläche die laufenden Minuten liest")
 KONTO_LIVE = ("Auftrag 12.12.2026 (N1): die laufende Stempeluhr liefert auch die Stücke für die Änderung des Gleitzeit-Kontos („konto_live“, "
               "woche.konto_zuwachs), damit die Kachel „Gleitzeit“ mitläuft")
+FREIZEIT_LIVE = ("Auftrag 14.12.2026 (T3): die laufende Stempeluhr liefert die Stücke für die Änderung des Freizeitkontos („freizeit_live“, "
+                 "woche.freizeit_zuwachs), damit das Freizeitkonto an freien Tagen mitläuft")
 GEWOLLT_NEU = {("GET", "/api/urlaub/2023"): {"brueckentage": BRUECKENTAGE, "kind_krank_vorgaben": KIND_KRANK_VORGABEN}, **{(m, w): {"kappung": KAPPUNG_HINWEIS} for m, w in (("GET", "/api/gleitzeit"), ("PUT", "/api/gleitzeit"), ("PUT", "/api/freizeit"))}, ("GET", "/api/woche/2023/1"): {"kappung": KAPPUNG_HINWEIS, "tagesziel": TAGESZIEL},
-               **{(m, "/api/stempel"): {**dict.fromkeys(("soll_erreicht_um", "grenze_10h_um"), FEIERABEND), "live": KAPPZEIT_LIVE, "konto_live": KONTO_LIVE}
+               **{(m, "/api/stempel"): {**dict.fromkeys(("soll_erreicht_um", "grenze_10h_um"), FEIERABEND), "live": KAPPZEIT_LIVE, "konto_live": KONTO_LIVE, "freizeit_live": FREIZEIT_LIVE}
                   for m in ("GET", "POST")}}
 # Auftrag 29.11.2026 geraete (P6, P19): der Stand der Synchronisierung nennt dieses Gerät, nur mit Kennung (Name der Sync-Datei, kurz), nie ein Schlüssel
 DIESES_GERAET = "Auftrag 29.11.2026 (P6, P19): Geräte-ID dieses Geräts auf Synchronisieren und in Einstellungen › Geräte und Anmeldung"
@@ -202,6 +204,8 @@ HEALTH_AUSFUEHRLICH = "Debugging 29.11.2026: /health ausführlich für die Über
 GEWOLLT_NEU[("GET", "/health")] = dict.fromkeys(("alter_nachtsicherung_stunden", "platz_frei_prozent"), HEALTH_AUSFUEHRLICH)
 # Prüfung 3 Runde 2 (30.11.2026): Zeitpunkt einer gescheiterten Nachtsicherung für die Fehlerzeile der Seite Sicherung (sonst None)
 GEWOLLT_NEU[("GET", "/api/sicherung/info")] = {"nacht_fehler": "Prüfung 3, 30.11.2026: gescheiterte Nachtsicherung sichtbar (db.nacht_fehler)"}
+# Betrieb B2 (Entscheidung des Entwicklers 14.12.2026): letzte Wiederherstell-Probe der Sicherung {zeit, ok} für die Zeile „Letzte Probe“ (sonst None)
+GEWOLLT_NEU[("GET", "/api/sicherung/info")]["probe"] = "Betrieb B2, 14.12.2026: Wiederherstell-Probe nach der Sicherung (db.letzte_probe)"
 # Debugging 29.11.2026 (oberflaeche2): „Gehen um … Uhr gebucht“ nennt das gebuchte Ende, nicht die Uhr beim Absenden
 GEWOLLT_NEU[("POST", "/api/stempel")]["ende"] = "Debugging 29.11.2026: gebuchtes Ende nach „Gehen“ (ISO) für den Rückgängig-Text (routen_zeiten.gehen_text)"
 # Pausen sichtbar (Entscheidung des Entwicklers 05.12.2026): die laufende Stempeluhr nennt je Stufe der Pausenregel, ab wann die Pflichtpause abgeht
@@ -556,7 +560,8 @@ class Ablage1825(MitApp):
 
 
 class Anmeldedienst1825(unittest.TestCase):
-    """pfoertner.json und sitzungen.json von 1825 gelten im heutigen Anmeldedienst (S15): Passwort, Geräte-Schlüssel, Sperre, Sitzung."""
+    """Personenliste und sitzungen.json von 1825 gelten im heutigen Anmeldedienst (S15): Passwort, Geräte-Schlüssel, Sperre, Sitzung; die Liste
+    unter ihrem alten Namen heißt beim ersten Zugriff anmeldedienst.json (seit 14.12.2026)."""
 
     def setUp(self):
         """Den heutigen Anmeldedienst laden (nach N1 S4 unter neuem Namen) und einen Temp-Ordner anlegen."""
@@ -565,8 +570,9 @@ class Anmeldedienst1825(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.ordner, True)
 
     def test_liste_wird_gelesen(self):
-        pfad = os.path.join(self.ordner, "pfoertner.json")
-        shutil.copy(os.path.join(ALTSTAND, "pfoertner-1825.json"), pfad)
+        shutil.copy(os.path.join(ALTSTAND, "personen-1825.json"), os.path.join(self.ordner, self.dienst.PERSONEN_DATEI_ALT))
+        pfad = self.dienst.personen_datei(self.ordner)
+        self.assertEqual(os.listdir(self.ordner), [self.dienst.PERSONEN_DATEI])
         personen = {p["benutzer"]: p for p in self.dienst.liste_lesen(pfad)["personen"]}
         self.assertEqual(sorted(personen), sorted(PERSONEN))
         self.assertTrue(self.dienst.passwort_pruefen(personen["anna"], PERSONEN["anna"]))
@@ -579,7 +585,7 @@ class Anmeldedienst1825(unittest.TestCase):
     def test_sitzungen_werden_gelesen(self):
         pfad = os.path.join(self.ordner, "sitzungen.json")
         shutil.copy(os.path.join(ALTSTAND, "sitzungen-1825.json"), pfad)
-        anna = next(p for p in lesen("pfoertner-1825.json")["personen"] if p["benutzer"] == "anna")
+        anna = next(p for p in lesen("personen-1825.json")["personen"] if p["benutzer"] == "anna")
         sitzung = self.dienst.sitzungen_laden(pfad)[self.dienst.schluessel_hash(erzeugen.SITZUNG_COOKIE)]
         self.assertEqual(sitzung[:2], (anna["kennung"], anna["salz"]))
 

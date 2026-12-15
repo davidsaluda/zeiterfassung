@@ -1,6 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Schutzfunktionen und Zwischenspeicher (Prüfung 15.11.2026): fremde Seiten, Eingabegrenzen, Kopfzeilen, Fehlertexte, CSV, Cache."""
 import contextlib
+import glob
 import base64
 import hashlib
 import http.client
@@ -1974,7 +1975,8 @@ class KopplungZaehltUnterSperre(unittest.TestCase):
         sperre = quelle.index("with _KOPPEL_SCHLOSS:")
         zaehlen = quelle.index("versuch_zaehlen(self.client_address[0])")
         self.assertLess(sperre, zaehlen)
-        self.assertLess(zaehlen, quelle.index('paket, schluessel = _kopplung["paket"], _kopplung["schluessel"]'))
+        self.assertLess(sperre, quelle.index("abholen(self._abfrage(), self.client_address[0])"))   # GET zählt seit H1 in kopplung.abholen, ebenfalls unter der Sperre
+        self.assertLess(zaehlen, quelle.index('schluessel = _kopplung["schluessel"]'))
         self.assertNotIn('self._senden(200, _kopplung["paket"]', quelle)        # nach der Sperre nur noch mit den herausgeholten Werten arbeiten
 
 
@@ -2144,6 +2146,80 @@ class NichtZeichenInNotizen(unittest.TestCase):
     def test_nicht_zeichen_werden_wie_steuerzeichen_bereinigt(self):
         from kern import regeln
         self.assertEqual(regeln.notiz_bereinigen("a\ufffeb\uffffc"), "a b c")
+
+
+ZEILEN_UND_C1 = ("A\u2028B", "A\u2029B", "A\x85B", "A\x80B", "A\x9fB", "A\u061cB", "A\u202eB", "A\u2066B", "A\u2069B")
+
+
+class ZeilentrennerUndC1(unittest.TestCase):
+    """H\u00e4rtung R2 14.12.2026: Zeilentrenner U+2028/U+2029, C1-Steuerzeichen (U+0080\u2013U+009F, darunter U+0085) und U+061C kamen in Notizen,
+    Feiertagsnamen und Nachweis-Kopf durch und brechen dort Zeilen um oder drehen die Leserichtung."""
+
+    def test_notiz_wird_bereinigt(self):
+        from kern import regeln
+        self.assertEqual([regeln.notiz_bereinigen(t) for t in ZEILEN_UND_C1], ["A B"] * len(ZEILEN_UND_C1))
+
+    def test_normale_zeichen_bleiben(self):
+        from kern import regeln
+        self.assertEqual(regeln.notiz_bereinigen("B\u00fcro\xa0\u00e4\u00f6\u00fc\u00df"), "B\u00fcro\xa0\u00e4\u00f6\u00fc\u00df")
+
+    def test_feiertagsname_wird_abgelehnt(self):
+        from daten import konfig
+        for t in ZEILEN_UND_C1:
+            with self.subTest(name=t), self.assertRaises(konfig.KonfigFehler):
+                konfig.pruefen({"feiertage_eigen": [["12-30", t]]})
+
+    def test_gespeicherter_feiertagsname_bleibt_lesbar(self):
+        # alte Regeln mit so einem Namen: Name bereinigen statt alle eigenen Feiertage verwerfen
+        from daten import konfig
+        self.assertEqual(konfig._gespeicherte_werte({"feiertage_eigen": [["12-30", "A\x85B"]]}), {"feiertage_eigen": [["12-30", "A B"]]})
+
+    def test_nachweis_kopf_wird_abgelehnt(self):
+        self.assertFalse(dbmod.meta_eintrag_gueltig("nachweis_name", "A\u2028B"))
+
+    @staticmethod
+    def _sicherung_mit_alten_werten() -> str:
+        """Sicherung mit Nachweis-Kopf 'A<U+2028>B' und freiem Tag 'A<U+0085>B', roh geschrieben wie von einem Stand vor der H\u00e4rtung. R\u00fcckgabe: Pfad."""
+        import sqlite3
+        from tests.vorlage import frisch
+        alt = frisch()
+        alt.tag_setzen(date(2027, 4, 1), ho=480, dst=0, art="", notiz="")
+        con = sqlite3.connect(alt.pfad)
+        con.execute("INSERT OR REPLACE INTO meta (k,v) VALUES ('nachweis_name', 'A\u2028B')")
+        con.execute("INSERT OR REPLACE INTO jahr (jahr, anspruch, eigene_frei) VALUES (2027, 30, ?)", ('[{"datum": "2027-12-30", "name": "A\x85B"}]',))
+        con.commit()
+        con.close()
+        pfad = os.path.join(tempfile.mkdtemp(), "alt.db")
+        with open(pfad, "wb") as f:
+            f.write(alt.sicherung_bytes())
+        return pfad
+
+    def test_alte_sicherung_wird_bereinigt_wiederhergestellt(self):
+        # Fund Nachbesser-Runde 1: Vorher brach das ganze Wiederherstellen ab (\u201eung\u00fcltige Einstellung\u201c bzw. \u201eung\u00fcltiges Urlaubsjahr\u201c)
+        from tests.vorlage import frisch
+        db = frisch()
+        db.wiederherstellen(self._sicherung_mit_alten_werten(), os.path.join(tempfile.mkdtemp(), "sicherung"))
+        self.assertEqual(db.meta_lesen("nachweis_name", ""), "A B")
+        self.assertEqual([x["name"] for x in db._jahr_lesen(2027)["frei"]], ["A B"])
+
+    def test_start_bereinigt_nach_sicherung(self):
+        # Bestand aus einem Stand vor der Härtung: beim Start erst eine Kopie in „sicherung“, dann bereinigt und für die anderen Geräte vermerkt
+        from tests.vorlage import frisch
+        pfad = os.path.join(tempfile.mkdtemp(), "t.db")
+        with open(self._sicherung_mit_alten_werten(), "rb") as q, open(pfad, "wb") as z:
+            z.write(q.read())
+        db = frisch(pfad)
+        self.assertEqual(db.meta_lesen("nachweis_name", ""), "A B")
+        self.assertEqual([x["name"] for x in db._jahr_lesen(2027)["frei"]], ["A B"])
+        self.assertTrue(any(n.startswith("vor-umstellung-") for n in os.listdir(os.path.join(os.path.dirname(pfad), "sicherung"))))
+        self.assertIn(("meta", "nachweis_name"), db.saetze())
+        self.assertIn(("jahr", "2027"), db.saetze())
+
+    def test_sync_bereinigt_statt_abzulehnen(self):
+        from daten import sync
+        self.assertEqual(sync._wert_meta("nachweis_name", {"v": "A\u2028B"}), {"v": "A B"})
+        jahr = sync._wert_jahr("2027", {"anspruch": 30, "eigene_frei": [{"datum": "2027-12-30", "name": "A\x85B"}], "uebertrag": None})
+        self.assertEqual(jahr["eigene_frei"], [{"datum": "2027-12-30", "name": "A B"}])
 
 
 BOESE_PROFILNAMEN = ("a<b", "a>b", "a\nb", "a\x00b", "a\x7fb", 'a"b', "x" * 200, "")
@@ -2449,6 +2525,37 @@ class DienstbefreiungEingaenge(unittest.TestCase):
                 rz.tag_speichern(db, {**tag, "dst": "08:00", "befreit": befreit})
         self.assertEqual(db.tage_alle()[0].befreit, 120)
         self.assertEqual(woche.saldo_tag(date(2025, 6, 4), db.tage_alle()[0], [], []), 0)
+
+
+class WiederherstellProbeSicher(unittest.TestCase):
+    """Betrieb B2: Die Wiederherstell-Probe nach der Sicherung führt untergeschobenes SQL nie aus, fasst echte Datenbank und Ordner „sicherung“
+    nicht an und nennt in Log und Antwort keine Pfade oder Interna."""
+
+    def test_untergeschobener_trigger_abgelehnt_ohne_spuren(self):
+        with tempfile.TemporaryDirectory() as t:
+            httpd, d = server.erstellen(t, 0)
+            self.addCleanup(httpd.server_close)
+            d.tag_setzen(date(2031, 6, 2), 0, 480, "", "")
+            ordner = os.path.join(t, server.SICHERUNG_ORDNER)
+            server.tagessicherung(d, t).join(30)
+            pfad = os.path.join(ordner, dbmod.nachtsicherungen(ordner)[-1])
+            con = sqlite3.connect(pfad)
+            con.execute("CREATE TRIGGER boese AFTER INSERT ON meta BEGIN DELETE FROM tag; END")
+            con.commit()
+            con.close()
+            with open(d.pfad, "rb") as f:
+                echt = hashlib.sha256(f.read()).hexdigest()
+            vorher = sorted(os.listdir(ordner))
+            aus = io.StringIO()
+            with contextlib.redirect_stdout(aus):
+                server._probe_versuchen(ordner)
+            self.assertFalse(dbmod.letzte_probe(ordner)["ok"])
+            self.assertEqual(set(dbmod.letzte_probe(ordner)), {"zeit", "ok"})
+            self.assertEqual(sorted(os.listdir(ordner)), vorher)
+            with open(d.pfad, "rb") as f:
+                self.assertEqual(hashlib.sha256(f.read()).hexdigest(), echt)
+            self.assertNotIn(t, aus.getvalue())
+            self.assertNotIn("boese", aus.getvalue())
 
 
 if __name__ == "__main__":
@@ -3869,7 +3976,7 @@ class ExportOhneSteuerzeichen(MitDienstK3):
 AD_RUNDEN = 1000                                           # schnelle Hashes nur im Test
 AD_PROXY = "127.0.0.1"
 AD_ADRESSE_A, AD_ADRESSE_B = "198.51.100.1", "198.51.100.2"   # Dokumentations-Adressen (RFC 5737)
-AD_NEU_PW = "neu-geheim-123"
+AD_NEU_PW = "Neu-Geheim-123"
 AD_KOPF_ZEIT_TEST = 1                                      # Sekunden statt der Vorgabe: der Test soll nicht lange warten
 AD_ERSATZ_APP = "import time\ntime.sleep(600)\n"           # Dienst einer Person, der nie antwortet: die Tests brauchen ihn nicht
 AD_ANGREIFER = "127.0.0.2"                                  # eigene Gegenstelle für den Angreifer (Loopback)
@@ -3886,7 +3993,7 @@ def ad_adresse(nummer: int) -> str:
 
 def ad_passwort(benutzer: str) -> str:
     """Passwort einer Test-Person."""
-    return f"passwort-{benutzer}-123"
+    return f"Passwort-{benutzer}-123"
 
 
 class AttrappeTest(unittest.TestCase):
@@ -3958,9 +4065,9 @@ class AnmeldedienstBasis(unittest.TestCase):
         return status, werte[0] if werte else ""
 
     def geraet(self, benutzer: str, pw: str, adresse: str = "") -> int:
-        """POST /pfoertner/geraet -> Status."""
+        """POST /anmeldedienst/geraet -> Status."""
         kopf = {"X-Forwarded-For": adresse} if adresse else {}
-        return self.anfrage("POST", "/pfoertner/geraet", {"benutzer": benutzer, "passwort": pw, "name": "Testgerät"}, kopf)[0]
+        return self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": benutzer, "passwort": pw, "name": "Testgerät"}, kopf)[0]
 
 
 class AnmeldedienstKopfzeilenTest(AnmeldedienstBasis):
@@ -4030,7 +4137,7 @@ class AnmeldedienstKopfzeilenTest(AnmeldedienstBasis):
 UNTERDIENST_SCHUTZ = {"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'", "X-Content-Type-Options": "nosniff",
                       "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin"}
 UNTERDIENST_GEFAELSCHT = {anmeldedienst.PERSON_KOPF: "Mallory", anmeldedienst.ADMIN_KOPF: "1", anmeldedienst.CODE_KOPF: "fremd", anmeldedienst.MAIL_KOPF: "boese@example.org",
-                          anmeldedienst.KOPF_DIENST: "anmeldung", anmeldedienst.KOPF_DIENST_ALT: "anmeldung"}
+                          anmeldedienst.KOPF_DIENST: "anmeldung"}
 UNTERDIENST_INTERN = "X-Nur-Intern"                       # nennt der Unterdienst in Connection: hop-by-hop, bleibt drinnen
 
 
@@ -4078,6 +4185,113 @@ class AnmeldedienstWeitergeleiteteKopfzeilenTest(AnmeldedienstBasis):
         self.assertNotIn("Python", kopf.get("server", ""))         # die Server-Zeile des Unterdienstes verrät nichts, auch wenn er sie setzt
 
 
+class AnmeldesperreAufhebenTest(AnmeldedienstBasis):
+    """Z10: Aufheben einer Anmeldesperre nur durch Admins mit JSON von der eigenen Seite; abgelehnte Anfragen ändern nichts, die Liste nennt
+    weder Adressen noch Hashes, und die Anmeldung antwortet für bekannte und unbekannte Namen weiter gleich."""
+
+    WEG = "/anmeldedienst/admin/anmeldesperre-aufheben"
+
+    def sperren(self, name: str) -> None:
+        """So viele falsche Passwörter für name, bis die Sperre je Name greift."""
+        for _ in range(anmeldedienst.Sperre.GRENZE):
+            self.anmelden(name, "falsch-falsch")
+
+    def test_nur_admin_mit_json_von_der_eigenen_seite(self):
+        """Ohne Sitzung 401, Nicht-Admin und fremde Herkunft 403, Formular 415; danach bleibt die Sperre bestehen."""
+        self.starten("anna", "carl", "ben")
+        a = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
+        c = self.anmelden(self.ids["carl"], ad_passwort("carl"))[1]
+        self.sperren("ben")
+        ben = self.ids["ben"]
+        self.assertEqual(self.anfrage("POST", self.WEG, {"id": ben})[0], 401)
+        self.assertEqual(self.anfrage("POST", self.WEG, {"id": ben}, sitzung=c)[0], 403)
+        self.assertEqual(self.anfrage("POST", self.WEG, {"id": ben}, {"Origin": "http://boese.example"}, a)[0], 403)
+        self.assertEqual(self.anfrage("POST", self.WEG, {"id": ben}, {"Sec-Fetch-Site": "cross-site"}, a)[0], 403)
+        v = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        try:
+            v.request("POST", self.WEG, body=f"id={ben}", headers={"Content-Type": "application/x-www-form-urlencoded",
+                                                                "Cookie": f"{anmeldedienst.SITZUNG_COOKIE}={a}"})
+            self.assertEqual(v.getresponse().status, 415)
+        finally:
+            v.close()
+        self.assertEqual(self.anmelden("ben", ad_passwort("ben"))[0], 429)
+        status, _, text = self.anfrage("GET", "/anmeldedienst/personen", sitzung=a)
+        self.assertEqual(status, 200)
+        self.assertEqual([n["id"] for n in json.loads(text)["anmeldesperren"]["namen"]], [ben])
+        for geheim in (b"127.0.0.1", anmeldedienst.schluessel_hash("ben").encode()):
+            self.assertNotIn(geheim, text)
+
+    def test_anmeldung_verraet_keinen_namen(self):
+        """Nach der Sperre antworten bekannter und unbekannter Name gleich (Status und Körper), auch nachdem ein Admin eine andere Sperre aufhob."""
+        self.starten("anna", "ben")
+        a = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
+        for name in ("ben", "niemand", "carl"):
+            self.sperren(name)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.anfrage("POST", self.WEG, {"id": self.ids["anna"]}, sitzung=a)[0], 200)
+        antworten = [self.anfrage("POST", "/anmelden", {"benutzer": n, "passwort": "falsch-falsch"}) for n in ("ben", "niemand")]
+        self.assertEqual([(s, t) for s, _, t in antworten][0], [(s, t) for s, _, t in antworten][1])
+        self.assertEqual(antworten[0][0], 429)
+
+
+class AlteWegeAntwortenNicht(AnmeldedienstBasis):
+    """Seit 14.12.2026 ohne Brücke (Entscheidung des Entwicklers): die Wege unter dem alten Namen antworten wie jede unbekannte Adresse und
+    ändern nichts; die neuen Wege /anmeldedienst/… behalten alle Schutzregeln (Sitzung, Admin, eigene Seite, JSON-Kopf)."""
+
+    ALT = "/" + os.path.splitext(anmeldedienst.PERSONEN_DATEI_ALT)[0]   # der alte Name steht nur an dieser einen Stelle im Code
+
+    def test_alte_wege_wie_unbekannte_adresse(self):
+        """Mit und ohne Sitzung: Status wie /unbekannt…; die alte Admin-Aktion macht Ben nicht zum Admin, der alte Geräte-Weg gibt keinen Schlüssel."""
+        self.starten("anna", "ben")
+        a = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
+        faelle = (("POST", "/geraet", {"benutzer": "anna", "passwort": ad_passwort("anna"), "name": "Testgerät"}), ("GET", "/personen", None),
+                  ("POST", "/admin/rolle", {"id": self.ids["ben"], "admin": True}), ("GET", "/sitzungen", None), ("GET", ".css", None))
+        for methode, endung, daten in faelle:
+            for sitzung in ("", a):
+                alt = self.anfrage(methode, self.ALT + endung, daten, sitzung=sitzung)
+                unbekannt = self.anfrage(methode, "/unbekannt" + endung, daten, sitzung=sitzung)
+                self.assertEqual(alt[0], unbekannt[0], (methode, endung, bool(sitzung)))
+                self.assertNotIn(b"schluessel", alt[2])
+        liste = json.loads(self.anfrage("GET", "/anmeldedienst/personen", sitzung=a)[2])["personen"]
+        self.assertEqual([p["admin"] for p in liste if p["benutzer"] == "ben"], [False])
+
+    def test_liste_unter_altem_namen_gilt_nach_dem_start(self):
+        """Bestand mit der Liste unter altem Namen: Der Dienst startet, die Liste heißt danach anmeldedienst.json, Anna meldet sich mit ihrem
+        Passwort an, ein falsches Passwort bleibt 401."""
+        self.anlegen("anna")
+        alt = os.path.join(os.path.dirname(self.liste), anmeldedienst.PERSONEN_DATEI_ALT)
+        os.replace(self.liste, alt)
+        self.starten()
+        self.assertEqual((os.path.exists(alt), os.path.exists(self.liste)), (False, True))
+        self.assertEqual(self.anmelden(self.ids["anna"], ad_passwort("anna"))[0], 200)
+        self.assertEqual(self.anmelden(self.ids["anna"], "falsch-falsch")[0], 401)
+
+    def test_neue_wege_mit_allen_schutzregeln(self):
+        """GET /anmeldedienst/personen: ohne Sitzung 401, Nicht-Admin 403, Admin 200. POST /anmeldedienst/admin/rolle: fremde Seite 403,
+        ohne JSON-Kopf 415. Die 401 trägt nur den neuen Kopf des Dienstes."""
+        self.starten("anna", "ben")
+        a = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
+        b = self.anmelden(self.ids["ben"], ad_passwort("ben"))[1]
+        status, kopf, _ = self.anfrage("GET", "/anmeldedienst/personen")
+        self.assertEqual(status, 401)
+        self.assertEqual(kopf.get(anmeldedienst.KOPF_DIENST.lower()), anmeldedienst.KOPF_ANMELDUNG)
+        self.assertEqual([k for k in kopf if k.startswith("x-zeiterfassung-") and k != anmeldedienst.KOPF_DIENST.lower()], [])
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", sitzung=b)[0], 403)
+        self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", sitzung=a)[0], 200)
+        rolle = {"id": self.ids["ben"], "admin": True}
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/admin/rolle", rolle, {"Sec-Fetch-Site": "cross-site"}, a)[0], 403)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/admin/rolle", rolle, {"Origin": "http://boese.example"}, a)[0], 403)
+        v = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        try:
+            v.request("POST", "/anmeldedienst/admin/rolle", body=json.dumps(rolle), headers={"Content-Type": "text/plain",
+                                                                                          "Cookie": f"{anmeldedienst.SITZUNG_COOKIE}={a}"})
+            self.assertEqual(v.getresponse().status, 415)
+        finally:
+            v.close()
+        liste = json.loads(self.anfrage("GET", "/anmeldedienst/personen", sitzung=a)[2])["personen"]
+        self.assertEqual([p["admin"] for p in liste if p["benutzer"] == "ben"], [False])
+
+
 class AnmeldedienstEinmalCodeTest(AnmeldedienstBasis):
     """Fund hoch: Ein zurückgesetztes oder wiederhergestelltes Konto übernimmt nur, wer den Einmal-Code vom Admin hat."""
 
@@ -4089,7 +4303,7 @@ class AnmeldedienstEinmalCodeTest(AnmeldedienstBasis):
 
     def zuruecksetzen(self, kennung: str) -> str:
         """Admin setzt das Passwort zurück -> der Einmal-Code aus dem Kopf; die Antwort bleibt {"ok": true}."""
-        status, kopf, text = self.anfrage("POST", "/pfoertner/admin/passwort-zuruecksetzen", {"id": kennung}, sitzung=self.admin_sitzung())
+        status, kopf, text = self.anfrage("POST", "/anmeldedienst/admin/passwort-zuruecksetzen", {"id": kennung}, sitzung=self.admin_sitzung())
         self.assertEqual((status, json.loads(text)), (200, {"ok": True}))
         return kopf.get(anmeldedienst.CODE_KOPF.lower(), "")
 
@@ -4142,7 +4356,7 @@ class AnmeldedienstEinmalCodeTest(AnmeldedienstBasis):
         seinen Hash; ein zweites Zurücksetzen macht den ersten Code ungültig, nur der neue gilt."""
         self.starten("anna", "ben")
         erster = self.zuruecksetzen(self.ids["ben"])
-        status, kopf, text = self.anfrage("GET", "/pfoertner/personen", sitzung=self.admin_sitzung())
+        status, kopf, text = self.anfrage("GET", "/anmeldedienst/personen", sitzung=self.admin_sitzung())
         self.assertEqual(status, 200)
         self.assertNotIn(anmeldedienst.CODE_KOPF.lower(), kopf)
         for geheim in (erster, anmeldedienst.schluessel_hash(erster), "einmal_hash"):
@@ -4200,7 +4414,7 @@ class AnmeldedienstEinmalCodeTest(AnmeldedienstBasis):
         self.starten("anna")
         name = f"2026-11-18_1200_{anmeldedienst.neue_id([])}"
         os.makedirs(os.path.join(self.korb, name))
-        status, kopf, text = self.anfrage("POST", "/pfoertner/admin/papierkorb/zurueck", {"name": name, "benutzer": "eva"},
+        status, kopf, text = self.anfrage("POST", "/anmeldedienst/admin/papierkorb/zurueck", {"name": name, "benutzer": "eva"},
                                           sitzung=self.admin_sitzung())
         self.assertEqual((status, json.loads(text)), (200, {"ok": True}))
         code = kopf.get(anmeldedienst.CODE_KOPF.lower(), "")
@@ -4243,7 +4457,7 @@ class AnmeldedienstSperreJeAdresseTest(AnmeldedienstBasis):
         self.assertEqual(self.anmelden(self.ids["anna"], ad_passwort("anna"), AD_ADRESSE_B)[0], 200)
 
     def test_geraet_anmeldung_ebenso(self):
-        """Dasselbe für POST /pfoertner/geraet."""
+        """Dasselbe für POST /anmeldedienst/geraet."""
         self.starten("anna", proxy=AD_PROXY)
         for _ in range(anmeldedienst.Sperre.GRENZE):
             self.assertEqual(self.geraet("anna", "falsch-falsch", AD_ADRESSE_A), 401)
@@ -4423,7 +4637,7 @@ class AnmeldedienstGeraetVerraetNichtsTest(AnmeldedienstBasis):
         nach GRENZE Versuchen 429, die Person bleibt offen."""
         self.starten("anna")
         self.anlegen("dora", passwort=None)
-        status, kopf, text = self.anfrage("POST", "/pfoertner/geraet", {"benutzer": "dora", "passwort": "falsch-falsch", "name": "Testgerät"})
+        status, kopf, text = self.anfrage("POST", "/anmeldedienst/geraet", {"benutzer": "dora", "passwort": "falsch-falsch", "name": "Testgerät"})
         self.assertEqual((status, json.loads(text)), (401, {"fehler": anmeldedienst.TEXT_FALSCH}))
         for _ in range(anmeldedienst.Sperre.GRENZE - 1):
             self.assertEqual(self.geraet("dora", AD_NEU_PW), 401)
@@ -4462,6 +4676,18 @@ class AnmeldedienstRatenObergrenzeTest(AnmeldedienstBasis):
         for name in ("anna", "zufall@example.org"):
             self.verteilt_raten(lambda a: self.geraet(name, "falsch-falsch", a))
             self.assertEqual(self.geraet(name, "falsch-falsch", ad_adresse(99)), 429, name)
+
+    def test_gesamtsperre_verraet_keine_andere_schreibweise(self):
+        """Sicherheitsfund A1 (14.12.2026): Die Sperre über alle Adressen zählt je eingegebenem Namen. Nach verteiltem Raten auf die ID
+        antworten Benutzername derselben Person und ein unbekannter Name von neuer Adresse gleich (401), auf beiden Wegen; sonst
+        verriete 429, dass beide Namen zum selben Konto gehören."""
+        self.starten("anna", proxy=AD_PROXY)
+        self.verteilt_raten(lambda a: self.anmelden(self.ids["anna"], "falsch-falsch", a)[0])
+        self.assertEqual(self.anmelden(self.ids["anna"], "falsch-falsch", ad_adresse(99))[0], 429)
+        self.assertEqual(self.anmelden("anna", "falsch-falsch", ad_adresse(98))[0], 401)
+        self.assertEqual(self.anmelden("niemand", "falsch-falsch", ad_adresse(97))[0], 401)
+        self.assertEqual(self.geraet("anna", "falsch-falsch", ad_adresse(96)), 401)
+        self.assertEqual(self.geraet("niemand", "falsch-falsch", ad_adresse(95)), 401)
 
     def mit_marke(self, kennung: str, pw: str, adresse: str, marke: str) -> int:
         """Anmelden mit dem Cookie „bekannter Browser“ -> Status."""
@@ -4514,7 +4740,7 @@ class AnmeldedienstFestlegenOhneLastTest(AnmeldedienstBasis):
         self.starten("anna", "ben")
         status, wert = self.anmelden(self.ids["anna"], ad_passwort("anna"))
         self.assertEqual(status, 200)
-        _, kopf, _ = self.anfrage("POST", "/pfoertner/admin/passwort-zuruecksetzen", {"id": self.ids["ben"]}, sitzung=wert)
+        _, kopf, _ = self.anfrage("POST", "/anmeldedienst/admin/passwort-zuruecksetzen", {"id": self.ids["ben"]}, sitzung=wert)
         code = kopf.get(anmeldedienst.CODE_KOPF.lower(), "")
         gesperrt_beim_rechnen = []
         echt = anmeldedienst.passwort_hash
@@ -4567,7 +4793,7 @@ class AnmeldedienstNeuVerbindenTest(AnmeldedienstBasis):
         self.assertGreaterEqual(sum(ergebnisse) / len(ergebnisse), AD_ANTEIL_OK, ergebnisse)
 
     def test_viele_eigene_verbindungen_ohne_angriff(self):
-        """Ohne Not gilt keine Grenze je Gegenstelle: Hinter einem Proxy ohne PFOERTNER_PROXY kommt alles von einer Adresse."""
+        """Ohne Not gilt keine Grenze je Gegenstelle: Hinter einem Proxy ohne ANMELDEDIENST_PROXY kommt alles von einer Adresse."""
         self.starten()
         offen = []
         self.addCleanup(lambda: [s.close() for s in offen])
@@ -4579,7 +4805,7 @@ class AnmeldedienstNeuVerbindenTest(AnmeldedienstBasis):
 
 
 class AnmeldedienstProxyHinweisTest(unittest.TestCase):
-    """Nachprüfung (klein): Kommen Anfragen mit X-Forwarded-For, ist PFOERTNER_PROXY aber leer, steht das einmal im Protokoll."""
+    """Nachprüfung (klein): Kommen Anfragen mit X-Forwarded-For, ist ANMELDEDIENST_PROXY aber leer, steht das einmal im Protokoll."""
 
     @staticmethod
     def handler(proxy: str):
@@ -4591,7 +4817,7 @@ class AnmeldedienstProxyHinweisTest(unittest.TestCase):
         return h
 
     def test_hinweis_einmal(self):
-        """Ohne PFOERTNER_PROXY: genau ein Hinweis, auch bei mehreren Anfragen; die Adresse bleibt die Gegenstelle."""
+        """Ohne ANMELDEDIENST_PROXY: genau ein Hinweis, auch bei mehreren Anfragen; die Adresse bleibt die Gegenstelle."""
         h = self.handler("")
         with mock.patch.object(anmeldedienst, "print", create=True) as ausgabe:
             self.assertEqual(h._adresse(), "@127.0.0.1")
@@ -4599,7 +4825,7 @@ class AnmeldedienstProxyHinweisTest(unittest.TestCase):
         ausgabe.assert_called_once_with(anmeldedienst.TEXT_PROXY_FEHLT, flush=True)
 
     def test_kein_hinweis_mit_proxy(self):
-        """Mit PFOERTNER_PROXY kein Hinweis."""
+        """Mit ANMELDEDIENST_PROXY kein Hinweis."""
         with mock.patch.object(anmeldedienst, "print", create=True) as ausgabe:
             self.assertEqual(self.handler("127.0.0.1")._adresse(), "@" + AD_ADRESSE_A)
         ausgabe.assert_not_called()
@@ -4668,12 +4894,11 @@ class AnmeldedienstInternerAnschlussTest(AnmeldedienstBasis):
         self.addCleanup(dienst.shutdown)
         return dienst.server_address[1]
 
-    @staticmethod
-    def intern(port: int, methode: str, pfad: str, host: str = "") -> int:
-        """Anfrage an den internen Anschluss -> Status."""
+    def intern(self, port: int, methode: str, pfad: str, host: str = "") -> int:
+        """Anfrage an den internen Anschluss mit dem Token des Anmeldedienstes (D1: ohne Token 401) -> Status."""
         v = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         try:
-            v.request(methode, pfad, headers={"Host": host} if host else {})
+            v.request(methode, pfad, headers={"Authorization": f"Bearer {self.pf.intern_token}", **({"Host": host} if host else {})})
             return v.getresponse().status
         finally:
             v.close()
@@ -4741,7 +4966,7 @@ class AnmeldedienstAblehnungKommtAnTest(AnmeldedienstBasis):
 
 
 class AnmeldedienstUebernahmeAdminTest(AnmeldedienstBasis):
-    """Hinweis „Übersehen“: „!admin“ in PFOERTNER_UEBERNAHME macht nur die Person mit genau diesem Datenordner zum Admin, nicht wer
+    """Hinweis „Übersehen“: „!admin“ in ANMELDEDIENST_UEBERNAHME macht nur die Person mit genau diesem Datenordner zum Admin, nicht wer
     inzwischen den Benutzernamen übernommen hat (den kann jede Person selbst ändern)."""
 
     def uebernahme(self) -> str:
@@ -4750,7 +4975,7 @@ class AnmeldedienstUebernahmeAdminTest(AnmeldedienstBasis):
         return f"erik={os.path.join(self.tmp, 'uebernahme', 'erik')}{anmeldedienst.ADMIN_ZUSATZ}"
 
     def uebernehmen(self, eintrag: str) -> list:
-        """PFOERTNER_UEBERNAHME mit diesem Eintrag wie beim Start -> Meldungen."""
+        """ANMELDEDIENST_UEBERNAHME mit diesem Eintrag wie beim Start -> Meldungen."""
         return anmeldedienst.uebernehmen(self.liste, eintrag, [os.path.join(self.tmp, "uebernahme")])
 
     def test_admin_nur_fuer_den_eigenen_ordner(self):
@@ -5107,6 +5332,7 @@ class AblageSchreibNachweis(unittest.TestCase):
         import io
         import urllib.error
         ziel = sicherung.NetzZiel(self.adresse)
+        ziel.ankuendigung, ziel.schreib_schluessel = sicherung.ankuendigung_lesen({"salz": "00" * 16, "runden": sicherung.RUNDEN}), b"\x01" * 64   # mit Nachweis: ohne schickt ablegen nichts
 
         def antwort(koerper):
             """Liefert einen Ersatz für sicherung._oeffnen, der mit 403 und dem JSON-Körper antwortet."""
@@ -5691,6 +5917,34 @@ class FremdeDatenbank(unittest.TestCase):
         self.assertEqual(pruefung[0], "PRAGMA trusted_schema=OFF")
         self.assertLess(next(i for i, s in enumerate(pruefung) if "sqlite_master" in s), next(i for i, s in enumerate(pruefung) if "integrity_check" in s))
 
+    def aufbau(self, pfad: str) -> set:
+        """_pruefe_aufbau allein auf der Datei (ohne die späteren Prüfungen der Form). Rückgabe: Tabellennamen."""
+        con = sqlite3.connect(pfad)
+        try:
+            return dbmod._pruefe_aufbau(con)
+        finally:
+            con.close()
+
+    def test_fremder_index_schon_im_aufbau_abgelehnt(self):
+        """Härtung F4: _pruefe_aufbau nimmt nur die Indizes, die die App selbst anlegt (Name, Tabelle und SQL wie in einer frischen Datei),
+        nicht erst _form_fremd. Auch ein eigener Index, der in sqlite_master einer anderen Tabelle zugeschrieben ist, ist fremd."""
+        for name, sql in (("einfach", "CREATE INDEX i ON tag(ho);"), ("eindeutig", "CREATE UNIQUE INDEX u ON meta(v);"),
+                          ("ausdruck", "CREATE INDEX a ON tag(lower(notiz));"), ("teil", "CREATE INDEX p ON tag(ho) WHERE ho > 0;")):
+            with self.subTest(name):
+                pfad = self.datei(name + ".db", sql)
+                with self.assertRaises(dbmod.konfig.Meldung) as f:
+                    self.aufbau(pfad)
+                self.assertEqual(str(f.exception), dbmod.SICHERUNG_FREMD)
+                self.abgelehnt(pfad, dbmod.SICHERUNG_FREMD)
+        pfad = self.datei("fremde_tabelle.db")
+        con = sqlite3.connect(pfad)
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute("UPDATE sqlite_master SET tbl_name = 'meta' WHERE name = 'sqlite_autoindex_tag_1'")
+        con.commit()
+        con.close()
+        with self.assertRaises(dbmod.konfig.Meldung):
+            self.aufbau(pfad)
+
     def test_alte_sicherungen_bleiben_lesbar(self):
         from tests.test_altstand import SICHERUNG_1825, entschluesselt
         from tests.test_daten_kern import alte_db
@@ -5704,6 +5958,7 @@ class FremdeDatenbank(unittest.TestCase):
             f.write(entschluesselt(SICHERUNG_1825)[1])
         for pfad in (minimal, alte_db(os.path.join(self.t.name, "alt.db"), "INSERT INTO tag (datum, ho) VALUES ('2025-06-16', 480);"), v1825, self.datei("heute.db")):
             with self.subTest(os.path.basename(pfad)):
+                self.assertIn("tag", self.aufbau(pfad))
                 self.assertGreaterEqual(self.db.wiederherstellen(pfad, self.ordner)["tage"], 1)
 
 
@@ -6098,7 +6353,7 @@ class EintraegeImSynchronisierenGeprueft(unittest.TestCase):
 # ---- Quote-Ampel (A6, Team Quote): nur lesen, nie gemerkt (hängt von der Uhrzeit und der laufenden Uhr ab), keine internen Details. ----
 
 AMPEL_PFAD = "/api/quote/ampel"
-AMPEL_FELDER = {"stufe", "noetig", "noetig_min", "geplant", "geplant_min", "quote", "jetzt_rot", "grenze", "laeuft", "jahr"}   # „jahr“ seit Auftrag 29.11.2026 (Jahres-Ampel)
+AMPEL_FELDER = {"stufe", "noetig", "noetig_min", "geplant", "geplant_min", "quote", "jetzt_rot", "grenze", "laeuft", "jahr", "karte"}   # „jahr“ seit Auftrag 29.11.2026 (Jahres-Ampel), „karte“ seit 14.12.2026
 
 
 class QuoteAmpelRoute(unittest.TestCase):
@@ -6129,6 +6384,12 @@ class QuoteAmpelRoute(unittest.TestCase):
         status, text = self._anfrage("GET")
         self.assertEqual(status, 200)
         self.assertEqual(set(json.loads(text)), AMPEL_FELDER)
+
+    def test_karte_nur_feste_felder(self):
+        """Die Zahlen der Quote-Karte (Auftrag 14.12.2026) tragen nur die Felder der Routen Monat, HO-Rest und Jahr, nichts Internes."""
+        a = json.loads(self._anfrage("GET")[1])
+        self.assertEqual((set(a["karte"]), set(a["jahr"]["karte"])), ({"summe", "text", "rot", "monat_block", "monat_prognose"}, {"gesamt", "text", "rot", "jahr_prognose"}))
+        self.assertNotIn("elternzeit_liste", a["karte"]["summe"])
 
     def test_nie_gemerkt(self):
         """Die laufende Uhr ändert den Wert ohne Schreiben: der Pfad steht in NICHT_MERKEN und landet nicht im Zwischenspeicher."""
@@ -6838,7 +7099,7 @@ class Pruefung3HealthAnmeldedienst(unittest.TestCase):
                 self.assertIs(anmeldedienst.health_ausfuehrlich(gegenstelle, weiter, wer, True), soll)
 
     def test_ohne_eingetragenen_proxy_loopback_kurz(self):
-        """Runde 2: Ohne PFOERTNER_PROXY lässt sich ein Proxy auf demselben Gerät (Host-Netz, ohne Docker) nicht von innen unterscheiden:
+        """Runde 2: Ohne ANMELDEDIENST_PROXY lässt sich ein Proxy auf demselben Gerät (Host-Netz, ohne Docker) nicht von innen unterscheiden:
         dann auch Loopback nur kurz; Admins weiter ausführlich."""
         self.assertFalse(anmeldedienst.health_ausfuehrlich("127.0.0.1", False, None, False))
         self.assertFalse(anmeldedienst.health_ausfuehrlich("::1", False, None, False))
@@ -6867,7 +7128,7 @@ class Pruefung3HealthAnmeldedienst(unittest.TestCase):
         self.assertEqual(self._health("127.0.0.1")[1], self.VOLL)
 
     def test_loopback_ueber_proxy_kurz(self):
-        """Ein Proxy auf demselben Gerät kommt auch über Loopback: mit X-Forwarded-For, Forwarded, X-Real-IP oder als PFOERTNER_PROXY nur kurz."""
+        """Ein Proxy auf demselben Gerät kommt auch über Loopback: mit X-Forwarded-For, Forwarded, X-Real-IP oder als ANMELDEDIENST_PROXY nur kurz."""
         for kopf, proxy in (({"X-Forwarded-For": "203.0.113.5"}, "192.0.2.1"), ({"Forwarded": "for=203.0.113.5"}, "192.0.2.1"),
                             ({"X-Real-IP": "203.0.113.5"}, "192.0.2.1"), ({}, "127.0.0.1"), ({}, "")):
             with self.subTest(kopf=kopf, proxy=proxy):
@@ -6883,7 +7144,7 @@ class Pruefung3HealthAnmeldedienst(unittest.TestCase):
 
 
 class Pruefung3Runde2Anmeldedienst(unittest.TestCase):
-    """Runde 2: Notdienst des Anmeldedienstes mit denselben Schutzköpfen wie im Betrieb; Hinweis beim Start ohne PFOERTNER_PROXY."""
+    """Runde 2: Notdienst des Anmeldedienstes mit denselben Schutzköpfen wie im Betrieb; Hinweis beim Start ohne ANMELDEDIENST_PROXY."""
 
     def test_notdienst_schutzkoepfe_wie_im_betrieb(self):
         temp = tempfile.mkdtemp()
@@ -6906,7 +7167,7 @@ class Pruefung3Runde2Anmeldedienst(unittest.TestCase):
         self.assertEqual(r.getheader("Content-Security-Policy"), anmeldedienst.NOTDIENST_CSP)
 
     def test_start_ohne_proxy_meldet_hinweis(self):
-        """dienst(): ohne PFOERTNER_PROXY eine Zeile im Log (TEXT_PROXY_LEER), mit Proxy keine."""
+        """dienst(): ohne ANMELDEDIENST_PROXY eine Zeile im Log (TEXT_PROXY_LEER), mit Proxy keine."""
         for proxy, soll in (("", True), ("192.0.2.1", False)):
             with self.subTest(proxy=proxy):
                 pf = mock.Mock(proxy=proxy, hosts=["x"], personen={})
@@ -7148,11 +7409,24 @@ class AblageNurMitSchluesselUndGrenzen(unittest.TestCase):
         self.assertEqual((s, a["kennung"]), (403, sicherung.NACHWEIS_KENNUNG))
         self.assertFalse(os.path.isdir(os.path.join(self.daten, "abgleich")) and self.liegt())
 
+    def test_8793_wertet_keine_kekse_der_oberflaeche_aus(self):
+        """Sicherheitsfund F2 (14.12.2026): Auf dem Anschluss der Freigabe legte das Demo-Cookie an GET /api/ablage die Demo-Datenbank im
+        Datenordner an und befüllte sie. Dort wirken weder Demo-Cookie noch Akzentfarbe."""
+        with mock.patch.object(self.httpd.RequestHandlerClass, "nur_ablage", True), mock.patch.dict(anschluesse._freigabe, dienst=self.httpd), \
+                mock.patch.object(server.design, "setze") as setze:
+            v = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+            v.request("GET", "/api/ablage", headers={"Cookie": "ho_demo=1; ho_akzent_hex=ff0000"})
+            v.getresponse().read()
+            v.close()
+        self.assertFalse(os.path.exists(os.path.join(self.daten, "demo.db")))
+        setze.assert_not_called()
+
     def test_geraet_zeigt_die_meldung(self):
         """Das schreibende Gerät erkennt die Grenze an der Kennung (413 und 507): eigener Fehler mit ABLAGE_VOLL, keine Wiederholung."""
         import io
         import urllib.error
         ziel = sicherung.NetzZiel(self.adresse)
+        ziel.ankuendigung, ziel.schreib_schluessel = sicherung.ankuendigung_lesen({"salz": "00" * 16, "runden": sicherung.RUNDEN}), b"\x01" * 64   # mit Nachweis: ohne schickt ablegen nichts
         for status in (413, 507):
             fehler = urllib.error.HTTPError(self.adresse, status, "x", {}, io.BytesIO(json.dumps({"fehler": "egal", "kennung": sicherung.PLATZ_KENNUNG}).encode()))
             with self.subTest(status=status), mock.patch("daten.sicherung._oeffnen", side_effect=fehler), self.assertRaises(sicherung.PlatzFehler) as fall:
@@ -7343,6 +7617,20 @@ class RechteNurBesitzer(unittest.TestCase):
         os.chmod(pfad, 0o777)
         sicherung.rechte_schuetzen(self.ordner)
         self.assertEqual(0o600, os.stat(pfad).st_mode & 0o777)
+
+    def test_sicherungen_nur_fuer_besitzer(self):
+        """D2: Nachtsicherung (Db.sicherung), Kopie vor einem Schritt (Db._kopie) oder dem Synchronisieren (sync.vor_sync_sichern) und der Ordner „sicherung“ nur für den Besitzer, auch bei
+        offener umask 0o022 (Server-App ohne Anmeldedienst, rechte_schuetzen erfasst nur die oberste Ebene). Unter Windows in WSL."""
+        if os.name != "posix":
+            return in_wsl(self, WSL_FEHLT_POSIX)
+        from tests.vorlage import frisch
+        alt = os.umask(0o022)
+        self.addCleanup(os.umask, alt)
+        db = frisch(os.path.join(self.ordner, "daten", "zeiterfassung.db"))
+        ordner = os.path.join(self.ordner, "daten", "sicherung")
+        sync.vor_sync_sichern(db, os.path.dirname(ordner))          # legt den Ordner zuerst an
+        for pfad in (ordner, *glob.glob(os.path.join(ordner, sync.VOR_SYNC + "*")), db.sicherung(ordner), db._kopie("vor-test")):
+            self.assertEqual(0, os.stat(pfad).st_mode & 0o077, pfad)
 
 
 
@@ -8083,7 +8371,7 @@ class AnmeldenMitNameOderMailTest(AnmeldedienstBasis):
         self.assertNotIn("mail", anmeldedienst.mail_setzen(self.liste, self.ids["anna"], "")) # leer nimmt sie wieder weg
 
     def test_kaputtes_feld_mail_von_hand_stoert_nicht(self):
-        """Von Hand in pfoertner.json eingetragenes mail: kein Text wird übergangen (kein TypeError für alle), Großbuchstaben treffen trotzdem."""
+        """Von Hand in die Personenliste eingetragenes mail: kein Text wird übergangen (kein TypeError für alle), Großbuchstaben treffen trotzdem."""
         personen = [{"kennung": "a", "benutzer": "anna", "mail": ["x@example.org"]}, {"kennung": "b", "benutzer": "ben", "mail": {"a": 1}},
                     {"kennung": "c", "benutzer": "carla", "mail": "Carla@Example.ORG"}]
         self.assertEqual(anmeldedienst.person_zum_namen(personen, "ben")["kennung"], "b")
@@ -8097,7 +8385,7 @@ class AnmeldenMitNameOderMailTest(AnmeldedienstBasis):
         self.starten()
         self.assertNotIn("mail", anmeldedienst.personen_lesen(self.liste)[0])
         self.assertEqual(self.mit_name("ANNA", ad_passwort("anna")), 200)
-        status, _, text = self.anfrage("GET", "/pfoertner/personen", sitzung=self.anmelden(self.ids["anna"], ad_passwort("anna"))[1])
+        status, _, text = self.anfrage("GET", "/anmeldedienst/personen", sitzung=self.anmelden(self.ids["anna"], ad_passwort("anna"))[1])
         self.assertEqual((status, [p["mail"] for p in json.loads(text)["personen"]]), (200, ["", ""]))
 
     def test_anmelden_mit_name_oder_mail(self):
@@ -8182,18 +8470,18 @@ class AnmeldenMitNameOderMailTest(AnmeldedienstBasis):
         self.anlegen("carla@example.org", admin=False)
         self.starten()
         anna, ben = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1], self.anmelden(self.ids["ben"], ad_passwort("ben"))[1]
-        status, _, text = self.anfrage("POST", "/pfoertner/mail", {"mail": "Ben@Example.org"}, sitzung=ben)
+        status, _, text = self.anfrage("POST", "/anmeldedienst/mail", {"mail": "Ben@Example.org"}, sitzung=ben)
         self.assertEqual((status, json.loads(text)), (200, {"ok": True, "mail": "ben@example.org"}))
-        self.assertEqual(self.anfrage("POST", "/pfoertner/mail", {"mail": "CARLA@example.org"}, sitzung=ben)[0], 400)
-        self.assertEqual(self.anfrage("POST", "/pfoertner/mail", {"mail": "x@example.org"})[0], 401)
-        self.assertEqual(self.anfrage("POST", "/pfoertner/mail", {"mail": "x@example.org"}, {"Sec-Fetch-Site": "cross-site"}, ben)[0], 403)
-        self.assertEqual(self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["anna"], "mail": "x@example.org"}, sitzung=ben)[0], 403)
-        status, _, text = self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["ben"], "mail": "neu.ben@example.org"}, sitzung=anna)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/mail", {"mail": "CARLA@example.org"}, sitzung=ben)[0], 400)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/mail", {"mail": "x@example.org"})[0], 401)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/mail", {"mail": "x@example.org"}, {"Sec-Fetch-Site": "cross-site"}, ben)[0], 403)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/admin/mail", {"id": self.ids["anna"], "mail": "x@example.org"}, sitzung=ben)[0], 403)
+        status, _, text = self.anfrage("POST", "/anmeldedienst/admin/mail", {"id": self.ids["ben"], "mail": "neu.ben@example.org"}, sitzung=anna)
         self.assertEqual(status, 200, text)
-        liste = json.loads(self.anfrage("GET", "/pfoertner/personen", sitzung=anna)[2])["personen"]
+        liste = json.loads(self.anfrage("GET", "/anmeldedienst/personen", sitzung=anna)[2])["personen"]
         self.assertEqual({p["benutzer"]: p["mail"] for p in liste}["ben"], "neu.ben@example.org")
         self.assertEqual(self.mit_name("NEU.BEN@example.org", ad_passwort("ben")), 200)
-        self.assertEqual(self.anfrage("POST", "/pfoertner/admin/mail", {"id": self.ids["ben"], "mail": "<b>@example.org"}, sitzung=anna)[0], 400)
+        self.assertEqual(self.anfrage("POST", "/anmeldedienst/admin/mail", {"id": self.ids["ben"], "mail": "<b>@example.org"}, sitzung=anna)[0], 400)
 
     def test_neu_anlegen_mit_mail_verraet_keine_vergebene(self):
         self.anlegen("anna", mail=AD_MAIL)
@@ -8207,14 +8495,14 @@ class AnmeldenMitNameOderMailTest(AnmeldedienstBasis):
         self.assertIn('name="mail"', self.anfrage("GET", "/neu")[2].decode())
 
     def test_eigener_name_und_mail_ohne_aufzaehlung(self):
-        """Angemeldete erfahren über /pfoertner/mail und /pfoertner/benutzer nicht, ob es einen Namen oder eine Adresse schon gibt:
+        """Angemeldete erfahren über /anmeldedienst/mail und /anmeldedienst/benutzer nicht, ob es einen Namen oder eine Adresse schon gibt:
         Meldung wie beim Neu anlegen („kann man nicht nehmen“), jede Fehlanfrage zählt je Adresse, ab der Grenze 429."""
         self.anlegen("anna")
         self.anlegen("ben", admin=False, mail=AD_MAIL)
         self.starten()
         anna = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
-        for weg, feld, vergeben, text in (("/pfoertner/mail", "mail", AD_MAIL, anmeldedienst.TEXT_MAIL_NICHT_FREI),
-                                          ("/pfoertner/benutzer", "benutzer", "ben", anmeldedienst.TEXT_BENUTZER_NICHT_FREI)):
+        for weg, feld, vergeben, text in (("/anmeldedienst/mail", "mail", AD_MAIL, anmeldedienst.TEXT_MAIL_NICHT_FREI),
+                                          ("/anmeldedienst/benutzer", "benutzer", "ben", anmeldedienst.TEXT_BENUTZER_NICHT_FREI)):
             self.pf.sperre_neu_fehler = anmeldedienst.Sperre(2)
             status, _, antwort = self.anfrage("POST", weg, {feld: vergeben}, sitzung=anna)
             self.assertEqual((status, json.loads(antwort)["fehler"]), (400, text), weg)
@@ -8252,7 +8540,7 @@ class AnmeldedienstMailSicherheitTest(unittest.TestCase):
         with open(os.path.join(WURZEL_PROJEKT, "anmeldedienst", "anmeldedienst.py"), encoding="utf-8") as f:
             quelle = f.read()
         self.assertNotRegex(quelle, r'umgebung_wert\("(SMTP_|BASIS_URL)')
-        self.assertNotIn("PFOERTNER_SMTP", quelle)
+        self.assertNotIn("ANMELDEDIENST_SMTP", quelle)
         daten = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, daten, True)
         geheim = "smtp-sicherheit-9c1e"
@@ -8328,7 +8616,7 @@ class AnmeldedienstMailSicherheitTest(unittest.TestCase):
         self.assertIsNotNone(feld)
         self.assertNotIn("value=", feld.group(0))
         self.assertIn('autocomplete="off"', feld.group(0))             # fremdes Passwort: Browser füllt weder die eigene Anmeldung ein noch ein „starkes Passwort“ (Safari)
-        self.assertNotIn("PFOERTNER_SMTP", js)
+        self.assertNotIn("ANMELDEDIENST_SMTP", js)
 
     def test_smtp_felder_ohne_anmeldedaten_der_app(self):
         """N7: Benutzer und Passwort des SMTP-Servers bekommen weder die gespeicherte Anmeldung der App noch ein „starkes Passwort“: eigene
@@ -8372,3 +8660,307 @@ class AusweichenDesDienstes(unittest.TestCase):
             fremd.listen()
             with self.assertRaises(OSError):
                 server.erstellen(t, fremd.getsockname()[1], "127.0.0.1", "", "geheim")
+
+
+APP_ORDNER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app")
+ROUTER_DATEIEN = ("server.py", *(os.path.join("routen", n) for n in sorted(os.listdir(os.path.join(APP_ORDNER, "routen"))) if n.endswith(".py")))
+ROUTE_LITERAL = re.compile(r'r?"(/api/[^"]*[^"/])"')                # Pfade und Pfad-Muster; Präfixe mit „/“ am Ende sind keine eigene Route
+# Über die freigegebene Oberfläche (8794) gesperrt (CLAUDE.md „Grenzen“): App beenden, Browser-Wahl, Einrichtung des Synchronisierens (alles außer
+# Jetzt und Entscheiden), Wiederherstellen, Zurücksetzen und Update. Antwort 403 mit einer der FERN_MELDUNGEN, sonst 404 (Gegenprobe ohne fern).
+FERN_GESPERRT = {
+    ("POST", "/api/desktop/beenden"), ("PUT", "/api/desktop/browser"),
+    ("PUT", "/api/abgleich"), ("POST", "/api/abgleich/abmelden"), ("POST", "/api/abgleich/einlesen"), ("POST", "/api/abgleich/entfernen"),
+    ("POST", "/api/abgleich/handy-entfernen"), ("POST", "/api/abgleich/koppeln"), ("POST", "/api/abgleich/koppeln/annehmen"),
+    ("POST", "/api/abgleich/nachweis"), ("POST", "/api/abgleich/netz-bestaetigen"), ("POST", "/api/abgleich/passwort"),
+    ("POST", "/api/abgleich/server-abmelden"),
+    ("POST", "/api/sicherung/wiederherstellen"), ("POST", "/api/werkseinstellungen"),
+    ("PUT", "/api/update"), ("POST", "/api/update/installieren"), ("POST", "/api/update/pruefen"),
+}
+FERN_MELDUNGEN = {routen_sync.NUR_AM_RECHNER, "Wiederherstellen und Zurücksetzen gehen nur am Rechner, in der App dort."}
+# Gibt es in der Desktop-Fassung nicht (nur Handy, Web-App oder Server): an 8794 immer abgelehnt (404, beim Synchronisieren vorher die Fern-Sperre 403).
+OHNE_DESKTOP = {"/api/ablage", "/api/ablage/koppeln", "/api/abgleich/datei", "/api/handysicherung", "/api/handysicherung/jetzt",
+                "/api/handysicherung/passwort", "/api/handysicherung/wiederherstellen"}
+# Über 8794 bewusst erlaubt: Lesen, Zeiten, Regeln, Profile, Demo, Synchronisieren jetzt und Entscheiden. Neue Routen müssen hier oder oben stehen.
+FERN_ERLAUBT = {
+    "/api/abgleich/entscheiden", "/api/abgleich/jetzt", "/api/abschnitt", "/api/abschnitte", "/api/buero", "/api/demo", "/api/einrichtung",
+    "/api/familientage", "/api/feiertage", "/api/freizeit", "/api/freizeit/verlauf", "/api/gleitzeit", "/api/gleitzeit/verlauf", "/api/heute",
+    "/api/jahreswechsel", "/api/jahreswechsel/erledigt", "/api/konfig", "/api/konfig/vorschau", "/api/krank", "/api/krank/vorschau",
+    "/api/nachweiskopf", "/api/papierkorb", "/api/papierkorb/loeschen", "/api/papierkorb/wiederherstellen", "/api/planung",
+    "/api/planung/vorschau", "/api/profile", "/api/profile/import", "/api/profile/loeschen", "/api/profile/schalten", "/api/profile/wahl",
+    "/api/pruefen", "/api/pruefen/ignorieren", "/api/quote/ampel", "/api/rueckgaengig", "/api/rueckgaengig/ende", "/api/selbsttest",
+    "/api/sicherung", "/api/sicherung/info", "/api/sicherung/liste", "/api/startwerte", "/api/stempel", "/api/suche", "/api/tag", "/api/tage",
+    "/api/urlaub", "/api/version", "/api/zeitraeume", "/api/zutun",
+    r"/api/(?:monat|monatsnachweis|woche|jahr|horest|urlaub|krank|steuer|kalender|feiertage|gleitzeit/verlauf|kappung)/(\d{4})",
+    r"/api/abschnitt/(\d{1,9})", r"/api/export(\.json|\.csv)", r"/api/feiertage/(\d{4})", r"/api/gleitzeit/verlauf/(\d{4})",
+    r"/api/horest/(\d{4})/(\d{1,2})", r"/api/jahr/(\d{4})(\.pdf)?", r"/api/kalender(?:/(\d{4}))?\.ics", r"/api/kappung/(\d{4})",
+    r"/api/konfig/(\d{4}-\d{2}-\d{2})", r"/api/krank/(\d{4})", r"/api/monat/(\d{4})/(\d{1,2})(\.pdf|\.xlsx|\.csv)?",
+    r"/api/monatsnachweis/(\d{4})/(\d{1,2})(?:(/mit-zeiten)?\.(pdf|docx))?", r"/api/planung/([\d_,\-]+)\.ics",
+    r"/api/planung/(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})_(\w+)", r"/api/profile/(\d{1,3})\.json", r"/api/quote/ampel(?:/(\d{4})/(\d{1,2}))?",
+    r"/api/sicherung/davor/([\w.\-]+)", r"/api/steuer/(\d{4})(\.xlsx|\.pdf)?", r"/api/urlaub/(\d{4})", r"/api/woche/(\d{4})/(\d{1,2})",
+}
+
+
+def routen_im_router() -> set:
+    """Alle Pfade und Pfad-Muster unter /api/, die der Router (app/server.py und app/routen/*.py) kennt, aus dem Quelltext gelesen: Der Router ist eine Kette von
+    Abfragen, keine Tabelle. So fällt jede neue Route im Test FernAnschlussSperrt auf, bis sie eingeordnet ist."""
+    pfade = set()
+    for name in ROUTER_DATEIEN:
+        with open(os.path.join(APP_ORDNER, name), encoding="utf-8") as f:
+            pfade |= set(ROUTE_LITERAL.findall(f.read()))
+    return pfade
+
+
+class FernAnschlussSperrt(unittest.TestCase):
+    """Härtung F3 (14.12.2026): Über die freigegebene Oberfläche (8794, Handler.fern) lehnt die Desktop-Fassung jede Route ab, die laut CLAUDE.md
+    dort gesperrt ist. Die Routen kommen aus dem Router selbst; eine neue Route muss eingeordnet werden."""
+
+    def setUp(self):
+        """Desktop-Dienst mit leerem Wegwerf-Ordner, eingetragen als Dienst der Oberflächen-Freigabe, ohne Zugangsgeheimnis (hier zählt die Route)."""
+        umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "desktop", "HO_FENSTER": "", "HO_OHNE_UPDATE": "1"})
+        umgebung.start()
+        self.addCleanup(umgebung.stop)
+        ordner = tempfile.mkdtemp(dir=os.environ.get("TEMP"))
+        self.addCleanup(shutil.rmtree, ordner, True)
+        self.httpd, self.db = server.erstellen(ordner, 0, "127.0.0.1", "", "")
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.handler = self.httpd.RequestHandlerClass
+        self.beenden = mock.Mock()
+        for name, wert in (("beenden", self.beenden), ("update_jetzt", mock.Mock(side_effect=AssertionError("über 8794 gefragt")))):
+            p = mock.patch.object(self.handler, name, wert, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        eintrag = mock.patch.dict(anschluesse._oberflaeche, dienst=self.httpd)
+        eintrag.start()
+        self.addCleanup(eintrag.stop)
+
+    def frage(self, methode: str, pfad: str, fern: bool = True) -> tuple:
+        """Schickt eine Schreibanfrage, die sonst durchginge ({"bestaetigt": true}), über 8794 (fern) oder den eigenen Anschluss -> (Status, Meldung)."""
+        with mock.patch.object(self.handler, "fern", fern):
+            c = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+            try:
+                c.request(methode, pfad, body=json.dumps({"bestaetigt": True, "wahl": "standard"}).encode(), headers={"Content-Type": "application/json"})
+                r = c.getresponse()
+                return r.status, json.loads(r.read() or b"{}").get("fehler")
+            finally:
+                c.close()
+
+    def test_jede_route_ist_eingeordnet(self):
+        """Jeder Pfad des Routers steht in genau einer Liste: gesperrt, ohne Desktop oder erlaubt. Keine Liste nennt einen Pfad, den es nicht gibt."""
+        gesperrt = {p for _, p in FERN_GESPERRT}
+        listen = (gesperrt, OHNE_DESKTOP, FERN_ERLAUBT)
+        router = routen_im_router()
+        self.assertEqual(sorted(router - set().union(*listen)), [], "neue Route: in FERN_GESPERRT, OHNE_DESKTOP oder FERN_ERLAUBT eintragen")
+        self.assertEqual(sorted(set().union(*listen) - router), [], "Route gibt es nicht mehr")
+        self.assertEqual(sum(map(len, listen)), len(set().union(*listen)), "Pfad in mehr als einer Liste")
+
+    def test_gesperrte_routen_lehnt_8794_ab(self):
+        """Gesperrte Route über 8794: 403 mit der Meldung der Fern-Sperre, oder 404, wo sie am eigenen Anschluss durchgeht. Nichts wird ausgeführt."""
+        for methode, pfad in sorted(FERN_GESPERRT):
+            with self.subTest(methode=methode, pfad=pfad):
+                status, meldung = self.frage(methode, pfad)
+                if status == 404:
+                    self.assertNotEqual(self.frage(methode, pfad, fern=False)[0], 404, "404 nicht wegen der Fern-Sperre")
+                else:
+                    self.assertEqual((status, meldung in FERN_MELDUNGEN), (403, True), meldung)
+        time.sleep(0.6)                                       # beenden käme verzögert (threading.Timer 0.4 s); nur die Gegenprobe darf es auslösen
+        self.assertEqual(self.beenden.call_count, 1)
+
+    def test_routen_ohne_desktop_an_8794_nicht_gefunden(self):
+        """Routen, die es in der Desktop-Fassung nicht gibt, lehnt 8794 für jede schreibende Methode ab (404 oder die Fern-Sperre 403)."""
+        for pfad in sorted(OHNE_DESKTOP):
+            for methode in ("POST", "PUT", "DELETE"):
+                with self.subTest(methode=methode, pfad=pfad):
+                    self.assertIn(self.frage(methode, pfad)[0], (403, 404))
+
+
+class WerteNurMaskiertInsHtml(unittest.TestCase):
+    """F5 (Bericht I5): Werte vom Server gehen in Tagblatt, Urlaubsplan, Jahr, Monat und Spielraum nur maskiert (esc) oder als Zahl ins HTML,
+    auch wo der Server heute nur Zahlen, Formate oder feste Arten liefert (Schutz, falls sich das einmal ändert)."""
+
+    # Datei -> (Ausdrücke, die vorkommen müssen; rohe Ausdrücke, die nicht mehr vorkommen dürfen)
+    STELLEN = {
+        ("bausteine", "tagblatt.js"): (
+            ['value="${esc(z.ho)}"', 'value="${esc(z.dst)}"', 'value="${esc(z.kommen || "")}"', 'value="${esc(z.gehen || "")}"',
+             'value="${esc(z.kommen ? z.pause_gebucht ?? z.pause : "")}"', "HO ${esc(z.ho)}", "Büro ${esc(z.dst)}",
+             'a-${esc(z.art)}">${esc(ARTEN[z.art])}', 'data-d="${esc(z.datum)}"', "<b>${esc(z.tag)}</b><small>${esc(z.wt)}</small>"],
+            ['value="${z.ho}"', 'value="${z.dst}"', 'value="${z.kommen || ""}"', 'value="${z.gehen || ""}"', "HO ${z.ho}", "Büro ${z.dst}",
+             "a-${z.art}", "${ARTEN[z.art]}", 'data-d="${z.datum}"', "<b>${z.tag}</b>", "<small>${z.wt}</small>"]),
+        ("seiten", "urlaub.js"): (
+            ["<b>${esc(planBereich(x))}</b><br><small>${esc(x.titel)} · ${esc(tage(x.tage))}</small>"],
+            ["<b>${planBereich(x)}</b>", "<small>${x.titel}"]),
+        ("seiten", "jahr.js"): (
+            ["#/monat/${jahr}/${+m.monat}", "<span>${esc(m.name.slice(0, 3))}</span>"],
+            ["${m.monat}\"", "<span>${m.name.slice(0, 3)}</span>"]),
+        ("seiten", "monat.js"): (
+            ['esc(`${m.name} ${m.jahr}`)', "${esc(t.ho)}\\u00a0HO · ${esc(t.dst)}\\u00a0Büro", "Ist-Zeit ${esc(t.ist)}", "<b>${esc(m.name)}</b>"],
+            ['"monat", `${m.name} ${m.jahr}`', "${t.ho}\\u00a0HO", "Ist-Zeit ${t.ist}", "<b>${m.name}</b>"]),
+        ("seiten", "horest.js"): (
+            ["</span>${esc(b.titel)}</h2>", "${esc(b.ho)}\\u00a0HO", "${esc(b.dst)}\\u00a0B", "Gearbeitet ${esc(b.ist)}"],
+            ["</span>${b.titel}</h2>", "${b.ho}\\u00a0HO", "${b.dst}\\u00a0B", "Gearbeitet ${b.ist}"]),
+    }
+
+    def test_stellen_maskiert(self):
+        """Jede Stelle aus F5 steht nur in der maskierten Form im Quelltext."""
+        for (ordner, datei), (muss, nie) in self.STELLEN.items():
+            with open(os.path.join(WURZEL_PROJEKT, "app", "web", ordner, datei), encoding="utf-8") as f:
+                js = f.read()
+            for ausdruck in muss:
+                with self.subTest(datei=datei, muss=ausdruck):
+                    self.assertIn(ausdruck, js)
+            for ausdruck in nie:
+                with self.subTest(datei=datei, nie=ausdruck):
+                    self.assertNotIn(ausdruck, js)
+
+
+ROUTEN_ORDNER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "routen")
+GET_ABFRAGEN = {"/api/suche": "?von=2026-03-01&bis=2026-03-31", "/api/gleitzeit/verlauf": "?von=2026-03-01&bis=2026-03-31"}   # Pflichtangaben dieser Routen
+GET_DAVOR = "vor-wiederherstellung-2026-03-02_12-00.db"           # ein Stand vor dem Wiederherstellen, damit GET /api/sicherung/davor/<Name> liest
+# Ohne 200 im Test, aber mit abgerufen: /api/handysicherung/datei/<Name> braucht eine Sicherung mit Passwort (eigene Tests der Handy-Sicherung),
+# /api/ablage/<Name> einen Lese-Nachweis, /api/ablage/koppeln den Anschluss 8793 mit laufendem Code. Gewollte Ausnahme: Beide zählen Abrufe und
+# Fehlversuche gegen Raten, nur im Speicher (lesen_pruefen, KOPPEL_ABRUFE), nie in Datenbank oder geraet.json.
+# Routen, die mit GET nie 200 liefern dürfen oder im Test nicht können; alle anderen müssen ihren Lesepfad mindestens einmal durchlaufen.
+GET_OHNE_200 = {
+    r"/api/abschnitt/(\d{1,9})": "nur DELETE",
+    r"/api/konfig/(\d{4}-\d{2}-\d{2})": "nur DELETE",
+    r"/api/planung/(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})_(\w+)": "nur DELETE",
+    "/api/abgleich/datei": "nur die Web-App ohne Server mit eingerichtetem Synchronisieren",
+}
+GET_PLATTFORMEN = ("server", "desktop", "android", "browser")    # Routen hängen teils an der Fassung (Handy-Sicherung, Sync-Datei)
+GET_KEKSE = ("", "ho_demo=1")                                      # echte Datenbank und Demo: auch die Demo darf die echte nicht ändern
+# Je Muster einer Route mit Platzhaltern (re.fullmatch in app/routen) eine Beispieladresse; eine neue Route ohne Beispiel macht den Test rot.
+GET_BEISPIELE = {
+    r"/api/monat/(\d{4})/(\d{1,2})(\.pdf|\.xlsx|\.csv)?": ("/api/monat/2026/3", "/api/monat/2026/3.pdf", "/api/monat/2026/3.xlsx", "/api/monat/2026/3.csv"),
+    r"/api/quote/ampel(?:/(\d{4})/(\d{1,2}))?": ("/api/quote/ampel", "/api/quote/ampel/2026/3"),
+    r"/api/jahr/(\d{4})(\.pdf)?": ("/api/jahr/2026", "/api/jahr/2026.pdf"),
+    r"/api/horest/(\d{4})/(\d{1,2})": ("/api/horest/2026/3",),
+    r"/api/gleitzeit/verlauf/(\d{4})": ("/api/gleitzeit/verlauf/2026",),
+    r"/api/krank/(\d{4})": ("/api/krank/2026",),
+    r"/api/steuer/(\d{4})(\.xlsx|\.pdf)?": ("/api/steuer/2026", "/api/steuer/2026.xlsx", "/api/steuer/2026.pdf"),
+    r"/api/abschnitt/(\d{1,9})": ("/api/abschnitt/1",),
+    r"/api/feiertage/(\d{4})": ("/api/feiertage/2026",),
+    r"/api/kappung/(\d{4})": ("/api/kappung/2026",),
+    r"/api/profile/(\d{1,3})\.json": ("/api/profile/0.json", "/api/profile/1.json"),
+    r"/api/konfig/(\d{4}-\d{2}-\d{2})": ("/api/konfig/2026-03-02",),
+    r"/api/planung/([\d_,\-]+)\.ics": ("/api/planung/2026-01-01_2026-12-31.ics",),
+    r"/api/kalender(?:/(\d{4}))?\.ics": ("/api/kalender.ics", "/api/kalender/2026.ics?ansehen=1"),
+    r"/api/export(\.json|\.csv)": ("/api/export.json", "/api/export.csv"),
+    r"/api/monatsnachweis/(\d{4})/(\d{1,2})(?:(/mit-zeiten)?\.(pdf|docx))?": ("/api/monatsnachweis/2026/3", "/api/monatsnachweis/2026/3.pdf",
+                                                                           "/api/monatsnachweis/2026/3/mit-zeiten.docx"),
+    r"/api/sicherung/davor/([\w.\-]+)": ("/api/sicherung/davor/" + GET_DAVOR,),
+    r"/api/urlaub/(\d{4})": ("/api/urlaub/2026",),
+    r"/api/woche/(\d{4})/(\d{1,2})": ("/api/woche/2026/10",),
+    r"/api/planung/(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})_(\w+)": ("/api/planung/2026-03-02_2026-03-06_urlaub",),
+}
+
+
+def _get_pfade_im_router() -> set:
+    """Feste Pfade, die app/routen in einer Bedingung zusammen mit „GET“ prüft (if m == "GET" and p == …, p == … and m in ("GET", …))."""
+    import ast
+    pfade = set()
+    for name in sorted(os.listdir(ROUTEN_ORDNER)):
+        if not name.endswith(".py"):
+            continue
+        with open(os.path.join(ROUTEN_ORDNER, name), encoding="utf-8") as f:
+            quelle = f.read()
+        for knoten in ast.walk(ast.parse(quelle)):
+            if isinstance(knoten, ast.If) and '"GET"' in (ast.get_source_segment(quelle, knoten.test) or ""):
+                pfade |= {k.value for k in ast.walk(knoten.test) if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                          and (k.value.startswith("/api/") or k.value == "/health")}
+    return pfade
+
+
+def _routen_im_router() -> tuple:
+    """Liest die Routen aus dem Quelltext von app/routen: feste Pfade (Texte ab „/api/“ und „/health“) und Muster (solche Texte mit „(“, aus
+    re.fullmatch oder re.compile) -> (Pfade, Muster)."""
+    import ast
+    pfade, muster = set(), set()
+    for name in sorted(os.listdir(ROUTEN_ORDNER)):
+        if not name.endswith(".py"):
+            continue
+        with open(os.path.join(ROUTEN_ORDNER, name), encoding="utf-8") as f:
+            baum = ast.parse(f.read())
+        for knoten in ast.walk(baum):
+            if isinstance(knoten, ast.Constant) and isinstance(knoten.value, str) and (knoten.value.startswith("/api/") or knoten.value == "/health"):
+                (muster if "(" in knoten.value else pfade).add(knoten.value)
+    return pfade, muster
+
+
+def _stand(ordner: str) -> dict:
+    """Fingerabdruck aller Dateien im Datenordner: Datenbanken als SQL-Abzug (unabhängig von WAL und Seitenlage), alles andere (geraet.json …) als Bytes."""
+    stand = {}
+    for wurzel, _, dateien in os.walk(ordner):
+        for name in dateien:
+            if name.endswith(("-wal", "-shm", "-journal")):
+                continue
+            pfad = os.path.join(wurzel, name)
+            if name.endswith(".db"):
+                with contextlib.closing(sqlite3.connect(pfad)) as c:
+                    inhalt = "\n".join(c.iterdump()).encode("utf-8")
+            else:
+                with open(pfad, "rb") as f:
+                    inhalt = f.read()
+            stand[os.path.relpath(pfad, ordner)] = hashlib.sha256(inhalt).hexdigest()
+    return stand
+
+
+class GetAendertNichts(unittest.TestCase):
+    """Härtung R5 (14.12.2026): Keine GET-Route ändert Daten. Jede Route des Routers (aus dem Quelltext abgeleitet) wird gegen eine
+    Wegwerf-Datenbank mit Demo-Daten abgerufen; Datenbank-Inhalt und alle Dateien im Datenordner (auch geraet.json) bleiben gleich."""
+
+    def setUp(self):
+        """Dienst in einem Wegwerf-Ordner, Datenbank mit fester Demo befüllt."""
+        from daten import demo, konfig
+        vorlage.server_starten(self)
+        self.addCleanup(konfig.zuruecksetzen)
+        demo.befuellen(self.db, date.today(), samen=1)
+        os.makedirs(os.path.join(self.ordner, "sicherung"), exist_ok=True)
+        shutil.copyfile(os.path.join(self.ordner, "zeiterfassung.db"), os.path.join(self.ordner, "sicherung", GET_DAVOR))
+
+    def _get(self, pfad: str, keks: str = "") -> int:
+        """GET pfad ohne Körper, mit Cookie keks -> Status (Inhalt gelesen und verworfen)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        try:
+            c.request("GET", pfad, headers={"Cookie": keks} if keks else {})
+            r = c.getresponse()
+            r.read()
+            return r.status
+        finally:
+            c.close()
+
+    def test_jedes_muster_hat_beispiele(self):
+        """Neue Route mit Platzhaltern: Beispiel in GET_BEISPIELE nachtragen, damit der Wächter sie mitprüft."""
+        _, muster = _routen_im_router()
+        self.assertTrue(muster)
+        self.assertEqual(muster - set(GET_BEISPIELE), set())
+        for m, beispiele in GET_BEISPIELE.items():
+            for b in beispiele:
+                self.assertRegex(b.partition("?")[0], "^" + m + "$")
+
+    def test_keine_get_route_aendert_daten(self):
+        """Stand vor und nach jedem GET gleich, in jeder Fassung, mit und ohne Demo; welche Route etwas ändert, steht in der Meldung.
+        Jede GET-Route läuft mindestens einmal mit 200 (sonst prüfte der Wächter nur die Ablehnung), außer GET_OHNE_200."""
+        pfade, _ = _routen_im_router()
+        self.assertIn("/api/heute", pfade)
+        adressen = [pfad + GET_ABFRAGEN.get(pfad, "") for pfad in sorted(pfade)] + [b for bs in GET_BEISPIELE.values() for b in bs]
+        ok = set()
+        self._get("/api/heute", "ho_demo=1")     # Ausnahme: Der erste Abruf mit Demo legt die Demo-Datenbank an und befüllt sie (Wegwerf-Daten)
+        for plattform in GET_PLATTFORMEN:
+            with mock.patch.dict(os.environ, {"HO_PLATTFORM": plattform}):
+                for keks in GET_KEKSE:
+                    for adresse in adressen:
+                        self.httpd.RequestHandlerClass.antworten.clear()     # gemerkte Antworten hängen nicht an der Fassung: jede Route wirklich ausführen
+                        vorher = _stand(self.ordner)
+                        with self.subTest(plattform=plattform, keks=keks, adresse=adresse):
+                            status = self._get(adresse, keks)
+                            self.assertLess(status, 500)
+                            nachher = _stand(self.ordner)
+                            self.assertEqual(nachher, vorher)     # geänderte, neue und gelöschte Dateien
+                        if status == 200:
+                            ok.add(adresse.partition("?")[0])
+        alle = _get_pfade_im_router() | set(GET_BEISPIELE)
+        self.assertEqual(set(GET_OHNE_200) - alle, set())           # keine veraltete Ausnahme
+        erwartet = alle - set(GET_OHNE_200)
+        erreicht = {m for m in erwartet if m in ok or "(" in m and any(re.fullmatch(m, o) for o in ok)}
+        self.assertEqual(erwartet - erreicht, set())

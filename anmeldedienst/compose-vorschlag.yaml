@@ -4,7 +4,7 @@
 # auf 127.0.0.1:8101, 8102 …). Neue Personen legen sich auf der Anmeldeseite selbst an; ihre Daten liegen dann in /ablage/personen/<id>.
 services:
   zeiterfassung:
-    image: python:3.15-slim
+    image: python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
     container_name: zeiterfassung
     labels:
       - wud.tag.include=^3\.15-slim$$
@@ -23,36 +23,38 @@ services:
     ports:
       # Anmeldedienst (mit Anmeldung): Ziel des Proxys für alle Namen und die Notfall-Wege
       - "127.0.0.1:8100:8000"
-      # interner Anschluss einer Person ohne Anmeldung (z. B. Home Assistant), nur auf dem Gerät selbst erreichbar; gibt nur /health, /api/heute und /api/version heraus
+      # interner Port einer Person ohne Anmeldung, nur mit Token (ANMELDEDIENST_INTERN_TOKEN; z. B. Home Assistant), nur auf dem Gerät selbst erreichbar; gibt nur /health, /api/heute und /api/version heraus
       # Den Anschluss bekommt nur, wen ein Admin mit "person-anlegen <name> ... --intern 8099" einträgt (über "Neu anlegen" gibt es keinen). Nicht gebraucht: Zeile löschen.
       - "127.0.0.1:8099:8099"
     environment:
       - TZ=Europe/Berlin
       - PYTHONUNBUFFERED=1
       - PYTHONDONTWRITEBYTECODE=1
-      - PFOERTNER_DATEN=/data
-      - PFOERTNER_APP=/app/server.py
+      - ANMELDEDIENST_DATEN=/data
+      - ANMELDEDIENST_APP=/app/server.py
       # Datenordner neuer Personen (je Person ein Unterordner <id>) und Daten gelöschter Personen: beide im selben Mount /ablage,
       # dann ist das Verschieben in den Papierkorb ein Umbenennen (atomar). Zwei getrennte Mounts gelten als zwei Geräte: dann wird kopiert.
-      - PFOERTNER_PERSONEN=/ablage/personen
-      - PFOERTNER_PAPIERKORB=/ablage/papierkorb
+      - ANMELDEDIENST_PERSONEN=/ablage/personen
+      - ANMELDEDIENST_PAPIERKORB=/ablage/papierkorb
       # Adresse, von der der Proxy den Anmeldedienst erreicht: nur von dort gilt X-Forwarded-For für Sperren und Ratenbegrenzung.
       # Ohne sie zählen alle Anfragen über den Proxy als eine Adresse.
-      # - PFOERTNER_PROXY=<proxy-ip>
+      # - ANMELDEDIENST_PROXY=<proxy-ip>
       # freiwillig: Profile (*.json), die jede neue Person zusätzlich bekommt; ohne diese Zeile nur das Voreinstellungs-Profil der App
-      # - PFOERTNER_PROFILE=/profile-vorlage
+      # - ANMELDEDIENST_PROFILE=/profile-vorlage
       # alle Wege zum Anmeldedienst: alle Namen über den Proxy, die Notfall-Wege, die Gesundheitsprüfung und der lokale Anschluss.
       # Der Anmeldedienst prüft die Liste selbst und gibt sie an die Dienste weiter (dort kommt der interne Anschluss dazu).
       # Leer: nur IP-Adressen und localhost; jeder andere Name bekommt 421 „Unbekannte Adresse“.
       - HO_HOSTS=<anna>.example,<ben>.example,<server-ip>:<notfall-port-1>,<server-ip>:<notfall-port-2>,127.0.0.1:8000,127.0.0.1:8100
-      # Cookies immer mit Secure, weil der Proxy nur HTTPS anbietet (sonst entscheidet X-Forwarded-Proto, und nur vom PFOERTNER_PROXY)
-      - PFOERTNER_SICHER=1
+      # Cookies immer mit Secure, weil der Proxy nur HTTPS anbietet (sonst entscheidet X-Forwarded-Proto, und nur vom ANMELDEDIENST_PROXY)
+      - ANMELDEDIENST_SICHER=1
       # Docker leitet Anschlüsse an die Netzadresse des Containers, nicht an sein 127.0.0.1: Der interne Anschluss lauscht deshalb im Container
       # auf allen Adressen, nach außen bleibt er durch 127.0.0.1:8099 auf das Gerät begrenzt. Vertretbar, weil in diesem Compose-Projekt nur dieser
       # eine Container läuft und er sein Netz mit niemandem teilt (Entscheidung 18.11.2026).
-      - PFOERTNER_INTERN_HOST=0.0.0.0
-      # Es darf kein weiterer Container in dieses Netz (die internen Anschlüsse reichen /api/heute ohne Anmeldung durch). Wer es genauer will,
-      # setzt zusätzlich PFOERTNER_INTERN_TOKEN: Dann verlangen die internen Anschlüsse den Kopf Authorization: Bearer <Token>.
+      - ANMELDEDIENST_INTERN_HOST=0.0.0.0
+      # Die internen Anschlüsse verlangen immer den Kopf Authorization: Bearer <Token> (seit 14.12.2026, D1: mit Docker Engine vor 28 erreicht
+      # ein Nachbar im LAN <container-ip>:8099 sonst direkt). Token für die Hausautomation in der .env setzen; leer erzeugt der Dienst beim
+      # Start ein zufälliges nur im Speicher, dann bleibt der interne Anschluss für alle zu.
+      - ANMELDEDIENST_INTERN_TOKEN=${ANMELDEDIENST_INTERN_TOKEN:-}
     volumes:
       - <ablage>/anmeldedienst-daten:/data
       # ein Mount mit den Unterordnern personen und papierkorb

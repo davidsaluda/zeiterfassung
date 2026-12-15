@@ -37,10 +37,11 @@ class JahresAmpelKern(unittest.TestCase):
     """bericht.quote_ampel liefert zusätzlich „jahr“: dieselbe Rechnung über das ganze Jahr bis 31.12."""
 
     def test_felder_monat_bleiben_jahr_kommt_dazu(self):
-        """Die Felder des Monats bleiben oben (alte Antwort-Form), das Jahr steht unter „jahr“ mit denselben Feldern ohne laeuft."""
+        """Die Felder des Monats bleiben oben (alte Antwort-Form), das Jahr steht unter „jahr“ mit denselben Feldern ohne laeuft; je Zeitraum
+        kommt „karte“ dazu (Auftrag 14.12.2026, E2: additiv)."""
         a = bericht.quote_ampel(_db(self), datetime(2037, 3, 16, 8, 0))
-        self.assertEqual(set(a), MONAT_FELDER | {"jahr"})
-        self.assertEqual(set(a["jahr"]), JAHR_FELDER)
+        self.assertEqual(set(a), MONAT_FELDER | {"jahr", "karte"})
+        self.assertEqual(set(a["jahr"]), JAHR_FELDER | {"karte"})
 
     def test_letzter_arbeitstag_des_jahres(self):
         """Mi 30.12.2037 morgens (Silvester ist ab Werk frei), HO am 28. und 29.12. (960): Rest nur der 30. = 480; gesamt 1440, Grenze 1152;
@@ -129,10 +130,11 @@ class JahresAmpelKern(unittest.TestCase):
         self.assertNotEqual(bericht.quote_ampel(db, datetime(2037, 12, 7, 8, 0))["jahr"]["stufe"], regeln.AMPEL_GRUEN)
 
     def test_ohne_modus_grenze_bleibt_leer(self):
-        """Modus ohne Grenze: Antwort wie bisher nur {"stufe": ""} (kein Jahr)."""
+        """Modus ohne Grenze: keine Ampel-Stufe, weder im Monat noch im Jahr; seit Auftrag 14.12.2026 (E2) nur die Zahlen der Karten."""
         db = _db(self)
         konfig.setzen({"ho_modus": "ohne"})
-        self.assertEqual(bericht.quote_ampel(db, datetime(2037, 3, 16, 8, 0)), {"stufe": ""})
+        a = bericht.quote_ampel(db, datetime(2037, 3, 16, 8, 0))
+        self.assertEqual((set(a), a["stufe"], set(a["jahr"]), a["jahr"]["stufe"]), ({"stufe", "karte", "jahr"}, "", {"stufe", "karte"}, ""))
 
 
 class AmpelAndererZeitraum(unittest.TestCase):
@@ -191,17 +193,18 @@ class Oberflaeche(unittest.TestCase):
 
     def test_ampel_steht_ueber_dem_ring_auf_monat_und_jahr(self):
         """Seiten Monat und Jahr: seit Plan 09.12.2026 (D2) steht die Ampel im Kopf neben dem Ring (Titel-Teil von quoteKopfHtml)."""
-        monat = block(lesen("seiten/monat.js"), "async function seiteMonat(")
+        monat = block(lesen("seiten/monat.js"), "function monatKopfHtml(")   # Kopf eigene Funktion, auch für den Takt (Auftrag 14.12.2026)
         self.assertLess(monat.index("quoteKopfHtml("), monat.index("quoteAmpelHtml("))
-        jahr = block(lesen("seiten/jahr.js"), "async function seiteJahr(")
+        jahr = block(lesen("seiten/jahr.js"), "const jahrKopfHtml =")
         self.assertLess(jahr.index("quoteKopfHtml("), jahr.index("quoteAmpelHtml("))
 
     def test_jede_ampel_bekommt_ihren_wert(self):
-        """quoteAmpelLaufend setzt nicht mehr alle Ampeln auf den Monat: jede Ampel trägt Art und Zeitraum (data-ampel, data-zeitraum)."""
+        """Jede Ampel trägt Art und Zeitraum (data-ampel, data-zeitraum); seit Auftrag 14.12.2026 zeichnet der Takt die Teile der Seite neu
+        (quoteLiveZeichnen), jede Ampel aus quoteAmpelHtml mit ihrer Art."""
         js = lesen("bausteine/quote_ampel.js")
         self.assertIn("data-ampel=", js)
         self.assertIn("data-zeitraum=", js)
-        self.assertIn("dataset.ampel", block(js, "async function quoteAmpelLaufend("))
+        self.assertIn("quoteLiveZeichnen()", block(js, "async function quoteAmpelLaufend("))
 
 
 @MIT_NODE

@@ -42,7 +42,7 @@ ANSCHLUSS = "anschluss"
 DESKTOP_ANSCHLUSS = 8796                                    # neben 8793/8794 (Freigaben) und 8795 (Android), außerhalb der Ports, die Windows frei vergibt
 ANSCHLUSS_MIN, ANSCHLUSS_MAX = 1024, 65535
 FREIGABEN = (8793, 8794)                                    # feste Ports der Freigaben (routen/anschluesse.py), nie für das Fenster
-# Startgröße des App-Fensters (N9, 12.12.2026), in logischen Pixeln wie pywebview: Die Übersicht zeigt Heute, Woche und Gleitzeit erst ab
+# Startgröße des App-Fensters (N9, 12.12.2026), in logischen Pixeln wie pywebview: Der Live-Stand zeigt Heute, Woche und Gleitzeit erst ab
 # UEBERSICHT_DREI_KACHELN Breite der Inhaltsspalte nebeneinander (start.css, Container „uebersicht“, --start-kennzahlen:3). Daneben liegen Seitenleiste,
 # Ränder (328 px, gemessen in Chrome) und die freigehaltene Rinne des Scrollbalkens (17 px, grundlage.css: scrollbar-gutter:stable; NEBEN_DER_UEBERSICHT)
 # und der Rahmen des Fensters. Eine von der Person gezogene Größe (FENSTER_GROESSE) bleibt, außer sie ist kleiner als BISHERIGE_VORGABE (je Achse
@@ -50,7 +50,7 @@ FREIGABEN = (8793, 8794)                                    # feste Ports der Fr
 UEBERSICHT_DREI_KACHELN = 860
 NEBEN_DER_UEBERSICHT = 328 + 17                             # Messwert, kein Unit-Test; geprüft von pruef_windows_app.py (Startfenster: drei Kacheln)
 FENSTER_RAHMEN = 16                                         # linker und rechter Rand eines Windows-Fensters (je 8 px bei 100 %)
-SPIELRAUM = 8                                               # pywebview rundet beim Skalieren (125 %, 150 %) ab; ohne Reserve fiele die Übersicht knapp unter die Stufe
+SPIELRAUM = 8                                               # pywebview rundet beim Skalieren (125 %, 150 %) ab; ohne Reserve fiele der Live-Stand knapp unter die Stufe
 FENSTER_BREITE = UEBERSICHT_DREI_KACHELN + NEBEN_DER_UEBERSICHT + FENSTER_RAHMEN + SPIELRAUM
 FENSTER_HOEHE = 860
 BISHERIGE_VORGABE = (1180, 860)                             # Startgröße bis 12.12.2026 (zwei Kacheln)

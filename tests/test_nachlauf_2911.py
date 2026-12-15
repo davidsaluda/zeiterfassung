@@ -68,7 +68,7 @@ class WocheNachStempeln(unittest.TestCase):
         """True, wenn stempelUebernehmen auf der Seite seite zeigen() aufruft (Rest der Stempeluhr als Stubs)."""
         uhr = lesen("stempeluhr.js")
         konstanten = "\n".join(z for z in uhr.splitlines() if z.startswith("const STEMPEL_NEU_ZEICHNEN"))
-        prog = "\n".join([f"let stempelDaten = null, gezeigt = false; const blattZu = () => {{}}, blattZuOhneFrage = () => {{}}, stempelAnzeige = () => {{}}, seitenName = () => {json.dumps(seite)};",
+        prog = "\n".join([f"let stempelDaten = null, gezeigt = false; const blattZu = () => {{}}, blattZuOhneFrage = () => {{}}, stempelAnzeige = () => {{}}, quoteAmpelLaufend = () => {{}}, seitenName = () => {json.dumps(seite)};",
                           "const zeigen = () => { gezeigt = true; };", konstanten, block(uhr, "function stempelUebernehmen("),
                           f"stempelUebernehmen({{laeuft: true}}, {json.dumps(tag_geaendert)}); console.log(JSON.stringify(gezeigt));"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")

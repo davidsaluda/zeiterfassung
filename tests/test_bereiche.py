@@ -58,7 +58,7 @@ class BereicheTabelle(unittest.TestCase):
 
     def test_acht_bereiche_in_daves_reihenfolge(self):
         self.assertEqual(tabelle(self.js, "BEREICHE"), [
-            ["start", "Übersicht", [["start", "Übersicht"]]],
+            ["start", "Live-Stand", [["start", "Live-Stand"]]],
             ["zeit", "Zeit", [["tag", "Tag"], ["woche", "Woche"], ["monat", "Monat"], ["suche", "Suche"]]],
             ["homeoffice", "Homeoffice", [["horest", "Spielraum"], ["jahr", "Jahr"]]],
             ["abwesenheit", "Abwesenheit", [["urlaub", "Urlaub"], ["krank", "Krank"], ["sondertage", "Sondertage"]]],
@@ -139,7 +139,7 @@ class BereicheRechnen(unittest.TestCase):
 
     def test_weg_je_design(self):
         self.assertEqual(rechnen("[weg('urlaub'), weg('einstellungen', 'arbeitszeit'), weg('sync'), weg('start'), weg('woche'), weg('einstellungen', 'gibtsnicht')]"),
-                         ["Abwesenheit → Urlaub", "Einstellungen → Arbeitszeit und Regeln", "Daten → Synchronisieren", "Übersicht", "Zeit → Woche",
+                         ["Abwesenheit → Urlaub", "Einstellungen → Arbeitszeit und Regeln", "Daten → Synchronisieren", "Live-Stand", "Zeit → Woche",
                           "Einstellungen"])
         self.assertEqual(rechnen("[weg('urlaub'), weg('export'), weg('einstellungen', 'module')]", "document.body.dataset.design = 'handy';"),
                          ["Abwesenheit → Urlaub", "Menü → Auswertung → Export", "Menü → Einstellungen → Module und Profile"])
@@ -153,7 +153,7 @@ class BereicheRechnen(unittest.TestCase):
                          [False, False, False, False, True, True, True, True])
 
     def test_fenstertitel(self):
-        self.assertEqual(rechnen("[fensterTitel('urlaub'), fensterTitel('start')]"), ["Urlaub", "Übersicht"])
+        self.assertEqual(rechnen("[fensterTitel('urlaub'), fensterTitel('start')]"), ["Urlaub", "Live-Stand"])
         self.assertEqual(rechnen("fensterTitel('jahr')", "WEG = ['horest'];"), "Homeoffice")                # eine Seite allein: Name des Bereichs
         self.assertEqual(rechnen("fensterTitel('einstellungen')", "location.hash = '#/einstellungen/person';"), "Person und Startwerte")
 
@@ -207,7 +207,7 @@ class AdressenUmstellen(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class ZahlAmSymbol(unittest.TestCase):
-    """aufbau.md 5: Zahl der sichtbaren Zu-tun-Einträge an „Übersicht“ in Leiste und Seitenleiste, nur als Zahl, mit Text für den Screenreader."""
+    """aufbau.md 5: Zahl der sichtbaren Zu-tun-Einträge an „Live-Stand“ in Leiste und Seitenleiste, nur als Zahl, mit Text für den Screenreader."""
 
     LINKS = """const links = [0, 1].map(() => ({attr: {}, kinder: [], setAttribute(k, v) { this.attr[k] = String(v); }, removeAttribute(k) { delete this.attr[k]; },
       querySelector() { return this.kinder[0] || null; }, insertAdjacentHTML(o, h) { this.kinder = [{html: h, remove: () => { this.kinder = []; }}]; }}));
@@ -221,14 +221,14 @@ class ZahlAmSymbol(unittest.TestCase):
     def test_zahl_und_text(self):
         eintraege = [{"id": "a", "stufe": "rot", "text": "x"}, {"id": "b", "stufe": "gelb", "text": "y"}, {"id": "c", "stufe": "unbekannt"}, None]
         self.assertEqual(self.zahl(f"zutunZahl({{eintraege: {json.dumps(eintraege)}}})"),
-                         [["Übersicht, 2 Hinweise", '<span class="zahl" aria-hidden="true">2</span>']] * 2)
-        self.assertEqual(self.zahl("zahlAmSymbol(1)"), [["Übersicht, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)
+                         [["Live-Stand, 2 Hinweise", '<span class="zahl" aria-hidden="true">2</span>']] * 2)
+        self.assertEqual(self.zahl("zahlAmSymbol(1)"), [["Live-Stand, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)
 
     def test_versteckte_zaehlen_nicht(self):
         eintraege = [{"id": "a", "stufe": "gelb", "text": "x"}, {"id": "b", "stufe": "gelb", "text": "y"}, {"id": "c", "stufe": "rot", "text": "z"}]
         vorab = 'gespeichert.ho_zutun_aus = JSON.stringify(["a", "c"]); gespeichert.ho_zutun_spaeter = JSON.stringify({b: "2999-01-01T00:00:00Z"});'
         self.assertEqual(self.zahl(f"zutunZahl({{eintraege: {json.dumps(eintraege)}}})", vorab),
-                         [["Übersicht, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)   # „Nicht mehr zeigen“ gilt nie für rote
+                         [["Live-Stand, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)   # „Nicht mehr zeigen“ gilt nie für rote
 
     def test_null_und_modul_aus_ohne_zahl(self):
         eintraege = json.dumps([{"id": "a", "stufe": "rot", "text": "x"}])
@@ -242,9 +242,9 @@ class ZahlAmSymbol(unittest.TestCase):
         self.assertEqual(self.zahl(f"zahlAmSymbol(3); zutunZahl({{eintraege: {eintraege}}})", aus), [[None, ""]] * 2)
         andere = 'gespeichert.ho_uebersicht = JSON.stringify({folge: [], aus: ["krank"]});'
         self.assertEqual(self.zahl(f"zutunZahl({{eintraege: {eintraege}}})", andere),
-                         [["Übersicht, 2 Hinweise", '<span class="zahl" aria-hidden="true">2</span>']] * 2)
+                         [["Live-Stand, 2 Hinweise", '<span class="zahl" aria-hidden="true">2</span>']] * 2)
         self.assertEqual(self.zahl("zutunZahlSetzen(4)", aus), [[None, ""]] * 2)
-        self.assertEqual(self.zahl("zutunZahlSetzen(4)"), [["Übersicht, 4 Hinweise", '<span class="zahl" aria-hidden="true">4</span>']] * 2)
+        self.assertEqual(self.zahl("zutunZahlSetzen(4)"), [["Live-Stand, 4 Hinweise", '<span class="zahl" aria-hidden="true">4</span>']] * 2)
 
     def test_ausgeblendet_fragt_nicht_nach_zutun(self):
         """„Zu tun“ unter „Übersicht anordnen“ aus oder Modul aus: keine Anfrage an /api/zutun, also keine roten Einträge oben, keine Zahl,
@@ -381,8 +381,8 @@ class UebersichtReihenfolge(unittest.TestCase):
             orte = [self.dash.index(t, self.dash.index('return `<div class="dash">') if folge is fest else 0) for t in folge]
             self.assertEqual(orte, sorted(orte), folge)
         self.assertEqual(webtext.lesen("seiten/start.js").count("quoteKopfHtml("), 1)                                        # eine Quote-Karte je Zeitraum (quoteKarte, Plan 09.12.2026)
-        self.assertEqual(self.start.count("[mo.summe.quote, mo.text.quote, mo.rot]"), 1)
-        self.assertEqual(self.start.count("[ja.gesamt.quote, ja.text.quote, ja.rot, jp?.grenze]"), 1)
+        self.assertEqual(webtext.lesen("seiten/start.js").count("[ml.summe.quote, ml.text.quote, ml.rot]"), 1)   # startQuoteDaten (Auftrag 14.12.2026)
+        self.assertEqual(webtext.lesen("seiten/start.js").count("[jl.gesamt.quote, jl.text.quote, jl.rot, jl.jahr_prognose?.grenze]"), 1)
 
     def test_keine_warnkarte_zum_monat(self):
         """Entscheidung des Entwicklers 26.11.2026: Seit es die Quote-Ampel gibt, sagt sie, ob der Monat über der Grenze liegt; die alte Warnkarte „Diesen Monat über …“

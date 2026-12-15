@@ -46,6 +46,10 @@ export const DEMO = [
   // Prüfung 3 (30.11.2026): gescheiterte Nachtsicherung als Fehlerzustand unter „Sicherung“ (Datum, Hinweis auf den Ordner)
   ["sicherung/nachtsicherung-fehler", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "server", davor: null, lokal: null, nacht_fehler: "2026-11-18T03:10"})} await zeigen(); await __ruhig();
     const f = document.querySelector("#sich-info [role=alert]"); if (!f || !f.textContent.includes("18.11.2026") || !f.textContent.includes("sicherung")) throw new Error("Fehler der Nachtsicherung fehlt");`],
+  ["sicherung/probe-ok", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "server", davor: null, lokal: null, nacht_fehler: null, probe: {zeit: "2026-11-18T03:11", ok: true}})} await zeigen(); await __ruhig();
+    if (!document.querySelector("#sich-info .zeile")?.textContent.includes("Letzte Probe")) throw new Error("Zeile „Letzte Probe“ fehlt");`],
+  ["sicherung/probe-fehler", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "server", davor: null, lokal: null, nacht_fehler: null, probe: {zeit: "2026-11-18T03:11", ok: false}})} await zeigen(); await __ruhig();
+    const f = document.querySelector("#sich-info [role=alert]"); if (!f || !f.textContent.includes("18.11.2026") || !f.textContent.includes("Probe")) throw new Error("Fehler der Probe fehlt");`],
   // Papierkorb (A7): zwei Einträge; Wiederherstellen eines inzwischen neu belegten Tages meldet den Grund mit Datum direkt unter seiner Zeile (D9)
   ["sicherung/papierkorb", "sicherung", KORB_ZEIGEN],
   ["sicherung/papierkorb-belegt", "sicherung", `${KORB_ZEIGEN}

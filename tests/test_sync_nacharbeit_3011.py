@@ -158,7 +158,8 @@ class KoppelnGleichtGleichAb(Dienst):
         with socket.socket() as s:                                # freier Anschluss für die Freigabe; der Code nennt 127.0.0.1
             s.bind(("127.0.0.1", 0))
             frei = s.getsockname()[1]
-        for patch in (unittest.mock.patch.object(anschluesse, "FREIGABE_PORT", frei), unittest.mock.patch.object(anschluesse, "netz_adresse", return_value="127.0.0.1")):
+        for patch in (unittest.mock.patch.object(anschluesse, "FREIGABE_PORT", frei), unittest.mock.patch.object(anschluesse, "netz_adresse", return_value="127.0.0.1"),
+                      unittest.mock.patch.object(kopplung, "_im_eigenen_netz", lambda ip: ip.is_private)):   # das andere Gerät ist dieser Rechner (Loopback)
             patch.start()
             self.addCleanup(patch.stop)
         self.addCleanup(kopplung._partner.clear)

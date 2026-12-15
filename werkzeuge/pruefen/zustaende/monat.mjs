@@ -2,7 +2,7 @@
 // Zustände der Seite monat für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {FEST, SONDER_LAUF, SONDER_ZUSTAND} from "./gemeinsam.mjs";
+import {FEST, GLAS_DAHINTER, QUOTE_LIVE, QUOTE_LIVE_TAKT, SONDER_LAUF, SONDER_ZUSTAND} from "./gemeinsam.mjs";
 import {ALTER_TAG, ALTER_TAG_ANLEGEN, ELTERNZEIT_UEBER_ALTTAG} from "./tag.mjs";
 
 // Tag öffnen (seit 26.11.2026 steht die Karte „Zeiten“ mit offener Tageserfassung immer unter der Karte „Art des Tages“)
@@ -157,6 +157,9 @@ export const DEMO_PROGNOSE = [
     if (!reihen.length || reihen.some(r => r.innerText.includes("Gleittage"))) throw new Error("Zähler fehlen oder Gleittage trotz Modul aus");
     if (parseFloat(getComputedStyle(reihen.at(-1)).borderBottomWidth)) throw new Error("letzte sichtbare Reihe mit Trennstrich");
     z.scrollIntoView({block: "center"});`],
+  // Fund G1 (14.12.2026): Prognose-Karte hinter der aktiven Pille „Zeit“ der Tableiste
+  GLAS_DAHINTER("monat/tableiste-ueber-prognose", "monat", `document.querySelector("#inhalt .monat-prognose .prognose")`, `document.querySelector("#nav a.on")`,
+    "Prognose-Karte hinter der aktiven Pille"),
 ];
 // Quote-Ampel (A6, 25.11.2026): Antwort von GET /api/quote/ampel nur fürs Bild auf die Stufe gesetzt (die Daten bleiben), Seite neu, Ampel mit Zeichen und Wort da.
 const QUOTE_ANTWORT = {
@@ -196,9 +199,10 @@ export const DEMO_QUOTE_AMPEL = [
 export const ROT_PROGNOSE = [
   // „nicht mehr ausgleichbar“ (Runde 0c): Monat schon über der Grenze, die Antwort des Dienstes wird nur fürs Bild so verändert, als reichten auch alle Rest-Tage im Büro nicht
   // (alle Kacheln rot, Automatisch rot); die Daten bleiben unverändert. Der Kasten darf dann keine unmögliche Anweisung nennen.
+  // Die Prognose steht in der Antwort des Monats und in der Karte der Quote-Ampel (Live-Werte, monatLive); beide werden gleich verändert.
   ["rot/monat-prognose-nicht-ausgleichbar", "monat", `const echt = api;
-    api = async (m, p, b) => { const r = await echt(m, p, b); const g = r?.monat_prognose;
-      if (g) { g.status = "ueber"; g.auto_quote = "93,75 %"; g.auto_rot = true; g.buero_reicht_nicht = true; g.varianten.forEach(v => { v.rot = true; }); g.varianten.at(-1).quote = "84,21 %"; } return r; };
+    api = async (m, p, b) => { const r = await echt(m, p, b);
+      for (const g of [r?.monat_prognose, r?.karte?.monat_prognose]) if (g) { g.status = "ueber"; g.auto_quote = "93,75 %"; g.auto_rot = true; g.buero_reicht_nicht = true; g.varianten.forEach(v => { v.rot = true; }); g.varianten.at(-1).quote = "84,21 %"; } return r; };
     await zeigen(); await __ruhig(); const k = document.querySelector("#inhalt .prognose");
     if (!k || !k.innerText.includes("Auch mit Büro an allen restlichen Tagen")) throw new Error("Hinweis „nicht mehr ausgleichbar“ fehlt: " + (k ? k.innerText : "kein Kasten"));
     if (/brauchst du noch/.test(k.innerText)) throw new Error("unmögliche Anweisung im Prognose-Kasten: " + k.innerText);`]
@@ -242,3 +246,22 @@ export const LEER_EZHINWEIS = [
 export const SONDER_ALTER_TAG = [
   ["monat/alter-tag-kein-werktag/kombi", "monat", `await (async () => { ${ALTER_TAG_RASTER("ALTER_TAG_HINWEIS", "zählt nicht: kein Werktag")} })();
 ${SONDER_LAUF}`, {sonder: true, vorher: ALTER_TAG_ANLEGEN}]];
+// Auftrag 14.12.2026 (T2b): laufender Monat bei laufender Uhr. Quote und HO kommen vom Dienst (60-s-Takt), Ist-Zeit der Monatsübersicht und die Zelle von heute
+// im Raster zählen die laufenden Minuten mit (gebucht + laufendeMinuten, wie die Woche); in der Liste steht unter heute die Zeile „läuft“ wie auf Woche.
+const MONAT_IST_LIVE = `const __hz = monatDaten.tage.find(z => z.datum === zeitHeuteIso()), __m = laufendeMinuten();
+    if (!(__m > 0)) throw new Error("Uhr zählt keine Minuten");
+    const __ist = zeitText(monatDaten.summe.ist_soll_min + __m), __kopf = document.querySelector("#inhalt .monat-grid .links .hero");
+    if (!__kopf?.innerText.includes("Ist-Zeit " + __ist)) throw new Error("Ist-Zeit ohne die laufende Uhr, erwartet " + __ist + ": " + __kopf?.innerText);`;
+export const DEMO_QUOTE_LIVE = [
+  ["monat/stempel-laeuft", "monat", `speicher.s("ho_monat_ansicht", "kalender"); ${QUOTE_LIVE} ${QUOTE_LIVE_TAKT("#inhalt .monat-grid .links .ring", "#inhalt .monat-grid .links .hero")} ${MONAT_IST_LIVE}
+    const __zelle = document.querySelector("#inhalt .kz.heute"), __zi = zeitText((__hz.ist_soll_min || 0) + __m);
+    if (!__zelle?.innerText.includes(__zi)) throw new Error("Zelle von heute ohne die laufende Uhr, erwartet " + __zi + ": " + __zelle?.innerText);
+    quoteLiveStand.zuletzt.zelle = ""; quoteLiveZeichnen(); await __ruhig();   // vom Takt neu geschrieben: bleibt per Tastatur erreichbar
+    const __neu = document.querySelector("#inhalt .kz.heute"); if (__neu === __zelle || __neu.tabIndex !== 0 || __neu.getAttribute("role") !== "button") throw new Error("Zelle von heute nach dem Takt nicht per Tastatur erreichbar");
+    window.scrollTo(0, 0);`],   // oben wie vorher: das Wiki nimmt aus diesem Zustand Band und Kopf (wiki_bilder „stempeluhr“)
+  ["monat/stempel-laeuft-liste", "monat", `speicher.s("ho_monat_ansicht", "liste"); ${QUOTE_LIVE} ${MONAT_IST_LIVE}
+    const __z = document.querySelector("#inhalt .tag.heute + #tag-laufend .laufend");
+    if (!__z || !__z.innerText.includes("läuft") || !__z.innerText.includes(zeitText(__m))) throw new Error("Zeile „läuft“ unter heute fehlt: " + __z?.innerText);
+    const __kw = document.querySelector("#inhalt .kw.kw-heute"); if (!__kw?.textContent.includes("Ist ")) throw new Error("Wochenzeile von heute fehlt oder ohne Ist");
+    document.querySelector("#inhalt .tag.heute").scrollIntoView({block: "center"});`],
+];

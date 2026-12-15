@@ -138,6 +138,14 @@ class Abschnitte(unittest.TestCase):
         aus = hilfe(konfig={"module_aus": ["dienstbefreiung"]})["schluessel"]
         self.assertEqual([k for k in ("dienstbefreiung", "dienstbefreiung_einsatz") if k in aus], [])   # Modul aus: auch die Einsatz-Frage weg (Prüfrunde 1)
 
+    def test_angemeldete_geraete_nur_mit_anmeldung(self):
+        """Prüfrunde Z5: Die Karte „Angemeldete Geräte“ gibt es nur hinter dem Anmeldedienst, auch ohne Synchronisieren; die Hilfe nennt ihren Weg."""
+        self.assertNotIn("angemeldete_geraete", hilfe()["schluessel"])
+        mit = hilfe(konfig={"module_aus": ["abgleich"]}, PERSON="x")
+        self.assertIn("angemeldete_geraete", mit["schluessel"])
+        abschnitt = mit["html"].split('data-abschnitt="angemeldete_geraete"')[1].split("</details>")[0]
+        self.assertIn('class="hilfe-weg"', abschnitt)
+
 
 class Wege(unittest.TestCase):
     """Wege stehen nur über weg(seite, unterseite): gültige Ziele, am Handy mit „Menü“ davor, nichts bleibt als Platzhalter stehen."""
@@ -237,9 +245,9 @@ class Inhalt(unittest.TestCase):
     """Pflichtinhalte aus CLAUDE.md und den Aufträgen."""
 
     def test_alte_woerter(self):
-        """Kein „Linux“, „Pförtner“ oder „Anmeldedienst-Pförtner“; „Dienststelle“ und „Abgleich“ nur in den erlaubten Sätzen (test_namen)."""
+        """Kein „Linux“; „Dienststelle“ und „Abgleich“ nur in den erlaubten Sätzen (test_namen)."""
         text = klartext(hilfe(plattform="android", PERSON="x", ADMIN=True)["html"])
-        self.assertNotRegex(text, r"Linux|Pförtner|Dienststelle(?! \.)(?<!früher: Dienststelle)(?<!hier Dienststelle)")
+        self.assertNotRegex(text, r"Linux|Dienststelle(?! \.)(?<!früher: Dienststelle)(?<!hier Dienststelle)")
         self.assertLessEqual(len(re.findall(r"Abgleich|abgleich", text)), 2)
 
     def test_daten_pruefen_nennt_ignorieren(self):
@@ -1081,6 +1089,13 @@ class Endpruefung(unittest.TestCase):
                 self.assertEqual("handy_sicherung" in hilfe(plattform=plattform)["schluessel"], da)
         self.assertIn("Sicherung erstellen", abschnitt(hilfe(plattform="browser")["html"], "handy_sicherung"))
         self.assertNotIn("Nur in der Android-App", self.a("handy_sicherung"))
+
+    def test_vorschau_start_nur_in_der_web_app(self):
+        """Die Vorschau beim Start gibt es nur in der Web-App ohne Server (Merker data-kern aus start.js), darum nur dort der Abschnitt."""
+        for plattform, da in (("browser", True), ("server", False), ("desktop", False), ("android", False)):
+            with self.subTest(plattform):
+                self.assertEqual("vorschau_start" in hilfe(plattform=plattform)["schluessel"], da)
+        self.assertIn("Wird aktualisiert", abschnitt(hilfe(plattform="browser")["html"], "vorschau_start"))
 
     def test_daten_und_sync_texte(self):
         """Neue Version beim Zurückkehren; dieses Gerät als Speicherort; die Seite heißt Synchronisierung."""

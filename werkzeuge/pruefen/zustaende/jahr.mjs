@@ -2,14 +2,21 @@
 // Zustände der Seite jahr für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {SONDER_ZUSTAND} from "./gemeinsam.mjs";
+import {QUOTE_LIVE, QUOTE_LIVE_TAKT, SONDER_ZUSTAND} from "./gemeinsam.mjs";
 import {QUOTE_ZWEI} from "./monat.mjs";
 
-// Homeoffice-Modus nur im Browser umstellen (die Demo sperrt Regel-Änderungen) und neu zeichnen
-const MODUS = m => `KONFIG = {...KONFIG, ho_modus: "${m}"}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();`;
+// Ein Zustand, der die Antwort von /jahr nur im Browser ändert, lässt die Karten der Quote-Ampel weg (Statement im api-Ersatz mit Methode m, Pfad p,
+// Antwort r): Sie trügen die echten Live-Werte des laufenden Monats und Jahres (quoteLiveSumme) über die geänderte Antwort
+const OHNE_KARTEN = `if (m === "GET" && String(p).startsWith("/quote/ampel")) { delete r.karte; if (r.jahr) delete r.jahr.karte; return r; }`;
+// Homeoffice-Modus nur im Browser umstellen (die Demo sperrt Regel-Änderungen) und neu zeichnen. Der Dienst rechnet weiter „mit Grenze“; seine
+// Ampeln sind darum leer wie in jedem Modus ohne Grenze (bericht.quote_ampel: Stufe ""), die Zahlen der Karten bleiben
+const MODUS = m => `${m === "mit" ? "" : `const echtM = api; api = async (mm, pp, bb) => { const r = await echtM(mm, pp, bb);
+      if (mm === "GET" && String(pp).startsWith("/quote/ampel")) { r.stufe = ""; if (r.jahr) r.jahr.stufe = ""; } return r; };`}
+    KONFIG = {...KONFIG, ho_modus: "${m}"}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();`;
 
 // Lange Werte in der Tabelle der Monate (Antwort nur im Browser geändert): lang = Texte der Summe, Monate mit dreistelligen Stunden
 const LANGE_WERTE = lang => `const echt = api; api = async (m, p, b) => { const r = await echt(m, p, b);
+      ${OHNE_KARTEN}
       if (m !== "GET" || !String(p).startsWith("/jahr/")) return r;
       const lang = ${JSON.stringify(lang)};
       r.monate.forEach(x => { x.text = {...x.text, ...lang, ho: "199:59", dst: "199:59"}; x.summe = {...x.summe, ho_tage: 23, dst_tage: 23, urlaub: 30, soll_tage: 23}; });
@@ -31,6 +38,7 @@ export const DEMO = [
       if (m === "GET" && String(p).startsWith("/jahr/")) { const vorher = r.monate.filter(x => x.monat < 3), summe = k => vorher.reduce((s, x) => s + (x.summe[k] || 0), r.gesamt.start?.[k] || 0);
         r.gesamt = {...r.gesamt, start: {ab: r.jahr + "-03-01", ...Object.fromEntries(["ho_min", "dst_min", "urlaub", "gleittage", "krank", "kind_krank"].map(k => [k, summe(k)]))}};
         r.monate.forEach(x => { x.vor_beginn = x.monat < 3; }); j = r; }
+      ${OHNE_KARTEN}
       return r; };
     await zeigen(); await __ruhig();
     if (!document.querySelector("#inhalt").innerText.includes("Stand bis 28.02.")) throw new Error("Zeile Stand bis fehlt");
@@ -125,3 +133,13 @@ export const DEMO = [
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("jahr")];
+// Auftrag 14.12.2026 (T2b): laufendes Jahr bei laufender Uhr. Quote und HO der Jahreskarte und die Zeile des laufenden Monats kommen vom Dienst
+// (60-s-Takt), die Ist-Zeit zählt die laufenden Minuten mit (gebucht + laufendeMinuten).
+export const DEMO_QUOTE_LIVE = [
+  ["jahr/stempel-laeuft", "jahr", `${QUOTE_LIVE} ${QUOTE_LIVE_TAKT("#inhalt .jahr-karte .ring", "#inhalt .jahr-karte .hero", "window.__qlEcht.jahr.karte.text.ho")}
+    const __j = await api("GET", "/jahr/" + jahr), __ist = zeitText(__j.gesamt.ist_soll_min + laufendeMinuten()), __kopf = document.querySelector("#inhalt .jahr-karte .hero");
+    if (!(laufendeMinuten() > 0) || !__kopf.innerText.includes("Ist-Zeit " + __ist)) throw new Error("Ist-Zeit ohne die laufende Uhr, erwartet " + __ist + ": " + __kopf.innerText);
+    const __zeile = document.querySelector('#inhalt .jahr-tab tr[data-arg="[' + (heute.getMonth() + 1) + ']"]');
+    const __text = (__zeile?.textContent || "").replace(/\\s+/g, " ");   // Text ohne Layout (Umbrüche), Leerzeichen einheitlich
+    if (!__text.includes("77,77 %") || !__text.includes(window.__qlEcht.karte.text.ho)) throw new Error("Zeile des laufenden Monats ohne die Werte des Dienstes: " + __text);`],
+];

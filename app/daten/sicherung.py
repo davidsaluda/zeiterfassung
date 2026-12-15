@@ -88,9 +88,8 @@ GITHUB_TOKEN = re.compile(r"[A-Za-z0-9_]{20,255}")
 GITHUB_FRISCH = '"frisch"'
 GITHUB_KENNUNG_ALT = (409, 422)                              # PUT mit veralteter bzw. ohne Kennung
 ABLAGE_PFAD = "/api/ablage"
-ANMELDEDIENST_GERAET = "/pfoertner/geraet"                 # seit 18.11.2026: Geräte-Anmeldung am Anmeldedienst; alter Weg, den jeder Dienst kennt
-# An jeder 401 des Anmeldedienstes: „anmeldung“ oder „geraet-ungueltig“; neuer Name zuerst, ein Dienst vor 19.11.2026 schickt nur den alten
-ANMELDEDIENST_KOEPFE = ("X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner")
+ANMELDEDIENST_GERAET = "/anmeldedienst/geraet"             # Geräte-Anmeldung am Anmeldedienst (seit 14.12.2026 nur dieser Weg)
+ANMELDEDIENST_KOPF = "X-Zeiterfassung-Anmeldedienst"       # an jeder 401 des Anmeldedienstes: „anmeldung“ oder „geraet-ungueltig“
 ABLAGE_SCHLUESSEL = re.compile(r"[A-Za-z0-9_-]{43}")       # secrets.token_urlsafe(32) des Anmeldedienstes
 ANMELDUNG_RUHT = ("anmeldung", "geraet-ungueltig")         # die Automatik fragt den Server erst nach einer neuen Anmeldung wieder
 GERAETE_NAME_MAX = 60
@@ -129,6 +128,7 @@ ORDNER_WEG = "Der gewählte Ordner wurde nicht gefunden (Laufwerk getrennt oder 
 ZIEL_WEG = "Das Sicherungsziel ist nicht erreichbar. Es wurde nichts gesichert. Die Daten in der App sind unverändert."
 GITHUB_WEG = "GitHub ist von diesem Gerät aus nicht erreichbar (Netz, Namensauflösung oder Zeitüberschreitung). Es wurde nichts gesichert. Die Daten in der App sind unverändert."
 GITHUB_TOKEN_NEIN = "GitHub lehnt das Token ab oder es darf in dieses Repo nicht schreiben. Das Token braucht für dieses Repo die Berechtigung „Contents: Read and write“ und darf nicht abgelaufen sein."
+GITHUB_ZU_GROSS = f"Die Antwort von GitHub ist größer als {MAX_KLAR // (1024 * 1024)} MB. Die App übernimmt sie nicht. Die Daten in der App sind unverändert."
 ZIEL_VOLL = "Im Sicherungsziel ist kein Speicherplatz mehr frei. Es wurde nichts gesichert. Die Daten in der App sind unverändert."
 OHNE_AES = "Auf diesem Gerät fehlt die Verschlüsselung AES. Es wurde nichts gesichert und nichts gelesen. Die Daten in der App sind unverändert."
 ANMELDUNG_NOETIG = "Der Server verlangt eine Anmeldung: Benutzername oder E-Mail und Passwort eintragen"
@@ -143,17 +143,20 @@ ABLAGE_NACHWEIS = ("Der Speicherort nimmt die Datei dieses Geräts nur an, wenn 
                    "Bitte hier einmal das Passwort eingeben (dasselbe wie dort).")       # seit 21.11.2026 (Befund klein 5): Status 403 der Ablage
 ABLAGE_OHNE_PASSWORT = ("Der Server nimmt Sync-Dateien erst an, wenn dort ein Sync-Passwort festgelegt ist. "
                         "Bitte in der Zeiterfassung auf dem Server unter Synchronisieren das Passwort festlegen (dasselbe wie hier).")   # seit 09.12.2026 (Server-Fund 16): 403 ohne Ankündigung
+ABLAGE_ZU_SCHWACH = ("Der Speicherort verlangt einen schwächeren Schutz des Passworts als diese App. "
+                     "Bitte die Adresse prüfen und dort die Zeiterfassung aktualisieren.")   # seit 14.12.2026 (Fund S1): Ankündigung unter RUNDEN
 PLATZ_KENNUNG = "ablage_platz"                              # „kennung“ im 413/507 der Ablage: Obergrenze je Gerät oder für alle erreicht (seit 30.11.2026)
 ABLAGE_VOLL = ("Der Speicherort nimmt die Sync-Datei dieses Geräts nicht an: Dort ist der Platz für Sync-Dateien voll. "
                "Ein nicht mehr genutztes Gerät aus dem Sync nehmen oder einen anderen Speicherort wählen.")
 NACHWEIS_KENNUNG = "ablage_nachweis"                        # „kennung“ im 403 der Ablage: daran erkennt das Gerät die Abweisung, nicht am Wortlaut
 NACHWEIS_ZWECK = b"zeiterfassung-ablage-schreiben"           # eigener Zweck des Schlüssels: nie gleich der Passwort-Probe oder der Prüfsumme von Format 1
 LESE_ZWECK = b"zeiterfassung-ablage-lesen"                  # eigener Zweck für den Lese-Nachweis (seit 10.12.2026, S2): ein Lese-Nachweis taugt nie zum Schreiben
+KOPPEL_ZWECK = b"zeiterfassung-kopplung-abholen"             # eigener Zweck für den Nachweis beim Abholen des Koppel-Pakets (H1, 14.12.2026)
 ZUFALL = re.compile(r"[0-9a-f]{1,16}-[0-9a-f]{16}-[0-9a-f]{32}")   # Zufallszahl der Liste: Zeit, Zufall, Prüfwert der Ablage (routen.ziele.zufall_neu)
 ABLAGE_LESEN_ALT = ("Der Speicherort gibt Sync-Dateien nur noch mit einem Nachweis des Passworts heraus. "
                     "Bitte die App auf diesem Gerät aktualisieren.")    # 403 ohne Lese-Nachweis: das sendet nur eine ältere Fassung
 LESE_SPERRE_KENNUNG = "ablage_gesperrt"                     # „kennung“ in der 429 der Lese-Sperre (8793): keine Anmeldung, sondern zu oft falsches Passwort
-LESE_GESPERRT = "Zu viele falsche Versuche mit dem Sync-Passwort. Bitte in einigen Minuten noch einmal versuchen."
+LESE_GESPERRT = "Zu viele falsche Versuche mit dem Sync-Passwort. Bitte später noch einmal versuchen (höchstens 10 Minuten)."   # ziele.LESE_FENSTER ab dem ersten Fehler
 KENNUNG_BEI = (403, 413, 429, 507)                          # Status der Ablage, deren Antwort eine „kennung“ tragen kann (Nachweis, Platz, Lese-Sperre)
 PROBE_FEHLER = "Die Sicherung ließ sich nach dem Schreiben nicht zurücklesen und wurde verworfen. Bitte später noch einmal versuchen."
 
@@ -193,6 +196,13 @@ def lese_nachweis(schluessel: bytes, salz: bytes, zufall: str, name: str) -> str
     einem eigenen Leseschlüssel aus der zweiten Schlüsselhälfte und dem Salz der Ablage. Rückgabe: Hex."""
     lese = hmac.digest(schluessel[32:], LESE_ZWECK + salz, "sha256")
     return hmac.digest(lese, zufall.encode() + b"\n" + name.encode(), "sha256").hex()
+
+
+def koppel_nachweis(schluessel: bytes, zufall: str) -> str:
+    """Nachweis beim Abholen des Koppel-Pakets (H1, seit 14.12.2026): HMAC-SHA-256 über die Zufallszahl der Herausforderung mit der zweiten Hälfte des
+    Schlüssels, der per PBKDF2 aus dem Code kommt. Nicht aus dem Code direkt: Ein mitgelesener Nachweis ließe die 48 Bit des Codes sonst mit einem
+    HMAC je Versuch raten statt mit PBKDF2. Rückgabe: Hex."""
+    return hmac.digest(schluessel[32:], KOPPEL_ZWECK + b"\n" + zufall.encode(), "sha256").hex()
 
 
 def nachweis_ankuendigung(g: dict):
@@ -479,7 +489,7 @@ class NetzZiel:
                 return _lesen_mit_frist(antwort, self.warten)
         except urllib.error.HTTPError as e:
             with e:
-                grund = next((w for k in ANMELDEDIENST_KOEPFE if (w := e.headers.get(k))), "") if e.headers else ""
+                grund = (e.headers.get(ANMELDEDIENST_KOPF) or "") if e.headers else ""
                 kennung = _fehler_kennung(e) if e.code in KENNUNG_BEI else ""
             if e.code == 421:                                 # ein freigebendes Gerät nimmt nur seine IP an (Schutz gegen DNS-Rebinding)
                 raise NurIpFehler(NUR_IP) from None
@@ -506,12 +516,13 @@ class NetzZiel:
         return self._anfrage(self.adresse + pfad, daten, schluessel=self.schluessel)
 
     def anmelden(self, benutzer: str, passwort: str, name: str) -> str:
-        """Meldet dieses Gerät am Anmeldedienst an (POST /pfoertner/geraet) und gibt den Geräte-Schlüssel zurück. Das Passwort geht nur in dieser
+        """Meldet dieses Gerät am Anmeldedienst an (POST /anmeldedienst/geraet) und gibt den Geräte-Schlüssel zurück. Das Passwort geht nur in dieser
         Anfrage hinaus und wird nirgends gespeichert. AnmeldeFehler bei falschen Angaben (401), Sperre (429), gesperrtem Konto (403); ein Konto ohne
         Passwort meldet der Anmeldedienst seit 19.11.2026 wie falsch (401), ältere noch mit 409; OSError, wenn der Server nicht wie der Anmeldedienst antwortet."""
         if not bearer_erlaubt(self.server):
             raise AnmeldeFehler("anmeldung", NUR_HTTPS)
-        koerper = json.dumps({"benutzer": benutzer, "passwort": passwort, "name": name[:GERAETE_NAME_MAX]}).encode()
+        # fassung: nur für die grobe Art in der Liste „Angemeldete Geräte“ des Anmeldedienstes (keine Gerätekennung)
+        koerper = json.dumps({"benutzer": benutzer, "passwort": passwort, "name": name[:GERAETE_NAME_MAX], "fassung": konfig.plattform()}).encode()
         try:
             antwort = self._anfrage(self.server + ANMELDEDIENST_GERAET, koerper, "POST")
         except AnmeldeFehler as e:
@@ -540,7 +551,7 @@ class NetzZiel:
         return [d["name"] for d in dateien]
 
     def nachweis_holen(self, name: str, daten: bytes):
-        """Der Nachweis zur Datei (schreib_nachweis), wenn das Synchronisieren den Schlüssel der Ablage kennt; sonst None (dann ohne Nachweis)."""
+        """Der Nachweis zur Datei (schreib_nachweis), wenn das Synchronisieren den Schlüssel der Ablage kennt; sonst None (ablegen schickt dann nichts)."""
         if not (self.ankuendigung and self.schreib_schluessel):
             return None
         return schreib_nachweis(self.schreib_schluessel, self.ankuendigung["salz"], name, daten, self.summen.get(name, ""))
@@ -569,12 +580,16 @@ class NetzZiel:
         return f"?zufall={a['zufall']}&nachweis={lese_nachweis(self.schreib_schluessel, a['salz'], a['zufall'], name)}"
 
     def ablegen(self, name: str, daten: bytes) -> None:
-        """Legt eine Sync-Datei auf dem Server ab (Inhalt als Base64 in JSON). Nur gültige Sync-Namen sind erlaubt."""
+        """Legt eine Sync-Datei auf dem Server ab (Inhalt als Base64 in JSON). Nur gültige Sync-Namen sind erlaubt.
+        Ohne Nachweis geht nichts hinaus (NachweisFehler wie nach einem 403): Eine echte Ablage nähme die Datei ohnehin nicht an, eine fremde
+        Gegenstelle bekäme sonst die verschlüsselte Datei zum Offline-Raten des Passworts (Fund S1, 14.12.2026)."""
         if not SYNC_NAME.fullmatch(name):
             raise SicherungFehler(NICHT_DA)
-        nachweis = self.nachweis_holen(name, daten) or ""
+        nachweis = self.nachweis_holen(name, daten)
+        if nachweis is None:
+            raise NachweisFehler(ABLAGE_NACHWEIS if self.ankuendigung else ABLAGE_OHNE_PASSWORT)
         self._holen("/" + name, json.dumps({"daten": base64.b64encode(daten).decode(), "nachweis": nachweis}).encode())
-        self.bestaetigt = self.bestaetigt or bool(nachweis)
+        self.bestaetigt = True
         self.summen[name] = hashlib.sha256(daten).hexdigest()   # jetzt der Vorgänger, falls ohne neue Liste noch einmal abgelegt wird
 
     def loeschen(self, name: str) -> None:
@@ -651,7 +666,7 @@ MS_JE_SEKUNDE = 1000
 
 def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float) -> tuple:
     """Web-App im Browser (Pyodide): Python hat dort kein Netz, die Anfrage geht über den Browser. Im Arbeitsfaden darf sie warten,
-    aber höchstens warten Sekunden (Zeitlimit der Anfrage). Fehler und Abbruch werden zu OSError."""
+    aber höchstens warten Sekunden (Zeitlimit der Anfrage). Fehler und Abbruch werden zu OSError, eine Antwort über MAX_KLAR zu GitHubFehler."""
     try:
         from js import XMLHttpRequest
         x = XMLHttpRequest.new()
@@ -660,9 +675,12 @@ def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: fl
         for name, wert in kopf.items():
             x.setRequestHeader(name, wert)
         x.send(koerper.decode() if koerper else None)
-        return _ratenlimit(int(x.status), lambda name: x.getResponseHeader(name)), str(x.responseText)
+        status, text = _ratenlimit(int(x.status), lambda name: x.getResponseHeader(name)), str(x.responseText)
     except Exception:                                       # ohne Verbindung wirft der Browser einen eigenen Fehler
         raise OSError("keine Verbindung") from None
+    if len(text) > MAX_KLAR:                                # dieselbe Grenze wie _lesen_mit_frist; der Browser selbst liest ohne Grenze
+        raise GitHubFehler(GITHUB_ZU_GROSS)
+    return status, text
 
 
 class GitHubZiel:
@@ -685,6 +703,8 @@ class GitHubZiel:
             kopf["If-None-Match"] = GITHUB_FRISCH
         try:
             status, text = senden(methode, f"{self.api}/repos/{self.repo}{pfad}", kopf, json.dumps(daten).encode() if daten is not None else None, self.warten)
+        except GitHubFehler:                                # hat schon einen fertigen Text (GITHUB_ZU_GROSS)
+            raise
         except OSError as e:                                # Der technische Grund hilft bei der Fehlersuche; URLError und SSL-Fehler nennen weder Adresse noch Token
             raise GitHubFehler(f"{GITHUB_WEG} Technisch: {type(e).__name__}: {e}"[:400]) from None
         if status == 404 and methode == "GET":
@@ -931,6 +951,8 @@ def _sync_dateien(passwort: str, ziele, belege):
         try:
             namen = ziel.sync_namen()
             a = getattr(ziel, "ankuendigung", None)
+            if a and a["runden"] < RUNDEN:                  # mit weniger Runden taugte der Nachweis als Rateorakel (Fund S1, 14.12.2026)
+                raise NachweisFehler(ABLAGE_ZU_SCHWACH)
             if a:
                 ziel.schreib_schluessel = schluessel_ableiten(passwort, a["salz"], a["runden"])
             for name in namen:

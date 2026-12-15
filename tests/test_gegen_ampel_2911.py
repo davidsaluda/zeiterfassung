@@ -30,8 +30,8 @@ QA_DATEI = os.path.join(HIER, "..", "app", "web", "bausteine", "quote_ampel.js")
 
 
 def _ohne_laeuft(a: dict) -> dict:
-    """Ampel ohne Feld laeuft und ohne Unterfeld jahr (zum Vergleich Monat gegen Jahr)."""
-    return {k: v for k, v in a.items() if k not in ("laeuft", "jahr")}
+    """Ampel ohne Feld laeuft, ohne Unterfeld jahr und ohne die Zahlen der Karte (zum Vergleich der Ampel von Monat und Jahr)."""
+    return {k: v for k, v in a.items() if k not in ("laeuft", "jahr", "karte")}
 
 
 class GegenJahresAmpel(unittest.TestCase):
@@ -43,7 +43,7 @@ class GegenJahresAmpel(unittest.TestCase):
         for t in (28, 29, 30):
             db.tag_setzen(date(2037, 12, t), TAG, 0, "", "")
         a = bericht.quote_ampel(db, datetime(2037, 12, 31, 9, 0))
-        self.assertEqual(_ohne_laeuft(a), a["jahr"])
+        self.assertEqual(_ohne_laeuft(a), _ohne_laeuft(a["jahr"]))
         self.assertEqual((a["jahr"]["geplant_min"], a["jahr"]["stufe"]), (0, regeln.AMPEL_ROT))
 
     def test_kuenftiger_dezember_ganze_restzeit(self):
@@ -212,7 +212,7 @@ def _qa_node(ausdruck: str, antworten: dict, stempel_an: bool = True, elemente=(
         "  const k = {'.qa-wert': kind(), '.qa-satz': kind()};",
         "  return {dataset: {ampel: art, zeitraum: z}, classList: {add: c => kl.add(c), remove: (...c) => c.forEach(x => kl.delete(x)), kl}, querySelector: s => k[s], k}; };",
         f"const EL = {json.dumps([list(e) for e in elemente])}.map(machEl);",
-        "const document = {querySelectorAll: () => EL};",
+        "const document = {querySelectorAll: () => EL, hidden: false, activeElement: null}; const einOrt = () => '';",
         esc, block(kennzahl, "let kNr"), block(kennzahl, "function kachelKopf("), block(kennzahl, "function kachel("),
         qa.replace('"use strict";', ""),
         f"(async () => {{ const r = await (async () => {ausdruck})(); console.log(JSON.stringify({{r, pfade: PFADE,"
@@ -221,6 +221,22 @@ def _qa_node(ausdruck: str, antworten: dict, stempel_an: bool = True, elemente=(
     if lauf.returncode:
         raise AssertionError(lauf.stderr)
     return json.loads(lauf.stdout)
+
+
+def _takt_node(antworten: dict, stempel_an: bool = True, aufrufe: int = 1, ausdruck: str = "quoteAmpelLaufend()", mit_teilen: bool = True,
+               ohne_start: bool = False) -> dict:
+    """Seite mit beiden Ampeln (#m Monat, #j Jahr) live: quoteLiveSetzen mit grünen Ampeln für März 2037 (ohne_start: ohne Antwort, wie nach einer
+    fehlgeschlagenen ersten Abfrage), dann aufrufe-mal ausdruck (der Takt).
+    Rückgabe: {pfade (Abrufe), html (je Auswahl das Geschriebene), schreib (Zahl der Schreibvorgänge)}."""
+    start = {**GRUEN, "jahr": GRUEN}
+    teile = "q => ({m: ['#m', quoteAmpelHtml(q, 'monat')], j: ['#j', quoteAmpelHtml(q, 'jahr')]})" if mit_teilen else "null"
+    prog = (f"const START = {json.dumps(start)}; let SCHREIB = 0; globalThis.beschriften = () => {{}}; const EL = {{}}; const rahmen = {{querySelectorAll: () => []}};"
+            "globalThis.$ = w => EL[w] || (EL[w] = {parentElement: rahmen, contains: () => false, _h: '', get innerHTML() { return this._h; }, set innerHTML(h) { SCHREIB++; this._h = h; }});"
+            f"quoteLiveSetzen(2037, 3, {'null' if ohne_start else "{...START, zeitraum: '2037/3'}"}, {teile});"
+            f"for (let i = 0; i < {aufrufe}; i++) await {ausdruck};"
+            "return {html: Object.fromEntries(Object.entries(EL).map(([w, e]) => [w, e._h])), schreib: SCHREIB};")
+    aus = _qa_node(f"(async () => {{ {prog} }})()", antworten, stempel_an)
+    return {**aus["r"], "pfade": aus["pfade"]}
 
 
 GELB = {"stufe": "gelb", "noetig": "8:00", "noetig_min": 480, "geplant": "16:00", "geplant_min": 960, "quote": "90,00 %", "jetzt_rot": True, "grenze": 80}
@@ -237,27 +253,49 @@ class GegenQuoteAmpelJs(unittest.TestCase):
         self.assertEqual(r, ["/quote/ampel", "/quote/ampel/2037/2", "/quote/ampel/2038/1"])
 
     def test_takt_gibt_jeder_ampel_ihren_eigenen_wert(self):
-        """Monat gelb, Jahr rot aus einer Antwort: die Monats-Ampel wird gelb mit „Monatsende“, die Jahres-Ampel rot; ein Abruf je Zeitraum."""
-        aus = _qa_node("quoteAmpelLaufend()", {"/quote/ampel": {**GELB, "jahr": ROT}}, elemente=[("monat", "2037/3"), ("jahr", "2037/3")])
-        monat, jahr = aus["el"]
+        """Monat gelb, Jahr rot aus einer Antwort: die Monats-Ampel wird gelb mit „Monatsende“, die Jahres-Ampel rot; ein Abruf je Takt."""
+        aus = _takt_node({"/quote/ampel": {**GELB, "jahr": ROT}})
         self.assertEqual(aus["pfade"], ["/quote/ampel"])
-        self.assertEqual((monat["kl"], jahr["kl"]), (["ampel-gelb"], ["ampel-rot"]))
-        self.assertIn("Monatsende", monat["satz"])
-        self.assertNotIn("Monatsende", jahr["satz"])
+        self.assertIn('class="quote-ampel ampel-gelb"', aus["html"]["#m"])
+        self.assertIn('class="quote-ampel ampel-rot"', aus["html"]["#j"])
+        self.assertIn("Monatsende", aus["html"]["#m"])
+        self.assertNotIn("Monatsende", aus["html"]["#j"])
 
     def test_takt_jahresampel_gelb_nennt_31_12(self):
-        aus = _qa_node("quoteAmpelLaufend()", {"/quote/ampel": {**GRUEN, "jahr": GELB}}, elemente=[("monat", "2037/3"), ("jahr", "2037/3")])
-        self.assertEqual([e["kl"] for e in aus["el"]], [["ampel-gruen"], ["ampel-gelb"]])
-        self.assertIn("31.12.", aus["el"][1]["satz"])
+        aus = _takt_node({"/quote/ampel": {**GRUEN, "jahr": GELB}})
+        self.assertIn("ampel-gelb", aus["html"]["#j"])
+        self.assertIn("31.12.", aus["html"]["#j"])
 
     def test_takt_ohne_laufende_uhr_fragt_nicht(self):
-        aus = _qa_node("quoteAmpelLaufend()", {"/quote/ampel": {**GELB, "jahr": ROT}}, stempel_an=False, elemente=[("monat", "2037/3")])
-        self.assertEqual((aus["pfade"], aus["el"][0]["kl"]), ([], []))
+        aus = _takt_node({"/quote/ampel": {**GELB, "jahr": ROT}}, stempel_an=False)
+        self.assertEqual((aus["pfade"], aus["schreib"]), ([], 0))
 
-    def test_takt_vergangene_ampel_bleibt_unberuehrt(self):
-        """Antwort ohne Stufe (vergangen): die Ampel wird nicht geleert oder umgefärbt."""
-        aus = _qa_node("quoteAmpelLaufend()", {"/quote/ampel/2036/1": {"stufe": "", "jahr": {"stufe": ""}}}, elemente=[("jahr", "2036/1")])
-        self.assertEqual((aus["el"][0]["kl"], aus["el"][0]["wert"]), ([], ""))
+    def test_takt_immer_fragt_auch_ohne_uhr(self):
+        """Nach Verwerfen oder „Beginn korrigieren“ (immer = true) holt der Takt den Stand auch ohne laufende Uhr."""
+        aus = _takt_node({"/quote/ampel": {**GELB, "jahr": ROT}}, stempel_an=False, ausdruck="quoteAmpelLaufend(true)")
+        self.assertEqual(aus["pfade"], ["/quote/ampel"])
+
+    def test_takt_schreibt_nur_bei_aenderung(self):
+        """Zweimal dieselbe Antwort: geschrieben wird nur beim ersten Mal (Monat und Jahr je einmal); ohne Änderung gar nicht."""
+        geaendert = _takt_node({"/quote/ampel": {**GELB, "jahr": ROT}}, aufrufe=2)
+        gleich = _takt_node({"/quote/ampel": {**GRUEN, "jahr": GRUEN}}, aufrufe=2)
+        self.assertEqual((geaendert["schreib"], gleich["schreib"]), (2, 0))
+
+    def test_takt_holt_nach_fehlgeschlagener_erster_abfrage(self):
+        """Lieferte die Abfrage beim Zeichnen nichts (qa null), holt der nächste Takt den Stand nach und zeichnet die Ampeln."""
+        aus = _takt_node({"/quote/ampel": {**GELB, "jahr": ROT}}, ohne_start=True)
+        self.assertEqual(aus["pfade"], ["/quote/ampel"])
+        self.assertIn("ampel-gelb", aus["html"]["#m"])
+
+    def test_takt_ohne_live_stand_fragt_nicht(self):
+        """Eine Seite, die nichts live zeigt (quoteLiveSetzen ohne teile, etwa ein vergangener Zeitraum), fragt nie."""
+        aus = _takt_node({"/quote/ampel": {**GELB, "jahr": ROT}}, mit_teilen=False)
+        self.assertEqual(aus["pfade"], [])
+
+    def test_takt_kein_aria_live(self):
+        """Kein Attribut aria-live im Baustein: Screenreader und Fokus bleiben in Ruhe."""
+        with open(QA_DATEI, encoding="utf-8") as f:
+            self.assertNotIn("aria-live=", f.read())
 
     def test_vergangener_zeitraum_ohne_ampel_und_kachel(self):
         a = {"stufe": "", "jahr": {"stufe": ""}, "zeitraum": "2036/1"}
@@ -366,7 +404,8 @@ class GegenSeitenUndAufraeumen(unittest.TestCase):
         rumpf = block(lesen("seiten/jahr.js"), "async function seiteJahr(")
         self.assertIn("jahr === heute.getFullYear() ? heute.getMonth() + 1 : 1", rumpf)
         self.assertIn("quoteAmpelLaden(jahr, ampelMonat)", rumpf)
-        self.assertIn('quoteAmpelHtml(qa, "jahr")', rumpf)
+        self.assertIn("jahrKopfHtml(jl, qa)", rumpf)                                   # Kopf mit der Ampel, auch im Takt (Auftrag 14.12.2026)
+        self.assertIn('quoteAmpelHtml(qa, "jahr")', block(lesen("seiten/jahr.js"), "const jahrKopfHtml ="))
 
     def test_keine_warnkarte_mehr_im_stil(self):
         """Die Warnkarte der Übersicht (.warnungen) hat keine Stile mehr; WARN_ZEICHEN ist weg."""

@@ -309,5 +309,39 @@ class AndroidGroesse(unittest.TestCase):
                 self.assertIn('rel="apple-touch-startup-image"', zeile)
 
 
+
+class AndroidWolkeGroessengrenze(unittest.TestCase):
+    """Sicherheitsfund S2 (14.12.2026): Dateien aus dem Cloud-Ordner kommen nur bis zur Grenze der Sync-Dateien in den App-Speicher."""
+
+    def setUp(self):
+        """Liest Wolke.java und MainActivity.java ohne Kommentare."""
+        pfad = (HAUPT, "java", "de", "zeiterfassung", "app")
+        self.wolke = _ohne_kommentare(_lesen(*pfad, "Wolke.java"))
+        self.haupt = _ohne_kommentare(_lesen(*pfad, "MainActivity.java"))
+
+    def test_grenze_gleich_der_python_grenze(self):
+        """Wolke.MAX_DATEI hat denselben Wert wie sicherung.MAX_DATEI (Produkt der Faktoren im Quelltext)."""
+        from daten import sicherung
+        treffer = re.search(r"static final long MAX_DATEI = ([0-9L *]+);", self.wolke)
+        self.assertIsNotNone(treffer, "Wolke.MAX_DATEI fehlt")
+        wert = 1
+        for faktor in re.findall(r"\d+", treffer.group(1)):
+            wert *= int(faktor)
+        self.assertEqual(wert, sicherung.MAX_DATEI)
+
+    def test_kopieren_mit_grenze_bricht_ab(self):
+        """MainActivity.kopieren mit Grenze wirft beim Überschreiten, statt weiter zu schreiben."""
+        rumpf = _block(self.haupt, "static void kopieren(InputStream ein, OutputStream aus, long grenze) throws IOException {")
+        self.assertIn("> grenze", rumpf)
+        self.assertIn("throw new IOException(", rumpf)
+
+    def test_herunterladen_mit_grenze_und_ohne_rest(self):
+        """Das Herunterladen fremder Dateien nutzt die Grenze und löscht die Teil-Datei bei einem Fehler."""
+        rumpf = _block(self.wolke, "private static void herunterladen(ContentResolver r, Uri quelle, File ziel) throws IOException {")
+        self.assertIn("MainActivity.kopieren(ein, aus, MAX_DATEI)", rumpf)
+        self.assertIn("teil.delete()", rumpf)
+        self.assertIn("herunterladen(r, quelle, new File(lokal, name));", _rumpf(self.wolke, "static synchronized boolean uebertragen("))
+
+
 if __name__ == "__main__":
     unittest.main()

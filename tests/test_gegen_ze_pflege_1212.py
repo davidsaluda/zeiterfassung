@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from daten import signatur, update
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 try:
     from werkzeuge.bauen import release
     from werkzeuge.pruefen import update_spiegel

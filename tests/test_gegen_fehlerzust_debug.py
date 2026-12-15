@@ -17,7 +17,7 @@ from tests.testhilfen import node_json as node  # noqa: E402
 
 KERN = lesen("mobil/web/kern.js", os.path.join(HIER, ".."))
 GRUNDLAGE = lesen("grundlage.js")
-KOPF_NEU, KOPF_ALT = "X-Zeiterfassung-Anmeldedienst", "X-Zeiterfassung-Pfoertner"   # neuer Anmeldedienst schickt beide, ein alter nur KOPF_ALT
+KOPF_NEU = "X-Zeiterfassung-Anmeldedienst"                 # an jeder 401 des Anmeldedienstes
 NICHT_BEREIT_STATUS = 503
 
 
@@ -41,14 +41,14 @@ class ApiErkenntAbgelaufeneAnmeldung(unittest.TestCase):
     """Nur eine 401 des Anmeldedienstes mit Grund „anmeldung“ führt auf der Fehlerseite zur Anmeldung."""
 
     def test_401_des_neuen_dienstes_fuehrt_zur_anmeldung(self):
-        self.assertTrue(api_fehler(401, {KOPF_NEU: "anmeldung", KOPF_ALT: "anmeldung"})["anmelden"])
+        self.assertTrue(api_fehler(401, {KOPF_NEU: "anmeldung"})["anmelden"])
 
-    def test_401_eines_alten_dienstes_nur_mit_altem_kopf_fuehrt_zur_anmeldung(self):
-        # Der alte Anmeldedienst schickt nur KOPF_ALT; sicherung.py erkennt ihn ebenfalls (ANMELDEDIENST_KOEPFE)
-        self.assertTrue(api_fehler(401, {KOPF_ALT: "anmeldung"})["anmelden"])
+    def test_401_mit_fremdem_kopf_fuehrt_nicht_zur_anmeldung(self):
+        # Seit 14.12.2026 zählt nur der Kopf des Anmeldedienstes (Entscheidung des Entwicklers, ohne Brücke)
+        self.assertFalse(api_fehler(401, {"X-Zeiterfassung-Fremd": "anmeldung"})["anmelden"])
 
     def test_401_mit_ungueltigem_geraet_fuehrt_nicht_zur_anmeldung(self):
-        self.assertFalse(api_fehler(401, {KOPF_NEU: "geraet-ungueltig", KOPF_ALT: "geraet-ungueltig"})["anmelden"])
+        self.assertFalse(api_fehler(401, {KOPF_NEU: "geraet-ungueltig"})["anmelden"])
 
     def test_401_ohne_kopf_des_dienstes_fuehrt_nicht_zur_anmeldung(self):
         self.assertFalse(api_fehler(401, {}, '{"fehler": "Nicht angemeldet"}')["anmelden"])
@@ -85,14 +85,14 @@ class ApiFehlerOhneTechnik(unittest.TestCase):
 
 def fehler_knoepfe(seite: str, fehler: dict) -> str:
     """Knöpfe der Fehlerseite (fehlerKnoepfe aus grundlage.js, mit node) für die Seite seite und den Fehler fehler."""
-    prog = "\n".join([*(js_auszug(GRUNDLAGE, n) for n in ("esc", "kl", "NICHT_BEREIT_STATUS", "neuLadenKnopf", "fehlerKnoepfe")),
+    prog = "\n".join([*(js_auszug(GRUNDLAGE, n) for n in ("esc", "kl", "NAME_START", "NICHT_BEREIT_STATUS", "neuLadenKnopf", "fehlerKnoepfe")),
                       f"console.log(JSON.stringify(fehlerKnoepfe({json.dumps(fehler)}, {json.dumps(seite)})));"])
     return node(prog)
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
 class FehlerseiteFuehrtWeiter(unittest.TestCase):
-    """Jede Fehlerseite hat genau einen Weg weiter und, außer auf der Übersicht, den Link zur Übersicht."""
+    """Jede Fehlerseite hat genau einen Weg weiter und, außer auf dem Live-Stand, den Link zum Live-Stand."""
 
     def test_ohne_verbindung_ohne_status_bietet_neu_versuchen(self):
         k = fehler_knoepfe("monat", {"ohneNetz": True})

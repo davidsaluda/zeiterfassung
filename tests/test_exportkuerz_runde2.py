@@ -14,6 +14,7 @@ import server
 from ausgabe import dokument, export
 from daten import konfig
 from kern.regeln import Abschnitt
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 SCHALTER = "elternzeit_kuerzen"
 ELTERNZEIT_TAG = date(2027, 4, 12)        # Montag in der Elternzeit 01.03.–31.05.2027

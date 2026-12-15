@@ -90,6 +90,7 @@ function stempelUebernehmen(daten, tagGeaendert) {
   stempelDaten = daten; stempelDaten.t0 = Date.now();
   blattZuOhneFrage(); stempelAnzeige();
   if (tagGeaendert || STEMPEL_NEU_ZEICHNEN.includes(seitenName())) zeigen();
+  else quoteAmpelLaufend(true);                                     // Monat und Jahr: Quote-Karte gleich mit dem neuen Stand der Uhr, nicht erst im 60-s-Takt
 }
 // Holt den Stand der Stempeluhr und zeichnet Banner und Stempel-Taste.
 async function stempelLaden() {
@@ -118,37 +119,50 @@ const stempelHeute = () => !!(stempelDaten && stempelDaten.laeuft) && !stempelFr
 // Ort der laufenden Uhr kurz: „HO“ oder „Büro“.
 const stempelOrt = () => stempelDaten.art === "ho" ? "HO" : "Büro";
 // Minuten, um die „Gehen“ jetzt das Ist des Tages erhöhen würde (Tagesrechnung des Dienstes: Pflichtpause, Kappzeit; Stücke „live“ von GET /api/stempel),
-// für die Kacheln der Übersicht und die Seite Tag. Minute = Ende-Minute minus Beginn-Minute, Sekunden fallen weg (K4). 0, wenn keine Uhr läuft oder
+// für die Kacheln des Live-Stands und die Seite Tag. Minute = Ende-Minute minus Beginn-Minute, Sekunden fallen weg (K4). 0, wenn keine Uhr läuft oder
 // sie seit einem früheren Tag läuft (die Zeit gehört dann zu jenem Tag).
 function laufendeMinuten() { return stempelHeute() ? stueckWert(stempelDaten.live) : 0; }
 // Minuten, um die „Gehen“ jetzt das Gleitzeit-Konto ändert (Stücke „konto_live“ von GET /api/stempel, woche.konto_zuwachs: freie Tage, Auffüllung
 // „Krank im Dienst“, Dienstbefreiung, Beginn des Kontos und Kappung schon gerechnet), für die Kachel „Gleitzeit“; 0 wie laufendeMinuten und ohne Stücke
 // (älterer Dienst): stueckWert zählte sonst jede Minute, auch an freien Tagen.
 const laufendesKonto = () => stempelHeute() && stempelDaten.konto_live ? stueckWert(stempelDaten.konto_live) : 0;
+// Minuten, um die „Gehen“ jetzt das Freizeitkonto ändert (Stücke „freizeit_live“, woche.freizeit_zuwachs: nur an freien Tagen, nicht vor „ab“), für die
+// Kachel „Freizeitkonto“ und die Karte der Seite Sondertage; 0 wie laufendesKonto, auch ohne Stücke (älterer Dienst).
+const laufendeFreizeit = () => stempelHeute() && stempelDaten.freizeit_live ? stueckWert(stempelDaten.freizeit_live) : 0;
 // Wert der Stücke [Minute ab Beginn, Wert, Steigung] in der Minute der laufenden Uhr (Beginn ohne Sekunden, K4); ohne Stücke zählt jede Minute.
 function stueckWert(stuecke) {
   const i = stempelMinuten(), [von, wert, steigung] = (stuecke || []).reduce((s, x) => x[0] <= i ? x : s, [0, 0, 1]);
   return wert + steigung * (i - von);
 }
-// Zählt die laufende Uhr in Ist und Saldo der Woche mit (Kachel der Übersicht und Karte der Seite Woche)? tage: Tage aus GET /woche. Nein, wenn heute
-// nicht darunter ist, frei ist (Wochenende, Feiertag) oder vor „ab“ liegt: „Gehen“ bucht dann ins Freizeitkonto, nicht in die Woche (bericht.woche).
+// Zählt die laufende Uhr in Ist und Saldo der Woche mit (Kachel des Live-Stands und Karte der Seite Woche)? tage: Tage aus GET /woche. Nein, wenn heute
+// nicht darunter ist, frei ist (Wochenende, Feiertag) oder vor „ab“ liegt: „Gehen“ bucht dann an freien Tagen ins Freizeitkonto, vor „ab“ in kein Konto (bericht.woche).
 function uhrZaehltInWoche(tage) {
   const heute = tage.find(t => t.datum === zeitHeuteIso());
   return !!heute && !heute.frei && !heute.vor_beginn;
 }
-// Hält „Heute“, „Diese Woche“ und „Gleitzeit“ der Übersicht (Ist, Saldo, Konto, Bild, Balken, „Läuft seit“), die Karte der Seite Tag, die Karte „Diese Woche“ und den Hinweis zur Pflichtpause mit der laufenden Uhr aktuell.
+// Hält „Heute“, „Diese Woche“ und „Gleitzeit“ des Live-Stands (Ist, Saldo, Konto, Bild, Balken, „Läuft seit“), die Karte der Seite Tag, die Karte „Diese Woche“,
+// Summen und Zeilen von heute auf Monat und Jahr (quoteLiveZeichnen) und den Hinweis zur Pflichtpause mit der laufenden Uhr aktuell.
 function gleitzeitLaufend() {
   [$("#gz-tag"), $("#gz-kw")].forEach(e => { if (e) e.textContent = zeitText(+e.dataset.min + laufendeMinuten()); });
   uebersichtLaufend();
   gzKachelLaufend();
+  freizeitLaufend();
   fortschrittLaufend();
   tagLaufend();
   wocheLaufend();
+  quoteLiveZeichnen(`${laufendeMinuten()}/${laufendesKonto()}`);
   feierabendLaufend();
   gehenLaufend();
   pflichtHinweisLaufend();
+  livePunktLaufend();
 }
-// ---- Übersicht mit der laufenden Uhr (Kacheln Heute und Diese Woche, Karte Heute; Bauer in seiten/start.js)
+// Punkt „läuft mit“ neben dem Titel (index.html #live-punkt; zu sehen nur auf dem Live-Stand, das regelt start.css): da, solange die Uhr seit heute läuft.
+// Geschrieben wird nur bei einer Änderung, der Sekundentakt lässt Screenreader und Fokus in Ruhe.
+function livePunktLaufend() {
+  const p = $("#live-punkt"), weg = !stempelHeute();
+  if (p && p.hidden !== weg) p.hidden = weg;
+}
+// ---- Live-Stand mit der laufenden Uhr (Kacheln Heute und Diese Woche, Karte Heute; Bauer in seiten/start.js)
 // Satz „Tagessoll erreicht (+00:20)“ ohne das Plus: Text von woche.ZIEL_ERREICHT, ein Test hält beide gleich.
 const ZIEL_ERREICHT_JS = "Tagessoll erreicht ()";
 // Text „Tagessoll erreicht (+00:20)“ für plus Minuten (ab 0), Vorzeichen immer wie woche.fmt_saldo.
@@ -165,9 +179,28 @@ function uebersichtLaufend() {
   const l = $("#hk-lauf"), lauf = laufText();
   if (l && l.zuletzt !== lauf) { l.textContent = lauf; l.zuletzt = lauf; }
 }
+// Stand des Freizeitkontos als Saldo (Kachel und Seite Sondertage): min und text vom Dienst, mit der laufenden Uhr (laufendeFreizeit) im Format von gzSaldo;
+// data-min und data-gezeigt für freizeitLaufend.
+function freizeitStand(min, text) {
+  const m = Number(min) + laufendeFreizeit();
+  return `<span id="fz-konto" class="saldo ${saldoKlasse(m)}" data-min="${Number(min)}" data-gezeigt="${m}">${laufendeFreizeit() ? gzSaldo(m) : esc(text)}</span>`;
+}
+// Schreibt den Saldo m (Minuten) in das Element e (Text gzSaldo, Farbe saldoKlasse), nur bei neuem Stand; erster Vergleich mit dem gezeichneten
+// Stand (data-gezeigt). Rückgabe true, wenn geschrieben wurde; ohne e false. Für freizeitLaufend und gzKachelLaufend.
+function saldoLaufend(e, m) {
+  if (!e || (e.zuletzt ?? +e.dataset.gezeigt) === m) return false;
+  e.zuletzt = m; e.textContent = gzSaldo(m); e.className = `saldo ${saldoKlasse(m)}`;
+  return true;
+}
+// Stand des Freizeitkontos (#fz-konto mit data-min, Kachel und Seite Sondertage) mit der laufenden Uhr; geschrieben wird nur bei neuem Stand
+// (höchstens einmal je Minute, saldoLaufend), kein aria-live.
+function freizeitLaufend() {
+  const e = $("#fz-konto");
+  if (e) saldoLaufend(e, +e.dataset.min + laufendeFreizeit());
+}
 // Stil des gefüllten Teils eines Fortschrittsbalkens (start.js fortschritt): min von soll, 0 bis voll, auf ganze Pixel abgerundet.
 const fortschrittBreite = (min, soll) => `width:round(down,${Math.min(100, Math.max(0, min / soll * 100)).toFixed(2)}%,1px)`;
-// Zählt die Balken der Übersicht, die mit der Uhr gehen (data-live), mit; geschrieben wird nur bei neuer Breite.
+// Zählt die Balken des Live-Stands, die mit der Uhr gehen (data-live), mit; geschrieben wird nur bei neuer Breite.
 function fortschrittLaufend() {
   document.querySelectorAll(".k-balken[data-live]>i").forEach(i => {
     const stil = fortschrittBreite(+i.parentElement.dataset.min + laufendeMinuten(), +i.parentElement.dataset.soll);
@@ -221,6 +254,7 @@ const FAB_GEHEN = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect 
 // Mittlere Taste der Handy-Leiste: läuft die Stempeluhr, sofort ausbuchen (Wunsch vom 18.11.2026); in einer Pause von heute „Weiter“ wie die Karte Heute
 // (Debugging 29.11.2026: die Taste liegt im Daumenbereich, die Karte darüber nicht); sonst Stempeluhr bzw. „Heute eintragen“.
 function plusTaste() {
+  if (vorschauMeldet()) return;
   if (!modulAn("stempel")) return heuteEintragen();
   if (stempelDaten && stempelDaten.laeuft) return schnellGehen();
   return pauseHeute() ? weiterMachen() : schnellKommen();
@@ -239,23 +273,25 @@ function schnellKommen() {
 }
 // Startet die Stempeluhr am Ort „art“ mit Beginn jetzt; danach die Rückgängig-Leiste (oder die Meldung oben, wenn der Dienst keine anbietet). Ein Fehler steht im Blatt.
 async function kommenMit(art) {
+  if (vorschauMeldet()) return;
   try {
     const r = await api("POST", "/stempel", {aktion: "start", art, beginn: jetztZeit()});
     stempelUebernehmen(r, false);
     const text = `Kommen um ${r.start_text} Uhr gebucht · ${art === "ho" ? "Homeoffice" : "Büro"}.`;
     rueckgaengigZeigen(r, text) || meldungOben(text);
-  } catch (e) { if (!$("#s-fehler")) await stempelBlatt(); formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}); }
+  } catch (e) { if (!$("#s-fehler")) await stempelBlatt(); $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message); }   // ohne Box (Vorschau, Weiter) als Toast
 }
 // Bucht mit einem Tipp aus: Ende jetzt, Pause nach Regel, Ort wie beim Kommen; danach die Rückgängig-Leiste (oder die Meldung oben, wenn der Dienst keine anbietet). Seit einem früheren Tag (Gehen vergessen) oder bei einem Fehler
 // (z. B. über 10 Stunden) öffnet sich das Blatt, damit nichts Falsches gebucht wird; dort steht der Grund.
 async function schnellGehen() {
+  if (vorschauMeldet()) return;
   if (stempelFrueher()) return stempelBlatt();
   try {
     const r = await api("POST", "/stempel", {aktion: "stop", art: stempelDaten.art, ende: jetztZeit(), pause: null, freigabe: false});
     stempelUebernehmen(r, true);
     const text = gehenText(r);
     rueckgaengigZeigen(r, text) || meldungOben(`${text} Ändern: oben auf „Heute“ tippen und den Tag öffnen.`);   // ohne Rückgängig: Hinweis, wie man es ändert
-  } catch (e) { await stempelBlatt(); formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}); }
+  } catch (e) { await stempelBlatt(); $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message); }
 }
 // Kurzbefehle am App-Symbol der Android-Fassung: Kennung je Ort fürs Kommen; dazu „gehen“ (Liste der Hülle: KURZBEFEHLE in MainActivity.java).
 const KURZBEFEHL_ORT = new Map([["kommen_ho", "ho"], ["kommen_dst", "dst"]]);
@@ -287,7 +323,7 @@ function stempelAnzeige() {
     fab.classList.toggle("laeuft", l); fab.innerHTML = !modulAn("stempel") ? FAB_PLUS : l ? FAB_GEHEN : FAB_KOMMEN;
     fab.setAttribute("aria-label", l ? gehenSofortName() : !modulAn("stempel") ? "Heute eintragen" : pauseHeute() ? STEMPEL_WEITER_NAME : "Kommen buchen");
   }
-  gleitzeitLaufend();                                              // Kacheln der Übersicht gleich mit der Uhr, nicht erst im nächsten Sekundentakt
+  gleitzeitLaufend();                                              // Kacheln des Live-Stands gleich mit der Uhr, nicht erst im nächsten Sekundentakt
   let b = $("#stempel-banner");
   if (!l && !pauseHeute()) { if (b) b.remove(); return; }
   if (!b) {
@@ -307,6 +343,7 @@ function stempelAnzeige() {
 }
 // Blatt der Stempeluhr: „Kommen“ mit Beginn und Ort, bei laufender Uhr „Gehen“ mit Ende, Pause und Freigabe oder „Verwerfen“.
 async function stempelBlatt() {
+  if (vorschauMeldet()) return;
   const d = stempelDaten || {laeuft: false, heute: {}};
   const heuteText = `Heute schon: ${orteText(d.heute.ho, d.heute.dst)}`;
   if (!d.laeuft && pauseHeute()) return weiterMachen();
@@ -529,16 +566,16 @@ function gehenVergessenBlatt(sollMin) {
   $("#gv-spaeter").onclick = () => { sitzung.s(GEHEN_SPAETER, d.start); blattZu(); };
   $("#gv-mehr").onclick = () => stempelBlatt();
 }
-// ---- Tastenkürzel am Rechner (Debugging 29.11.2026): K, G, P öffnen die Stempeluhr wie ein Klick auf die Karte Heute, ? zeigt die Übersicht.
+// ---- Tastenkürzel am Rechner (Debugging 29.11.2026): K, G, P öffnen die Stempeluhr wie ein Klick auf die Karte Heute, ? zeigt die Liste der Tastenkürzel.
 // Gebucht wird erst im Blatt (Enter oder Klick): ein Tastendruck aus Versehen bucht nichts. Abschaltbar je Gerät unter Einstellungen › Aussehen.
 const KUERZEL = "ho_kuerzel", KUERZEL_AN = "an", KUERZEL_AUS = "aus";
 const KUERZEL_UEBERSICHT = "uebersicht";
 const KUERZEL_LINK_TITEL = "Tastenkürzel (?)";
 // Taste -> Knöpfe im Blatt der Stempeluhr, von denen der erste vorhandene den Fokus bekommt (fehlt jeder, bleibt der Fokus am Blatt).
 const STEMPEL_TASTEN = {k: ["#s-start", "#w-ok"], g: ["#s-stop"], p: ["#s-pausieren", "#w-ok"]};
-// Zeilen der Übersicht: [Taste, Wirkung, nur mit Stempeluhr].
+// Zeilen der Liste der Tastenkürzel: [Taste, Wirkung, nur mit Stempeluhr].
 const KUERZEL_LISTE = [["K", "Kommen", true], ["G", "Gehen", true], ["P", "Pause oder Weiter", true], ["N", "Heute eintragen", false],
-  ["T", "Zu heute springen", false], ["Esc", "Blatt schließen", false], ["Strg+Z", "Rückgängig, solange die Leiste zu sehen ist", false], ["?", "Diese Übersicht", false]];
+  ["T", "Zu heute springen", false], ["Esc", "Blatt schließen", false], ["Strg+Z", "Rückgängig, solange die Leiste zu sehen ist", false], ["?", "Diese Liste", false]];
 // Sind die Tastenkürzel auf diesem Gerät an (ab Werk an)?
 const kuerzelAn = () => speicher.l(KUERZEL, KUERZEL_AN) !== KUERZEL_AUS;
 // Aktion zur Taste e (keydown): "k", "g", "p", KUERZEL_UEBERSICHT oder "" (kein Kürzel). Nie mit Strg, Alt oder ⌘, nie gehalten (sonst kippte P zwischen

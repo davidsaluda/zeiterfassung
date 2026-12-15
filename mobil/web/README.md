@@ -34,7 +34,7 @@ python -m http.server 8766 --bind 127.0.0.1 --directory dist/web
 node werkzeuge/pruefen/pruef_webapp.mjs          # braucht Node ab 22 und Chrome oder Edge
 ```
 Dann `http://127.0.0.1:8766` im Browser öffnen. Selbsttest der Rechenregeln: `http://127.0.0.1:8766/?selbsttest`.
-`werkzeuge/pruefen/pruef_webapp.mjs` prüft: Start, Bänder („Als App ablegen“, „Noch nie gesichert“, „Seit 61 Tagen nicht gesichert“; das Band kommt nur in der Web-App, ab 60 Tagen und nicht mit eingerichtetem Synchronisieren, die Karte „Zu tun“ der Übersicht warnt davon getrennt gelb ab 60, rot ab dem Größeren aus 180 Tagen und dem Dreifachen der Einstellung), Hilfe-Eintrag,
+`werkzeuge/pruefen/pruef_webapp.mjs` prüft: Start, Bänder („Als App ablegen“, „Noch nie gesichert“, „Seit 61 Tagen nicht gesichert“; das Band kommt nur in der Web-App, ab 60 Tagen und nicht mit eingerichtetem Synchronisieren, die Karte „Zu tun“ des Live-Stands warnt davon getrennt gelb ab 60, rot ab dem Größeren aus 180 Tagen und dem Dreifachen der Einstellung), Hilfe-Eintrag,
 verschlüsselte Sicherung als Datei und zurück (auch mit falschem Passwort), Daten nach Neustart, kein Überlauf bei 375 bis 1280 px.
 
 ## Veröffentlichen (GitHub Pages)
@@ -74,6 +74,7 @@ Geprüft: Unit-Test mit zwei Geräten (`tests/test_browser.py`), `werkzeuge/prue
 - **Die Daten liegen nur im Gerät.** Das Gerät darf den Speicher leeren: bei Platzmangel, über „Website-Daten löschen“, im Safari-Tab nach einigen Wochen ohne Besuch. Die App erinnert nach 60 Tagen ohne Sicherung (einstellbar), nicht mit eingerichtetem Synchronisieren. Ohne Sicherungsdatei sind die Daten dann weg.
 - **Passwort weg = Sicherung nicht lesbar.**
 - Synchronisieren mit anderen Geräten von Hand über Dateien (seit 20261116.2300, siehe „Synchronisieren“ unten) oder automatisch über ein eigenes GitHub-Repo (seit 17.11.2026, Haupt-README „GitHub als Speicherort“; die Anfrage geht aus dem Arbeitsfaden per `XMLHttpRequest` an `api.github.com`, die Richtlinie der Seite erlaubt nur diese eine fremde Adresse). Noch nicht mit einem echten Repo und echtem iPhone geprüft.
+- Beim Start zeigt die Web-App sofort die geöffnete Seite so, wie du sie heute zuletzt gesehen hast, mit dem Band „Wird aktualisiert …“; Eingaben gehen erst, wenn der Rechenkern bereit ist.
 - Beim ersten Start lädt die Oberfläche gleichzeitig mit dem Rechenkern (rund 0,4 s schneller, gemessen 18.11.2026). Beim Wiederbesuch bleibt der alte Weg.
 - Der Rechenkern darf nur seine eigene Adresse und `api.github.com` erreichen. Das schützt vor versehentlichen Zielen, ist aber keine dichte Sperre.
 - Misslingt ein Update der App, zeigt sie eine Leiste mit dem Hinweis.

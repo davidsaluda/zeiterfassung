@@ -288,9 +288,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Liest das Extra „selbsttest“ (adb, siehe mobil/README). Die Activity ist exportiert: Ein kaputtes Paket einer fremden App gilt als „kein Selbsttest“,
-     *  statt den Start abzubrechen. Rückgabe: true nur bei gesetztem Extra. */
+    /** Liest das Extra „selbsttest“ (adb, siehe mobil/README). Die Activity ist exportiert: Jede App könnte damit das Update beim Start unterdrücken,
+     *  darum gilt es nur in Debug- und Prüfbauten (BuildConfig.PRUEFBAU, Härtung S4); ein kaputtes Paket einer fremden App gilt als „kein Selbsttest“,
+     *  statt den Start abzubrechen. Rückgabe: true nur bei gesetztem Extra in einem Debug- oder Prüfbau. */
     private static boolean selbsttestGewuenscht(Intent i) {
+        if (!(BuildConfig.DEBUG || BuildConfig.PRUEFBAU)) {
+            return false;
+        }
         try {
             return i != null && i.getBooleanExtra("selbsttest", false);
         } catch (RuntimeException e) {                    // kaputtes Paket einer fremden App
@@ -864,8 +868,18 @@ public class MainActivity extends Activity {
 
     /** Kopiert einen Datenstrom in einen anderen. */
     static void kopieren(InputStream ein, OutputStream aus) throws IOException {
+        kopieren(ein, aus, Long.MAX_VALUE);
+    }
+
+    /** Kopiert einen Datenstrom in einen anderen, höchstens grenze Bytes. Fehler: IOException, sobald der Strom länger ist (der Rest wird nicht gelesen). */
+    static void kopieren(InputStream ein, OutputStream aus, long grenze) throws IOException {
         byte[] puffer = new byte[65536];
+        long gesamt = 0;
         for (int n; (n = ein.read(puffer)) > 0; ) {
+            gesamt += n;
+            if (gesamt > grenze) {
+                throw new IOException("Datei zu groß");
+            }
             aus.write(puffer, 0, n);
         }
     }

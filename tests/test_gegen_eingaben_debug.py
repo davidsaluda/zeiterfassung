@@ -20,6 +20,7 @@ import server  # noqa: E402
 from daten import konfig, rueckgaengig  # noqa: E402
 from daten.db import Db  # noqa: E402
 from routen import routen_zeiten as rz  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 INTERNES = ("Traceback", "sqlite", "Error", "File ", "Overflow")
 TAKT = {"poll_interval": 0.05}

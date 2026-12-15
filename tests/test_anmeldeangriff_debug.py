@@ -102,8 +102,8 @@ class SitzungWiderrufTest(AnmeldedienstBasis):
         self.admin = self.anmelden(self.ids["admin"], ad_passwort("admin"))[1]
 
     def geraete_status(self, sitzung: str) -> int:
-        """GET /pfoertner/geraete mit der Sitzung -> Status (200 gültig, 401 ungültig)."""
-        return self.anfrage("GET", "/pfoertner/geraete", kopf={"Sec-Fetch-Site": "same-origin"}, sitzung=sitzung)[0]
+        """GET /anmeldedienst/geraete mit der Sitzung -> Status (200 gültig, 401 ungültig)."""
+        return self.anfrage("GET", "/anmeldedienst/geraete", kopf={"Sec-Fetch-Site": "same-origin"}, sitzung=sitzung)[0]
 
     def test_cookie_flaggen(self):
         """Das Sitzungs-Cookie ist HttpOnly und SameSite=Strict: Skripte lesen es nicht, fremde Seiten schicken es nicht mit."""
@@ -120,7 +120,7 @@ class SitzungWiderrufTest(AnmeldedienstBasis):
 
     def test_nach_zuruecksetzen_ungueltig(self):
         """Setzt ein Admin das Passwort zurück, enden alle Sitzungen der Person."""
-        status = self.anfrage("POST", "/pfoertner/admin/passwort-zuruecksetzen", {"id": self.ids["anna"]},
+        status = self.anfrage("POST", "/anmeldedienst/admin/passwort-zuruecksetzen", {"id": self.ids["anna"]},
                               {"Sec-Fetch-Site": "same-origin"}, sitzung=self.admin)[0]
         self.assertEqual(status, 200)
         self.assertEqual(self.geraete_status(self.sitzung), 401)
@@ -133,7 +133,7 @@ class SitzungWiderrufTest(AnmeldedienstBasis):
 
     def test_json_weg_ohne_json_kopf(self):
         """Ein Schreibweg ohne JSON-Kopf und ohne Herkunftsangaben (altes Formular) gibt 415 und ändert nichts."""
-        status = self.anfrage("POST", "/pfoertner/name", None, {"Content-Type": "text/plain"}, sitzung=self.sitzung)[0]
+        status = self.anfrage("POST", "/anmeldedienst/name", None, {"Content-Type": "text/plain"}, sitzung=self.sitzung)[0]
         self.assertEqual(status, 415)
 
 
@@ -146,7 +146,7 @@ class GeraetOffenesKontoTest(AnmeldedienstBasis):
         """Sperre.GRENZE + 1 Geräte-Anmeldungen mit falschem Passwort von AD_ADRESSE_A -> Liste aus (Status, Körper)."""
         kopf = {"X-Forwarded-For": AD_ADRESSE_A}
         daten = {"benutzer": benutzer, "passwort": "falsch-123", "name": "Testgerät"}
-        return [self.anfrage("POST", "/pfoertner/geraet", daten, kopf)[::2] for _ in range(anmeldedienst.Sperre.GRENZE + 1)]
+        return [self.anfrage("POST", "/anmeldedienst/geraet", daten, kopf)[::2] for _ in range(anmeldedienst.Sperre.GRENZE + 1)]
 
     def test_adresse_wird_gesperrt(self):
         """Versuche auf offene Konten zählen weiter für die Adresse: je Konto unter der Personen-Grenze verteilt, nach ADRESSE_GRENZE 429."""
@@ -187,7 +187,7 @@ class GeraetWiderrufTest(AnmeldedienstBasis):
                                                              anmeldedienst.personen_lesen(self.liste)[0]["salz"])
         self.assertIn(anmeldedienst.schluessel_hash(schluessel), self.pf._geraete_hashes())
         sitzung = self.anmelden(self.ids["anna"], ad_passwort("anna"))[1]
-        status = self.anfrage("POST", "/pfoertner/geraet-entfernen", {"id": geraet_id}, {"Sec-Fetch-Site": "same-origin"}, sitzung=sitzung)[0]
+        status = self.anfrage("POST", "/anmeldedienst/geraet-entfernen", {"id": geraet_id}, {"Sec-Fetch-Site": "same-origin"}, sitzung=sitzung)[0]
         self.assertEqual(status, 200)
         self.assertNotIn(anmeldedienst.schluessel_hash(schluessel), self.pf._geraete_hashes())
 

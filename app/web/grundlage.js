@@ -82,8 +82,8 @@ const GELADEN = ((document.querySelector('script[src*="?v="]') || {}).src || "")
 let SCHREIBEN_OFFEN = 0;                                                // Schreibzugriffe, deren Antwort noch aussteht
 let NEUE_VERSION = false, PLATTFORM = "server", FERN = false, KONFLIKTE = 0, OHNE_NETZ = false;
 const MIT_SYNC = ["desktop", "android", "browser", "server"];  // die eigenständige Web-App („browser“) hat keinen Cloud-Ordner: Dort tauscht die Person die Sync-Dateien selbst aus
-// Kopf jeder 401 des Anmeldedienstes, alter Name (ein alter Dienst schickt nur ihn, wie sicherung.ANMELDEDIENST_KOEPFE) und Wert ohne Sitzung
-const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", KOPF_DIENST_ALT = "X-Zeiterfassung-Pfoertner", DIENST_ANMELDUNG = "anmeldung";
+// Kopf jeder 401 des Anmeldedienstes und sein Wert ohne Sitzung
+const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", DIENST_ANMELDUNG = "anmeldung";
 const RUECKGAENGIG_ENDE = "/rueckgaengig/ende";                      // läuft von selbst, wenn der Rückgängig-Hinweis abläuft: speichert keine Eingabe
 const VORSCHAU_ENDE = "/vorschau";                                    // POST …/vorschau rechnet nur (Regeln, Planung, Krank): speichert keine Eingabe
 // Eine Eingabe ist gespeichert: Merker „geaendert“ weg (anlauf.js), damit der nächste Sync wieder neu zeichnet statt „Neuer Stand“ zu melden.
@@ -95,6 +95,8 @@ function eingabeGespeichert() {
 async function api(methode, pfad, body) {
   let r;
   const schreibt = methode !== "GET";
+  // Vorschau beim Start: nie senden, das Dienst-Skript reihte es bis zum Rechenkern ein. globalThis: api() läuft in Prüfungen auch ohne Seite.
+  if (schreibt && globalThis.document?.body?.dataset.vorschau !== undefined) throw new Error(VORSCHAU_SPERRE);
   if (schreibt) SCHREIBEN_OFFEN++;                                   // „Neu laden“ wartet darauf (neuLaden)
   try { r = await fetch("api" + pfad, {method: methode, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}); }
   catch (x) { const e = new Error(schreibt ? KEINE_VERBINDUNG : KEINE_VERBINDUNG_LADEN); e.ohneNetz = true; throw e; }   // der Browser meldet hier nur englische Technik („Failed to fetch“)
@@ -112,7 +114,7 @@ async function api(methode, pfad, body) {
   if (r.status >= SERVERFEHLER_AB && r.status !== NICHT_BEREIT_STATUS) fehlerMerken(`Serverfehler ${r.status} bei ${methode} ${pfad.split(/[/?]/)[1] || ""}`);   // nie der Text des Dienstes, nur Status und Bereich
   if (!r.ok) {
     const e = new Error(d.fehler || ("Fehler " + r.status)); e.status = r.status; e.kennung = d.kennung;                   // Status für Rückfragen (409 beim Koppeln)
-    e.anmelden = r.status === 401 && [KOPF_DIENST, KOPF_DIENST_ALT].some(k => r.headers.get(k) === DIENST_ANMELDUNG);               // Anmeldung abgelaufen: die Fehlerseite führt zur Anmeldung
+    e.anmelden = r.status === 401 && r.headers.get(KOPF_DIENST) === DIENST_ANMELDUNG;               // Anmeldung abgelaufen: die Fehlerseite führt zur Anmeldung
     throw e;
   }
   if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();
@@ -126,7 +128,9 @@ function einstellungKeks(name, wert) {
   if (OHNE_COOKIE) return speicher.s(KEKS_SPEICHER + name, wert);
   document.cookie = name + "=" + wert + "; path=" + ORT + "; SameSite=Lax; max-age=" + (wert ? KEKS_DAUER_S : 0) + COOKIE_SICHER;
 }
-const NAMEN = {start: "Übersicht", tag: "Tag", monat: "Monat", woche: "Woche", horest: "HO-Spielraum", jahr: "Jahresübersicht", urlaub: "Urlaub & Gleittage", krank: "Krankmeldungen", steuer: "Homeoffice-Übersicht", export: "Export & Auswertung", sicherung: "Sicherung", sync: "Synchronisieren", einstellungen: "Einstellungen", hilfe: "Hilfe"};
+// Sichtbarer Name der Seite start (Auftrag 14.12.2026, vorher „Übersicht“): sagt, dass die Werte mit der Uhr mitlaufen; intern bleibt start.
+const NAME_START = "Live-Stand";
+const NAMEN = {start: NAME_START, tag: "Tag", monat: "Monat", woche: "Woche", horest: "HO-Spielraum", jahr: "Jahresübersicht", urlaub: "Urlaub & Gleittage", krank: "Krankmeldungen", steuer: "Homeoffice-Übersicht", export: "Export & Auswertung", sicherung: "Sicherung", sync: "Synchronisieren", einstellungen: "Einstellungen", hilfe: "Hilfe"};
 const HANDY_NAV = ["start", "zeit", "+", "homeoffice", "abwesenheit"];   // Bereiche der Tableiste (Entscheidung 19.11.2026); die übrigen stehen hinter „Menü“
 // ---- Export-Blatt: Monat, Homeoffice-Übersicht, Kalender und alle Tage (PDF, Excel, CSV, Kalender; Word beim Monatsnachweis)
 // Teilen: Auf iPhone, iPad, Android und in aktuellen Desktop-Browsern öffnet die Web-Share-API das Teilen-Menü des Geräts.
@@ -188,7 +192,7 @@ function handGesichert() { speicher.s("ho_gesichert", new Date().toISOString());
 // Was die App zu `server_anmeldung.fehler` zeigt (Server hinter dem Anmeldedienst).
 const SERVER_ANMELDUNG_FEHLER = {
   anmeldung: "Der Server verlangt eine Anmeldung: Benutzername oder E-Mail und Passwort eintragen und „Adresse speichern“ wählen.",
-  "geraet-ungueltig": "Dieses Gerät ist beim Server abgemeldet (Passwort geändert oder Gerät entfernt). Bitte mit Benutzername oder E-Mail und Passwort neu anmelden.",
+  "geraet-ungueltig": "Dieses Gerät ist beim Server abgemeldet (Passwort geändert oder unter „Angemeldete Geräte“ abgemeldet). Bitte mit Benutzername oder E-Mail und Passwort neu anmelden.",
   gesperrt: "Zu viele Anmeldeversuche. Bitte später noch einmal versuchen.",
   zertifikat: "Dem Zertifikat des Servers vertraut dieses Gerät nicht. Adresse prüfen oder das Zertifikat auf diesem Gerät einrichten.",
 };
@@ -208,8 +212,18 @@ let plattformGemeldet;
 const PLATTFORM_DA = new Promise(ok => { plattformGemeldet = ok; });   // erfüllt anlauf.js, sobald api/version geantwortet hat (oder gescheitert ist)
 let ersteSeiteGezeichnet;
 const ERSTE_SEITE = new Promise(ok => { ersteSeiteGezeichnet = ok; });   // erfüllt anlauf.js nach dem ersten zeigen()
-// Startet aufgabe erst NACH_ZEICHNEN_MS nach dem ersten Zeichnen der Seite: Die Übersicht steht, bevor Sync oder Update-Prüfung Netz und Rechenkern belegen.
+// Startet aufgabe erst NACH_ZEICHNEN_MS nach dem ersten Zeichnen der Seite: Der Live-Stand steht, bevor Sync oder Update-Prüfung Netz und Rechenkern belegen.
 const nachErsterSeite = aufgabe => ERSTE_SEITE.then(() => setTimeout(aufgabe, NACH_ZEICHNEN_MS));
+// Glas vorwärmen (Tempo B, Entscheidung des Entwicklers 15.12.2026): Chrome übersetzt eine Unschärfe-Pipeline der GPU erst, wenn eine kleine Glas-Fläche
+// zum ersten Mal gezeichnet wird (rund 100 ms, sonst beim ersten Besuch einer Jahresseite). Eine unsichtbare 1-px-Fläche kurz nach der ersten Seite
+// legt das in den Start; zwei Bilder später ist sie wieder weg. Nichts für Screenreader, keine Wirkung aufs Layout (fest positioniert).
+function glasVorwaermen() {
+  const flaeche = document.createElement("div");
+  flaeche.className = "glas-vorwaermen";
+  flaeche.setAttribute("aria-hidden", "true");
+  document.body.append(flaeche);
+  requestAnimationFrame(() => requestAnimationFrame(() => flaeche.remove()));
+}
 // Web-App und Server-Oberfläche: Führt aufgabe beim Zurückkehren in die App aus, höchstens einmal je ZURUECK_ABSTAND_MS (auch seit dem Start) und nie ohne Netz.
 function zurueckGedrosselt(aufgabe) {
   let zuletzt = Date.now();
@@ -317,7 +331,7 @@ async function beimZurueckkommen(stand = null) {
     } catch (e) { /* ohne Verbindung: später noch einmal */ }
   }
   seiteAktuellHalten(s);
-  if (seitenName() !== "start") zutunZahlLaden();          // Zahl am Symbol; die Übersicht fragt selbst
+  if (seitenName() !== "start") zutunZahlLaden();          // Zahl am Symbol; der Live-Stand fragt selbst
 }
 // Fragt, ob sich der Datenstand geändert hat (Sync im Hintergrund), und zeichnet die Seite dann neu. stand: eben geholte Antwort von GET /abgleich,
 // sonst fragt es selbst.
@@ -495,7 +509,7 @@ async function netzAutomatik() {
   setInterval(() => { if (autoLokal() && !rueckId) netzSync(); }, SYNC_TAKT);            // netzSync schließt sonst ein offenes Rückgängig
   zurueckGedrosselt(() => { if (autoLokal() && !rueckId) netzSync(); });
 }
-let ZUTUN_IDS = [];                                                     // Einträge der letzten Antwort: Übersicht lässt weg, was die Karte schon sagt
+let ZUTUN_IDS = [];                                                     // Einträge der letzten Antwort: Der Live-Stand lässt weg, was die Karte schon sagt
 let zeigenZaehler = 0;
 // ---- Demo-Modus: eigene Datenbank mit Beispieldaten; der Browser merkt sich das per Cookie (damit auch Downloads die Demo-Daten bekommen)
 let DEMO = null, APP_VERSION = "";
@@ -575,6 +589,8 @@ async function appBeenden() {
 // Gemerkte Seiten (Schlüssel SEITEN_MERKER + Adresse): höchstens SEITEN_MERKER_MAX, sonst füllte jeder besuchte Tag den Speicher, bis auch andere
 // Schlüssel nicht mehr passen. Die Reihenfolge steht unter SEITEN_LISTE (älteste zuerst); seitenCacheLeeren verwirft sie mit.
 const SEITEN_MERKER = "ho_seite_", SEITEN_LISTE = SEITEN_MERKER + "liste", SEITEN_MERKER_MAX = 30;
+// Jede gemerkte Seite beginnt mit ihrem Stand als HTML-Kommentar (ms seit 1970): Die Vorschau beim Start der Web-App zeigt nur Seiten von heute.
+const SEITEN_MERKER_STAND = "<!--stand ", SEITEN_MERKER_STAND_ENDE = "-->";
 // Verwirft die gemerkten Seiten im Browser-Speicher (ho_seite_…).
 function seitenCacheLeeren() { try { Object.keys(localStorage).filter(k => k.startsWith(EIGEN + SEITEN_MERKER)).forEach(k => localStorage.removeItem(k)); } catch (e) {} }
 // Merkt html unter merk als zuletzt gezeigte Seite und verwirft die älteste über der Grenze. Ist der Speicher voll, verwirft es alle gemerkten Seiten
@@ -584,11 +600,46 @@ function seiteMerken(merk, html) {
     const alt = JSON.parse(speicher.l(SEITEN_LISTE, "[]"));
     let liste = [...(Array.isArray(alt) ? alt : []).filter(k => k !== merk), merk];
     liste.splice(0, liste.length - SEITEN_MERKER_MAX).forEach(k => localStorage.removeItem(EIGEN + k));
-    try { localStorage.setItem(EIGEN + merk, html); }
-    catch (e) { seitenCacheLeeren(); liste = [merk]; localStorage.setItem(EIGEN + merk, html); }
+    const mitStand = SEITEN_MERKER_STAND + Date.now() + SEITEN_MERKER_STAND_ENDE + html;
+    try { localStorage.setItem(EIGEN + merk, mitStand); }
+    catch (e) { seitenCacheLeeren(); liste = [merk]; localStorage.setItem(EIGEN + merk, mitStand); }
     localStorage.setItem(EIGEN + SEITEN_LISTE, JSON.stringify(liste));
   } catch (e) { /* kein Speicher: ohne gemerkte Seite */ }
 }
+// Gemerkte Seite merk als Vorschau beim Start: {html, stand} nur, wenn sie einen Stand trägt und der am Kalendertag von jetzt liegt, sonst null
+// (ein Stand vom Vortag oder aus einer früheren Fassung zeigte überholte Zahlen).
+function vorschauHolen(merk, jetzt = heute) {
+  const html = speicher.l(merk, "");
+  if (!html.startsWith(SEITEN_MERKER_STAND)) return null;
+  const ms = Number(html.slice(SEITEN_MERKER_STAND.length, html.indexOf(SEITEN_MERKER_STAND_ENDE)));
+  const stand = new Date(ms);
+  return Number.isFinite(ms) && ms > 0 && stand.toDateString() === jetzt.toDateString() ? {html, stand} : null;
+}
+// ---- Vorschau beim Start der Web-App: Solange der Rechenkern lädt (start.js setzt data-kern an <html>), steht die gemerkte Seite schon da,
+// mit Band, nicht bedienbar und ohne Schreibzugriffe (api), bis zeigen sie mit echten Werten ersetzt. Server, Desktop und Android setzen den Merker nie.
+const KERN_LAEDT = "laedt";
+const VORSCHAU_SPERRE = "Einen Moment, die App wird noch aktualisiert.";
+// true, solange start.js den Rechenkern der Web-App lädt (data-kern an <html>).
+const kernLaedt = () => document.documentElement.dataset.kern === KERN_LAEDT;
+// Band über der Vorschau mit dem Stand der gemerkten Seite (Uhrzeit aus einer Zahl, keine Daten der Person). Die Uhrzeit steht außerhalb von
+// band-lang: Das Handy-Design blendet band-lang nur für Screenreader ein.
+function vorschauBand(stand) {
+  const zeit = `${pad(stand.getHours())}:${pad(stand.getMinutes())}`;
+  return `<div class="demo-band vorschau-band" role="status"><span><b>Wird aktualisiert …</b> <span>Stand von ${zeit}</span><span class="band-lang">, Eintragen geht gleich wieder</span></span></div>`;
+}
+// Macht die Vorschau in #inhalt unbedienbar (alles außer dem Band) und setzt den Merker, an dem api() Schreibzugriffe ablehnt.
+function vorschauSperren() {
+  [...$("#inhalt").children].forEach(k => { if (!k.classList.contains("vorschau-band")) k.inert = true; });
+  document.body.dataset.vorschau = "";
+}
+// Während der Vorschau: meldet VORSCHAU_SPERRE und liefert true, damit Stempelknopf und Kürzel sofort sagen, warum nichts geht (nicht erst im Blatt).
+function vorschauMeldet() {
+  if (document.body.dataset.vorschau === undefined) return false;
+  toast(VORSCHAU_SPERRE);
+  return true;
+}
+// Die echte Seite steht (oder ihr Fehler): Schreibzugriffe gehen wieder.
+function vorschauEnde() { delete document.body.dataset.vorschau; }
 // Verwirft die gemerkten Seiten und lädt die App neu.
 // „Neu laden“ (nur auf Klick): erst laufende Schreibzugriffe (Speichern, Synchronisieren auch mit GitHub) und den Austausch mit der Ablage
 // fertig werden lassen, sonst bräche er mittendrin ab. Ein offenes Rückgängig wird regulär geschlossen (die Änderung bleibt).
@@ -677,18 +728,19 @@ function jahrLeiste(name, unter) {
 }
 // Teile der Adresse nach dem „#/“, zum Beispiel [„monat“, „2026“, „11“].
 const hashTeile = () => (location.hash.replace(/^#\/?/, "") || "start").split("/");
-const seitenName = () => Object.hasOwn(SEITEN, hashTeile()[0]) && !navWeg(hashTeile()[0]) ? hashTeile()[0] : "start";   // abgeschaltete Seite: Übersicht
+const seitenName = () => Object.hasOwn(SEITEN, hashTeile()[0]) && !navWeg(hashTeile()[0]) ? hashTeile()[0] : "start";   // abgeschaltete Seite: Live-Stand (start)
 // Holt den Demo-Stand einmal je Start vor der Seite name (Darstellung und Regeln zeigen je nach Demo andere Knöpfe); null, wenn er schon da ist oder
-// name die Übersicht ist (seiteStart holt ihn bei jedem Zeichnen selbst). Ohne Antwort gilt „keine Demo“.
+// name der Live-Stand ist (seiteStart holt ihn bei jedem Zeichnen selbst). Ohne Antwort gilt „keine Demo“.
 function demoVorLaden(name) {
   return DEMO || name === "start" ? null : api("GET", "/demo").then(d => { DEMO = d; }, () => { DEMO = {}; });
 }
 // Baut die Seite zur aktuellen Adresse (#/seite/…): Titel, Navigation, sofort die gemerkte Fassung, dann mit frischen Daten. Nur die jüngste Anforderung
 // darf die Seite füllen. Ohne Verbindung bleibt der letzte Stand mit Hinweis stehen.
-async function zeigen() {
+// nurVorschau: nur Kopf und gemerkte Seite zeichnen, ohne Abfragen (Start der Web-App, solange der Rechenkern lädt; anlauf.js).
+async function zeigen(nurVorschau = false) {
   adresseUmstellen();
   nachtragVergessen(location.hash);
-  const demoLaden = demoVorLaden(seitenName());
+  const demoLaden = nurVorschau ? null : demoVorLaden(seitenName());
   const teile = hashTeile(), name = seitenName();
   if (name !== "export") exportWahl = null;                           // Export: beim Öffnen heute, aus dem Monat dessen Monat (#/export/JJJJ/M)
   else if (teile[1] && !exportWahl) exportWahl = {j: +teile[1], m: Math.min(12, Math.max(1, +teile[2] || 1)), nj: +teile[1]};
@@ -713,8 +765,10 @@ async function zeigen() {
   const mein = ++zeigenZaehler;                                       // nur die jüngste Anforderung darf die Seite füllen (schnelles Wechseln)
   const merk = SEITEN_MERKER + location.hash;                          // zuletzt gezeigte Seite sofort anzeigen, dann mit frischen Daten ersetzen
   if (zeigen.letzte !== location.hash) {                              // Seitenwechsel: gemerkte Fassung oder Platzhalter, nie die alte Seite unter dem neuen Titel
-    const alt = name !== "start" || OHNE_NETZ ? speicher.l(merk, "") : "";
-    $("#inhalt").innerHTML = reiterHuelle(alt || `<div class="lade" role="status" aria-busy="true" aria-label="Lädt …"></div>`);
+    const vorschau = kernLaedt() ? vorschauHolen(merk) : null;      // Web-App beim Start: auch den Live-Stand, aber nur von heute
+    const alt = kernLaedt() ? vorschau?.html : name !== "start" || OHNE_NETZ ? speicher.l(merk, "") : "";   // beim Laden nichts Älteres ohne Band
+    $("#inhalt").innerHTML = (vorschau ? vorschauBand(vorschau.stand) : "") + reiterHuelle(alt || `<div class="lade" role="status" aria-busy="true" aria-label="Lädt …"></div>`);
+    if (vorschau) { beschriften($("#inhalt")); vorschauSperren(); }
     zeigen.y = scrollGemerkt();                                       // zurück aus der Hilfe: Position der Seite wie vor dem „?“
     if (zeigen.letzte !== undefined) scrollTo(0, zeigen.y || 0);
     // Andere Seite oder Unterseite durch Bedienung (nicht beim ersten Laden): Fokus auf die neue Überschrift, damit der Screenreader den Wechsel ansagt und
@@ -723,25 +777,27 @@ async function zeigen() {
     if (zeigen.letzte !== undefined && seite !== zeigen.letzteSeite && !document.activeElement?.closest("[role=tablist]")) $("#titel").focus({preventScroll: true});
     zeigen.vorige = zeigen.letzte; zeigen.letzte = location.hash; zeigen.letzteSeite = seite;   // vorige: Ziel des Zurück-Pfeils einer Unterseite
   }
-  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; delete $("#inhalt").dataset.geaendert; $("#inhalt").innerHTML = baender() + reiterHuelle(html); beschriften($("#inhalt")); scrollTo(0, y); seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
+  quoteLiveStand = null;                                             // jede Seite meldet selbst, was sie live zeigt (bausteine/quote_ampel.js)
+  if (nurVorschau) return;
+  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; delete $("#inhalt").dataset.geaendert; vorschauEnde(); $("#inhalt").innerHTML = baender() + reiterHuelle(html); beschriften($("#inhalt")); scrollTo(0, y); seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
   catch (e) {
     if (mein !== zeigenZaehler) return;
     if (!e.ohneNetz && !e.status) fehlerMerken(e.message);          // Fehler beim Zeichnen der Seite (Meldungen des Dienstes tragen einen Status)
     const alt = e.ohneNetz ? speicher.l(merk, "") : "";               // ohne Verbindung: die zuletzt gesehene Fassung bleibt stehen, klar gekennzeichnet
-    OHNE_NETZ = !!e.ohneNetz; delete $("#inhalt").dataset.geaendert;
+    OHNE_NETZ = !!e.ohneNetz; delete $("#inhalt").dataset.geaendert; vorschauEnde();
     $("#inhalt").innerHTML = alt ? OHNE_NETZ_BAND + reiterHuelle(alt) : reiterHuelle(meldung(e.message) + fehlerKnoepfe(e, name));
     if (alt) beschriften($("#inhalt"));
   }
   document.body.classList.add("gestartet");                         // erste Seite steht: der Ladekreis (grundlage.css) gilt nur bis hierher
 }
-// Knopf „Neu laden“ auf der Fehlerseite, nur wenn die App nicht bereit ist (503 vom Dienst-Skript, Rechenkern hängt): Ein neuer Start hilft dann, „Zur Übersicht“ nicht.
+// Knopf „Neu laden“ auf der Fehlerseite, nur wenn die App nicht bereit ist (503 vom Dienst-Skript, Rechenkern hängt): Ein neuer Start hilft dann, „Zum Live-Stand“ nicht.
 const NICHT_BEREIT_STATUS = 503;
 const neuLadenKnopf = e => e.status === NICHT_BEREIT_STATUS ? `<button class="btn" ${kl("neuLaden")}>Neu laden</button>` : "";
 // Knöpfe der Fehlerseite der Seite name: „Anmelden“ (Anmeldung abgelaufen; neu laden führt zur Anmeldeseite), „Neu laden“ (nicht bereit) oder
-// „Neu versuchen“, dazu „Zur Übersicht“ (auf der Übersicht selbst täte der Link nichts).
+// „Neu versuchen“, dazu „Zum Live-Stand“ (auf dem Live-Stand selbst täte der Link nichts).
 function fehlerKnoepfe(e, name) {
   const weiter = e.anmelden ? `<button class="btn" ${kl("neuLaden")}>Anmelden</button>` : neuLadenKnopf(e) || `<button class="btn" ${kl("zeigen")}>Neu versuchen</button>`;
-  return `<div class="knoepfe">${weiter}${name === "start" ? "" : `<a class="btn" href="#/start">Zur Übersicht</a>`}</div>`;
+  return `<div class="knoepfe">${weiter}${name === "start" ? "" : `<a class="btn" href="#/start">Zum ${NAME_START}</a>`}</div>`;
 }
 const OHNE_NETZ_BAND =`<div class="demo-band ohne-netz" role="status"><span><b>Keine Verbindung</b><span class="band-lang"> · Anzeige vom letzten Stand, Eintragen geht erst wieder mit Verbindung</span></span><button ${kl("zeigen")}>Neu versuchen</button></div>`;
 // Wechselt das Jahr und zeichnet neu.

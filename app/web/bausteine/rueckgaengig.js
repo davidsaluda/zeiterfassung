@@ -79,7 +79,7 @@ async function rueckgaengig() {
   try { await api("POST", "/rueckgaengig", {id}); }
   catch (e) { toastFehler(e.message); return; }
   toast(RUECK_GEMACHT);
-  if (seitenName() !== "start") await stempelLaden();                          // die Übersicht holt die Uhr in zeigen() selbst
+  if (seitenName() !== "start") await stempelLaden();                          // der Live-Stand holt die Uhr in zeigen() selbst
   await zeigen();
   const s = $("#tag-daneben");
   if (zeitDaneben() && !s.hidden) await tagBearbeiten(s.dataset.d);              // die Spalte zeigt den zurückgestellten Stand

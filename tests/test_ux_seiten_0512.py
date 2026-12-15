@@ -83,7 +83,7 @@ def zahl_laden(antworten: dict, vorab: str = "") -> list:
       querySelector() { return this.kinder[0] || null; }, insertAdjacentHTML(o, h) { this.kinder = [{html: h, remove: () => { this.kinder = []; }}]; }}));
       document.querySelectorAll = () => links;"""
     api = f"""var PLATTFORM = "app", gefragt = [], ANTWORT = {json.dumps(antworten)};
-      const mitGrenze = () => true;
+      const mitGrenze = () => true, einOrt = () => "";
       var api = async (m, p) => {{ gefragt.push(p); if (ANTWORT[p] === undefined) throw new Error("x"); return ANTWORT[p]; }};"""
     prog = chr(10).join([PLATZHALTER, *(lesen(n) for n in BAUSTEINE), lesen("bausteine/quote_ampel.js"), links, api, vorab,
                       "(async () => { await zutunZahlLaden(); console.log(JSON.stringify([Number(links[0].kinder[0]?.html.match(/>([0-9]+)</)?.[1] || 0), gefragt])); })();"])
@@ -178,9 +178,9 @@ class HilfeKenntDieNeueBedienung(unittest.TestCase):
     """Punkte 7 und 8: Die Hilfe beschreibt den ruhigen ersten Start und die Knöpfe je Eintrag in „Zu tun“."""
 
     def test_anfang_nennt_die_ruhige_uebersicht(self):
-        """Bis die Einrichtung fertig ist, zeigt die Übersicht nur sie, das Angebot der Demo und die Karte Heute (höchstens vier Sätze je Abschnitt, test_hilfe)."""
+        """Bis die Einrichtung fertig ist, zeigt der Live-Stand nur sie, das Angebot der Demo und die Karte Heute (höchstens vier Sätze je Abschnitt, test_hilfe)."""
         hilfe = lesen("seiten/hilfe.js")
-        self.assertIn("Bis die Einrichtung fertig ist, zeigt die Übersicht nur sie, das Angebot der Demo und die Karte Heute", hilfe)
+        self.assertIn("Bis die Einrichtung fertig ist, zeigt der Live-Stand nur sie, das Angebot der Demo und die Karte Heute", hilfe)
         self.assertNotIn("Sicherung; bis die Einrichtung", hilfe)                     # nicht mitten im Fall „anderes Gerät“
 
     def test_zutun_nennt_knopf_und_ausblenden(self):
@@ -334,8 +334,8 @@ class ExportKlar(unittest.TestCase):
     @MIT_NODE
     def test_verweis_auf_unbekannte_seite_stuerzt_nicht_ab(self):
         """Ziel in keinem Bereich (bereichVon fällt auf den ersten zurück): kein TypeError, der Text nennt den Weg wie weg()."""
-        self.assertEqual(rechnen('wegLink("start", "gibtsnicht")'), 'im Reiter <a href="#/gibtsnicht">Übersicht</a>')
-        self.assertEqual(rechnen('wegLink("export", "gibtsnicht")'), 'unter <a href="#/gibtsnicht">Übersicht</a>')
+        self.assertEqual(rechnen('wegLink("start", "gibtsnicht")'), 'im Reiter <a href="#/gibtsnicht">Live-Stand</a>')
+        self.assertEqual(rechnen('wegLink("export", "gibtsnicht")'), 'unter <a href="#/gibtsnicht">Live-Stand</a>')
 
     def test_export_nutzt_den_verweis(self):
         self.assertIn('wegLink("export", "monatsnachweis")', block(lesen("seiten/export.js"), "function teilenKarte("))

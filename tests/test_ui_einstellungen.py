@@ -308,13 +308,13 @@ class EinstellungenPersonAussehenModuleGeraete(unittest.TestCase):
 
     def test_modul_gruppen_nach_bereichen(self):
         gruppen = json.loads(datei("module").split("const MODUL_GRUPPEN = ")[1].split(";")[0])
-        self.assertEqual([g for g, _ in gruppen], ["Übersicht", "Zeit", "Homeoffice", "Abwesenheit", "Auswertung", "Dateiformate", "Daten", "Hilfe"])   # U9: Dateiformate eigene Gruppe
+        self.assertEqual([g for g, _ in gruppen], ["Live-Stand", "Zeit", "Homeoffice", "Abwesenheit", "Auswertung", "Dateiformate", "Daten", "Hilfe"])   # U9: Dateiformate eigene Gruppe
         self.assertEqual(gruppen[1][1][:2], ["woche", "monat"])
         self.assertEqual(dict(gruppen)["Auswertung"], ["monatsnachweis", "export", "nachweis"])   # Homeoffice-Übersicht ist eine Seite, kein Dateiformat
         self.assertEqual(gruppen[3][1], ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank", "dienstbefreiung"])
         alle = [m for _, l in gruppen for m in l]
         self.assertEqual(sorted(alle), sorted(m for m in konfig.MODULE if m not in konfig.MODULE_OHNE_SCHALTER))   # jedes Modul genau einmal
-        self.assertIn("Jeder Reiter ist ein Modul, nur Übersicht, Tag und Einstellungen bleiben immer.", datei("module"))
+        self.assertIn("Jeder Reiter ist ein Modul, nur ${NAME_START}, Tag und Einstellungen bleiben immer.", datei("module"))
 
     def test_wege_ueber_weg(self):
         """Wege in Meldungen und Hinweisen kommen aus weg() (bausteine/bereiche.js), damit sie Bereich, Reiter und am Handy „Menü“ kennen."""

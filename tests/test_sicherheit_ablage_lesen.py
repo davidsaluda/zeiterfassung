@@ -443,6 +443,9 @@ class KurzesPasswortNurMitBeweis(unittest.TestCase):
 
     def test_ablage_mit_ankuendigung(self):
         """Am eigenen Server bzw. 8793 liest das Gerät die Datei mit einem Lese-Nachweis aus dem eingegebenen Passwort."""
+        runden = unittest.mock.patch.object(sicherung, "RUNDEN", sicherung.RUNDEN_MIN)   # die Attrappe kündigt schnelle Runden an; weniger als RUNDEN nähme das Gerät nicht an
+        runden.start()
+        self.addCleanup(runden.stop)
         sicherung.passwort_setzen(self.ordner, KURZ, ziele=[AblageMitAnkuendigung(KURZ)])
         self.assertTrue(self.gesetzt())
         with self.assertRaises(sicherung.SicherungFehler):

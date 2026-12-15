@@ -17,7 +17,7 @@ from datetime import date, datetime, timezone
 
 from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, Tag, Abschnitt, gleittage_max, ist_werktag, kind_krank_max, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
 from daten import konfig, protokoll, stempel
-from daten.sicherung import MAX_KLAR
+from daten.sicherung import MAX_KLAR, nur_besitzer
 from kern.urlaub import Konto, ERHOLUNG_VORGABE
 
 SCHEMA = """
@@ -40,6 +40,7 @@ ZAEHLER_AB = "abgleich_zaehler_ab"                        # nur auf diesem Gerä
 ZAEHLER_AB_FORM = re.compile(r"[0-9]{1,9}")                # nur ASCII-Ziffern („²“ besteht isdigit(), aber nicht int())
 ZAEHLER_AB_MAX = 10 ** 9 - 10 ** 6                         # höchste Untergrenze (= sync.FASSUNG_RAND): darüber gälte bald jede eigene Änderung beim Partner als ungültig
 OHNE_GERAET = "unbekannt"
+SICHERUNG_ORDNER_RECHTE = 0o700                            # D2: Ordner „sicherung“ nur für den Besitzer, auch bei offener umask (Server-App ohne Anmeldedienst)
 KOPIEN_BEHALTEN = 5                                        # so viele Kopien je Art (vor Wiederherstellen, Startwerten, Sync) bleiben im Ordner „sicherung“
 VOR_WIEDERHERSTELLUNG = "vor-wiederherstellung-"
 ABSCHNITTE = ("abschnitte", "alle")                       # die Abschnitte synchronisiert die App als ein Ganzes (ihre Nummern gelten nur je Gerät)
@@ -143,9 +144,12 @@ class Db:
                 umstellen = sichern and ((mit_tagen and ("stand" not in tabellen or any(n not in spalten for n, _ in (*UHR_SPALTEN, BEFREIT_SPALTE)) or bool(unsauber))) or profile_alt)
                 umstellen = umstellen or (sichern and (_abschnitte_ohne_tagesminuten(c, tabellen) or ("jahr" in tabellen and bool(_frei_als_text(c)))))
                 umstellen = umstellen or (sichern and mit_tagen and "papierkorb" not in tabellen)     # Papierkorb für Tage (A7, 25.11.2026)
+                # Nachweis-Kopf und Namen freier Tage mit Zeichen, die erst seit der Härtung 14.12.2026 als Steuerzeichen gelten: wie die Anmerkungen bereinigen
+                nachweis_unsauber = _nachweis_unsauber(c) if "meta" in tabellen else []
+                umstellen = umstellen or (sichern and (bool(nachweis_unsauber) or ("jahr" in tabellen and bool(_frei_namen_unsauber(c)))))
             if umstellen:
                 ordner = os.path.join(os.path.dirname(os.path.abspath(self.pfad)), "sicherung")
-                os.makedirs(ordner, exist_ok=True)
+                os.makedirs(ordner, mode=SICHERUNG_ORDNER_RECHTE, exist_ok=True)
                 self._kopieren(self.pfad, os.path.join(ordner, f"vor-umstellung-{datetime.now():%Y-%m-%d_%H%M%S}.db"))
             with self._c() as c:
                 c.executescript(SCHEMA)
@@ -156,6 +160,12 @@ class Db:
                     print(WEG1_MELDUNG.format(weg1), flush=True)
                 for jahr, alt, neu in _frei_als_text(c):         # ohne Protokoll (wie _profile_umstellen): zwei Geräte mit denselben alten Daten bleiben gleich
                     c.execute("UPDATE jahr SET eigene_frei=? WHERE jahr=? AND eigene_frei=?", (neu, jahr, alt))
+                for jahr, neu in _frei_namen_unsauber(c):         # nach _frei_als_text: das bereinigt dieselben Zeilen; vermerkt wie die Anmerkungen
+                    c.execute("UPDATE jahr SET eigene_frei=? WHERE jahr=?", (neu, jahr))
+                    self._stempeln(c, "jahr", str(jahr), True)
+                for k, v in nachweis_unsauber:
+                    c.execute("UPDATE meta SET v=? WHERE k=?", (v, k))
+                    self._stempeln(c, "meta", k, True)
                 for datum, notiz in unsauber:                      # als Änderung dieses Geräts vermerkt: Die anderen Geräte übernehmen die bereinigte Fassung
                     c.execute("UPDATE tag SET notiz=? WHERE datum=?", (notiz, datum))
                     self._stempeln(c, "tag", datum, True)
@@ -190,10 +200,11 @@ class Db:
         return _Ctx(con, self.lock)
 
     def _kopieren(self, von: str, nach: str) -> None:
-        """Konsistente Kopie der Datenbank „von“ nach „nach“ mit dem SQLite-Backup."""
+        """Konsistente Kopie der Datenbank „von“ nach „nach“ mit dem SQLite-Backup; „nach“ ist unter POSIX nur für den Besitzer (nur_besitzer)."""
         with self.lock:
             a, b = sqlite3.connect(von), sqlite3.connect(nach)
             try:
+                nur_besitzer(nach)                             # vor dem Kopieren: SQLite legt die Datei mit der umask an (Server-App: 0644)
                 a.backup(b)
             finally:
                 b.close()
@@ -718,7 +729,7 @@ class Db:
         """Kopie der Datenbank als <vorsilbe>-<Zeit>.db im Ordner „sicherung“ neben der Datei (nie eine vorhandene überschrieben); von dieser Art bleiben
         die letzten KOPIEN_BEHALTEN (alte_kopien_loeschen). Gibt den Pfad zurück."""
         ordner = os.path.join(os.path.dirname(os.path.abspath(self.pfad)), "sicherung")
-        os.makedirs(ordner, exist_ok=True)
+        os.makedirs(ordner, mode=SICHERUNG_ORDNER_RECHTE, exist_ok=True)
         ziel = _neue_datei(ordner, f"{vorsilbe}-{datetime.now():%Y-%m-%d_%H%M%S}")
         self._kopieren(self.pfad, ziel)
         alte_kopien_loeschen(ordner, f"{vorsilbe}-", ziel)
@@ -751,9 +762,10 @@ class Db:
             pruefe_sicherung(kopie)
             return self._einspielen(kopie, ordner, neuester_stand)
 
-    def _einspielen(self, quelle: str, ordner: str, neuester_stand: bool = False) -> dict:
-        """Die geprüfte Datei „quelle“ als Datenbestand übernehmen (siehe wiederherstellen); der Stand davor kommt nach „ordner“."""
-        os.makedirs(ordner, exist_ok=True)
+    def _einspielen(self, quelle: str, ordner: str, neuester_stand: bool = False, probe: bool = False) -> dict:
+        """Die geprüfte Datei „quelle“ als Datenbestand übernehmen (siehe wiederherstellen); der Stand davor kommt nach „ordner“.
+        probe: Einspielen in die Wegwerf-Datenbank der Wiederherstell-Probe; dann schreibt es nichts ins Log (das meldet der Aufrufer)."""
+        os.makedirs(ordner, mode=SICHERUNG_ORDNER_RECHTE, exist_ok=True)
         davor = _neue_datei(ordner, f"{VOR_WIEDERHERSTELLUNG}{datetime.now():%Y-%m-%d_%H%M%S}")
         with self.lock:
             zaehler, soll = self._hoechster_zaehler(), _heutige_spalten()
@@ -766,7 +778,8 @@ class Db:
                 if vorher is not None:
                     self._neu_stempeln(vorher)
             except Exception as e:                           # Umstellung gescheitert (z. B. Spaltenname mit gekipptem Bit): sonst bliebe die kaputte Datei der Bestand
-                print(f"Wiederherstellen abgelehnt: {protokoll.fehler_text(e)}", flush=True)
+                if not probe:                                # sonst klänge die Probe wie ein abgelehntes echtes Wiederherstellen
+                    print(f"Wiederherstellen abgelehnt: {protokoll.fehler_text(e)}", flush=True)
                 self._kopieren(davor, self.pfad)
                 os.remove(davor)                             # gleich dem Bestand: ein abgelehntes Einspielen hinterlässt keinen Stand davor
                 self._schema(sichern=False)
@@ -909,7 +922,7 @@ class Db:
         Papierkorb auf (papierkorb_aufraeumen) und verdichtet danach die Datei (verdichten). Kopiert erst nach „<name>.teil“ und benennt danach um.
         Gibt den Pfad zurück."""
         self.papierkorb_aufraeumen()
-        os.makedirs(ordner, exist_ok=True)
+        os.makedirs(ordner, mode=SICHERUNG_ORDNER_RECHTE, exist_ok=True)
         ziel = os.path.join(ordner, f"zeiterfassung-{datetime.now():%Y-%m-%d}.db")
         teil = ziel + SICHERUNG_TEIL                         # erst vollständig, dann umbenannt: Endet der Prozess beim Kopieren, fehlt die Sicherung von heute und wird nachgeholt
         for rest in (teil, teil + "-journal"):               # Reste eines abgebrochenen Versuchs
@@ -1055,6 +1068,28 @@ def _frei_objekte(liste) -> list:
     return sorted(({"datum": x, "name": ""} if isinstance(x, str) else {"datum": x["datum"], "name": x["name"]} for x in liste), key=lambda x: x["datum"])
 
 
+def _nachweis_unsauber(c) -> list:
+    """Kopf des Monatsnachweises mit Steuerzeichen (aus Ständen vor der Härtung 14.12.2026, siehe konfig.STEUERZEICHEN_SEIT_1412):
+    [(Schlüssel, bereinigter Text)]."""
+    return [(k, notiz_bereinigen(v)) for k, v in c.execute("SELECT k, v FROM meta WHERE k LIKE ?", (NACHWEIS_VORSILBE + "%",))
+            if NACHWEIS_META.fullmatch(k) and isinstance(v, str) and STEUERZEICHEN.search(v)]
+
+
+def _frei_namen_unsauber(c) -> list:
+    """Jahre, deren eigene freie Tage Namen mit Steuerzeichen tragen (aus Ständen vor der Härtung 14.12.2026): [(jahr, neuer Text mit bereinigten Namen)].
+    Unlesbares bleibt, wie es ist (wie _frei_als_text)."""
+    r = []
+    for jahr, text in c.execute("SELECT jahr, eigene_frei FROM jahr"):
+        try:
+            liste = json.loads(text)
+            if isinstance(liste, list) and any(isinstance(x, dict) and isinstance(x.get("name"), str) and STEUERZEICHEN.search(x["name"]) for x in liste):
+                r.append((jahr, json.dumps([{**x, "name": notiz_bereinigen(x["name"])} if isinstance(x, dict) and isinstance(x.get("name"), str) else x
+                                            for x in liste], ensure_ascii=False)))
+        except (ValueError, TypeError, RecursionError):
+            continue
+    return r
+
+
 def _frei_als_text(c) -> list:
     """Jahre, deren eigene freie Tage noch als Datumstexte gespeichert sind (vor Phase 2): [(jahr, alter Text, neuer Text mit Objekten)].
     Unlesbares bleibt, wie es ist: Der Start darf daran nicht scheitern (eine solche Sicherung lehnt pruefe_sicherung ab)."""
@@ -1170,11 +1205,13 @@ def _jahr_gueltig(r: dict) -> bool:
 
 def _frei_eintrag_gueltig(x) -> bool:
     """Ein eigener freier Tag aus einer Sicherung: Datumstext (vor Phase 2) oder {datum, name} mit einem Namen bis konfig.FEIERTAG_NAME_MAX Zeichen
-    ohne Steuerzeichen ("" bei umgestellten alten Daten). ValueError oder TypeError bei einem ungültigen Datum."""
+    ohne Steuerzeichen ("" bei umgestellten alten Daten); Zeichen, die erst seit 14.12.2026 als Steuerzeichen gelten, bereinigt _schema nach dem
+    Einspielen, statt die Sicherung abzulehnen (konfig.steuerzeichen_alt_bereinigen). ValueError oder TypeError bei einem ungültigen Datum."""
     if isinstance(x, str):
         return bool(_datum(x))
-    return (isinstance(x, dict) and set(x) == {"datum", "name"} and isinstance(x["name"], str) and len(x["name"]) <= konfig.FEIERTAG_NAME_MAX
-            and not STEUERZEICHEN.search(x["name"]) and bool(_datum(x["datum"])))
+    return (isinstance(x, dict) and set(x) == {"datum", "name"} and isinstance(x["name"], str)
+            and not STEUERZEICHEN.search(name := konfig.steuerzeichen_alt_bereinigen(x["name"])) and len(name) <= konfig.FEIERTAG_NAME_MAX
+            and bool(_datum(x["datum"])))
 
 
 def _konto_gueltig(r: dict) -> bool:
@@ -1196,9 +1233,13 @@ def _meta_gueltig(r: dict) -> bool:
     """Nur was die App beim Lesen nicht selbst abfängt: Text, die Startstände als ganze Minuten, die Startwerte (konfig.startwerte_lesen),
     eigene Profile (Name und Inhalt wie beim Synchronisieren), das Ein/Aus der Profile als JSON, Kopf des Monatsnachweises und Jahreswechsel-Merker
     (meta_eintrag_gueltig, sonst lehnten die anderen Geräte sie beim Synchronisieren ab). Unbekannte Einstellungen stören nicht.
+    Zeichen im Kopf des Monatsnachweises, die erst seit 14.12.2026 als Steuerzeichen gelten, bereinigt _schema nach dem Einspielen, statt die
+    Sicherung abzulehnen (konfig.steuerzeichen_alt_bereinigen).
     Zu tief Verschachteltes wirft RecursionError (= ungültig)."""
     k, v = r["k"], r["v"]
-    if not isinstance(k, str) or not isinstance(v, str) or not meta_eintrag_gueltig(k, v):
+    if not isinstance(k, str) or not isinstance(v, str):
+        return False
+    if not meta_eintrag_gueltig(k, konfig.steuerzeichen_alt_bereinigen(v) if NACHWEIS_META.fullmatch(k) else v):
         return False
     if k.endswith("_start_min"):
         int(v)
@@ -1305,16 +1346,33 @@ def _heutige_spalten() -> frozenset:
         return frozenset(Db(os.path.join(t, "soll.db"))._spalten())
 
 
+@functools.cache
+def _heutige_indizes() -> frozenset:
+    """{(Name, Tabelle, SQL)} der Indizes einer frisch angelegten Datenbank (nur die automatischen der Primärschlüssel, SQL leer):
+    das Maß für _pruefe_aufbau. Ältere Stände haben dieselben oder weniger, weil der Primärschlüssel jeder Tabelle gleich geblieben ist."""
+    with tempfile.TemporaryDirectory() as t:
+        pfad = os.path.join(t, "soll.db")
+        Db(pfad)
+        con = sqlite3.connect(pfad)
+        try:
+            return frozenset(con.execute("SELECT name, tbl_name, sql FROM sqlite_master WHERE type='index'"))
+        finally:
+            con.close()
+
+
 def _pruefe_aufbau(con) -> set:
-    """Nur Tabellen und Indizes, die die App selbst anlegt: keine Trigger, Sichten, virtuellen oder fremden Tabellen. Rückgabe: Tabellennamen."""
-    objekte = con.execute("SELECT type, name, sql FROM sqlite_master").fetchall()
-    for typ, name, sql in objekte:
-        if not all(isinstance(x, str) for x in (typ, name, sql or "")):     # ein BLOB im Schema (kaputte oder untergeschobene Datei)
+    """Nur Tabellen und Indizes, die die App selbst anlegt: keine Trigger, Sichten, virtuellen oder fremden Tabellen, keine eigenen Indizes
+    (Name, Tabelle und SQL wie in einer frischen Datei). Rückgabe: Tabellennamen. Fehler: konfig.Meldung(SICHERUNG_FREMD)."""
+    objekte = con.execute("SELECT type, name, tbl_name, sql FROM sqlite_master").fetchall()
+    for typ, name, tabelle, sql in objekte:
+        if not all(isinstance(x, str) for x in (typ, name, tabelle, sql or "")):     # ein BLOB im Schema (kaputte oder untergeschobene Datei)
             raise konfig.Meldung(SICHERUNG_FREMD)
         virtuell = "virtual" in (sql or "").lower()           # auch „CREATE/**/VIRTUAL“: das eigene Schema enthält das Wort nie
         if typ not in ("table", "index") or virtuell or (typ == "table" and name not in ERLAUBTE_TABELLEN):
             raise konfig.Meldung(SICHERUNG_FREMD)
-    return {n for t, n, _ in objekte if t == "table"}
+        if typ == "index" and (name, tabelle, sql) not in _heutige_indizes():
+            raise konfig.Meldung(SICHERUNG_FREMD)
+    return {n for t, n, _, _ in objekte if t == "table"}
 
 
 PRUEFREGEL = re.compile(r"\bcheck\s*\(([^()]*)\)")
@@ -1499,23 +1557,83 @@ def sicherung_stand(ordner: str):
 
 
 _NACHT_VERSUCHE: dict = {}                                   # letzter Versuch je Sicherungsordner; nur im Speicher, weil jeder Start sofort neu versucht (tagessicherung)
+_PROBEN: dict = {}                                           # letzte Wiederherstell-Probe je Sicherungsordner; nur im Speicher, jeder Start probt neu
+
+
+def _ergebnis_merken(speicher: dict, ordner: str, ok: bool) -> None:
+    """Merkt in speicher Zeitpunkt (auf die Minute) und Ergebnis für ordner, ohne Fehlerdetails."""
+    speicher[os.path.abspath(ordner)] = {"zeit": datetime.now().isoformat(timespec="minutes"), "ok": ok}
+
+
+def _ergebnis(speicher: dict, ordner: str):
+    """Gemerktes Ergebnis für ordner ({"zeit", "ok"}, Kopie) oder None, wenn es in diesem Lauf keines gab."""
+    v = speicher.get(os.path.abspath(ordner))
+    return dict(v) if v else None
+
+
+def _fehler_zeit(speicher: dict, ordner: str):
+    """Zeitpunkt (ISO, Minuten) des gemerkten Ergebnisses für ordner, wenn es ein Fehler war; sonst None."""
+    v = _ergebnis(speicher, ordner)
+    return v["zeit"] if v and not v["ok"] else None
 
 
 def nacht_versuch_merken(ordner: str, ok: bool) -> None:
-    """Merkt Zeitpunkt (auf die Minute) und Ergebnis des letzten Sicherungsversuchs in ordner, ohne Fehlerdetails."""
-    _NACHT_VERSUCHE[os.path.abspath(ordner)] = {"zeit": datetime.now().isoformat(timespec="minutes"), "ok": ok}
+    """Merkt Zeitpunkt und Ergebnis des letzten Sicherungsversuchs in ordner, ohne Fehlerdetails."""
+    _ergebnis_merken(_NACHT_VERSUCHE, ordner, ok)
 
 
 def nacht_versuch(ordner: str):
     """Letzter gemerkter Sicherungsversuch in ordner ({"zeit", "ok"}, Kopie) oder None, wenn es in diesem Lauf keinen gab."""
-    v = _NACHT_VERSUCHE.get(os.path.abspath(ordner))
-    return dict(v) if v else None
+    return _ergebnis(_NACHT_VERSUCHE, ordner)
 
 
 def nacht_fehler(ordner: str):
     """Zeitpunkt (ISO, Minuten) des letzten Sicherungsversuchs in ordner, wenn er gescheitert ist; sonst None."""
-    v = nacht_versuch(ordner)
-    return v["zeit"] if v and not v["ok"] else None
+    return _fehler_zeit(_NACHT_VERSUCHE, ordner)
+
+
+def probe_merken(ordner: str, ok: bool) -> None:
+    """Merkt Zeitpunkt und Ergebnis der letzten Wiederherstell-Probe einer Sicherung in ordner, ohne Fehlerdetails."""
+    _ergebnis_merken(_PROBEN, ordner, ok)
+
+
+def letzte_probe(ordner: str):
+    """Letzte Wiederherstell-Probe in ordner ({"zeit", "ok"}, Kopie) oder None, wenn es in diesem Lauf keine gab."""
+    return _ergebnis(_PROBEN, ordner)
+
+
+def probe_fehler(ordner: str):
+    """Zeitpunkt (ISO, Minuten) der letzten Wiederherstell-Probe in ordner, wenn sie gescheitert ist; sonst None."""
+    return _fehler_zeit(_PROBEN, ordner)
+
+
+PROBE_DATEI = "probe.db"
+PROBE_ABWEICHUNG = "Nach dem Einspielen fehlen Tage der Sicherung"
+
+
+def _tage_zahl(pfad: str) -> int:
+    """Zahl der Tage (Zeilen in tag) in der Datenbank pfad, einer geprüften Kopie. Nur tag: Jede Sicherung hat sie (pruefe_sicherung), und das Einspielen
+    ändert sie nie; andere Tabellen fehlen in alten Sicherungen oder füllt die Umstellung bzw. leert das Einspielen (stempel, konflikt, papierkorb)."""
+    con = sqlite3.connect(pfad)
+    try:
+        con.execute("PRAGMA trusted_schema=OFF")
+        return con.execute("SELECT COUNT(*) FROM tag").fetchone()[0]
+    finally:
+        con.close()
+
+
+def wiederherstell_probe(sicherung: str) -> None:
+    """Spielt die Sicherungsdatei „sicherung“ wie „Wiederherstellen“ in eine Wegwerf-Datenbank im Temp-Ordner ein (pruefe_sicherung und Db._einspielen: integrity_check,
+    _pruefe_aufbau, Umstellung) und vergleicht danach die Zahl der Tage mit der Sicherung. Die echte Datenbank und der Ordner der Sicherung
+    bleiben unberührt; die Wegwerf-Dateien sind danach gelöscht. Fehler: konfig.Meldung (beschädigt, fremd, PROBE_ABWEICHUNG) oder OSError/sqlite3.Error."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+        quelle = os.path.join(t, "quelle.db")
+        _wegwerf_kopie(sicherung, quelle)                   # gezählt wird diese Kopie: die Sicherung selbst öffnet die Probe nie
+        pruefe_sicherung(quelle)                             # Weg von Db.wiederherstellen, ohne dessen zweite Kopie
+        wegwerf = Db(os.path.join(t, PROBE_DATEI))
+        wegwerf._einspielen(quelle, t, probe=True)          # der Stand davor landet im Temp-Ordner, nie im Ordner „sicherung“
+        if _tage_zahl(quelle) != _tage_zahl(wegwerf.pfad):
+            raise konfig.Meldung(PROBE_ABWEICHUNG)
 
 
 class _Ctx:

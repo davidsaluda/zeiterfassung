@@ -30,6 +30,8 @@ android {
         targetSdk 37
         versionCode appVersionCode
         versionName appVersion
+        // Prüfbau (Emulator-Bau oder ungestempelte Prüfversion): nur dort gilt das Extra „selbsttest“, das das Update beim Start unterdrückt (Härtung S4)
+        buildConfigField "boolean", "PRUEFBAU", String.valueOf(project.hasProperty("emulator") || !(appVersion ==~ /\d{8}\.\d{4}/))
         ndk {
             // Handys: arm64. Der Teil für den Emulator (x86_64) macht das Paket rund 9 MB größer und kommt nur mit „-Pemulator“ dazu.
             abiFilters(*(project.hasProperty("emulator") ? ["arm64-v8a", "x86_64"] : ["arm64-v8a"]))

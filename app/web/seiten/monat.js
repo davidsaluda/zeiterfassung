@@ -8,7 +8,7 @@ const WT_KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 // ---- Prognose-Text
 // Prognose-Kasten des Monats (monat_prognose): „Bei diesem Tempo“ ist immer die Quote von Automatisch, auch wenn eine Zahl von Hand gewählt ist.
 // Der Satz folgt der Büro-Zeit, die noch nötig ist (noetig), außer wenn auch Büro an allen Rest-Tagen nicht reicht; status färbt nur den Kasten (Reserve bei der gewählten Annahme).
-// Ob Büro an allen Rest-Tagen noch reicht, sagt buero_reicht_nicht (so auch im Jahr, im HO-Spielraum und in der Übersicht). Die letzte Kachel (5 Büro-Tage je Woche)
+// Ob Büro an allen Rest-Tagen noch reicht, sagt buero_reicht_nicht (so auch im Jahr, im HO-Spielraum und auf dem Live-Stand). Die letzte Kachel (5 Büro-Tage je Woche)
 // taugt dafür nicht: Bei 6 Arbeitstagen deckt sie nicht alle Rest-Tage ab.
 function prognoseHtml(p) {
   if (!p) return "";
@@ -28,45 +28,74 @@ function jahresPrognoseAufklapp(p) {
 }
 // ---- Monat
 async function seiteMonat() {
-  const d = zeitAnkommen();
-  const [m, verlauf] = await Promise.all([api("GET", `/monat/${jahr}/${monat}`), gleitzeitVerlauf("monat", d)]);   // Verlauf: letzte 3 Monate (Wunsch 25.11.2026)
+  const d = zeitAnkommen(), mein = zeigenZaehler;                    // eine überholte Anforderung meldet nichts live (quoteLiveSetzen)
+  const [m, verlauf, qa] = await Promise.all([api("GET", `/monat/${jahr}/${monat}`), gleitzeitVerlauf("monat", d), quoteAmpelLaden(jahr, monat)]);   // Verlauf: letzte 3 Monate (Wunsch 25.11.2026)
   // Der Verlauf ist ein eigenes Feld im Raster, nicht Teil der klebenden Kennzahlen-Spalte: mit ihm passte sie bei 1920 × 900 nicht mehr ins Fenster
-  const qa = await quoteAmpelLaden(jahr, monat);
-  const t = m.text, s = m.summe;
-  const heuteIso = zeitHeuteIso();
-  let kwAlt = null, woche = [], html = "";
-  // Schließt die Wochenzeile im Monat ab: trägt Ist und Soll der Woche ein, nur aus soll_konto_min und saldo_konto_min der Tage (wie die Woche und das Gleitzeit-Konto).
-  const wocheZu = () => {
-    if (!woche.length) return;
-    const summe = feld => woche.reduce((a, z) => a + z[feld], 0);
-    const soll = summe("soll_konto_min"), saldoKw = summe("saldo_konto_min"), ist = soll + saldoKw;
-    const saldo = soll ? `Soll ${zeitText(soll)} · <span class="saldo ${saldoKlasse(saldoKw)}">${zeitText(saldoKw, true)}</span>` : "";
-    html = html.replace("@@KW" + woche[0].datum + "@@", `<span>${ist ? "Ist " + zeitText(ist) : ""}</span><span>${saldo}</span>`);
-    woche = [];
-  };
-  for (const z of m.tage) {
-    const kw = isoKw(new Date(+z.datum.slice(0, 4), +z.datum.slice(5, 7) - 1, z.tag));
-    if (kw !== kwAlt) { wocheZu(); html += `<div class="kw"><span>KW ${kw}</span>@@KW${z.datum}@@</div>`; kwAlt = kw; }
-    woche.push(z);
-    html += tagZeileHtml(z, heuteIso, saldoKlasse, false, true);
-  }
-  wocheZu();
+  const heuteIso = zeitHeuteIso(), heuteZ = m.tage.find(z => z.datum === heuteIso);
+  const ansicht = speicher.l("ho_monat_ansicht", "kalender");
+  // Laufender Monat (E3b): unter der Zeile von heute die Zeile „läuft“ wie auf der Woche (tagLaufend); Summen, Zelle von heute und Wochenzeile über quoteLiveZeichnen
+  tagLiveStand = heuteZ ? {t: heuteZ, titel: "Heute"} : null;
+  const live = (q, ganz = true) => monatLive(m, q, heuteIso, ansicht, ganz);
+  const {ml, liste, raster, kopf, prognose} = live(qa);
   window.monatDaten = m; window.famAktiv = m.familientage_aktiv;
   window.nachher = () => {
-    zeitSpalte(); zeitTagSprung(); monatKlebt(); gzVerlaufEinpassen();
+    zeitSpalte(); zeitTagSprung(); monatKlebt(); gzVerlaufEinpassen(); tagLaufend();
+    // Takt erst nach dem Einsetzen der Seite, sonst schriebe er noch ins alte DOM; im Takt ohne Raster und Liste
+    if (heuteZ && mein === zeigenZaehler) quoteLiveSetzen(jahr, monat, qa, q => monatLiveTeile(live(q, false), m, heuteZ));
     if (window.scrollHeute) { window.scrollHeute = false; const h = document.querySelector(".tag.heute, .kz.heute"); if (h) h.scrollIntoView({block: "center", behavior: "smooth"}); else window.scrollTo({top: 0, behavior: "smooth"}); }
   };
-  const rot = m.rot, q = s.quote;
-  const ansicht = speicher.l("ho_monat_ansicht", "kalender");
   const umschalter = segHtml([["kalender", "Raster"], ["liste", "Liste"]], ansicht, {klasse: "segmitte keindruck", label: "Ansicht", klick: "monatAnsicht"});
-  const bewertung = monatBewertung(s, rot), pdf = `api/monat/${jahr}/${monat}.pdf`;
-  const prognose = mitGrenze() ? prognoseHtml(m.monat_prognose) + jahresPrognoseAufklapp(m.jahr_prognose) : "";
-  return `${kopfHtml("monat", `${m.name} ${m.jahr}`, "m-kal", d)}
-    <div class="monat-grid"><div class="rechts">${umschalter}<div class="card">${ansicht === "kalender" ? rasterHtml(m, heuteIso) : html}</div></div>
-    <div class="links"><div class="card"><h2>Monatsübersicht</h2>${quoteKopfHtml(q, t.quote, rot, `<b>${m.name}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${t.ho}\u00a0HO · ${t.dst}\u00a0Büro<br>`}Ist-Zeit ${t.ist}${auffuellZeile(m)}</span>`,
-      mitGrenze() ? `<span class="chip ${rot ? "rot" : ""}">${letztesWortAmStueck(bewertung)}</span>` : "", !einOrt(), m.monat_prognose?.grenze)}</div>${prognose ? `<div class="card monat-prognose">${prognose}</div>` : ""}
-    <section class="card monat-zaehler" aria-labelledby="monat-zaehler-t"><div class="karte-kopf"><h2 id="monat-zaehler-t">${MONAT_ZAEHLER}</h2>${linkAn(pdf) ? `<a class="leise pdf" href="${pdf}">Monats-PDF</a>` : ""}</div>${monatZaehlerHtml(s)}
+  const pdf = `api/monat/${jahr}/${monat}.pdf`;
+  return `${kopfHtml("monat", esc(`${m.name} ${m.jahr}`), "m-kal", d)}
+    <div class="monat-grid"><div class="rechts">${umschalter}<div class="card">${ansicht === "kalender" ? raster : liste}</div></div>
+    <div class="links"><div class="card"><h2>Monatsübersicht</h2>${kopf}</div>${monatPrognoseKarte(prognose)}
+    <section class="card monat-zaehler" aria-labelledby="monat-zaehler-t"><div class="karte-kopf"><h2 id="monat-zaehler-t">${MONAT_ZAEHLER}</h2>${linkAn(pdf) ? `<a class="leise pdf" href="${pdf}">Monats-PDF</a>` : ""}</div>${monatZaehlerHtml(ml.summe)}
     <div class="knoepfe monat-schnell">${nachweisKnopf(jahr, monat)}<button${md("stempel")} ${kl("stempelBlatt")}>Stempeluhr</button></div></section></div>${verlauf}</div>`;
+}
+// Monat m mit den Live-Werten (Auftrag 14.12.2026, E3b) und daraus gezeichnet: ml (Summen, quoteLiveSumme), mit ganz Raster („kalender“) oder Liste
+// (jede andere ansicht), Kopf der Monatsübersicht und Prognosen. Quote, HO, Büro und Prognosen kommen aus den Karten des Dienstes (qa.karte, qa.jahr.karte), die laufenden Minuten
+// (laufendeMinuten, Konto: laufendesKonto) nur heute (heuteIso), nicht vor „ab“; ohne Uhr und ohne Karte genau wie gebucht.
+function monatLive(m, qa, heuteIso, ansicht, ganz) {
+  const heuteZ = m.tage.find(z => z.datum === heuteIso), zaehlt = !!heuteZ && !heuteZ.vor_beginn, plus = zaehlt ? laufendeMinuten() : 0, ml = quoteLiveSumme(m, qa?.karte, plus);
+  const tage = m.tage.map(z => z === heuteZ ? tagMitLaufend(z, plus) : z);
+  const mp = qa?.karte ? qa.karte.monat_prognose : m.monat_prognose, jp = qa?.jahr?.karte ? qa.jahr.karte.jahr_prognose : m.jahr_prognose;   // null: keine Prognose mehr
+  return {ml, heute: heuteZ && tagMitLaufend(heuteZ, plus), kontoPlus: zaehlt ? laufendesKonto() : 0, kopf: monatKopfHtml(ml, qa),
+    prognose: mitGrenze() ? prognoseHtml(mp) + jahresPrognoseAufklapp(jp) : "",
+    raster: ganz && ansicht === "kalender" ? rasterHtml({...m, tage}, heuteIso) : "", liste: ganz && ansicht !== "kalender" ? monatListeHtml(m.tage, heuteIso, zaehlt ? laufendesKonto() : 0) : ""};
+}
+// Teile des laufenden Monats m für den Takt (quoteLiveSetzen) aus monatLive: Kopf, Prognosen, Zähler, Zelle von heute (heuteZ) im Raster und Wochenzeile
+// von heute in der Liste.
+function monatLiveTeile(l, m, heuteZ) {
+  return {kopf: ["#inhalt .monat-grid .links .hero", l.kopf, true], prognose: ["#inhalt .monat-prognose", monatPrognoseKarte(l.prognose), true], zaehler: ["#inhalt .monat-zaehler .zaehler", monatZaehlerHtml(l.ml.summe), true],
+    zelle: ["#inhalt .kz.heute", rasterZelle(l.heute, m, heuteZ.datum), true], kw: ["#inhalt .kw.kw-heute", kwInhalt(kwTage(m.tage, heuteZ), l.kontoPlus)]};
+}
+// Karte der Prognosen p; ohne Prognose verborgen statt weggelassen, damit der Takt sie samt Hülle ein- und ausblenden kann (monatLiveTeile).
+const monatPrognoseKarte = p => `<div class="card monat-prognose"${p ? "" : " hidden"}>${p}</div>`;
+// Kopf der Monatsübersicht (Monat m, Antwort der Ampel qa): Ring, Name mit Ampel, HO und Büro, Ist-Zeit mit Auffüllung und die Bewertung der Quote.
+function monatKopfHtml(m, qa) {
+  const t = m.text, s = m.summe, rot = m.rot;
+  return quoteKopfHtml(s.quote, t.quote, rot, `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${esc(t.ho)}\u00a0HO · ${esc(t.dst)}\u00a0Büro<br>`}Ist-Zeit ${esc(t.ist)}${auffuellZeile(m)}</span>`,
+    mitGrenze() ? `<span class="chip ${rot ? "rot" : ""}">${letztesWortAmStueck(monatBewertung(s, rot))}</span>` : "", !einOrt(), m.monat_prognose?.grenze);
+}
+// Kalenderwoche eines Tags z (ISO), aus seinem Datum.
+const kwVon = z => isoKw(new Date(+z.datum.slice(0, 4), +z.datum.slice(5, 7) - 1, z.tag));
+// Tage aus tage, die in derselben Kalenderwoche liegen wie z.
+const kwTage = (tage, z) => tage.filter(x => kwVon(x) === kwVon(z));
+// Wochenzeile im Monat: KW, Ist und Soll der Woche nur aus soll_konto_min und saldo_konto_min der Tage (wie die Woche und das Gleitzeit-Konto); plus: Minuten,
+// um die „Gehen“ jetzt das Konto ändert (laufendesKonto), zählen in Ist und Saldo mit.
+function kwInhalt(woche, plus = 0) {
+  const summe = feld => woche.reduce((a, z) => a + z[feld], 0);
+  const soll = summe("soll_konto_min"), saldoKw = summe("saldo_konto_min") + plus, ist = soll + saldoKw;
+  const saldo = soll ? `Soll ${zeitText(soll)} · <span class="saldo ${saldoKlasse(saldoKw)}">${zeitText(saldoKw, true)}</span>` : "";
+  return `<span>KW ${kwVon(woche[0])}</span><span>${ist ? "Ist " + zeitText(ist) : ""}</span><span>${saldo}</span>`;
+}
+// Liste des Monats: je Kalenderwoche die Wochenzeile (die von heute mit Klasse kw-heute und den Minuten kontoPlus), darunter die Tageszeilen; unter heute
+// der Platz der Zeile „läuft“ (#tag-laufend, tagLaufend).
+function monatListeHtml(tage, heuteIso, kontoPlus) {
+  const wochen = [];
+  for (const z of tage) { if (!wochen.length || kwVon(wochen.at(-1)[0]) !== kwVon(z)) wochen.push([]); wochen.at(-1).push(z); }
+  return wochen.map(w => { const hier = w.some(z => z.datum === heuteIso);
+    return `<div class="kw${hier ? " kw-heute" : ""}">${kwInhalt(w, hier ? kontoPlus : 0)}</div>` + w.map(z => tagZeileHtml(z, heuteIso, saldoKlasse, false, true) + (z.datum === heuteIso ? '<div id="tag-laufend"></div>' : "")).join(""); }).join("");
 }
 const MONAT_ZAEHLER = "Im Monat";
 // Karte der Zähler (Plan 09.12.2026, D5): schlichte Reihen statt sechs Kacheln; Krank und Gleittage nur mit ihrem Modul. Abgeschaltete Reihen
@@ -102,13 +131,14 @@ const rasterWas = z => [z.ho ? "Homeoffice " + z.ho : "", z.dst ? "Büro " + z.d
 // Monat als Raster (M1, design.md 3.17): je Tag ein Knopf (data-d) mit Tönung der Art (t-<art>), Buchstabe und Stunden mit Auffüllung.
 function rasterHtml(m, heuteIso) {
   const vorne = (new Date(m.jahr, m.monat - 1, 1).getDay() + 6) % 7;
-  const zellen = m.tage.map(z => {
-    const a = rasterArt(z), k = z.ho && z.dst ? "H/B" : ART_K[a] || "", istHeute = z.datum === heuteIso;
-    const klasse = ["kz", a ? "t-" + a : (z.frei ? "frei" : ""), istHeute ? "heute" : "", !a && !z.frei && z.datum > heuteIso ? "zukunft" : "", istFeiertag(z) ? "feiertag" : "", alterTagHinweis(z) ? "kein-werktag" : ""].filter(Boolean).join(" ");
-    const name = `${z.wt} ${z.tag}. ${MONATE[m.monat - 1]}${istHeute ? ", heute" : ""}${z.frei ? ", frei" : ""}: ${rasterWas(z)}`;
-    return `<div class="${klasse}" data-d="${z.datum}"${istFeiertag(z) ? ` title="${esc(z.feiertag)}"` : ""} aria-label="${esc(name)}"><b>${z.tag}</b>${k ? `<small class="art-k" aria-hidden="true">${k}${alterTagHinweis(z) ? ALTER_TAG_ZEICHEN : ""}</small>` : ""}${z.ist_soll_min ? `<small>${zeitText(z.ist_soll_min)}</small>` : ""}</div>`;
-  });
-  return `<div class="kal"><div class="kk" aria-hidden="true">${WT_KURZ.map(x => `<span>${x}</span>`).join("")}</div><div class="kg">${'<div class="kz leer"></div>'.repeat(vorne)}${zellen.join("")}</div></div>${legendeHtml(m.tage)}`;
+  return `<div class="kal"><div class="kk" aria-hidden="true">${WT_KURZ.map(x => `<span>${x}</span>`).join("")}</div><div class="kg">${'<div class="kz leer"></div>'.repeat(vorne)}${m.tage.map(z => rasterZelle(z, m, heuteIso)).join("")}</div></div>${legendeHtml(m.tage)}`;
+}
+// Eine Zelle des Rasters (Tag z des Monats m): Tönung der Art, Buchstabe, Stunden mit Auffüllung; Name für den Screenreader.
+function rasterZelle(z, m, heuteIso) {
+  const a = rasterArt(z), k = z.ho && z.dst ? "H/B" : ART_K[a] || "", istHeute = z.datum === heuteIso;
+  const klasse = ["kz", a ? "t-" + a : (z.frei ? "frei" : ""), istHeute ? "heute" : "", !a && !z.frei && z.datum > heuteIso ? "zukunft" : "", istFeiertag(z) ? "feiertag" : "", alterTagHinweis(z) ? "kein-werktag" : ""].filter(Boolean).join(" ");
+  const name = `${z.wt} ${z.tag}. ${MONATE[m.monat - 1]}${istHeute ? ", heute" : ""}${z.frei ? ", frei" : ""}: ${rasterWas(z)}`;
+  return `<div class="${klasse}" data-d="${z.datum}"${istFeiertag(z) ? ` title="${esc(z.feiertag)}"` : ""} aria-label="${esc(name)}"><b>${z.tag}</b>${k ? `<small class="art-k" aria-hidden="true">${k}${alterTagHinweis(z) ? ALTER_TAG_ZEICHEN : ""}</small>` : ""}${z.ist_soll_min ? `<small>${zeitText(z.ist_soll_min)}</small>` : ""}</div>`;
 }
 // Legende des Rasters: nur Arten, die im Monat vorkommen, je mit Punkt, Buchstabe und Namen, dazu Feiertage (P10) und je Grund alte Tage, die nicht zählen; leer ohne alles.
 function legendeHtml(tage) {

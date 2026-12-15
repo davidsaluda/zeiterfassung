@@ -478,7 +478,8 @@ class Rundgang(unittest.TestCase):
 
     def seiten(self, konfig_=None, handy=False):
         """Seiten des Rundgangs [{titel, text}] mit den Regeln konfig_, in der Darstellung Handy oder Web."""
-        prog = "\n".join([f"let KONFIG = {json.dumps(konfig_ or {})}; const modulAn = n => !(KONFIG.module_aus || []).includes(n);",
+        prog = "\n".join([next(z for z in lesen("grundlage.js").splitlines() if z.startswith("const NAME_START = ")),
+                          f"let KONFIG = {json.dumps(konfig_ or {})}; const modulAn = n => !(KONFIG.module_aus || []).includes(n);",
                           f"const document = {{body: {{dataset: {{design: {json.dumps('handy' if handy else 'web')}}}}}}};",
                           "const hoModus = () => KONFIG.ho_modus || 'grenze'; const sym = () => '';",
                           block(lesen("darstellung.js"), "const aufzaehlung"), block(lesen("darstellung.js"), "function rundgangStempeln("), block(lesen("darstellung.js"), "function rundgangSeiten("),

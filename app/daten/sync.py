@@ -25,7 +25,7 @@ from daten import sicherung
 from daten import stempel
 from daten import update
 import urheber
-from daten.db import KOPIEN_BEHALTEN, alte_kopien_loeschen, SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, RESTURLAUB_BEHALTEN_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig, vereinen
+from daten.db import KOPIEN_BEHALTEN, SICHERUNG_ORDNER_RECHTE, alte_kopien_loeschen, SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, RESTURLAUB_BEHALTEN_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig, vereinen
 from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, DIENSTBEFREIUNG, BUERO_TAGE_MAX, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
 from kern.zeit import fmt_hhmm as _hhmm
 
@@ -75,8 +75,6 @@ GERAET_NAME_MAX = 40                                        # Zeichen für eigen
 FASSUNGEN = ("android", "desktop", "browser", "server")     # Wert „fassung“ in den Angaben (konfig.plattform); die Oberfläche nennt sie Android-App usw.
 WINDOWS = "Windows"                                         # Gerät grob der Windows-App
 NAME_ZU_LANG = f"Der Name darf höchstens {GERAET_NAME_MAX} Zeichen haben."
-# Namen und Geräte in der Liste: dazu C1-Steuerzeichen, Zeilentrenner und das arabische Bidi-Zeichen, sonst bricht ein fremdes Gerät dort Zeilen um
-NAME_VERBOTEN = re.compile(konfig.STEUERZEICHEN.pattern[:-1] + "\x80-\x9f\u2028\u2029\u061c]")
 NAME_ZEICHEN = "Der Name darf keine Steuerzeichen oder Zeilenumbrüche enthalten."
 # Browser und System grob aus dem User-Agent der Web-App: erster Treffer gilt (Edge und Opera tragen auch „Chrome“, Chrome auch „Safari“)
 UA_BROWSER = (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
@@ -199,11 +197,13 @@ def _wert_jahr(schluessel, w):
 
 
 def _frei_tag(x) -> dict:
-    """Ein eigener freier Tag: Datumstext oder {datum, name} (Name bis konfig.FEIERTAG_NAME_MAX Zeichen, ohne Steuerzeichen). ValueError sonst."""
+    """Ein eigener freier Tag: Datumstext oder {datum, name} (Name bis konfig.FEIERTAG_NAME_MAX Zeichen, ohne Steuerzeichen; Zeichen, die erst seit
+    14.12.2026 als Steuerzeichen gelten, werden bereinigt: alte Stände konnten sie speichern). ValueError sonst."""
     if isinstance(x, str):
         return {"datum": _tag(x), "name": ""}
     _felder(x, ("datum", "name"))
-    return {"datum": _tag(x["datum"]), "name": _text(x["name"], konfig.FEIERTAG_NAME_MAX)}
+    name = konfig.steuerzeichen_alt_bereinigen(x["name"]) if isinstance(x["name"], str) else x["name"]
+    return {"datum": _tag(x["datum"]), "name": _text(name, konfig.FEIERTAG_NAME_MAX)}
 
 
 def _wert_konto(schluessel, w):
@@ -237,6 +237,8 @@ def _wert_meta(schluessel, w):
     if schluessel == konfig.STARTWERTE:                      # vor _text(v, 40): der JSON-Text ist länger
         konfig.startwerte_lesen(v)                           # KonfigFehler ist ein ValueError
         return {"v": v}
+    if NACHWEIS_META.fullmatch(schluessel) and isinstance(v, str):
+        v = konfig.steuerzeichen_alt_bereinigen(v)           # alte Stände konnten diese Zeichen speichern: bereinigen statt dauerhaft ablehnen
     if not meta_eintrag_gueltig(schluessel, v):              # Kopf des Monatsnachweises und Jahreswechsel-Merker: dieselbe Regel wie beim Wiederherstellen
         raise ValueError("Einstellung")
     if NACHWEIS_META.fullmatch(schluessel) or EINTRAEGE_SCHLUESSEL.fullmatch(schluessel):   # vor _text(v, 40): Kopf und Einträge sind länger
@@ -341,7 +343,7 @@ def geraet_aus_ua(ua: str) -> str:
 
 def _angabe(w) -> str:
     """Ein Text der Angaben (eigener Name, Gerät grob): ohne unsichtbare Zeichen und Ränder; kein Text, Steuerzeichen oder zu lang ergibt leer."""
-    if not isinstance(w, str) or NAME_VERBOTEN.search(w):
+    if not isinstance(w, str) or STEUERZEICHEN.search(w):
         return ""
     w = konfig.UNSICHTBAR.sub("", w).strip()
     return w if len(w) <= GERAET_NAME_MAX else ""
@@ -350,7 +352,7 @@ def _angabe(w) -> str:
 def geraet_name_pruefen(name) -> str:
     """Eingabe des eigenen Namens dieses Geräts: ohne unsichtbare Zeichen und Ränder; leer heißt Vorgabe „<Fassung> · <Gerät>“.
     SyncFehler (Text für die Oberfläche) bei keinem Text, Steuerzeichen oder mehr als GERAET_NAME_MAX Zeichen."""
-    if not isinstance(name, str) or NAME_VERBOTEN.search(name):
+    if not isinstance(name, str) or STEUERZEICHEN.search(name):
         raise SyncFehler(NAME_ZEICHEN)
     name = konfig.UNSICHTBAR.sub("", name).strip()
     if len(name) > GERAET_NAME_MAX:
@@ -663,11 +665,15 @@ def _schluessel_fuer(g: dict, kopf: dict, passwort, abgeleitet: dict = None, beg
 
 def schreib_schluessel_setzen(daten_ordner: str, ziel, passwort, abgeleitet: dict = None) -> None:
     """Kündigt die Ablage ihr Salz an (NetzZiel.ankuendigung), den Schlüssel dazu für den Schreib-Nachweis suchen: eigener, gemerkter oder aus dem
-    eingegebenen Passwort (dann gemerkt). Frisch gelesen, weil der Lauf eben Schlüssel dazugelernt haben kann. Ohne Schlüssel bleibt er None."""
+    eingegebenen Passwort (dann gemerkt). Frisch gelesen, weil der Lauf eben Schlüssel dazugelernt haben kann. Ohne Schlüssel bleibt er None.
+    NachweisFehler(ABLAGE_ZU_SCHWACH), wenn aus dem Passwort mit weniger als RUNDEN Runden abzuleiten wäre: Der Nachweis taugte einer fremden
+    Gegenstelle sonst als Orakel zum Raten des Passworts (Fund S1, 14.12.2026)."""
     kopf = getattr(ziel, "ankuendigung", None)
     if not kopf:
         return
     g = sicherung.geraet_lesen(daten_ordner)
+    if passwort and kopf["runden"] < sicherung.RUNDEN and kopf["salz"].hex() != g["salz"] and kopf["salz"].hex() not in g["fremde"]:
+        raise sicherung.NachweisFehler(sicherung.ABLAGE_ZU_SCHWACH)
     k, neu = _schluessel_fuer(g, kopf, passwort, abgeleitet)
     if neu:
         sicherung.fremden_schluessel_merken(daten_ordner, kopf["salz"].hex(), k.hex())
@@ -693,7 +699,7 @@ def vor_sync_sichern(db, daten_ordner: str, behalten: int = KOPIEN_BEHALTEN) -> 
     """Kopie der Datenbank im Ordner „sicherung“, bevor ein Synchronisieren Einträge eines anderen Geräts einspielt. Jedes Gerät sichert so sich selbst;
     die Kopie steht unter „Wiederherstellen“ zur Wahl. Die letzten fünf bleiben. Scheitert die Sicherung, findet das Synchronisieren nicht statt."""
     ordner = os.path.join(daten_ordner, "sicherung")
-    os.makedirs(ordner, exist_ok=True)
+    os.makedirs(ordner, mode=SICHERUNG_ORDNER_RECHTE, exist_ok=True)
     stamm, nr = os.path.join(ordner, f"{VOR_SYNC}{datetime.now():%Y-%m-%d_%H%M%S}"), 1
     pfad = stamm + ".db"
     while os.path.exists(pfad):                              # „Jetzt synchronisieren“ läuft je Ziel einmal, oft in derselben Sekunde: nie den Stand davor überschreiben

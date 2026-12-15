@@ -15,6 +15,7 @@ import json
 import os
 import re
 import smtplib
+import socket
 import socketserver
 import ssl
 import threading
@@ -34,7 +35,7 @@ LINK_BESTAETIGEN = re.compile(r"(https://[^\s/]+)/bestaetigen\?t=([A-Za-z0-9_\-]
 LINK_ZURUECK = re.compile(r"(https://[^\s/]+)/zuruecksetzen\?t=([A-Za-z0-9_\-]+)")
 MAIL_WARTEN = 5.0                                         # so lange darf der Versand im Hintergrund dauern
 STUNDE, TAG = 3600, 86400
-NEUES_PW = "ganz-neu-456"
+NEUES_PW = "Ganz-Neu-4567"
 WEG_VERGESSEN = "/passwort-vergessen"                   # Name im Anmeldedienst
 
 
@@ -351,7 +352,7 @@ class PasswortVergessen(MailBasis):
         self.assertEqual(self.zuruecksetzen(token), 200)
         self.assertIsNone(self.anmelden("anna"), "altes Passwort gilt nicht mehr")
         self.assertTrue(self.anmelden("anna", NEUES_PW))
-        status, kopf, _ = self.anfrage("GET", "/pfoertner/geraete", sitzung=alt)
+        status, kopf, _ = self.anfrage("GET", "/anmeldedienst/geraete", sitzung=alt)
         self.assertIn(status, (302, 303, 401), "alte Sitzung muss ungültig sein")
 
     def test_link_einmalig_und_alte_links_nach_wechsel_ungueltig(self):
@@ -430,7 +431,7 @@ class MailAendern(MailBasis):
     def test_neue_adresse_erst_nach_bestaetigung(self):
         self.admin_starten()
         sitzung = self.bestaetigte_person("anna")
-        self.anfrage("POST", "/pfoertner/mail", {"mail": "neu@example.org"}, GLEICH, sitzung=sitzung)
+        self.anfrage("POST", "/anmeldedienst/mail", {"mail": "neu@example.org"}, GLEICH, sitzung=sitzung)
         mails = self.post.warten()
         self.assertTrue(mails, "keine Mail an die neue Adresse")
         self.assertEqual(mails[0]["To"], "neu@example.org")
@@ -450,7 +451,7 @@ class Geheimnisse(MailBasis):
             chef = self.anmelden("chef")
             self.registrieren()
             self.post.warten()
-            liste = self.anfrage("GET", "/pfoertner/personen", kopf=GLEICH, sitzung=chef)[2]
+            liste = self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH, sitzung=chef)[2]
             admin_seite = self.anfrage("GET", "/", sitzung=chef)[2]
         for ort, text in (("liste", liste.decode()), ("seite", admin_seite.decode(errors="replace")), ("dateien", self.dateien_text()),
                           ("stdout", aus.getvalue()), ("stderr", fehler.getvalue())):
@@ -576,6 +577,20 @@ class OhneSmtp(KleinBasis):
         self.assertTrue(self.sitzung_aus(kopf))
 
 
+class AnschlussNichtGeteilt(unittest.TestCase):
+    """Wackel-Test W1 (Entscheidung des Entwicklers 14.12.2026): Unter Windows erlaubt SO_REUSEADDR einem zweiten Programm, einen lauschenden
+    Anschluss mitzubenutzen; dann antwortete unter Last ein fremder Dienst (200 statt 404 ohne SMTP). Der Anmeldedienst bindet wie app/server.py."""
+
+    def test_zweiter_dienst_bekommt_den_anschluss_nicht(self):
+        dienst = anmeldedienst.Server(("127.0.0.1", 0), anmeldedienst.BaseHTTPRequestHandler)
+        self.addCleanup(dienst.server_close)
+        fremd = socket.socket()
+        self.addCleanup(fremd.close)
+        fremd.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # so binden HTTPServer und andere Testdienste mit festem Anschluss
+        with self.assertRaises(OSError):
+            fremd.bind(dienst.server_address)
+
+
 class Einstellungen(unittest.TestCase):
     """Basis-Adresse nur https; alte Personenlisten ohne die neuen Felder bleiben lesbar."""
 
@@ -593,7 +608,7 @@ class Einstellungen(unittest.TestCase):
         ordner = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, ordner, True)
         liste = os.path.join(ordner, anmeldedienst.PERSONEN_DATEI)
-        anmeldedienst.person_anlegen(liste, "anna", os.path.join(ordner, "d"), "geheim-123", port=0, runden=1000)
+        anmeldedienst.person_anlegen(liste, "anna", os.path.join(ordner, "d"), "Geheim-12345", port=0, runden=1000)
         daten = anmeldedienst.liste_lesen(liste)
         for p in daten["personen"]:
             for feld in [k for k in p if "bestaet" in k or "zurueck" in k or "unbestaetigt" in k]:

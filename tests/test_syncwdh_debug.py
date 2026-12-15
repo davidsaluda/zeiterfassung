@@ -21,6 +21,7 @@ from daten import sicherung, sync  # noqa: E402
 from daten.db import Db  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 from tests.speicherziel import TestZiel  # noqa: E402
+from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
 
 PW = "Testpasswort-2033"
 T0 = datetime(2033, 5, 2, 9, 0, 0)
