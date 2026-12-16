@@ -37,7 +37,7 @@ def _zeilen(js: str, *anfaenge: str) -> list:
 
 def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int = 0) -> object:
     """Führt aufruf (Ausdruck) mit start.js, stempeluhr.js und kennzahl.js aus; heute ist der 18.11.2026, 12:00. stempel: Stand von GET /stempel
-    (None: Uhr aus); lauf_min: Minuten, die laufendeMinuten() liefert. Rückgabe: Ergebnis als JSON."""
+    (None: Uhr aus); lauf_min: Minuten, die laufendeMinuten() liefert (None: echt aus stempel gerechnet). Rückgabe: Ergebnis als JSON."""
     darst, zeitnavi = lesen("darstellung.js"), lesen("bausteine/zeitnavi.js")
     prog = "\n".join([
         "const FEST = new Date(2026, 10, 18, 12, 0).getTime(), D = Date;",
@@ -53,7 +53,7 @@ def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int =
         block(zeitnavi, "function isoZuDatum("), block(zeitnavi, "function datumZuIso("), block(zeitnavi, "function zeitHeuteIso("),
         ATTRAPPE, lesen("stempeluhr.js"), lesen("seiten/start.js"),
         f"stempelDaten = {json.dumps(stempel)}; if (stempelDaten) stempelDaten.t0 = Date.now();",
-        f"laufendeMinuten = () => {int(lauf_min)};" if stempel else "",
+        f"laufendeMinuten = () => {int(lauf_min)};" if stempel and lauf_min is not None else "",
         f"Promise.resolve({aufruf}).then(r => console.log(JSON.stringify(r)));"])
     prog = prog.replace("function laufendeMinuten(", "let laufendeMinuten = function (")   # zum Ersetzen im Test; sonst unverändert
     return node_json(prog)
@@ -395,6 +395,32 @@ class Live(unittest.TestCase):
         sys.path.insert(0, os.path.join(HIER, "..", "app"))
         from kern import woche
         self.assertIn(f'ZIEL_ERREICHT_JS = "{woche.ZIEL_ERREICHT.replace("{plus}", "")}"', lesen("stempeluhr.js"))
+
+    def test_minute_wie_gehen(self):
+        """Kommen 18:29:40, jetzt 18:33:10: Der Dienst liefert den Beginn ohne Sekunden (18:29:00, sekunden 250, StatusOhneSekunden), „Gehen“ bucht
+        Minute 33 minus Minute 29 = 4 (K4); die Oberfläche zählt dieselbe Minute, um 18:32:59 noch 3."""
+        uhr = {**laeuft("18:29"), "sekunden": 250, "live": [[0, 0, 1]]}
+        self.assertEqual(node("[laufendeMinuten(), stempelMinuten()]", stempel=uhr, lauf_min=None), [4, 4])
+        self.assertEqual(node("stempelMinuten()", stempel={**uhr, "sekunden": 239}, lauf_min=None), 3)
+
+    def test_noch_bis_tagessoll_zaehlt_mit_saldo(self):
+        """Fund 15.12.2026 (Live-Stand: „Saldo heute −07:57“, aber „Noch 07:58 bis Tagessoll“): Ist das Soll heute nicht mehr erreichbar (kein
+        gehen), blieb der Satz auf dem Stand des Abrufs, der Saldo zählte weiter. Beide rechnen aus derselben Minute und ergeben zusammen 0 (Kommen 18:29:40, jetzt 18:33:10)."""
+        t, z = {**TAG, "ist_min": 0, "ist_soll_min": 0, "saldo_min": -480}, {**ZIEL, "satz": "Noch 07:58 bis Tagessoll", "gehen": ""}
+        uhr = {**laeuft("18:29"), "sekunden": 250, "live": [[0, 0, 1]]}
+        prog = (f"(() => {{ const html = heuteKachel({json.dumps(t)}, {json.dumps(z)}), el = {{}};"
+                r" for (const m of html.matchAll(/<span( data-noch)? id=\"(gz-[a-z-]+)\"[^>]*data-min=\"(-?\d+)\"[^>]*>([^<]*)</g))"
+                " el[m[2]] = {dataset: {min: m[3], ...(m[1] ? {noch: ''} : {})}, _t: m[4], set textContent(x) { this._t = x; }};"
+                " $ = s => el[s.slice(1)] || null; uebersichtLaufend(); return [el['gz-saldo-tag']._t, el['gz-ziel-tag']?._t]; })()")
+        saldo, satz = node(prog, stempel=uhr, lauf_min=None)
+        self.assertEqual([saldo, satz], ["−07:56", "Noch 07:56 bis Tagessoll"])
+        erreicht = node(prog.replace('"saldo_min": -480', '"saldo_min": -3'), stempel=uhr, lauf_min=None)
+        self.assertEqual(erreicht, ["+00:01", "Tagessoll erreicht (+00:01)"])
+
+    def test_satz_noch_wie_im_kern(self):
+        sys.path.insert(0, os.path.join(HIER, "..", "app"))
+        from kern import woche
+        self.assertIn(f'ZIEL_NOCH_JS = "{woche.ZIEL_NOCH.replace("{fehlt}", "()")}"', lesen("stempeluhr.js"))
 
     def test_angebunden_ohne_aria_live(self):
         self.assertNotIn("aria-live", block(lesen("stempeluhr.js"), "function uebersichtLaufend("))

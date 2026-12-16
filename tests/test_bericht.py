@@ -377,6 +377,7 @@ class GleitzeitKachel(unittest.TestCase):
         from kern import bericht
         kommend = bericht.woche(self.db, 2038, 9)                 # 01.03. bis 07.03.2038, ohne Feiertag, liegt in der Zukunft
         self.assertEqual((kommend["von"], kommend["soll"], kommend["soll_woche"], kommend["soll_woche_min"]), ("2038-03-01", "00:00", "40:00", 2400))
+        self.db.tag_setzen(date(2024, 1, 15), 0, 0, "", "Beginn")  # Gleitzeit-Konto beginnt hier, sonst zählt 2024 kein Soll (woche.konto_beginn)
         vergangen = bericht.woche(self.db, 2024, 3)               # 15.01. bis 21.01.2024: Soll bis heute und Soll der Woche sind gleich
         self.assertEqual((vergangen["soll"], vergangen["soll_woche"]), ("40:00", "40:00"))
         feiertag = bericht.woche(self.db, 2024, 18)               # 29.04. bis 05.05.2024 mit dem 1. Mai

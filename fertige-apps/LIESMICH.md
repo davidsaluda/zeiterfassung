@@ -1,13 +1,13 @@
 # Fertige Apps der Zeiterfassung
 
-Stand: Version 20261215.1746, bereitgestellt am 15.12.2026. Gebaut aus dem Quellcode in diesem Projekt.
+Stand: Version 20261216.0028, bereitgestellt am 16.12.2026. Gebaut aus dem Quellcode in diesem Projekt.
 
 | Ordner | Für | Datei | Größe | SHA-256 | Anleitung |
 |--------|-----|-------|-------|---------|-----------|
-| [`windows`](windows/README.md) | Windows 10 und 11 (64 Bit) | `Zeiterfassung-Windows.zip` (entpacken, dann `Zeiterfassung/Zeiterfassung.exe`) | 12.9 MB | `b9f4fc0abb57cde9ee8bf5a2d47a7a225a3adceff600901a67063198a0f11ab2` | [README](windows/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/Windows#installieren) |
-| [`android`](android/README.md) | Android 7 und neuer (64 Bit) | `Zeiterfassung-Android.apk` | 15.7 MB | `d4146fa377fa1c5608c757bb8dd7cf076d1c3ef7106cac156f2f15491ee42b12` | [README](android/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/Android#installieren) |
+| [`windows`](windows/README.md) | Windows 10 und 11 (64 Bit) | `Zeiterfassung-Windows.zip` (entpacken, dann `Zeiterfassung/Zeiterfassung.exe`) | 12.9 MB | `9812ca3c864467c3159d671eb4d2d59891c1655d26cae4943172b86fe3ca1d3d` | [README](windows/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/Windows#installieren) |
+| [`android`](android/README.md) | Android 7 und neuer (64 Bit) | `Zeiterfassung-Android.apk` | 15.7 MB | `faee8bc3ad906d9dd2b0f0b6e5cdae1a8b57463b62365d325507e47ae432ca59` | [README](android/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/Android#installieren) |
 | [`iphone`](iphone/README.md) | iPhone und iPad | keine Datei: Web-App im Browser | – | – | [README](iphone/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/iPhone-iPad-Browser#installieren) |
-| [`nas`](nas/README.md) | Server (Docker), z. B. auf einer NAS | `Zeiterfassung-Server-Docker.zip` | 1.3 MB | `be16729f6ca6179b27950ccaff32b52ceb7f14c1bc4b01266e557e2b9f4c49f3` | [README](nas/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/Server-Docker#installieren) |
+| [`nas`](nas/README.md) | Server (Docker), z. B. auf einer NAS | `Zeiterfassung-Server-Docker.zip` | 1.3 MB | `9d72adec4a47f81cc577479732334e36d8602b19c2e0ba80eff7af33b4c0f31a` | [README](nas/README.md), [Wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki/Server-Docker#installieren) |
 Die Anleitungen (Installieren, erste Schritte, Sichern, Synchronisieren) stehen im Wiki: https://github.com/davidsaluda/zeiterfassung-app/wiki/Home
 
 Die APK ist signiert. Fingerabdruck des Zertifikats (SHA-256), zum Vergleichen mit `apksigner verify --print-certs`:

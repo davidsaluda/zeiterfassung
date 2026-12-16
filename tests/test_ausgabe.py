@@ -516,6 +516,7 @@ class ZutunGenau(unittest.TestCase):
 
     def test_saldo_genau_an_der_grenze(self):
         db = frisch()
+        db.tag_setzen(MUT_HEUTE, 0, 0, "urlaub", "")  # Konto beginnt heute ohne Saldo (ohne Eintrag zählte das Soll von heute, woche._summe)
         db.meta_setzen("gleitzeit_start_min", str(40 * 60))
         self.assertEqual(zutun._saldo(db, MUT_HEUTE), [])
         db.meta_setzen("gleitzeit_start_min", str(40 * 60 + 1))
@@ -526,6 +527,7 @@ class ZutunGenau(unittest.TestCase):
         """Regel „zeitformat“ dezimal: Saldo und Grenze als Stunden mit Komma, auch im Minus (Befund Codeprüfung Phase 2)."""
         konfig.aendern({"zeitformat": "dezimal"}, "rueckwirkend")
         db = frisch()
+        db.tag_setzen(MUT_HEUTE, 0, 0, "urlaub", "")  # Konto beginnt heute ohne Saldo (ohne Eintrag zählte das Soll von heute, woche._summe)
         db.meta_setzen("gleitzeit_start_min", str(40 * 60 + 30))
         self.assertEqual(zutun._saldo(db, MUT_HEUTE)[0]["text"], "Gleitzeit-Konto +40,50 Stunden, mehr als 40,00 Stunden im Plus.")
         db.meta_setzen("gleitzeit_start_min", str(-41 * 60))

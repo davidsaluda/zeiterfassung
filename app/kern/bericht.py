@@ -132,16 +132,17 @@ def _zahlen(s: dict) -> dict:
 
 def monat(db, jahr: int, m: int, zeitformat: str = "hhmm") -> dict:
     """Auswertung eines Monats: eine Zeile je Tag, Summen, Anzeigetexte (Dauern im Zeitformat „hhmm“ oder „dezimal“), Prognose für Monat und Jahr. Mit Startwerten (R6): erfassung_ab,
-    vor_beginn (Monat endet vor ab) und vor_beginn_text („vor Beginn der Erfassung (ab TT.MM.JJJJ)“ für die Exporte, sonst leer)."""
+    vor_beginn (Monat endet vor ab) und vor_beginn_text („vor Beginn der Erfassung (ab TT.MM.JJJJ)“ für die Exporte, sonst leer). soll_konto_min und
+    saldo_konto_min der Tage (Wochenzeilen) zählen erst ab woche.konto_beginn wie das Konto; die Summen (summe) bleiben bei „ab“ der Startwerte."""
     tage, eigene, abschnitte, _ = _kontext(db, jahr)
     namen = tag_namen(db, (jahr,))
     letzter = date(jahr, m, calendar.monthrange(jahr, m)[1])
     im = {t.datum: t for t in tage}
-    ab = _ab(db)
+    ab, konto_ab = _ab(db), wo.konto_beginn(db, date.today())
     zeilen = []
     for tag in range(1, letzter.day + 1):
         d = date(jahr, m, tag)
-        zeilen.append(_zeile(d, im.get(d), eigene, abschnitte, namen, ab, zeitformat))
+        zeilen.append(_zeile(d, im.get(d), eigene, abschnitte, namen, ab, zeitformat, konto_ab))
     s = _monat_summe(db, jahr, m)
     davor = _vor_beginn(letzter, ab)
     return {"jahr": jahr, "monat": m, "name": MONATE[m - 1], "tage": zeilen, "summe": _zahlen(s), "text": _fmt(s, zeitformat), "rot": s["quote_rot"],
@@ -169,7 +170,7 @@ def _befreit_gekappt(d: date, t, bef: int, eigene, abschnitte, ab) -> bool:
     return bool(t) and t.befreit > bef and regeln.befreit_min(d, replace(t, ho=0, dst=0), eigene, abschnitte, ab) > 0
 
 
-def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hhmm") -> dict:
+def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hhmm", konto_ab=None) -> dict:
     """Eine Tageszeile für Monat und Woche: Datum, Feiertag, Soll, HO, Büro, Art und Notiz (Dauern im Zeitformat),
     Kommen/Gehen/Pause (Uhrzeiten, immer hh:mm),
     dazu ist_min (HO + Büro), aufgefuellt (Text, leer bei 0) und aufgefuellt_min, befreit und befreit_min (stundenweise Dienstbefreiung, gezählt, also
@@ -179,11 +180,13 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
     (Soll fürs Gleitzeit-Konto wie woche.soll_tag) und saldo_konto_min (Gleitzeit-Saldo wie woche.saldo_tag, an freien Tagen 0, weil die Arbeit
     dort zum Freizeitkonto zählt), damit die Oberfläche nur summiert und nicht selbst zählt oder filtert.
     Ein Tag vor ab (R6) zeigt seine Einträge, hat aber vor_beginn True, keine Auffüllung, kein Soll (auch nicht in soll, soll_zeit) und keinen Saldo fürs Konto.
+    konto_ab (woche.konto_beginn, nur Monat und Woche): ein Tag davor hat kein Soll und keinen Saldo fürs Konto (soll_konto_min, saldo_konto_min 0).
     kein_werktag: der Tag trägt eine Werktag-Art an einem Tag, der kein Werktag ist (regeln.kein_werktag_eintrag), zählt also nirgends.
     ohne_stunden_urlaub: Grund (regeln.ohne_stunden_name, Auswahltext der Art), wenn der Tag eine Werktag-Art in einem Abschnitt ohne Stunden trägt (regeln.ohne_stunden_eintrag),
     sonst ""; so ein Tag zählt nirgends (regeln.zaehlt_werktag_art)."""
     a = regeln.abschnitt_fuer(d, abschnitte)
     vor = _vor_beginn(d, ab)
+    ohne_konto = vor or _vor_beginn(d, konto_ab)
     soll = not vor and regeln.ist_soll_tag(d, eigene, abschnitte)
     ist = (t.ho + t.dst) if t else 0
     auf = regeln.aufgefuellt_min(d, t, eigene, abschnitte, ab)
@@ -198,7 +201,7 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
         "ist_min": ist, "aufgefuellt": fmt_dauer(auf, zeitformat) if auf else "", "aufgefuellt_min": auf, "ist_soll_min": ist + auf + bef,
         "befreit": fmt_dauer(bef, zeitformat) if bef else "", "befreit_min": bef, "befreit_eingetragen": t.befreit if t else 0,
         "befreit_gekappt": _befreit_gekappt(d, t, bef, eigene, abschnitte, ab),
-        "soll_konto_min": 0 if vor else wo.soll_tag(d, t, eigene, abschnitte), "saldo_konto_min": 0 if vor else wo.saldo_tag(d, t, eigene, abschnitte),
+        "soll_konto_min": 0 if ohne_konto else wo.soll_tag(d, t, eigene, abschnitte), "saldo_konto_min": 0 if ohne_konto else wo.saldo_tag(d, t, eigene, abschnitte),
         "vor_beginn": vor, "kein_werktag": regeln.kein_werktag_eintrag(d, t.art if t else "", eigene),
         "ohne_stunden_urlaub": regeln.ohne_stunden_eintrag(d, t.art if t else "", eigene, abschnitte),
         **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_hhmm(t.pause)} if t and t.kommen >= 0
@@ -1020,7 +1023,9 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
     rechnen mit ist_soll_min. Künftige Tage zählen nur mit ihren
     gearbeiteten Minuten, weil ihr Soll im Saldo noch fehlt (sonst ergäbe die Auffüllung ein Plus ohne Arbeit). wochenziel: woche.wochenziel_balken
     (Ist gegen Soll der ganzen Woche, Marke Soll bis heute); tagesziel: der heutige Tag der laufenden Woche (_tagesziel, sonst TAGESZIEL_LEER);
-    kappung: Text der Kappung, wenn ein Stichtag bis heute in der Woche liegt (sonst ""). jetzt (Vorgabe: Uhrzeit des Rechners) setzen nur Tests."""
+    kappung: Text der Kappung, wenn ein Stichtag bis heute in der Woche liegt (sonst ""). Tage vor dem Beginn des Gleitzeit-Kontos (woche.konto_beginn: Startwerte
+    „ab“, sonst erster Eintrag, höchstens heute) zählen kein Soll und keinen Saldo, wie im Konto (Entscheidung des Entwicklers 15.12.2026).
+    jetzt (Vorgabe: Uhrzeit des Rechners) setzen nur Tests."""
     try:
         montag = date.fromisocalendar(j, kw, 1)
     except ValueError:
@@ -1028,7 +1033,7 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
     sonntag = montag + timedelta(days=6)
     heute_ = jetzt.date() if jetzt else date.today()
     abschnitte = db.abschnitte()
-    ab = _ab(db)
+    ab, konto_ab = _ab(db), wo.konto_beginn(db, heute_)
     jahre = sorted({montag.year, sonntag.year})
     tage, eigene, namen = {}, eigene_frei(db, jahre), tag_namen(db, jahre)
     for y in jahre:
@@ -1039,13 +1044,14 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
     for n in range(7):
         d = montag + timedelta(days=n)
         t = tage.get(d)
-        z = _zeile(d, t, eigene, abschnitte, namen, ab, zeitformat)
+        z = _zeile(d, t, eigene, abschnitte, namen, ab, zeitformat, konto_ab)
         ist, ist_soll = z["ist_min"], z["ist_soll_min"]
+        vor_konto = z["vor_beginn"] or d < konto_ab               # vor dem Beginn des Kontos (auch ohne Startwerte) weder Soll noch Saldo
         soll = wo.soll_tag(d, t, eigene, abschnitte)
-        fz = 0 if z["vor_beginn"] else wo.freizeit_tag(d, t, eigene, abschnitte)      # vor „ab“ (R6) auch nicht im Freizeitkonto
+        fz = 0 if vor_konto else wo.freizeit_tag(d, t, eigene, abschnitte)      # vor „ab“ (R6) auch nicht im Freizeitkonto
         if d == heute_:
             heute_zeile = (z, ist_frei(d, eigene) and not z["vor_beginn"])   # z wird unten noch ergänzt; Arbeit an freien Tagen geht ins Freizeitkonto
-        if z["vor_beginn"] or ist_frei(d, eigene):                # ohne Soll und Saldo: Tag vor „ab“ (bleibt sichtbar); Arbeit an Wochenende/Feiertag geht aufs Freizeitkonto statt in die Gleitzeit
+        if vor_konto or ist_frei(d, eigene):                      # ohne Soll und Saldo: Tag vor dem Beginn (bleibt sichtbar); Arbeit an Wochenende/Feiertag geht aufs Freizeitkonto statt in die Gleitzeit
             z.update({"monat": d.month, "jahr": d.year, "ist": fmt_dauer(ist, zeitformat) if ist else "", "soll_min": 0, "arbeit_min": 0, "saldo": "", "saldo_min": 0, "zukunft": d > heute_,
                       "freizeit": wo.fmt_saldo(fz, zeitformat) if fz else "", "freizeit_min": fz})
             zeilen.append(z)

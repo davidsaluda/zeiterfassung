@@ -5,6 +5,7 @@ im ersten Start, Eintragen unter Einstellungen und das Umzug-Blatt in jeder Fass
 
 Server läuft je Test in einer Wegwerf-Datenbank; die Oberfläche läuft in Node mit erfundenen Antworten."""
 import json
+from datetime import date
 import os
 import shutil
 import sys
@@ -75,11 +76,13 @@ class VorlagenUeberDieRoute(unittest.TestCase):
 
     def test_teilzeit_20_im_schaltjahr_29_februar_vier_stunden(self):
         self.vorlage("Teilzeit 20 Std.")
+        self.db.tag_setzen(date(2024, 1, 1), 0, 0, "", "Beginn")  # Gleitzeit-Konto beginnt hier, sonst zählt 2024 kein Soll (woche.konto_beginn)
         tag = self.tag("2024-02-29")                                                      # Donnerstag, kein Sondertag
         self.assertEqual((tag["feiertag"], tag["soll_konto_min"]), ("", 240))
 
     def test_vollzeit_40_im_schaltjahr_29_februar_acht_stunden(self):
         self.vorlage("Vollzeit 40 Std.")
+        self.db.tag_setzen(date(2024, 1, 1), 0, 0, "", "Beginn")  # Gleitzeit-Konto beginnt hier, sonst zählt 2024 kein Soll (woche.konto_beginn)
         self.assertEqual(self.tag("2024-02-29")["soll_konto_min"], 480)
 
     def test_faschingsdienstag_am_schalttag_bleibt_bei_seinen_stunden(self):
@@ -95,6 +98,7 @@ class VorlagenUeberDieRoute(unittest.TestCase):
 
     def test_vollzeit_40_5_schalttag_fasching_feiertag(self):
         self.vorlage("Vollzeit 40,5 Std.")
+        self.db.tag_setzen(date(2024, 1, 1), 0, 0, "", "Beginn")  # Gleitzeit-Konto beginnt hier, sonst zählt 2024 kein Soll (woche.konto_beginn)
         self.assertEqual(self.tag("2024-02-29")["soll_konto_min"], 486)                  # Schalttag, Donnerstag
         self.assertEqual(self.tag("2028-02-29")["soll_konto_min"], 240)                  # Faschingsdienstag am Schalttag: fasching_std
         self.assertEqual(self.tag("2028-05-01")["soll_konto_min"], 0)                    # Tag der Arbeit

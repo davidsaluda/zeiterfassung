@@ -52,7 +52,45 @@
     else if (window.matchMedia) document.documentElement.setAttribute("data-theme", window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   }
   farbeVorab();
-  if (kannAlles()) return;
+  // Android-Hülle ab 15: Ränder der Leisten vor dem ersten Zeichnen (sonst spränge der Kopf, wenn die Hülle sie nach dem Laden setzt).
+  // Die Brücke liefert „oben,unten“; nur endliche Zahlen kommen in die Variablen, alles andere (leer, keine Hülle) lässt sie offen.
+  function randVorab() {
+    try {
+      var r = window.ZeiterfassungHuelle && window.ZeiterfassungHuelle.rand ? String(window.ZeiterfassungHuelle.rand()).split(",") : [];
+      var oben = Number(r[0]), unten = Number(r[1]);
+      if (r.length !== 2 || !isFinite(oben) || !isFinite(unten)) return;
+      document.documentElement.style.setProperty("--rand-oben", oben + "px");
+      document.documentElement.style.setProperty("--rand-unten", unten + "px");
+    } catch (e) { /* Hülle ohne Ränder: die Hülle setzt sie nach dem Laden */ }
+  }
+  randVorab();
+  // Design Handy oder Web vor dem ersten Zeichnen (Probe-Bau 15.12.2026): darstellung() setzt es erst am Ende des body, bis dahin zeichnete der
+  // WebView die Web-Kopfzeile. DESIGN_WEIT ist die eine Grenze für beide (weitMq in darstellung.js). Der body fehlt hier noch: der Beobachter
+  // läuft als Mikroaufgabe, sobald der Parser ihn anlegt, also vor dem ersten Bild.
+  var DESIGN_WEIT = window.DESIGN_WEIT = "(min-width: 900px)";
+  // Setzt data-design („web“ ab DESIGN_WEIT, sonst „handy“) am body, sofort oder sobald er entsteht; ohne matchMedia oder MutationObserver bleibt es darstellung().
+  function designVorab() {
+    if (!window.matchMedia || typeof MutationObserver !== "function") return;
+    var setzen = function () { document.body.setAttribute("data-design", window.matchMedia(DESIGN_WEIT).matches ? "web" : "handy"); };
+    if (document.body) { setzen(); return; }
+    var beobachter = new MutationObserver(function () { if (document.body) { beobachter.disconnect(); setzen(); } });
+    beobachter.observe(document.documentElement, {childList: true});
+  }
+  designVorab();
+  // Kaltstart ohne Gerüst (Probe-Bau 15.12.2026): Bis zeigen() die erste echte Seite oder die Vorschau zeichnet, blendet grundlage.css Kopf, Fußzeile
+  // und Leisten aus (html[data-startet]). Das Netz hier statt im Bündel: lädt oder läuft grundlage.js nicht, nimmt die Zeitgrenze oder ein Fehler es weg.
+  var START_HOECHSTENS_MS = 4000;
+  // Beendet den Startzustand (mehrfach harmlos): Kopf, Fußzeile und Leisten werden sichtbar.
+  function startEnde() { document.documentElement.removeAttribute("data-startet"); }
+  // Setzt den Startzustand mit Zeitgrenze; Fehler beim Laden (Capture, auch Skripte) oder Ausführen beenden ihn sofort.
+  function startVorab() {
+    window.startEnde = startEnde;
+    document.documentElement.setAttribute("data-startet", "");
+    setTimeout(startEnde, START_HOECHSTENS_MS);
+    window.addEventListener("error", startEnde, true);
+    window.addEventListener("unhandledrejection", startEnde);
+  }
+  if (kannAlles()) { startVorab(); return; }
   window.ZEITERFASSUNG_ZU_ALT = true;
   document.addEventListener("DOMContentLoaded", meldungZeigen);
 })();

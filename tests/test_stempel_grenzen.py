@@ -346,3 +346,14 @@ class UeberschneidungMitDerUhr(MitDb):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusOhneSekunden(MitDb):
+    """Die Oberfläche zählt die Minute der laufenden Uhr als Sekunden geteilt durch 60, abgeschnitten (stempeluhr.js stempelMinuten). Das stimmt nur,
+    weil der Dienst den Beginn ohne Sekunden liefert und die Sekunden ab dessen Minute zählt; dann gilt dieselbe Minute wie bei „Gehen“ (K4)."""
+
+    def test_beginn_ohne_sekunden_sekunden_ab_minute(self):
+        stempel.start(self.db, "ho", um(18, 29, 40))
+        s = stempel.status(self.db, um(18, 33, 10))
+        self.assertEqual((s["start"], s["start_text"], s["sekunden"]), ("2030-03-05T18:29:00", "18:29", 250))
+        self.assertEqual(s["sekunden"] // 60, stempel.tagesziel(self.db, um(18, 33, 10), TAG)[1])   # 4 Minuten wie die Oberfläche

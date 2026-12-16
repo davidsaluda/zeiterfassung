@@ -108,6 +108,7 @@ const __linien = (wurzel, minB) => { const aus = [];
     try { darstellung(); } catch (e) { aus.darstellung = String(e); }
     if (!document.body.dataset.design) document.body.dataset.design = innerWidth >= %(web_ab)d ? "web" : "handy";
     document.documentElement.dataset.theme = fall.dunkel ? "dark" : "light";
+    window.startEnde?.();   // erste Seite steht wie nach zeigen() (ohne anlauf.js bliebe der Kaltstart-Zustand, browserpruefung.js)
     document.body.dataset.seite = fall.seite;
     aus.design = document.body.dataset.design;
     if (fall.extra === "token") for (const [k, v] of Object.entries(%(token)s)) document.body.style.setProperty(k, v);

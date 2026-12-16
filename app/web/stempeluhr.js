@@ -167,6 +167,9 @@ function livePunktLaufend() {
 const ZIEL_ERREICHT_JS = "Tagessoll erreicht ()";
 // Text „Tagessoll erreicht (+00:20)“ für plus Minuten (ab 0), Vorzeichen immer wie woche.fmt_saldo.
 const zielErreicht = plus => ZIEL_ERREICHT_JS.replace("()", `(+${zeitText(plus)})`);
+// Satz „Noch 03:12 bis Tagessoll“ für rest Minuten: Text von woche.ZIEL_NOCH, ein Test hält beide gleich.
+const ZIEL_NOCH_JS = "Noch () bis Tagessoll";
+const zielNoch = rest => ZIEL_NOCH_JS.replace("()", zeitText(rest));
 // Bringt die Kacheln Heute und Diese Woche auf den Stand der Uhr (Saldo, Satz „Tagessoll erreicht“) und die Karte Heute („Läuft seit“). Geschrieben wird nur, wenn sich
 // der Text ändert (höchstens einmal je Minute), kein aria-live: Screenreader und Fokus bleiben in Ruhe. Auf anderen Seiten nichts.
 function uebersichtLaufend() {
@@ -174,8 +177,10 @@ function uebersichtLaufend() {
     const m = e ? +e.dataset.min + laufendeMinuten() : 0, txt = zeitText(m, true);
     if (e && e.zuletzt !== txt) { e.textContent = txt; e.className = `saldo ${saldoKlasse(m)}`; e.zuletzt = txt; }
   }
-  const z = $("#gz-ziel-tag"), plus = z ? +z.dataset.min + laufendeMinuten() : -1;
-  if (z && laufendeMinuten() > 0 && plus >= 0 && z.zuletzt !== plus) { z.textContent = zielErreicht(plus); z.zuletzt = plus; }
+  // Satz aus derselben Minute wie „Saldo heute“; „Bis 16:12 …“ (ohne data-noch) bleibt, bis das Soll erreicht ist
+  const z = $("#gz-ziel-tag"), plus = z ? +z.dataset.min + laufendeMinuten() : 0;
+  const satz = !z || laufendeMinuten() <= 0 ? "" : plus >= 0 ? zielErreicht(plus) : "noch" in z.dataset ? zielNoch(-plus) : "";
+  if (satz && z.zuletzt !== satz) { z.textContent = satz; z.zuletzt = satz; }
   const l = $("#hk-lauf"), lauf = laufText();
   if (l && l.zuletzt !== lauf) { l.textContent = lauf; l.zuletzt = lauf; }
 }
@@ -455,7 +460,7 @@ function regelzeitEnde() {
 function nachRegelzeit() {
   const ende = regelzeitEnde();
   if (ende === null) return false;
-  const i = Math.floor(stempelSekunden() / 60), sprung = stempelDaten.sprung || [];
+  const i = stempelMinuten(), sprung = stempelDaten.sprung || [];
   return minuten(stempelDaten.start_text) + i + (sprung.length && i >= sprung[0] ? sprung[1] : 0) > ende;
 }
 // Meldet der Android-Hülle, wann sie „Gehen vergessen?“ als Benachrichtigung zeigt (auch bei geschlossener App): die erste Minute, in der nachRegelzeit

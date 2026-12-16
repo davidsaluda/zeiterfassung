@@ -192,14 +192,14 @@ class HilfeKenntDieNeueBedienung(unittest.TestCase):
 
 
 class WocheUndKontoErklaert(unittest.TestCase):
-    """Wochensaldo vor dem Beginn des Gleitzeit-Kontos (Entscheidung der Leitung 06.12.2026, Variante B): der Rechenkern bleibt, Hilfe und Doku
-    erklären, warum Woche und Konto in der ersten Woche abweichen können."""
-    SATZ = "Die Woche zählt das volle Soll jedes Arbeitstags, das Gleitzeit-Konto erst ab seinem Beginn (Startwerte oder erster Eintrag)"
+    """Wochensaldo vor dem Beginn des Gleitzeit-Kontos (Entscheidung des Entwicklers 15.12.2026, Variante A statt B vom 06.12.2026): die Woche
+    zählt wie das Konto erst ab seinem Beginn; Hilfe und Doku sagen es (Rechnung: test_wochensaldo_beginn)."""
+    SATZ = "Die Woche zählt Soll und Saldo wie das Gleitzeit-Konto erst ab seinem Beginn (Startwerte, sonst erster Eintrag, spätestens heute); Tage davor zählen nicht"
 
     def test_hilfe_beim_wochenziel(self):
         """Im Abschnitt Wochenziel, nur mit Gleitzeit-Konto; ein Satz, weil der Abschnitt höchstens vier Sätze hat (test_hilfe)."""
         wochenziel = next(z for z in lesen("seiten/hilfe.js").splitlines() if z.lstrip().startswith("wochenziel: {"))
-        self.assertIn("[[gleitzeit]] " + self.SATZ + "; in der ersten Woche können beide darum voneinander abweichen.[[/]]", wochenziel)
+        self.assertIn("[[gleitzeit]] " + self.SATZ + ".[[/]]", wochenziel)
 
     def test_readme_und_weitergabe(self):
         for name in ("README.md", "WEITERGABE.md"):
@@ -207,7 +207,7 @@ class WocheUndKontoErklaert(unittest.TestCase):
             if not os.path.isfile(pfad):                       # Weitergabe-Kopie: WEITERGABE.md steht dort als README.md
                 continue
             with open(pfad, encoding="utf-8") as f:
-                self.assertIn(self.SATZ + ". In der ersten Woche können beide darum voneinander abweichen.", f.read(), name)
+                self.assertIn(self.SATZ + ".", f.read(), name)
 
 
 class ZuTunOhneDoppelteAmpel(unittest.TestCase):

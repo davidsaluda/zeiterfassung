@@ -514,9 +514,10 @@ class VorschauRechnungU15(VorschauBasis):
         self.assertGreater(teil, 0)
 
     def test_ohne_eintraege_keine_aenderung(self):
-        """Leere Datenbank: rückwirkend 30 Std. ändert das Konto nicht (kein Beginn der Konten)."""
+        """Leere Datenbank: rückwirkend 30 Std. ändert im Konto höchstens das Soll von heute (woche._summe: ohne Eintrag zählt nur heute),
+        nie mehr als einen Tag und nie ins Minus (weniger Soll)."""
         v = self.wie_speichern({"werte": {"wochenstunden": 30}, "modus": "rueckwirkend"})
-        self.assertEqual(_feld(v, FELD_GLEITZEIT), 0)
+        self.assertIn(_feld(v, FELD_GLEITZEIT), range(0, 8 * 60 + 1))
 
     def test_fehler_wie_speichern_und_nichts_geaendert(self):
         """Ungültige Regel (Wochenstunden außerhalb der Grenzen): Vorschau 400 mit derselben Meldung wie PUT /api/konfig, gespeichert ist nichts."""

@@ -127,9 +127,9 @@ const artGross = art => esc(ARTEN[art]).replace(ART_FUGE, "$1\u00ad$2");
 const tagAbwesend = t => !!t.art && t.art !== "krank_dienst" && t.art in ARTEN;
 // Zeile „Saldo heute“ der Kachel Heute, zählt mit der laufenden Uhr (uebersichtLaufend).
 const saldoHeute = t => `<span class="etikett">Saldo heute</span> ${saldoLive("gz-saldo-tag", t.saldo_min || 0)}`;
-// Satz des Kerns („Bis 16:12 für dein Tagessoll“); mit Gehen-Zeit (Uhr läuft heute) mit id und Saldo ohne Uhr, damit uebersichtLaufend ihn beim
-// Erreichen des Solls auf „Tagessoll erreicht“ umschaltet, ohne den Live-Stand neu zu zeichnen.
-const zielSatz = (t, z) => z?.gehen ? `<span id="gz-ziel-tag" data-min="${t.saldo_min || 0}">${esc(z.satz)}</span>` : esc(z?.satz || "");
+// Satz des Kerns („Bis 16:12 für dein Tagessoll“, „Noch 07:58 bis Tagessoll“) mit id und Saldo ohne Uhr, damit uebersichtLaufend ihn mit der laufenden
+// Uhr weiterzählt („Noch …“, data-noch: ohne Gehen-Zeit) und beim Erreichen des Solls auf „Tagessoll erreicht“ umschaltet, ohne den Live-Stand neu zu zeichnen.
+const zielSatz = (t, z) => z?.satz ? `<span${z.gehen ? "" : " data-noch"} id="gz-ziel-tag" data-min="${t.saldo_min || 0}">${esc(z.satz)}</span>` : "";
 // Fortschrittsbalken unter der großen Zahl (Plan 09.12.2026, D1): ist von soll Minuten, höchstens voll; nur ein Bild (aria-hidden), die Werte stehen als
 // Text daneben (ist zählt Auffüllung und Dienstbefreiung mit wie der Saldo, kann also über der gearbeiteten Zahl liegen). live: die laufende Uhr zählt mit (fortschrittLaufend in stempeluhr.js liest data-min und data-soll). Ohne Soll kein Balken.
 function fortschritt(ist, soll, live) {

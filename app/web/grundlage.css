@@ -2,7 +2,8 @@
 /* ===== Grundlage „Glas“ (design.md 2): ein Farbsatz an :root für beide Designs; hell gilt am Bildschirm und immer beim Drucken,
    der Dunkel-Satz steht nur in @media screen unter data-theme (3.16; auch „Automatisch“ setzt es, browserpruefung.js und darstellung(); ohne JavaScript oder matchMedia
    zeigt „Automatisch“ darum Hell statt der Systemfarbe, die App braucht JavaScript ohnehin). darstellung() setzt die Akzentwerte inline; die Werte hier gelten bis dahin (Blau). ===== */
-:root{color-scheme:light;--probe-hebung:saturate(8) brightness(.9);
+/* --sicher-*: Abstand zu den Leisten. Die Android-Hülle ab 15 gibt ihn als --rand-* (ganze px), weil ihr WebView env() dort mit 0 meldet. */
+:root{color-scheme:light;--probe-hebung:saturate(8) brightness(.9);--sicher-oben:max(env(safe-area-inset-top,0px),var(--rand-oben,0px));--sicher-unten:max(env(safe-area-inset-bottom,0px),var(--rand-unten,0px));
   --bg:#f2f3f7;--bg-oben:#f7f8fb;--bg-unten:#e8eaf0;
   --bg-img:var(--bg-aurora);--schlimm-anteil:var(--aurora);   /* Hintergrund ab Werk (Aurora seit 03.12.2026); die anderen (Einstellungen › Aussehen) setzt data-hintergrund unten */
   --acc-2:var(--acc);--acc-3:var(--acc);--schimmer-2:0%;--aurora:16%;--aurora-2:0%;--aurora-3:0%;   /* Nachbarton, Gegenfarbe und Anteile, bis darstellung() sie setzt (sonst wären Verlauf und Aurora vor dem ersten Zeichnen ungültig) */
@@ -111,7 +112,7 @@ small{font-size:round(calc(1em / 1.2),1px)}   /* wie der Browser (1/1,2 der Umge
 /* Aufbau */
 #huelle{min-height:100vh}
 header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);
-  border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
+  border-bottom:1px solid var(--line);padding:calc(10px + var(--sicher-oben)) 16px 10px;display:flex;align-items:center;gap:10px}
 header h1{font-size:var(--schrift-9);margin:0;flex:1;letter-spacing:-.01em;height:auto;height:calc-size(auto,round(up,size,2px))}
 header h1{overflow-wrap:break-word}   /* Schrift 200 %: „Einstellungen“ ragte 54 px aus dem Bild; ein Wort bricht nur, wenn es allein nicht in die Zeile passt */
 /* Ganze Pixel (Regel des Entwicklers 02.12.2026): Die Glas-Fläche .jahr wird so breit wie ihr Text; gerundet auf 2 px, damit sie mittig in der
@@ -127,7 +128,7 @@ main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
 
 /* Navigation: Seitenleiste (Web) und Tableiste (Handy) */
 #seite{display:none}
-#nav{position:fixed;left:12px;right:calc(12px + mod(100%,2px));bottom:calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--card-fest) var(--leiste-deckung),var(--card));
+#nav{position:fixed;left:12px;right:calc(12px + mod(100%,2px));bottom:calc(10px + var(--sicher-unten));background:color-mix(in srgb,var(--card-fest) var(--leiste-deckung),var(--card));
   border:1px solid var(--rand);border-radius:var(--r-gross);box-shadow:0 8px 30px rgba(20,24,34,.18);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:4px 6px;z-index:6;max-width:536px;margin:0 auto}
 .nav-haelfte{display:flex;align-items:center;height:auto;height:calc-size(auto,round(up,size,2px))}   /* gerade Höhe: der 48 px hohe Stempelknopf steht mittig auf ganzen Pixeln; right mit mod(100%,2px) hält die Leiste gerade breit */   /* gleich breite Hälften: der Stempelknopf sitzt mittig, auch wenn „Abwesenheit“ breiter ist als „Zeit“ */
 #nav a{flex:1;text-align:center;padding:7px 5px 6px;color:var(--mut);text-decoration:none;border-radius:20px}
@@ -256,7 +257,7 @@ body[data-design=web] .gitter{display:grid;grid-template-columns:repeat(2,1fr);g
 .sprung{position:fixed;left:8px;top:-80px;z-index:30;background:var(--pop);color:var(--tx);border:2px solid var(--acc-ui);border-radius:var(--rr);padding:10px 14px;font-size:var(--schrift-5);min-height:44px}
 .sprung:focus{top:8px}
 #inhalt:focus{outline:none}
-#blatt .inh{--blatt-rand:18px;--blatt-oben:var(--blatt-rand);--blatt-fuss-platz:48px;--blatt-kopf-platz:4.5em;--blatt-fuss-innen:14px;--blatt-knopf-innen:18px;--blatt-unten:calc(var(--blatt-rand) + env(safe-area-inset-bottom));background:var(--card);width:100%;max-width:560px;border-radius:var(--blatt-ecken,20px 20px 0 0);padding:var(--blatt-oben) var(--blatt-rand) var(--blatt-unten);max-height:92vh;max-height:round(down,92vh,2px);overflow:auto}
+#blatt .inh{--blatt-rand:18px;--blatt-oben:var(--blatt-rand);--blatt-fuss-platz:48px;--blatt-kopf-platz:4.5em;--blatt-fuss-innen:14px;--blatt-knopf-innen:18px;--blatt-unten:calc(var(--blatt-rand) + var(--sicher-unten));background:var(--card);width:100%;max-width:560px;border-radius:var(--blatt-ecken,20px 20px 0 0);padding:var(--blatt-oben) var(--blatt-rand) var(--blatt-unten);max-height:92vh;max-height:round(down,92vh,2px);overflow:auto}
 body[data-design=web] #blatt{align-items:center;padding-bottom:mod(100vh,2px);padding-right:mod(100%,2px)}
 body[data-design=web] #blatt .inh{max-width:520px;height:auto;height:calc-size(auto,round(up,size,2px))}   /* mittig auf ganzen Pixeln: Blatt gerade hoch, ein ungerades Fenster gleicht der Rand unten aus (Sichtung 08.12.2026: top 213,5 px bei 1080); rechts gleicht 100 % des Rahmens die Rinne der Bildlaufleiste aus (100vw zählt sie mit, Befund 10.12.2026: left 372,5 px bei 1280) */
 #blatt h3{margin:0 0 4px;font-size:var(--schrift-9)}
@@ -301,7 +302,7 @@ body[data-design=handy] .menue-gruppe{padding-inline:var(--a-4)}
 /* ===== Handy-Design: iOS-Look (große Titel, gruppierte Listen, Systemfarben) ===== */
 body[data-design=handy]{font-family:-apple-system,"SF Pro Text","SF Pro Display",system-ui,sans-serif;letter-spacing:-.01em}
 body[data-design=handy] #huelle{max-width:560px}
-body[data-design=handy] header{position:static;flex-wrap:wrap;border:0;padding:calc(8px + env(safe-area-inset-top)) 16px 0;gap:var(--a-2)}
+body[data-design=handy] header{position:static;flex-wrap:wrap;border:0;padding:calc(8px + var(--sicher-oben)) 16px 0;gap:var(--a-2)}
 body[data-design=handy] #zurueck{order:1;width:auto;border-radius:0;border:0;background:transparent;color:var(--acc-fg,var(--acc));font-size:var(--schrift-14);padding:0 6px 0 0}
 body[data-design=handy] .jahr{order:2;margin-left:auto;border:0;background:color-mix(in srgb,var(--mut) 14%,transparent);border-radius:20px}
 body[data-design=handy] #menue{order:3;border:0;background:color-mix(in srgb,var(--mut) 14%,transparent);font-size:var(--schrift-7)}
@@ -411,7 +412,7 @@ body[data-design=web] #stempel-banner{margin:6px auto 0;width:calc(100% - 64px);
 #toast{position:fixed;left:50%;bottom:110px;transform:translate(-50%,20px);background:var(--pop);color:var(--tx);border:1px solid var(--rand);box-shadow:var(--sh-hoch);
   padding:10px 18px;border-radius:var(--r-mittel);font-weight:600;opacity:0;pointer-events:none;transition:opacity var(--dauer-2) var(--kurve),transform var(--dauer-2) var(--kurve);z-index:40}
 #toast.an{opacity:1;transform:translate(-50%,0)}
-#toast.oben{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 12px);left:16px;right:16px;max-width:560px;margin:0 auto;transform:translateY(-20px);text-align:center}
+#toast.oben{bottom:auto;top:calc(var(--sicher-oben) + 12px);left:16px;right:16px;max-width:560px;margin:0 auto;transform:translateY(-20px);text-align:center}
 #toast.oben.an{transform:none}
 .prognose{margin-top:12px;padding:10px 12px;border-radius:var(--rr);background:var(--okbg-fest);font-size:var(--schrift-4);display:flex;gap:10px;align-items:flex-start}
 .prognose>span{font-size:var(--schrift-1);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ok-t,var(--ok));padding-top:2px}
@@ -570,7 +571,7 @@ header #zurueck{order:0}header h1{order:1}header .jahr{order:var(--jahr-folge,2)
 .titel-allein{display:contents}   /* eigene Hülle nur für den Titel: er bleibt Teil des Kopfs wie vorher, hat aber keine Nachbarn in seiner Zeile */
 /* ===== Handy: Kopfleiste bleibt sichtbar und wandert mit (sticky); Überschrift scrollt normal weg ===== */
 body[data-design=handy] header{display:contents}
-body[data-design=handy] .kopfleiste{display:flex;align-items:center;position:sticky;top:0;z-index:8;padding:calc(8px + env(safe-area-inset-top)) calc(16px + mod(100%,2px)) 8px 16px;transition:background var(--dauer-2),border-color var(--dauer-2);border-bottom:.5px solid transparent}
+body[data-design=handy] .kopfleiste{display:flex;align-items:center;position:sticky;top:0;z-index:8;padding:calc(8px + var(--sicher-oben)) calc(16px + mod(100%,2px)) 8px 16px;transition:background var(--dauer-2),border-color var(--dauer-2);border-bottom:.5px solid transparent}
 body.gescrollt[data-design=handy] .kopfleiste{background:color-mix(in srgb,var(--bg) var(--kopf-deckung),transparent);-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);border-bottom-color:var(--line)}
 header #sync-symbol,header #farb-knopf,header #suche-knopf{order:3}
 /* Handy-Kopf in einer Zeile (Plan 09.12.2026, D12, Skizze Handy): Titel links, rechts Suche, Sync und Menü (feste Plätze, je Seite fällt keines weg),
@@ -629,7 +630,7 @@ body[data-design=web] .fuss{margin-bottom:28px}
 /* Fußzeile am Handy: direkt unter der letzten Kachel. Darunter nur der Platz der schwebenden Tableiste
    (10 px Abstand zum Rand + 65 px Leiste + 22 px überstehende Plus-Taste + 7 px Luft) plus Sicherheitsbereich.
    Als Innenabstand: ein Außenabstand am Seitenende verlängert kurze Seiten nicht, die Fußzeile läge dann hinter der Leiste. */
-body[data-design=handy]{--nav-platz:calc(104px + env(safe-area-inset-bottom,0px))}
+body[data-design=handy]{--nav-platz:calc(104px + var(--sicher-unten))}
 body[data-design=handy] .fuss{margin:16px 0 0;padding-bottom:var(--nav-platz);--zh:1.5;line-height:round(up,calc(var(--zh) * 1em),1px)}
 
 .varianten,body[data-design] .varianten{grid-template-columns:repeat(auto-fill,minmax(max(4.5em,calc((100% - 12px) / 3)),1fr))}   /* drei Spalten; bei Schrift 200 % (19 px aus der Karte) zwei, je mindestens 4,5 em */
@@ -714,6 +715,8 @@ body:not(.gestartet) .lade:not(.klein){display:grid;place-items:center}
 body:not(.gestartet) .lade:not(.klein)::after,.vorschau-band b::before{content:"";width:36px;height:36px;border-radius:50%;border:3px solid color-mix(in srgb,var(--mut) 35%,transparent);
   border-top-color:var(--acc-ui);animation:lade-dreht 1s linear infinite}
 @keyframes lade-dreht{to{transform:rotate(360deg)}}
+/* Kaltstart (browserpruefung.js startVorab): bis zur ersten echten Seite kein Gerüst aus Kopf, Datumsleiste, Fußzeile und Leisten; nur visibility, damit nichts springt */
+html[data-startet] :is(#huelle>header,.fuss,#nav,#seite){visibility:hidden}
 /* Vorschau beim Start der Web-App (grundlage.js vorschauBand): kleiner Kreis vor „Wird aktualisiert“, die Seite darunter gesperrt (inert) */
 body[data-vorschau] #inhalt{cursor:progress}
 .vorschau-band b::before{display:inline-block;vertical-align:-2px;margin-right:var(--a-2);width:14px;height:14px;border-width:2px}   /* Kreis wie der Ladekreis oben, nur klein; inline statt inline-flex, sonst sitzt „Stand von“ daneben tiefer */
@@ -904,7 +907,7 @@ body[data-design=handy] .kopfleiste:has(#zurueck.da) .titel-allein{order:9;flex-
 /* Nur für Screenreader: unsichtbar, aber vorgelesen */
 .sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 /* Fokus nicht unter der Kopf- oder Tableiste verstecken (WCAG 2.4.11): Kopfleiste nach ihrer gemessenen Höhe (anlauf.js kopfleisteHoeheMerken), Tableiste rund 86 px über dem Rand */
-html:has(body[data-design=handy]){scroll-padding-top:calc(var(--kopfleiste-hoehe,60px) + var(--a-2));scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+html:has(body[data-design=handy]){scroll-padding-top:calc(var(--kopfleiste-hoehe,60px) + var(--a-2));scroll-padding-bottom:calc(96px + var(--sicher-unten))}
 :is(input,select,textarea){scroll-margin-block:12px}   /* beim Rollen zum Feld (Fokus) bleibt Luft zum Rand und zu den Leisten */
 #titel:focus{outline:none}                               /* nur Ziel für Skript und Screenreader, nicht per Tab erreichbar */
 /* Seite Tag am Rechner (aufbau.md A19): links die Ansicht, rechts der Tag (#tag-daneben, 340 bis 400 px); Kopf und Fuß über beide Spalten. Woche und Monat ohne Spalte (K2, 25.11.2026) */

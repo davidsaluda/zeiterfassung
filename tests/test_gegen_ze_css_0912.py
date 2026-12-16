@@ -148,7 +148,7 @@ const ctx = {
   document: {documentElement: {setAttribute: (k, v) => { attr[k] = String(v); }, removeAttribute: k => { delete attr[k]; },
                                dataset: new Proxy({}, {set: (o, k, v) => { attr["data-" + k] = String(v); return true; }})},
              addEventListener() {}, createElement() { return {setAttribute() {}, style: {}}; }, body: {}},
-  CSS: {supports: () => true}, Object, Array, RegExp,
+  CSS: {supports: () => true}, Object, Array, RegExp, addEventListener() {}, setTimeout() {},
 };
 ctx.window = ctx;
 vm.runInNewContext(fs.readFileSync(datei, "utf8"), ctx);

@@ -2305,16 +2305,17 @@ class LaufendeUhr(unittest.TestCase):
         self.addCleanup(konfig.zuruecksetzen)
 
     def test_zaehlt_erst_nach_gehen_ueber_mitternacht(self):
-        """Kommen HO Mi 11.03.2037 22:00: Monat, Woche (KW 11) und Konto ohne die Zeit (Ist 0, Quote ohne Wert, Konto 0).
+        """Kommen HO Mi 11.03.2037 22:00: Monat, Woche (KW 11) und Konto ohne die Zeit (Ist 0, Quote ohne Wert, Konto wie vor dem Kommen).
         Gehen Do 12.03. 01:00: 180 Minuten (unter 6 Stunden, keine Pause) am Mi 11.03., Kommen 22:00, Gehen 25:00; Do 12.03. bleibt leer.
         Konto am 11.03.: erster Eintrag, 180 − 480 = −300."""
         konfig.setzen({"stempel_mitternacht": True, "regelzeit_an": False})   # Nachtarbeit ohne Regelarbeitszeit (sonst Kappzeit nach 20:00); über Mitternacht nur mit der Regel (ab Werk aus, Entscheidung des Entwicklers vom 24.11.2026)
         self.addCleanup(konfig.zuruecksetzen)
         db = frisch()
+        vorher = woche.konto(db, date(2037, 3, 11))
         stempel.start(db, "ho", datetime(2037, 3, 11, 22, 0))
         m = bericht.monat(db, 2037, 3)
         self.assertEqual((m["tage"][10]["ist_min"], m["summe"]["ist_min"], m["summe"]["quote"]), (0, 0, None))
-        self.assertEqual((bericht.woche(db, 2037, 11)["ist_min"], woche.konto(db, date(2037, 3, 11))), (0, 0))
+        self.assertEqual((bericht.woche(db, 2037, 11)["ist_min"], woche.konto(db, date(2037, 3, 11))), (0, vorher))
         stempel.stop(db, datetime(2037, 3, 12, 1, 0))
         mi, do = bericht.monat(db, 2037, 3)["tage"][10:12]
         self.assertEqual((mi["ist_min"], mi["ho"], mi["kommen"], mi["gehen"], do["ist_min"]), (180, "03:00", "22:00", "25:00", 0))

@@ -153,6 +153,13 @@ class AndroidFundeSicherheitspruefung(unittest.TestCase):
         self.assertIn("geladeneAdresse.startsWith(eigeneAdresse)", pruefung)
         self.assertIn("geladeneAdresse = adresse", _rumpf(self.java, "public void onPageStarted(").replace("    ", ""))
 
+    def test_thema_der_seite_nur_als_fester_wert(self):
+        """Brücke themaMelden: nur „hell“ oder „dunkel“ wirken, jeder andere Text der Seite wird übergangen und nie weitergereicht."""
+        rumpf = _rumpf(self.java, "public void themaMelden(String thema)")
+        self.assertIn('"dunkel".equals(thema)', rumpf)
+        self.assertIn('"hell".equals(thema)', rumpf)
+        self.assertNotIn("thema)", rumpf.split("runOnUiThread")[1])          # in die Hülle geht nur ein boolean, nie der Text
+
     def test_android_7_und_8_ohne_sicherung(self):
         """Sicherheit Nr. 19: Android 7 und 8 kennen requireFlags nicht und sicherten die Datenbank sonst unverschlüsselt ins Google-Konto.
         allowBackup kommt deshalb aus einer Ressource: bis API 27 false, ab API 28 (values-v28) true mit den Regeln samt requireFlags."""

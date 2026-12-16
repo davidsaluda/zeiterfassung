@@ -57,6 +57,15 @@ def _beginn(db, alle, ohne_ab: bool = False):
     return sw.ab if sw else (alle[0].datum if alle else None)
 
 
+def konto_beginn(db, heute: date) -> date:
+    """Erster Tag, ab dem Soll und Saldo der Gleitzeit zählen (Woche, Wochenzeilen im Monat): Beginn der Konten (_beginn), höchstens heute,
+    damit vor dem ersten „Gehen“ schon das Soll von heute zählt, nicht aber die Tage davor (Einrichtung „Ab heute“ schreibt keine Startwerte)."""
+    beginn = _beginn(db, db.tage_alle())
+    if db.startwerte_lesen():
+        return beginn
+    return min(beginn, heute) if beginn else heute
+
+
 def _laufend(db, bis: date, fn, ohne_ab: bool = False) -> tuple:
     """Beginn der Konten (_beginn) und die laufenden Summen der Tageswerte fn ab dort, mindestens bis „bis“ (Eintrag i = Summe bis Beginn + i);
     (Beginn, []) ohne Beginn oder wenn „bis“ davor liegt. Die Summen werden gemerkt, solange sich Daten und Regeln nicht ändern (eine Wochenansicht
@@ -89,15 +98,27 @@ def _laufend(db, bis: date, fn, ohne_ab: bool = False) -> tuple:
 
 
 def _summe(db, bis: date, fn, ohne_ab: bool = False) -> int:
-    """Summe der Tageswerte fn vom Beginn der Konten bis „bis“, 0 davor (gemerkt, siehe _laufend)."""
+    """Summe der Tageswerte fn vom Beginn der Konten bis „bis“, 0 davor (gemerkt, siehe _laufend); ohne Beginn ab heute (_ohne_beginn)."""
     start, kum = _laufend(db, bis, fn, ohne_ab)
+    if start is None:
+        return sum(_ohne_beginn(db, bis, fn).values())
     return kum[(bis - start).days] if kum else 0
 
 
+def _ohne_beginn(db, bis: date, fn) -> dict:
+    """Tageswerte fn ohne Beginn der Konten (kein Eintrag, keine Startwerte) von heute bis „bis“: {Datum: Wert}, leer, wenn „bis“ vor heute liegt.
+    Beginn heute wie die Woche (konto_beginn), damit das Konto vor dem ersten „Gehen“ schon das Soll von heute zählt (Fund 15.12.2026: Woche
+    −08:00, Kachel Gleitzeit +00:00). Daten mit Einträgen oder Startwerten rechnen unverändert über _laufend."""
+    abschnitte, eigene = db.abschnitte(), {}
+    return {d: fn(d, None, eigene.setdefault(d.year, db.eigene_frei_tage(d.year)), abschnitte) for d in regeln.tage_im_zeitraum(date.today(), bis)}
+
+
 def tagessalden(db, bis: date) -> dict:
-    """Gleitzeit-Saldo je Tag (saldo_tag) vom Beginn der Konten bis „bis“: {Datum: Minuten}, leer ohne Beginn. Für die Vorschau einer
+    """Gleitzeit-Saldo je Tag (saldo_tag) vom Beginn der Konten bis „bis“: {Datum: Minuten}; ohne Beginn ab heute (_ohne_beginn). Für die Vorschau einer
     Regeländerung (welche Tage ändern sich); aus denselben laufenden Summen wie das Konto (_laufend)."""
     start, kum = _laufend(db, bis, saldo_tag)
+    if start is None:
+        return _ohne_beginn(db, bis, saldo_tag)
     n = (bis - start).days + 1 if kum else 0
     return {start + timedelta(days=i): kum[i] - (kum[i - 1] if i else 0) for i in range(n)}
 
@@ -134,7 +155,7 @@ def konto_zuwachs(db, d: date, zuwachs: list, daten: tuple = None) -> list:
     if sw and d < sw.ab:
         return [0] * len(zuwachs)
     beginn = _laufend(db, d, saldo_tag)[0]                                 # gemerkt: kein Lesen aller Tage je Anfrage der Stempeluhr
-    laeuft = beginn is not None and beginn <= d                           # sonst beginnt das Konto erst mit „Gehen“: der Eintrag bringt den ganzen Tagessaldo
+    laeuft = (beginn or date.today()) <= d                                # ohne Eintrag ab heute (_ohne_beginn); sonst beginnt das Konto erst mit „Gehen“
     t, eigene, abschnitte = daten or tag_daten(db, d)
     jetzt = saldo_tag(d, t, eigene, abschnitte) if laeuft else 0
     saldo = {z: saldo_tag(d, replace(t, ho=t.ho + z), eigene, abschnitte) - jetzt if laeuft or z else 0 for z in set(zuwachs)}
@@ -344,8 +365,10 @@ def verlauf(db, jahr: int = None, heute: date = None, von: date = None, bis: dat
     von, bis = _verlauf_zeitraum(jahr, von, bis)
     beginn = _beginn(db, db.tage_alle())
     ende = min(heute, bis)
-    erster = max(beginn, von) if beginn else None
-    if erster is None or erster > ende:
+    if beginn is None:                                         # ohne Eintrag kein Verlauf („Noch keine Werte“); die Kachel zählt trotzdem _ohne_beginn
+        return []
+    erster = max(beginn, von)
+    if erster > ende:
         return []
     alle = list(regeln.tage_im_zeitraum(erster, ende))
     taeglich = (bis - von).days < VERLAUF_TAEGLICH_TAGE

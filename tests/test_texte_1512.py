@@ -32,6 +32,11 @@ class Datenschutz(unittest.TestCase):
     def test_web_app_spricht_auch_mit_github(self):
         self.assertIn("Sie spricht nur mit dem Server, der sie ausliefert, und, wenn du es einrichtest, mit GitHub (siehe oben).", self.text)
 
+    def test_github_es_einrichten(self):
+        """„Synchronisieren“ ist ein Vorgang: „wenn du es einrichtest“, nicht „sie“."""
+        self.assertIn("<b>Synchronisieren über GitHub</b>, nur wenn du es einrichtest:", self.text)
+        self.assertNotIn("wenn du sie einrichtest", self.text)
+
     def test_anmeldungen_mit_geraetename_der_apps(self):
         self.assertIn("nur grob die Art (zum Beispiel „Browser · Chrome · Windows“ oder „Android-App“), bei Apps dazu den Gerätenamen, seit wann", self.text)
 

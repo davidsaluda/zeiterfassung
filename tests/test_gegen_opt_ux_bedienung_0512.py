@@ -596,7 +596,7 @@ class FarbeLogik(unittest.TestCase):
     """istDunkel aus darstellung.js in node: ohne Wahl folgt die App dem System, eine gespeicherte Wahl bleibt."""
 
     PROGRAMM = """const fs = require("fs"), vm = require("vm"); const ctx = vm.createContext({});
-      vm.runInContext(`let wahl = "", dunkelSys = false; const window = {matchMedia: q => ({matches: q.includes("dark") && dunkelSys, addEventListener() {}})};
+      vm.runInContext(`let wahl = "", dunkelSys = false; const window = {DESIGN_WEIT: "(min-width: 900px)", matchMedia: q => ({matches: q.includes("dark") && dunkelSys, addEventListener() {}})};
         const speicher = {l: (s, v) => wahl || v}; const document = {};` + fs.readFileSync(process.argv[1], "utf8") + `
 this.g = (w, d) => { wahl = w; dunkelSys = d; return istDunkel(); };`, ctx);
       console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([w, d]) => ctx.g(w, d))));"""

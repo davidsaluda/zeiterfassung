@@ -112,6 +112,10 @@ public class MainActivity extends Activity {
     static final long RENDERER_SCHLEIFE_MS = 60_000;
     private static long letzterRendererAbsturz = -RENDERER_SCHLEIFE_MS;   // statisch: recreate() baut eine neue Activity
     private static boolean meldungGefragt;             // höchstens einmal je Prozess fragen (auch eine zweite Activity, etwa aus einem Kurzbefehl, fragt nicht noch einmal)
+    private Boolean seitenDunkel;                      // Thema der Seite (themaMelden), null bis zur ersten Meldung
+    /** Grundfarbe der Seite hell und dunkel, wie fenster_grund (values, values-night) und GRUND_HELL/GRUND_DUNKEL in darstellung.js. */
+    static final int GRUND_HELL = 0xFFF2F3F7, GRUND_DUNKEL = 0xFF050608;
+    private volatile int randOben, randUnten;          // Ränder der Leisten in CSS-Pixeln (ab Android 15), für jede neu geladene Seite; die Brücke liest sie in ihrem Faden
     private int fensterNacht;                          // Nachtmaske (uiMode), für die die Fensterwerte zuletzt galten
     private Object zurueck;                            // ab Android 13: OnBackInvokedCallback, nur angemeldet, solange der WebView zurück kann (sonst null)
     /** Feste Ladeseite bis zur Bereitschaft des Dienstes; %s ist nur der Text aus strings.xml. Hell oder dunkel wie das Gerät. */
@@ -135,14 +139,7 @@ public class MainActivity extends Activity {
             return;
         }
         web = new WebView(this);
-        setContentView(web);
-        if (android.os.Build.VERSION.SDK_INT >= 30) {      // ab Zielstufe 35 zeichnet Android 15 bis unter die Leisten: Abstand zu Statusleiste, Navigation, Aussparung und Tastatur selbst halten
-            web.setOnApplyWindowInsetsListener((v, rand) -> {
-                android.graphics.Insets i = rand.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
-                v.setPadding(i.left, i.top, i.right, i.bottom);
-                return rand;
-            });
-        }
+        setContentView(mitRand(web));
         einrichten();
         Update.anzeigen(this);
         web.loadDataWithBaseURL(null, String.format(LADESEITE, getString(R.string.startet)), "text/html", "UTF-8", null);
@@ -272,7 +269,7 @@ public class MainActivity extends Activity {
         seite.setPadding(rand, rand, rand, rand);
         seite.addView(text);
         seite.addView(knopf);
-        setContentView(seite);
+        setContentView(mitRand(seite));
     }
 
     /** Öffnet die Seite von paket im Play Store, ohne Play Store im Browser (beides nur als Intent, die App selbst lädt nichts). */
@@ -350,6 +347,7 @@ public class MainActivity extends Activity {
                     verlaufGeleert = true;
                     zurueckAktualisieren();
                 }
+                randAnSeite();                          // jede geladene Seite beginnt ohne die Variablen
                 kurzbefehlAusfuehren();
             }
 
@@ -484,6 +482,33 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> meldungErlaubnisFragen());
                 }
             }
+
+            /** Thema, das die Seite gerade zeigt („hell“ oder „dunkel“, auch bei „Automatisch“ der angewendete Wert); jeder andere Text wird übergangen.
+             *  Ab Android 15 liegt die Seite hinter den Leisten, deren Symbole und der Fenstergrund folgen darum der Wahl in der App (leistenNachThema). */
+            @android.webkit.JavascriptInterface
+            public void themaMelden(String thema) {
+                if (!eigeneSeite() || !("dunkel".equals(thema) || "hell".equals(thema))) {
+                    return;
+                }
+                boolean dunkel = "dunkel".equals(thema);
+                runOnUiThread(() -> {
+                    if (Boolean.valueOf(dunkel).equals(seitenDunkel)) {
+                        return;                             // darstellung() läuft oft, das Fenster nur bei einem Wechsel anfassen
+                    }
+                    seitenDunkel = dunkel;
+                    leistenNachThema(dunkel);
+                });
+            }
+
+            /** Ränder der Leisten in CSS-Pixeln als „oben,unten“ (nur ganze Zahlen), damit die Seite sie vor dem ersten Zeichnen setzt (browserpruefung.js);
+             *  leer, solange die eigene Seite nicht geladen ist oder vor Android 15. Später hält randAnSeite die Werte aktuell. */
+            @android.webkit.JavascriptInterface
+            public String rand() {
+                if (!eigeneSeite() || android.os.Build.VERSION.SDK_INT < 35) {
+                    return "";
+                }
+                return randOben + "," + randUnten;
+            }
         }, "ZeiterfassungHuelle");
         web.setWebChromeClient(new WebChromeClient() {
             /** Erlaubt nur der eigenen Seite die Kamera, fragt bei Bedarf nach der Berechtigung; alles andere wird abgelehnt. */
@@ -607,6 +632,62 @@ public class MainActivity extends Activity {
         fensterwerteSetzen();
     }
 
+    /** Legt die Ansicht in einen Rahmen; ab Android 15 hält er nur Abstand zur Tastatur und meldet die Leisten an die Seite.
+     *  Ab Zielstufe 35 zeichnet Android 15 bis unter die Leisten, und adjustResize verkleinert das Fenster für die Tastatur nicht mehr.
+     *  Die Ansicht bleibt hinter Status- und Navigationsleiste, damit der Hintergrund der Seite durchgehend bis an den Rand reicht (wie auf dem iPhone);
+     *  den Abstand hält die Seite über --rand-oben/--rand-unten (randAnSeite). Die Tastatur bekommt Padding auf dem Rahmen, weil der WebView
+     *  eigenes Padding für seinen Inhalt übergeht (ebenso seitliche Leisten im Querformat); --rand-unten ist nur der Teil der Leiste, den sie nicht deckt.
+     *  Die native Meldungsseite (kein WebView) bekommt Padding ringsum.
+     *  Verbraucht die Ränder, damit sie nicht zusätzlich über env() in der Seite landen. Android 7 bis 14 hält den Abstand selbst (ohne Edge-to-Edge).
+     *  @param ansicht WebView oder andere Inhaltsansicht
+     *  @return der Rahmen für setContentView */
+    private android.view.View mitRand(android.view.View ansicht) {
+        android.widget.FrameLayout rahmen = new android.widget.FrameLayout(this);
+        rahmen.addView(ansicht);
+        boolean istWeb = ansicht instanceof WebView;
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            rahmen.setOnApplyWindowInsetsListener((v, rand) -> {
+                android.graphics.Insets leisten = rand.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                int tastaturHoehe = rand.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                if (!istWeb) {                                           // native Meldungsseite: kennt keine CSS-Variablen, Abstand ringsum
+                    v.setPadding(leisten.left, leisten.top, leisten.right, Math.max(leisten.bottom, tastaturHoehe));
+                    return android.view.WindowInsets.CONSUMED;
+                }
+                v.setPadding(leisten.left, 0, leisten.right, tastaturHoehe);   // seitlich nur im Querformat; das CSS kennt links und rechts nicht
+                float dichte = getResources().getDisplayMetrics().density;
+                randOben = (int) Math.ceil(leisten.top / dichte);              // aufgerundet: keine halben CSS-Pixel
+                randUnten = (int) Math.ceil(Math.max(0, leisten.bottom - tastaturHoehe) / dichte);   // schwebende Tastatur hat Höhe 0: Rand bleibt
+                randAnSeite();
+                return android.view.WindowInsets.CONSUMED;
+            });
+            rahmen.requestApplyInsets();                    // die Meldungsseite kommt erst nach dem Start: ohne Anfrage bliebe der Rückruf aus
+        }
+        return rahmen;
+    }
+
+    /** Gibt die Ränder der Leisten als CSS-Variablen --rand-oben/--rand-unten (ganze CSS-Pixel) an die Seite; grundlage.css nimmt das Größere aus
+     *  ihnen und env(safe-area-inset-*). Nur ganze Zahlen im Skript, kein Text von außen. Ohne WebView (Meldungsseite) oder vor Android 15 nichts. */
+    private void randAnSeite() {
+        if (web == null || android.os.Build.VERSION.SDK_INT < 35) {
+            return;
+        }
+        web.evaluateJavascript("var d=document.documentElement;if(d){d.style.setProperty(\"--rand-oben\",\"" + randOben + "px\");"   // vor dem Laden (about:blank) gibt es kein documentElement
+                + "d.style.setProperty(\"--rand-unten\",\"" + randUnten + "px\")}", null);
+    }
+
+    /** Ab Android 15: Symbole von Status- und Navigationsleiste und Fenstergrund (Seitenstreifen im Querformat, Neuaufbau) nach dem Thema der Seite,
+     *  weil der Hintergrund der Seite hinter den Leisten liegt und die Wahl in der App vom Gerät abweichen kann. Darunter bleibt alles beim Gerät.
+     *  @param dunkel true, wenn die Seite dunkel zeigt */
+    private void leistenNachThema(boolean dunkel) {
+        if (android.os.Build.VERSION.SDK_INT < 35) {
+            return;
+        }
+        android.view.Window fenster = getWindow();
+        fenster.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(dunkel ? GRUND_DUNKEL : GRUND_HELL));
+        int hell = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        fenster.getInsetsController().setSystemBarsAppearance(dunkel ? 0 : hell, hell);
+    }
+
     /** Setzt Grund, Status- und Navigationsleiste und die Farbe der Symbole der Statusleiste aus dem Thema Fenster in der aktuellen Konfiguration.
      *  Die Navigationsleiste nimmt bei hellem Gerät den Wert des Elternthemas (values/fenster.xml setzt sie dort bewusst nicht). */
     private void fensterwerteSetzen() {
@@ -632,6 +713,9 @@ public class MainActivity extends Activity {
             }
         } finally {
             werte.recycle();
+        }
+        if (seitenDunkel != null) {                        // eine feste Wahl in der App gilt auch nach dem Wechsel des Geräts
+            leistenNachThema(seitenDunkel);
         }
     }
 

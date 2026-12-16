@@ -356,7 +356,7 @@ function schriftAufFarbe(c) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#111318" : "#fff";
 }
-const weitMq = window.matchMedia("(min-width: 900px)");
+const weitMq = window.matchMedia(window.DESIGN_WEIT);            // Grenze Handy/Web aus browserpruefung.js (setzt data-design schon vor dem ersten Bild)
 const GLAS_VORGABE = "an";                                      // Schalter „Glaseffekt“ ab Werk (ho_glas, nur auf dem Gerät)
 const GLAS_WERTE = ["an", "aus"];                               // gültige Werte von ho_glas
 // Gültiger Glaswert: „auto“ (bis 29.11.2026) und jeder unbekannte Wert gelten als GLAS_VORGABE, damit die Seite zeigt, was wirkt.
@@ -391,6 +391,7 @@ function darstellung() {
   document.documentElement.style.setProperty("--aurora-3", nachbarAnteil(c, dunkel, akzentGegen(c)) + "%");
   // Statusleiste in der Grundfarbe, nicht im Akzent; index.html hat je eine für hell und dunkel (media), beide zeigen danach die gewählte
   document.querySelectorAll("meta[name=theme-color]").forEach(m => m.content = dunkel ? GRUND_DUNKEL : GRUND_HELL);
+  try { window.ZeiterfassungHuelle?.themaMelden?.(dunkel ? "dunkel" : "hell"); } catch (e) { /* Hülle ohne Themen-Meldung */ }   // Android-Hülle: Symbole der Leisten nach der Wahl in der App
   einstellungKeks("ho_akzent_hex", c.replace("#", ""));      // der Server färbt damit die Exportdateien
   symbolFarbe(c);
   const fk = $("#farb-knopf");

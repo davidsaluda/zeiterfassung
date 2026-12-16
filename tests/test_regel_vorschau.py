@@ -84,8 +84,10 @@ class RegelVorschau(unittest.TestCase):
         self.assertEqual((v["tage"], v["gleitzeit_min"], v["gleitzeit"]), (0, 0, "+00:00"))
 
     def test_leere_datenbank(self):
+        """Ohne Eintrag zählt im Konto nur das Soll von heute (woche._summe): höchstens dieser eine Tag ändert sich (am Wochenende keiner)."""
         v = self.vorschau_gleich_speichern({"wochenstunden": 30})
-        self.assertEqual((v["tage"], v["gleitzeit_min"]), (0, 0))
+        self.assertLessEqual(v["tage"], 1)
+        self.assertEqual(v["tage"] == 0, v["gleitzeit_min"] == 0)
 
     def test_schaltjahr_ab_29_februar(self):
         for iso in ("2024-02-26", "2024-02-29", "2024-03-01"):

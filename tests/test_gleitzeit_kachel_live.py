@@ -11,7 +11,8 @@ import os
 import shutil
 import sys
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from unittest import mock
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
@@ -35,12 +36,18 @@ def stueck_wert(stuecke: list, i: int) -> int:
     return wert + steigung * (i - von)
 
 
+def heute_fest(test, heute: date):
+    """„Heute“ des Kerns fest (woche.date.today) bis zum Ende des Tests: ohne Eintrag beginnt das Konto heute (woche._ohne_beginn)."""
+    test.enterContext(mock.patch.object(woche, "date", type("HeuteFest", (date,), {"today": classmethod(lambda c: heute)})))
+
+
 class KontoLive(unittest.TestCase):
     """konto_live von GET /api/stempel: Konto vorher plus Stück-Wert = Konto nach „Gehen“ zur selben Minute."""
 
     def setUp(self):
-        """Frische Prüf-Datenbank mit Standardprofil."""
+        """Frische Prüf-Datenbank mit Standardprofil, heute = HEUTE."""
         self.db = standard_db(self)
+        heute_fest(self, HEUTE)
 
     def pruefen(self, tag: date, beginn: str, ende: str, art: str = "ho") -> int:
         """Uhr seit beginn am tag, „Gehen“ um ende; prüft die Gleichung und gibt die Konto-Änderung zurück."""
@@ -108,11 +115,11 @@ class KontoLive(unittest.TestCase):
         self.assertEqual(self.pruefen(HEUTE, "08:00", "10:00"), 0)
 
     def test_erster_eintrag_ueberhaupt(self):
-        """Ohne Einträge gibt es vor „Gehen“ kein Konto (0); danach beginnt es mit heute: 02:00 minus Tagessoll. Null Minuten buchen nichts."""
-        self.assertEqual(self.pruefen(HEUTE, "08:00", "10:00"), 120 - ACHT_STUNDEN)
+        """Ohne Einträge beginnt das Konto heute (vorher −Tagessoll, wie die Woche); „Gehen“ bringt die gearbeiteten 02:00."""
+        self.assertEqual(self.pruefen(HEUTE, "08:00", "10:00"), 120)
 
     def test_nur_ein_eintrag_in_der_zukunft(self):
-        """Ohne Startwerte, einziger Eintrag ist Urlaub nächste Woche: Nach „Gehen“ beginnt das Konto heute."""
+        """Ohne Startwerte, einziger Eintrag ist Urlaub nächste Woche: Nach „Gehen“ beginnt das Konto heute (Einträge rechnen wie bisher)."""
         self.db.tag_setzen(date(2026, 12, 9), 0, 0, "urlaub", "")
         self.assertEqual(self.pruefen(HEUTE, "08:00", "10:00"), 120 - ACHT_STUNDEN)
 
@@ -234,6 +241,70 @@ class KachelNachGehen(unittest.TestCase):
         st.pop("konto_live", None)
         v = {"art": "woche", "von": "2026-11-30", "bis": HEUTE.isoformat(), "punkte": woche.verlauf(db, heute=HEUTE, von=date(2026, 11, 30), bis=HEUTE)}
         self.assertEqual(kachel_js(st, jetzt, v)[0], 0)
+
+
+class ErsteWocheGleich(unittest.TestCase):
+    """Fund Probe-Bau 15.12.2026 (Einrichtung „Ab heute“, noch kein Eintrag): „Saldo dieser Woche“ zeigte −08:00, die Kachel Gleitzeit +00:00.
+    Ohne Startwerte und Einträge beginnen Woche (woche.konto_beginn) und Konto (woche._ohne_beginn) beide heute; in jeder Lage dieselbe Zahl,
+    mit laufender Uhr: Konto plus konto_live in der Minute der Uhr gleich Saldo der Woche."""
+
+    def setUp(self):
+        """Frische Prüf-Datenbank mit Standardprofil."""
+        self.db = standard_db(self)
+
+    def gleich(self, heute: date, jetzt: datetime, beginn: datetime = None) -> int:
+        """Prüft Konto (+ laufende Uhr seit beginn) = Saldo der Woche von heute zur Uhrzeit jetzt und gibt den Wert zurück."""
+        from kern import bericht
+        heute_fest(self, heute)
+        if beginn:
+            stempel.start(self.db, "ho", beginn, f"{beginn:%H:%M}")
+        st = stempel.status(self.db, jetzt)
+        i = int((jetzt - beginn).total_seconds() // 60) if beginn and beginn.date() == heute else None
+        konto_plus, woche_plus = (stueck_wert(st["konto_live"], i), stueck_wert(st["live"], i)) if i is not None else (0, 0)
+        j, kw, _ = heute.isocalendar()
+        saldo_woche = bericht.woche(self.db, j, kw, jetzt=jetzt)["saldo_min"] + woche_plus     # Kachel Woche zählt die Uhr mit (saldoLive)
+        self.assertEqual(woche.konto(self.db, heute) + konto_plus, saldo_woche)
+        return saldo_woche
+
+    def test_kein_eintrag(self):
+        self.assertEqual(self.gleich(HEUTE, datetime(2026, 12, 2, 7, 0)), -ACHT_STUNDEN)
+
+    def test_uhr_seit_null_minuten(self):
+        self.assertEqual(self.gleich(HEUTE, datetime(2026, 12, 2, 8, 0), datetime(2026, 12, 2, 8, 0)), -ACHT_STUNDEN)
+
+    def test_uhr_seit_einer_minute(self):
+        self.assertEqual(self.gleich(HEUTE, datetime(2026, 12, 2, 8, 1), datetime(2026, 12, 2, 8, 0)), 1 - ACHT_STUNDEN)
+
+    def test_uhr_seit_gestern(self):
+        """Uhr seit gestern 22:00 (noch kein Eintrag): die Zeit gehört zu gestern, heute zählt nur das Soll."""
+        self.assertEqual(self.gleich(HEUTE, datetime(2026, 12, 2, 0, 30), datetime(2026, 12, 1, 22, 0)), -ACHT_STUNDEN)
+
+    def test_startwerte_ab_heute(self):
+        self.db.startwerte_setzen({"ab": HEUTE.isoformat(), "ho_min": 0, "dst_min": 0, "urlaub": 0, "gleittage": 0, "krank": 0, "kind_krank": 0,
+                                   "gleitzeit_min": 0, "freizeit_min": 0}, sichern=False)
+        self.assertEqual(self.gleich(HEUTE, datetime(2026, 12, 2, 7, 0)), -ACHT_STUNDEN)
+
+    def test_leer_bis_gestern_heute_uebermorgen(self):
+        """Leere Datenbank, heute Mi 02.12.: bis gestern 0, bis heute −Soll von heute, bis Fr 04.12. die Summe von drei Tagen."""
+        heute_fest(self, HEUTE)
+        self.assertEqual([woche.konto(self.db, HEUTE + timedelta(days=n)) for n in (-1, 0, 2)], [0, -ACHT_STUNDEN, -3 * ACHT_STUNDEN])
+        self.assertEqual(woche.tagessalden(self.db, VORTAG), {})
+
+    def test_verlauf_ohne_beginn(self):
+        """Verlauf der leeren Datenbank bleibt leer („Noch keine Werte“, Design-Lauf 15.12.2026: ein Diagramm mit einem einzigen Punkt
+        sagte in einer neuen App nichts); die Zahl der Kachel zählt trotzdem das Soll von heute."""
+        heute_fest(self, HEUTE)
+        self.assertEqual(woche.verlauf(self.db, heute=HEUTE, von=date(2026, 11, 25), bis=HEUTE), [])
+        self.assertEqual(woche.verlauf(self.db, heute=HEUTE, von=date(2026, 11, 1), bis=VORTAG), [])
+
+    def test_feiertag_heute(self):
+        self.assertEqual(self.gleich(date(2026, 12, 25), datetime(2026, 12, 25, 9, 0)), 0)
+
+    def test_jahreswechsel_schaltjahr(self):
+        """Erster Tag 29.02.2028 (Schaltjahr, Faschingsdienstag: halber Tag im Standardprofil) und 01.01.2027 (Neujahr, frei) ohne Eintrag."""
+        self.assertEqual(self.gleich(date(2028, 2, 29), datetime(2028, 2, 29, 7, 0)), -ACHT_STUNDEN // 2)
+        self.assertEqual(self.gleich(date(2027, 1, 1), datetime(2027, 1, 1, 7, 0)), 0)
+
 
 
 if __name__ == "__main__":

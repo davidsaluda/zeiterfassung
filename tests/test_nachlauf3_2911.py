@@ -212,7 +212,7 @@ class WocheMitUhrWieNachGehen(unittest.TestCase):
         nach = bericht.woche(db, j, k, "hhmm", jetzt=jetzt)
         self.assertEqual(wert(r["karte"], "Ist"), nach["ist_soll_min"], r["karte"])
         self.assertEqual(wert(r["karte"], "Saldo der Woche"), nach["saldo_woche_min"], r["karte"])
-        self.assertEqual(r["balken"], nach["wochenziel"]["prozent"])
+        self.assertEqual(r["balken"], nach["wochenziel"]["prozent"] if nach["wochenziel"]["soll_min"] else -1)   # ohne Soll kein Balken (Konto beginnt mit dem freien Tag)
 
     def test_arbeitstag(self):
         self.vergleichen("2026-11-25")

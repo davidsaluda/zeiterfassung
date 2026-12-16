@@ -2090,7 +2090,7 @@ class Bedienung18November(unittest.TestCase):
         """A11y-Review Runde 7: Fokus nicht unter Kopf-/Tableiste (2.4.11), Seitenwechsel über die Navigation setzt den Fokus auf die Überschrift."""
         css = lesen("style.css")
         html = lesen("index.html")
-        self.assertIn("scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))", css)
+        self.assertIn("scroll-padding-bottom:calc(96px + var(--sicher-unten))", css)
         self.assertIn('<h1 id="titel" tabindex="-1">', html)
         self.assertIn('seite !== zeigen.letzteSeite && !document.activeElement?.closest("[role=tablist]")) $("#titel").focus({preventScroll: true});', self.js)
 

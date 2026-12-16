@@ -8,11 +8,12 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "app"))
 from daten import konfig
-from kern import urlaub
+from kern import urlaub, woche
 from kern import zutun
 from tests.vorlage import SERVER_TAKT, frisch, standard_db
 from kern.regeln import Abschnitt
@@ -32,8 +33,18 @@ def arbeit(db, von: date, bis: date, ho=0, dst=480):
         d += timedelta(days=1)
 
 
+def heute_fest(test, heute: date):
+    """„Heute“ des Rechenkerns fest bis zum Ende des Tests: ohne Eintrag beginnt das Gleitzeit-Konto heute (woche._ohne_beginn), sonst
+    zählte die leere Datenbank das Soll vom echten heute bis zum festen Tag des Tests."""
+    test.enterContext(mock.patch.object(woche, "date", type("HeuteFest", (date,), {"today": classmethod(lambda c: heute)})))
+
+
 class Grundlagen(unittest.TestCase):
     """Prüft die Grundlagen der Zu-tun-Liste: leere Datenbank, Modul aus, Form und Reihenfolge."""
+    def setUp(self):
+        """Heute des Rechenkerns = Tag der Tests."""
+        heute_fest(self, date(2031, 6, 18))
+
     def tearDown(self):
         """Setzt die Einstellungen auf den Werkszustand zurück."""
         konfig.zuruecksetzen()
@@ -174,8 +185,9 @@ class Sync(unittest.TestCase):
     HEUTE = date(2031, 6, 18)
 
     def setUp(self):
-        """Legt eine frische Testdatenbank an."""
+        """Legt eine frische Testdatenbank an, heute des Rechenkerns = HEUTE."""
         self.db = frisch()
+        heute_fest(self, self.HEUTE)
 
     def tearDown(self):
         """Setzt die Einstellungen auf den Werkszustand zurück."""
@@ -216,6 +228,7 @@ class Sync(unittest.TestCase):
     def test_alt_ab_sieben_tagen_auch_ueber_silvester(self):
         self.assertNotIn("abgleich-alt", ids(self._r(letzter={"ok": True, "zeit": "2031-06-12T08:00:00"})))
         self.assertIn("abgleich-alt", ids(self._r(letzter={"ok": True, "zeit": "2031-06-11T08:00:00"})))
+        heute_fest(self, date(2032, 1, 3))
         e = zutun.eintraege(self.db, date(2032, 1, 3), {"ziel": {"eingerichtet": True}, "passwort": True, "letzter": {"ok": True, "zeit": "2031-12-27T23:00:00"}})
         self.assertEqual(ids(e), ["abgleich-alt"])
 
@@ -538,6 +551,7 @@ class MitEchtemHeute(unittest.TestCase):
 
     def test_saldo_grenze(self):
         db = frisch()
+        db.tag_setzen(self.heute, 0, 0, "urlaub", "")  # Konto beginnt heute ohne Saldo (ohne Eintrag zählte das Soll von heute, woche._summe)
         db.meta_setzen("gleitzeit_start_min", str(41 * 60))
         self.assertIn("saldo-grenze", self._ids(db))
         konfig.aendern({"zutun_saldo_grenze": 50}, "rueckwirkend")
@@ -554,6 +568,7 @@ class MitEchtemHeute(unittest.TestCase):
         # funktionen.md 11: Plus 40, Minus 10; Grenze selbst noch kein Hinweis, eine Minute darüber schon
         konfig.aendern({"zutun_saldo_grenze": 40, "zutun_saldo_minus": 10}, "rueckwirkend")
         db = frisch()
+        db.tag_setzen(self.heute, 0, 0, "urlaub", "")  # Konto beginnt heute ohne Saldo (ohne Eintrag zählte das Soll von heute, woche._summe)
         for stand, da in ((40 * 60, False), (40 * 60 + 1, True), (-10 * 60, False), (-10 * 60 - 1, True)):
             with self.subTest(stand=stand):
                 db.meta_setzen("gleitzeit_start_min", str(stand))
@@ -564,6 +579,7 @@ class MitEchtemHeute(unittest.TestCase):
     def test_saldo_grenze_0_kein_hinweis(self):
         """Entscheidung vom 23.11.2026: Grenze 0 schaltet den Hinweis für diese Richtung ab, die andere Richtung bleibt (Grenze selbst kein Hinweis)."""
         db = frisch()
+        db.tag_setzen(self.heute, 0, 0, "urlaub", "")  # Konto beginnt heute ohne Saldo (ohne Eintrag zählte das Soll von heute, woche._summe)
         for plus, minus, stand, da in ((40, 0, -999 * 60, False), (40, 0, 40 * 60 + 1, True), (0, 10, 999 * 60, False), (0, 10, 1, False),
                                        (0, 10, -10 * 60, False), (0, 10, -10 * 60 - 1, True), (0, 0, 999 * 60, False), (0, 0, -999 * 60, False)):
             with self.subTest(plus=plus, minus=minus, stand=stand):

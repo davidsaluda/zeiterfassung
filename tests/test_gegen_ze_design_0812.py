@@ -74,6 +74,7 @@ const __treffer = (e, halb) => { const b = e.getBoundingClientRect(), x = (b.lef
     try { darstellung(); } catch (e) { aus.darstellung = String(e); }
     if (!document.body.dataset.design) document.body.dataset.design = innerWidth >= %(web_ab)d ? "web" : "handy";
     document.documentElement.dataset.theme = fall.dunkel ? "dark" : "light";
+    window.startEnde?.();   // erste Seite steht wie nach zeigen() (ohne anlauf.js bliebe der Kaltstart-Zustand, browserpruefung.js)
     aus.design = document.body.dataset.design;
     // Seitenleiste: Logo, Schnell-Symbole (5, mit „Abmelden“ 6), Seitennavigation wie anlauf.js
     for (const id of ["titel-hilfe", "sync-symbol"]) document.getElementById(id).hidden = false;

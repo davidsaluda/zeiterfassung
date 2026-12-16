@@ -768,7 +768,7 @@ async function zeigen(nurVorschau = false) {
     const vorschau = kernLaedt() ? vorschauHolen(merk) : null;      // Web-App beim Start: auch den Live-Stand, aber nur von heute
     const alt = kernLaedt() ? vorschau?.html : name !== "start" || OHNE_NETZ ? speicher.l(merk, "") : "";   // beim Laden nichts Älteres ohne Band
     $("#inhalt").innerHTML = (vorschau ? vorschauBand(vorschau.stand) : "") + reiterHuelle(alt || `<div class="lade" role="status" aria-busy="true" aria-label="Lädt …"></div>`);
-    if (vorschau) { beschriften($("#inhalt")); vorschauSperren(); }
+    if (vorschau) { beschriften($("#inhalt")); vorschauSperren(); window.startEnde?.(); }   // gemerkte Seite steht: Kopf zeigen
     zeigen.y = scrollGemerkt();                                       // zurück aus der Hilfe: Position der Seite wie vor dem „?“
     if (zeigen.letzte !== undefined) scrollTo(0, zeigen.y || 0);
     // Andere Seite oder Unterseite durch Bedienung (nicht beim ersten Laden): Fokus auf die neue Überschrift, damit der Screenreader den Wechsel ansagt und
@@ -788,7 +788,7 @@ async function zeigen(nurVorschau = false) {
     $("#inhalt").innerHTML = alt ? OHNE_NETZ_BAND + reiterHuelle(alt) : reiterHuelle(meldung(e.message) + fehlerKnoepfe(e, name));
     if (alt) beschriften($("#inhalt"));
   }
-  document.body.classList.add("gestartet");                         // erste Seite steht: der Ladekreis (grundlage.css) gilt nur bis hierher
+  document.body.classList.add("gestartet"); window.startEnde?.();   // erste Seite steht: der Ladekreis gilt nur bis hierher, Kopf und Leisten ab hier (browserpruefung.js)
 }
 // Knopf „Neu laden“ auf der Fehlerseite, nur wenn die App nicht bereit ist (503 vom Dienst-Skript, Rechenkern hängt): Ein neuer Start hilft dann, „Zum Live-Stand“ nicht.
 const NICHT_BEREIT_STATUS = 503;

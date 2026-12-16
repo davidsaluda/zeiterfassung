@@ -105,6 +105,7 @@ class DienstUeberDieRoute(unittest.TestCase):
     def test_schaltjahr_29_februar_teilzeit_30_und_frist(self):
         self.speichern(BEAMTE_BY)
         self.speichern(konfig.VORLAGEN["Teilzeit 30 Std."])
+        self.db.tag_setzen(date(2024, 1, 1), 0, 0, "", "Beginn")  # Gleitzeit-Konto beginnt hier, sonst zählt 2024 kein Soll (woche.konto_beginn)
         self.assertEqual(self.soll("2024-02-29"), 360)                                   # Donnerstag, kein Sondertag
         self.assertEqual(bericht._frist_regel(self.db, 2028), (date(2028, 6, 30), True, True))
 

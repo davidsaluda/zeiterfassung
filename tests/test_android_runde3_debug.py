@@ -35,8 +35,8 @@ def _pruefung_laufen(mit_hasown: bool, mit_at: bool, css=CSS_ALLES, lookbehind: 
     (None: kein CSS-Objekt). -> {"meldung": Text im body oder "", "alt": Merker}."""
     prog = "\n".join([
         "const body = {kinder: [], textContent: 'x', appendChild(k) { this.kinder.push(k); }};",
-        "const hoerer = {}; const document = {body, createElement: () => ({style: {}, setAttribute() {}}), addEventListener: (n, f) => { hoerer[n] = f; }};",
-        "const window = {};",
+        "const hoerer = {}; const document = {body, documentElement: {setAttribute() {}, removeAttribute() {}}, createElement: () => ({style: {}, setAttribute() {}}), addEventListener: (n, f) => { hoerer[n] = f; }};",
+        "const window = {addEventListener() {}}; const setTimeout = () => {};",
         "" if css is None else f"const CSS = {{supports: (...a) => {json.dumps(list(css))}.some(m => a.join(' ').includes(m))}};",
         "" if mit_hasown else "delete Object.hasOwn;",
         "" if mit_at else "delete Array.prototype.at;",
@@ -122,9 +122,9 @@ class BrowserPruefungSeite(unittest.TestCase):
             """Führt browserpruefung.js mit Adresse pfad, Speicher speicher (sperre: getItem wirft) und Systemfarbe system (None: kein matchMedia)
             aus -> gesetztes data-theme oder None."""
             prog = "\n".join([
-                "const html = {a: {}, setAttribute(k, v) { this.a[k] = v; }};",
+                "const html = {a: {}, setAttribute(k, v) { this.a[k] = v; }, removeAttribute() {}}; const setTimeout = () => {};",
                 "const document = {documentElement: html, addEventListener() {}}; const location = {pathname: %s};" % json.dumps(pfad),
-                "const window = %s;" % ("{}" if system is None else "{matchMedia: q => ({matches: q === '(prefers-color-scheme: dark)' && %s})}" % json.dumps(system == "dunkel")),
+                "const window = %s;" % ("{addEventListener() {}}" if system is None else "{addEventListener() {}, matchMedia: q => ({matches: q === '(prefers-color-scheme: dark)' && %s})}" % json.dumps(system == "dunkel")),
                 "const localStorage = {getItem(k) { %s return %s[k] ?? null; }};" % ("throw new Error('gesperrt');" if sperre else "", json.dumps(speicher)),
                 "const CSS = {supports: () => true};", webtext.lesen(PRUEFUNG), "console.log(JSON.stringify(html.a['data-theme'] ?? null));"])
             aus = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", timeout=60)
