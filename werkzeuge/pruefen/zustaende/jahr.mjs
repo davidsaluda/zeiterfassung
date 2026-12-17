@@ -113,7 +113,12 @@ export const DEMO = [
     if (!document.querySelector("#inhalt .jahr-karte .hero")?.innerText.includes("davon Krank im Dienst aufgefüllt 03:24")) throw new Error("Auffüllung unter Ist-Zeit fehlt");
     const koepfe = [...document.querySelectorAll("#inhalt table.jahr-tab thead th")].filter(t => t.offsetParent);
     if (innerWidth >= 1000 && new Set(koepfe.map(t => t.offsetHeight)).size > 1) throw new Error("Spaltenköpfe ungleich hoch");`],
-  ["jahr/vergangen-ohne-ampel", "jahr", `jahr = heute.getFullYear() - 1; await zeigen(); await __ruhig();
+  // Das Vorjahr liegt vor dem Beginn der Demo (Satz „Vor dem Erfassungsbeginn“, eigener Zustand jahr/vor-beginn); hier geht es um die Karte ohne Ampel,
+  // darum nur im Browser ohne vor_erfassung_ab
+  ["jahr/vergangen-ohne-ampel", "jahr", `const echtV = api; api = async (m, p, b) => { const r = await echtV(m, p, b);
+      if (m === "GET" && String(p).startsWith("/jahr/")) r.vor_erfassung_ab = "";
+      return r; };
+    jahr = heute.getFullYear() - 1; await zeigen(); await __ruhig();
     if (document.querySelector("#inhalt .quote-ampel")) throw new Error("Ampel im vergangenen Jahr");
     if (document.querySelector("#inhalt .jahr-karte h2")?.textContent.trim() !== "Jahr " + jahr + " – Ist") throw new Error("Titel im vergangenen Jahr");
     // Debugging 29.11. istzeit: leerer Ring ohne Bogen (sonst zeigt die runde Kappe einen Punkt auf 12 Uhr)
@@ -130,6 +135,10 @@ export const DEMO = [
       r.setStart(knoten, von); r.setEnd(knoten, knoten.data.indexOf(einheit, von) + einheit.length);
       if (new Set([...r.getClientRects()].map(x => Math.round(x.top))).size > 1) throw new Error(zahl + " " + einheit + " bricht zwischen Zahl und Einheit um");
     }`],
+  // Abnahme 16.12.2026: ein Jahr ganz vor dem Erfassungsbeginn (die Demo beginnt im Prüfjahr) zeigt nur den Satz, keine Zahlen, keine Tabelle, kein PDF
+  ["jahr/vor-beginn", "jahr", `jahr = heute.getFullYear() - 5; await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .jahr-karte .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (document.querySelector("#inhalt table, #inhalt .ring, #inhalt .knoepfe")) throw new Error("Zahlen vor dem Erfassungsbeginn");`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("jahr")];

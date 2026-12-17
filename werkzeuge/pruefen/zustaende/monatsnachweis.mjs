@@ -17,6 +17,15 @@ export const DEMO = [
     document.querySelector('.kopf button[aria-label="Vorheriger Monat"]').click(); await new Promise(r => setTimeout(r, 300)); await __ruhig();
     if (location.hash !== "#/monatsnachweis/" + d.getFullYear() + "/" + (d.getMonth() + 1)) throw new Error("Vormonat nicht in der Adresse: " + location.hash);
     if (!document.querySelector(".kopf h2").textContent.startsWith(MONATE[d.getMonth()])) throw new Error("Titel zeigt nicht den Vormonat");`],
+  // Fund MONAT (Bedienung 16.12.2026): Am 3. öffnet der Nachweis ohne Monat in der Adresse den Vormonat, weil „Zu tun“ an ihn erinnert
+  // (echte Kette zutunLaden/zutunSichtbar, nur die Antwort von /zutun vorgegeben); der Tageswechsel-Takt stellt heute sonst zurück. Danach alles zurück
+  ["monatsnachweis/vormonat-vorbelegt", "monatsnachweis", `const echt = api, nachziehen = heuteNachziehen, uhr = heute.getTime(), vor = new Date(heute.getFullYear(), heute.getMonth() - 1, 1, 12);
+    const kennung = "monatsnachweis-" + vor.getFullYear() + "-" + String(vor.getMonth() + 1).padStart(2, "0");
+    api = async (m, p, b) => m === "GET" && String(p).startsWith("/zutun") ? {eintraege: [{id: kennung, stufe: "info", text: "Monatsnachweis", knopf: "Zum Nachweis", ziel: "#/monatsnachweis"}]} : echt(m, p, b);
+    heuteNachziehen = () => false;
+    try { heute.setTime(new Date(heute.getFullYear(), heute.getMonth(), 3, 12).getTime()); location.hash = "#/monatsnachweis"; await zeigen(); await __ruhig();
+      if (!document.querySelector(".kopf h2").textContent.startsWith(MONATE[vor.getMonth()])) throw new Error("Vormonat nicht vorbelegt: " + document.querySelector(".kopf h2").textContent); }
+    finally { heute.setTime(uhr); api = echt; heuteNachziehen = nachziehen; }`],
   // Auftrag 29.11. auswertung: Summen nur, wenn sie zutreffen (Urlaub 2 ja, Gleittage und Freizeitausgleich 0 nein); Arbeitsstunden gesamt immer
   ["monatsnachweis/nur-zutreffend", "monatsnachweis", `const echt = api; api = async (m, p, b) => m === "GET" && String(p).startsWith("/monatsnachweis/")
       ? (n => ({...n, summe: {...n.summe, urlaub: 2, angespart: 0, gleittage: 0, freizeit: 0}}))(await echt(m, p, b)) : echt(m, p, b);

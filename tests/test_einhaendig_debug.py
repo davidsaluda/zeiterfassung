@@ -97,7 +97,8 @@ class StempelTaste(unittest.TestCase):
 
     def test_name_der_taste_in_der_pause(self):
         f = block(lesen("stempeluhr.js"), "function stempelAnzeige(")
-        self.assertIn("pauseHeute() ? STEMPEL_WEITER_NAME", f)
+        self.assertIn("stempelTasteName()", f)
+        self.assertIn("pauseHeute() ? STEMPEL_WEITER_NAME", [z for z in lesen("stempeluhr.js").splitlines() if z.startswith("const stempelTasteName ")][0])
         self.assertIn('const STEMPEL_WEITER_NAME = "Weiter (Kommen buchen)"', lesen("stempeluhr.js"))
 
 

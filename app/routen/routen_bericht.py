@@ -1,6 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Routen der Berichte (aus server.py geschnitten, Runde 1.4): GET /api/monat/<jahr>/<monat> und /api/steuer/<jahr> (auch als
-Datei), GET /api/jahr/<jahr> (auch als PDF), /api/horest/<jahr>/<monat>, /api/gleitzeit/verlauf/<jahr>, /api/gleitzeit/verlauf?von=&bis=, /api/krank/<jahr>, /api/heute, /api/quote/ampel[/<jahr>/<monat>], /api/zutun, dazu /api/buero (PUT ändert).
+Datei), GET /api/jahr/<jahr> (auch als PDF), /api/horest/<jahr>/<monat>, /api/gleitzeit/verlauf/<jahr>, /api/gleitzeit/verlauf?von=&bis=, /api/krank/<jahr>, /api/heute, /api/quote/ampel[/<jahr>/<monat>], /api/zutun, /api/zutun/fehlend, POST /api/zutun/ausblenden, dazu /api/buero (PUT ändert).
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
@@ -27,6 +27,7 @@ VERLAUF_REIHENFOLGE_FEHLER = "„von“ liegt nach „bis“"
 VERLAUF_LAENGE_FEHLER = f"Höchstens {woche.VERLAUF_TAEGLICH_TAGE} Tage"
 BUERO_METHODEN = ("GET", "PUT")             # /api/buero: lesen und setzen; andere Methoden 405 statt still den Stand zu liefern
 METHODE_NICHT_ERLAUBT = "Methode nicht erlaubt"
+DEMO_ZUTUN = "Im Demo-Modus lässt sich „Zu tun“ nicht ausblenden"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -85,12 +86,25 @@ class BerichtRouten:
                 raise Fehler("Monat 1 bis 12")
             return bericht.quote_ampel(db, datetime.now().replace(microsecond=0), konfig.CFG["zeitformat"], jahr, monat)
         if m == "GET" and p == "/api/zutun":                 # Karte „Zu tun“ (18.11.2026); in der Demo nichts, sie soll die Übersicht zeigen, nicht mahnen
-            return {"eintraege": [] if demo_an else zutun.eintraege(db, datetime.now(), self._zutun_stand())}
+            return {"eintraege": [] if demo_an else zutun.markieren(db, zutun.eintraege(db, datetime.now(), self._zutun_stand()), date.today())}
+        if m == "POST" and p == "/api/zutun/ausblenden":     # „Später“ oder „Nicht mehr zeigen“: {"id": Kennung, "art": "spaeter"|"aus", "bis": JJJJ-MM-TT (nur Übernahme alter Merker)}; wandert mit dem Sync
+            if demo_an:
+                raise Fehler(DEMO_ZUTUN)
+            b = self._body()
+            try:
+                zutun.ausblenden(db, b.get("id"), b.get("art"), date.today(), b.get("bis"))
+            except konfig.Meldung as e:
+                raise Fehler(str(e))
+            return {"ok": True}
+        # Tag-Blatt: „Speichern und weiter“ zum nächsten fehlenden Tag, auch ohne Weg über „Zu tun“ (16.12.2026). Anders als die Karte (_luecken) mit dem
+        # Tag, den „Gehen vergessen“ meldet, und ohne Modul „monat“: Das Blatt bietet jeden Tag ohne Eintrag an, es mahnt nicht.
+        if m == "GET" and p == "/api/zutun/fehlend":
+            return {"tage": [d.isoformat() for d in zutun.fehlende_tage(db, date.today())]}
         g = re.fullmatch(r"/api/jahr/(\d{4})(\.pdf)?", p)
         if m == "GET" and g:
             if g[2]:
                 self._senden(200, dokument.jahr_pdf(db, int(g[1]), konfig.CFG["zeitformat"]), "application/pdf",
-                             {"Content-Disposition": f'attachment; filename="{dokument.JAHR_DATEI}-{g[1]}.pdf"'})
+                             {"Content-Disposition": f'attachment; filename="Zeiterfassung-{dokument.JAHR_DATEI}-{g[1]}.pdf"'})
                 return None
             return bericht.jahr(db, int(g[1]), konfig.CFG["zeitformat"])
         g = re.fullmatch(r"/api/horest/(\d{4})/(\d{1,2})", p)
@@ -113,7 +127,7 @@ class BerichtRouten:
             endung = g[2]
             if not endung:
                 return s
-            kopf = {"Content-Disposition": f'attachment; filename="{bericht.UEBERSICHT_DATEI}-{g[1]}{endung}"'}
+            kopf = {"Content-Disposition": f'attachment; filename="Zeiterfassung-{bericht.UEBERSICHT_DATEI}-{g[1]}{endung}"'}
             if endung == ".xlsx":
                 self._senden(200, dokument.steuer_xlsx(s, zf), XLSX, kopf)
             else:
@@ -131,8 +145,10 @@ class BerichtRouten:
 
     def _gleitzeit_verlauf(self, db, jahr: int) -> dict:
         """GET /api/gleitzeit/verlauf/<J> (funktionen.md 11, Seite Jahr, Kachel Gleitzeit): Verlauf des Jahres (Stand je Sonntag, dazu heute bzw. 31.12.)
-        wie _verlauf_antwort, dazu das Jahr. Das Jahr prüft der Server (1970–2200)."""
-        return {"jahr": jahr, **self._verlauf_antwort(db, date.today(), date(jahr, 1, 1), date(jahr, 12, 31))}
+        wie _verlauf_antwort, dazu das Jahr und hoch/tief (woche.verlauf_spitzen: Tag des höchsten und niedrigsten Stands über alle Tage, fehlen ohne Punkte).
+        Das Jahr prüft der Server (1970–2200)."""
+        heute = date.today()
+        return {"jahr": jahr, **self._verlauf_antwort(db, heute, date(jahr, 1, 1), date(jahr, 12, 31)), **woche.verlauf_spitzen(db, jahr, heute)}
 
     def _gleitzeit_zeitraum(self, db) -> dict:
         """GET /api/gleitzeit/verlauf?von=JJJJ-MM-TT&bis=JJJJ-MM-TT (Karten der Seiten Tag, Woche, Monat): Stand je Tag wie _verlauf_antwort, nie nach heute.

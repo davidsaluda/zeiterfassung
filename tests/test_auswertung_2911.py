@@ -188,7 +188,7 @@ class SteuerSeite(unittest.TestCase):
     def test_alles_0_ohne_abwesenheit(self):
         html = steuer_seite(**NULLEN)
         self.assertNotIn("Abwesenheit 2026", html)
-        for text in ("HO-Quote im Jahr", "Tage im Homeoffice (nur HO)", "Tage im Büro (auch mit HO am selben Tag)", "HO-Stunden", "Büro-Stunden"):
+        for text in ("HO-Quote", "Tage im Homeoffice (nur HO, ohne Büro)", "Tage im Büro (auch mit HO am selben Tag)", "HO-Stunden", "Büro-Stunden"):
             self.assertIn(text, html)
 
     def test_kein_gleittag_im_zusatz(self):

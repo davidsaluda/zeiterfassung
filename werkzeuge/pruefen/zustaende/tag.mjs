@@ -92,6 +92,22 @@ export const DEMO_ZEIT = [
     if (k.scrollHeight > k.clientHeight + 1 || k.scrollWidth > k.clientWidth + 1) throw new Error("Text des Knopfs abgeschnitten");
     const r = document.createRange(); r.selectNodeContents(k); const zeilen = new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
     if (zeilen > 1) throw new Error("Knopf zum nächsten fehlenden Tag bricht um: " + zeilen + " Zeilen");`],
+  // Fund 6 (16.12.2026): ‹ › im Kopf des Blatts (44 px, Name mit Zieldatum) öffnen ohne Änderung sofort den Folgetag; die fehlenden Tage holt das Blatt
+  // selbst vom Dienst (GET /zutun/fehlend, hier vorgetäuscht), auch ohne Weg über „Zu tun“; mit Eingabe fragt ‹ erst, „Weiter bearbeiten“ behält die Eingabe
+  ["tag/blatt-blaettern", "tag", `const h = zeitHeuteIso(), t = n => datumZuIso(new Date(Date.parse(h) - n * 864e5)), morgen = t(-1);
+    const echt = api; api = (m, p, b) => m === "GET" && p === "/zutun/fehlend" ? Promise.resolve({tage: [t(9), t(8)]}) : echt(m, p, b);
+    document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig();
+    for (const id of ["#e-vor", "#e-nach"]) { const k = document.querySelector("#blatt.auf .blatt-kopf " + id), r = k?.getBoundingClientRect();
+      if (!k || r.width < 44 || r.height < 44) throw new Error(id + " fehlt im Kopf oder ist kleiner als 44 px"); }
+    if (document.querySelector("#e-nach").getAttribute("aria-label") !== "Folgetag: " + morgen.split("-").reverse().join(".")) throw new Error("Name ohne Zieldatum");
+    document.querySelector("#e-nach").click(); await __ruhig(); await __ruhig();
+    if (!location.hash.startsWith("#/tag/" + morgen) || !document.querySelector("#blatt.auf #e-vor")) throw new Error("› öffnet den Folgetag nicht: " + location.hash);
+    if (!document.querySelector("#blatt.auf #e-weiter")?.textContent.endsWith("(noch 2)")) throw new Error("Liste der fehlenden Tage nicht vom Dienst geholt");
+    __f("#blatt-inh #e-notiz", "Noch nicht gespeichert"); document.querySelector("#e-vor").click(); await __ruhig();
+    const nein = document.querySelector("#blatt.auf #frage-nein");
+    if (nein?.textContent !== "Weiter bearbeiten") throw new Error("‹ mit Eingabe fragt nicht");
+    nein.click(); await __ruhig();
+    if (document.querySelector("#blatt.auf #e-notiz")?.value !== "Noch nicht gespeichert" || !location.hash.startsWith("#/tag/" + morgen)) throw new Error("Eingabe nach „Weiter bearbeiten“ verloren");`, {nur: "handy"}],
   // Handy: „Bearbeiten“ öffnet das Blatt (am Rechner gibt es den Knopf nicht, das Formular steht daneben)
   ["tag/blatt", "tag", `document.querySelector('#inhalt [data-klick="tagBearbeiten"]').click(); await __ruhig();
     if (!document.querySelector("#blatt.auf #e-ho")) throw new Error("„Bearbeiten“ öffnet kein Blatt");`, {nur: "handy"}],
@@ -270,6 +286,11 @@ export const DEMO_BLATT = [
     if (w.querySelector("#e-art").value !== "krank" || w.querySelector("#e-ho").value || w.querySelector("#e-dst").value) throw new Error("Krank nicht ohne Stunden vorbelegt");
     if (schreib || document.querySelector("#rueck:not([hidden])")) throw new Error("Ein Tipp hat gespeichert (" + schreib + " Anfragen)");
     api = echt; await tagBearbeiten(zeitDatum); await __ruhig();`],
+  // Debugging 16.12.2026: Speichern eines Tages vor „Erfassung gültig ab“ (Antwort vor_beginn vorgetäuscht, nichts gespeichert) fragt, ob der Beginn vorverlegt werden soll
+  ["tag/vor-beginn-frage", "tag", `const echt = api; api = (m, p, b) => m === "PUT" && p === "/tag" ? Promise.resolve({ok: true, rueckgaengig: null, vor_beginn: "2026-11-19"}) : echt(m, p, b);
+    ${FORMULAR} w.querySelector("#e-ok").click(); await __ruhig(); api = echt;
+    if (!document.querySelector("#blatt.auf #blatt-inh").textContent.includes("liegt vor dem Erfassungsbeginn (19.11.2026)")) throw new Error("Frage „vor dem Erfassungsbeginn“ fehlt");
+    if (document.querySelector("#frage-ja")?.textContent !== "Zu den Startwerten") throw new Error("Knopf „Zu den Startwerten“ fehlt");`],
   // „Mehr“: klappt nur das Auswahlfeld „Art des Tages“ auf (aria-expanded, Fokus im Feld); die Karte „Zeiten“ bleibt, wie sie ist
   ["tag/blatt-mehr", "tag", `${FORMULAR} const m = w.querySelector('[data-schnell="mehr"]'); if (!w.querySelector("#e-mehr").hidden) throw new Error("Auswahlfeld schon offen");
     m.click(); await __ruhig();
@@ -415,6 +436,24 @@ const UNBEZAHLT_ABLEHNUNG = `${ALTER_TAG} await tagBearbeiten(altTag); document.
 export const LEER_ALTERTAG = [
   ["tag/elternzeit-urlaub", "tag", ALTER_TAG_KARTE('ohneStundenHinweis("Elternzeit (0 Std.)")'), {vorher: ELTERNZEIT_UEBER_ALTTAG}],
   ["tag/unbezahlt-urlaub-abgelehnt", "tag", UNBEZAHLT_ABLEHNUNG, {vorher: UNBEZAHLT_UEBER_ALTTAG}],
+];
+// Sichtung 16.12.2026: Programmfehler beim Zeichnen der Seite Tag (die Seitenfunktion wirft, nur im Prüf-Browser). Erwartet: fester Text ohne
+// technische Meldung, „Neu versuchen“ und „Zum Live-Stand“; die Meldung selbst geht in die Konsole (Ausnahme in ERLAUBT).
+const PRUEF_FEHLER = "Prüffehler beim Zeichnen";
+// Ein Arbeitstag ganz vor dem Erfassungsbeginn (die Demo beginnt im Prüfjahr): der erste Mittwoch ab dem 15.01. vor fünf Jahren, kein Feiertag.
+const VOR_BEGINN_TAG = `const __v = new Date(heute.getFullYear() - 5, 0, 15); __v.setDate(__v.getDate() + (10 - __v.getDay()) % 7);
+    const vorTag = iso(__v.getFullYear(), __v.getMonth() + 1, __v.getDate());`;
+export const DEMO_SICHTUNG_1612 = [
+  ["tag/fehler-zeichnen", "tag", `SEITEN.tag = async () => { throw new TypeError("${PRUEF_FEHLER}"); }; await zeigen(); await __ruhig();
+    const f = document.querySelector("#inhalt .fehler"); if (f?.innerText.replace(/\u00a0/g, " ").trim() !== FEHLER_SEITE_TEXT) throw new Error("Text der Fehlerseite: " + (f?.innerText || "keine Meldung"));
+    if (document.querySelector("#inhalt").innerText.includes("${PRUEF_FEHLER}")) throw new Error("technische Meldung auf der Seite");
+    if (document.querySelector("#inhalt [data-klick=zeigen]")?.textContent !== "Neu versuchen") throw new Error("Knopf „Neu versuchen“ fehlt");
+    if (!document.querySelector('#inhalt a[href="#/start"]')) throw new Error("Link „Zum Live-Stand“ fehlt");`],
+  // Tag-Karte eines Arbeitstags vor dem Erfassungsbeginn: kein Soll, aber nicht „Freier Tag“ (tagblatt.ohneSollName)
+  ["tag/vor-erfassungsbeginn", "tag", `${VOR_BEGINN_TAG} history.replaceState(history.state, "", zeitAdresse("tag", vorTag)); await zeigen(); await __ruhig();
+    const k = [...document.querySelectorAll("#inhalt .card")].find(c => c.innerText.includes("Vor dem Erfassungsbeginn"));
+    if (!k || !k.innerText.includes("kein Soll")) throw new Error("Karte „Vor dem Erfassungsbeginn – kein Soll“ fehlt");
+    if (k.innerText.includes("Freier Tag")) throw new Error("Tag vor dem Beginn als freier Tag");`],
 ];
 // Fund 05.12.2026 (iPhone): Tag mit „Krank im Dienst“ (Homeoffice und Büro gebucht, Rest aufgefüllt) zeigte die Auffüllung nur abgeschnitten („aufgef…“).
 // Vorher im Dienst echt gespeichert (Dienstag vor der festen Prüfzeit); die Zeile „Krank im Dienst aufgefüllt 02:45“ steht ganz da, keine Info-Zeile schneidet ab.

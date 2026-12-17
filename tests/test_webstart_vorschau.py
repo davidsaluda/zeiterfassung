@@ -73,7 +73,7 @@ class KeinSchreibenWaehrendDerVorschau(unittest.TestCase):
     def _lauf(self, vorschau: bool, methode: str) -> dict:
         """Ruft api(methode, '/tag/2026-12-14') mit oder ohne Vorschau; Rückgabe {abrufe, fehler}."""
         g = lesen("grundlage.js")
-        konst = next(z for z in g.splitlines() if z.startswith("const VORSCHAU_SPERRE"))
+        konst = "\n".join(z for z in g.splitlines() if z.startswith(("const VORSCHAU_SPERRE", "let EIGENE_AENDERUNG_BIS", "const EIGENE_GILT_MS")))
         daten = "{vorschau: ''}" if vorschau else "{}"
         return _node(API_UMGEBUNG, f"globalThis.document = {{body: {{dataset: {daten}}}}};", konst, block(g, "async function api("),
                      f"let fehler = ''; try {{ await api('{methode}', '/tag/2026-12-14', {{}}); }} catch (e) {{ fehler = e.message; }}",

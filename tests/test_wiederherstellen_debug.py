@@ -468,8 +468,8 @@ class FremderAufbau(Ablehnung):
 
     def test_alte_sqlite_ohne_pragma_table_list(self):
         """SQLite vor 3.37 (Pyodide, Chaquopy) kennt pragma_table_list nicht: Der Schema-Text entscheidet, mit demselben Ergebnis."""
-        from daten import db as db_modul
-        with mock.patch.object(db_modul, "_zusatz_aus_pragma", side_effect=sqlite3.OperationalError("no such table: pragma_table_list")):
+        from daten import db_pruefung
+        with mock.patch.object(db_pruefung, "_zusatz_aus_pragma", side_effect=sqlite3.OperationalError("no such table: pragma_table_list")):
             self.test_fremder_aufbau_abgelehnt()
             self.test_alle_alten_staende_bestehen_die_formpruefung()
 

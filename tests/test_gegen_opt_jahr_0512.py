@@ -39,7 +39,7 @@ ALTER_HILFESATZ = "Ab 1.11. starten Urlaub und Sondertage im Folgejahr"
 ALTER_DESIGNFEHLER = "Urlaub startet nicht im Folgejahr"
 GESPERRT_KLINGT = "ab 1.11. erreichst du das Folgejahr mit ›"
 HILFE_PFEIL = ("Urlaub und Sondertage springen nicht von selbst ins Folgejahr, sie zeigen das laufende oder das zuletzt gewählte Jahr; "
-               "ins Folgejahr blätterst du mit ›")
+               "ins Folgejahr blätterst du mit „›“")
 WEITERGABE_PFEIL = "Urlaub und Sondertage springen nicht von selbst ins Folgejahr, das Folgejahr erreichst du mit ›; ab 1.11. reicht auch die Jahr-Leiste der Einstellungen bis dorthin"
 
 

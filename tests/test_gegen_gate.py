@@ -511,7 +511,7 @@ class ReleaseGateUndNeustart(unittest.TestCase):
     def starten(self, attrappe, *schalter):
         """main mit Attrappe, immer --ohne-gate (nie ein echter Gate-Lauf). -> (Rückgabe, Ausgabe); SystemExit von argparse zählt als Rückgabe."""
         aus = io.StringIO()
-        with mock.patch.object(release, "LAUFEN", attrappe), contextlib.redirect_stdout(aus), contextlib.redirect_stderr(aus):
+        with mock.patch.object(release, "last_frei", lambda: False), mock.patch.object(release, "LAUFEN", attrappe), contextlib.redirect_stdout(aus), contextlib.redirect_stderr(aus):
             try:
                 code = release.main(["--anhang", self.anhang, "--notiz", self.notiz, "--schluessel", self.schluessel, "--ohne-gate", *schalter])
             except SystemExit as ende:
@@ -553,7 +553,7 @@ class ReleaseGateUndNeustart(unittest.TestCase):
 
     def test_ab_schritt_ueberspringt_schritte_davor(self):
         """Ab dem Schritt der Kopie-Tests: die Weitergabe davor läuft nicht noch einmal."""
-        nummer, _ = self.schritt_nummer("unittest discover")
+        nummer, _ = self.schritt_nummer("Wächter-Tests")
         self.abbruch_merken(nummer)
         a = LaufAttrappe()
         code, aus = self.starten(a, "--veroeffentlichen", AB_SCHRITT, str(nummer))

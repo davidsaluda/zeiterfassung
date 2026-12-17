@@ -92,6 +92,10 @@ const ANMELDESPERREN_LEER = "Gerade ist kein Name wegen zu vieler Fehlversuche g
 const ANMELDESPERREN_FEHLER = "Die Anmeldesperren ließen sich nicht laden.";
 const ANMELDESPERRE_FOLGE = "Die Person kann sich sofort wieder anmelden. Sperren einzelner Adressen bleiben bestehen.";   // Rückfrage vor dem Aufheben
 const NEU_ANLEGEN_OFFEN = "Offen: Wer die Anmeldeseite erreicht, kann sich selbst anlegen. Sperre das, wenn alle Personen angelegt sind.";   // U14
+// „Neu anlegen nur mit Einladung“ (Sicherheit Punkt 14): Zustände des Schalters, Frist wie anmeldedienst EINLADUNG_DAUER
+const NEU_ANLEGEN_ZUSTAND = {zu: "gesperrt", einladung: "nur mit Einladung", offen: "für alle frei"};
+const NEU_ANLEGEN_EINLADUNG = "Nur mit Einladung: Neu anlegen geht nur mit einem Einladungs-Code von hier. Jeder Code gilt einmal und 7 Tage. Die Anmeldeseite zeigt keinen Weg zum Neu anlegen.";
+const EINLADUNG_TEXT = "Gib ihn der Person zusammen mit der Adresse. Er gilt einmal und 7 Tage. Nach dem Schließen zeigt die App den Code nicht noch einmal.";
 // E-Mail-Versand des Anmeldedienstes (N15, N15c): eingerichtet nur hier in der Verwaltung; der Anmeldedienst speichert ihn im eigenen Datenordner
 const MAIL_VERSAND_AN = "Eingerichtet: Neue Personen bestätigen ihre Adresse per Link, „Passwort vergessen“ schickt einen Link an die bestätigte Adresse.";
 const MAIL_VERSAND_AUS = "Nicht eingerichtet: Es gehen keine E-Mails hinaus. Ein neues Passwort gibt es nur über „Passwort zurücksetzen“ mit Einmal-Code.";
@@ -175,7 +179,7 @@ async function adminKarte() {
   return `<div class="card"><h2>Personen verwalten</h2>
     ${(d.personen || []).map(zeile).join("")}
     ${anmeldesperren(d.anmeldesperren)}
-    <div class="zeile"><span>„Neu anlegen“ auf der Anmeldeseite</span><button type="button" ${kl("adminNeuAnlegen", !d.neu_anlegen_offen)}>${d.neu_anlegen_offen ? "Sperren" : "Freigeben"}</button></div>
+    ${neuAnlegen(d)}
     ${d.neu_anlegen_offen ? `<p class="hinweis">${NEU_ANLEGEN_OFFEN}</p>` : ""}
     ${d.neu_anlegen_grund ? `<p class="hinweis" role="status">${esc(d.neu_anlegen_grund)}</p>` : ""}
     <div class="zeile"><span>E-Mail-Versand</span>${d.mail_versand ? `<button type="button" ${kl("adminTestMail")}>Test-Mail an mich</button>` : ""}</div>
@@ -184,6 +188,19 @@ async function adminKarte() {
     ${passwortRegeln(d.passwort_regeln)}
     <h3 class="unter">Gelöschte Personen</h3>${korb || leerHtml(PERSONEN_KORB_LEER)}
     <div id="ad-meldung" role="status"></div></div>`;
+}
+// Teil „Neu anlegen“ der Verwaltung: Zustand (gesperrt, nur mit Einladung, für alle frei) mit Knöpfen für die beiden anderen; mit Einladung dazu
+// die Zahl offener Codes und der Knopf für einen neuen. d: Antwort von GET /anmeldedienst/personen (ältere Anmeldedienste kennen keine Einladung).
+function neuAnlegen(d) {
+  const zustand = d.neu_anlegen_offen ? "offen" : d.neu_anlegen_einladung ? "einladung" : "zu";
+  return `<div class="neu-anlegen"><div class="zeile"><span>„Neu anlegen“ auf der Anmeldeseite</span><b>${esc(NEU_ANLEGEN_ZUSTAND[zustand])}</b></div>
+    <div class="knoepfe">${neuAnlegenKnopf(zustand, "zu", "Sperren")}${neuAnlegenKnopf(zustand, "einladung", "Nur mit Einladung")}${neuAnlegenKnopf(zustand, "offen", "Für alle freigeben")}</div></div>
+    ${zustand === "einladung" ? `<p class="hinweis">${NEU_ANLEGEN_EINLADUNG} Offen: ${anzahl(Number(d.einladungen) || 0, "Code", "Codes")}.</p>
+    <div class="knoepfe"><button type="button" ${kl("adminEinladung")}>Einladungs-Code erzeugen</button></div>` : ""}`;
+}
+// Knopf, der „Neu anlegen“ auf ziel schaltet; leer, wenn ziel schon gilt (zustand). text: fester Knopftext.
+function neuAnlegenKnopf(zustand, ziel, text) {
+  return zustand === ziel ? "" : `<button type="button" ${kl("adminNeuAnlegen", ziel === "offen", ziel === "einladung")}>${esc(text)}</button>`;
 }
 // Zeitpunkt in Sekunden seit 1970 (Anmeldedienst) deutsch als TT.MM.JJJJ HH:MM in der Zeit dieses Geräts (der Server läuft oft in UTC).
 const sperreBis = s => { const d = new Date(Number(s) * 1000), z = n => String(n).padStart(2, "0"); return `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
@@ -241,7 +258,8 @@ const korbGroesse = b => { const n = Number(b) || 0; return n >= 1048576 ? `${ko
 // Schickt eine Aktion an den Anmeldedienst und zeichnet die Seite danach neu; Fehlertexte des Anmeldedienstes erscheinen maskiert im Meldungsfeld der Karte (box).
 // Liefert der Anmeldedienst einen Einmal-Code (Kopf CODE_KOPF, nach Zurücksetzen und Wiederherstellen), zeigt das Blatt ihn danach einmal für wer.
 // feld: Eingabefeld der Aktion (oder Funktion Fehlertext -> Feld); bei einem Fehler bekommt es Fokus und Markierung (die Meldung oben in der Karte läge am Handy weit weg).
-async function adminSenden(pfad, daten, erfolg, box = "#ad-meldung", wer = "", feld = "") {
+// einladung: der Code ist ein Einladungs-Code (eigener Text im Blatt, dazu die Adresse zum Neu anlegen).
+async function adminSenden(pfad, daten, erfolg, box = "#ad-meldung", wer = "", feld = "", einladung = false) {
   let r, d;
   try { r = await fetch(pfad, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(daten)}); d = await r.json().catch(() => ({})); }
   catch (e) { $(box).innerHTML = meldung(KEINE_VERBINDUNG); return; }
@@ -249,17 +267,20 @@ async function adminSenden(pfad, daten, erfolg, box = "#ad-meldung", wer = "", f
   if (!r.ok) { if (ziel) formFehler($(box), fehler, {feld: $(ziel)}); else $(box).innerHTML = meldung(fehler); return; }
   const code = r.headers.get(CODE_KOPF);
   toast(d.hinweis ? `${erfolg}. ${d.hinweis}` : erfolg); await zeigen();
-  if (code) codeBlatt(erfolg, wer, code);
+  if (code) codeBlatt(erfolg, wer, code, einladung);
 }
 // Kopf mit dem Einmal-Code (anmeldedienst.py CODE_KOPF); der Körper bleibt {"ok": true}, damit ältere Apps nicht brechen.
 const CODE_KOPF = "X-Zeiterfassung-Code";
 // Zeigt den Einmal-Code einmal im Blatt mit Kopierknopf. Der Code kommt nur per textContent ins Blatt; jedes Schließen (Fertig, Esc, Tipp daneben) leert es,
 // damit er nicht unsichtbar im DOM bleibt. Ohne den Code kann die Person nach dem Zurücksetzen kein Passwort festlegen.
-function codeBlatt(titel, wer, code) {
-  blatt(`<h3>${esc(titel)}</h3>${wer ? `<p class="hinweis">${esc(wer)}</p>` : ""}<p>Einmal-Code für die Person:</p><p class="ad-code" id="ad-code"></p>
-    <p>Sie braucht ihn beim nächsten Anmelden, spätestens in 72 Stunden. Danach hier noch einmal „Passwort zurücksetzen“. Nach dem Schließen zeigt die App den Einmal-Code nicht noch einmal.</p>
+// einladung: Einladungs-Code für „Neu anlegen“ mit der Adresse der Seite dazu (Text und Adresse ebenfalls nur per textContent).
+function codeBlatt(titel, wer, code, einladung = false) {
+  blatt(`<h3>${esc(titel)}</h3>${wer ? `<p class="hinweis">${esc(wer)}</p>` : ""}<p>${einladung ? "Einladungs-Code:" : "Einmal-Code für die Person:"}</p><p class="ad-code" id="ad-code"></p>
+    ${einladung ? `<p>Adresse: <b id="ad-code-adresse"></b></p><p>${EINLADUNG_TEXT}</p>`
+      : "<p>Sie braucht ihn beim nächsten Anmelden, spätestens in 72 Stunden. Danach hier noch einmal „Passwort zurücksetzen“. Nach dem Schließen zeigt die App den Einmal-Code nicht noch einmal.</p>"}
     <div class="knoepfe"><button type="button" class="prim" id="ad-code-kopieren" aria-label="Code kopieren">Kopieren</button><button type="button" id="ad-code-fertig">Fertig</button></div>`);
   $("#ad-code").textContent = code;
+  if (einladung) $("#ad-code-adresse").textContent = new URL("neu", document.baseURI).href;
   $("#ad-code-kopieren").onclick = codeKopieren;
   $("#ad-code-fertig").onclick = blattZu;
   blattZuRueck = () => { $("#blatt-inh").replaceChildren(); return false; };
@@ -291,8 +312,12 @@ async function adminMail(id, i) { adminSenden("anmeldedienst/admin/mail", {id, m
 async function adminTestMail() { adminSenden("anmeldedienst/admin/test-mail", {}, "Test-Mail verschickt"); }
 // Gibt oder nimmt das Admin-Recht (den letzten Admin schützt der Anmeldedienst).
 async function adminRolle(id, admin) { adminSenden("anmeldedienst/admin/rolle", {id, admin}, admin ? "Ist jetzt Admin" : "Admin-Recht genommen"); }
-// Schaltet „Neu anlegen“ auf der Anmeldeseite frei oder sperrt es.
-async function adminNeuAnlegen(offen) { adminSenden("anmeldedienst/admin/neu-anlegen", {offen}, offen ? "Neu anlegen ist frei" : "Neu anlegen ist gesperrt"); }
+// Schaltet „Neu anlegen“ auf der Anmeldeseite frei, auf „nur mit Einladung“ oder sperrt es.
+async function adminNeuAnlegen(offen, einladung) {
+  adminSenden("anmeldedienst/admin/neu-anlegen", {offen, einladung}, offen ? "Neu anlegen ist frei" : einladung ? "Neu anlegen nur mit Einladung" : "Neu anlegen ist gesperrt");
+}
+// Erzeugt einen Einladungs-Code; das Blatt zeigt ihn einmal mit der Adresse zum Neu anlegen.
+async function adminEinladung() { adminSenden("anmeldedienst/admin/einladung", {}, "Einladungs-Code erzeugt", undefined, "", "", true); }
 // Speichert die Passwort-Regeln; Grenzen und Werte prüft der Anmeldedienst (eine falsche Länge kommt als Meldung am Feld zurück).
 async function adminPasswortRegeln() {
   const regeln = {min: Number($("#ad-pw-min").value)};

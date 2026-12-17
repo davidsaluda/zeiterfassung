@@ -89,5 +89,61 @@ class AnmeldungAbgelaufenErkannt(unittest.TestCase):
         self.assertIn('const KOPF_DIENST = "X-Zeiterfassung-Anmeldedienst", DIENST_ANMELDUNG = "anmeldung";', GRUNDLAGE)
 
 
+def seiten_fehler_text(fehler_js: str) -> dict:
+    """Text der Fehlerseite (seitenFehlerText aus grundlage.js, mit node) für das Fehlerobjekt fehler_js; dazu, ob die Konsole etwas bekam."""
+    prog = "\n".join(["let konsole = 0; console.error = () => { konsole++; };",
+                      *(js_auszug(GRUNDLAGE, n) for n in ("FEHLER_SEITE_TEXT", "seitenFehlerText")),
+                      f"const t = seitenFehlerText({fehler_js}); console.log(JSON.stringify({{text: t, konsole}}));"])
+    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class FehlerseiteOhneInterneMeldung(unittest.TestCase):
+    """Programmfehler beim Zeichnen zeigen einen festen Text; die technische Meldung geht nur in die Konsole."""
+
+    def test_programmfehler_zeigt_festen_text(self):
+        a = seiten_fehler_text('new TypeError("Cannot read properties of undefined (reading \'x\')")')
+        self.assertEqual(a["text"], "Die Seite ließ sich gerade nicht anzeigen. Bitte „Neu versuchen“ tippen.")
+        self.assertEqual(a["konsole"], 1)
+
+    def test_meldung_des_dienstes_bleibt(self):
+        a = seiten_fehler_text('Object.assign(new Error("Datum fehlt."), {status: 400})')
+        self.assertEqual(a["text"], "Datum fehlt.")
+
+    def test_ohne_verbindung_bleibt(self):
+        a = seiten_fehler_text('Object.assign(new Error("Keine Verbindung."), {ohneNetz: true})')
+        self.assertEqual(a["text"], "Keine Verbindung.")
+
+    def test_fehlerseite_nutzt_den_text(self):
+        self.assertIn("meldung(seitenFehlerText(e))", js_auszug(GRUNDLAGE, "zeigen"))
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class FehlerseiteMitUeberschrift(unittest.TestCase):
+    """Die Fehlerseite trägt eine h2 (für Screenreader): Die Spalte #tag-daneben mit ungesicherten Eingaben bleibt bei einem Programmfehler
+    stehen, ihre h3 mit dem Datum folgt sonst direkt auf die h1 (Design-Befund tag/fehler-zeichnen 16.12.2026)."""
+
+    def test_titel_ist_h2_nur_fuer_screenreader(self):
+        prog = "\n".join([js_auszug(GRUNDLAGE, n) for n in ("FEHLER_SEITE_TITEL", "fehlerTitel")] + ["console.log(JSON.stringify(fehlerTitel()));"])
+        html = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+        self.assertEqual(html, '<h2 class="sr">Seite nicht angezeigt</h2>')
+
+    def test_fehlerseite_beginnt_mit_titel(self):
+        self.assertIn("reiterHuelle(fehlerTitel() + meldung(seitenFehlerText(e))", js_auszug(GRUNDLAGE, "zeigen"))
+
+
+class NotizFelderBegrenzt(unittest.TestCase):
+    """Anmerkung am Live-Stand und im Tagblatt: höchstens so viele Zeichen, wie der Dienst speichert (regeln.NOTIZ_MAX)."""
+
+    def test_konstante_wie_im_dienst(self):
+        sys.path.insert(0, os.path.join(HIER, "..", "app"))
+        from kern import regeln
+        self.assertIn(f"const NOTIZ_MAX = {regeln.NOTIZ_MAX};", GRUNDLAGE)
+
+    def test_felder_haben_maxlength(self):
+        self.assertRegex(lesen("seiten/start.js"), r'id="hk-notiz-text"[^>]*maxlength="\$\{NOTIZ_MAX\}"')
+        self.assertRegex(lesen("bausteine/tagblatt.js"), r'id="e-notiz"[^>]*maxlength="\$\{NOTIZ_MAX\}"')
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,3 +21,11 @@
    allein das Blatt (744 px), ein klebender Fuß (133 px) verdeckte Legende und Satz, bis man rollt; ebenso im Web bei Zoom 200 %. Im Fluss stehen
    die Knöpfe nach dem Inhalt; wo das Blatt nicht rollt (Web 1280), sieht es gleich aus. */
 #blatt .inh:has(.plan-raster)>.blatt-fuss{position:static}
+/* Monatswahl unter dem Titel (Tipp auf „Dezember 2026“): Jahr mit ‹ ›, darunter 4 Reihen à 3 Monate, alles mind. 44 px */
+.pl-titel{min-height:44px;padding:0 var(--a-3);font-weight:700;flex:1 1 auto;min-width:0}
+.plan-monate{margin:0 0 8px;display:grid;gap:var(--a-2)}
+.plan-jahr{display:flex;align-items:center;justify-content:space-between;gap:var(--a-2)}
+.plan-jahr button{min-width:44px;min-height:44px}
+.plan-monate-raster{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--a-2)}
+.plan-monate-raster button{min-height:44px;padding:0;border-radius:var(--r-klein)}
+.plan-monate-raster button[aria-pressed=true]{background:var(--acc-k);color:var(--acc-t);font-weight:700}

@@ -271,6 +271,7 @@ class ErinnerungNachSync(unittest.TestCase):
             "let geholt = 0; const document = {hidden: false}; const modulAn = () => true, syncSymbol = () => {};",
             f"let STAND = {json.dumps(stand_alt)}; const api = async () => ({{stand: {json.dumps(stand_neu)}}});",
             f"const neuZeichnen = () => {json.dumps(zeichnen_klappt)}; const stempelAuffrischen = async () => {{ geholt++; }};",
+            *(z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const uebernommenZeigen", "let EIGENE_AENDERUNG_BIS"))),   # holt die Uhr (seit Sync-Format 13 für jeden Sync-Weg)
             webtext.block(webtext.lesen("grundlage.js"), "async function seiteAktuellHalten("),
             "seiteAktuellHalten().then(() => console.log(geholt));"])
         aus = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", timeout=60)

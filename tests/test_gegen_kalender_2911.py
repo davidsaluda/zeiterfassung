@@ -78,6 +78,7 @@ class FeiertageMitEchtenMonatsdaten(unittest.TestCase):
         konfig.zuruecksetzen()
         self.addCleanup(konfig.zuruecksetzen)
         self.db = neue_db()
+        self.db.tag_setzen(date(2020, 1, 2), 0, 0, "", "Beginn")   # erster Eintrag: Soll (und Fasching-Hinweis) erst ab dem Erfassungsbeginn (Abnahme 16.12.2026)
 
     def beide(self, jahr: int, m: int) -> tuple:
         """Liefert das HTML beider Raster (Monat und Plan) für den Monat."""

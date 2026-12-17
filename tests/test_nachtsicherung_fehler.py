@@ -40,6 +40,7 @@ class Versuch(unittest.TestCase):
         self.ordner = os.path.join(self.daten, server.SICHERUNG_ORDNER)
 
     def test_fehler_gemerkt_ohne_ausnahme_und_ohne_details(self):
+        server.protokoll.zuruecksetzen()                     # gedrosselte Meldung: ein früherer Test im selben Prozess schluckte sie sonst
         aus = io.StringIO()
         with mock.patch.object(dbmod.Db, "sicherung", side_effect=PermissionError(13, "geheim /data/x")), contextlib.redirect_stdout(aus):
             server.tagessicherung(self.db, self.daten)
@@ -184,7 +185,7 @@ class Hilfe(unittest.TestCase):
     def test_satz_je_fassung(self):
         for plattform, soll in (("server", True), ("desktop", True), ("android", True), ("browser", False)):
             with self.subTest(plattform=plattform):
-                self.assertIs("scheitert eine Sicherung" in abschnitt(hilfe(plattform=plattform)["html"], "sicherung"), soll)
+                self.assertIs("Scheitert eine Sicherung" in abschnitt(hilfe(plattform=plattform)["html"], "sicherung"), soll)
 
 
 if __name__ == "__main__":

@@ -119,10 +119,11 @@ def akzent_schrift(c: str, dunkel: bool) -> str:
 
 
 def akzent_bedien(c: str, dunkel: bool) -> str:
-    """--acc-ui (F-AK2): Akzent als Fokusring, Rand, Schalter: 3:1 gegen die ungünstigste Fläche und gegen den Seitengrund (dunkel) bzw. Weiß (hell)."""
+    """--acc-ui (F-AK2): Akzent als Fokusring, Rand, Schalter: 3:1 gegen die ungünstigste Fläche, gegen den Seitengrund (dunkel) bzw. Weiß (hell)
+    und gegen den Grund an seiner stärksten Akzent-Stelle (ohne Zuschlag, Fund Graphit hell 16.12.2026)."""
     zu = "#ffffff" if dunkel else "#000000"
-    r = lesbar(c, akzent_flaeche(c, dunkel), zu, BEDIEN_ZIEL)
-    return lesbar(r, GRUND_DUNKEL if dunkel else GRUND_HELL, zu, BEDIEN_ZIEL)
+    r = lesbar(lesbar(c, akzent_flaeche(c, dunkel), zu, BEDIEN_ZIEL), GRUND_DUNKEL if dunkel else GRUND_HELL, zu, BEDIEN_ZIEL)
+    return lesbar(r, farbmix(AKZENT_BEZUG["dunkel" if dunkel else "hell"][0], c, schimmer_anteil(c, dunkel) / 100), zu, BEDIEN)
 
 
 def knopf_farbe(c: str) -> str:
@@ -388,6 +389,34 @@ class HintergruendeKontrast(unittest.TestCase):
                 with self.subTest(farbe=c, dunkel=dunkel):
                     for h in ("verlauf", "uni"):
                         self.assertEqual(w["fg"][h], [akzent_schrift(c, dunkel), akzent_bedien(c, dunkel)])
+
+    # --acc-ui je Akzent, Modus und Hintergrund (Aurora, Verlauf, Uni): Stand vor dem Fund Graphit hell (16.12.2026), nur Graphit hell dunkler
+    BEDIEN_STAND = {
+        ("blau", True): ("#5caaff", "#4da2ff", "#4da2ff"), ("blau", False): ("#0068d9",) * 3,
+        ("gruen", True): ("#68ba7e", "#62b878", "#62b878"), ("gruen", False): ("#267f3e",) * 3,
+        ("orange", True): ("#ff9500",) * 3, ("orange", False): ("#a35f00",) * 3,
+        ("rot", True): ("#ff7c74", "#ff766e", "#ff766e"), ("rot", False): ("#c92f26",) * 3,
+        ("violett", True): ("#cc90ea", "#c786e8", "#c786e8"), ("violett", False): ("#9a48c3",) * 3,
+        ("graphit", True): ("#adadb0", "#a6a6aa", "#a6a6aa"), ("graphit", False): ("#6d6d71",) * 3,
+    }
+
+    def test_bedien_3_zu_1_auf_dem_grund(self):
+        """Fokusring (--acc-ui) direkt auf dem Seitengrund: 3:1 gegen den Grund an der stärksten Akzent-Stelle (Aurora: --aurora, sonst --schimmer),
+        wie kontrast.py den schlechtesten Punkt nimmt. Fund 16.12.2026: Graphit hell 2,98."""
+        for akzent, c in AKZENTE.items():
+            for dunkel in (True, False):
+                w = self.wert(c, dunkel)
+                for h in ("aurora", "verlauf"):
+                    grund = farbmix(AKZENT_BEZUG["dunkel" if dunkel else "hell"][0], c, (w["a"] if h == "aurora" else w["s"]) / 100)
+                    with self.subTest(farbe=akzent, dunkel=dunkel, hintergrund=h):
+                        self.assertGreaterEqual(kontrast(w["fg"][h][1], grund), BEDIEN)
+
+    def test_bedien_sonst_unveraendert(self):
+        """Gegenprobe: Die Korrektur für Graphit hell ändert keinen anderen Akzent und keinen anderen Modus (Dunkel-Referenzen bleiben gleich)."""
+        for (akzent, dunkel), stand in self.BEDIEN_STAND.items():
+            w = self.wert(AKZENTE[akzent], dunkel)
+            with self.subTest(farbe=akzent, dunkel=dunkel):
+                self.assertEqual(tuple(w["fg"][h][1] for h in ("aurora", "verlauf", "uni")), stand)
 
     def pruefe_karte(self, glas_an: bool):
         """Jeder Fleck von Aurora (und der Grund von Uni) an seiner stärksten Stelle, darauf die Karte (Glas an: durchscheinend, aus: --card-fest):

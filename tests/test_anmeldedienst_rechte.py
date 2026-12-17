@@ -13,7 +13,7 @@ from unittest import mock
 
 from tests.test_anmeldedienst import anmeldedienst, ohne_dienst_umgebung
 
-NACHTSICHERUNG = re.compile(r"(?:zeiterfassung|homeoffice)-(\d{4}-\d{2}-\d{2})\.db")   # wie app/daten/db.py: dieses Muster räumt die App auf
+NACHTSICHERUNG = re.compile(r"(?:zeiterfassung|homeoffice)-(\d{4}-\d{2}-\d{2})\.db")   # wie app/daten/db_sicherung.py: dieses Muster räumt die App auf
 
 
 def _datenbank(pfad: str) -> None:
@@ -132,11 +132,11 @@ class RechteImDienst(unittest.TestCase):
         """Führt dienst() bis zum Anlegen des Anmeldedienstes aus -> der beobachtete rechte_einschraenken."""
         umgebung = ohne_dienst_umgebung(ANMELDEDIENST_PERSONEN="/x/personen", ANMELDEDIENST_PAPIERKORB="/x/korb")
         with mock.patch.dict(os.environ, umgebung, clear=True), mock.patch.object(anmeldedienst, "RECHTE_POSIX", posix), \
-                mock.patch.object(anmeldedienst, "notdienst_oder_none", return_value=None), \
-                mock.patch.object(anmeldedienst, "uebernehmen", return_value=[]), \
-                mock.patch.object(anmeldedienst, "codes_nachtragen", return_value=[]), \
-                mock.patch.object(anmeldedienst, "personen_lesen", return_value=[{"ordner": "/x/personen/p1"}]), \
-                mock.patch.object(anmeldedienst, "rechte_einschraenken", return_value=[]) as rechte, \
+                mock.patch.object(anmeldedienst.anmelde_betrieb, "notdienst_oder_none", return_value=None), \
+                mock.patch.object(anmeldedienst.anmelde_personen, "uebernehmen", return_value=[]), \
+                mock.patch.object(anmeldedienst.anmelde_sitzungen, "codes_nachtragen", return_value=[]), \
+                mock.patch.object(anmeldedienst.anmelde_grund, "personen_lesen", return_value=[{"ordner": "/x/personen/p1"}]), \
+                mock.patch.object(anmeldedienst.anmelde_betrieb, "rechte_einschraenken", return_value=[]) as rechte, \
                 mock.patch.object(anmeldedienst, "Anmeldedienst", side_effect=self.Halt):
             with self.assertRaises(self.Halt):
                 anmeldedienst.dienst("/x/data")

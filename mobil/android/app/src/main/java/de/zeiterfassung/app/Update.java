@@ -63,10 +63,14 @@ final class Update {
     static final String ED25519 = "Ed25519";
     /** Öffentlicher Schlüssel der Release-Signatur (32 Byte, hex), derselbe wie daten/update.OEFFENTLICH; Gleichheit sichert test_android_update_0812. */
     static final String OEFFENTLICH = "39bb2e3acaaa85cbfcf63086b0d285479af4cd8cefd0b0b0f84c48adf694be39";
+    /** Notfall-Schlüssel für einen Schlüsselwechsel, derselbe wie daten/update.NOTFALL; leer heißt keiner (Gleichheit sichert test_android_update_0812). */
+    static final String NOTFALL = "29a39c4e96e5716909f07e94c678ea7607038945f7bfaeec2829afbc591647a9";
     /** X.509-Kopf eines Ed25519-Schlüssels (RFC 8410), davor stehen die 32 Byte des Schlüssels. */
     private static final String X509_KOPF = "302a300506032b6570032100";
-    /** Antwort von handy_start.update_signatur bei gültiger Signatur: Version, Dateiname, Signatur (hex). */
-    private static final int ANGABEN = 3;
+    /** Antwort von handy_start.update_signatur bei gültiger Signatur: Version, Dateiname, Signatur (hex), gültig bis (JJJJ-MM-TT oder leer). */
+    private static final int ANGABEN = 4;
+    /** Anfang der optionalen letzten Zeile der Nachricht, wie daten/update.GUELTIG_BIS. */
+    static final String GUELTIG_BIS = "gueltig-bis";
     /** Erste Zeile der signierten Nachricht, wie daten/update.nachricht. */
     static final String NACHRICHT_KOPF = "zeiterfassung-update/1";
     /** Kein Status von Android, sondern die Hülle lehnt ab (anderes Zertifikat, ungültige Signatur, Datei unlesbar): Python zeigt den festen Text „android“. */
@@ -192,7 +196,11 @@ final class Update {
         if (Build.VERSION.SDK_INT >= ED25519_AB) {
             String version = teile.get(0).toString();
             String datei = teile.get(1).toString();
+            String bis = teile.get(3).toString();
             String nachricht = NACHRICHT_KOPF + "\n" + version + "\n" + datei + "\n" + sha + "\n";
+            if (!bis.isEmpty()) {     // das Datum ist mitsigniert; Python hat den Ablauf schon geprüft
+                nachricht += GUELTIG_BIS + " " + bis + "\n";
+            }
             try {
                 return ed25519(nachricht.getBytes(StandardCharsets.US_ASCII), bytes(teile.get(2).toString()));
             } catch (NoSuchAlgorithmException | InvalidKeySpecException e) {   // Gerät ohne Ed25519 (Verfahren oder Schlüsselform; der Schlüssel ist fest, also kein Angriffsweg): Python hat dieselbe Summe schon geprüft
@@ -202,13 +210,21 @@ final class Update {
         return true;
     }
 
-    /** Prüft sig (64 Byte) über nachricht mit dem einkompilierten Schlüssel OEFFENTLICH. Fehler: NoSuchAlgorithmException oder InvalidKeySpecException ohne Ed25519 im Gerät,
-     *  sonst GeneralSecurityException (lehnt ab). */
+    /** Prüft sig (64 Byte) über nachricht mit den einkompilierten Schlüsseln OEFFENTLICH und NOTFALL (leer: übersprungen); einer genügt.
+     *  Fehler: NoSuchAlgorithmException oder InvalidKeySpecException ohne Ed25519 im Gerät, sonst GeneralSecurityException (lehnt ab). */
     private static boolean ed25519(byte[] nachricht, byte[] sig) throws GeneralSecurityException {
-        java.security.Signature pruefer = java.security.Signature.getInstance(ED25519);
-        pruefer.initVerify(KeyFactory.getInstance(ED25519).generatePublic(new X509EncodedKeySpec(bytes(X509_KOPF + OEFFENTLICH))));
-        pruefer.update(nachricht);
-        return pruefer.verify(sig);
+        for (String schluessel : new String[] {OEFFENTLICH, NOTFALL}) {
+            if (schluessel.isEmpty()) {
+                continue;
+            }
+            java.security.Signature pruefer = java.security.Signature.getInstance(ED25519);
+            pruefer.initVerify(KeyFactory.getInstance(ED25519).generatePublic(new X509EncodedKeySpec(bytes(X509_KOPF + schluessel))));
+            pruefer.update(nachricht);
+            if (pruefer.verify(sig)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Bytes als Kleinbuchstaben-Hex (wie Pythons hexdigest). */

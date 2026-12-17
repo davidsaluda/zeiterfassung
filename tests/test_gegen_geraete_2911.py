@@ -164,7 +164,7 @@ def node(ausdruck: str, vorab: str = ""):
     """Lädt seiten/sync.js, seiten/einstellungen_geraete.js und syncGeraeteHtml (darstellung.js) in Node; führt vorab aus und liefert ausdruck (JSON)."""
     darstellung = webtext.lesen("darstellung.js")
     teile = [re.search(r"^const zeitpunktText = .*$", darstellung, re.M)[0], re.search(r"^const SYNC_GERAET_NEU = .*$", darstellung, re.M)[0],
-             *(re.search(rf"^const {n} = .*$", darstellung, re.M)[0] for n in ("FASSUNG_NAMEN", "GERAET_ALT", "geraetVorgabe")),   # Namen der Liste (01.12.2026)
+             *(re.search(rf"^const {n} = .*$", darstellung, re.M)[0] for n in ("FASSUNG_NAMEN", "GERAET_ALT", "geraetVorgabe", "PW_KONTO", "pwForm")),   # Namen der Liste (01.12.2026), Formular um Passwortfelder (16.12.2026)
              webtext.block(darstellung, "function geraetName("),
              webtext.block(darstellung, "function syncGeraeteHtml(")]
     prog = "\n".join([PLATZHALTER, webtext.lesen("seiten/sync.js"), webtext.lesen("seiten/einstellungen_geraete.js"), *teile, vorab,

@@ -159,7 +159,7 @@ class WettlaufTest(KleinBasis):
             """Ein zweiter Admin leert den Eintrag, bevor er verschoben wird."""
             shutil.rmtree(os.path.join(korb, name))
             return echt()
-        with mock.patch.object(anmeldedienst, "einmal_code", dazwischen), self.assertRaises(anmeldedienst.Ungueltig):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "einmal_code", dazwischen), self.assertRaises(anmeldedienst.Ungueltig):
             self.pf.korb_zurueck(name, "neu-name")
         self.assertNotIn("neu-name", [p["benutzer"] for p in anmeldedienst.personen_lesen(self.liste)])
 
@@ -185,14 +185,14 @@ class SitzungSchreibfehlerTest(unittest.TestCase):
 
     def test_verlaengern_ohne_schreiben_zaehlt_nicht(self):
         """OSError beim Verlängern: 0 (kein neues Cookie), die Sitzung behält ihren Ablauf."""
-        with mock.patch.object(anmeldedienst, "sitzungen_schreiben", side_effect=OSError):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "sitzungen_schreiben", side_effect=OSError):
             self.assertEqual(self.pf.sitzung_verlaengern(self.wert), 0)
         self.assertEqual(self.pf.sitzungen[anmeldedienst.schluessel_hash(self.wert)], self.alt)
 
     def test_neue_sitzung_ohne_schreiben_bleibt_weg(self):
         """OSError beim Anlegen: der Fehler geht hoch, im Speicher steht keine neue Sitzung."""
         vorher = dict(self.pf.sitzungen)
-        with mock.patch.object(anmeldedienst, "sitzungen_schreiben", side_effect=OSError), self.assertRaises(OSError):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "sitzungen_schreiben", side_effect=OSError), self.assertRaises(OSError):
             self.pf.sitzung_neu({"kennung": "p00000002", "salz": "s"})
         self.assertEqual(self.pf.sitzungen, vorher)
 
@@ -243,7 +243,7 @@ class EinmalCodeTest(unittest.TestCase):
         """Übernahme und offene Konten älterer Fassungen: die Meldungen beim Start nennen den Befehl, nie einen Code."""
         os.makedirs(os.path.join(self.alt, "anna"))
         anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None)
-        with mock.patch.object(anmeldedienst, "einmal_code", return_value=(self.MARKE, anmeldedienst.schluessel_hash(self.MARKE))):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "einmal_code", return_value=(self.MARKE, anmeldedienst.schluessel_hash(self.MARKE))):
             meldungen = (anmeldedienst.uebernehmen(self.pfad, f"anna={self.alt}/anna", [self.alt])
                          + anmeldedienst.codes_nachtragen(self.pfad))
         befehle = [m for m in meldungen if "einmal-code" in m]
@@ -293,7 +293,7 @@ class EinmalCodeTest(unittest.TestCase):
     def test_befehl_nennt_die_frist_aus_code_dauer(self):
         """Die Ausgabe von einmal-code nennt die Frist aus CODE_DAUER (in Stunden), nicht eine feste Zahl."""
         offen = anmeldedienst.person_anlegen(self.pfad, "ben", os.path.join(self.tmp, "ben"), None)
-        with mock.patch.object(anmeldedienst, "CODE_DAUER", 5 * 3600):
+        with mock.patch.object(anmeldedienst.anmelde_grund, "CODE_DAUER", 5 * 3600):
             aus = self.befehl("einmal-code", offen["kennung"])[1]
         self.assertIn("gilt 5 Stunden", aus)
 
@@ -324,9 +324,9 @@ class RechteTest(KleinBasis):
     def test_main_setzt_umask_vor_jedem_befehl(self):
         """main() setzt die umask 0o077 vor dem Dienst und vor jedem Befehl (auch per docker exec, etwa person-anlegen); die Apps der Personen
         erben sie über Popen."""
-        for argv, ersatz in (([], "dienst"), (["liste"], "personen_lesen")):
+        for argv, modul, ersatz in (([], anmeldedienst, "dienst"), (["liste"], anmeldedienst.anmelde_grund, "personen_lesen")):
             reihenfolge = []
-            with mock.patch.object(os, "umask", side_effect=lambda m: reihenfolge.append(("umask", m)) or 0o022),                     mock.patch.object(anmeldedienst, ersatz, side_effect=lambda *_, **__: reihenfolge.append("befehl") or []):
+            with mock.patch.object(os, "umask", side_effect=lambda m: reihenfolge.append(("umask", m)) or 0o022),                     mock.patch.object(modul, ersatz, side_effect=lambda *_, **__: reihenfolge.append("befehl") or []):
                 anmeldedienst.main(argv, daten=self.tmp)
             self.assertEqual(reihenfolge[:2], [("umask", anmeldedienst.UMASK_NUR_BESITZER), "befehl"], argv)
         self.assertEqual(anmeldedienst.UMASK_NUR_BESITZER, 0o077)

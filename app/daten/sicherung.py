@@ -46,6 +46,7 @@ from datetime import datetime, timedelta
 
 from daten import aes
 from daten import konfig
+from daten import wecker
 from urheber import VERSION
 
 KENNUNG = b"ZEITSICH"
@@ -86,6 +87,12 @@ GITHUB_TOKEN = re.compile(r"[A-Za-z0-9_]{20,255}")
 # Jedes GET mit bedingtem Kopf: Der Browser nimmt dann nie seinen Zwischenspeicher (GitHub erlaubt bis 60 s), sonst fehlte nach einem Ablegen die neue
 # Kennung (PUT ohne sha, Fehler 422). If-None-Match statt „Cache-Control: no-cache“: Nur ihn lässt GitHub im Browser zu (CORS). Passt nie zu einem ETag.
 GITHUB_FRISCH = '"frisch"'
+# Die Liste des Repos fragt seit 16.12.2026 mit dem ETag der letzten Antwort (304 kostet kein Rate-Limit); auch er ist ein bedingter Kopf.
+# (Repo, Hash des Tokens) -> (ETag, Liste), nur im Speicher (jedes GitHubZiel lebt nur einen Lauf). Eigenes Ablegen und Löschen verwerfen den Eintrag:
+# Eine 304 aus einem Zwischenspeicher von GitHub brächte sonst die alte Kennung der eigenen Datei zurück (422).
+_GITHUB_LISTEN = {}
+ETAG = "ETag"
+GITHUB_UNVERAENDERT = 304                                    # Antwort auf If-None-Match mit dem aktuellen ETag
 GITHUB_KENNUNG_ALT = (409, 422)                              # PUT mit veralteter bzw. ohne Kennung
 ABLAGE_PFAD = "/api/ablage"
 ANMELDEDIENST_GERAET = "/anmeldedienst/geraet"             # Geräte-Anmeldung am Anmeldedienst (seit 14.12.2026 nur dieser Weg)
@@ -419,6 +426,7 @@ class OrdnerZiel:
             except OSError:
                 pass
             raise
+        wecker.melden()                                     # die Web-App vom eigenen Server wartet auf die Liste der Ablage (GET /api/ablage/warten)
 
     def _dateien(self, muster) -> list:
         """Namen im Ordner, die zum Muster passen; ein fehlender Ordner ergibt eine leere Liste."""
@@ -455,6 +463,7 @@ class OrdnerZiel:
     def loeschen(self, name: str) -> None:
         """Löscht die Datei."""
         os.remove(self._pfad(name))
+        wecker.melden()
 
 
 class NetzZiel:
@@ -550,6 +559,15 @@ class NetzZiel:
         self.ankuendigung, self.summen = ankuendigung_lesen(liste.get("nachweis")), summen
         return [d["name"] for d in dateien]
 
+    def kennung(self, name: str):
+        """Prüfsumme der Datei laut letzter Liste (SHA-256) oder None (ältere Ablage ohne Summen)."""
+        return self.summen.get(name)
+
+    @staticmethod
+    def kennung_von(daten: bytes) -> str:
+        """Prüfsumme, wie sie die Liste für diesen Inhalt nennt (SHA-256)."""
+        return hashlib.sha256(daten).hexdigest()
+
     def nachweis_holen(self, name: str, daten: bytes):
         """Der Nachweis zur Datei (schreib_nachweis), wenn das Synchronisieren den Schlüssel der Ablage kennt; sonst None (ablegen schickt dann nichts)."""
         if not (self.ankuendigung and self.schreib_schluessel):
@@ -637,8 +655,9 @@ def _oeffnen(anfrage, warten: float):
     return urllib.request.build_opener(_KeinWeiter).open(anfrage, timeout=warten)
 
 
-def _netz_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float) -> tuple:
-    """Anfrage über urllib ohne Weiterleitung (_oeffnen). Gibt (Status, Inhalt) zurück; HTTP-Fehler und 3xx werden zu (Code, leer)."""
+def _netz_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float, antwort_kopf: dict = None) -> tuple:
+    """Anfrage über urllib ohne Weiterleitung (_oeffnen). Gibt (Status, Inhalt) zurück; HTTP-Fehler, 304 und 3xx werden zu (Code, leer).
+    antwort_kopf: erhält den ETag einer erfolgreichen Antwort."""
     import urllib.error
     import urllib.request
     anfrage = urllib.request.Request(adresse, data=koerper, method=methode, headers={k: v for k, v in kopf.items() if k != "Authorization"})
@@ -646,6 +665,8 @@ def _netz_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float
         anfrage.add_unredirected_header("Authorization", kopf["Authorization"])
     try:
         with _oeffnen(anfrage, warten) as antwort:
+            if antwort_kopf is not None:
+                antwort_kopf[ETAG] = antwort.headers.get(ETAG)
             return antwort.status, _lesen_mit_frist(antwort, warten)
     except urllib.error.HTTPError as e:
         with e:
@@ -664,9 +685,10 @@ def _ratenlimit(status: int, kopf) -> int:
 MS_JE_SEKUNDE = 1000
 
 
-def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float) -> tuple:
+def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float, antwort_kopf: dict = None) -> tuple:
     """Web-App im Browser (Pyodide): Python hat dort kein Netz, die Anfrage geht über den Browser. Im Arbeitsfaden darf sie warten,
-    aber höchstens warten Sekunden (Zeitlimit der Anfrage). Fehler und Abbruch werden zu OSError, eine Antwort über MAX_KLAR zu GitHubFehler."""
+    aber höchstens warten Sekunden (Zeitlimit der Anfrage). Fehler und Abbruch werden zu OSError, eine Antwort über MAX_KLAR zu GitHubFehler.
+    antwort_kopf: erhält den ETag (GitHub gibt ihn für CORS frei); mit eigenem If-None-Match reicht der Browser eine 304 durch, ohne Zwischenspeicher."""
     try:
         from js import XMLHttpRequest
         x = XMLHttpRequest.new()
@@ -676,6 +698,8 @@ def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: fl
             x.setRequestHeader(name, wert)
         x.send(koerper.decode() if koerper else None)
         status, text = _ratenlimit(int(x.status), lambda name: x.getResponseHeader(name)), str(x.responseText)
+        if antwort_kopf is not None:
+            antwort_kopf[ETAG] = x.getResponseHeader(ETAG)
     except Exception:                                       # ohne Verbindung wirft der Browser einen eigenen Fehler
         raise OSError("keine Verbindung") from None
     if len(text) > MAX_KLAR:                                # dieselbe Grenze wie _lesen_mit_frist; der Browser selbst liest ohne Grenze
@@ -693,20 +717,24 @@ class GitHubZiel:
         """Repo („Konto/Repo“), Token und Wartezeit in Sekunden. Merkt sich die Kennungen (sha) der Dateien im Repo."""
         self.repo, self.token, self.warten, self._kennung = repo, token, warten, {}
 
-    def _holen(self, pfad: str = "", daten: dict = None, methode: str = ""):
+    def _holen(self, pfad: str = "", daten: dict = None, methode: str = "", etag: str = None, antwort_kopf: dict = None):
         """Eine Anfrage an die GitHub-Schnittstelle (methode, sonst PUT mit daten, sonst GET). Gibt die Antwort als JSON zurück.
+        etag: GET mit diesem If-None-Match statt GITHUB_FRISCH; bei 304 (unverändert) Rückgabe None. antwort_kopf: erhält den ETag der Antwort.
     FileNotFoundError bei 404 (Lesen); GitHubFehler bei fehlender Verbindung, abgelehntem Token oder anderen Fehlern, jeweils mit Text ohne Token."""
         kopf = {"Accept": "application/vnd.github+json", "Authorization": "Bearer " + self.token, "X-GitHub-Api-Version": "2022-11-28"}
         senden = _browser_anfrage if sys.platform == "emscripten" else _netz_anfrage
         methode = methode or ("PUT" if daten is not None else "GET")
         if methode == "GET":
-            kopf["If-None-Match"] = GITHUB_FRISCH
+            kopf["If-None-Match"] = etag or GITHUB_FRISCH
         try:
-            status, text = senden(methode, f"{self.api}/repos/{self.repo}{pfad}", kopf, json.dumps(daten).encode() if daten is not None else None, self.warten)
+            status, text = senden(methode, f"{self.api}/repos/{self.repo}{pfad}", kopf, json.dumps(daten).encode() if daten is not None else None, self.warten,
+                                  antwort_kopf)
         except GitHubFehler:                                # hat schon einen fertigen Text (GITHUB_ZU_GROSS)
             raise
         except OSError as e:                                # Der technische Grund hilft bei der Fehlersuche; URLError und SSL-Fehler nennen weder Adresse noch Token
             raise GitHubFehler(f"{GITHUB_WEG} Technisch: {type(e).__name__}: {e}"[:400]) from None
+        if status == GITHUB_UNVERAENDERT and etag:
+            return None
         if status == 404 and methode == "GET":
             raise FileNotFoundError(errno.ENOENT, "bei GitHub nicht gefunden")
         if status in (401, 403, 404):                       # Beim Schreiben zeigt GitHub ein Token ohne Schreibrecht auch als 404
@@ -730,7 +758,7 @@ class GitHubZiel:
     def sync_namen(self) -> list:
         """Namen der Sync-Dateien im Repo; merkt sich dabei ihre Kennungen. Ein leeres Repo ergibt eine leere Liste."""
         try:
-            liste = self._holen("/contents/")
+            liste = self._liste()
         except FileNotFoundError:                           # ein Repo ohne Dateien meldet GitHub so
             liste = []
         try:
@@ -738,6 +766,30 @@ class GitHubZiel:
         except (AttributeError, KeyError, TypeError):
             raise OSError("GitHub antwortet nicht wie erwartet")
         return list(self._kennung)
+
+    def _liste(self):
+        """Inhalt des Repos (GET /contents/) mit dem ETag der letzten Antwort: bei 304 die gemerkte Liste. Fehler wie _holen."""
+        schluessel = self._listen_schluessel()
+        gemerkt, kopf = _GITHUB_LISTEN.get(schluessel), {}
+        liste = self._holen("/contents/", etag=gemerkt[0] if gemerkt else None, antwort_kopf=kopf)
+        if liste is None:
+            return gemerkt[1]
+        if kopf.get("ETag"):
+            _GITHUB_LISTEN[schluessel] = (kopf["ETag"], liste)
+        return liste
+
+    def _listen_schluessel(self) -> tuple:
+        """Schlüssel der gemerkten Liste: Repo und ein Hash des Tokens (ein anderes Token sieht vielleicht anderes, das Token selbst bleibt draußen)."""
+        return self.repo, hashlib.sha256(self.token.encode()).hexdigest()
+
+    def kennung(self, name: str):
+        """Kennung (Blob-sha) der Datei laut letzter Liste oder None."""
+        return self._kennung.get(name)
+
+    @staticmethod
+    def kennung_von(daten: bytes) -> str:
+        """Blob-sha, wie GitHub sie für diesen Inhalt nennt (SHA-1 über „blob <Länge>\\0“ und Inhalt; Git-Format, kein Schutz, nur Vergleich)."""
+        return hashlib.sha1(b"blob %d\0" % len(daten) + daten).hexdigest()
 
     def _name(self, name: str) -> str:
         """Prüft, dass der Name ein Sync-Name ist (sonst SicherungFehler), und gibt ihn zurück."""
@@ -771,7 +823,9 @@ class GitHubZiel:
             except GitHubFehler as e:
                 if versuch or e.status not in GITHUB_KENNUNG_ALT:
                     raise
+                _GITHUB_LISTEN.pop(self._listen_schluessel(), None)
                 self.sync_namen()                           # über die Liste, nicht /contents/<name>: die nennt die Kennung über 1 MB nicht
+        _GITHUB_LISTEN.pop(self._listen_schluessel(), None)
         try:
             self._kennung[name] = antwort["content"]["sha"]
         except (KeyError, TypeError):
@@ -783,6 +837,7 @@ class GitHubZiel:
             self.sync_namen()
         if name in self._kennung:
             self._holen("/contents/" + name, {"message": "Gerät entfernt", "sha": self._kennung.pop(name)}, "DELETE")
+            _GITHUB_LISTEN.pop(self._listen_schluessel(), None)
 
 
 def ziel_aus_umgebung(daten_ordner: str = ""):
@@ -808,7 +863,7 @@ def liste(ziel, geraet: str = "") -> list:
 def _vorgabe() -> dict:
     """Die Standardwerte der Gerätedatei, mit neuer zufälliger Gerätekennung (16 Hex-Zeichen)."""
     return {"geraet": secrets.token_hex(8), "auto": False, "rhythmus": "taeglich", "behalten": 7, "salz": "", "schluessel": "", "runden": RUNDEN,
-            "letzte": None, "geprueft": "", "inhalt": "", "fremde": {}, "abgleich": None, "sync_ziele": {}, "abgleich_aus": False, "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False, "abgleich_zaehlung": {}, "abgleich_weg": [], "abgleich_auto": False, "ziel_ordner": "", "ablage_adresse": "", "ablage_schluessel": "", "ablage_geraet": "", "ablage_fehler": "", "github_repo": "", "github_token": "", "github_privat": True, "freigabe": False, "oberflaeche": False, "oberflaeche_zugang": "", "oberflaeche_code_bis": 0, "oberflaeche_handys": [], "netze": [], "browser": "",
+            "letzte": None, "geprueft": "", "inhalt": "", "fremde": {}, "abgleich": None, "sync_ziele": {}, "abgleich_aus": False, "abgleich_abgemeldet": False, "abgleich_allein": False, "abgleich_partner": False, "abgleich_zaehlung": {}, "abgleich_weg": [], "abgleich_auto": False, "sync_auto_gewaehlt": False, "ordner_auto_umgestellt": False, "ziel_ordner": "", "ablage_adresse": "", "ablage_schluessel": "", "ablage_geraet": "", "ablage_fehler": "", "github_repo": "", "github_token": "", "github_privat": True, "freigabe": False, "oberflaeche": False, "oberflaeche_zugang": "", "oberflaeche_code_bis": 0, "oberflaeche_handys": [], "netze": [], "browser": "",
             "abgleich_gelesen": {}, "abgleich_format": FORMAT_HMAC,
             "update_pruefen": True, "update_zuletzt": "", "update_versuch": "", "update_neueste": "",     # Update-Prüfung (update.py): ab Werk an
             "update_auto": True, "update_bereit": None, "update_fehler": "", "update_installiert": "", "update_gemeldet": "", "update_abgelehnt": "",
@@ -817,6 +872,7 @@ def _vorgabe() -> dict:
             "sync_uebersprungen": {},               # je Datei {"abdruck", "zahl"}: übersprungene Sätze, solange die Datei gleich bleibt (U1)
             "sync_geraete": {},                     # je Sync-Datei eines anderen Geräts {"erstellt", "app"} aus ihrem Kopf, dazu ihre Angaben (Liste der Geräte, 22.11.2026)
             "sync_stand": {},                       # je Ziel und Sync-Datei „erstellt“ der neuesten gelesenen: eine ältere ändert den Zustand des Geräts nicht (09.12.2026)
+            "sync_fremde_uhr": None,                # zuletzt vom Sync übernommene Uhr eines anderen Geräts {kennung, name} für den Hinweis (sync.FREMDE_UHR, 16.12.2026)
             "geraet_kaputt": "",                    # Zeitpunkt, zu dem eine unlesbare Gerätedatei beiseitegelegt und neu angelegt wurde (Fund Sync 3, 08.12.2026)
             "geraet_name": ""}                      # eigener Name dieses Geräts in der Liste der anderen (01.12.2026); leer: Vorgabe „<Fassung> · <Gerät>“
 
@@ -1063,6 +1119,15 @@ def _aufraeumen(ziel, g: dict, neu: str, jetzt: datetime) -> None:
                     key=lambda n: (n == neu, _zeit_aus_name(n) <= grenze, _zeit_aus_name(n), n))
     for alt in eigene[:-g["behalten"]]:
         ziel.loeschen(alt)
+
+
+def vorpruefen(daten_ordner: str, roh: bytes, passwort: str = None) -> None:
+    """Prüfung vor der Rückfrage „Alles ersetzen?“, ohne zu entschlüsseln (die Schlüsselableitung liefe sonst zweimal) und ohne zu ersetzen: Kopf der
+    Datei (kopf_lesen) und, ohne Passwort, ob der Schlüssel dieses Geräts passt. Fehler: SicherungFehler wie wiederherstellen."""
+    k = kopf_lesen(roh)
+    g = geraet_lesen(daten_ordner)
+    if not passwort and not (g["schluessel"] and g["salz"] == k["salz"].hex()):
+        raise SicherungFehler(PASSWORT_NOETIG)
 
 
 def wiederherstellen(db, daten_ordner: str, roh: bytes, passwort: str = None) -> dict:

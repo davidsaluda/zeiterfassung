@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 import threading
 import unittest
@@ -144,14 +145,33 @@ GEWOLLT_NEUE_REGELN = {**dict.fromkeys(("zusatzurlaub_art", "zusatzurlaub_tage")
                                                   "der Oberfläche, wandert im Satz „konfig“; ältere Geräte überspringen sie und reichen sie weiter",
                        "elternzeit_kuerzen": "Kürzung bei Elternzeit (Debugging 29.11.2026): neue Regel ab Werk aus, rechnet also wie bisher; wandert im Satz "
                                              "„konfig“ (Sync-Format 9)",
-                       "elternzeit_kuerzung": "Kürzung bei Elternzeit (Debugging 29.11.2026): Urlaubsstand nennt die Kürzung, ohne Regel 0"}
+                       "elternzeit_kuerzung": "Kürzung bei Elternzeit (Debugging 29.11.2026): Urlaubsstand nennt die Kürzung, ohne Regel 0",
+                       konfig.MONATSNACHWEIS_UMGESTELLT: "Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): Kennung umgestellter "
+                                                         "Regeln, wandert im Satz „konfig“; ältere Geräte überspringen sie und reichen sie weiter"}
+# Seit 16.12.2026 (Entscheidung des Entwicklers) ist das Modul Monatsnachweis in den eingebauten Regeln aus: Der Bezug kennt es in module_aus nicht.
+GEWOLLT_MODUL_AUS = konfig.MONATSNACHWEIS
 
 
 def ohne_neue_regeln(x):
-    """Kopie von x (Form einer Antwort oder Werte) ohne die Schlüssel aus GEWOLLT_NEUE_REGELN, in jeder Tiefe."""
+    """Kopie von x (Form einer Antwort oder Werte) ohne die Schlüssel aus GEWOLLT_NEUE_REGELN und ohne GEWOLLT_MODUL_AUS in module_aus, in jeder Tiefe."""
     if isinstance(x, dict):
-        return {k: ohne_neue_regeln(v) for k, v in x.items() if k not in GEWOLLT_NEUE_REGELN}
+        return {k: [m for m in v if m != GEWOLLT_MODUL_AUS] if k == "module_aus" and isinstance(v, list) else ohne_neue_regeln(v)
+                for k, v in x.items() if k not in GEWOLLT_NEUE_REGELN}
     return [ohne_neue_regeln(v) for v in x] if isinstance(x, list) else x
+
+
+def module_aus_als_form(x):
+    """Form x (wie dienst.form) mit jeder Liste module_aus als ["str"], Listen danach ohne doppelte Formen: Seit GEWOLLT_MODUL_AUS ist module_aus der
+    eingebauten Regeln nicht mehr leer, die Form wechselt also von [] zu ["str"]. Auf Bezug und neue Antwort angewandt, alles andere bleibt geprüft."""
+    if isinstance(x, dict):
+        return {k: ["str"] if k == "module_aus" else module_aus_als_form(v) for k, v in x.items()}
+    if not isinstance(x, list):
+        return x
+    r = []
+    for f in map(module_aus_als_form, x):
+        if f not in r:
+            r.append(f)
+    return r
 
 
 def sync_ohne_neue_regeln(inhalt: bytes) -> bytes:
@@ -199,6 +219,10 @@ GEWOLLT_NEU.update({weg: {"dieses_geraet": DIESES_GERAET, "sync_eingerichtet": S
 # tragen dazu eigenen Namen, Fassung, Gerät grob und „alt“. Die Form der Liste fällt deshalb auf beiden Seiten aus dem Vergleich (die Prüfungen in test_sync_geraeteliste).
 GERAETE_LISTE = "Entscheidung des Entwicklers 01.12.2026: Liste der Geräte mit Angaben aus der Sync-Datei, Beispielgeräte in der Demo"
 GEWOLLT_NEU[("GET", "/api/abgleich")]["andere_geraete"] = GERAETE_LISTE
+# Bedienung 16.12.2026: Kommen nimmt den Ort, an dem zuletzt gebucht wurde („ho“ oder „dst“), die Stempeluhr nennt ihn darum
+LETZTER_ORT = "Bedienung 16.12.2026: Ort wie zuletzt gebucht für den Knopf Kommen"
+for _m in ("GET", "POST"):
+    GEWOLLT_NEU[(_m, "/api/stempel")]["letzter_ort"] = LETZTER_ORT
 # Debugging 29.11.2026 (fehlerprotokoll): /health nennt Alter der jüngsten Nachtsicherung und freien Platz, nur Zahlen, ohne Pfade und Namen
 HEALTH_AUSFUEHRLICH = "Debugging 29.11.2026: /health ausführlich für die Überwachung (routen_oberflaeche.alter_nachtsicherung, platz_frei)"
 GEWOLLT_NEU[("GET", "/health")] = dict.fromkeys(("alter_nachtsicherung_stunden", "platz_frei_prozent"), HEALTH_AUSFUEHRLICH)
@@ -232,8 +256,12 @@ GEWOLLT_NEU_TIEF["fehler_text"] = "Audit 2 Runde 2 (30.11.2026): GET /api/abglei
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("dienstbefreiung", "befreit", "befreit_min", "befreit_tage", "befreit_stunden", "befreit_eingetragen"),
                                      "Entscheidung des Entwicklers 09.12.2026: Dienstbefreiung (ganzer Tag und stundenweise) mit eigenem Zähler"))
 GEWOLLT_NEU_TIEF["befreit_gekappt"] = "U19 09.12.2026: Tageszeile meldet, wenn von der Dienstbefreiung weniger zählt als eingetragen (bericht._befreit_gekappt)"
+GEWOLLT_NEU_TIEF.update(dict.fromkeys(("vor_konto", "tagessoll_zeit"), "Abnahme 16.12.2026: Tageszeile meldet den Tag vor dem Erfassungsbeginn "
+                                     "(bericht._zeile, ohne Soll) und das Tagessoll für die Vorbelegung beim Nachtragen"))
+GEWOLLT_NEU_TIEF["vor_erfassung_ab"] = "Abnahme 16.12.2026: GET /api/jahr/<J>, /api/urlaub/<J>, /api/krank/<J>, /api/steuer/<J>, /api/monat/<J>/<M> und /api/woche/<J>/<KW> nennen den Erfassungsbeginn, wenn der ganze Zeitraum davor liegt (bericht._vor_erfassung_ab)"
 GEWOLLT_NEU_TIEF["fehlend"] = "Auftrag A7 25.11.2026: Liste der fehlenden Tage in „Zu tun“ (zutun._luecken)"
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("bleiben", "aus_konten"), "Debugging 29.11.2026: Urlaubsvorschau nennt je Konto, was danach bleibt, und die Herkunft des Angesparten Urlaubs (planung._jahr_zeile)"))
+GEWOLLT_NEU_TIEF["ende_offen"] = "Entscheidung der Leitung 17.12.2026: Prognose meldet, ob die Quote am Ende nur aus der Annahme käme (bericht.hochrechnung), eine Quelle für Anzeige und „Zu tun“"
 # Seit 25.11.2026 (Wunsch): GET /api/woche liefert für die Seite Tag jeden Eintrag eines Tages einzeln, auch einen und Stunden ohne Uhrzeit.
 # Nur in Tageszeilen (mit „datum“); „eintraege“ von /api/zutun ist etwas anderes und bleibt.
 GEWOLLT_TAG_NEU = {**dict.fromkeys(("eintraege", "eintraege_pause", "eintraege_summe"), "Einträge einzeln auf der Seite Tag (25.11.2026)"),
@@ -258,6 +286,14 @@ GEWOLLT_OHNE_ANHANG = {("GET", "/api/export.json")}
 # Gewollt andere Antwort (Methode, Weg) -> (Felder, Grund). Sync-Fund 2 vom 08.12.2026: Löschen eines Abschnitts, den es nicht (mehr) gibt, meldete still ok.
 GEWOLLT_ANTWORT = {("DELETE", "/api/abschnitt/999999"): ({"status": 409, "form": {"fehler": "str"}, "wert": {"fehler": ABSCHNITT_INZWISCHEN}},
                                                          "Sync-Fund 2: alte Abschnitt-Nummer nach dem Synchronisieren, 409 statt stillem ok")}
+# Abnahme Android 16.12.2026: vorgeschlagene Dateinamen der Downloads einheitlich „Zeiterfassung-…“; gespeicherte Namen bleiben
+GEWOLLT_ANTWORT.update({("GET", weg): ({"anhang": f'attachment; filename="{name}"'}, "einheitliche Dateinamen der Downloads") for weg, name in (
+    ("/api/kalender.ics", "Zeiterfassung-Kalender-alle.ics"), ("/api/kalender.ics?arten=urlaub", "Zeiterfassung-Kalender-alle.ics"),
+    ("/api/kalender/2023.ics", "Zeiterfassung-Kalender-2023.ics"), ("/api/export.csv", "Zeiterfassung-alle-Tage-2026-11-18.csv"),
+    ("/api/planung/2026-12-07_2026-12-08.ics", "Zeiterfassung-Planung.ics"), ("/api/sicherung", "Zeiterfassung-2026-11-18.db"),
+    ("/api/profile/0.json", "Zeiterfassung-Profil-Nur_Zeiterfassung.json"), ("/api/steuer/2023.pdf", "Zeiterfassung-Homeoffice-Uebersicht-2023.pdf"),
+    ("/api/steuer/2023.xlsx", "Zeiterfassung-Homeoffice-Uebersicht-2023.xlsx"))})
+GEWOLLT_ANTWORT[("GET", "/api/kalender/2023.ics?ansehen=1")] = ({"anhang": 'inline; filename="Zeiterfassung-Kalender-2023.ics"'}, "einheitliche Dateinamen der Downloads")
 # Wie GEWOLLT_ANTWORT, aber nur für eine Fassung: (Plattform, Methode, Weg) -> (Antwortteile, Grund)
 GEWOLLT_ANTWORT_FASSUNG = {("server", "GET", "/api/ablage/abgleich-00000000000000c1.zsich"): (
                        {"status": 403, "form": {"fehler": "str", "kennung": "str"}, "wert": {"fehler": sicherung.ABLAGE_OHNE_PASSWORT, "kennung": sicherung.NACHWEIS_KENNUNG}},
@@ -565,6 +601,7 @@ class Anmeldedienst1825(unittest.TestCase):
 
     def setUp(self):
         """Den heutigen Anmeldedienst laden (nach N1 S4 unter neuem Namen) und einen Temp-Ordner anlegen."""
+        self.enterContext(mock.patch.object(sys, "path", [os.path.dirname(ANMELDEDIENST), *sys.path]))   # seine Teile liegen daneben (seit 16.12.2026)
         self.dienst = modul_laden("anmeldedienst_altstand", ANMELDEDIENST)
         self.ordner = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.ordner, True)
@@ -703,7 +740,8 @@ class Browser1825(unittest.TestCase):
 # Der Prüfdatensatz hat keinen ignorierten Befund, sonst bleibt jedes Byte gleich.
 # Seit 02.12.2026 Format 11 (Pause von Hand 0 je Eintrag, regeln.PAUSE_AUS): Format 10 verwarf solche Einträge still.
 # Seit 09.12.2026 Format 12 (Dienstbefreiung: Art dienstbefreiung_tag, Tag-Feld befreit): Format 11 lehnte beides ab.
-GEWOLLT_SYNC_FORMAT = (b'{"format":5,', b'{"format":12,')
+# Seit 16.12.2026 Format 13 (laufende Stempeluhr stempel_laufend, Pause-Merker, verdrängte Uhr): Format 12 lehnte die unbekannten Schlüssel ab.
+GEWOLLT_SYNC_FORMAT = (b'{"format":5,', b'{"format":13,')
 # Seit 09.12.2026 trägt jeder Tag das Feld befreit (Minuten stundenweise Dienstbefreiung); im Prüfdatensatz überall 0, sonst bleibt jedes Byte gleich.
 GEWOLLT_SYNC_BEFREIT = "befreit"
 # Seit 23.11.2026 (Hinweis-Grenze 0 = kein Hinweis, im selben Format 7): Der Bezug hat Minus 0 im alten Sinn „wie Plus“ (40); konfig._saldo_minus_alt
@@ -712,6 +750,8 @@ GEWOLLT_SALDO_MINUS = (b'zutun_saldo_minus\\": 0,', b'zutun_saldo_minus\\": 40,'
 # Seit 25.11.2026 wandern die Einträge je Tag mit (eintraege_<Datum>, Format 8): Der Prüfdatensatz hat gestempelte Tage, deren Sätze der Bezug nicht kennt.
 # Ohne sie bleibt jedes Byte gleich (gleiche Schreibweise wie sync.paket).
 GEWOLLT_SYNC_EINTRAEGE = re.compile(r"eintraege_\d{4}-\d{2}-\d{2}")
+# Seit 16.12.2026 (Format 13) wandert die Stempeluhr mit: Der Prüfdatensatz stempelt, also steht die Löschmarke von stempel_laufend in der Datei.
+GEWOLLT_SYNC_UHR = re.compile(r"stempel_(?:laufend|pause|verworfen)")
 # Vermerk und „geprüft“ am Tag entfallen (Entscheidung 26.11.2026: „dafür gibt es die Anmerkungen“): Sie fehlen heute in den Tagen der Sync-Datei
 # in den Tageszeilen von Woche und Monat und im Gesamtexport. Geräte alter Version (Format 5 bis 8) füllen fehlende Felder selbst mit "" und 0 (sync._wert_tag).
 GEWOLLT_ENTFALLEN_TAG = ("vermerk", "geprueft")
@@ -732,11 +772,11 @@ GEWOLLT_SYNC_ANGABEN = "angaben"
 
 
 def ohne_eintraege(roh: bytes) -> bytes:
-    """Klartext einer Sync-Datei ohne die Sätze der Einträge je Tag (GEWOLLT_SYNC_EINTRAEGE), ohne GEWOLLT_SYNC_ANGABEN und ohne befreit 0 an Tagen
+    """Klartext einer Sync-Datei ohne die Sätze der Einträge je Tag (GEWOLLT_SYNC_EINTRAEGE) und der Stempeluhr (GEWOLLT_SYNC_UHR), ohne GEWOLLT_SYNC_ANGABEN und ohne befreit 0 an Tagen
     (GEWOLLT_SYNC_BEFREIT), sonst unverändert geschrieben."""
     d = json.loads(roh)
     d.pop(GEWOLLT_SYNC_ANGABEN, None)
-    d["saetze"] = [s for s in d["saetze"] if not (s["art"] == "meta" and GEWOLLT_SYNC_EINTRAEGE.fullmatch(s["schluessel"]))]
+    d["saetze"] = [s for s in d["saetze"] if not (s["art"] == "meta" and (GEWOLLT_SYNC_EINTRAEGE.fullmatch(s["schluessel"]) or GEWOLLT_SYNC_UHR.fullmatch(s["schluessel"])))]
     for s in d["saetze"]:
         if s["art"] == "tag" and isinstance(s.get("wert"), dict) and s["wert"].get(GEWOLLT_SYNC_BEFREIT) == 0:
             del s["wert"][GEWOLLT_SYNC_BEFREIT]
@@ -844,9 +884,11 @@ class Routen(unittest.TestCase):
 
     @staticmethod
     def _bezug_gewollt(a: dict) -> dict:
-        """Bezug mit den gewollt anderen Werten aus GEWOLLT_WERT (jahre[0] ersetzt), ohne Vermerk und „geprüft“ in Woche, Monat und Gesamtexport (GEWOLLT_ENTFALLEN_TAG), ohne entfallene Module (konfig.MODULE_ENTFALLEN: Export
+        """Bezug mit den gewollt anderen Werten aus GEWOLLT_WERT (jahre[0] ersetzt), mit module_aus in der Form wie module_aus_als_form, ohne Vermerk und „geprüft“ in Woche, Monat und Gesamtexport (GEWOLLT_ENTFALLEN_TAG), ohne entfallene Module (konfig.MODULE_ENTFALLEN: Export
         Markdown und Text, Entscheidung des Entwicklers vom 25.11.2026) in der Form von GET/PUT /api/konfig, ohne die weggefallenen Felder aus GEWOLLT_FELDER in der Form; ohne Anhang bei GEWOLLT_OHNE_ANHANG; ganze Antwortteile aus GEWOLLT_ANTWORT; Fehlertexte aus GEWOLLT_TEXTE, ECHO_ENTFERNT und ZAHL_GEAENDERT neu."""
         a = {**a, **GEWOLLT_ANTWORT.get((a["methode"], a["weg"]), ({}, ""))[0], **GEWOLLT_ANTWORT_FASSUNG.get((a["plattform"], a["methode"], a["weg"]), ({}, ""))[0]}
+        if "form" in a:
+            a = {**a, "form": module_aus_als_form(a["form"])}
         if a["weg"].startswith(GEWOLLT_ENTFALLEN_WEGE) and "form" in a:
             a = {**a, "form": ohne_entfallene_tagfelder(a["form"])}
         form = a.get("form")
@@ -872,7 +914,7 @@ class Routen(unittest.TestCase):
         felder = ("status", "typ", "anhang", "form", "wert")
         paare = [(a, e) for a, e in zip(self.bezug, self.heute) if not entfallen(a["methode"], a["weg"])]
         anders = [f"{self._anfrage(a)}: {k} {a.get(k)!r} -> {e.get(k)!r}"[:400] for a, e in ((self._bezug_gewollt(a), self._ohne_neue(a, e)) for a, e in paare)
-                  for k in felder if a.get(k) != (ohne_neue_regeln(e.get(k)) if k == "form" else e.get(k)) and not self._ueber_der_grenze(a, e, k)]
+                  for k in felder if a.get(k) != (module_aus_als_form(ohne_neue_regeln(e.get(k))) if k == "form" else e.get(k)) and not self._ueber_der_grenze(a, e, k)]
         self.assertEqual(anders, [])
 
     def test_entfallene_formate_404(self):

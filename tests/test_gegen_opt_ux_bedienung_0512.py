@@ -148,6 +148,8 @@ const [CHROME, BASIS, AUFTRAG_DATEI] = process.argv.slice(2);
 const A = JSON.parse(readFileSync(AUFTRAG_DATEI, "utf-8"));
 const warte = ms => new Promise(r => setTimeout(r, ms));
 const ANFRAGE_STILL = 200;                                            // ms ohne Anfrage, ab denen die Seite als still gilt (ruhe)
+// Warte-Anfragen des Sofort-Syncs (api/stand/warten, Ablage/warten) bleiben bis 25 s offen und zählen nicht als offene Anfrage, sonst wird die Seite nie still
+const WARTE_ANFRAGE = /\/warten(\?|$)/;
 const PROFIL = mkdtempSync(join(tmpdir(), "pruef-ux-0512-"));
 const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${PROFIL}`, "--no-first-run", "--no-default-browser-check",
   "--disable-gpu", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"], {stdio: "ignore"});
@@ -227,7 +229,7 @@ const HILFEN = `(() => {
   // Offene Anfragen der Seite zählen (ruhe wartet darauf): Speichern und Neuzeichnen laufen über fetch. Still erst ANFRAGE_STILL ms nach der letzten,
   // sonst träfe die Abfrage die Lücke zwischen dem Speichern und den Anfragen des Neuzeichnens.
   let offen = 0, zuletzt = 0; const holen = window.fetch, merken = () => { zuletzt = performance.now(); };
-  window.fetch = (...a) => { offen++; merken(); return holen(...a).finally(() => { offen--; merken(); }); };
+  window.fetch = (...a) => { if (${WARTE_ANFRAGE}.test(String(a[0]))) return holen(...a); offen++; merken(); return holen(...a).finally(() => { offen--; merken(); }); };
   const still = () => offen === 0 && performance.now() - zuletzt > ${ANFRAGE_STILL};
   window.__ux = {sichtbar, eck, schalter, kennung, trifft, textPunkt, textErreicht, aend: [], still};
   document.addEventListener("change", ev => window.__ux.aend.push(kennung(ev.target)), true);

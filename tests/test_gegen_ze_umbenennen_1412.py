@@ -46,7 +46,8 @@ WEGE = (("POST", "name", False), ("POST", "benutzer", False), ("POST", "mail", F
         ("POST", "admin/passwort-zuruecksetzen", True), ("POST", "admin/sperren", True), ("POST", "admin/neu-anlegen", True),
         ("POST", "admin/rolle", True), ("POST", "admin/mail", True), ("POST", "admin/test-mail", True), ("POST", "admin/smtp", True),
         ("POST", "admin/smtp/passwort-entfernen", True), ("POST", "admin/smtp/aus", True), ("POST", "admin/sitzungen-beenden", True),
-        ("POST", "admin/passwort-regeln", True), ("POST", "admin/anmeldesperre-aufheben", True))
+        ("POST", "admin/passwort-regeln", True), ("POST", "admin/anmeldesperre-aufheben", True),
+        ("POST", "admin/einladung", True))                       # seit 16.12.2026 (Sicherheit Punkt 14), nie unter dem alten Namen
 # Code und Konfiguration: hier darf der alte Name als Weg, Variable, Kopf oder CSS nicht mehr stehen (Doku und Historie prüft test_namen)
 SCAN_ORDNER = ("app", "anmeldedienst", "werkzeuge", "mobil")
 SCAN_DATEIEN = ("compose.yaml", os.path.join("anmeldedienst", "compose-vorschlag.yaml"))

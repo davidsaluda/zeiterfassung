@@ -92,7 +92,7 @@ public class Erinnerung extends BroadcastReceiver {
         }
     }
 
-    /** Neustart, neue Version oder der eigene Alarm (ohne Action). Gezeigt wird nur, wenn noch eine Erinnerung geplant ist (ein Broadcast kann das
+    /** Neustart, neue Version (dann auch die Benachrichtigung der laufenden Uhr neu zeigen) oder der eigene Alarm (ohne Action). Gezeigt wird nur, wenn noch eine Erinnerung geplant ist (ein Broadcast kann das
      *  Löschen überholen), die Uhr läuft und der Dienst dieses Prozesses, falls er läuft, nichts anderes weiß (Gehen auf einem anderen Gerät, per Sync).
      *  Läuft kein Dienst (kalter Prozess, nur der Alarm hat die App geweckt), synchronisiert erst ein eigener Faden (kaltSynchronisieren), dann entscheidet sein Stand. */
     @Override
@@ -100,6 +100,7 @@ public class Erinnerung extends BroadcastReceiver {
         String aktion = i.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(aktion) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(aktion)) {
             neuPlanen(c);
+            Uhrmeldung.zeichnen(c);                       // Neustart und neue Version nehmen Benachrichtigungen weg; die Uhr läuft laut letztem Stand weiter
         } else if (aktion == null && geplanterZeitpunkt(c) > 0 && gezeigt(c) != geplanterZeitpunkt(c) && Widget.beginn(c) > 0 && Widget.ort(c) >= 0) {
             Boolean dienst = uhrLaeuftLautDienst();
             if (dienst != null) {

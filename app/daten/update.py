@@ -6,7 +6,7 @@ Abfrage: Windows- und Android-App (seit 06.12.2026 auch der Server (Docker) für
 alle 30 Tage, mit Selbst-Update täglich. Gelesen werden tag_name und die Anhänge der eigenen Fassung.
 Selbst-Update (nur Windows- und Android-App, ab Werk an, abschaltbar): paket_laden lädt die Datei der eigenen Fassung und ihre Signatur nach
 <daten>/update/, nur von DOWNLOAD_HOSTS (jede Weiterleitung geprüft, höchstens MAX_WEITER, nur https), mit Größen- und Zeitgrenze. Gültig ist ein Paket
-nur mit Ed25519-Signatur (signatur.py) über nachricht(version, datei, sha256) und nur, wenn seine Version über der eigenen und der zuletzt installierten
+nur mit Ed25519-Signatur (signatur.py) eines Schlüssels aus release_schluessel() über nachricht(version, datei, sha256[, gueltig_bis]) und nur, wenn seine Version über der eigenen und der zuletzt installierten
 liegt. Installiert wird beim nächsten Start (Windows: desktop.tauschen, Android: Hülle). Server (Docker) und Web-App: nur der Link.
 Prüf-Spiegel: HO_UPDATE_SPIEGEL wirkt nur in der Prüfversion (VERSION == PRUEFVERSION) und nur auf 127.0.0.1 (Android-Emulator über adb reverse)."""
 import base64
@@ -66,6 +66,12 @@ ORDNER, LEBENSZEICHEN, TEIL, SIG = "update", "lebenszeichen.json", ".teil", ".si
 # Öffentlicher Schlüssel der Release-Signatur (werkzeuge/bauen/signieren.py anlegen). Leer: Das Schlüsselpaar ist noch nicht angelegt, dann
 # installiert die App nichts selbst (nur Link) und release.py bricht beim Signieren ab.
 OEFFENTLICH = bytes.fromhex("39bb2e3acaaa85cbfcf63086b0d285479af4cd8cefd0b0b0f84c48adf694be39")
+# Notfall-Schlüssel für einen Schlüsselwechsel (Sicherheitsbericht 16.12., Punkt 12; Runbook ENTWICKLER „Schlüsselwechsel“). Vom Entwickler am
+# 16.12.2026 angelegt, der private Teil liegt nur offline. Leer hieße: keiner eingetragen, es gälte nur OEFFENTLICH. Nie 32 Nullbytes als
+# Platzhalter: ein Punkt kleiner Ordnung ließe Fälschungen zu.
+NOTFALL = bytes.fromhex("29a39c4e96e5716909f07e94c678ea7607038945f7bfaeec2829afbc591647a9")
+DATUM_FORM = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)       # „gültig bis“ nur als JJJJ-MM-TT (fromisoformat nähme auch Wochendaten)
+GUELTIG_BIS = "gueltig-bis"                                  # optionale letzte Zeile der Nachricht und zweite Zeile der .sig: Signatur gilt bis einschließlich Tag
 PRUEF_OEFFENTLICH = bytes.fromhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")   # RFC 8032 Testfall 1, öffentlich bekannt: nur Prüf-Spiegel
 SPIEGEL, EIGENE, ANDROID_API = "HO_UPDATE_SPIEGEL", "HO_UPDATE_EIGENE", "HO_ANDROID_API"
 SPIEGEL_HOSTS = frozenset({"127.0.0.1"})                   # nur der Rechner selbst; der Android-Emulator erreicht ihn über „adb reverse“ (keine Netzadressen im Quelltext)
@@ -89,7 +95,7 @@ class UpdateFehler(Exception):
 
 def _quelle() -> dict:
     """Woher die App fragt und lädt: GitHub, oder in der Prüfversion der lokale Spiegel aus HO_UPDATE_SPIEGEL (nur http auf SPIEGEL_HOSTS, ohne Pfad).
-    Rückgabe: api, hosts, schemata, start_host, port_frei, schluessel (öffentlicher Schlüssel der Signatur), spiegel (bool)."""
+    Rückgabe: api, hosts, schemata, start_host, port_frei, schluessel (Tupel der öffentlichen Schlüssel der Signatur), spiegel (bool)."""
     spiegel = os.environ.get(SPIEGEL, "").strip().rstrip("/")
     if VERSION == PRUEFVERSION and spiegel:
         try:
@@ -99,9 +105,14 @@ def _quelle() -> dict:
             lokal = False
         if lokal:
             return {"api": spiegel + API_PFAD, "hosts": SPIEGEL_HOSTS, "schemata": {"http"}, "start_host": t.hostname, "port_frei": True,
-                    "schluessel": PRUEF_OEFFENTLICH, "spiegel": True}
+                    "schluessel": (PRUEF_OEFFENTLICH,), "spiegel": True}
     return {"api": RELEASE_API, "hosts": DOWNLOAD_HOSTS, "schemata": {"https"}, "start_host": START_HOST, "port_frei": False,
-            "schluessel": OEFFENTLICH, "spiegel": False}
+            "schluessel": release_schluessel(), "spiegel": False}
+
+
+def release_schluessel() -> tuple:
+    """Die öffentlichen Release-Schlüssel, mit denen ein Paket signiert sein darf: OEFFENTLICH und, falls eingetragen, NOTFALL (nur volle 32 Byte)."""
+    return tuple(k for k in (OEFFENTLICH, NOTFALL) if len(k) == signatur.LAENGE_SCHLUESSEL)
 
 
 def spiegel_aktiv() -> bool:
@@ -270,7 +281,7 @@ def app_ordner():
 
 def kann_selbst() -> bool:
     """Kann diese App Pakete prüfen? OpenSSL mit Ed25519 da und ein öffentlicher Schlüssel eingetragen."""
-    return signatur.verfuegbar() and len(_quelle()["schluessel"]) == signatur.LAENGE_SCHLUESSEL
+    return signatur.verfuegbar() and bool(_quelle()["schluessel"])
 
 
 def art() -> str:
@@ -284,9 +295,27 @@ def art() -> str:
     return "still" if api.isdigit() and int(api) >= STILL_AB_API else "dialog"
 
 
-def nachricht(version: str, datei: str, sha256hex: str) -> bytes:
-    """Die signierte Nachricht: bindet Version, Dateiname und Inhalt (sonst ließe sich ein altes signiertes Paket unter neuem Tag ausliefern)."""
-    return f"zeiterfassung-update/1\n{version}\n{datei}\n{sha256hex}\n".encode("ascii")
+def nachricht(version: str, datei: str, sha256hex: str, gueltig_bis: str = "") -> bytes:
+    """Die signierte Nachricht: bindet Version, Dateiname und Inhalt (sonst ließe sich ein altes signiertes Paket unter neuem Tag ausliefern).
+    gueltig_bis (JJJJ-MM-TT) hängt eine Zeile an, so lässt sich das Datum nicht abstreifen; ohne Datum bleibt sie byte-gleich zu alten Releases."""
+    zusatz = f"{GUELTIG_BIS} {gueltig_bis}\n" if gueltig_bis else ""
+    return f"zeiterfassung-update/1\n{version}\n{datei}\n{sha256hex}\n{zusatz}".encode("ascii")
+
+
+def datum_bis(text):
+    """„gültig bis“ als date, nur in der Form JJJJ-MM-TT mit ASCII-Ziffern und als echter Tag; sonst None."""
+    return _datum(text) if isinstance(text, str) and DATUM_FORM.fullmatch(text) else None
+
+
+def signatur_gilt(sig: bytes, version: str, datei: str, sha256hex: str, gueltig_bis="", heute: date = None) -> bool:
+    """Gilt sig für dieses Paket? Ein Schlüssel der Quelle genügt (aktueller oder Notfall-Schlüssel). gueltig_bis: "" (alte Releases, gilt weiter)
+    oder JJJJ-MM-TT, dann nur bis einschließlich diesem Tag (heute, Vorgabe date.today()). False bei unlesbarem Datum oder ohne passenden Schlüssel."""
+    if gueltig_bis != "":
+        bis = datum_bis(gueltig_bis)
+        if bis is None or (heute or date.today()) > bis:
+            return False
+    text = nachricht(version, datei, sha256hex, gueltig_bis)
+    return any(signatur.pruefen(k, sig, text) for k in _quelle()["schluessel"])
 
 
 def _adresse_erlaubt(url: str, quelle: dict) -> bool:
@@ -403,14 +432,23 @@ def _sha256(pfad: str) -> str:
 
 
 def _sig_lesen(roh: bytes):
-    """Die 64 Byte der Signatur aus einer .sig-Datei (eine Zeile Base64) oder None."""
+    """Aus einer .sig-Datei: (64 Byte Signatur, gueltig_bis) oder None. Erste Zeile Base64, optional zweite Zeile „gueltig-bis JJJJ-MM-TT“
+    (alte Apps lehnen so eine Datei ab, weil die Zeile kein Base64 ist)."""
     if not isinstance(roh, bytes) or len(roh) > MAX_SIG:
         return None
+    zeilen, bis = roh.strip().split(b"\n"), ""
+    if len(zeilen) == 2:
+        teile = zeilen[1].strip().split(b" ")
+        bis = teile[1].decode("ascii", "replace") if len(teile) == 2 and teile[0] == GUELTIG_BIS.encode() else None
+        if bis is None or datum_bis(bis) is None:
+            return None
+    elif len(zeilen) != 1:
+        return None
     try:
-        sig = base64.b64decode(roh.strip(), validate=True)
+        sig = base64.b64decode(zeilen[0].strip(), validate=True)
     except ValueError:                                       # binascii.Error ist ein ValueError
         return None
-    return sig if len(sig) == signatur.LAENGE_SIG else None
+    return (sig, bis) if len(sig) == signatur.LAENGE_SIG else None
 
 
 def _beschreibbar(ordner: str) -> bool:
@@ -496,19 +534,21 @@ def _laden(daten: str, paket: dict, plattform: str, app, holen) -> dict:
     ziel = os.path.join(_ordner(daten), paket["datei"])
     holen(paket["sig_url"], ziel + SIG, paket["sig_groesse"])
     with open(ziel + SIG, "rb") as f:
-        sig = _sig_lesen(f.read(MAX_SIG + 1))
+        gelesen = _sig_lesen(f.read(MAX_SIG + 1))
     _weg(ziel + SIG)
-    if sig is None:
+    if gelesen is None:
         raise UpdateFehler("signatur")
+    sig, bis = gelesen
     holen(paket["url"], ziel, paket["groesse"])
     sha = _sha256(ziel)
     if paket.get("sha256") and sha != paket["sha256"]:
         raise UpdateFehler("zip")
-    if not signatur.pruefen(quelle["schluessel"], sig, nachricht(paket["version"], paket["datei"], sha)):
+    if not signatur_gilt(sig, paket["version"], paket["datei"], sha, bis):
         raise UpdateFehler("signatur")
     if plattform == "desktop":
         zip_pruefen(ziel)
-    return {"version": paket["version"], "datei": paket["datei"], "sha256": sha, "groesse": paket["groesse"], "sig": base64.b64encode(sig).decode()}
+    return {"version": paket["version"], "datei": paket["datei"], "sha256": sha, "groesse": paket["groesse"], "sig": base64.b64encode(sig).decode(),
+            **({"gueltig_bis": bis} if bis else {})}       # ohne Datum wie bisher
 
 
 def bereit(daten: str, mit_summe: bool = True):
@@ -539,8 +579,8 @@ def gepruefter_inhalt(daten: str, b: dict) -> bytes:
     sha = hashlib.sha256(inhalt).hexdigest()
     if len(inhalt) != b["groesse"] or sha != b["sha256"]:
         raise UpdateFehler("zip")
-    sig = _sig_lesen(b["sig"].encode("ascii", "replace"))
-    if sig is None or not signatur.pruefen(_quelle()["schluessel"], sig, nachricht(b["version"], b["datei"], sha)):
+    gelesen = _sig_lesen(b["sig"].encode("ascii", "replace"))
+    if gelesen is None or not signatur_gilt(gelesen[0], b["version"], b["datei"], sha, b.get("gueltig_bis", "")):
         raise UpdateFehler("signatur")
     return inhalt
 
@@ -548,16 +588,16 @@ def gepruefter_inhalt(daten: str, b: dict) -> bytes:
 def signiert(daten: str, sha256hex) -> list:
     """Für die Android-Hülle direkt vor dem Commit: Trägt das bereite Paket mit der SHA-256 sha256hex (von der Hülle über genau die Bytes
     gerechnet, die sie in die Session schreibt) eine gültige Ed25519-Signatur? Bindet so die Prüfung an die übergebenen Bytes; ein Tausch der Datei
-    nach bereit() wirkt nicht. -> [version, datei, signatur (hex)], damit die Hülle ab API 33 selbst nachprüft; sonst None
+    nach bereit() wirkt nicht. -> [version, datei, signatur (hex), gueltig_bis ("" ohne)], damit die Hülle ab API 33 selbst nachprüft; sonst None
     (kein Paket, keine oder falsche Signatur, Summe nicht in der Form 64 Kleinbuchstaben-Hex)."""
     b = sicherung.geraet_lesen(daten).get("update_bereit")
     if not isinstance(sha256hex, str) or not SHA256_FORM.fullmatch(sha256hex) or not isinstance(b, dict) or not isinstance(b.get("sig"), str) \
             or not isinstance(b.get("version"), str) or not VERSION_FORM.fullmatch(b["version"]) or b.get("datei") not in DATEIEN.values():
         return None
-    sig = _sig_lesen(b["sig"].encode("ascii", "replace"))
-    if sig is None or not signatur.pruefen(_quelle()["schluessel"], sig, nachricht(b["version"], b["datei"], sha256hex)):
+    gelesen, bis = _sig_lesen(b["sig"].encode("ascii", "replace")), b.get("gueltig_bis", "")
+    if gelesen is None or not signatur_gilt(gelesen[0], b["version"], b["datei"], sha256hex, bis):
         return None
-    return [b["version"], b["datei"], sig.hex()]    # nur Texte: die Hülle braucht so keine Umwandlung von bytes
+    return [b["version"], b["datei"], gelesen[0].hex(), bis]    # nur Texte: die Hülle braucht so keine Umwandlung von bytes
 
 
 def paket_pfad(daten: str) -> str:

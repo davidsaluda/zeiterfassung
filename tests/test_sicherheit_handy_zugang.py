@@ -17,6 +17,11 @@ import server
 from daten import sicherung
 from routen import anschluesse
 from tests.vorlage import SERVER_TAKT
+import socket
+import sys
+from datetime import datetime, timedelta
+from unittest import mock
+from tests import webtext
 
 
 class MitFreigabe(unittest.TestCase):
@@ -328,6 +333,138 @@ class QrKarteBleibtAktuell(unittest.TestCase):
         erg = self.ablauf("await syncSenden('PUT', '/abgleich', {oberflaeche: true}, 'Freigegeben.', '#sync-netz-meldung');"
                           "antwort = new Error('Der Anschluss ist belegt.'); await syncSenden('PUT', '/abgleich', {}, 'x', '#sync-netz-meldung'); await feuern()")
         self.assertEqual(erg, {"neu": 1, "offen": 1})
+
+
+# --- Sicherheit Welle 2 (16.12.2026, Bericht optimierung-1612/sicherheit.md, Funde 1 bis 3) ---------------------------------------------------
+
+W2_FRIST_TEST = 1                                          # Sekunden: Kopf-Frist an 8794 im Test (statt OBERFLAECHE_KOPF_FRIST)
+W2_TROPFEN = 0.3                                           # Sekunden zwischen zwei Kopf-Bytes des langsamen Geräts
+
+
+class W2OberflaecheGrenzen(MitFreigabe):
+    """Fund 1: 8794 hat eine Kopf-Frist, ein kurzes Zeitlimit vor gültigem Zugang und Plätze je Adresse wie 8793 (Slowloris im Heimnetz)."""
+
+    def verbinden(self):
+        """Rohe Verbindung zu 8794."""
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+        self.addCleanup(s.close)
+        return s
+
+    @staticmethod
+    def zu(s) -> bool:
+        """Hat 8794 die Verbindung geschlossen (ohne zu antworten oder nach der Antwort)?"""
+        try:
+            while s.recv(4096):
+                pass
+            return True
+        except (ConnectionError, socket.timeout):
+            return isinstance(sys.exc_info()[1], ConnectionError)
+
+    def test_tropfender_kopf_wird_nach_der_frist_getrennt(self):
+        """Ein Gerät, das alle W2_TROPFEN Sekunden ein Byte des Kopfes schickt, hält die Verbindung nicht länger als die Kopf-Frist."""
+        with mock.patch.object(anschluesse, "OBERFLAECHE_KOPF_FRIST", W2_FRIST_TEST, create=True):
+            s = self.verbinden()
+            s.sendall(b"GET / HTTP/1.1\r\n")
+            ende = time.monotonic() + W2_FRIST_TEST + 2
+            getrennt = False
+            while time.monotonic() < ende and not getrennt:
+                try:
+                    s.sendall(b"X")
+                except OSError:
+                    getrennt = True
+                time.sleep(W2_TROPFEN)
+            s.settimeout(1)
+            self.assertTrue(getrennt or self.zu(s))
+
+    def test_nach_gueltigem_zugang_gilt_keep_alive_laenger(self):
+        """Mit gültigem Cookie bleibt die Verbindung über die Kopf-Frist hinaus für die nächste Anfrage offen."""
+        keks = self.einloesen()
+        with mock.patch.object(anschluesse, "OBERFLAECHE_KOPF_FRIST", W2_FRIST_TEST, create=True):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            self.addCleanup(c.close)
+            for _ in range(2):
+                c.request("GET", "/api/version", headers={"Cookie": keks})
+                r = c.getresponse()
+                r.read()
+                self.assertEqual(r.status, 200)
+                time.sleep(W2_FRIST_TEST + 0.5)
+
+    def test_zeitlimit_vor_zugang_kurz(self):
+        """Vor gültigem Zugang gilt OBERFLAECHE_ZEITLIMIT_VORHER statt der 120 s der Oberfläche."""
+        klasse = anschluesse._oberflaeche["dienst"].RequestHandlerClass
+        self.assertEqual(klasse.timeout, anschluesse.OBERFLAECHE_ZEITLIMIT_VORHER)
+        self.assertLess(anschluesse.OBERFLAECHE_ZEITLIMIT_VORHER, server.Handler.timeout)
+
+    def test_plaetze_je_adresse(self):
+        """Hält eine Adresse alle ihre Plätze, wartet die nächste Verbindung ohne Faden und wird nach OBERFLAECHE_WARTEN ohne Antwort geschlossen."""
+        with mock.patch.object(anschluesse, "OBERFLAECHE_JE_GERAET", 1, create=True), mock.patch.object(anschluesse, "OBERFLAECHE_WARTEN", 0.5, create=True):
+            erste = self.verbinden()
+            erste.sendall(b"GET / HTTP/1.1\r\n")
+            time.sleep(0.3)
+            zweite = self.verbinden()
+            zweite.sendall(f"GET /api/version HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n\r\n".encode())
+            zweite.settimeout(5)
+            self.assertEqual(zweite.recv(100), b"")
+
+
+class W2HandyHoechstdauer(MitFreigabe):
+    """Fund 2: Das Handy-Cookie gilt höchstens HANDY_HOECHSTDAUER ab dem Einlösen („seit“), auch wenn es täglich benutzt wird."""
+
+    def seit_setzen(self, seit: str) -> None:
+        """Setzt „seit“ aller Handys in geraet.json."""
+        g = sicherung.geraet_lesen(self.daten)
+        sicherung.geraet_aendern(self.daten, oberflaeche_handys=[{**h, "seit": seit} for h in g["oberflaeche_handys"]])
+
+    def test_nach_hoechstdauer_neu_koppeln(self):
+        keks = self.einloesen()
+        self.assertEqual(self.handy("GET", "/api/version", keks)[0], 200)
+        alt = datetime.now() - timedelta(seconds=anschluesse.HANDY_HOECHSTDAUER + 3600)
+        self.seit_setzen(alt.isoformat(timespec="minutes"))
+        self.assertEqual(self.handy("GET", "/api/version", keks)[0], 403)
+        self.assertEqual(anschluesse.handys(self.daten), [])
+
+    def test_kurz_vor_der_grenze_gilt_es(self):
+        keks = self.einloesen()
+        knapp = datetime.now() - timedelta(seconds=anschluesse.HANDY_HOECHSTDAUER - 3600)
+        self.seit_setzen(knapp.isoformat(timespec="minutes"))
+        self.assertEqual(self.handy("GET", "/api/version", keks)[0], 200)
+
+    def test_seit_weit_in_der_zukunft_gilt_nicht(self):
+        """Ein „seit“ mehr als einen Tag in der Zukunft (verstellte Uhr) verlängert das Cookie nicht über die Höchstdauer hinaus."""
+        keks = self.einloesen()
+        self.seit_setzen((datetime.now() + timedelta(days=2)).isoformat(timespec="minutes"))
+        self.assertEqual(self.handy("GET", "/api/version", keks)[0], 403)
+
+    def test_seit_eine_stunde_voraus_gilt(self):
+        """Zeitumstellung im Herbst: „seit“ (Ortszeit) liegt bis zu einer Stunde voraus, das Handy bleibt verbunden."""
+        keks = self.einloesen()
+        self.seit_setzen((datetime.now() + timedelta(hours=1)).isoformat(timespec="minutes"))
+        self.assertEqual(self.handy("GET", "/api/version", keks)[0], 200)
+
+    def test_unlesbares_seit_gilt_nicht(self):
+        keks = self.einloesen()
+        self.seit_setzen("kein Datum")
+        self.assertEqual(self.handy("GET", "/api/version", keks)[0], 403)
+
+    def test_hoechstdauer_ist_30_tage_und_in_der_hilfe(self):
+        self.assertEqual(anschluesse.HANDY_HOECHSTDAUER, 30 * 86400)
+        grundlage = webtext.lesen("grundlage.js")
+        self.assertIn(f"const HANDY_HOECHST_TAGE = {anschluesse.HANDY_HOECHSTDAUER // 86400};", grundlage)
+        hilfe = webtext.lesen(os.path.join("seiten", "hilfe.js"))
+        self.assertIn("{handy_hoechst_tage}", hilfe)
+        self.assertIn("unverschlüsselt (http)", hilfe)
+
+
+class W2SicherungNichtUeberHandy(MitFreigabe):
+    """Fund 3: Über 8794 gibt es keinen Komplett-Export der Datenbank, die Übersicht der Sicherungen bleibt."""
+
+    def test_sicherung_403(self):
+        keks = self.einloesen()
+        for pfad in ("/api/sicherung", "/api/sicherung/davor/vor-wiederherstellung-2030-01-01.db"):
+            s, _, inhalt = self.handy("GET", pfad, keks)
+            self.assertEqual(s, 403, pfad)
+            self.assertNotIn(b"SQLite", inhalt)
+        self.assertEqual(self.handy("GET", "/api/sicherung/info", keks)[0], 200)
 
 
 if __name__ == "__main__":

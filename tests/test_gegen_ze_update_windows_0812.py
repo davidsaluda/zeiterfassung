@@ -241,7 +241,7 @@ class Signatur(unittest.TestCase):
     def test_ohne_libcrypto_false(self):
         """Findet die App keine libcrypto, ist jede Signatur ungültig (dann nur Link, kein Selbst-Update)."""
         s = self.signatur()
-        with mock.patch.object(aes, "_kandidaten", lambda: iter(())), mock.patch("ctypes.CDLL", side_effect=OSError("keine")):
+        with mock.patch.object(aes, "_mitgeliefert", lambda: iter(())), mock.patch("ctypes.CDLL", side_effect=OSError("keine")):
             self.addCleanup(importlib.reload, s)
             self.assertIs(importlib.reload(s).pruefen(RFC_OEFFENTLICH, RFC_SIGNATUR, b""), False)
 
@@ -1143,6 +1143,17 @@ class DesktopStart(Umgebung):
                     sys.stdout.close()
         with open(pfad, encoding="utf-8") as f:
             self.assertIn("Spur der ersten Instanz", f.read())
+
+    def test_zweiter_start_installiert_nichts(self):
+        """Zwei Starts gleichzeitig: Nur wer die Sperre hält, räumt Reste eines Tauschs auf und startet das Hilfsprogramm. Ein zweiter Start bei
+        belegter Sperre ruft update_beim_start nicht auf und lässt <App>.neu stehen (dort könnte das Hilfsprogramm der ersten Instanz laufen)."""
+        self.sperre_halten()
+        app = os.path.join(self.wurzel, "Zeiterfassung")
+        os.makedirs(app + desktop.NEU)
+        with mock.patch.object(desktop, "update_app_ordner", lambda: app), mock.patch.object(desktop, "update_beim_start") as beim_start:
+            self.assertEqual(desktop.lauf(self.daten, fenster=lambda a, d: None), 0)
+        beim_start.assert_not_called()
+        self.assertTrue(os.path.isdir(app + desktop.NEU))
 
     def test_fund5_zweiter_start_frueh_legt_zeigen_an(self):
         """Sperre belegt, laeuft.json fehlt noch (erste Instanz startet gerade): trotzdem „zeigen“ anlegen."""

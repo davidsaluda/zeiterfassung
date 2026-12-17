@@ -125,7 +125,7 @@ const api = async (m, u, k) => { if (apiFehler) throw new Error(apiFehler);
   return {laeuft: ["start", "beginn"].includes(k.aktion), art: "ho", start_text: "08:00", start_datum: "2026-11-18", gebucht: "01:00", pause_min: 0}; };
 const vorschauMeldet = () => false, toastFehler = m => { getoastet = String(m); };
 const zeigen = async () => { gezeigt++; }, seitenName = () => seite, blattZu = () => {}, blattZuOhneFrage = () => {}, stempelAnzeige = () => {};
-const jetztZeit = () => "09:00", rueckgaengigZeigen = () => true, meldungOben = () => {}, toast = () => {};
+const jetztZeit = () => "09:00", pad = n => String(n).padStart(2, "0"), gesperrt = f => f, rueckgaengigZeigen = () => true, meldungOben = () => {}, toast = () => {};
 const formFehler = (el, m) => { el.innerHTML = m; fehler = String(m); }, $ = () => null, stempelBlatt = async () => {}, stempelFrueher = () => false;
 const speicher = {s() {}, l() { return ""; }}, gehenText = () => "", zeitText = () => "", minuten = () => 0, STEMPEL_PAUSE = "Pause", PAUSE_MERKER = "ho_pause";
 """
@@ -144,9 +144,10 @@ class WocheNachEchterAktion(unittest.TestCase):
     def lauf(self, aufruf, seite, vorher=""):
         """{gezeigt, fehler, getoastet} nach der Aktion aufruf auf der Seite seite; vorher steht vor dem Aufruf (z. B. apiFehler setzen)."""
         uhr = lesen("stempeluhr.js")
-        konstanten = "\n".join(z for z in uhr.splitlines() if z.startswith(("const STEMPEL_NEU_ZEICHNEN", "const STEMPEL_ZEITFELDER")))
+        konstanten = "\n".join(z for z in uhr.splitlines() if z.startswith(("const STEMPEL_NEU_ZEICHNEN", "const STEMPEL_ZEITFELDER", "const uhrzeitVon")))
         teile = [block(uhr, f"{k}function {n}(") for k, n in (("", "stempelUebernehmen"), ("async ", "kommenMit"), ("async ", "schnellGehen"),
-                                                               ("async ", "pauseMachen"), ("async ", "gehenSenden"), ("async ", "beginnSenden"))]
+                                                               ("async ", "pauseMachen"), ("async ", "gehenSenden"), ("async ", "beginnSenden"),
+                                                               ("", "erneutZeit"), ("", "erneutAnbieten"))]
         prog = "\n".join([AKTION_STUBS, konstanten, *teile, f"seite = {json.dumps(seite)};", vorher,
                           f"(async () => {{ await {aufruf}; console.log(JSON.stringify({{gezeigt, fehler, getoastet}})); }})();"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")

@@ -19,7 +19,7 @@ FRAGE = "Alle Einträge und Einstellungen ersetzen?\\n\\nDatei: „${dateiNameAm
 
 def seite(fern: bool = False) -> str:
     """HTML von seiteSicherung() (Rechner oder Fernbedienung)."""
-    return node("seiten/sicherung.js", "seiteSicherung()", vorher=f"const FERN = {'true' if fern else 'false'};")
+    return node("seiten/sicherung.js", "seiteSicherung()", vorher=f"const FERN = {'true' if fern else 'false'}, PLATTFORM = 'server';")
 
 
 @MIT_NODE
@@ -56,6 +56,13 @@ class ReihenfolgeDerTaetigkeit(unittest.TestCase):
         h = seite(fern=True)
         self.assertNotIn('type="file"', h)
         self.assertIn("Wiederherstellen geht nur am Rechner, in der App dort.", h)
+
+    def test_fern_ohne_download(self):
+        """Sicherheit Welle 2, Fund 3: Am Handy (8794) gibt es keinen Download der Datenbank, nur den Hinweis."""
+        h = seite(fern=True)
+        self.assertNotIn('href="api/sicherung"', h)
+        self.assertNotIn('id="sich-dl"', h)
+        self.assertIn("Sicherungsdateien gibt es nur am Rechner, in der App dort.", h)
 
 
 class HandyTeileAnIhremPlatz(unittest.TestCase):
@@ -124,22 +131,23 @@ class EineDateiwahlZweiWege(unittest.TestCase):
                     vorher="const FERN = false;\n" + SEITE_ATTRAPPE)
 
     def test_db(self):
-        (m, p, b), = self.lauf("sicherung-2026-11-18.db")
-        self.assertEqual((m, p), ("POST", "/sicherung/wiederherstellen"))
-        self.assertEqual(b, {"bestaetigt": True, "daten": "QUJD"})
+        """Erst die Prüfung der Datei (pruefen, Debugging 16.12.2026), nach der Rückfrage das Ersetzen mit denselben Daten."""
+        pruefung, ersetzen = self.lauf("sicherung-2026-11-18.db")
+        self.assertEqual(pruefung, ["POST", "/sicherung/wiederherstellen", {"pruefen": True, "daten": "QUJD"}])
+        self.assertEqual(ersetzen, ["POST", "/sicherung/wiederherstellen", {"bestaetigt": True, "daten": "QUJD"}])
 
     def test_zsich_mit_passwort(self):
-        (m, p, b), = self.lauf("zeiterfassung-2026-11-18.zsich")
-        self.assertEqual((m, p), ("POST", "/handysicherung/wiederherstellen"))
-        self.assertEqual(b, {"bestaetigt": True, "daten": "QUJD", "passwort": "pruef-passwort-1"})
+        pruefung, ersetzen = self.lauf("zeiterfassung-2026-11-18.zsich")
+        self.assertEqual(pruefung, ["POST", "/handysicherung/wiederherstellen", {"pruefen": True, "daten": "QUJD", "passwort": "pruef-passwort-1"}])
+        self.assertEqual(ersetzen, ["POST", "/handysicherung/wiederherstellen", {"bestaetigt": True, "daten": "QUJD", "passwort": "pruef-passwort-1"}])
 
     def test_zsich_gross_geschrieben(self):
-        (_, p, _), = self.lauf("SICHERUNG.ZSICH")
+        _, (_, p, _) = self.lauf("SICHERUNG.ZSICH")
         self.assertEqual(p, "/handysicherung/wiederherstellen")
 
     def test_zsich_ohne_freigabe_geht_den_weg_der_db(self):
         """Windows, Android, Server: Die Dateiwahl nimmt nur .db; eine .zsich geht dann wie jede Datei an /sicherung/wiederherstellen (ohne Passwort)."""
-        (_, p, b), = node("seiten/sicherung.js", "(datei('x.zsich'), FELDER['#wh-datei'].accept = '.db,application/octet-stream', wiederherstellen()).then(() => GESENDET)",
+        _, (_, p, b) = node("seiten/sicherung.js", "(datei('x.zsich'), FELDER['#wh-datei'].accept = '.db,application/octet-stream', wiederherstellen()).then(() => GESENDET)",
                           api=self.ANTWORT, vorher="const FERN = false;\n" + SEITE_ATTRAPPE)
         self.assertEqual(p, "/sicherung/wiederherstellen")
         self.assertNotIn("passwort", b)

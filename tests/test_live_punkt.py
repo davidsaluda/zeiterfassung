@@ -1,7 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Live-Zeichen im Kopf der Übersicht (Auftrag Z4, Entscheidung des Entwicklers 14.12.2026).
 
-Läuft die Stempeluhr seit heute, steht neben dem Titel der Seite start ein dezenter, pulsierender Punkt mit „läuft mit“; ohne laufende Uhr nichts.
+Läuft die Stempeluhr seit heute, steht neben dem Titel der Seite start ein dezenter, pulsierender Punkt mit „zählt live mit“ (bis 16.12.2026 „läuft mit“); ohne laufende Uhr nichts.
 Das Ein- und Ausblenden (livePunktLaufend) läuft in Node mit erfundenem Element; Kopf, Stile und Hilfe prüfen Ausschnitte des Quelltexts.
 Lage, Kontrast und ganze Pixel misst die Design-Prüfung (Zustände start/live-punkt-laeuft und start/live-punkt-aus)."""
 import json
@@ -19,7 +19,7 @@ from webtext import WEB, block, lesen  # noqa: E402
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 ZUSTAENDE = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen", "zustaende", "start.mjs")
 VORLESEN = "Werte laufen mit der Uhr mit"
-SICHTBAR = "läuft mit"
+SICHTBAR = "zählt live mit"
 CSS_ANFANG = "/* Live-Zeichen im Kopf"            # eigener Block in seiten/start.css
 
 
@@ -85,10 +85,10 @@ class Aufbau(unittest.TestCase):
 
     def test_hilfe_nennt_den_punkt(self):
         """Genau ein kurzer Satz der Hilfe beschreibt den Punkt: nur bei Uhr seit heute (stempelHeute), Lage beim Titel, Bedeutung."""
-        zeilen = [z for z in lesen("seiten/hilfe.js").splitlines() if "„läuft mit“" in z]
+        zeilen = [z for z in lesen("seiten/hilfe.js").splitlines() if "„zählt live mit“" in z]
         self.assertEqual(len(zeilen), 1, "Punkt mehrfach oder gar nicht in der Hilfe beschrieben")
         self.assertIn("uebersicht_karten:", zeilen[0])
-        self.assertIn("läuft die Uhr seit heute, steht beim Titel ein kleiner pulsierender Punkt „läuft mit“", zeilen[0])
+        self.assertIn("läuft die Uhr seit heute, steht beim Titel ein kleiner pulsierender Punkt „zählt live mit“", zeilen[0])
         self.assertIn("Die Zahlen der Seite zählen dann mit der Uhr mit, ebenso auf den Seiten Woche, Monat und Jahr[[/]]", zeilen[0])
         self.assertNotIn("bei laufender Uhr steht beim Titel", zeilen[0], "Punkt fehlt bei Uhr über Mitternacht")
 

@@ -251,7 +251,7 @@ class MonatKarten(unittest.TestCase):
         self.assertNotIn('<div class="raster">', self.seite)
 
     def test_pdf_im_kartenkopf(self):
-        self.assertRegex(self.seite, r'karte-kopf.*class="leise pdf"')
+        self.assertRegex(self.seite, r'karte-kopf.*class="leise pdf keindruck"')
 
 
 @MIT_NODE
@@ -389,7 +389,8 @@ class NacharbeitTexte(unittest.TestCase):
         t = hilfe("monat_raster")
         self.assertIn("<b>Prognose</b>", t)
         self.assertIn("<b>Im Monat</b>", t)
-        self.assertIn("Monats-PDF", t)
+        self.assertIn("der Textknopf <b>Monatsübersicht als PDF</b> im Kopf der Karte <b>Im Monat</b> lädt den Monat als PDF", t)
+        self.assertNotIn("Monats-PDF", t)
 
     def test_woche_wochenende_und_erklaerung(self):
         t = hilfe("wochenziel")
@@ -404,7 +405,7 @@ class NacharbeitTexte(unittest.TestCase):
     def test_readme_monat(self):
         with open(os.path.join(HIER, "..", "README.md"), encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("das Monats-PDF steht als Textknopf im Kopf der Karte „Im Monat“", readme)
+        self.assertIn("der Textknopf „Monatsübersicht als PDF“ steht im Kopf der Karte „Im Monat“", readme)
         self.assertNotIn("unter der Monatsübersicht neben „Monats-PDF“", readme)
 
     @NUR_QUELLPROJEKT
@@ -564,6 +565,7 @@ class NacharbeitRunde2(unittest.TestCase):
         t = hilfe("monatsnachweis")
         self.assertIn("öffnet ihn der Knopf „Monatsnachweis“ in der Karte „Im Monat“ für den gezeigten Monat", t)
         self.assertNotIn("unter der Monatsübersicht", t)
+        self.assertIn("ohne Monat öffnet er bis zum zehnten Tag den Vormonat, solange „Zu tun“ an dessen Nachweis erinnert", t)
 
     def test_hilfe_monat_raster_satzbau(self):
         t = hilfe("monat_raster")

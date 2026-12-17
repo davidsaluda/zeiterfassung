@@ -117,9 +117,9 @@ function adresseUmstellen() {
   if (ziel) history.replaceState(history.state, "", ziel);
 }
 
-// ---- Zu tun: gemerkte Wahl dieses Geräts und Zahl am Symbol des Live-Stands (aufbau.md 5); in der Grundlage, weil Start und Rückkehr sie brauchen
+// ---- Zu tun: Einträge und Zahl am Symbol des Live-Stands (aufbau.md 5); in der Grundlage, weil Start und Rückkehr sie brauchen
 const ZUTUN_STUFEN = {rot: "Dringend", gelb: "Bald erledigen", info: "Hinweis"};
-// Liest eine gemerkte Liste oder Zuordnung dieses Geräts (JSON in speicher), bei Unsinn leer.
+// Liest eine gemerkte Liste oder Zuordnung dieses Geräts (JSON in speicher), bei Unsinn leer; nur noch für die alten Merker (zutunMerkerUebernehmen).
 const zutunGemerkt = (schluessel, leer) => { try { return JSON.parse(speicher.l(schluessel, "")) || leer; } catch (e) { return leer; } };
 // Ist „Zu tun“ an (Modul an und unter „Kacheln anpassen“ nicht ausgeblendet)? Aus heißt ganz aus: keine Karte, keine roten Einträge oben, keine Zahl.
 const zutunAn = () => modulAn("zutun") && !uebersichtLesen().aus.includes("zutun");
@@ -128,15 +128,25 @@ const zutunAn = () => modulAn("zutun") && !uebersichtLesen().aus.includes("zutun
 function zutunLaden() {
   if (!zutunAn()) return Promise.resolve(null);
   const sicherung = PLATTFORM === "browser" ? "?letzte_sicherung=" + encodeURIComponent(speicher.l("ho_gesichert", "")) : "";
-  return api("GET", "/zutun" + sicherung).catch(() => null);
+  return zutunMerkerUebernehmen().then(() => api("GET", "/zutun" + sicherung)).catch(() => null);
 }
-// Ist ein Eintrag auf diesem Gerät ausgeblendet („Später“ noch nicht abgelaufen oder „Nicht mehr zeigen“, das nie für rote gilt)?
-function zutunVersteckt(e) {
-  const bis = zutunGemerkt("ho_zutun_spaeter", {})[e.id];
-  return (bis && Date.parse(bis) > Date.now()) || (e.stufe !== "rot" && zutunGemerkt("ho_zutun_aus", []).includes(e.id));
+// Nur Kennungen der richtigen Form (wie db_schema.ZUTUN_KENNUNG): eine abgelehnte hielte die Übernahme sonst bei jedem Laden an.
+const ZUTUN_KENNUNG = /^[a-z0-9-]{1,60}$/;
+// Übernimmt alte Merker „Später“ und „Nicht mehr zeigen“ aus dem Browser-Speicher in den Dienst: bis 16.12.2026 lagen sie nur dort, seitdem merkt sie der Dienst und synchronisiert sie (Auftrag 16.12.2026).
+// Alte Merker gehen einmal dorthin („Später“ nur, solange es gilt, mit seinem Datum, sonst begänne beim Dienst ein volles „Später“ ab heute), gelöscht erst, wenn alle angenommen sind; in der Demo bleiben sie für später liegen.
+async function zutunMerkerUebernehmen() {
+  const spaeter = Object.entries(zutunGemerkt("ho_zutun_spaeter", {})).filter(([, bis]) => Date.parse(bis) > Date.now()).map(([id, bis]) => ({id, art: "spaeter", bis: datumZuIso(new Date(bis))}));
+  const aus = [].concat(zutunGemerkt("ho_zutun_aus", [])).map(id => ({id, art: "aus"}));
+  const alle = [...spaeter, ...aus].filter(m => typeof m.id === "string" && ZUTUN_KENNUNG.test(m.id));
+  if (!alle.length) return;
+  try {
+    if ((DEMO || await api("GET", "/demo")).aktiv) return;
+    for (const m of alle) await api("POST", "/zutun/ausblenden", m);
+  } catch (e) { return; }
+  speicher.s("ho_zutun_spaeter", ""); speicher.s("ho_zutun_aus", "");
 }
-// Gültige, nicht ausgeblendete Einträge einer Antwort von GET /api/zutun (die Karte zeigt genau diese).
-const zutunSichtbar = antwort => (antwort?.eintraege || []).filter(e => e && ZUTUN_STUFEN[e.stufe] && typeof e.id === "string" && !zutunVersteckt(e));
+// Gültige, nicht ausgeblendete Einträge einer Antwort von GET /api/zutun (die Karte zeigt genau diese; ausgeblendet markiert der Dienst).
+const zutunSichtbar = antwort => (antwort?.eintraege || []).filter(e => e && ZUTUN_STUFEN[e.stufe] && typeof e.id === "string" && !e.ausgeblendet);
 // Zahl am Symbol aus einer Antwort von GET /api/zutun.
 function zutunZahl(antwort) { zutunZahlSetzen(zutunSichtbar(antwort).length); }
 // Quote-Hinweise in „Zu tun“ und der Zeitraum ihrer Ampel-Kachel: steht die Kachel auf dem Live-Stand, fehlt der Hinweis (dieselbe Lage nicht zweimal).
@@ -176,7 +186,8 @@ function zahlAmSymbol(n) {
 // „Heute“ mit der Stempeluhr bleibt fest oben; Einrichtung und Demo-Angebot davor auch. Hier, weil Live-Stand und Einstellungen sie brauchen.
 const UEBERSICHT_SPEICHER = "ho_uebersicht";
 // Anordbare Karten in der Standardreihenfolge (Entscheidung des Entwicklers 24.11.2026: Heute | Diese Woche direkt unter der Heute-Karte, dann Gleitzeit;
-// dann Zu tun, die Quoten und der Rest; seit Plan 09.12.2026 (D2) Quote-Ampel und Ring je Zeitraum als eine Karte):
+// dann Zu tun, die Quoten und der Rest; seit Plan 09.12.2026 (D2) Quote-Ampel und Ring je Zeitraum als eine Karte; seit 16.12.2026 stehen rote und gelbe Einträge
+// von „Zu tun“ fest unter Heute, der Platz hier gilt für die Hinweise):
 // Name für die Liste und ob es die Karte gibt (Modul an, Quote mit zwei Arbeitsorten oder mit Grenze).
 const UEBERSICHT_KACHELN = [
   {id: "tag", name: "Heute", da: () => true},

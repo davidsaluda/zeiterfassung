@@ -47,6 +47,10 @@ def db_mit_kopf(kopf=None, vormonat=(2031, 12)):
 class MonatsnachweisZutun(unittest.TestCase):
     """U2 (b): Zu-tun-Eintrag „Monatsnachweis für <Vormonat>“."""
 
+    def setUp(self):
+        """Schaltet das Modul Monatsnachweis ein (ab Werk nur bei „Nur Büro“ an, Entscheidung des Entwicklers 16.12.2026)."""
+        konfig.aendern({"module_aus": []}, "rueckwirkend")
+
     def tearDown(self):
         """Setzt die Einstellungen auf den Werkszustand zurück."""
         konfig.zuruecksetzen()
@@ -61,7 +65,7 @@ class MonatsnachweisZutun(unittest.TestCase):
         self.assertRegex(e["ziel"], r"^#/monatsnachweis/2031/0?12$")
 
     def test_form_stufe_nicht_rot_und_knopf(self):
-        """Hinweis, nie rot: Rote Einträge lassen sich nicht über „Nicht mehr zeigen“ abschalten (bereiche.js zutunVersteckt)."""
+        """Hinweis, nie rot: Rote Einträge lassen sich nicht über „Nicht mehr zeigen“ abschalten (zutun.markieren)."""
         e = eintrag(zutun.eintraege(db_mit_kopf(), date(2032, 1, 2), {}), NACHWEIS)
         self.assertIsNotNone(e)
         self.assertEqual(set(e), {"id", "stufe", "text", "knopf", "ziel"})

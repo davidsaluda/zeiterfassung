@@ -206,10 +206,12 @@ function gzBildSvg(v, breite, schrift = GZ_SCHRIFT, pfeilSchrift = schrift, kach
 }
 // Schlüssel eines Verlaufs (Art und Zeitraum): gzVerlaufEinpassen passt nur das Bild an, das zur zuletzt geholten Antwort gehört.
 const gzSchluessel = v => `${gzArt(v)}/${gzGrenzen(v).join("/")}`;
-// Satz für den Screenreader statt des Bilds: Stand, höchster und niedrigster Stand mit Datum (Jahr: „Gleitzeit-Konto 2026“, Zeitraum: „vom … bis …“).
+// Satz für den Screenreader statt des Bilds: Stand, höchster und niedrigster Stand mit dem Tag, an dem er erreicht wurde (Jahr: „Gleitzeit-Konto 2026“,
+// Zeitraum: „vom … bis …“). Das Jahr hat nur einen Punkt je Sonntag, darum nimmt es hoch und tief des Dienstes (über alle Tage); sonst die Punkte.
 function gzSatz(v) {
   const punkte = gzPunkte(v), letzt = punkte.at(-1), [von, bis] = gzGrenzen(v);
-  const hoch = punkte.reduce((a, p) => p.m > a.m ? p : a), tief = punkte.reduce((a, p) => p.m < a.m ? p : a);
+  const [hoch, tief] = v.hoch && v.tief ? gzPunkte({punkte: [v.hoch, v.tief]})
+    : [punkte.reduce((a, p) => p.m > a.m ? p : a), punkte.reduce((a, p) => p.m < a.m ? p : a)];
   const name = gzArt(v) === "jahr" ? `Gleitzeit-Konto ${Number(v.jahr)}` : `Gleitzeit-Konto vom ${esc(gzDatum(von))} bis ${esc(gzDatum(bis))}`;
   return `${name}: Stand ${gzSaldo(letzt.m)}, höchster Stand ${gzSaldo(hoch.m)} am ${esc(gzDatum(hoch.datum))}, niedrigster Stand ${gzSaldo(tief.m)} am ${esc(gzDatum(tief.datum))}.${gzGrenzenWeit(v, punkte)}`;
 }
@@ -248,11 +250,12 @@ function gzKachelBild(v) {
   return [gzKachelSvg(v, GZ_BREITE), gzSatz(gzMitLaufend(v))];
 }
 // Kachel „Gleitzeit“ mit der laufenden Uhr (aus gleitzeitLaufend, jede Sekunde): Ändert sich das Konto (höchstens einmal je Minute), bekommen Wert,
-// Farbe, Bild und Satz für den Screenreader den neuen Stand; sonst nichts (kein aria-live, Fokus bleibt). Ohne Kachel nichts.
+// Farbe, Bild und Satz für den Screenreader den neuen Stand; sonst nichts (kein aria-live, Fokus bleibt). Ohne Kachel nichts, ohne Punkt im Verlauf nur der Wert.
 function gzKachelLaufend() {
   const e = $("#gz-konto"), svg = $("#gz-kachel")?.querySelector("svg.gz-verlauf"), m = e ? +e.dataset.min + laufendesKonto() : 0;
   if (!saldoLaufend(e, m)) return;       // erster Aufruf: Vergleich mit dem Stand, den gleitzeitKachel gezeichnet hat (data-gezeigt)
-  if (!svg || !gzZuletzt) return;
+  // Ohne Punkt (frisches Gerät: „Gehen“, dann „Rückgängig“) bleibt das Bild stehen; gzBildSvg und gzSatz brauchen mindestens einen (Befund 1, 16.12.2026)
+  if (!svg || !gzZuletzt?.punkte?.length) return;
   const schrift = Number(svg.dataset.schrift) || GZ_SCHRIFT;      // Breite und Schrift wie zuletzt eingepasst (gzEinpassen)
   svg.outerHTML = gzKachelSvg(gzZuletzt, Number(svg.viewBox.baseVal.width), schrift, Number(svg.dataset.pfeilSchrift) || schrift);
   gzTexteEntzerren($("#gz-kachel").querySelector("svg.gz-verlauf"));    // wie nach gzEinpassen: KW-Texte mit echter Lage

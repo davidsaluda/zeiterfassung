@@ -84,14 +84,18 @@ public class MainActivity extends Activity {
     static final int LOKALES_NETZ_AB = 37;
     private PermissionRequest kameraAnfrage;
     static final String EINSTELLUNGEN = "huelle", ORDNER = "ordner";
-    /** Kurzbefehle am App-Symbol (res/xml/shortcuts.xml): Action und die einzigen Werte des Extras „kurzbefehl“. */
+    /** Merker: eine erste Ordnerwahl, die Python noch nicht bekommen hat. Übersteht ein Prozess-Ende während der Auswahl; dann bekäme starten
+     *  den Ordner direkt, und ziel_setzen sähe keine neue Wahl (die Automatik bliebe aus). */
+    static final String ORDNER_NEU = "ordner_neu";
+    /** Kurzbefehle am App-Symbol (res/xml/shortcuts.xml), Knöpfe von Widget und Benachrichtigung: Action und die einzigen Werte des Extras „kurzbefehl“. */
     static final String KURZBEFEHL = "de.zeiterfassung.app.KURZBEFEHL", KURZBEFEHL_EXTRA = "kurzbefehl";
-    static final String[] KURZBEFEHLE = {"kommen_ho", "kommen_dst", "gehen"};
+    static final String[] KURZBEFEHLE = {"kommen_ho", "kommen_dst", "gehen", "pause", "weiter"};
     /** Nicht exportierter Alias (Manifest) als einziges Ziel der Kurzbefehle und Widget-Knöpfe (Fund 1, 08.12.2026): Die Activity selbst ist für den Launcher
      *  exportiert, jede App könnte sie starten; ein Kurzbefehl zählt darum nur, wenn der Intent über diesen Alias kam. */
     static final String KURZBEFEHL_ZIEL = "de.zeiterfassung.app.Kurzbefehl";
     /** Schlüssel im gesicherten Zustand: Adresse der Datei, deren Speicherort gerade gewählt wird (Fund 7). */
     private static final String ZU_SPEICHERN = "zu_speichern";
+    private static final String SPEICHER_NAME = "Zeiterfassung";     // Name im Speichern-Dialog, wenn die Seite keinen vorschlägt
     /** So lange wartet ein Speichern nach Neuaufbau oder Prozesstod auf den Start des Dienstes (Sekunden); danach „nicht gespeichert“. */
     private static final long SPEICHERN_WARTEN_S = 60;
     /** Textzoom des WebView in Prozent: fontScale 1,0 entspricht 100. */
@@ -189,7 +193,8 @@ public class MainActivity extends Activity {
                 start = modul;
                 // Lief der Dienst schon, hat starten den Ordner übergangen; eine Ordnerwahl vor start = modul hat die Activity nur gemerkt
                 String gewaehlt = einstellungen.getString(ORDNER, "");
-                modul.callAttr("ziel_setzen", gewaehlt.isEmpty() ? "" : Wolke.uebergabe(this).getPath(), Wolke.art(gewaehlt));
+                modul.callAttr("ziel_setzen", gewaehlt.isEmpty() ? "" : Wolke.uebergabe(this).getPath(), Wolke.art(gewaehlt), einstellungen.getBoolean(ORDNER_NEU, false));
+                einstellungen.edit().remove(ORDNER_NEU).apply();
                 zugang = modul.callAttr("zugang").toString();          // läuft der Dienst schon, gilt sein Geheimnis weiter
                 eigeneAdresse = "http://127.0.0.1:" + port + "/";
                 dienstBereit.countDown();                              // erst nach Geheimnis und Adresse: speichern prüft beide nach dem Warten
@@ -403,13 +408,29 @@ public class MainActivity extends Activity {
                 }
             }
 
-            /** Stand der Stempeluhr fürs Startbildschirm-Widget: beginn in ms seit 1970 (0 ohne laufende Uhr), art "ho" oder "dst".
-             *  Prüfen, Runden und Schreiben nur bei Änderung macht Widget.uhrSetzen; Text aus der Seite gelangt nie ins Widget. */
+            /** Stand der Stempeluhr für Widget und Benachrichtigung, nur Zahlen in ms seit 1970 (0 = keiner): beginn der laufenden Uhr, art "ho" oder "dst",
+             *  pause = Beginn der Pause von heute, soll = Zeitpunkt „Soll erreicht“; meldung = Schalter der Benachrichtigung. Prüfen, Runden und Schreiben nur bei
+             *  Änderung macht Widget.uhrSetzen; Text aus der Seite gelangt nie ins Widget. Läuft die Uhr mit Schalter an, fragt die App (einmal je Prozess)
+             *  nach dem Recht für Benachrichtigungen, wie für die Erinnerung. */
             @android.webkit.JavascriptInterface
-            public void uhrMelden(long beginn, String art) {
-                if (eigeneSeite()) {
-                    Widget.uhrSetzen(getApplicationContext(), beginn, art);
+            public void uhrMelden(long beginn, String art, long pause, long soll, boolean meldung) {
+                if (!eigeneSeite()) {
+                    return;
                 }
+                Widget.uhrSetzen(getApplicationContext(), beginn, art, pause, soll, meldung);
+                if (beginn > 0 && meldung) {
+                    runOnUiThread(() -> meldungErlaubnisFragen());
+                }
+            }
+
+            /** Hinweis, dass der Sync eine Uhr eines anderen Geräts übernommen hat (einmal je Uhr, die Seite entscheidet wann). Uhrzeit und Name
+             *  prüft Uhrmeldung.fremd selbst; ohne Schalter oder Recht kommt nichts. */
+            @android.webkit.JavascriptInterface
+            public void uhrFremdMelden(String seit, String name) {
+                if (!eigeneSeite()) {
+                    return;
+                }
+                Uhrmeldung.fremd(getApplicationContext(), seit, name);
             }
 
             /** true, wenn die App das eigene Netz erreichen darf (bis Android 16 immer, ab Android 17 nur mit erteiltem Recht). */
@@ -525,14 +546,27 @@ public class MainActivity extends Activity {
                 }
             }
 
-            /** Öffnet die Dateiauswahl des Geräts (zum Beispiel für „Wiederherstellen“). */
+            /** Öffnet die Dateiauswahl des Geräts: zum Öffnen (zum Beispiel „Wiederherstellen“) den Öffnen-Dialog, zum Speichern (showSaveFilePicker)
+             *  den Speichern-Dialog mit Namensfeld. Abnahme 16.12.2026: Der Speichermodus bekam den Öffnen-Dialog, und der WebView überschrieb die dort
+             *  gewählte Datei (etwa eine Sicherung .db). Jeder andere Modus (Ordner, künftige) bekommt nichts. */
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> antwort, FileChooserParams p) {
                 if (dateiwahl != null) {
                     dateiwahl.onReceiveValue(null);
                 }
+                int modus = p.getMode();
+                Intent wahl;
+                if (modus == FileChooserParams.MODE_SAVE) {
+                    wahl = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType(speicherTyp(p)).putExtra(Intent.EXTRA_TITLE, speicherName(p));
+                } else if (modus == FileChooserParams.MODE_OPEN || modus == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    wahl = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                } else {
+                    dateiwahl = null;
+                    antwort.onReceiveValue(null);
+                    return true;
+                }
                 dateiwahl = antwort;
-                Intent wahl = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                 startActivityForResult(wahl, DATEI_WAEHLEN);
                 return true;
             }
@@ -551,6 +585,22 @@ public class MainActivity extends Activity {
                     .putExtra(Intent.EXTRA_TITLE, URLUtil.guessFileName(adresse, inhaltsangabe, typ));
             startActivityForResult(ziel, DATEI_SPEICHERN);
         });
+    }
+
+    /** MIME-Typ für den Speichern-Dialog: der erste vollständige Typ aus den erlaubten Typen der Seite (etwa „application/pdf“), sonst neutral. */
+    private static String speicherTyp(WebChromeClient.FileChooserParams p) {
+        for (String typ : p.getAcceptTypes() == null ? new String[0] : p.getAcceptTypes()) {
+            if (typ != null && typ.contains("/") && !typ.contains("*")) {
+                return typ;
+            }
+        }
+        return "application/octet-stream";
+    }
+
+    /** Vorgeschlagener Dateiname der Seite, ohne Vorschlag ein fester Name (die Person ändert ihn im Dialog). */
+    private static String speicherName(WebChromeClient.FileChooserParams p) {
+        String name = p.getFilenameHint();
+        return name == null || name.isEmpty() ? SPEICHER_NAME : name;
     }
 
     /** true, sobald der Dienst läuft, die eigene Adresse feststeht und der WebView genau sie zeigt. Fremde Seiten lädt er heute nicht
@@ -810,6 +860,7 @@ public class MainActivity extends Activity {
         }
         if (anfrage == MELDUNGEN && ergebnis.length > 0 && ergebnis[0] == PackageManager.PERMISSION_GRANTED) {
             Erinnerung.nachholen(getApplicationContext());            // der Alarm kam womöglich, während der Dialog offen war
+            Uhrmeldung.zeichnen(getApplicationContext());
         }
     }
 
@@ -847,10 +898,11 @@ public class MainActivity extends Activity {
                     Log.w(TAG, "Alte Ordnerfreigabe schon weg");
                 }
             }
-            e.edit().putString(ORDNER, uri.toString()).apply();
+            e.edit().putString(ORDNER, uri.toString()).putBoolean(ORDNER_NEU, alt.isEmpty() || e.getBoolean(ORDNER_NEU, false)).apply();
             Wolke.vergessen(this);
             if (start != null) {                          // nach einem Neuaufbau läuft der Start-Faden noch: er liest die Wahl selbst nach
-                start.callAttr("ziel_setzen", Wolke.uebergabe(this).getPath(), Wolke.art(uri.toString()));
+                start.callAttr("ziel_setzen", Wolke.uebergabe(this).getPath(), Wolke.art(uri.toString()), e.getBoolean(ORDNER_NEU, false));
+                e.edit().remove(ORDNER_NEU).apply();
             }
             Toast.makeText(this, R.string.ordner_verbunden, Toast.LENGTH_SHORT).show();
             if (web != null) {

@@ -61,8 +61,11 @@ class InternMitToken(KleinBasis):
     def test_token_aus_der_umgebung_und_nie_im_protokoll(self):
         with mock.patch.dict(os.environ, {"ANMELDEDIENST_INTERN_TOKEN": TOKEN}):
             self.assertEqual(anmeldedienst.umgebung_wert("INTERN_TOKEN", ""), TOKEN)
-        with open(anmeldedienst.__file__, encoding="utf-8") as f:
-            quelle = f.read()
+        ordner = os.path.dirname(anmeldedienst.__file__)   # alle Teile des Dienstes (seit 16.12.2026)
+        quelle = ""
+        for name in sorted(n for n in os.listdir(ordner) if n.endswith(".py")):
+            with open(os.path.join(ordner, name), encoding="utf-8") as f:
+                quelle += f.read()
         self.assertIn("ANMELDEDIENST_INTERN_TOKEN", quelle)                       # in der Hilfe des Befehls genannt
         self.assertNotRegex(quelle, r"print\([^)]*intern_token")
 

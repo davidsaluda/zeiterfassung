@@ -95,11 +95,16 @@ function eingabeGespeichert() {
 async function api(methode, pfad, body) {
   let r;
   const schreibt = methode !== "GET";
+  const speichert = schreibt && !pfad.startsWith("/abgleich") && pfad !== RUECKGAENGIG_ENDE && !pfad.endsWith(VORSCHAU_ENDE);   // Sync, Ende von Rückgängig und Vorschau speichern keine Eingabe
   // Vorschau beim Start: nie senden, das Dienst-Skript reihte es bis zum Rechenkern ein. globalThis: api() läuft in Prüfungen auch ohne Seite.
   if (schreibt && globalThis.document?.body?.dataset.vorschau !== undefined) throw new Error(VORSCHAU_SPERRE);
   if (schreibt) SCHREIBEN_OFFEN++;                                   // „Neu laden“ wartet darauf (neuLaden)
+  const eigeneVorher = speichert ? EIGENE_AENDERUNG_BIS : 0;        // bei Ablehnung zurück: ein eben gespeicherter eigener Stand bleibt eigen (kein Band „Neuer Stand“)
+  // Abgelehnt oder ohne Verbindung: Stand unverändert. Nur zurücksetzen, solange kein anderer Schreibzugriff inzwischen seine Frist gesetzt hat.
+  const eigeneZurueck = () => { if (speichert && EIGENE_AENDERUNG_BIS === Infinity) EIGENE_AENDERUNG_BIS = eigeneVorher; };
+  if (speichert) EIGENE_AENDERUNG_BIS = Infinity;                    // schon vor der Antwort: Die Warte-Route meldet den neuen Stand womöglich früher
   try { r = await fetch("api" + pfad, {method: methode, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}); }
-  catch (x) { const e = new Error(schreibt ? KEINE_VERBINDUNG : KEINE_VERBINDUNG_LADEN); e.ohneNetz = true; throw e; }   // der Browser meldet hier nur englische Technik („Failed to fetch“)
+  catch (x) { eigeneZurueck(); const e = new Error(schreibt ? KEINE_VERBINDUNG : KEINE_VERBINDUNG_LADEN); e.ohneNetz = true; throw e; }   // der Browser meldet hier nur englische Technik („Failed to fetch“)
   finally { if (schreibt) SCHREIBEN_OFFEN--; }
   const person = r.headers.get("X-Zeiterfassung-Person");          // nur hinter dem Anmeldedienst (Anmeldung auf der NAS)
   if (person) abmeldenKnopf(person);
@@ -113,12 +118,13 @@ async function api(methode, pfad, body) {
   const d = await r.json().catch(() => ({}));
   if (r.status >= SERVERFEHLER_AB && r.status !== NICHT_BEREIT_STATUS) fehlerMerken(`Serverfehler ${r.status} bei ${methode} ${pfad.split(/[/?]/)[1] || ""}`);   // nie der Text des Dienstes, nur Status und Bereich
   if (!r.ok) {
+    eigeneZurueck();
     const e = new Error(d.fehler || ("Fehler " + r.status)); e.status = r.status; e.kennung = d.kennung;                   // Status für Rückfragen (409 beim Koppeln)
     e.anmelden = r.status === 401 && r.headers.get(KOPF_DIENST) === DIENST_ANMELDUNG;               // Anmeldung abgelaufen: die Fehlerseite führt zur Anmeldung
     throw e;
   }
   if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();
-  if (schreibt && !pfad.startsWith("/abgleich") && pfad !== RUECKGAENGIG_ENDE && !pfad.endsWith(VORSCHAU_ENDE)) eingabeGespeichert();   // Sync speichert keine Eingabe
+  if (speichert) { eingabeGespeichert(); EIGENE_AENDERUNG_BIS = Date.now() + EIGENE_GILT_MS; }
   return d;
 }
 const COOKIE_SICHER = location.protocol === "https:" ? "; Secure" : "";
@@ -130,6 +136,7 @@ function einstellungKeks(name, wert) {
 }
 // Sichtbarer Name der Seite start (Auftrag 14.12.2026, vorher „Übersicht“): sagt, dass die Werte mit der Uhr mitlaufen; intern bleibt start.
 const NAME_START = "Live-Stand";
+const NOTIZ_MAX = 300;                                              // Zeichen einer Anmerkung, wie regeln.NOTIZ_MAX (der Dienst schneidet den Rest ab)
 const NAMEN = {start: NAME_START, tag: "Tag", monat: "Monat", woche: "Woche", horest: "HO-Spielraum", jahr: "Jahresübersicht", urlaub: "Urlaub & Gleittage", krank: "Krankmeldungen", steuer: "Homeoffice-Übersicht", export: "Export & Auswertung", sicherung: "Sicherung", sync: "Synchronisieren", einstellungen: "Einstellungen", hilfe: "Hilfe"};
 const HANDY_NAV = ["start", "zeit", "+", "homeoffice", "abwesenheit"];   // Bereiche der Tableiste (Entscheidung 19.11.2026); die übrigen stehen hinter „Menü“
 // ---- Export-Blatt: Monat, Homeoffice-Übersicht, Kalender und alle Tage (PDF, Excel, CSV, Kalender; Word beim Monatsnachweis)
@@ -164,16 +171,18 @@ async function dateiTeilen(url) {
 // PDF nie im selben Fenster öffnen: am Rechner „Speichern unter“ mit Zielordner (wo der Browser das kann, sonst normaler Download),
 // am Handy das Teilen-Menü des Geräts („In Dateien sichern“, wie bei einem Anhang).
 function pdfName(url) {                                              // derselbe Name, den der Server beim Herunterladen vorschlägt
-  const n = url.split("?")[0].match(/monatsnachweis\/(\d{4})\/(\d{1,2})(?:\/mit-zeiten)?\.pdf$/);
-  if (n) return `Monatsnachweis-${n[1]}-${n[2].padStart(2, "0")}.pdf`;
+  const n = url.split("?")[0].match(/monatsnachweis\/(\d{4})\/(\d{1,2})(\/mit-zeiten)?\.pdf$/);
+  if (n) return `Zeiterfassung-Monatsnachweis-${n[1]}-${n[2].padStart(2, "0")}${n[3] ? "-mit-Zeiten" : ""}.pdf`;
   const m = url.match(/monat\/(\d{4})\/(\d{1,2})\.pdf$/), s = url.match(/steuer\/(\d{4})\.pdf$/), j = url.match(/jahr\/(\d{4})\.pdf$/);
-  if (j) return `Jahresrueckblick-${j[1]}.pdf`;
-  return m ? `Zeiterfassung-${m[1]}-${m[2].padStart(2, "0")}.pdf` : s ? `Homeoffice-Uebersicht-${s[1]}.pdf` : "Zeiterfassung.pdf";
+  if (j) return `Zeiterfassung-Jahresrueckblick-${j[1]}.pdf`;
+  return m ? `Zeiterfassung-${m[1]}-${m[2].padStart(2, "0")}.pdf` : s ? `Zeiterfassung-Homeoffice-Uebersicht-${s[1]}.pdf` : "Zeiterfassung.pdf";
 }
 // Speichert eine PDF: am Handy über das Teilen-Menü, am Rechner mit „Speichern unter“ (wo der Browser das kann), sonst als normaler Download.
 async function pdfSpeichern(url) {
   if (amHandy() && teilenMoeglich()) return dateiTeilen(url);          // am Handy: Teilen-Menü; am Rechner (auch im Handy-Design): „Speichern unter“
-  if (!window.showSaveFilePicker) { location.href = url; return; }      // Download: der Server liefert die Datei als Anhang
+  // Android-Hülle: der Download geht an ihren Speichern-Dialog (CREATE_DOCUMENT mit dem Namen des Servers); showSaveFilePicker überschrieb dort
+  // eine im Öffnen-Dialog gewählte Datei (Abnahme 16.12.2026)
+  if (!window.showSaveFilePicker || PLATTFORM === "android") { location.href = url; return; }   // Download: der Server liefert die Datei als Anhang
   const r = await fetch(url);                                           // erst laden: nach einem Fehler entsteht keine leere Datei
   if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).fehler || "Fehler " + r.status); e.name = "LadeFehler"; throw e; }
   const inhalt = await r.blob();
@@ -181,6 +190,17 @@ async function pdfSpeichern(url) {
   const s = await ziel.createWritable();
   await s.write(inhalt);
   await s.close();
+}
+// Läuft gerade ein PDF-Speichern? Ein zweiter Klick bei offenem Speichern-Dialog scheiterte sonst („Dialog schon offen“) und lud im Rückfall die Datei ein zweites Mal.
+let pdfLaeuft = false;
+// Klick auf einen PDF-Knopf (anlauf.js): pdfSpeichern, Ladefehler und in der App jeder Fehler als Meldung, sonst ein Fehler des Dialogs als normaler Download;
+// Abbrechen tut nichts. Während eines Speicherns bleibt jeder weitere PDF-Klick ohne Wirkung.
+async function pdfKlick(url) {
+  if (pdfLaeuft) return;
+  pdfLaeuft = true;
+  try { await pdfSpeichern(url); }
+  catch (e) { if (e.name === "LadeFehler" || (alsApp() && e.name !== "AbortError")) toastFehler(e.message); else if (e.name !== "AbortError") location.href = url; }
+  finally { pdfLaeuft = false; }
 }
 let exportWahl = null;                             // Auswahl auf der Export-Seite, unabhängig von der Jahresauswahl oben
 // Liest eine Datei und liefert ihren Inhalt als Base64 (für das Hochladen als JSON).
@@ -200,9 +220,17 @@ const SERVER_ANMELDUNG_FEHLER = {
 // 15 Minuten (Wunsch vom 18.11.2026): eigene Änderungen gehen ohnehin nach 5 Sekunden hinaus, beim Zurückkehren in die App wird sofort synchronisiert (höchstens einmal je Minute, nicht ohne Netz).
 const SYNC_TAKT = 900000;
 const SYNC_BALD_MS = 5000;                                           // so lange nach der letzten Änderung warten
-const SEITE_TAKT = 120000;                                           // offene Seite neu zeichnen, wenn sich der Datenstand geändert hat (nur lokal, ohne Netz)
+const SEITE_TAKT = 90000;                                            // sichtbare Seite: Datenstand (Server, Desktop, Android) bzw. Liste der Ablage (Web-App) prüfen
 const ZURUECK_ABSTAND_MS = 60000;                                    // beim Zurückkehren höchstens einmal je Minute synchronisieren
 const NACH_ZEICHNEN_MS = 1500;                                       // Sync und Update-Prüfung erst so lange nach dem ersten Zeichnen (Befund „Start hängt“)
+const WARTEN_FRIST_MS = 35000;                                       // Sofort-Sync: eine Warte-Anfrage höchstens so lange (der Server antwortet nach spätestens 25 s, wecker.WARTE_FRIST)
+const WARTEN_ABSTAND_MS = 2000;                                      // mindestens so viel Abstand zwischen zwei Warte-Anfragen: sofortige Antworten kreisen nicht
+let WARTEN_LAEUFT = false;                                           // höchstens eine Warte-Anfrage je Seite
+let WARTEN_AUS = false;                                              // die Route lehnt ab (Sync aus, alte App, Anmeldung weg): bis zum Neuladen nicht mehr fragen
+let WARTEN_VERLASSEN = false;                                       // nach pagehide keine neue Warte-Anfrage (Neuladen), bis pageshow aus dem bfcache
+let WARTEN_ABBRUCH = null;                                           // AbortController der offenen Warte-Anfrage (wartenAbbrechen)
+const WARTEN_ENDE = "warten-ende";                                   // Grund eines gewollten Abbruchs: kein Fehler, kein Rückfall auf SEITE_TAKT
+const ZU_VIELE = 429;                                                // alle Plätze des Servers belegt (wecker.WARTE_PLAETZE): später wieder
 const NETZ_WARTEN_MS = 15000;                                        // Abruf bei der Ablage des Servers: höchstens so lange (Netz ohne Antwort)
 // Signal für fetch, das nach NETZ_WARTEN_MS abbricht; ältere Browser ohne AbortSignal.timeout warten wie bisher.
 const netzFrist = () => AbortSignal.timeout?.(NETZ_WARTEN_MS);
@@ -242,6 +270,11 @@ function beimSichtwechsel(aufgabe) {
   SICHT_AUFGABEN.push(aufgabe);
 }
 let STAND = null;
+// Bis wann ein neuer Stand von einem eigenen Schreibzugriff kommt, den die Seite schon zeigt (Infinity, solange er läuft): kein zweites Neuzeichnen, kein
+// „Neuer Stand“ (Sofort-Sync meldet ihn nach höchstens WARTEN_ABSTAND_MS). Befristet, damit ein Speichern ohne neuen Stand keine spätere fremde Änderung verschluckt.
+// shortcut: landet im selben Augenblick eine Änderung eines anderen Geräts, zeigt die Seite sie erst beim nächsten neuen Stand; reicht das nicht, nennt der Dienst den Stand nach dem Schreiben.
+let EIGENE_AENDERUNG_BIS = 0;
+const EIGENE_GILT_MS = 10000;                                         // nach der Antwort: über WARTEN_ABSTAND_MS und der Laufzeit von seiteNeuPruefen
 const NEUER_STAND_BAND = `<div class="demo-band neuer-stand" role="status"><span><b>Neuer Stand</b><span class="band-lang"> · Erst speichern, was noch offen ist, dann neu laden</span></span><button ${kl("zeigen")}>Neu laden</button></div>`;
 // Ist gerade etwas in Arbeit: offenes Blatt, Fokus in einem Feld oder eine ungespeicherte Eingabe auf der Seite (Merker „geaendert“, anlauf.js)?
 function eingabeOffen() {
@@ -259,8 +292,10 @@ function neuZeichnen() {
   seitenCacheLeeren();
   if (["export", "sicherung", "sync"].includes(seitenName())) return;
   if (eingabeOffen()) { neuerStandHinweis(); return; }
-  api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(zeigen); return true;
+  api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(() => zeigen(false, true)); return true;
 }
+// Nach einem Sync, der etwas übernommen hat: die Stempeluhr neu holen (sie wandert seit Sync-Format 13 mit), dann die Seite; Rückgabe wie neuZeichnen.
+const uebernommenZeigen = () => { if (modulAn("stempel")) stempelAuffrischen(); return neuZeichnen(); };
 // Symbolleiste: Sync-Status (nur wenn ein Sync eingerichtet ist). Grün = synchronisiert, Rot = Fehler, Passwort nötig oder Konflikt.
 // Tippen synchronisiert; bei Rot geht es zur Seite „Synchronisieren“.
 let AB_ROT = false;
@@ -282,7 +317,30 @@ function sicherungSyncMerken(s) {
 function syncEingerichtet(s) {
   return !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github);
 }
+const SYNC_ALT_MS = 864e5;                                            // ab einem Tag ohne Sync steht die Zeit an der Wolke gelb
+// Zeit des letzten erfolgreichen Syncs für die Wolke: {text: "05:49" (heute) oder "15.12." (früher), alt: ab SYNC_ALT_MS}; null ohne Lauf, nach einem
+// Fehlschlag oder bei Rot (dort gälte eine Zeit als beruhigend, obwohl nichts hinausging).
+function syncZeitAnzeige(s, rot, jetzt = new Date()) {
+  const l = s?.letzter;
+  if (rot || !l?.zeit || l.ok === false) return null;
+  const t = new Date(Math.min(new Date(l.zeit), jetzt));                // eine nachgehende Uhr des Geräts zeigt höchstens jetzt (wie syncVorText)
+  if (Number.isNaN(t.getTime())) return null;
+  const text = t.toDateString() === jetzt.toDateString() ? t.toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"}) : t.toLocaleDateString("de-DE", {day: "2-digit", month: "2-digit"});
+  return {text, alt: jetzt - t >= SYNC_ALT_MS};
+}
+// Passt die Zeit z nicht in die Wolke b (vergrößerte Schrift des Systems, auch später), wird sie unsichtbar statt in den Nachbarknopf zu ragen; der Name
+// des Knopfs nennt den Stand weiter. Unsichtbar, nicht weg: Der Kasten behält seine Größe, sonst schaltete der Beobachter hin und her.
+function syncZeitEinpassen(b, z) {
+  const beobachter = new ResizeObserver(() => {
+    if (!z.isConnected) { beobachter.disconnect(); return; }                       // neu gezeichnete Wolke: diese Zeit ist weg
+    z.style.visibility = textBreite(z) > b.clientWidth ? "hidden" : "";
+  });
+  beobachter.observe(z);
+}
+// Breite des Texts im Element e (der Kasten ist so breit wie die Wolke, der Text darin zentriert und kann zu beiden Seiten überstehen).
+const textBreite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width; };
 // Zeichnet das Sync-Symbol (Wolke) in der Symbolleiste: Grün = synchronisiert, Rot = Fehler, Anmeldung oder Passwort nötig oder Konflikt, nur bei eingerichtetem Sync.
+// Darunter die Zeit des letzten Syncs (syncZeitAnzeige), gelb mit gelbem Punkt ab einem Tag; Tippen öffnet die Seite Synchronisieren.
 function syncSymbol(s, laeuft) {
   s = mitAblageFehler(s);
   if (Array.isArray(s?.wiederholen)) STAFFEL = s.wiederholen;
@@ -292,29 +350,21 @@ function syncSymbol(s, laeuft) {
   const l = s.letzter, anmeldung = s.server_anmeldung?.fehler, da = modulAn("abgleich") && !s.fern && (syncEingerichtet(s) || (PLATTFORM === "browser" && NETZ));
   b.hidden = !da; if (!da) return;
   AB_ROT = syncRot(s);                                            // ein anderes Ziel schlug fehl (Text fehler_text vom Dienst): auch rot
+  const zeit = syncZeitAnzeige(s, AB_ROT);
   b.innerHTML = sym("wolke");
-  b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l); b.classList.toggle("sync-laeuft", !!laeuft);
+  if (zeit) { const z = document.createElement("small"); z.className = "sync-zeit"; z.setAttribute("aria-hidden", "true"); z.textContent = zeit.text; b.append(z); syncZeitEinpassen(b, z); }
+  b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l); b.classList.toggle("sync-alt", !!zeit?.alt); b.classList.toggle("sync-laeuft", !!laeuft);
   b.title = laeuft ? "Synchronisieren läuft" : anmeldung ? `Synchronisieren: ${SERVER_ANMELDUNG_FEHLER[anmeldung] || SERVER_ANMELDUNG_FEHLER.anmeldung}` : s.konflikte.length ? `Synchronisieren: ${anzahl(s.konflikte.length, "Konflikt", "Konflikte")}, antippen zum Entscheiden`
     : l && l.gesperrt ? "Synchronisieren: Passwort nötig" : l && !l.ok ? "Synchronisieren fehlgeschlagen, antippen für Einzelheiten"
     : s.fehler_ziele?.length ? `${s.fehler_text || "Synchronisieren fehlgeschlagen."} Antippen für Einzelheiten`
-    : l ? `Synchronisiert ${zeitpunktText(l.zeit)}, antippen zum Synchronisieren` : "Noch nicht synchronisiert, antippen zum Synchronisieren";
+    : l ? `Synchronisiert ${zeitpunktText(l.zeit)}, antippen für den Stand` : "Noch nicht synchronisiert, antippen für den Stand";
   b.setAttribute("aria-label", b.title);
 }
 // Holt den Sync-Stand und zeichnet das Symbol.
 async function syncSymbolLaden() { try { syncSymbol(await api("GET", "/abgleich")); } catch (e) {} }
-const SYNC_FERTIG = "Synchronisiert.";
-// Tippen auf die Wolke: Bei Rot geht es zur Seite „Synchronisieren“, sonst wird sofort synchronisiert.
-async function syncSymbolTippen() {
-  if (AB_ROT) { location.hash = "#/sync"; return; }
-  const b = $("#sync-symbol"); b.classList.add("sync-laeuft"); b.setAttribute("aria-busy", "true");
-  let ok = true;
-  try {
-    if (PLATTFORM === "browser") { await githubSync(true); if (!KEINE_ABLAGE) await netzSync(); }
-    else if ((await api("POST", "/abgleich/jetzt", {})).letzter?.uebernommen) neuZeichnen();
-  } catch (e) { ok = false; toastFehler(e.message); }
-  b.classList.remove("sync-laeuft"); b.removeAttribute("aria-busy"); await syncSymbolLaden();
-  if (ok && !AB_ROT) toast(SYNC_FERTIG);                               // sonst hörte der Screenreader nur, dass es läuft, aber nie das Ende
-}
+// Tippen auf die Wolke: zeigt den Stand auf der Seite „Synchronisieren“ (dort „Jetzt synchronisieren“); vorher synchronisierte es sofort, den Stand sah
+// man am Handy aber nie (nur als Tooltip).
+function syncSymbolTippen() { location.hash = "#/sync"; }
 // Desktop, Android, Server: Beim Zurückkehren in die App sofort synchronisieren (die Automatik im Hintergrund läuft nur alle 15 Minuten)
 let ZURUECK_ZULETZT = 0;
 // Beim Zurückkehren in die App synchronisieren (höchstens einmal je Minute) und die Seite bei neuem Stand neu zeichnen. Nicht in der Demo: Dort lehnt
@@ -327,7 +377,7 @@ async function beimZurueckkommen(stand = null) {
     ZURUECK_ZULETZT = Date.now();
     try {
       s ??= await api("GET", "/abgleich");
-      if (s.auto && !s.fern && !(DEMO || await api("GET", "/demo")).aktiv) { s = null; syncSymbol(await api("POST", "/abgleich/jetzt", {automatik: true})); }   // Stand danach neu holen: neu zeichnet seiteAktuellHalten, wenn er sich geändert hat
+      if (s.auto && s.passwort && s.sync_eingerichtet && !s.fern && !(DEMO || await api("GET", "/demo")).aktiv) { s = null; syncSymbol(await api("POST", "/abgleich/jetzt", {automatik: true})); }   // Stand danach neu holen: neu zeichnet seiteAktuellHalten, wenn er sich geändert hat
     } catch (e) { /* ohne Verbindung: später noch einmal */ }
   }
   seiteAktuellHalten(s);
@@ -339,12 +389,70 @@ async function seiteAktuellHalten(stand = null) {
   if (document.hidden || !modulAn("abgleich")) return;
   try {
     const s = stand || await api("GET", "/abgleich"); syncSymbol(s);
-    const neu = STAND !== null && s.stand !== STAND;
-    if (neu && modulAn("stempel")) stempelAuffrischen();               // auch bei offenem Blatt: „Gehen“ auf einem anderen Gerät löscht die Erinnerung der Android-Hülle
-    if (neu && !neuZeichnen()) return;                                  // erst als gesehen merken, wenn neu gezeichnet ist
+    const neu = STAND !== null && s.stand !== STAND, eigene = Date.now() < EIGENE_AENDERUNG_BIS;
+    if (s.stand !== STAND) EIGENE_AENDERUNG_BIS = 0;
+    if (neu && !eigene && !uebernommenZeigen()) return;                            // auch bei offenem Blatt: „Gehen“ auf einem anderen Gerät löscht die Erinnerung der Android-Hülle; erst als gesehen merken, wenn neu gezeichnet ist
     STAND = s.stand;
   } catch (e) { /* ohne Verbindung: später noch einmal */ }
 }
+let SERVER_LISTE = null;                                                // Abdruck der Liste der eigenen Ablage beim letzten Blick (serverListePruefen)
+let SERVER_OHNE_LISTE = false;                                          // die Ablage lehnt ab (Sync aus, 4xx): bis zum Neuladen nicht mehr fragen
+// Server-Oberfläche, sichtbar, alle SEITE_TAKT: holt nur die Liste der eigenen Ablage (Namen und Summen). Hat seit dem letzten Blick ein Gerät etwas
+// abgelegt, synchronisiert der Server sofort; seine Automatik fragte die Ablage sonst erst nach 15 Minuten. Neu zeichnet danach seiteAktuellHalten.
+// Nicht in der Demo (dort lehnt der Dienst den Sync ab) und nicht beim ersten Blick (nur merken).
+async function serverListePruefen() {
+  if (PLATTFORM !== "server" || SERVER_OHNE_LISTE || document.hidden || DEMO?.aktiv || !modulAn("abgleich") || !syncErlaubt() || ohneNetz()) return;
+  try {
+    const r = await fetch("api/ablage", {cache: "no-store", signal: netzFrist()});
+    if (!r.ok) { SERVER_OHNE_LISTE = r.status < SERVERFEHLER_AB; return; }   // sonst stünde alle 90 s ein Fehler in der Konsole
+    const abdruck = ablageAbdruck((await r.json()).dateien, ""), neu = SERVER_LISTE !== null && abdruck !== SERVER_LISTE;
+    SERVER_LISTE = abdruck;
+    if (neu) syncSymbol(await api("POST", "/abgleich/jetzt", {automatik: true}));
+  } catch (e) { /* ohne Verbindung oder ohne Ablage: der nächste Takt */ }
+}
+// Sofort-Sync (Entscheidung des Entwicklers 16.12.2026): Hält bei sichtbarer Seite genau eine Anfrage an pfad offen (Server: api/stand/warten,
+// Web-App vom eigenen Server: die Ablage). Der Server antwortet bei einer Änderung sofort, sonst nach 25 s, nur mit dem neuen Kennzeichen; hat es
+// sich geändert, läuft beiAenderung. Fehler (Plätze belegt, Serverfehler, kein Netz): erst nach SEITE_TAKT wieder, bis dahin hält der Takt die
+// Seite aktuell; eine Abweisung (4xx außer 429) beendet das Warten bis zum Neuladen (sonst stünde alle 90 s ein Fehler in der Konsole).
+// Verborgen, ohne Netz, ohne Modul „Synchronisieren“ oder ohne erlaubt() endet die Schleife; beimSichtwechsel startet sie neu.
+// wartenAbbrechen beendet die offene Anfrage still (Ende der Schleife ohne Pause); der Server gibt ihren Platz sofort frei (wecker.getrennt),
+// bei vollen Plätzen verdrängt die nächste Anfrage die älteste.
+async function sofortWarten(pfad, beiAenderung, erlaubt = () => true) {
+  if (WARTEN_LAEUFT) return;
+  WARTEN_LAEUFT = true;
+  let stand = null;
+  try {
+    while (!WARTEN_AUS && !WARTEN_VERLASSEN && !document.hidden && !ohneNetz() && modulAn("abgleich") && erlaubt()) {
+      const beginn = Date.now();
+      let pause = WARTEN_ABSTAND_MS;
+      WARTEN_ABBRUCH?.abort(WARTEN_ENDE);
+      const abbruch = WARTEN_ABBRUCH = new AbortController(), frist = AbortSignal.timeout?.(WARTEN_FRIST_MS);
+      frist?.addEventListener("abort", () => abbruch.abort(frist.reason), {once: true});   // statt AbortSignal.any: fehlt in älteren WebViews
+      try {
+        const r = await fetch(stand === null ? pfad : pfad + "?seit=" + encodeURIComponent(stand), {cache: "no-store", signal: abbruch.signal});
+        if (!r.ok && r.status < SERVERFEHLER_AB && r.status !== ZU_VIELE) { WARTEN_AUS = true; return; }
+        if (!r.ok) pause = SEITE_TAKT;
+        else { const neu = (await r.json()).stand; if (stand !== null && neu !== stand) await beiAenderung(); stand = neu; }
+      } catch (e) { if (abbruch.signal.reason === WARTEN_ENDE) break; pause = SEITE_TAKT; }
+      await new Promise(ok => setTimeout(ok, Math.max(0, pause - (Date.now() - beginn))));
+    }
+  } finally { WARTEN_LAEUFT = false; }
+}
+// Bricht die offene Warte-Anfrage ab (Seite verborgen oder verlassen); ohne offene Anfrage folgenlos.
+function wartenAbbrechen() { WARTEN_ABBRUCH?.abort(WARTEN_ENDE); }
+// Seite verlassen: bricht ab und startet keine neue Anfrage mehr, auch wenn pagehide in die Pause zwischen zwei Anfragen fällt.
+function wartenVerlassen() { WARTEN_VERLASSEN = true; wartenAbbrechen(); }
+// Startet sofortWarten jetzt und bei jedem Zurückkommen in die App (auch aus dem bfcache, dort ohne Sichtwechsel); verborgen oder beim Verlassen
+// der Seite bricht die offene Anfrage ab; der Server gibt ihren Platz sofort frei, bei vollen Plätzen verdrängt die nächste
+// Anfrage die älteste. Nach dem Verlassen startet erst die Rückkehr aus dem bfcache wieder.
+function sofortWartenAn(pfad, beiAenderung, erlaubt) {
+  sofortWarten(pfad, beiAenderung, erlaubt);
+  addEventListener("pagehide", wartenVerlassen);
+  addEventListener("pageshow", e => { if (e.persisted) { WARTEN_VERLASSEN = false; sofortWarten(pfad, beiAenderung, erlaubt); } });
+  beimSichtwechsel(() => document.hidden ? wartenAbbrechen() : sofortWarten(pfad, beiAenderung, erlaubt));
+}
+// Server, Desktop, Android: was der Takt der sichtbaren Seite tut (neue Dateien an der Ablage synchronisieren, bei neuem Stand neu zeichnen).
+async function seiteNeuPruefen() { await serverListePruefen(); seiteAktuellHalten(); }
 // Staffel nach einem Fehlschlag, der von selbst vergeht, in Sekunden: kommt aus dem Rechenkern (sync.WIEDERHOLEN_NACH), damit alle Fassungen gleich warten.
 let STAFFEL = [];
 // Plant nach einem Fehlschlag aufgabe nach dem nächsten Schritt der Staffel (höchstens ein Zeitgeber); nach dem letzten Schritt übernimmt der normale
@@ -364,15 +472,16 @@ const WIEDERHOLEN_KENNUNG = "wiederholen";
 const autoLokal = () => speicher.l("ho_abgleich_auto", "1") !== "0";
 // Eigenständige Web-App: Synchronisiert mit dem GitHub-Repo, wenn eingerichtet und ein Passwort da ist; bei Änderungen wird neu gezeichnet.
 // manuell (nur true zählt): „Jetzt synchronisieren“ geht auch mit Automatik aus und schließt ein offenes Rückgängig; sonst wartet der Dienst wie die Automatik.
-async function githubSync(manuell) {
+// verborgen (nur true zählt): auch bei verborgener Seite (vorDemVerbergen); der Takt ruht sonst, solange die App verborgen ist.
+async function githubSync(manuell, verborgen) {
   manuell = manuell === true;
   // NETZ: Web-App vom eigenen Server; ihr Rechenkern erreicht GitHub nicht (server.WORKER_CSP), ein Versuch hinge in der Staffel fest
-  if ((document.hidden && !LETZTER_OFFEN) || NETZ || !syncErlaubt() || (!manuell && (!autoLokal() || ohneNetz()))) return;
+  if ((document.hidden && !LETZTER_OFFEN && verborgen !== true) || NETZ || !syncErlaubt() || (!manuell && (!autoLokal() || ohneNetz()))) return;
   try {
     const s = await api("GET", "/abgleich");
     if (!s.github || !s.passwort) return;
     const n = await api("POST", "/abgleich/jetzt", manuell ? {} : {automatik: true});
-    if (n.letzter && n.letzter.uebernommen) neuZeichnen();
+    if (n.letzter && n.letzter.uebernommen) uebernommenZeigen();
     syncSymbol(n);
     githubNochmal(n.unerreicht === true, STAFFEL);                       // GitHub gerade nicht erreichbar (die Automatik bleibt dann still)
     return syncOk(n);
@@ -382,6 +491,7 @@ async function githubSync(manuell) {
 const syncOk = s => !!s && !(s.letzter && s.letzter.ok === false);
 // Nach jeder Änderung kurz warten (mehrere Änderungen hintereinander ergeben einen Sync), dann synchronisieren. Desktop, Android und Server machen das selbst.
 let BALD = 0;
+let LAUFEND_STAND = "";                                                 // laufende Minuten/Konto beim letzten Zeichnen der laufenden Werte (sekundenTakt, anlauf.js)
 // Eigenständige Web-App: Plant den Sync 5 Sekunden nach der letzten Änderung (mehrere Änderungen ergeben einen Sync).
 function syncBald() {
   if (PLATTFORM !== "browser" || !autoLokal()) return;
@@ -389,9 +499,20 @@ function syncBald() {
   BALD = setTimeout(syncNachAenderung, SYNC_BALD_MS);
 }
 // Sync nach einer Änderung; solange Rückgängig offen ist, später noch einmal (wie die Automatik von Desktop und Server: kein Stand geht hinaus, den Rückgängig zurücknimmt).
-function syncNachAenderung() {
+// verborgen: true auch bei verborgener Seite (vorDemVerbergen).
+function syncNachAenderung(verborgen = false) {
+  BALD = 0;
   if (rueckId) return syncBald();
-  githubSync(); if (!KEINE_ABLAGE) netzSync();
+  githubSync(false, verborgen === true); if (!KEINE_ABLAGE) netzSync();
+}
+// Web-App wird verborgen (Handy gesperrt, andere App) oder verlassen: Eine wartende Änderung oder ein offenes Rückgängig geht sofort hinaus. Im Hintergrund
+// hält der Browser Zeitgeber an; „Gehen“ vor dem Sperren erreichte die anderen Geräte sonst erst beim nächsten Öffnen. Rückgängig endet dafür
+// (das Ende erfährt der Dienst vor dem Sync, sonst wartete er). ev: visibilitychange oder pagehide (dort ist die Seite manchmal noch sichtbar).
+async function vorDemVerbergen(ev) {
+  if (PLATTFORM !== "browser" || !autoLokal() || !(ev?.type === "pagehide" || document.hidden) || !(BALD || rueckId)) return;
+  clearTimeout(BALD); BALD = 0;
+  if (rueckId) await rueckSchliessen(true);
+  syncNachAenderung(true);
 }
 // Eigenständige Web-App: Gleicht beim Öffnen, alle 15 Minuten und beim Zurückkehren in die App mit GitHub ab.
 function githubAutomatik() {
@@ -408,12 +529,28 @@ const SYNC_PASSWORT_ALT_MIN = 8;                                // bis 10.12.202
 const KURZ_PRUEFEN_MAX = 4;                                    // so viele Sync-Dateien prüft der Kern für ein kurzes Passwort (wie sicherung.KURZ_PRUEFEN_MAX)
 const HANDY_CODE_MINUTEN = 10;                                 // Code im QR für 8794 (wie anschluesse.HANDY_CODE_DAUER), für die Hilfe
 const HANDY_TAGE = 7;                                          // Handy-Zugang gleitend (wie anschluesse.HANDY_COOKIE_DAUER), für die Hilfe
+const HANDY_HOECHST_TAGE = 30;                                 // Handy-Zugang höchstens ab dem Scannen (wie anschluesse.HANDY_HOECHSTDAUER), für die Hilfe
 let NETZ = false, netzLaeuft = false, KEINE_ABLAGE = false, ABLAGE_FEHLER = "";
+let NETZ_NOCHMAL = false;                                       // ein Auslöser kam, während netzSync lief: danach einmal nachholen
+let NETZ_EIGENE = "", NETZ_LISTE = "";                          // Name der eigenen Sync-Datei und Abdruck der fremden nach dem letzten Lauf (ablageListePruefen)
 const ABLAGE_ABGELEHNT = "Der Speicherort hat die Datei abgelehnt. Bitte das Passwort prüfen.";
+const ABLAGE_ANMELDUNG = "Anmeldung beim Server abgelaufen. Bitte neu anmelden.";
+// Weg zur Anmeldung: die Seite des Servers über der Web-App (…/mobil/). Neu laden ginge nicht, das Dienst-Skript liefert die App dann aus dem Gerät.
+const ANMELDE_SEITE = "../";
+// Die Ablage antwortet 401 vom Anmeldedienst (Kopf an jeder seiner 401): Die Sitzung ist abgelaufen, der Server ist aber da.
+const ablageAbgelaufen = r => r.status === 401 && !!r.headers.get(KOPF_DIENST);
+// Abdruck der Liste der Ablage ohne die eigene Datei (Namen und Summen, sortiert): ändert sich nur, wenn ein anderes Gerät etwas abgelegt oder entfernt hat.
+const ablageAbdruck = (liste, eigene) => (liste || []).filter(d => d.name !== eigene).map(d => d.name + ":" + d.summe).sort().join("|");
 // Text zur Abweisung der eigenen Datei (403): der Text der Ablage, ohne lesbaren Text der eigene.
 const ablageFehlerText = async antwort => { const f = (await antwort.json().catch(() => ({}))).fehler; return typeof f === "string" && f ? f : ABLAGE_ABGELEHNT; };
 // Legt eine Abweisung durch die Ablage über den Stand der App: Die App meldet ok, denn den Nachweis prüft erst die Ablage beim Ablegen.
-const mitAblageFehler = s => ABLAGE_FEHLER && s?.letzter ? {...s, letzter: {...s.letzter, ok: false, fehler: ABLAGE_FEHLER}} : s;
+// Ohne letzten Lauf (etwa Anmeldung schon vor dem ersten Sync abgelaufen) als Fehler eines Ziels: Die Wolke wird rot, die Seite nennt den Text.
+// ablage_anmeldung: Die Anmeldung beim Server ist abgelaufen; die Seite Synchronisieren bietet dann den Weg zur Anmeldung.
+function mitAblageFehler(s) {
+  if (!ABLAGE_FEHLER || !s) return s;
+  const mehr = ABLAGE_FEHLER === ABLAGE_ANMELDUNG ? {ablage_anmeldung: true} : {};
+  return s.letzter ? {...s, ...mehr, letzter: {...s.letzter, ok: false, fehler: ABLAGE_FEHLER}} : {...s, ...mehr, fehler_text: ABLAGE_FEHLER, fehler_ziele: ["ablage"]};
+}
 // SHA-256 eines Blobs als Hex-Text (zum Vergleich der Sync-Dateien).
 const hexSumme = async blob => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())), b => b.toString(16).padStart(2, "0")).join("");
 // Holt eine Datei der Ablage. Die Zufallszahl geht immer mit: Ohne Nachweis (kein Passwort) meldet die Ablage dann „Passwort eingeben“ statt
@@ -441,22 +578,27 @@ async function netzBelege(passwort) {
   return belege;
 }
 // Eigenständige Web-App vom eigenen Server (…/mobil/): Tauscht verschlüsselte Sync-Dateien über dessen Ablage. Liest neue Dateien anderer Geräte ein,
-// legt die eigene Datei ab, wenn sie sich geändert hat, und liefert den Stand der App (null ohne Ablage oder Verbindung).
+// legt die eigene Datei ab, wenn sie sich geändert hat, und liefert den Stand der App mit der Zahl übernommener Änderungen in neu (null ohne Ablage
+// oder Verbindung). Ein Aufruf während eines Laufs wird danach einmal nachgeholt.
 async function netzSync(passwort) {
-  if (PLATTFORM !== "browser" || !EIGEN || netzLaeuft || !syncErlaubt() || ohneNetz()) return null;
+  if (PLATTFORM !== "browser" || !EIGEN || !syncErlaubt() || ohneNetz()) return null;
   if (aufPages()) return null;                                 // GitHub Pages hat keine Ablage: nie fragen, auch nicht beim ersten Mal (sonst 404)
+  if (netzLaeuft) { NETZ_NOCHMAL = true; return null; }
   netzLaeuft = true;
   try {
     const r = await fetch(ABLAGE, {cache: "no-store", signal: netzFrist()});
+    if (ablageAbgelaufen(r)) { NETZ = true; ABLAGE_FEHLER = ABLAGE_ANMELDUNG; syncSymbolLaden(); return null; }   // vorher still: Die Wolke blieb grün
     if (!r.ok) { NETZ = false; KEINE_ABLAGE = r.status === 404; netzNochmal(r.status >= SERVERFEHLER_AB, STAFFEL); return null; }
     const ablage = await r.json(), liste = ablage.dateien;
     NETZ = true;
+    if (ABLAGE_FEHLER === ABLAGE_ANMELDUNG) ABLAGE_FEHLER = "";                  // wieder angemeldet
     if (!(await api("GET", "/abgleich")).passwort) return null;                  // erst das Passwort festlegen
     const pw = passwort || "", gesehen = JSON.parse(speicher.l("ho_ablage", "{}"));
     let s = await api("POST", "/abgleich/jetzt", {passwort: pw});               // die eigene Datei auf den neuesten Stand bringen
     const eigene = await fetch("api/abgleich/datei"), name = (/filename="([^"]+)"/.exec(eigene.headers.get("Content-Disposition") || "") || [])[1];
     if (!eigene.ok || !name) return null;
     let neues = 0, leseFehler = "";
+    NETZ_EIGENE = name;
     const offen = liste.filter(d => d.name !== name && gesehen[d.name] !== d.summe);
     // Lese-Nachweis (seit 10.12.2026): rechnet die App für alle offenen Dateien in einer Anfrage; ohne Zufallszahl (ältere Ablage) liest sie ohne
     const zufall = ablage.nachweis?.zufall, lese = zufall && offen.length ? (await api("POST", "/abgleich/nachweis", {ablage: ablage.nachweis, passwort: pw, lesen: offen.map(d => d.name)})).nachweise : {};
@@ -481,14 +623,30 @@ async function netzSync(passwort) {
     } else ABLAGE_FEHLER = "";
     ABLAGE_FEHLER = ABLAGE_FEHLER || leseFehler;
     speicher.s("ho_ablage", JSON.stringify(gesehen));
-    if (neues) neuZeichnen();
+    NETZ_LISTE = ablageAbdruck(liste, name);
+    if (neues) uebernommenZeigen();
     if (s.letzter_offen && !LETZTER_OFFEN) s = await api("POST", "/abgleich/abmelden", {});   // allein übrig: Die Abmeldung liegt jetzt in der Ablage
     s = mitAblageFehler(s);
     syncSymbol(s);
     netzNochmal(false, STAFFEL);
-    return s;
+    return {...s, neu: neues};
   } catch (e) { netzNochmal(true, STAFFEL); return null; }                        // ohne Verbindung: nach der Staffel noch einmal
-  finally { netzLaeuft = false; }
+  finally {
+    netzLaeuft = false;
+    if (NETZ_NOCHMAL) { NETZ_NOCHMAL = false; if (autoLokal() && !rueckId) netzSync(); }   // wie der Takt: nicht bei offenem Rückgängig
+  }
+}
+// Web-App vom eigenen Server: Warten auf die Ablage lohnt nur, wenn ablageListePruefen danach synchronisieren dürfte (wie dort).
+const ablageWartenErlaubt = () => !!NETZ_EIGENE && syncErlaubt() && autoLokal();
+// Sichtbare Web-App vom eigenen Server, alle SEITE_TAKT: holt nur die Liste der Ablage (Namen und Summen) und synchronisiert nur, wenn ein anderes Gerät seit
+// dem letzten Lauf etwas abgelegt oder entfernt hat oder die Anmeldung gerade abgelaufen ist. Erst nach einem ersten vollständigen Lauf (eigener Name bekannt).
+async function ablageListePruefen() {
+  if (document.hidden || netzLaeuft || !NETZ_EIGENE || !syncErlaubt() || !autoLokal() || rueckId || ohneNetz()) return;
+  try {
+    const r = await fetch(ABLAGE, {cache: "no-store", signal: netzFrist()});
+    const anders = ablageAbgelaufen(r) ? ABLAGE_FEHLER !== ABLAGE_ANMELDUNG : r.ok && ablageAbdruck((await r.json()).dateien, NETZ_EIGENE) !== NETZ_LISTE;
+    if (anders) netzSync();
+  } catch (e) { /* ohne Verbindung: der nächste Takt */ }
 }
 // Netz wieder da (Ereignis „online“, anlauf.js): sofort synchronisieren, ohne die Minute der Drossel und ohne die Staffel abzuwarten.
 // Web-App mit GitHub und der Ablage des Servers, die anderen Fassungen wie beim Zurückkehren in die App.
@@ -507,6 +665,8 @@ async function netzAutomatik() {
   if (autoLokal() && !KEINE_ABLAGE) await netzSync();
   if (KEINE_ABLAGE) return;                                    // von GitHub Pages geladen: Dort gibt es keine Ablage, also auch nichts zu fragen
   setInterval(() => { if (autoLokal() && !rueckId) netzSync(); }, SYNC_TAKT);            // netzSync schließt sonst ein offenes Rückgängig
+  setInterval(ablageListePruefen, SEITE_TAKT);                 // sichtbar: nur die Liste, abgeglichen wird bei einer Änderung
+  sofortWartenAn(ABLAGE + "/warten", ablageListePruefen, ablageWartenErlaubt);   // sofort, Rückfall: der Takt
   zurueckGedrosselt(() => { if (autoLokal() && !rueckId) netzSync(); });
 }
 let ZUTUN_IDS = [];                                                     // Einträge der letzten Antwort: Der Live-Stand lässt weg, was die Karte schon sagt
@@ -525,7 +685,7 @@ async function syncStart() {
     if (modulAn("abgleich") && s.konflikte.length !== KONFLIKTE) { KONFLIKTE = s.konflikte.length; if (seitenName() === "start") zeigen(); }
   } catch (e) { /* ohne Verbindung: später noch einmal */ }
   // auch beim Öffnen, mit der eben geholten Antwort; das Ereignis nicht durchreichen (es wäre sonst der Stand)
-  if (PLATTFORM !== "browser") { setInterval(seiteAktuellHalten, SEITE_TAKT); beimSichtwechsel(() => beimZurueckkommen()); beimZurueckkommen(s); }
+  if (PLATTFORM !== "browser") { setInterval(seiteNeuPruefen, SEITE_TAKT); sofortWartenAn("api/stand/warten", seiteNeuPruefen); beimSichtwechsel(() => beimZurueckkommen()); beimZurueckkommen(s); }
 }
 // Hinter dem Anmeldedienst: Hat sich in diesem Browser eine andere Person angemeldet (Cookie ho_person, setzt der Anmeldedienst), die gemerkten Seiten
 // der vorigen verwerfen. Läuft beim Start vor dem ersten Zeichnen, damit nichts von der vorigen Person aufblitzt.
@@ -734,10 +894,21 @@ const seitenName = () => Object.hasOwn(SEITEN, hashTeile()[0]) && !navWeg(hashTe
 function demoVorLaden(name) {
   return DEMO || name === "start" ? null : api("GET", "/demo").then(d => { DEMO = d; }, () => { DEMO = {}; });
 }
+// Schreibt html in #inhalt und beschriftet es. nurBeiAenderung: Ist html gleich dem zuletzt geschriebenen und hat seitdem niemand den Inhalt ersetzt
+// (erstes Kind dasselbe; Band „Neuer Stand“, Platzhalter und Fehlerseite ersetzen es), bleibt die Seite stehen: kein Neuaufbau, Fokus, Scroll und Auswahl
+// bleiben. Rückgabe: true, wenn geschrieben.
+function inhaltSetzen(html, nurBeiAenderung) {
+  const inhalt = $("#inhalt");
+  if (nurBeiAenderung && html === inhaltSetzen.html && inhaltSetzen.erstes && inhalt.firstChild === inhaltSetzen.erstes) return false;
+  inhalt.innerHTML = html; beschriften(inhalt);
+  inhaltSetzen.html = html; inhaltSetzen.erstes = inhalt.firstChild;
+  return true;
+}
 // Baut die Seite zur aktuellen Adresse (#/seite/…): Titel, Navigation, sofort die gemerkte Fassung, dann mit frischen Daten. Nur die jüngste Anforderung
 // darf die Seite füllen. Ohne Verbindung bleibt der letzte Stand mit Hinweis stehen.
 // nurVorschau: nur Kopf und gemerkte Seite zeichnen, ohne Abfragen (Start der Web-App, solange der Rechenkern lädt; anlauf.js).
-async function zeigen(nurVorschau = false) {
+// nurBeiAenderung: Neuzeichnen im Hintergrund (neuZeichnen); gleiches HTML lässt die Seite stehen (inhaltSetzen).
+async function zeigen(nurVorschau = false, nurBeiAenderung = false) {
   adresseUmstellen();
   nachtragVergessen(location.hash);
   const demoLaden = nurVorschau ? null : demoVorLaden(seitenName());
@@ -779,16 +950,29 @@ async function zeigen(nurVorschau = false) {
   }
   quoteLiveStand = null;                                             // jede Seite meldet selbst, was sie live zeigt (bausteine/quote_ampel.js)
   if (nurVorschau) return;
-  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; delete $("#inhalt").dataset.geaendert; vorschauEnde(); $("#inhalt").innerHTML = baender() + reiterHuelle(html); beschriften($("#inhalt")); scrollTo(0, y); seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
+  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; vorschauEnde(); if (inhaltSetzen(baender() + reiterHuelle(html), nurBeiAenderung)) { delete $("#inhalt").dataset.geaendert; LAUFEND_STAND = ""; scrollTo(0, y); seiteMerken(merk, demoBanner() + html); } else if (!speicher.l(merk, "")) seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
   catch (e) {
     if (mein !== zeigenZaehler) return;
     if (!e.ohneNetz && !e.status) fehlerMerken(e.message);          // Fehler beim Zeichnen der Seite (Meldungen des Dienstes tragen einen Status)
     const alt = e.ohneNetz ? speicher.l(merk, "") : "";               // ohne Verbindung: die zuletzt gesehene Fassung bleibt stehen, klar gekennzeichnet
     OHNE_NETZ = !!e.ohneNetz; delete $("#inhalt").dataset.geaendert; vorschauEnde();
-    $("#inhalt").innerHTML = alt ? OHNE_NETZ_BAND + reiterHuelle(alt) : reiterHuelle(meldung(e.message) + fehlerKnoepfe(e, name));
+    $("#inhalt").innerHTML = alt ? OHNE_NETZ_BAND + reiterHuelle(alt) : reiterHuelle(fehlerTitel() + meldung(seitenFehlerText(e)) + fehlerKnoepfe(e, name));
     if (alt) beschriften($("#inhalt"));
   }
   document.body.classList.add("gestartet"); window.startEnde?.();   // erste Seite steht: der Ladekreis gilt nur bis hierher, Kopf und Leisten ab hier (browserpruefung.js)
+}
+const FEHLER_SEITE_TEXT = "Die Seite ließ sich gerade nicht anzeigen. Bitte „Neu versuchen“ tippen.";
+const FEHLER_SEITE_TITEL = "Seite nicht angezeigt";
+// Überschrift der Fehlerseite, nur für Screenreader: Die Spalte #tag-daneben bleibt mit ungesicherten Eingaben stehen, ihre h3 braucht eine h2 davor.
+function fehlerTitel() {
+  return `<h2 class="sr">${FEHLER_SEITE_TITEL}</h2>`;
+}
+// Text der Fehlerseite zum Fehler e: Meldungen des Dienstes (Status) und „Keine Verbindung“ sind geprüfte deutsche Texte und bleiben;
+// ein Programmfehler beim Zeichnen zeigt nur einen festen Text, die technische Meldung geht in die Konsole (keine internen Details auf der Seite).
+function seitenFehlerText(e) {
+  if (e.status || e.ohneNetz) return e.message;
+  console.error(e);
+  return FEHLER_SEITE_TEXT;
 }
 // Knopf „Neu laden“ auf der Fehlerseite, nur wenn die App nicht bereit ist (503 vom Dienst-Skript, Rechenkern hängt): Ein neuer Start hilft dann, „Zum Live-Stand“ nicht.
 const NICHT_BEREIT_STATUS = 503;
@@ -922,6 +1106,10 @@ function tastaturBeobachten() {
 function ueberschriftFokus(h, o = {}) { h?.focus({...o, focusVisible: tastaturZuletzt}); }
 // Leer-Zustand einer Liste oder Karte („Keine.“, „Noch nichts geplant.“); tag p, wo er in einem Absatz-Fluss steht.
 const leerHtml = (text, tag = "div") => `<${tag} class="leer">${text}</${tag}>`;
+// Zeitraum ganz vor dem Erfassungsbeginn (GET /jahr, /urlaub, /krank, /steuer, /monat, /woche, Feld vor_erfassung_ab als JJJJ-MM-TT): Jahr, Urlaub, Sondertage,
+// Krank und Steuer zeigen nur diesen Satz statt Zahlen und Konten; Monat und Woche zeigen ihn über den Tagen (zum Nachtragen) statt der Kennzahlen.
+const VOR_ERFASSUNG_SATZ = "Vor dem Erfassungsbeginn ({datum}) – hier gibt es noch nichts zu zählen.";
+const vorErfassungHtml = ab => leerHtml(esc(VOR_ERFASSUNG_SATZ.replace("{datum}", de(ab))));
 // Auswahl mit Etikett und Knopf zum laufenden Zeitraum (Export): werte [[Wert, Text]], wechsel der Name aus WECHSEL, heute das kl(…) des Knopfs, was der Zeitraum
 // („aktueller Monat“; groß geschrieben die Aufschrift, UX-Prüfung 05.12.2026: zweimal „Heute“ war nicht zu unterscheiden), mehr weitere Attribute des Felds.
 const auswahlHeute = (id, etikett, werte, gewaehlt, wechsel, heute, was, mehr = "") => `<label for="${id}">${esc(etikett)}</label><div class="feld-heute"><select id="${id}" data-wechsel="${wechsel}"${mehr}>${werte.map(([w, t]) => `<option value="${w}"${w === gewaehlt ? " selected" : ""}>${esc(t)}</option>`).join("")}</select><button type="button" class="heute-knopf" ${heute}>${esc(was.charAt(0).toUpperCase() + was.slice(1))}</button></div>`;

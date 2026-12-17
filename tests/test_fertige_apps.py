@@ -45,6 +45,12 @@ class ReadmeVerweistAufsWiki(unittest.TestCase):
         zeile = fertige_apps.nas_zeile(__file__)
         self.assertIn(fertige_apps.WIKI, zeile)
 
+    def test_liesmich_nennt_update_ehrlich(self):
+        """Datenschutz-Satz der LIESMICH nennt Takt (30 Tage, täglich), Laden von github.com und Signatur (update.py)."""
+        quelle = open(fertige_apps.__file__, encoding="utf-8").read()
+        for teil in ("alle 30 Tage", "täglich", "lädt die App ihre Datei von github.com", "prüft die Signatur"):
+            self.assertIn(teil, quelle)
+
 
 @unittest.skipIf(fertige_apps is None or not os.path.isdir(WIKI_ORDNER), "nur mit lokalem Wiki")
 class WikiSeitenGibtEs(unittest.TestCase):

@@ -2,6 +2,7 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Seite „Export“ (M5): erste Karte „Teilen statt Herunterladen“, dann die Karte „Zeitraum“ mit der Wahl für alle Karten, je Export eine Karte mit Vorschau und Format-Knöpfen.
 const EXPORT_VORSCHAU = 5;                                       // Zeilen der Vorschau je Karte
+const EXPORT_ARBEITSTAG = "Arbeitstag";                           // Name der Art "" wie in der Suche (gewöhnlicher Arbeitstag)
 // Felder in exportWahl, die „Heute“ eines Felds zurücksetzt: Monat (j, m) und Jahr der Homeoffice-Übersicht und des Kalenders (nj).
 const EXPORT_HEUTE = {monat: ["j", "m"], nj: ["nj"]};
 const FORMATE_MONAT = [["PDF", "pdf"], ["Excel", "xlsx"], ["CSV", "csv"]];
@@ -37,25 +38,30 @@ function monatVorschau(tage) {
     .map(z => [`${z.tag}. ${z.wt}`, ...(einOrt() ? [] : [z.ho, z.dst]), z.ist_soll_min ? zeitText(z.ist_soll_min) : ARTEN[z.art] || ""]);
   return vorschauTabelle(einOrt() ? ["Tag", "Ist"] : ["Tag", "HO", "Büro", "Ist"], zeilen);
 }
-// Vorschau Homeoffice-Übersicht: die ersten Zeilen der Jahreswerte (wie auf dem Reiter Steuer).
+// Vorschau Homeoffice-Übersicht: die Pflichtzeilen mit denselben Texten und in derselben Reihenfolge wie PDF und Excel (bericht.uebersicht_zeilen).
 function uebersichtVorschau(s) {
-  return vorschauTabelle(["Angabe", "Wert"], [["HO-Quote im Jahr", s.quote], ["Tage im Homeoffice (nur HO)", s.ho_tage], ["Tage im Büro (auch mit HO am selben Tag)", s.dst_tage],
-    ["HO-Stunden", s.ho_stunden], ["Büro-Stunden", s.dst_stunden]]);
+  return vorschauTabelle(["Angabe", "Wert"], UEBERSICHT_ZEILEN.map(([feld, text]) => [text, s[feld]]));
 }
-// Vorschau Kalender: Zahl der Tage je Art im Jahr nj (nur Arten, die als Termin in den Kalender kommen).
-function kalenderVorschau(tage, nj) {
+// Zeilen der Kalender-Vorschau: Zahl der Tage je Art im Jahr nj, alle Arten, die als Termin in den Kalender kommen (die Datei hat sie auch alle).
+function kalenderZeilen(tage, nj) {
   const zahl = {};
   tage.filter(t => +t.datum.slice(0, 4) === nj && !KALENDER_OHNE.includes(t.art)).forEach(t => { zahl[t.art] = (zahl[t.art] || 0) + 1; });
-  return vorschauTabelle(["Art", "Tage"], Object.keys(ARTEN).filter(a => zahl[a]).slice(0, EXPORT_VORSCHAU).map(a => [ARTEN[a], zahl[a]]));
+  return Object.keys(ARTEN).filter(a => zahl[a]).map(a => [ARTEN[a], zahl[a]]);
 }
 // Karte Kalender eines Jahres (nj): Vorschau und die Knöpfe „In Kalender übernehmen“ und die Dateien (ICS) des Jahres und aller Jahre, benannt nach dem Format wie die anderen Karten.
+// Ohne Abwesenheit im Jahr ein Satz statt leerer Tabelle und ohne die Knöpfe des Jahres (seine Datei wäre leer); „ICS alle Jahre“ bleibt, solange
+// ein anderes Jahr Abwesenheiten hat. Ohne erlaubtes Format fehlt die Karte.
 function kalenderKarte(nj, tage) {
-  return exportKarte("ex-kal", "Kalender (Abwesenheiten)", kalenderVorschau(tage, nj),
-    exportKnoepfe([[`${nj} in Kalender übernehmen`, `api/kalender/${nj}.ics${ANSEHEN}`], [`ICS ${nj}`, `api/kalender/${nj}.ics`], ["ICS alle Jahre", "api/kalender.ics"]], "Kalender"));
+  const alleJahre = ["ICS alle Jahre", "api/kalender.ics"];
+  const knoepfe = exportKnoepfe([[`${nj} in Kalender übernehmen`, `api/kalender/${nj}.ics${ANSEHEN}`], [`ICS ${nj}`, `api/kalender/${nj}.ics`], alleJahre], "Kalender");
+  const zeilen = kalenderZeilen(tage, nj);
+  if (!knoepfe || zeilen.length) return exportKarte("ex-kal", "Kalender (Abwesenheiten)", vorschauTabelle(["Art", "Tage"], zeilen), knoepfe);
+  const gesamt = tage.some(t => !KALENDER_OHNE.includes(t.art)) ? exportKnoepfe([alleJahre], "Kalender") : "";
+  return karteMitTitel("ex-kal-t", "Kalender (Abwesenheiten)", leerHtml(`Keine Abwesenheiten in ${Number(nj)}.`) + gesamt);
 }
 // Vorschau „Alle erfassten Tage“: die ersten Zeilen der Datei (Datum, Art, Stunden aus Minuten).
 function alleVorschau(tage) {
-  return vorschauTabelle(["Datum", "Art", "Stunden"], tage.slice(0, EXPORT_VORSCHAU).map(t => [de(t.datum), ARTEN[t.art] || "", t.ho_minuten + t.dienststelle_minuten ? zeitText(t.ho_minuten + t.dienststelle_minuten) : ""]));
+  return vorschauTabelle(["Datum", "Art", "Stunden"], tage.slice(0, EXPORT_VORSCHAU).map(t => [de(t.datum), t.art ? ARTEN[t.art] || "" : EXPORT_ARBEITSTAG, t.ho_minuten + t.dienststelle_minuten ? zeitText(t.ho_minuten + t.dienststelle_minuten) : ""]));
 }
 // Erste Karte: Teilen statt Herunterladen (wo das Gerät es kann) und der Verweis auf den Monatsnachweis.
 function teilenKarte() {

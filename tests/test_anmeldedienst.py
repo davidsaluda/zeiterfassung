@@ -3,6 +3,7 @@
 import contextlib
 import email.message
 import errno
+import glob
 import hashlib
 import http.client
 import io
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import uuid
 import urllib.parse
@@ -25,6 +27,7 @@ from unittest import mock
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(WURZEL, "anmeldedienst"))
 import anmeldedienst  # noqa: E402
+import anmelde_weiterleitung  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
 from tests.testhilfen import freier_anschluss as frei  # noqa: E402
 
@@ -203,6 +206,75 @@ class AnmeldedienstTest(unittest.TestCase):
         """Meldet per JSON an wie über den eingetragenen Proxy mit HTTPS (X-Forwarded-Proto gilt nur von ihm) -> wie anmelden."""
         with mock.patch.object(cls.pf, "proxy", "127.0.0.1"):
             return cls.anmelden(benutzer, kopf={"X-Forwarded-Proto": "https"})
+
+    def test_sofort_sync_warten_durch_den_anmeldedienst(self):
+        """Sofort-Sync (16.12.2026): GET /api/stand/warten wartet durch den Anmeldedienst und wacht bei einer Änderung derselben Person auf;
+        ohne Sitzung erreicht die Anfrage die App nie; ein Geräte-Schlüssel gilt dort nicht (nur Liste und Sync-Dateien)."""
+        _, a, *_ = self.anmelden("anna")
+        status, _, text = self.anfrage("GET", "/api/stand/warten", sitzung=a)
+        self.assertEqual(status, 200, text)
+        stand = json.loads(text)["stand"]
+        threading.Timer(0.5, lambda: self.anfrage("PUT", "/api/tag", {"datum": "2031-05-06", "ho": "01:00"}, GLEICH, a)).start()
+        beginn = time.monotonic()
+        status, _, text = self.anfrage("GET", f"/api/stand/warten?seit={stand}", sitzung=a)
+        self.assertEqual(status, 200, text)
+        self.assertEqual(set(json.loads(text)), {"stand"})
+        self.assertNotEqual(json.loads(text)["stand"], stand)
+        self.assertLess(time.monotonic() - beginn, 15)                           # nicht erst nach der Frist (25 s)
+        self.assertNotEqual(self.anfrage("GET", f"/api/stand/warten?seit={stand}")[0], 200)
+        self.assertIsNone(anmeldedienst.ABLAGE_DATEI.fullmatch("/api/ablage/warten"))
+
+    def test_warten_ueber_der_grenze_sofort_mit_stand(self):
+        """Verbindungsgrenze (16.12.2026): Sind alle anmeldedienst.WARTE_GRENZE Warte-Plätze belegt, antwortet die echte App über den Anmeldedienst
+        sofort mit 200 und dem aktuellen Stand, statt einen Platz bis zur Frist (25 s) zu halten."""
+        _, a, *_ = self.anmelden("anna")
+        stand = json.loads(self.anfrage("GET", "/api/stand/warten", sitzung=a)[2])["stand"]
+        with mock.patch.object(self.pf.httpd, "warte_plaetze", threading.BoundedSemaphore(1)) as plaetze:
+            plaetze.acquire()
+            beginn = time.monotonic()
+            status, _, text = self.anfrage("GET", f"/api/stand/warten?seit={stand}", sitzung=a)
+        self.assertEqual((status, json.loads(text)), (200, {"stand": stand}))
+        self.assertLess(time.monotonic() - beginn, 5)                            # nicht erst nach der Frist
+
+    def stumme_weiterleitung(self, pfad):
+        """Leitet die Anfrage an pfad zu einem stummen Ersatz-Dienst auf 127.0.0.1 (antwortet nie) -> (Verbindung des Browsers, Event „Dienst sah
+        das Ende seiner Verbindung“). Umgeleitet wird nur in der Weiterleitung, nicht die Prüfung /health der Dienste."""
+        dienst = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(dienst.close)
+        ende = threading.Event()
+
+        def annehmen():
+            """Nimmt die weitergeleitete Anfrage an und liest bis zum Ende der Verbindung."""
+            v, _ = dienst.accept()
+            with v:
+                try:
+                    while v.recv(4096):
+                        pass
+                except OSError:
+                    pass
+            ende.set()
+        threading.Thread(target=annehmen, daemon=True).start()
+        echt = http.client.HTTPConnection
+        client = types.SimpleNamespace(**vars(http.client))
+        client.HTTPConnection = lambda host, port, **k: echt(host, dienst.getsockname()[1], **k)
+        p = mock.patch.object(anmelde_weiterleitung, "http", types.SimpleNamespace(client=client))
+        p.start()
+        self.addCleanup(p.stop)
+        _, a, *_ = self.anmelden("anna")
+        browser = echt("127.0.0.1", self.port, timeout=30)
+        self.addCleanup(browser.close)
+        browser.request("GET", pfad, headers={"Cookie": f"{anmeldedienst.SITZUNG_COOKIE}={a}"})
+        return browser, ende
+
+    def test_sofort_sync_abbruch_schliesst_die_weiterleitung(self):
+        """Bricht der Browser die Warte-Anfrage ab, schließt der Anmeldedienst die Verbindung zum Dienst der Person sofort (der gibt dann seinen
+        Platz frei); Gegenprobe: solange der Browser verbunden ist, bleibt sie offen."""
+        for pfad in ("/api/stand/warten?seit=1", "/api/ablage/warten?seit=0123456789abcdef"):
+            with self.subTest(pfad=pfad):
+                browser, ende = self.stumme_weiterleitung(pfad)
+                self.assertFalse(ende.wait(2.5), "Verbindung zum Dienst endet, obwohl der Browser noch wartet")
+                browser.close()
+                self.assertTrue(ende.wait(2.0), "Verbindung zum Dienst bleibt nach dem Abbruch offen")
 
     def test_daten_getrennt(self):
         """Ein Tag bei anna ist bei ben nicht zu sehen; der Schreibzugriff der App geht durch den Anmeldedienst."""
@@ -498,7 +570,7 @@ class AnmeldedienstTest(unittest.TestCase):
             self.assertIn(meldung, text)
             self.assertIn(f'value="{falsch.get("benutzer", "eva@example.org")}"', text)
             self.assertNotIn("Eva-Geheim", text)                                             # Passwörter bleiben nie stehen
-        with mock.patch.object(anmeldedienst, "MAX_PERSONEN", len(anmeldedienst.personen_lesen(self.liste))):
+        with mock.patch.object(anmeldedienst.anmelde_personen, "MAX_PERSONEN", len(anmeldedienst.personen_lesen(self.liste))):
             status, _, text = self.formular_senden("/neu", **felder)
             self.assertEqual(status, 400)
             self.assertIn(str(len(anmeldedienst.personen_lesen(self.liste))), text)
@@ -674,7 +746,7 @@ class KleinBasis(unittest.TestCase):
         with open(self.app, "w", encoding="utf-8") as f:
             f.write(DUMMY_APP)
         self.pf, self.ids = None, {}
-        self.enterContext(mock.patch.object(anmeldedienst, "ATTRAPPE", {**anmeldedienst.ATTRAPPE, "runden": TEST_RUNDEN}))   # wie die Personen; volle Runden prüft test_sicherheit_anmeldedienst.AttrappeTest
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_sitzungen, "ATTRAPPE", {**anmeldedienst.ATTRAPPE, "runden": TEST_RUNDEN}))   # wie die Personen; volle Runden prüft test_sicherheit_anmeldedienst.AttrappeTest
 
     def anlegen(self, benutzer, **angaben) -> str:
         """Legt eine Person mit Testpasswort (passwort=None: beim ersten Anmelden) an -> ihre ID."""
@@ -753,7 +825,7 @@ class ErsatzDiensteEnden(unittest.TestCase):
 
     def test_kein_ersatz_dienst_bleibt(self):
         """Startet die Fälle in einer eigenen Testklasse, merkt sich jeden Unterprozess und prüft danach, dass alle beendet sind."""
-        kinder, echt = [], anmeldedienst.subprocess.Popen
+        kinder, echt = [], anmeldedienst.anmelde_betrieb.subprocess.Popen
 
         def merken(*args, **kw):
             """Popen wie immer, den Prozess für die Prüfung merken."""
@@ -789,7 +861,7 @@ class ErsatzDiensteEnden(unittest.TestCase):
                 self.starten("anna")
                 self.starten()
 
-        with mock.patch.object(anmeldedienst.subprocess, "Popen", merken):
+        with mock.patch.object(anmeldedienst.anmelde_betrieb.subprocess, "Popen", merken):
             suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(k) for k in (StartDannFehler, ZweimalGestartet))
             suite.run(unittest.TestResult())
         self.assertGreaterEqual(len(kinder), 2)
@@ -809,7 +881,7 @@ class KleinTest(KleinBasis):
             geprueft.append(1)
             time.sleep(0.2)
             return echt(person, pw)
-        with mock.patch.object(anmeldedienst, "passwort_pruefen", langsam):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "passwort_pruefen", langsam):
             stati = self.parallel(20, lambda i: self.anfrage("POST", "/anmelden", {"kennung": self.ids["anna"], "passwort": f"falsch-{i}"}, GLEICH)[0])
         self.assertLessEqual(len(geprueft), anmeldedienst.Sperre.GRENZE + anmeldedienst.GLEICHZEITIG_RECHNEN - 1)
         self.assertEqual(set(stati), {401, 429})
@@ -1241,7 +1313,7 @@ class AdminTest(KleinBasis):
         wege = ["/anmeldedienst/admin/loeschen", "/anmeldedienst/admin/papierkorb/leeren", "/anmeldedienst/admin/papierkorb/zurueck",
                 "/anmeldedienst/admin/passwort-zuruecksetzen", "/anmeldedienst/admin/sperren", "/anmeldedienst/admin/neu-anlegen", "/anmeldedienst/admin/rolle",
                 "/anmeldedienst/admin/test-mail", "/anmeldedienst/admin/smtp", "/anmeldedienst/admin/smtp/passwort-entfernen", "/anmeldedienst/admin/smtp/aus",
-                "/anmeldedienst/admin/passwort-regeln",
+                "/anmeldedienst/admin/passwort-regeln", "/anmeldedienst/admin/einladung",
                 "/anmeldedienst/admin/anmeldesperre-aufheben"]
         daten = {"id": self.ids["anna"], "name": "x", "benutzer": "x-y", "gesperrt": True, "offen": False, "admin": False}
         for weg in wege:
@@ -1253,7 +1325,7 @@ class AdminTest(KleinBasis):
         self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf={"Sec-Fetch-Site": "cross-site"}, sitzung=a)[0], 403)
         self.assertEqual(self.anfrage("GET", "/anmeldedienst/personen", kopf=GLEICH)[0], 401)
         liste = self.personen(a)
-        self.assertEqual(set(liste), {"personen", "neu_anlegen_offen", "neu_anlegen_grund", "papierkorb", "mail_versand", "smtp_vorlagen", "smtp", "passwort_regeln", "anmeldesperren"})
+        self.assertEqual(set(liste), {"personen", "neu_anlegen_offen", "neu_anlegen_einladung", "einladungen", "neu_anlegen_grund", "papierkorb", "mail_versand", "smtp_vorlagen", "smtp", "passwort_regeln", "anmeldesperren"})
         self.assertEqual(liste["personen"][0], {"id": self.ids["anna"], "benutzer": "anna", "mail": "", "anzeige": "anna", "admin": True, "gesperrt": False,
                                                 "passwort_offen": False, "geraete": 0, "mail_bestaetigt": False})
         self.assertEqual(liste["personen"][1]["admin"], False)
@@ -1368,7 +1440,7 @@ class AdminTest(KleinBasis):
             """Ersatz für das Kopieren: legt das Ziel an und scheitert dann mit vollem Datenträger."""
             os.makedirs(ziel)
             raise OSError(errno.ENOSPC, "voll")
-        with mock.patch.object(anmeldedienst.os, "replace", self.ohne_umbenennen(ordner)), mock.patch.object(anmeldedienst.shutil, "copytree", halb_kopiert):
+        with mock.patch.object(anmeldedienst.os, "replace", self.ohne_umbenennen(ordner)), mock.patch.object(anmeldedienst.anmelde_personen.shutil, "copytree", halb_kopiert):
             status, antwort, _ = self.post(a, "/anmeldedienst/admin/loeschen", {"id": eva})
         self.assertEqual((status, antwort), (500, {"fehler": anmeldedienst.TEXT_INTERN}))
         self.assertIsNotNone(self.eintrag("eva"))
@@ -1941,8 +2013,8 @@ class GeraeteTest(KleinBasis):
     def test_anmeldung_geraet_rechnet_immer(self):
         """Timing: unbekannter Benutzer und ungültiger Name rechnen genauso einen Hash (gegen die Attrappe) wie ein falsches Passwort."""
         self.starten("anna")
-        with mock.patch.object(anmeldedienst, "_ableiten", wraps=anmeldedienst._ableiten) as ableiten, \
-                mock.patch.object(anmeldedienst, "ATTRAPPE", {**anmeldedienst.ATTRAPPE, "runden": TEST_RUNDEN}):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "_ableiten", wraps=anmeldedienst._ableiten) as ableiten, \
+                mock.patch.object(anmeldedienst.anmelde_sitzungen, "ATTRAPPE", {**anmeldedienst.ATTRAPPE, "runden": TEST_RUNDEN}):
             for benutzer in ("anna", "niemand", "<x>"):
                 ableiten.reset_mock()
                 self.assertEqual(self.geraet(benutzer, pw="falsch-falsch")[0], 401)
@@ -1969,7 +2041,7 @@ class GeraeteTest(KleinBasis):
             ok = echt(person, pw)
             anmeldedienst.passwort_setzen(self.liste, self.ids["anna"], "Neues-Passwort-1", runden=TEST_RUNDEN)
             return ok
-        with mock.patch.object(anmeldedienst, "passwort_pruefen", pruefen_und_aendern):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "passwort_pruefen", pruefen_und_aendern):
             status, antwort, kopf = self.geraet("anna")
         self.assertEqual((status, antwort, kopf.get(anmeldedienst.KOPF_DIENST)), (401, {"fehler": anmeldedienst.TEXT_FALSCH}, anmeldedienst.KOPF_ANMELDUNG))
         self.assertEqual(self.eintrag_von("anna").get("geraete", []), [])
@@ -2125,7 +2197,7 @@ class GeraeteTest(KleinBasis):
         self.starten("anna")
         self.schluessel("anna")
         self.assertEqual(self.mit("z" * 43)[0], 401)                                          # baut die Liste der Schlüssel im Speicher
-        with mock.patch.object(anmeldedienst, "liste_lesen", wraps=anmeldedienst.liste_lesen) as lesen:
+        with mock.patch.object(anmeldedienst.anmelde_grund, "liste_lesen", wraps=anmeldedienst.liste_lesen) as lesen:
             for i in range(anmeldedienst.ADRESSE_GRENZE + 5):
                 self.assertEqual(self.mit(f"{i:043d}")[0], 401)
         self.assertEqual(lesen.call_count, 0)
@@ -2259,13 +2331,14 @@ WEGE = (("POST", "/anmeldedienst/name"), ("POST", "/anmeldedienst/benutzer"),
               ("POST", "/anmeldedienst/sitzungen-beenden"),
               ("POST", "/anmeldedienst/admin/sitzungen-beenden"),
               ("POST", "/anmeldedienst/admin/passwort-regeln"),                # Z9
-              ("POST", "/anmeldedienst/admin/anmeldesperre-aufheben"))   # Z10
+              ("POST", "/anmeldedienst/admin/anmeldesperre-aufheben"),   # Z10
+              ("POST", "/anmeldedienst/admin/einladung"))                  # Sicherheit Punkt 14
 CSS = "/anmeldedienst.css"
 OHNE_SITZUNG_WEG = "/anmeldedienst/geraet"                 # der einzige eigene Weg ohne Sitzung (Geräte-Anmeldung)
 NUR_ADMIN = tuple(w for w in WEGE if "/admin/" in w[1] or w[1].endswith("/personen"))
 KOPF_NEU = "X-Zeiterfassung-Anmeldedienst"
 FREMD = {"Sec-Fetch-Site": "cross-site"}
-UMGEBUNG_ENDUNGEN = {"DATEN", "APP", "PERSONEN", "PROFILE", "SICHER", "INTERN_HOST", "INTERN_TOKEN", "UEBERNAHME", "PAPIERKORB", "PROXY"}
+UMGEBUNG_ENDUNGEN = {"DATEN", "APP", "PERSONEN", "PROFILE", "SICHER", "INTERN_HOST", "INTERN_TOKEN", "UEBERNAHME", "PAPIERKORB", "PROXY", "NUR_HTTPS"}
 # N15c: den E-Mail-Versand richtet nur die Verwaltung ein, nie die Umgebung
 
 
@@ -2414,8 +2487,10 @@ class UmgebungTest(unittest.TestCase):
 
     def test_alle_namen_ueber_umgebung_wert(self):
         """Im Dienst liest nur umgebung_wert die Umgebung der Namen in UMGEBUNG_ENDUNGEN, für jeden genau eine Endung."""
-        with open(DIENST_PY, encoding="utf-8") as f:
-            quelle = f.read()
+        quelle = ""
+        for pfad in glob.glob(os.path.join(WURZEL, "anmeldedienst", "*.py")):   # alle Teile des Dienstes
+            with open(pfad, encoding="utf-8") as f:
+                quelle += f.read()
         self.assertNotRegex(quelle, r"environ(\.get\(|\[)\s*[\"']ANMELDEDIENST_")
         self.assertEqual(set(re.findall(r'umgebung_wert\("(\w+)"', quelle)), UMGEBUNG_ENDUNGEN)
 
@@ -2508,7 +2583,7 @@ class PersonenDateiTest(unittest.TestCase):
         """Beim Schreiben trägt die Temp-Datei den Namen der Liste (.anmeldedienst-…)."""
         echt = tempfile.mkstemp
         for pfad, vorsilbe in ((self.neu, ".anmeldedienst-"),):
-            with mock.patch.object(anmeldedienst.tempfile, "mkstemp", side_effect=lambda **angaben: echt(**angaben)) as temp:
+            with mock.patch.object(anmeldedienst.anmelde_grund.tempfile, "mkstemp", side_effect=lambda **angaben: echt(**angaben)) as temp:
                 anmeldedienst.liste_schreiben(pfad, {"personen": []})
             self.assertEqual(temp.call_args.kwargs["prefix"], vorsilbe, pfad)
 
@@ -2536,7 +2611,7 @@ class PersonenDateiTest(unittest.TestCase):
     def test_ersetzen_dauerhaft_verweigert(self):
         """Bleibt os.replace gesperrt, kommt der Fehler nach der Frist an, und keine Temp-Datei bleibt liegen."""
         with mock.patch.object(anmeldedienst.os, "replace", side_effect=PermissionError(13, "gesperrt")), \
-                mock.patch.object(anmeldedienst, "LISTE_ZUGRIFF_FRIST", 0.2):
+                mock.patch.object(anmeldedienst.anmelde_grund, "LISTE_ZUGRIFF_FRIST", 0.2):
             with self.assertRaises(PermissionError):
                 anmeldedienst.liste_schreiben(self.neu, {"personen": []})
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.neu)) if n.startswith(".anmeldedienst-")], [])
@@ -2633,7 +2708,7 @@ class UmzugTest(unittest.TestCase):
                 with open(ziel, "r+b") as f:
                     f.seek(100)
                     f.write(b"kaputt")
-        with mock.patch.object(anmeldedienst.shutil, "copy2", kaputt), self.assertRaises(anmeldedienst.Ungueltig):
+        with mock.patch.object(anmeldedienst.anmelde_personen.shutil, "copy2", kaputt), self.assertRaises(anmeldedienst.Ungueltig):
             self.umziehen()
         self.assertEqual(baum(self.tmp), vorher)
         self.assertEqual(os.listdir(self.b["ablage"]) if os.path.isdir(self.b["ablage"]) else [], [])
@@ -2718,7 +2793,7 @@ class UmzugTest(unittest.TestCase):
     def test_zu_wenig_platz_abgelehnt(self):
         """Reicht der freie Platz nicht für alle Ordner plus Reserve, bricht der Umzug vor dem Kopieren ab, auch bei --probe."""
         vorher = baum(self.tmp)
-        with mock.patch.object(anmeldedienst.shutil, "disk_usage", return_value=shutil._ntuple_diskusage(10**9, 10**9, 1000)):
+        with mock.patch.object(anmeldedienst.anmelde_personen.shutil, "disk_usage", return_value=shutil._ntuple_diskusage(10**9, 10**9, 1000)):
             for probe in (True, False):
                 with self.assertRaisesRegex(anmeldedienst.Ungueltig, "Platz"):
                     self.umziehen(probe=probe)
@@ -2774,14 +2849,14 @@ class ServerFundeTest(KleinBasis):
     NEU = {"benutzer": "anna", "anzeige": "Andere A", "passwort": "Geheim-12345", "passwort2": "Geheim-12345"}
 
     def zaehlen(self, ziel, name):
-        """Ersetzt anmeldedienst.<name> durch eine zählende Hülle um ziel -> Liste, die je Aufruf wächst."""
+        """Ersetzt <name> im Teil des Anmeldedienstes, der ziel definiert, durch eine zählende Hülle um ziel -> Liste, die je Aufruf wächst."""
         aufrufe = []
 
         def huelle(*a, **kw):
             """Zählt den Aufruf und ruft das Original."""
             aufrufe.append(1)
             return ziel(*a, **kw)
-        self.enterContext(mock.patch.object(anmeldedienst, name, huelle))
+        self.enterContext(mock.patch.object(sys.modules[ziel.__module__], name, huelle))
         return aufrufe
 
     def test_eigene_koepfe_nie_vom_browser(self):
@@ -2793,7 +2868,7 @@ class ServerFundeTest(KleinBasis):
     def test_health_gemerkt(self):
         """Nr. 35: /health ohne Anmeldung fragt die Dienste nicht bei jedem Aufruf; ein gutes Ergebnis gilt GESUND_MERKEN Sekunden."""
         self.starten("anna")
-        self.enterContext(mock.patch.object(anmeldedienst, "GESUND_MERKEN", 60.0))
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_betrieb, "GESUND_MERKEN", 60.0))
         self.assertEqual(self.anfrage("GET", "/health")[0], 200)
         gefragt = self.zaehlen(anmeldedienst._health_lesen, "_health_lesen")
         for _ in range(3):
@@ -2809,7 +2884,7 @@ class ServerFundeTest(KleinBasis):
             gefragt.append(port)
             time.sleep(0.4)
             return None
-        self.enterContext(mock.patch.object(anmeldedienst, "_health_lesen", haengt))
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_betrieb, "_health_lesen", haengt))
         pf = mock.Mock(personen=[{"port": 1}, {"port": 2}, {"port": 3}], dienst_laeuft=lambda p: True, gesund_merker=(0.0, None))
         beginn = time.monotonic()
         for _ in range(2):

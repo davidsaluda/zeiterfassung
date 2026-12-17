@@ -127,7 +127,7 @@ class T(unittest.TestCase):
                         self.assertTrue(gut, f"{datei}: fremde Adresse {name}")
 
     def mail_nur_im_anmeldedienst(self, app_ordner):
-        """Ausnahme seit 12.12.2026 (Entscheidung des Entwicklers, N15): smtplib nur im Anmeldedienst (Server (Docker)), nie in der App. Der Anmeldedienst
+        """Ausnahme seit 12.12.2026 (Entscheidung des Entwicklers, N15): smtplib nur im Anmeldedienst (Server (Docker)), dort nur im Mail-Teil, nie in der App. Der Anmeldedienst
         bindet genau diese Module ein; smtplib und ssl nur für den Versand an den SMTP-Server, den der Admin selbst einträgt (mail_senden)."""
         import ast
         wurzel = os.path.dirname(os.path.abspath(app_ordner))
@@ -136,17 +136,20 @@ class T(unittest.TestCase):
             with open(pfad, encoding="utf-8") as f:
                 baum = ast.parse(f.read())
             return {a.name for k in ast.walk(baum) if isinstance(k, ast.Import) for a in k.names} | {k.module for k in ast.walk(baum) if isinstance(k, ast.ImportFrom)}
-        dienst = os.path.join(wurzel, "anmeldedienst", "anmeldedienst.py")
+        dienst = os.path.join(wurzel, "anmeldedienst")
+        mail = os.path.join(dienst, "anmelde_mail.py")   # seit 16.12.2026 (Anmeldedienst in Teilen): nur der Mail-Teil versendet
         for ordner in ("app", "anmeldedienst", "mobil"):
             for w, unter, namen in os.walk(os.path.join(wurzel, ordner)):
                 unter[:] = [u for u in unter if u not in BAU_ORDNER]   # Bauausgaben (Gradle/Chaquopy bringen fremdes pip mit) sind kein Code der App
                 for pfad in (os.path.join(w, n) for n in namen if n.endswith(".py")):
-                    if pfad != dienst:
+                    if pfad != mail:
                         self.assertEqual({m for m in importe(pfad) if m and m.split(".")[0] in ("smtplib", "email")}, set(), pfad)
-        self.assertEqual(importe(dienst), {"base64", "concurrent.futures", "contextlib", "errno", "filecmp", "getpass", "hashlib", "hmac", "html", "http.client", "io",
+        teile = [os.path.join(dienst, n) for n in os.listdir(dienst) if n.endswith(".py")]
+        eigene = {n[:-3] for n in os.listdir(dienst) if n.endswith(".py")}
+        self.assertEqual(set().union(*map(importe, teile)) - eigene, {"base64", "concurrent.futures", "contextlib", "errno", "filecmp", "getpass", "hashlib", "hmac", "html", "http.client", "io",
                                    "ipaddress", "json", "os", "pathlib", "re", "secrets", "shutil", "signal", "socket", "sqlite3", "stat", "string", "subprocess",
                                    "sys", "tempfile", "threading", "time", "unicodedata", "urllib.parse", "uuid", "http.server",
-                                   "email.message", "email.utils", "queue", "smtplib", "ssl", "functools", "importlib.util"})
+                                   "email.message", "email.utils", "queue", "smtplib", "ssl", "functools", "importlib.util", "select"})
 
     def fremde_importe(self, ordner, app=None):
         """Alle Einbindungen in ordner/**/*.py, die nicht auf der Liste stehen. Rückgabe: Liste der Meldungen (leer = alles erlaubt).
@@ -162,17 +165,27 @@ class T(unittest.TestCase):
                    "ipaddress",                                                                               # nur server.koppel_lesen: prüft, dass ein Kopplungs-Code auf eine Adresse im eigenen Netz zeigt
                    "js",                                                                                      # der Browser in der Web-App (Pyodide)
                    "contextlib",                                                                          # seit Phase 2: db.aufnahme (Rekorder für Rückgängig), konfig.eigener_stand; öffnet nichts
-                   "itertools"}                                                                           # seit Phase 2: nur konfig (eindeutige Zähler rev je Regelstand), öffnet nichts
+                   "itertools",                                                                           # seit Phase 2: nur konfig (eindeutige Zähler rev je Regelstand), öffnet nichts
+                   "bisect"}                                                                              # seit 16.12.2026: nur sync (Stand der Geräte, Suche in sortierten Zeiten), öffnet nichts
         # Netz-Bibliotheken nur in diesen Dateien, sonst nirgends (auch nicht in neuen Modulen)
         netz = {"daten/sicherung.py": {"urllib.request", "urllib.error",   # seit 20261116.2400, Freigabe: NetzZiel, nur zur selbst eingetragenen Adresse des eigenen Servers; seit 20261117 (Sync über GitHub) GitHubZiel, nur sicherung.GITHUB_API
                                        "ssl"},                            # seit 18.11.2026 (Sync hinter dem Anmeldedienst): nur NetzZiel, erkennt ein nicht vertrautes Zertifikat, öffnet nichts
+                "daten/wecker.py": {"select"},                          # seit 16.12.2026 (Sofort-Sync): getrennt sieht nur, ob die Seite ihre Warte-Anfrage abbricht, öffnet nichts
                 "daten/update.py": {"urllib.request", "urllib.error",    # seit 18.11.2026 (Auftrag „Update-Prüfung“): _anfrage, nur GET an update.RELEASE_API
                                     "http.client", "urllib.parse"},     # seit 08.12.2026 (Selbst-Update): http.client nur Fehlerarten in _holen, urllib.parse nur Prüfen der Adressen
-                "anmeldedienst.py": {"http.client",                     # Server-Fassung: reicht Anfragen nur an die Dienste auf 127.0.0.1 weiter (test_huellen_ohne_verbindung_nach_aussen)
-                                     "urllib.parse",                    # zerlegt Formulare, kodiert Kopfzeilen, öffnet nichts
-                                     "concurrent.futures", "filecmp", "getpass", "pathlib", "signal", "string", "uuid",    # Dienste starten und beenden, Einrichtung im Terminal; öffnen nichts nach außen
-                                     "smtplib", "ssl", "email.message", "email.utils", "queue",   # seit 12.12.2026 (N15): nur mail_senden an den SMTP-Server des Admins (mail_nur_im_anmeldedienst)
-                                     "importlib.util"},   # seit 13.12.2026 (N15c): lädt nur app/daten/aes.py der eigenen App (Passwort des Mail-Kontos verschlüsseln)
+                # Anmeldedienst (seit 16.12.2026 in Teilen, je Teil nur, was er braucht): http.client reicht Anfragen nur an die Dienste auf 127.0.0.1
+                # weiter (test_huellen_ohne_verbindung_nach_aussen), urllib.parse zerlegt Formulare und kodiert Kopfzeilen; die übrigen starten und
+                # beenden Dienste oder fragen im Terminal und öffnen nichts nach außen
+                "anmeldedienst.py": {"http.client", "urllib.parse", "getpass", "queue", "signal", "string"},
+                "anmelde_grund.py": {"string"},
+                "anmelde_sitzungen.py": {"string", "uuid"},
+                "anmelde_personen.py": {"filecmp", "pathlib", "uuid"},
+                "anmelde_betrieb.py": {"http.client", "concurrent.futures", "pathlib"},
+                "anmelde_weiterleitung.py": {"http.client", "urllib.parse",
+                                             "select"},             # seit 16.12.2026 (Sofort-Sync): merkt nur, ob der Browser eine Warte-Anfrage abbricht, öffnet nichts
+                "anmelde_mail.py": {"smtplib", "ssl", "email.message", "email.utils", "queue",   # seit 12.12.2026 (N15): nur mail_senden an den SMTP-Server des Admins (mail_nur_im_anmeldedienst)
+                                    "importlib.util",   # seit 13.12.2026 (N15c): lädt nur app/daten/aes.py der eigenen App (Passwort des Mail-Kontos verschlüsseln)
+                                    "string", "urllib.parse"},
                 "handy_start.py": {"java"}}                             # Android (Chaquopy): ruft Klassen der eigenen Hülle auf
         dateien = sorted((os.path.join(w, n), n[:-3]) for w, _, namen in os.walk(ordner) for n in namen if n.endswith(".py"))   # auch Unterordner (Schichten, Routen)
         pakete = {teil for p, _ in dateien for teil in os.path.relpath(os.path.dirname(p), ordner).split(os.sep) if teil != os.curdir}
@@ -228,8 +241,11 @@ class T(unittest.TestCase):
             ordner = os.path.join(wurzel, teil)
             self.assertEqual(self.fremde_importe(ordner, app), [], teil)
             self.rechnernamen_nur_erlaubte(ordner)
-        with open(os.path.join(wurzel, "anmeldedienst", "anmeldedienst.py"), encoding="utf-8") as datei:
-            baum = ast.parse(datei.read())
+        baum = ast.Module(body=[], type_ignores=[])   # alle Teile des Anmeldedienstes (seit 16.12.2026 mehrere Dateien) zusammen
+        for name in sorted(os.listdir(os.path.join(wurzel, "anmeldedienst"))):
+            if name.endswith(".py"):
+                with open(os.path.join(wurzel, "anmeldedienst", name), encoding="utf-8") as datei:
+                    baum.body += ast.parse(datei.read()).body
         ziele = [ast.unparse(k.args[0]) for k in ast.walk(baum) if isinstance(k, ast.Call) and ast.unparse(k.func).endswith("Connection")]
         self.assertTrue(ziele)
         self.assertEqual(set(ziele), {"'127.0.0.1'"})

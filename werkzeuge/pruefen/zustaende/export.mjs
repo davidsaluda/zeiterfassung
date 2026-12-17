@@ -8,6 +8,11 @@ import {SONDER_ZUSTAND} from "./gemeinsam.mjs";
 const MODULE_AUS = aus => `KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), ...${JSON.stringify(aus)}]}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();`;
 
 export const DEMO = [
+  // Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): Modul aus, die Auswertung hat zwei Reiter und keinen Verweis auf ihn
+  ["export/ohne-monatsnachweis", "export", `${MODULE_AUS(["monatsnachweis"])}
+    const reiter = [...document.querySelectorAll("#reiter [role=tab]")].map(t => t.textContent.trim());
+    if (reiter.join("|") !== "Export|Steuer") throw new Error("Reiter der Auswertung: " + reiter.join("|"));
+    if (document.querySelector('#inhalt a[href^="#/monatsnachweis"]')) throw new Error("Verweis auf den Monatsnachweis trotz Modul aus");`],
   // Reiterleiste Auswertung (Monatsnachweis, Export, Steuer) in jeder Kombination ganz lesbar, auch bei 360 px (aufbau.md 12)
   ["export/reiter-breite", "export", `const zu = [...document.querySelectorAll("#reiter [role=tab]")].filter(t => t.scrollWidth > t.clientWidth + 1);
     if (document.querySelectorAll("#reiter [role=tab]").length !== 3) throw new Error("Reiter der Auswertung fehlen");
@@ -25,6 +30,13 @@ export const DEMO = [
     // D25 (12.12.2026): Datei-Knöpfe des Kalenders nennen das Format wie die anderen Karten
     const kal = [...document.querySelectorAll("#ex-kal-t ~ .knoepfe .btn:not(.prim)")].map(b => b.textContent.trim());
     if (!kal.length || kal.some(t => !t.startsWith("ICS "))) throw new Error("Kalender-Knöpfe ohne Format: " + kal.join("|"));`],
+  // Debugging 16.12.2026: Jahr ohne Abwesenheit (nur Arbeitstage der Demo): Satz statt leerer Tabelle, keine Knöpfe in der Karte Kalender
+  ["export/kalender-leer", "export", `{ const echt = api; api = (m, p, b) => p === "/export.json" ? echt(m, p, b).then(r => ({...r, tage: r.tage.filter(t => !t.art)})) : echt(m, p, b); }
+    seitenCacheLeeren(); await zeigen(); await __ruhig();
+    const karte = document.querySelector("#ex-kal-t")?.closest("section, .card");
+    if (!karte?.innerText.includes("Keine Abwesenheiten in ")) throw new Error("Leerzustand des Kalenders fehlt");
+    if (karte.querySelector(".btn, table")) throw new Error("Leerer Kalender mit Knopf oder Tabelle");
+    karte.scrollIntoView({block: "start"});`],
   ["export/module-aus", "export", `${MODULE_AUS(["ex_kalender", "ex_daten"])}
     if (document.querySelector("#ex-kal-t, #ex-alle-t")) throw new Error("Karte ohne erlaubten Link sichtbar");
     if (!document.querySelector("#ex-monat-t")) throw new Error("Karte Monat fehlt");`],

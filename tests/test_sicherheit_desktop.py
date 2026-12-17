@@ -10,6 +10,13 @@ import unittest
 import unittest.mock
 
 import desktop
+import http.client
+import threading
+import time
+from unittest import mock
+import server
+from daten import einmal
+from tests.vorlage import SERVER_TAKT
 
 DB = "zeiterfassung.db"
 
@@ -214,6 +221,53 @@ class Umzug(unittest.TestCase):
             self.assertEqual(desktop.datenordner(), neben)
         self.assertEqual(self.lesen(os.path.join(neben, DB)), "stick")
         self.assertFalse(os.path.exists(self.profil))
+
+
+# --- Sicherheit Welle 2 (16.12.2026, Fund 8) --------------------------------------------------------------------------------------
+
+class W2DesktopEinmalToken(unittest.TestCase):
+    """Fund 8: Das Fenster der Desktop-Fassung bekommt nie das Zugangsgeheimnis in der Befehlszeile, sondern einen Einmal-Token: Er gilt einmal
+    und kurz, wird beim ersten Aufruf gegen das Cookie getauscht und verfällt."""
+
+    def setUp(self):
+        """Desktop-Dienst mit festem Zugangsgeheimnis in einem Wegwerf-Ordner."""
+        t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(t.cleanup)
+        self.geheim = "ab" * 32
+        self.httpd, _ = server.erstellen(os.path.join(t.name, "daten"), 0, "127.0.0.1", "", self.geheim)
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.port = self.httpd.server_address[1]
+
+    def get(self, pfad: str):
+        """GET ohne Cookie -> (Status, Set-Cookie)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request("GET", pfad)
+            r = c.getresponse()
+            r.read()
+            return r.status, r.getheader("Set-Cookie") or ""
+        finally:
+            c.close()
+
+    def test_adresse_ohne_geheimnis_und_einmalig(self):
+        import desktop
+        adresse = desktop.adresse(self.port, self.geheim)
+        self.assertNotIn(self.geheim, adresse)
+        self.assertNotEqual(adresse, desktop.adresse(self.port, self.geheim))          # je Aufruf ein neuer
+        pfad = "/" + adresse.split("/", 3)[3]
+        s, keks = self.get(pfad)
+        self.assertEqual((s, keks.split(";")[0]), (303, f"ho_zugang={self.geheim}"))
+        self.assertEqual(self.get(pfad)[0], 403)                                         # schon eingelöst
+
+    def test_abgelaufen_oder_gefaelscht(self):
+        import desktop
+        with mock.patch.object(einmal.time, "time", return_value=time.time() - einmal.EINMAL_DAUER - 5):
+            alt = desktop.adresse(self.port, self.geheim)
+        self.assertEqual(self.get("/" + alt.split("/", 3)[3])[0], 403)
+        fremd = desktop.adresse(self.port, "cd" * 32)                                    # mit einem anderen Geheimnis erzeugt
+        self.assertEqual(self.get("/" + fremd.split("/", 3)[3])[0], 403)
 
 
 if __name__ == "__main__":

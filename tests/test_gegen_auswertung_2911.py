@@ -267,7 +267,7 @@ class SteuerSeiteGegen(unittest.TestCase):
 
     def test_pflicht_bei_0_stunden(self):
         html = steuer_seite(ho_tage=0, dst_tage=0, ho_stunden="00:00", dst_stunden="00:00", quote="–")
-        for text in ("HO-Quote im Jahr", "Tage im Homeoffice (nur HO)", "Tage im Büro (auch mit HO am selben Tag)", "HO-Stunden", "Büro-Stunden"):
+        for text in ("HO-Quote", "Tage im Homeoffice (nur HO, ohne Büro)", "Tage im Büro (auch mit HO am selben Tag)", "HO-Stunden", "Büro-Stunden"):
             self.assertIn(text, html)
         self.assertNotIn("Abwesenheit 2026", html)
 

@@ -112,7 +112,7 @@ class ListeTest(SitzungenBasis):
                 angaben["zuletzt"] = frueher
         self.pf.geraet_zuletzt.clear()
         alt = {e["art"]: e["zuletzt"] for e in self.alle(a)}
-        with mock.patch.object(anmeldedienst, "sitzungen_schreiben", wraps=anmeldedienst.sitzungen_schreiben) as schreiben:
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "sitzungen_schreiben", wraps=anmeldedienst.sitzungen_schreiben) as schreiben:
             self.assertEqual(self.api(b), 200)
             self.assertEqual(self.ablage(s), 200)
         self.assertEqual(schreiben.call_count, 0)
@@ -194,7 +194,7 @@ class AbmeldenTest(SitzungenBasis):
         """Begrenzung: Ohne andere Sitzung oder Gerät schreibt die Aktion keine Datei (Schreiben nur bei einer Änderung)."""
         self.starten("anna")
         a = self.anmelden_mit("anna", UA_CHROME_WINDOWS)
-        with mock.patch.object(anmeldedienst, "sitzungen_schreiben") as sitzungen, mock.patch.object(anmeldedienst, "liste_schreiben") as liste:
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "sitzungen_schreiben") as sitzungen, mock.patch.object(anmeldedienst.anmelde_grund, "liste_schreiben") as liste:
             for _ in range(5):
                 self.assertEqual(self.post(a, "/anmeldedienst/sitzungen-beenden", {}), (200, {"ok": True, "beendet": 0}))
         self.assertEqual((sitzungen.call_count, liste.call_count), (0, 0))
@@ -238,7 +238,7 @@ class AbmeldenTest(SitzungenBasis):
         a = self.anmelden_mit("anna", UA_CHROME_WINDOWS)
         self.geraet("anna", "android")
         self.alle(a)
-        with mock.patch.object(anmeldedienst, "_liste_aendern") as aendern:
+        with mock.patch.object(anmeldedienst.anmelde_grund, "_liste_aendern") as aendern:
             for _ in range(5):
                 self.assertEqual(self.post(a, "/anmeldedienst/sitzung-beenden", {"id": "f" * 32})[0], 400)
         self.assertEqual(aendern.call_count, 0)
@@ -248,7 +248,7 @@ class AbmeldenTest(SitzungenBasis):
         self.starten("anna")
         s = self.geraet("anna", "android")
         self.assertEqual(self.ablage(s), 200)                                          # erste Aktivität: einmal schreiben
-        with mock.patch.object(anmeldedienst, "liste_schreiben", wraps=anmeldedienst.liste_schreiben) as schreiben:
+        with mock.patch.object(anmeldedienst.anmelde_grund, "liste_schreiben", wraps=anmeldedienst.liste_schreiben) as schreiben:
             for _ in range(3):
                 self.assertEqual(self.ablage(s), 200)
         self.assertEqual(schreiben.call_count, 0)

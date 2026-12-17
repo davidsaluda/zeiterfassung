@@ -367,8 +367,8 @@ class Anzeige(MitRegeln):
         from kern import bericht
         zeilen = export.monat_zeilen(stempel.mit_eintraegen(self.db, bericht.monat(self.db, 2030, 3), "hhmm"))
         csv = export.tage_csv_monat(zeilen).decode("utf-8-sig").splitlines()
-        self.assertIn("pause;kappzeit;art", csv[0])
-        self.assertIn(";00:30;02:00;", csv[5])                                       # Zeile des 05.03.
+        self.assertTrue(csv[0].endswith(";aufgefuellt;kappzeit;hinweis"))                # feste Spalten hinten (16.12.2026)
+        self.assertTrue(csv[5].endswith(";02:00;"))                                       # Zeile des 05.03.
         self.assertIn("'=SUMME(A1)", csv[5])                                         # Text gegen Formeln geschützt
         alle = export.tage_csv(export.alle_tage(self.db)).decode("utf-8-sig").splitlines()
         self.assertIn("pause;kappzeit;notiz", alle[0])
@@ -383,7 +383,8 @@ class Anzeige(MitRegeln):
         from kern import bericht
         db = frisch()
         db.tag_setzen(TAG, 0, 480, "", "")
-        self.assertNotIn("kappzeit", export.tage_csv_monat(export.monat_zeilen(stempel.mit_eintraegen(db, bericht.monat(db, 2030, 3), "hhmm"))).decode("utf-8-sig"))
+        csv = export.tage_csv_monat(export.monat_zeilen(stempel.mit_eintraegen(db, bericht.monat(db, 2030, 3), "hhmm"))).decode("utf-8-sig").splitlines()
+        self.assertEqual({z.split(";")[-2] for z in csv[1:]}, {""})                   # Spalte fest da, aber leer (16.12.2026)
         self.assertNotIn(dokument.KAPPZEIT, dokument.monat_dokument(db, 2030, 3)[-1][1])
 
 
@@ -506,3 +507,46 @@ class QuoteAmpelLaufendeUhr(MitRegeln):
         stempel.start(db, "ho", datetime(2030, 3, 5, 14, 20))
         self.assertEqual(bericht._laufend_heute(db, datetime(2030, 3, 5, 14, 30, 40), TAG), (0, 480))
         self.assertIsNone(bericht._laufend_heute(db, datetime(2030, 3, 6, 9, 0), date(2030, 3, 6)))   # Uhr seit einem früheren Tag: zählt nicht
+
+
+class MonatsCsvFesteSpalten(unittest.TestCase):
+    """Fund 16.12.2026 (Entscheidung der Leitung): Die Monats-CSV hat immer dieselben Spalten, damit zusammengeführte Monate nicht verrutschen.
+    „kappzeit“ und „hinweis“ stehen immer hinten (leer, wenn nichts), die Grundspalten bleiben an ihrer bisherigen Stelle."""
+
+    GRUND = ["datum", "wochentag", "feiertag", "arbeitstag", "soll", "ho", "buero", "kommen", "gehen", "pause", "art", "notiz", "attest", "aufgefuellt"]
+    TAG = {"datum": "2030-03-05", "wochentag": "Di", "feiertag": "", "arbeitstag": True, "soll": "07:54", "ho": "", "dienststelle": "08:00",
+           "kommen": "07:00", "gehen": "15:30", "pause": "00:30", "art": "", "notiz": "", "attest": "", "aufgefuellt": ""}
+
+    def kopf_und_zeilen(self, *tage) -> list:
+        """Zeilen der Monats-CSV als Listen von Zellen (Kopfzeile zuerst)."""
+        import csv
+        import io
+        from ausgabe import export
+        return list(csv.reader(io.StringIO(export.tage_csv_monat(list(tage)).decode("utf-8-sig")), delimiter=";"))
+
+    def test_gleiche_kopfzeile_mit_und_ohne_kappzeit_und_hinweis(self):
+        """Monat ohne alles, mit Kappzeit, mit Zeitumstellung (Hinweis) und Jahreswechsel 31.12.: immer dieselbe Kopfzeile."""
+        ohne = self.kopf_und_zeilen(self.TAG)[0]
+        mit_kapp = self.kopf_und_zeilen({**self.TAG, "kappzeit": "01:00"})[0]
+        mit_hinweis = self.kopf_und_zeilen({**self.TAG, "datum": "2030-10-27", "hinweis": "Zeitumstellung"})[0]
+        silvester = self.kopf_und_zeilen({**self.TAG, "datum": "2030-12-31", "kappzeit": "00:15", "hinweis": "Zeitumstellung"})[0]
+        self.assertEqual(ohne, [*self.GRUND, "kappzeit", "hinweis"])
+        self.assertEqual([mit_kapp, mit_hinweis, silvester], [ohne] * 3)
+
+    def test_leere_zellen_ohne_kappzeit(self):
+        """0 Minuten Kappzeit und kein Hinweis: die Zellen sind leer, jede Zeile hat so viele Zellen wie der Kopf."""
+        kopf, zeile = self.kopf_und_zeilen({**self.TAG, "kappzeit": ""})
+        self.assertEqual(zeile[-2:], ["", ""])
+        self.assertEqual(len(zeile), len(kopf))
+
+    def test_dienstbefreiung_verschiebt_kappzeit_und_hinweis_nicht(self):
+        """Ein Monat mit stundenweiser Dienstbefreiung hängt ihre Spalte hinter „hinweis“ an; kappzeit und hinweis bleiben an derselben Stelle."""
+        kopf = self.kopf_und_zeilen({**self.TAG, "dienstbefreiung": "02:00"})[0]
+        self.assertEqual(kopf[:len(self.GRUND) + 2], [*self.GRUND, "kappzeit", "hinweis"])
+        self.assertEqual(kopf[-1], "dienstbefreiung")
+
+    def test_formelschutz_in_festen_spalten(self):
+        """Auch in den festen Spalten wird ein Text gegen Formeln entschärft."""
+        zeile = self.kopf_und_zeilen({**self.TAG, "hinweis": "=1+1", "notiz": "@SUMME(A1)"})[1]
+        self.assertEqual(zeile[-1], "'=1+1")
+        self.assertIn("'@SUMME(A1)", zeile)

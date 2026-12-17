@@ -48,7 +48,7 @@ def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int =
         "const ring = () => '<i class=\"ring\"></i>';",
         _helfer(), *_zeilen(darst, "const iso ", "const saldoKlasse ", "const minuten ", "const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const kappRegeln "),
         *_zeilen(lesen("bausteine/tagblatt.js"), "const ZEHN_STUNDEN_MIN ", "function freigabeGrenze("),   # Name der Tagesgrenze (R3, Auftrag 29.11.2026)
-        *_zeilen(lesen("grundlage.js"), "const orteText "), *_zeilen(lesen("bausteine/gleitzeit_verlauf.js"), "const WOCHE_GLEITZEIT "),
+        *_zeilen(lesen("grundlage.js"), "const orteText ", "const NOTIZ_MAX "), *_zeilen(lesen("bausteine/gleitzeit_verlauf.js"), "const WOCHE_GLEITZEIT "),
         lesen("bausteine/dauer.js"), lesen("bausteine/kennzahl.js"), lesen("bausteine/pausenleiste.js"),
         block(zeitnavi, "function isoZuDatum("), block(zeitnavi, "function datumZuIso("), block(zeitnavi, "function zeitHeuteIso("),
         ATTRAPPE, lesen("stempeluhr.js"), lesen("seiten/start.js"),
@@ -207,7 +207,7 @@ class KachelHeute(unittest.TestCase):
 
 @MIT_NODE
 class KachelWoche(unittest.TestCase):
-    """„Diese Woche“: Ist der KW groß (live), „von 40:00 in KW 47“, „Saldo dieser Woche“; seit 25.11.2026 ohne Balken."""
+    """„Diese Woche“: Ist der KW groß (live), „von 40:00 in KW 47“, „Saldo bis heute“; seit 25.11.2026 ohne Balken."""
 
     def kachel(self, **kw):
         """Liefert das Ergebnis von wocheKachel für die Testwoche."""
@@ -216,14 +216,14 @@ class KachelWoche(unittest.TestCase):
     def test_werte(self):
         html = self.kachel()
         self.assertIn('id="gz-kw" data-min="792">13:12<', html)
-        self.assertIn("von 40:00 in KW 47|Saldo dieser Woche −02:28", text(html))
+        self.assertIn("von 40:00 in KW 47|Saldo bis heute −02:28", text(html))
         self.assertIn('href="#/woche"', html)
         self.assertNotIn("<svg", html)
 
     def test_laufende_woche_live(self):
         html = self.kachel(stempel=laeuft(), lauf_min=60)
         self.assertIn(">14:12<", html)
-        self.assertIn("Saldo dieser Woche −01:28", text(html))
+        self.assertIn("Saldo bis heute −01:28", text(html))
 
     def test_ohne_gleitzeit(self):
         html = self.kachel(konfig={"module_aus": ["gleitzeit"]})
@@ -239,7 +239,7 @@ class KachelGleitzeit(unittest.TestCase):
         gv = {"jahr": 2026, "plus_min": 2400, "minus_min": 1200, "punkte": PUNKTE_JAHR}
         html = node(f"gleitzeitKachel({json.dumps(gz)}, {json.dumps(gv)})")
         self.assertIn("Stand heute|gekappt am 30.09.: 07:30 Std. verfallen", text(html))
-        self.assertNotIn("Saldo dieser Woche", html)
+        self.assertNotIn("Saldo bis heute", html)
         self.assertIn('<div class="mv" id="gz-kachel"><svg data-jahr="2026" data-plus="2400" data-minus="1200">', html)
         self.assertIn('<span class="sr" id="gz-kachel-satz">Verlauf 2 Punkte</span>', html)
         self.assertIn('href="#/woche/gleitzeit"', html)
@@ -340,7 +340,7 @@ class HeuteKarte(unittest.TestCase):
     def test_uebersicht_reicht_kachel_durch(self):
         """Die Übersicht sagt der Karte, ob die Kachel „Heute“ sichtbar ist (ausgeblendet: Karte nennt die Art)."""
         js = lesen("seiten/start.js")
-        self.assertIn('heuteKarte(st, he, tagHeute, langes, stand.folge.includes("tag") && !stand.aus.includes("tag"))', js)
+        self.assertIn('heuteKarte(st, he, tagHeute, langes, stand.folge.includes("tag") && !stand.aus.includes("tag"), !wahl)', js)
 
     def test_noch_nichts(self):
         self.assertIn("Noch nichts eingetragen", self.karte({"laeuft": False, "heute": {"ho": "", "dst": ""}}))
@@ -494,7 +494,8 @@ class Gehen(unittest.TestCase):
     def test_name_der_taste(self):
         self.assertEqual(node("stempelKnopf(stempelDaten)", stempel=laeuft()), "Gehen (12:00)")
         self.assertEqual(node("stempelKnopf({laeuft: false})"), "Kommen")
-        self.assertIn("gehenSofortName()", block(lesen("stempeluhr.js"), "function stempelAnzeige("))
+        self.assertIn("stempelTasteName()", block(lesen("stempeluhr.js"), "function stempelAnzeige("))
+        self.assertIn("gehenSofortName()", [z for z in lesen("stempeluhr.js").splitlines() if z.startswith("const stempelTasteName ")][0])
 
     def test_ende_am_starttag_ohne_mitternacht(self):
         st = laeuft(beginn="22:00", datum="2026-11-17", sekunden=14 * 3600)

@@ -7,4 +7,4 @@ BESCHREIBUNG = "Arbeitszeit, Urlaub und Gleitzeit. Ohne Homeoffice-Grenze."
 # HO und Büro erfassbar, ohne Grenze und ohne Quote-Warnungen; keine Sonderregeln für Fasching, Heiligabend und Silvester; ohne angesparten Urlaub (gilt vor allem für Beamte).
 # Akzent und Farbe leer: die Vorlage lässt die Darstellung, wie sie ist.
 PROFIL = {"name": NAME, "beschreibung": BESCHREIBUNG, "aktiv": True, "voreinstellung": False, "akzent": "", "farbe": "",
-          "werte": {"ho_modus": "ohne", "fasching_std": None, "heiligabend_frei": False, "silvester_frei": False, "module_aus": ["horest", "familientage", "angespart"]}}
+          "werte": {"ho_modus": "ohne", "fasching_std": None, "heiligabend_frei": False, "silvester_frei": False, "module_aus": ["monatsnachweis", "horest", "familientage", "angespart"]}}

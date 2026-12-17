@@ -92,9 +92,11 @@ class Export(unittest.TestCase):
         self.assertEqual(tag[zeilen[0].split(";").index("notiz")], "'=1+1")           # Formelschutz bleibt auch daneben
         self.assertTrue(all(len(z.split(";")) == len(tag) for z in zeilen if z))
 
-    def test_monat_csv_ohne_hinweis_unveraendert(self):
-        kopf = self.holen("/api/monat/2027/2.csv").split("\r\n")[0].split(";")
-        self.assertNotIn("hinweis", kopf)
+    def test_monat_csv_ohne_hinweis_gleiche_spalten(self):
+        """Feste Spalten (16.12.2026): Ein Monat ohne Hinweis hat dieselbe Kopfzeile wie einer mit, die Zelle bleibt leer."""
+        zeilen = self.holen("/api/monat/2027/2.csv").split("\r\n")
+        self.assertEqual(zeilen[0], self.holen("/api/monat/2027/4.csv").split("\r\n")[0])
+        self.assertEqual({z.split(";")[-1] for z in zeilen[1:] if z}, {""})
 
     def test_monat_csv_kein_werktag(self):
         tag = next(z for z in self.holen("/api/monat/2027/1.csv").split("\r\n") if z.startswith("2027-01-09")).split(";")

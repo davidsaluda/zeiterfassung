@@ -125,6 +125,60 @@ def statuszeile(h: str) -> str:
     return s[s.index("<small>") + 7:s.index("</small>")]
 
 
+def geraet(**mehr) -> dict:
+    """Anderes Gerät mit Stand vom Kern (gleich, hinkt_seit, alte_version), ab Werk gleicher Stand."""
+    return {"name": "abgleich-a1.zsich", "kurz": "a1", "erstellt": "2026-12-10T08:00:00", "eigener_name": "Laptop", "abgemeldet": False,
+            "gleich": True, "hinkt_seit": "", "alte_version": False, **mehr}
+
+
+def kopf(h: str) -> str:
+    """Klasse der Ampel und Wort der Statuszeile oben, z. B. „ok|Alles auf dem Stand“."""
+    s = h[h.index('id="sync-status"'):]
+    klasse = s[s.index('sync-ampel ') + 11:s.index('"', s.index('sync-ampel '))]
+    return klasse + "|" + s[s.index("<b>") + 3:s.index("</b>")]
+
+
+@MIT_NODE
+class KopfFolgtStandDerGeraete(unittest.TestCase):
+    """Vorab-Abnahme 16.12.2026, Befund 4: Ist „Stand der Geräte“ gelb, sagt der Kopf der Karte nicht grün „Alles auf dem Stand“."""
+
+    GELB = "geraete|Synchronisiert, aber nicht alle Geräte auf dem Stand"
+
+    def html(self, liste, **mehr):
+        """Windows-App, eingerichtet, vor 2 Minuten erfolgreich synchronisiert, mit den anderen Geräten liste."""
+        return sync_html({"plattform": "desktop", "letzter": letzter(2), "andere_geraete": liste, **mehr})
+
+    def test_alle_gleich_bleibt_gruen(self):
+        self.assertEqual(kopf(self.html([geraet()])), "ok|Alles auf dem Stand")
+
+    def test_hinkt_wird_gelb(self):
+        self.assertEqual(kopf(self.html([geraet(gleich=False, hinkt_seit="2026-12-11T09:30:00")])), self.GELB)
+
+    def test_aeltere_app_wird_gelb(self):
+        self.assertEqual(kopf(self.html([geraet(alte_version=True)])), self.GELB)
+
+    def test_noch_nicht_gleich_bleibt_gruen(self):
+        """Weicht nur ab (noch kein Tag): kein Gelb, das gleicht der nächste Sync an."""
+        self.assertEqual(kopf(self.html([geraet(gleich=False)])), "ok|Alles auf dem Stand")
+
+    def test_abgemeldet_zaehlt_nicht(self):
+        self.assertEqual(kopf(self.html([geraet(abgemeldet=True, alte_version=True)])), "ok|Alles auf dem Stand")
+
+    def test_fehler_geht_vor(self):
+        self.assertEqual(kopf(self.html([geraet(alte_version=True)], letzter=letzter(2, ok=False))), "rot|Bitte prüfen")
+
+    def test_ohne_passwort_nicht_gelb(self):
+        """Ohne Passwort steht „Stand der Geräte“ nicht auf der Seite, der Kopf verweist also nicht darauf."""
+        self.assertNotIn(self.GELB.split("|")[1], self.html([geraet(alte_version=True)], passwort=False))
+
+    def test_hilfe_nennt_kopf_und_aeltere_app(self):
+        """Hilfe „Stand der Geräte“ mit den Worten der Seite: ältere Version der App (Befund 3) und das gelbe Wort oben auf der Karte (Befund 4)."""
+        text = next(z for z in lesen("seiten/hilfe.js").splitlines() if z.strip().startswith("stand_geraete: {titel"))
+        self.assertIn("welches Gerät eine ältere Version der App benutzt", text)   # „ältere App“ sperrt KeineAltlast (test_hilfe)
+        self.assertNotIn("niedrigeren Versionsnummer", text)
+        self.assertIn(f"gelb „{self.GELB.split('|')[1]}“", text)
+
+
 def tage_seit(zeit: str, jetzt: str) -> float:
     """syncTageSeit(zeit, new Date(jetzt)) aus darstellung.js in Node; jetzt als Ortszeit „JJJJ-MM-TTThh:mm“."""
     prog = "\n".join([SYNC_STUBS, lesen("darstellung.js"), f"console.log(syncTageSeit({json.dumps(zeit)}, new Date({json.dumps(jetzt)})));"])

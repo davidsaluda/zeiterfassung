@@ -101,7 +101,6 @@ def _zerlegen(antwort: bytes):
 
 def selbsttest() -> str:
     """Rechnet den festen Prüfdatensatz auf diesem Gerät nach (Wegwerf-Datenbank, die echten Daten bleiben unberührt) und prüft die Verschlüsselung.
-    Derselbe Text wie in der Android-Fassung (handy_start.selbsttest)."""
-    from daten import aes
+    Text aus der gemeinsamen Quelle pruefdaten.geraet_selbsttest, gleich in allen Fassungen."""
     import pruefdaten
-    return f"{pruefdaten.anzahl()} Rechenwerte, {len(pruefdaten.selbsttest())} Abweichungen, AES-256-GCM {'in Ordnung' if aes.selbsttest() else 'FEHLT'}"
+    return pruefdaten.geraet_selbsttest()

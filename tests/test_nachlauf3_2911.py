@@ -142,7 +142,7 @@ class WocheIstMitLaufenderUhr(unittest.TestCase):
         """Ist und Saldo der Karte liegen plus Minuten über den gebuchten Werten der Route."""
         w = r["w"]
         self.assertEqual(wert(r["karte"], "Ist"), w["ist_soll_min"] + plus, r["karte"])
-        self.assertEqual(wert(r["karte"], "Saldo der Woche"), w["saldo_woche_min"] + plus, r["karte"])
+        self.assertEqual(wert(r["karte"], "Saldo der ganzen Woche"), w["saldo_woche_min"] + plus, r["karte"])
 
     def test_leere_woche_zaehlt_die_uhr(self):
         r = woche_karte(self.db, HEUTE, LAEUFT_SEIT_8)
@@ -211,7 +211,7 @@ class WocheMitUhrWieNachGehen(unittest.TestCase):
         j, k, _ = jetzt.isocalendar()
         nach = bericht.woche(db, j, k, "hhmm", jetzt=jetzt)
         self.assertEqual(wert(r["karte"], "Ist"), nach["ist_soll_min"], r["karte"])
-        self.assertEqual(wert(r["karte"], "Saldo der Woche"), nach["saldo_woche_min"], r["karte"])
+        self.assertEqual(wert(r["karte"], "Saldo der ganzen Woche"), nach["saldo_woche_min"], r["karte"])
         self.assertEqual(r["balken"], nach["wochenziel"]["prozent"] if nach["wochenziel"]["soll_min"] else -1)   # ohne Soll kein Balken (Konto beginnt mit dem freien Tag)
 
     def test_arbeitstag(self):

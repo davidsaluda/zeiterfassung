@@ -71,7 +71,7 @@ class ModuleGeordnet(unittest.TestCase):
 
     def test_voreinstellung_als_segment(self):
         """D32: Einen von drei Werten wählen ist ein Segment (.seg, gewählt = .on) wie Farbe und Zeitformat, keine Knopfreihe .schnellwahl."""
-        html = self.karte(["ex_kalender"])
+        html = self.karte(["ex_kalender", "monatsnachweis"])
         self.assertIn('<div class="seg mo-vorlagen" role="group" aria-labelledby="mo-vorlage-name">', html)
         self.assertRegex(html, r'class="on" aria-pressed="true"[^>]*modulVorlage[^>]*>Üblich</button>')
         self.assertNotIn("schnellwahl", html)
@@ -83,7 +83,7 @@ class ModuleGeordnet(unittest.TestCase):
         html = self.karte()
         vorn = html.split('<p class="hinweis" id="mo-vorlage-name">')[0]
         self.assertIn("Was du abschaltest, zeigt die App nirgends mehr an.", vorn)
-        for satz in ("Ohne „Sicherung“", "Ist „Synchronisieren“ aus", "Ist ein Gerät allein übrig", "„Büro + Homeoffice“ schaltet wieder alles ein"):
+        for satz in ("Ohne „Sicherung“", "Ist „Synchronisieren“ aus", "Ist ein Gerät allein übrig", "„Büro + Homeoffice“ schaltet wieder alles außer dem Monatsnachweis ein"):
             with self.subTest(satz):
                 self.assertNotIn(satz, vorn)
                 self.assertIn(satz, html)
@@ -99,6 +99,13 @@ class ModuleGeordnet(unittest.TestCase):
             self.assertFalse(set(BLEIBT) & set(aus), name)                            # Sync dieses Geräts schaltet nur sein eigener Schalter
             self.assertTrue(set(aus) <= set(konfig.MODULE), name)
         self.assertLess(len(vorlagen["Üblich"]), len(vorlagen["Einfach"]))
+
+    def test_voreinstellungen_ausser_alles_ohne_monatsnachweis(self):
+        """Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): „Einfach“ und „Üblich“ schalten ihn nicht ein,
+        nur „Alles“ schaltet jedes Modul ein."""
+        vorlagen = module_lauf("MODUL_VORLAGEN")
+        for name in ("Einfach", "Üblich"):
+            self.assertIn("monatsnachweis", vorlagen[name], name)
 
     def test_voreinstellung_setzt_nur_module_aus_und_behaelt_sync(self):
         e = module_lauf('(async () => { await modulVorlage("Einfach"); return GESENDET; })()', ["abgleich", "krank"])

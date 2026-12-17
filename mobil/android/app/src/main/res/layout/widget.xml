@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget: oben Stand der Uhr („HO seit 07:30“ und die Dauer), unten Kommen (Homeoffice, Büro) oder Gehen. Knöpfe mindestens 48 dp hoch. -->
+<!-- Widget: oben Stand der Uhr („HO seit 07:30“ und die Dauer, darunter „Soll um 16:30“) oder „Pause seit 12:00“, unten Kommen (Homeoffice, Büro),
+     Pause und Gehen oder Weiter. Knöpfe mindestens 48 dp hoch. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget"
     android:layout_width="match_parent"
@@ -37,6 +38,16 @@
             android:visibility="gone" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/widget_soll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/widget_text"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -55,9 +66,22 @@
             android:text="@string/kurzbefehl_kommen_dst_kurz" />
 
         <Button
+            android:id="@+id/widget_pause"
+            style="@style/WidgetKnopf"
+            android:layout_marginEnd="8dp"
+            android:text="@string/kurzbefehl_pause"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/widget_gehen"
             style="@style/WidgetKnopf"
             android:text="@string/kurzbefehl_gehen"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/widget_weiter"
+            style="@style/WidgetKnopf"
+            android:text="@string/kurzbefehl_weiter"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

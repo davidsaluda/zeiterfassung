@@ -47,6 +47,9 @@ services:
       - HO_HOSTS=<anna>.example,<ben>.example,<server-ip>:<notfall-port-1>,<server-ip>:<notfall-port-2>,127.0.0.1:8000,127.0.0.1:8100
       # Cookies immer mit Secure, weil der Proxy nur HTTPS anbietet (sonst entscheidet X-Forwarded-Proto, und nur vom ANMELDEDIENST_PROXY)
       - ANMELDEDIENST_SICHER=1
+      # Passwörter nur über HTTPS annehmen (vom Proxy mit X-Forwarded-Proto https, sonst nur von Loopback; Vorgabe aus, 400 mit Hinweis).
+      # Nur einschalten, wenn der Proxy X-Forwarded-Proto setzt und als ANMELDEDIENST_PROXY eingetragen ist: sonst kommt keine Anmeldung mehr durch.
+      # - ANMELDEDIENST_NUR_HTTPS=1
       # Docker leitet Anschlüsse an die Netzadresse des Containers, nicht an sein 127.0.0.1: Der interne Anschluss lauscht deshalb im Container
       # auf allen Adressen, nach außen bleibt er durch 127.0.0.1:8099 auf das Gerät begrenzt. Vertretbar, weil in diesem Compose-Projekt nur dieser
       # eine Container läuft und er sein Netz mit niemandem teilt (Entscheidung 18.11.2026).
@@ -80,8 +83,9 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    # Healthcheck von innen (Befehl gesund): unhealthy, wenn ein Dienst nicht antwortet, die Nachtsicherung älter als 36 h ist oder unter 10 % frei sind
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=10)"]
+      test: ["CMD", "python", "/anmeldedienst/anmeldedienst.py", "gesund"]
       interval: 60s
       timeout: 15s
       retries: 3

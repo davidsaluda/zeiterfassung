@@ -286,8 +286,8 @@ class FundKurzbefehl(unittest.TestCase):
 
     def test_ziele_sind_der_alias(self):
         xml = _lesen(HAUPT, "res", "xml", "shortcuts.xml")
-        self.assertEqual(xml.count('android:targetClass="de.zeiterfassung.app.Kurzbefehl"'), 3)
-        widget = _rumpf(_java("Widget.java"), "private static void knopf(")
+        self.assertEqual(xml.count('android:targetClass="de.zeiterfassung.app.Kurzbefehl"'), xml.count("<shortcut\n"))
+        widget = _rumpf(_java("Widget.java"), "static PendingIntent kurzbefehl(")   # auch die Knöpfe der Benachrichtigung (Uhrmeldung)
         self.assertIn("MainActivity.KURZBEFEHL_ZIEL", widget)
 
     def test_nur_ueber_den_alias(self):
@@ -550,6 +550,25 @@ class UpdateSignaturHuelle(unittest.TestCase):
         self.assertEqual(treffer.group(1), update.OEFFENTLICH.hex())
         self.assertIn('private static final String X509_KOPF = "302a300506032b6570032100";', self.update)   # RFC 8410: SEQUENCE, OID 1.3.101.112, BIT STRING
 
+    def test_notfall_schluessel_wie_python(self):
+        """Zweiter Update-Schlüssel (Sicherheitsbericht 16.12., Punkt 12): Die Hülle kennt denselben Notfall-Schlüssel (leer: keiner) und prüft
+        gegen beide; ein leerer Eintrag wird übersprungen."""
+        treffer = re.search(r'static final String NOTFALL = "([0-9a-f]{64}|)";', self.update)
+        self.assertIsNotNone(treffer, "Konstante NOTFALL fehlt")
+        self.assertEqual(treffer.group(1), update.NOTFALL.hex())
+        ed = _rumpf(self.update, "private static boolean ed25519(")
+        self.assertIn("{OEFFENTLICH, NOTFALL}", ed)
+        self.assertIn("isEmpty()", ed)
+
+    def test_gueltig_bis_in_der_nachricht(self):
+        """„gültig bis“ aus update.signiert (vierte Angabe) hängt Java genauso an die Nachricht wie update.nachricht."""
+        self.assertEqual(update.nachricht("V", "D", "S", "2027-03-01"), b"zeiterfassung-update/1\nV\nD\nS\ngueltig-bis 2027-03-01\n")
+        self.assertIn("private static final int ANGABEN = 4;", self.update)
+        self.assertIn('static final String GUELTIG_BIS = "gueltig-bis";', self.update)
+        rumpf = _rumpf(self.update, "private static boolean signiert(")
+        self.assertIn("String bis = teile.get(3).toString();", rumpf)
+        self.assertRegex(rumpf, r'nachricht \+= GUELTIG_BIS \+ " " \+ bis \+ "\\n";')
+
     def test_kein_pruefschluessel_in_der_huelle(self):
         """Der Prüfschlüssel ist ein RFC-Testfall mit öffentlichem privatem Teil: in der Hülle wäre jede Signatur fälschbar."""
         self.assertNotIn(update.PRUEF_OEFFENTLICH.hex(), _alle_java())
@@ -630,7 +649,7 @@ class HandyStartSignatur(unittest.TestCase):
         sicherung.geraet_aendern(self.daten, update_bereit=b)
 
     def test_gueltig(self):
-        self.assertEqual(handy_start.update_signatur(self.sha), [self.VERSION, self.DATEI, self.sig.hex()])
+        self.assertEqual(handy_start.update_signatur(self.sha), [self.VERSION, self.DATEI, self.sig.hex(), ""])
 
     def test_andere_bytes_abgelehnt(self):
         self.assertIsNone(handy_start.update_signatur("cd" * 32))

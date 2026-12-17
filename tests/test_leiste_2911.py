@@ -99,7 +99,7 @@ class GehenMitUhrzeit(unittest.TestCase):
     def test_taste_und_band_mit_namen(self):
         a = block(lesen("stempeluhr.js"), "function stempelAnzeige(")
         self.assertEqual(a.count("stempelKnopfName(stempelDaten)"), 1)     # Band öffnet das Blatt
-        self.assertEqual(a.count("gehenSofortName()"), 1)                    # Taste bucht sofort
+        self.assertEqual(a.count("stempelTasteName()"), 1)                   # Taste bucht sofort (gehenSofortName)
         self.assertNotIn("stempelKnopf(stempelDaten)", a)
 
     def test_hilfe_nennt_uhrzeit(self):

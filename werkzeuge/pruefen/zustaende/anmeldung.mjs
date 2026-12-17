@@ -9,7 +9,7 @@
 
 import {PW} from "./gemeinsam.mjs";
 
-const KOMBI = /^(handy-375|web-1280)-dunkel$/;
+const KOMBI = /^(handy-375|web-1280)-(dunkel|hell)$/;   // Farbe aus PRUEF_FARBE (pruef_design.mjs)
 export const CODE_PERSON = "carla";                           // Benutzername wie pruef_design.ANMELDEDIENST_CODE_PERSON (N14: Anmelden mit dem Namen)
 const CODE_FALSCH = "falscher-code-1";
 const REGELN_WERK = "Mindestens 12 Zeichen, mit Groß- und Kleinbuchstaben, Zahl und Sonderzeichen.", SCHWACH = "nur-klein-1234";   // anmeldedienst.passwort_regeln_text ab Werk (Z9)
@@ -60,4 +60,15 @@ export const ANMELDUNG = [
     {...neu, festlegen: {benutzer: NEU_BENUTZER, anzeige: "", passwort: SCHWACH, passwort2: SCHWACH}, status: 400}],
   ["anmeldung/passwort-festlegen-code", "anmeldung", fokus("#passwort"), {...festlegen, festlegen: {passwort: PW}}],
   ["anmeldung/passwort-festlegen-code-fehler", "anmeldung", "", {...festlegen, festlegen: {passwort: CODE_FALSCH}, status: 401}],
+];
+
+// Sicherheit Punkt 14: „Neu anlegen nur mit Einladung“ (eigene Phase „einladung“, pruef_design.py --anmeldedienst … einladung). Die Anmeldeseite
+// zeigt keinen Weg zum Neu anlegen, /neu fragt zuerst nach dem Einladungs-Code; ein falscher kommt mit Meldung und Markierung am Feld zurück (403).
+const OHNE_NEU_LINK = `if (document.querySelector("a[href='/neu']")) throw new Error("Anmeldeseite zeigt den Weg zum Neu anlegen");`;
+const AM_CODE = `${fokus("#einladung")} if (e.getAttribute("aria-invalid") !== "true" || !document.querySelector("[role=alert]")) throw new Error("Fehler nicht am Feld Einladungs-Code");`;
+export const EINLADUNG = [
+  ["anmeldung/einladung-anmelden", "anmeldung", OHNE_NEU_LINK, mail("/anmelden")],
+  ["anmeldung/einladung-neu", "anmeldung", fokus("#einladung"), neu],
+  ["anmeldung/einladung-falsch", "anmeldung", AM_CODE,
+    {...neu, festlegen: {einladung: CODE_FALSCH, benutzer: NEU_BENUTZER, anzeige: "", mail: "", passwort: PW, passwort2: PW}, status: 403}],
 ];

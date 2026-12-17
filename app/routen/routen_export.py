@@ -20,6 +20,7 @@ from kern.regeln import notiz_bereinigen
 
 KALENDER_ARTEN_FEHLER = "Kalender: mindestens eine bekannte Art wählen"
 NACHWEIS_TYPEN = {"pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+NACHWEIS_MIT_ZEITEN = "-mit-Zeiten"   # Zusatz im Dateinamen, sonst überschreibt die Fassung mit Zeiten die ohne
 # „/mit-zeiten“ nur mit Endung: Die Vorschau (JSON) enthält Kommen, Gehen und Pause immer
 NACHWEIS_PFAD = re.compile(r"/api/monatsnachweis/(\d{4})/(\d{1,2})(?:(/mit-zeiten)?\.(pdf|docx))?")
 # Abfrage der Unterschrift (?name=…&datum=…&ort=…&zweite=…&vorgesetzt=…): Name und eigenes Datum gelten nur für einen Nachweis; Ort, Wahl und zweite
@@ -54,13 +55,13 @@ class ExportRouten:
                 tage = planung.auswahl_tage(db, g[1])
             except planung.PlanFehler as e:
                 raise Fehler(str(e))
-            self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), _frei_pruefer(db)), "text/calendar; charset=utf-8", self._kalender_kopf("zeiterfassung-planung.ics"))
+            self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), _frei_pruefer(db)), "text/calendar; charset=utf-8", self._kalender_kopf("Zeiterfassung-Planung.ics"))
             return None
         g = re.fullmatch(r"/api/kalender(?:/(\d{4}))?\.ics", p)
         if m == "GET" and g:                                  # Abwesenheiten als Ganztagstermine (alle Jahre oder ein Jahr; ?arten=urlaub,krank)
             arten = self._kalender_arten()
             tage = [t for t in db.tage_alle() if t.art in arten and (not g[1] or t.datum.year == int(g[1]))]
-            name = f"zeiterfassung-kalender-{g[1] or 'alle'}.ics"
+            name = f"Zeiterfassung-Kalender-{g[1] or 'alle'}.ics"
             self._senden(200, exportformat.kalender_ics(dokument.zaehlende_tage(db, tage), _frei_pruefer(db)), "text/calendar; charset=utf-8", self._kalender_kopf(name))
             return None
         g = NACHWEIS_PFAD.fullmatch(p)
@@ -78,13 +79,13 @@ class ExportRouten:
             zeilen = exportformat.alle_tage(db, konfig.CFG["zeitformat"])
             if g[1] == ".json":                               # nur Daten, kein Download; als Rückgabe je Datenstand gemerkt (Kappzeit je Tag rechnet bei 10 Jahren rund 0,1 s, die Einträge liest Db.meta_lesen gesammelt)
                 return {"exportiert": date.today().isoformat(), "anzahl": len(zeilen), "tage": zeilen}
-            self._senden(200, exportformat.tage_csv(exportformat.mit_hinweisen(zeilen, dokument.hinweise_der_tage(db, db.tage_alle()))), "text/csv; charset=utf-8",
-                         {"Content-Disposition": f'attachment; filename="zeiterfassung-alle-tage-{date.today().isoformat()}.csv"'})
+            self._senden(200, exportformat.tage_csv(exportformat.mit_hinweisen(zeilen, dokument.hinweise_alle_tage(db, db.tage_alle()))), "text/csv; charset=utf-8",
+                         {"Content-Disposition": f'attachment; filename="Zeiterfassung-alle-Tage-{date.today().isoformat()}.csv"'})
             return None
         return NICHT_ZUSTAENDIG
 
     def _monatsnachweis(self, db, j: int, mo: int, endung, mit_zeiten: bool):
-        """Monatsnachweis (funktionen.md 3): ohne Endung die Daten als JSON (Vorschau), sonst die Datei Monatsnachweis-<J>-<MM>.pdf|.docx.
+        """Monatsnachweis (funktionen.md 3): ohne Endung die Daten als JSON (Vorschau), sonst die Datei Zeiterfassung-Monatsnachweis-<J>-<MM>[-mit-Zeiten].pdf|.docx.
         Kopf und Unterschrift aus den Personendaten, für diese Ausgabe überschrieben durch die Abfrage (_nachweis_abfrage), Zeitformat, das heute gilt (konfig.CFG), Tage vor „Erfassung gültig ab“ leer. Fehler 400 bei Monat außerhalb 1–12."""
         if not 1 <= mo <= 12:
             raise Fehler("Monat 1 bis 12")
@@ -92,7 +93,7 @@ class ExportRouten:
         if not endung:
             return daten
         self._senden(200, dokument.nachweis_datei(daten, endung, mit_zeiten), NACHWEIS_TYPEN[endung],
-                     {"Content-Disposition": f'attachment; filename="Monatsnachweis-{j}-{mo:02d}.{endung}"'})
+                     {"Content-Disposition": f'attachment; filename="Zeiterfassung-Monatsnachweis-{j}-{mo:02d}{NACHWEIS_MIT_ZEITEN if mit_zeiten else ""}.{endung}"'})
         return None
 
     def _nachweis_abfrage(self) -> dict:

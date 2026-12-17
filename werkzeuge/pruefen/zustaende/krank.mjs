@@ -87,6 +87,10 @@ export const DEMO = [
   ["krank/vor-beginn", "krank", `${KRANK_ALS({kranktage: 4, krank_start: 4, liste: VOR_BEGINN})}
     if (!document.querySelector("#inhalt .card.vor-beginn")) throw new Error("Einträge vor Beginn fehlen");
     if (!document.querySelector("#inhalt").innerText.includes("aus Startwerten")) throw new Error("Kennzahl „aus Startwerten“ fehlt");`],
+  // Entscheidung des Entwicklers 16.12.2026: ein Jahr ganz vor dem Erfassungsbeginn zeigt nur den Satz (krank/vor-beginn sind Einträge vor „ab“ im Jahr des Beginns)
+  ["krank/vor-erfassung", "krank", `jahr = heute.getFullYear() - 5; await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (document.querySelector("#inhalt .phasen, #inhalt .kr-neu")) throw new Error("Zahlen vor dem Erfassungsbeginn");`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("krank")];

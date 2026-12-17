@@ -322,6 +322,13 @@ def selbsttest() -> list:
     with konfig.eigener_stand(), tempfile.TemporaryDirectory() as ordner:
         return _rechnen(ordner, "pruef.db", befuellen, ERWARTET) + _rechnen(ordner, "pruef_b.db", befuellen_b, ERWARTET_B)
 
+def geraet_selbsttest() -> str:
+    """Selbsttest auf dem Gerät als ein Satz: Rechenwerte, Abweichungen und ob die Verschlüsselung (AES-256-GCM) geht.
+    Die einzige Quelle für diesen Text: Web-App (web_start) und Android (handy_start) geben ihn nur weiter, damit alle Fassungen dasselbe melden."""
+    from daten import aes
+    return f"{anzahl()} Rechenwerte, {len(selbsttest())} Abweichungen, AES-256-GCM {'in Ordnung' if aes.selbsttest() else 'FEHLT'}"
+
+
 if __name__ == "__main__":
     funde = selbsttest()
     for name, soll, ist in funde:

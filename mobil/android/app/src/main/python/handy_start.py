@@ -76,7 +76,8 @@ def geraet_modell() -> str:
 
 
 def _starten(daten, web, wolke, art, uebertragen, plattform, zugang) -> int:
-    """Startet den Dienst genau einmal: nur auf 127.0.0.1, mit Zugangsgeheimnis, auf HANDY_ANSCHLUSS (belegt: freier Port). Dazu Tagessicherung und der Automatik-Faden (alle 60 s).
+    """Startet den Dienst genau einmal: nur auf 127.0.0.1, mit Zugangsgeheimnis, auf HANDY_ANSCHLUSS (belegt: freier Port). Dazu Tagessicherung, der Automatik-Faden (alle 60 s)
+    und einmal je Gerät die Automatik für einen schon gewählten Ordner (ziele.ordner_bestand_umstellen).
     Läuft der Dienst schon, kommt nur sein Port zurück."""
     if "port" in _zustand:
         return _zustand["port"]
@@ -91,6 +92,8 @@ def _starten(daten, web, wolke, art, uebertragen, plattform, zugang) -> int:
     _zustand.update(wolke=wolke, art=art)
     httpd, db = _dienst_erstellen(server, daten, zugang)
     httpd.RequestHandlerClass._ziel = lambda self: ziel()
+    from routen.ziele import ordner_bestand_umstellen
+    ordner_bestand_umstellen(daten, wolke)
     server.tagessicherung(db, daten)
     _update_melden(daten)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -120,9 +123,24 @@ def _dienst_erstellen(server, daten: str, zugang: str):
                 raise
 
 
-def ziel_setzen(wolke: str, art: str) -> None:
-    """Nach der Ordnerwahl: ab jetzt ist das Ziel eingerichtet (mit "" wieder entfernt)."""
+def ziel_setzen(wolke: str, art: str, erstwahl: bool = False) -> None:
+    """Nach der Ordnerwahl: ab jetzt ist das Ziel eingerichtet (mit "" wieder entfernt). Eine neue Wahl schaltet „Automatisch synchronisieren“
+    ein wie ordner_einrichten am Desktop (bewusst ausgeschaltet bleibt aus). Vorher gilt der Ordner im Prozess, nicht geraet.json: Der Übergabe-Pfad
+    ist bei jeder Wahl derselbe, und der Aufruf beim Start (MainActivity) ist keine neue Wahl. ziel_ordner bleibt leer, das Ziel ist die Hülle.
+    erstwahl: Die Hülle meldet eine erste Wahl, die Python noch nicht bekommen hat (Merker ORDNER_NEU übersteht ein Prozess-Ende während der
+    Auswahl; starten hatte den Ordner dann schon, ein Wechsel im Prozess ist nicht zu sehen)."""
+    vorher = "" if erstwahl else _zustand.get("wolke") or ""
     _zustand.update(wolke=wolke, art=art)
+    if "daten" not in _zustand:                             # vor dem Start: starten übernimmt den Ordner, ohne Wahl
+        return
+    from daten import sicherung
+    from routen.ziele import ordner_einrichten
+    try:
+        g = sicherung.geraet_lesen(_zustand["daten"])
+        if ordner_einrichten({**g, "ziel_ordner": vorher}, wolke).get("abgleich_auto"):
+            sicherung.geraet_aendern(_zustand["daten"], abgleich_auto=True)
+    except OSError as e:                                    # die Ordnerwahl gilt trotzdem; die Automatik bleibt dann von Hand einzuschalten
+        print("Automatik nach Ordnerwahl:", type(e).__name__, flush=True)
 
 
 def zugang() -> str:
@@ -203,7 +221,7 @@ def update_pfad(beim_start: bool = False) -> str:
 
 
 def update_signatur(sha256hex):
-    """-> [version, datei, signatur] des bereiten Pakets, wenn seine Ed25519-Signatur über sha256hex gilt (daten.update.signiert), sonst None
+    """-> [version, datei, signatur, gueltig_bis ("" ohne)] des bereiten Pakets, wenn seine Ed25519-Signatur über sha256hex gilt (daten.update.signiert), sonst None
     (auch vor dem Start des Dienstes). sha256hex rechnet die Hülle über genau die Bytes, die sie an Android übergibt."""
     daten = _zustand.get("daten")
     if not daten:
@@ -228,7 +246,7 @@ def update_ergebnis(daten: str, status: int) -> None:
 
 
 def selbsttest() -> str:
-    """Rechnet den festen Prüfdatensatz auf diesem Gerät nach (Wegwerf-Datenbank, die echten Daten bleiben unberührt) und prüft die Verschlüsselung."""
-    from daten import aes
+    """Rechnet den festen Prüfdatensatz auf diesem Gerät nach (Wegwerf-Datenbank, die echten Daten bleiben unberührt) und prüft die Verschlüsselung.
+    Text aus der gemeinsamen Quelle pruefdaten.geraet_selbsttest, gleich in allen Fassungen."""
     import pruefdaten
-    return f"{pruefdaten.anzahl()} Rechenwerte, {len(pruefdaten.selbsttest())} Abweichungen, AES-256-GCM {'in Ordnung' if aes.selbsttest() else 'FEHLT'}"
+    return pruefdaten.geraet_selbsttest()

@@ -52,7 +52,7 @@ def hilfe(konfig: dict = None, plattform: str = "server", handy: bool = False, *
 
 def hilfe_zahlen() -> list:
     """Die Zahlen aus grundlage.js, die die Hilfe als Platzhalter nennt (Sync-Passwort, Code und Zugang am Handy), wie im Bündel."""
-    return [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const SYNC_PASSWORT_MIN ", "const HANDY_CODE_MINUTEN ", "const HANDY_TAGE "))]
+    return [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const SYNC_PASSWORT_MIN ", "const HANDY_CODE_MINUTEN ", "const HANDY_TAGE ", "const HANDY_HOECHST_TAGE "))]
 
 
 def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy: bool = False, **mehr):
@@ -751,7 +751,7 @@ class Einklappen(unittest.TestCase):
 
     def test_satz_oben_und_css(self):
         """Hinweis oben nennt das Aufklappen der Bereiche; summary der Gruppe mindestens 44 px hoch, die Zahl nennt Screenreadern „Fragen“ (Klasse sr der Grundlage)."""
-        self.assertIn("Bereich antippen zum Aufklappen.", hilfe()["html"])
+        self.assertIn("Wähle einen Bereich zum Aufklappen.", hilfe()["html"])
         css = webtext.lesen("seiten/hilfe.css")
         self.assertRegex(css, r"details\.hilfe-gruppe>summary\{[^}]*min-height:44px")
 
@@ -917,7 +917,8 @@ class KeineAltlast(unittest.TestCase):
 def startwerte_karte(modus: str) -> str:
     """Karte „Erfassung gültig ab“ (einstellungen_person.js) im Homeoffice-Modus modus, in Node gezeichnet."""
     person = webtext.lesen("seiten/einstellungen_person.js")
-    return in_node("\n".join(["const md = n => ` data-modul=\"${n}\"`;", webtext.block(person, "const startwertFeld"), webtext.block(person, "function startwerteKarte("),
+    untergrenze = [z for z in person.splitlines() if z.startswith("const STARTWERTE_FRUEHESTENS ")]
+    return in_node("\n".join(["const md = n => ` data-modul=\"${n}\"`;", *untergrenze, webtext.block(person, "const startwertFeld"), webtext.block(person, "function startwerteKarte("),
                               "console.log(JSON.stringify(startwerteKarte({ab: '', stand_bis: '', ho: '', dst: '', urlaub: 0, gleittage: 0, krank: 0, kind_krank: 0, gleitzeit: ''})));"]),
                    konfig={"ho_modus": modus})
 
@@ -944,6 +945,14 @@ class Endpruefung(unittest.TestCase):
         t = self.a("startwerte")
         for name in ("HO-Zeit", "Büro-Zeit", "Gleitzeit-Saldo", "Startwerte speichern"):
             self.assertIn(name, t)
+
+    def test_startwerte_genommene_tage(self):
+        """Startwerte: „schon genommene Tage (…)“ statt „schon genommene Urlaub, …“; die Aufzählung sagt „Tage“ nicht doppelt (Sichtung 16.12.2026)."""
+        t = self.a("startwerte")
+        self.assertIn("schon genommene Tage (Urlaub, Gleittage, Kranktage und „Kind krank“)", t)
+        self.assertNotIn("genommene Urlaub", t)
+        ohne = abschnitt(hilfe(konfig={"module_aus": ["gleittage", "krank", "kind_krank"]})["html"], "startwerte")
+        self.assertIn("schon genommene Tage (Urlaub)", ohne)
 
     def test_anfang_nennt_die_grenze(self):
         """Die Einrichtung fragt im Modus „mit Grenze“ nach der Homeoffice-Grenze, sonst nicht."""
@@ -1045,8 +1054,8 @@ class Endpruefung(unittest.TestCase):
         t = self.a("brueckentage")
         for muss in ("bis zu 25 je Jahr", "bis zu 6 Urlaubstage", "doppelt so viele freie Tage", "die 3 besten", "je Feiertag nur einen", "nach Monat",
                      "„Alle 12 Vorschläge“", "Tage am Stück", "geschenkt", "Wochenende", "freien Teilzeit-Tag",
-                     "3 Sterne bei mindestens einem geschenkten Tag je Urlaubstag, 2 bei einem je zwei Urlaubstage, sonst 1", "mehr als dein Resturlaub",
-                     "planen kannst du trotzdem", "ohne Stunden", "Urlaub eingetragen oder geplant", "verschwindet der Vorschlag"):   # Status der Karte; belegte fehlen (06.12.2026)
+                     "3 Sterne bei mindestens einem geschenkten Tag je Urlaubstag, 2 bei einem je zwei Urlaubstage, sonst 1", "mehr als dein Rest an Erholungsurlaub (ohne Angesparten Urlaub)",
+                     "planen kannst du trotzdem", "ohne Stunden", "schon etwas eingetragen, auch geplanter Urlaub", "verschwindet der Vorschlag"):   # Status der Karte; belegte fehlen (06.12.2026)
             self.assertIn(muss, t)
         self.assertNotIn("teilweise eingetragen", t)
         self.assertNotIn("Haken", t)
@@ -1125,6 +1134,8 @@ class Endpruefung(unittest.TestCase):
         t = self.a("zuruecksetzen")
         self.assertIn("Einstellungen → Module und Profile → Werkseinstellungen", t)
         self.assertIn("anderen Geräte behalten", t)
+        self.assertIn("Vorher meldet sich die App vom Synchronisieren ab", t)          # Entscheidung der Leitung 16.12.2026: nur dieses Gerät
+        self.assertIn("läuft dort weiter", t)
         self.assertNotIn("zuruecksetzen", hilfe(DEMO={"aktiv": True})["schluessel"])
         self.assertNotIn("zuruecksetzen", hilfe(FERN=True)["schluessel"])
 
@@ -1256,7 +1267,7 @@ class Endpruefung2611(unittest.TestCase):
         self.assertIn("Pause eingerechnet, höchstens bis zur 10-Stunden-Grenze)", abschnitt(self.voll, "wochenziel"))
 
     def test_spalte_kappzeit_in_den_dateien(self):
-        self.assertIn("mit dem Grund; die Monatsdatei (PDF, Excel, CSV), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit.",
+        self.assertIn("mit dem Grund; die Monatsdatei (PDF, Excel), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit, die CSV des Monats hat sie immer (leer an Tagen ohne).",
                       abschnitt(self.voll, "kappzeit"))
 
 
@@ -1362,3 +1373,87 @@ class LizenzBlattKopf(unittest.TestCase):
         zustand = self.lesen("werkzeuge", "pruefen", "zustaende", "hilfe.mjs")
         self.assertNotIn("titel.style.height", zustand)
         self.assertIn('if (knopf.top % 1 || kopf.bottom % 1)', zustand)           # die Prüfung auf ganze Pixel bleibt
+
+
+class SyncSaetze1612(unittest.TestCase):
+    """Sätze aus der Prüfung des Synchronisierens (16.12.2026): N2 „Zu tun“ blendet seit dem Sync der Merker auf allen Geräten aus, N3 die Web-App vom eigenen Server
+    synchronisiert nur mit dem Server (Bedingung vom_server: PLATTFORM browser mit NETZ)."""
+    N2 = "beides gilt auch auf deinen anderen Geräten, sobald sie synchronisieren"
+    N3 = "Die Web-App vom eigenen Server synchronisiert nur mit dem Server; GitHub erreicht sie über den Server."
+
+    def test_zutun_ausblenden_auf_allen_geraeten(self):
+        for plattform in ("server", "browser", "desktop", "android"):
+            with self.subTest(plattform):
+                self.assertIn(self.N2, abschnitt(hilfe(plattform=plattform)["html"], "zutun"))
+
+    def test_web_app_vom_server_nur_ueber_den_server(self):
+        self.assertIn(self.N3, abschnitt(hilfe(plattform="browser", NETZ=True)["html"], "sync"))
+
+    def test_github_abschnitt_passt_zu_n3(self):
+        github = abschnitt(hilfe(plattform="browser", NETZ=True)["html"], "github")
+        self.assertIn("synchronisiert nur mit diesem Server; GitHub erreicht sie über den Server.", github)
+        self.assertNotIn("nicht über GitHub", github)
+
+    def test_satz_vom_server_nur_dort(self):
+        for plattform, netz in (("browser", False), ("server", True), ("server", False), ("desktop", False), ("android", False)):
+            with self.subTest(plattform=plattform, netz=netz):
+                sync = abschnitt(hilfe(plattform=plattform, NETZ=netz)["html"], "sync")
+                self.assertTrue(sync, "Abschnitt sync fehlt")
+                self.assertNotIn("GitHub erreicht sie über den Server", sync)
+
+
+class KurzeSaetze1612(unittest.TestCase):
+    """Abnahme 16.12.2026 (docker/exporte klein): „Wie sichere ich meine Daten?“ und „Export und Teilen“ ohne Strichpunkt-Ketten (höchstens vier Sätze,
+    Gruppen.test_kurz; Aufzählungen als Liste); „Mein Gleitzeit-Stand … plötzlich anders“ sagt, ab wann das Gleitzeit-Konto ohne Startwerte zählt (woche.konto_beginn)."""
+
+    PLATTFORMEN = ("server", "android", "desktop", "browser")
+
+    def test_sicherung_und_export_ohne_strichpunkt(self):
+        """In keiner Fassung, mit und ohne „Zu tun“, steht im Klartext ein Strichpunkt oder ein Komma vor dem Punkt (Rest aus den Zweigen)."""
+        for plattform in self.PLATTFORMEN:
+            for konfig in (None, {"module_aus": ["zutun"]}):
+                html = hilfe(konfig=konfig, plattform=plattform)["html"]
+                for s in ("sicherung", "export"):
+                    t = abschnitt(html, s)
+                    with self.subTest(plattform=plattform, konfig=konfig, abschnitt=s):
+                        self.assertTrue(t)
+                        self.assertNotIn(";", t)
+                        self.assertNotIn(",.", t)
+
+    def test_sicherung_saetze_je_fassung(self):
+        """Kurze Sätze: Server Nachtsicherung um 03:10 (server.SICHERUNG_UHRZEIT) und Nachholen beim Start, sonst Tagessicherung beim ersten Start;
+        sieben bleiben (db.sicherung); die Probe als Liste; vor dem Wiederherstellen sichert die App den alten Stand."""
+        self.assertIn("Sobald Tage eingetragen sind, sichert der Server jede Nacht um 03:10 Uhr in seinen Datenordner. "
+                      "Fällt eine Sicherung aus, holt er sie beim Start nach. Er behält die letzten sieben Sicherungen.",
+                      abschnitt(hilfe(plattform="server")["html"], "sicherung"))
+        self.assertIn("Sobald Tage eingetragen sind, sichert die App beim ersten Start eines Tages in den Datenordner. Sie behält die letzten sieben Sicherungen.",
+                      abschnitt(hilfe(plattform="desktop")["html"], "sicherung"))
+        self.assertIn("Sobald Tage eingetragen sind, sichert die Web-App beim ersten Start eines Tages in den Speicher des Browsers. Sie behält die letzten sieben Sicherungen.",
+                      abschnitt(hilfe(plattform="browser")["html"], "sicherung"))
+        for plattform in self.PLATTFORMEN:
+            t = abschnitt(hilfe(plattform=plattform)["html"], "sicherung")
+            with self.subTest(plattform=plattform):
+                self.assertIn("Hier spielst du eine Sicherung wieder ein. Vorher sichert die App den alten Stand.", t)
+                self.assertNotIn(", und scheitert", t)
+        desktop = abschnitt(hilfe(plattform="desktop")["html"], "sicherung")
+        self.assertIn("Die Seite nennt die letzte Probe.", desktop)
+        self.assertIn("Scheitert eine Sicherung oder ihre Probe, zeigt die Seite das in Rot, und „Zu tun“ meldet es sofort.", desktop)
+
+    def test_export_saetze(self):
+        """Freie Tage, „Zählt nicht“ und die Spalten der Monats-CSV stehen als Liste in kurzen Sätzen."""
+        t = abschnitt(hilfe()["html"], "export")
+        for satz in ("Freie Tage und Abwesenheiten stehen in den Dateien nur, wenn es sie im Zeitraum gibt.",
+                     "Ein älterer Eintrag, der nicht zählt, steht mit „Zählt nicht“ darin (in der CSV in der Spalte „hinweis“), im Kalender gar nicht.",
+                     "Die CSV des Monats hat immer dieselben Spalten (Kappzeit und Hinweis hinten, leer, wenn nichts). So passen mehrere Monate untereinander."):
+            self.assertIn(satz, t)
+
+    def test_konto_beginn_ohne_startwerte(self):
+        """Ohne Startwerte beginnt das Gleitzeit-Konto am ersten Eintrag; ein früher nachgetragener Tag verschiebt den Beginn (woche.konto_beginn)."""
+        self.assertIn("Ohne Startwerte beginnt das Gleitzeit-Konto am Tag deines ersten Eintrags, Tage davor haben dort kein Soll. "
+                      "Trägst du einen früheren Tag nach, beginnt das Konto ab diesem Tag.", abschnitt(hilfe()["html"], "stand_anders"))
+
+    def test_anmeldedienst_readme_erststart(self):
+        """Anmeldedienst-README nennt die Reihenfolge der Einrichtung wie start.js: zuerst die Frage nach einem anderen Gerät, danach „Wie arbeitest du?“."""
+        with open(os.path.join(REPO, "anmeldedienst", "README.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("beim ersten Start fragt die App zuerst, ob du sie schon auf einem anderen Gerät nutzt, und danach „Wie arbeitest du?“", text)

@@ -24,14 +24,14 @@ def node(aufruf: str, gespeichert=None, module_aus=(), ho_modus: str = "grenze")
     """Führt aufruf mit „Übersicht anordnen“ (bereiche.js, Reihe in start.js) und der Karte „Zu tun“ aus; speicher liefert gespeichert
     (Wert unter ho_uebersicht, None = nichts). Rückgabe: {"r": Ergebnis, "werte": Speicher danach}."""
     start, bereiche, grundlage = lesen("seiten/start.js"), lesen("bausteine/bereiche.js"), lesen("grundlage.js")
-    konst = [z for z in (start + "\n" + grundlage).splitlines() if z.startswith(("const esc =", "const kl =", "const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const QUOTE_KACHELN", "const UEBERSICHT_GRUPPEN", "const GRUPPE_KARTE", "const gruppeVon", "const kachelDa"))]
+    konst = [z for z in (start + "\n" + grundlage).splitlines() if z.startswith(("const esc =", "const kl =", "const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const ZUTUN_DRINGEND", "const QUOTE_KACHELN", "const UEBERSICHT_GRUPPEN", "const GRUPPE_KARTE", "const gruppeVon", "const kachelDa"))]
     konst += [z for z in bereiche.splitlines() if z.startswith(("const ZUTUN_STUFEN", "const zutunGemerkt", "const zutunSichtbar", "const UEBERSICHT_SPEICHER", "const UEBERSICHT_VOR", "const UEBERSICHT_ALT", "const UEBERSICHT_TEILE"))]
     werte = {} if gespeichert is None else {SCHLUESSEL: gespeichert}
     prog = "\n".join([f"const WERTE = {json.dumps(werte)}; const KONFIG = {json.dumps({'module_aus': list(module_aus), 'ho_modus': ho_modus})};",
                       "const speicher = {l: (k, v) => k in WERTE ? WERTE[k] : v, s: (k, v) => { WERTE[k] = v; }};",
                       "const modulAn = n => !KONFIG.module_aus.includes(n); const einOrt = () => ({kein: 'dst', nur: 'ho'})[KONFIG.ho_modus] || '';",
                       "const mitGrenze = () => (KONFIG.ho_modus || 'grenze') === 'grenze';",
-                      *konst, block(bereiche, "const UEBERSICHT_KACHELN = ["), block(bereiche, "function zutunVersteckt("),
+                      *konst, block(bereiche, "const UEBERSICHT_KACHELN = ["),
                       *(block(bereiche, k) for k in ("function uebersichtLesen(", "function uebersichtListe(", "function uebersichtSchieben(", "function uebersichtFolgeSetzen(")),
                       *(block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunKarte(", "function zutunErlaubnis(", "function uebersichtReihe(")),
                       f"console.log(JSON.stringify({{r: (() => {aufruf})(), werte: WERTE}}));"])
@@ -239,7 +239,7 @@ class KachelnNachBreite(unittest.TestCase):
 
     def test_spalten_ueber_token(self):
         schmal = re.search(r"\.dash>\*\{(--start-hero-spalten:[^}]*)\}", self.start)[1]
-        breit = re.search(r"@containeruebersicht\(min-width:860px\)\{\.dash>\*\{([^}]*)\}\}", self.start)[1]
+        breit = re.search(r"@containeruebersicht\(min-width:860px\)\{\.dash>\*\{([^}]*)\}", self.start)[1]
         for token, wert_schmal, wert_breit in (("--start-kennzahlen", "2", "3"), ("--start-quote", "1", "2"), ("--start-konten", "3", None)):
             self.assertIn(f"{token}:{wert_schmal}", schmal)
             if wert_breit:
@@ -331,7 +331,7 @@ class ZuTunAus(unittest.TestCase):
 @MIT_NODE
 class ZuTunTage(unittest.TestCase):
     """Mehrere fehlende Tage (Auftrag A7, 25.11.2026): je Tag ein Sprung zur Seite Tag; nur gültige Daten, keine eigenen Listenpunkte
-    (zutunWeg zählt „#zutun li“ für die Zahl am Symbol)."""
+    (zutunWeg zählt „.zutun li“ für die Zahl am Symbol)."""
 
     def karte(self, tage):
         """Liefert das HTML der Zu-tun-Karte für einen gelben Eintrag mit fehlenden Tagen."""

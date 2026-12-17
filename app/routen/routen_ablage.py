@@ -4,16 +4,42 @@
 Mixin der Klasse server.Handler: Der Einstieg gibt ein dict (wird JSON), None (Antwort schon gesendet) oder NICHT_ZUSTAENDIG zurück.
 Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit eigenem Fehler). Hängt eine neue Route von der Uhr oder
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
+import hashlib
+import ipaddress
+import json
+import re
 import os
 import threading
 import time
 
 from daten import konfig
+from daten import protokoll
 from daten import sync
 from daten import sicherung
 from routen.eingabe import ANMELDEDIENST, Fehler, NICHT_ZUSTAENDIG, base64_lesen, plattform
 from routen.kopplung import CODE_FALSCH, _KOPPEL_SCHLOSS, _koppel_merken, _kopplung, abholen, partner_angekommen, partner_merken, versuch_zaehlen
 from routen.ziele import ABLAGE_GERAETE, _ablage_liste, eigene_ablage, erstes_ablegen_merken, lesen_pruefen, platz_pruefen, schreiben_pruefen, zufall_neu
+
+PROXY = "HO_PROXY"                                         # Umgebung: Adresse des eigenen Proxys eines Servers ohne Anmeldedienst; nur von ihm gilt X-Forwarded-For (Fund 7)
+ABLAGE_WARTEN = "/api/ablage/warten"                       # Sofort-Sync der Web-App vom eigenen Server: wartet auf eine geänderte Liste der Ablage
+ABLAGE_SEIT = re.compile(r"[0-9a-f]{16}")                  # seit=<Kennzeichen> aus der letzten Antwort (ohne: sofort das aktuelle)
+KENNZEICHEN_STELLEN = 16
+IPV6_NETZ = 64                                             # IPv6 zählt je Netz: Wer im eigenen /64 die Adresse wechselt, bekäme sonst jedes Mal neue Versuche
+
+
+def _adresse_kuerzen(text: str) -> str:
+    """Adresse aus X-Forwarded-For für den Zähler: IPv4 (auch in IPv6 verpackt) wie sie ist, IPv6 als ihr /IPV6_NETZ-Netz; unlesbar "" (dann gilt die Gegenstelle)."""
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return ""
+    if ip.version == 6 and ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{ip}/{IPV6_NETZ}", strict=False)) if ip.version == 6 else str(ip)
+
+
+# Zugriffe anderer Geräte nur als Zahlen je Tag ins Protokoll: keine Zeile je Anfrage, kein Gerät, kein Dateiname
+ABLAGE_ZAEHLER = protokoll.Tageszaehler("Speicherort", ("abrufe", "schreibzugriffe", "fehler"))
 
 
 class AblageRouten:
@@ -22,9 +48,15 @@ class AblageRouten:
     def _routen_ablage(self, m, p, db, demo_an):
         """Bedient Methode „m“ und Pfad „p“, wenn er zu diesem Bereich gehört; sonst NICHT_ZUSTAENDIG."""
         if p == "/api/ablage" or p.startswith("/api/ablage/"):
-            if self.daten_ordner and sync.aus(self.daten_ordner):   # auch nicht als Speicherort für andere Geräte
-                raise Fehler(sync.ABGESCHALTET, 403)
-            return self._ablage(m, p)
+            try:
+                if self.daten_ordner and sync.aus(self.daten_ordner):   # auch nicht als Speicherort für andere Geräte
+                    raise Fehler(sync.ABGESCHALTET, 403)
+                antwort = self._ablage(m, p)
+            except Exception:                                    # jede Abweisung und jeder Fehler zählt, die Antwort bleibt dieselbe
+                ABLAGE_ZAEHLER.zaehlen("fehler")
+                raise
+            ABLAGE_ZAEHLER.zaehlen("abrufe" if m == "GET" else "schreibzugriffe")
+            return antwort
         return NICHT_ZUSTAENDIG
 
     def _ablage(self, m: str, p: str):
@@ -64,6 +96,8 @@ class AblageRouten:
             return {"ok": True}
         ziel = eigene_ablage(self.daten_ordner) if self.nur_ablage else self._ziel()
         try:
+            if p == ABLAGE_WARTEN:
+                return self._ablage_warten(m, ziel)
             namen = sorted(ziel.sync_namen())
             if m == "GET" and p == "/api/ablage":
                 ankuendigung = sicherung.nachweis_ankuendigung(sicherung.geraet_lesen(self.daten_ordner))
@@ -100,6 +134,7 @@ class AblageRouten:
                 raise Fehler(f"Der Speicherort nimmt höchstens {ABLAGE_GERAETE} Geräte an")
             platz_pruefen(ziel, name, roh, namen)
             ziel.ablegen(name, roh)
+            sync.eingang_melden(self.daten_ordner, ziel)                            # die Automatik übernimmt die Datei gleich, nicht erst im Takt (Bündeln: sync.EINGANG_BUENDELN)
             if erster:
                 erstes_ablegen_merken(self.daten_ordner, erster)
             if self.nur_ablage and partner_angekommen(name):     # eben gekoppelt: die Daten des neuen Geräts gleich holen, ohne auf Knopf oder Automatik zu warten
@@ -108,18 +143,41 @@ class AblageRouten:
         except OSError:
             raise Fehler(sicherung.ZIEL_WEG, 503)
 
+    def _ablage_warten(self, m: str, ziel) -> dict:
+        """GET /api/ablage/warten?seit=<Kennzeichen> (Sofort-Sync, Entscheidung des Entwicklers 16.12.2026): antwortet, sobald sich die Liste der Ablage
+        (Namen und Summen) ändert, sonst nach wecker.WARTE_FRIST; ohne seit sofort. -> {"stand": Kennzeichen der Liste}, nichts sonst.
+        Nur am Server, nicht auf 8793 (dort ohne Zugang: niemand soll Fäden belegen). Volle Plätze beenden die älteste wartende Anfrage mit 200; bricht die Seite ab, ist ihr Platz sofort frei. Fehler 404, 400 bei ungültigem seit, 429 nur bei Missbrauch."""
+        if m != "GET" or self.nur_ablage:
+            raise Fehler("Nicht gefunden", 404)
+        seit = self._abfrage().get("seit", "")
+        if seit and not ABLAGE_SEIT.fullmatch(seit):
+            raise Fehler("seit: Kennzeichen erwartet")
+
+        def kennzeichen() -> str:
+            """Kurzer Hash der Liste: verrät nichts, was GET /api/ablage nicht ohnehin nennt."""
+            liste = json.dumps(_ablage_liste(ziel, sorted(ziel.sync_namen())), sort_keys=True).encode()
+            return hashlib.sha256(liste).hexdigest()[:KENNZEICHEN_STELLEN]
+        return {"stand": self._warten(kennzeichen, seit) if seit else kennzeichen()}
+
     def _abfrage(self) -> dict:
         """Die Angaben nach „?“ der Adresse als dict. Zufall und Nachweis sind Hex, nichts zu entschlüsseln."""
         return dict(t.partition("=")[::2] for t in self.path.partition("?")[2].split("&"))
 
     def _absender(self) -> str:
-        """Adresse des Absenders für den Zähler falscher Nachweise (Lesen und Schreiben), leer, wo nicht gezählt wird (_lese_zaehlen)."""
-        return self.client_address[0] if self._lese_zaehlen() else ""
+        """Adresse des Absenders für den Zähler falscher Nachweise (Lesen und Schreiben), leer, wo nicht gezählt wird (_lese_zaehlen). Kommt die Anfrage
+        am Server vom eingetragenen Proxy (HO_PROXY), gilt der letzte Eintrag von X-Forwarded-For über alle Kopfzeilen (den setzt der Proxy, frühere
+        kann jeder fälschen; IPv6 als /64, _adresse_kuerzen); auf 8793 (nur_ablage) und von allen anderen gilt die Gegenstelle."""
+        if not self._lese_zaehlen():
+            return ""
+        gegenstelle = self.client_address[0]
+        if self.nur_ablage or gegenstelle != os.environ.get(PROXY):
+            return gegenstelle
+        return _adresse_kuerzen(",".join(self.headers.get_all("X-Forwarded-For") or []).split(",")[-1].strip()) or gegenstelle
 
     def _lese_zaehlen(self) -> bool:
         """Zählen falsche Lese- und Schreib-Nachweise je Adresse des Absenders (ziele.LESE_VERSUCHE)? Auf 8793 und am Server ohne Anmeldedienst ja. Hinter dem
         Anmeldedienst nein: Dort kämen alle vom Proxy, ein Fremder sperrte alle aus; die Anmeldung bremst dort. Ein Server ohne Anmeldedienst hinter
-        einem anderen Proxy teilt sich deshalb einen Zähler (README, Lese-Nachweis)."""
+        einem Proxy zählt je Adresse, wenn HO_PROXY ihn nennt (_absender), sonst teilen sich alle einen Zähler (README, Lese-Nachweis)."""
         return self.nur_ablage or (plattform() == "server" and os.environ.get(ANMELDEDIENST) != "1")
 
     def _ablage_loeschen(self, ziel, name: str, namen: list) -> dict:

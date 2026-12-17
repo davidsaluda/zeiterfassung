@@ -49,7 +49,7 @@ def fertige_apps_abweichend(quelle: str) -> list:
 def _starten(a, argv: list) -> tuple:
     """release.main mit der Attrappe a. -> (Rückgabe, Ausgabe)."""
     aus = io.StringIO()
-    with mock.patch.object(release, "LAUFEN", a), contextlib.redirect_stdout(aus):
+    with mock.patch.object(release, "last_frei", lambda: False), mock.patch.object(release, "LAUFEN", a), contextlib.redirect_stdout(aus):
         code = release.main(argv)
     return code, aus.getvalue()
 

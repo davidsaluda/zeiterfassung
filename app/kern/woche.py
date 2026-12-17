@@ -354,13 +354,13 @@ def _verlauf_zeitraum(jahr, von, bis) -> tuple:
     return (date(jahr, 1, 1), date(jahr, 12, 31)) if jahr is not None else (von, bis)
 
 
-def verlauf(db, jahr: int = None, heute: date = None, von: date = None, bis: date = None) -> list:
+def verlauf(db, jahr: int = None, heute: date = None, von: date = None, bis: date = None, taeglich: bool = None) -> list:
     """Gleitzeit-Verlauf (funktionen.md 11) eines Jahres oder des Zeitraums von/bis (Karten der Seiten Tag, Woche, Monat; Wunsch vom 25.11.2026):
     Stand des Kontos (konto) ab dem Beginn des Kontos (ab bzw. erster Eintrag) bis min(heute, Ende), nie in der Zukunft. Bis VERLAUF_TAEGLICH_TAGE Tage
-    an jedem Tag, sonst an jedem Sonntag und am letzten Tag (laufendes Jahr: heute, vergangenes: 31.12.); an einem Stichtag mit verfallenen Minuten
-    zwei Punkte (vor und nach der Kappung).
-    Eingaben: Db, Jahr oder von/bis, heute (Vorgabe: heute). Rückgabe: [{"datum": JJJJ-MM-TT, "saldo_min": Minuten}], leer ohne Beginn und für
-    Zeiträume ganz vor dem Beginn oder nach heute. Keine Fehler (Datum und Länge prüft die Route)."""
+    (oder mit taeglich=True) an jedem Tag, sonst an jedem Sonntag und am letzten Tag (laufendes Jahr: heute, vergangenes: 31.12.); an einem Stichtag
+    mit verfallenen Minuten zwei Punkte (vor und nach der Kappung).
+    Eingaben: Db, Jahr oder von/bis, heute (Vorgabe: heute), taeglich (Vorgabe: nach der Länge). Rückgabe: [{"datum": JJJJ-MM-TT, "saldo_min": Minuten}],
+    leer ohne Beginn und für Zeiträume ganz vor dem Beginn oder nach heute. Keine Fehler (Datum und Länge prüft die Route)."""
     heute = heute or date.today()
     von, bis = _verlauf_zeitraum(jahr, von, bis)
     beginn = _beginn(db, db.tage_alle())
@@ -371,7 +371,8 @@ def verlauf(db, jahr: int = None, heute: date = None, von: date = None, bis: dat
     if erster > ende:
         return []
     alle = list(regeln.tage_im_zeitraum(erster, ende))
-    taeglich = (bis - von).days < VERLAUF_TAEGLICH_TAGE
+    if taeglich is None:
+        taeglich = (bis - von).days < VERLAUF_TAEGLICH_TAGE
     tage = set(alle if taeglich else alle[SONNTAG - erster.weekday()::7] + [ende])
     vorher = {k["datum"]: k["stand_min"] for k in kappungen(db, ende) if k["datum"] >= erster and k["verfallen_min"]}
     punkte = []
@@ -380,6 +381,16 @@ def verlauf(db, jahr: int = None, heute: date = None, von: date = None, bis: dat
             punkte.append({"datum": d.isoformat(), "saldo_min": vorher[d]})
         punkte.append({"datum": d.isoformat(), "saldo_min": konto(db, d)})
     return punkte
+
+
+def verlauf_spitzen(db, jahr: int, heute: date = None) -> dict:
+    """Höchster und niedrigster Stand des Gleitzeit-Kontos im Jahr über alle Tage (der Jahresverlauf hat nur einen Punkt je Sonntag und nennte sonst
+    den Sonntag statt des Tages, an dem der Stand erreicht wurde): je der erste Punkt des täglichen Verlaufs mit dem Höchst- bzw. Tiefstwert, auch
+    der Stand vor einer Kappung. Rückgabe: {"hoch": {datum, saldo_min}, "tief": {…}}, leer ohne Punkte. Keine Fehler."""
+    punkte = verlauf(db, jahr, heute, taeglich=True)
+    if not punkte:
+        return {}
+    return {"hoch": max(punkte, key=lambda p: p["saldo_min"]), "tief": min(punkte, key=lambda p: p["saldo_min"])}
 
 
 def verlauf_kappungen(db, jahr: int = None, heute: date = None, zeitformat: str = "hhmm", von: date = None, bis: date = None) -> list:

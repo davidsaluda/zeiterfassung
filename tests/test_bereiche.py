@@ -35,9 +35,11 @@ const heute = new Date(2026, 10, 20, 12), iso = (j, m, t) => `${j}-${String(m).p
 """ % json.dumps(list(SEITEN_ALLE))
 
 
-def rechnen(ausdruck: str, vorab: str = ""):
-    """Lädt die drei Bausteine mit den Platzhaltern in Node, führt vorab aus und liefert den Wert von ausdruck (JSON)."""
-    prog = "\n".join([PLATZHALTER, *(webtext.lesen(n) for n in BAUSTEINE), vorab, f"console.log(JSON.stringify({ausdruck}));"])
+def rechnen(ausdruck: str, vorab: str = "", warten: bool = False):
+    """Lädt die drei Bausteine mit den Platzhaltern in Node, führt vorab aus und liefert den Wert von ausdruck (JSON); warten: erst nach den
+    offenen Promises (zutunLaden übergibt vor der Anfrage alte Merker)."""
+    ausgabe = f"console.log(JSON.stringify({ausdruck}));"
+    prog = "\n".join([PLATZHALTER, *(webtext.lesen(n) for n in BAUSTEINE), vorab, f"setTimeout(() => {{ {ausgabe} }});" if warten else ausgabe])
     # Programm über stdin: als Argument stößt es an die Längengrenze der Windows-Befehlszeile (WinError 206)
     return json.loads(subprocess.run(["node"], input=prog, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
 
@@ -224,11 +226,56 @@ class ZahlAmSymbol(unittest.TestCase):
                          [["Live-Stand, 2 Hinweise", '<span class="zahl" aria-hidden="true">2</span>']] * 2)
         self.assertEqual(self.zahl("zahlAmSymbol(1)"), [["Live-Stand, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)
 
-    def test_versteckte_zaehlen_nicht(self):
+    def test_alte_merker_verstecken_nichts_mehr(self):
+        """Ausblenden filtert seit 16.12.2026 der Dienst (zutun.markieren, wandert mit dem Sync); alte Merker im Browser-Speicher zählen hier nicht mehr."""
         eintraege = [{"id": "a", "stufe": "gelb", "text": "x"}, {"id": "b", "stufe": "gelb", "text": "y"}, {"id": "c", "stufe": "rot", "text": "z"}]
         vorab = 'gespeichert.ho_zutun_aus = JSON.stringify(["a", "c"]); gespeichert.ho_zutun_spaeter = JSON.stringify({b: "2999-01-01T00:00:00Z"});'
         self.assertEqual(self.zahl(f"zutunZahl({{eintraege: {json.dumps(eintraege)}}})", vorab),
-                         [["Live-Stand, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)   # „Nicht mehr zeigen“ gilt nie für rote
+                         [["Live-Stand, 3 Hinweise", '<span class="zahl" aria-hidden="true">3</span>']] * 2)
+
+    def test_ausgeblendete_zaehlen_nicht(self):
+        """Der Dienst markiert Ausgeblendetes (zutun.markieren); die Zahl und die Karte lassen es weg."""
+        eintraege = [{"id": "a", "stufe": "gelb", "text": "x", "ausgeblendet": True}, {"id": "b", "stufe": "rot", "text": "y"}]
+        self.assertEqual(self.zahl(f"zutunZahl({{eintraege: {json.dumps(eintraege)}}})"),
+                         [["Live-Stand, 1 Hinweis", '<span class="zahl" aria-hidden="true">1</span>']] * 2)
+
+    def uebernehmen(self, vorab, api):
+        """Führt zutunMerkerUebernehmen mit dem Platzhalter api aus; Rückgabe {"post": [Körper], "gespeichert": Speicher danach}."""
+        prog = "\n".join([PLATZHALTER, *(webtext.lesen(n) for n in BAUSTEINE), "let DEMO = {aktiv: false}; const post = [];", api, vorab,
+                          "zutunMerkerUebernehmen().then(() => console.log(JSON.stringify({post, gespeichert})));"])
+        return json.loads(subprocess.run(["node"], input=prog, capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+
+    ALT = ('gespeichert.ho_zutun_aus = JSON.stringify(["a", "c"]);'
+           'gespeichert.ho_zutun_spaeter = JSON.stringify({b: "2999-01-01T12:00:00Z", d: "2000-01-01T00:00:00Z"});')
+
+    def test_alte_merker_einmal_uebernehmen(self):
+        """Alte Merker gehen einmal an den Dienst (abgelaufene „Später“ nicht, gültige mit ihrem Bis-Datum als JJJJ-MM-TT in Ortszeit, update.md Befund 3),
+        danach ist der Browser-Speicher leer."""
+        r = self.uebernehmen(self.ALT, 'const api = async (m, p, b) => { post.push([m, p, b]); return {ok: true}; };')
+        self.assertEqual(r["post"], [["POST", "/zutun/ausblenden", {"id": "b", "art": "spaeter", "bis": "2999-01-01"}], ["POST", "/zutun/ausblenden", {"id": "a", "art": "aus"}],
+                                     ["POST", "/zutun/ausblenden", {"id": "c", "art": "aus"}]])
+        self.assertEqual((r["gespeichert"]["ho_zutun_aus"], r["gespeichert"]["ho_zutun_spaeter"]), ("", ""))
+        self.assertEqual(self.uebernehmen("", 'const api = async (m, p, b) => { post.push(b); };')["post"], [])     # nichts gemerkt: keine Anfrage
+
+    def test_fehler_oder_demo_behalten_die_merker(self):
+        for api in ('const api = async (m, p, b) => { post.push(b); throw new Error("weg"); };',
+                    'DEMO = {aktiv: true}; const api = async (m, p, b) => { post.push(b); };'):
+            with self.subTest(api=api):
+                r = self.uebernehmen(self.ALT, api)
+                self.assertEqual(json.loads(r["gespeichert"]["ho_zutun_aus"]), ["a", "c"])
+                self.assertIn("b", json.loads(r["gespeichert"]["ho_zutun_spaeter"]))
+
+    def test_kaputter_merker_gilt_als_leer(self):
+        r = self.uebernehmen('gespeichert.ho_zutun_aus = "{kaputt"; gespeichert.ho_zutun_spaeter = JSON.stringify("abc");',
+                             'const api = async (m, p, b) => { post.push(b); };')
+        self.assertEqual(r["post"], [])
+
+    def test_falsche_kennungen_halten_nichts_an(self):
+        """Kennungen, die der Dienst ablehnte, gehen nicht mit; die übrigen werden übernommen und der Speicher danach geleert."""
+        r = self.uebernehmen('gespeichert.ho_zutun_aus = JSON.stringify(["gut", "Böse", 7, {"a": 1}, "x".repeat(61)]);',
+                             'const api = async (m, p, b) => { post.push(b); if (!/^[a-z0-9-]{1,60}$/.test(b.id)) throw new Error("400"); };')
+        self.assertEqual(r["post"], [{"id": "gut", "art": "aus"}])
+        self.assertEqual(r["gespeichert"]["ho_zutun_aus"], "")
 
     def test_null_und_modul_aus_ohne_zahl(self):
         eintraege = json.dumps([{"id": "a", "stufe": "rot", "text": "x"}])
@@ -253,7 +300,7 @@ class ZahlAmSymbol(unittest.TestCase):
         aus = 'gespeichert.ho_uebersicht = JSON.stringify({folge: [], aus: ["zutun"]});'
         self.assertEqual(rechnen("gefragt", aus + fragen), [])
         self.assertEqual(rechnen("gefragt", "KONFIG.module_aus = ['zutun'];" + fragen), [])
-        self.assertEqual(rechnen("gefragt", fragen), ["/zutun"])
+        self.assertEqual(rechnen("gefragt", fragen, warten=True), ["/zutun"])
 
     def test_nur_als_zahl(self):
         self.assertEqual(self.zahl('zahlAmSymbol("<b>5</b>")'), [[None, ""]] * 2)                           # keine Zahl: nichts ausgeben
@@ -262,8 +309,8 @@ class ZahlAmSymbol(unittest.TestCase):
     def test_aufrufe(self):
         start = webtext.lesen("seiten/start.js")
         self.assertIn("zutunZahl(ztSicht)", webtext.block(start, "async function seiteStart("))
-        self.assertIn('zutunZahlSetzen(document.querySelectorAll("#zutun li").length)', webtext.block(start, "function zutunWeg("))
-        for name in ("zutunGemerkt", "zutunLaden", "zutunVersteckt", "zutunZahl"):
+        self.assertIn('zutunZahlSetzen(document.querySelectorAll(".zutun li").length)', webtext.block(start, "function zutunWeg("))
+        for name in ("zutunGemerkt", "zutunLaden", "zutunMerkerUebernehmen", "zutunZahl"):
             self.assertNotRegex(start, rf"(function|const) {name}\b", name)                               # liegen im Baustein, die Grundlage ruft sie
 
     def test_aufrufe_in_der_grundlage(self):
@@ -373,9 +420,9 @@ class UebersichtReihenfolge(unittest.TestCase):
         cls.start, cls.dash = start, start[start.index("const teile = {"):]
 
     def test_uebersicht_reihenfolge(self):
-        teile = ["quotekarte_monat: ", "quotekarte_jahr: ", "zutun: zutunKarte(ztSicht)", "jahreswechsel: ",
+        teile = ["quotekarte_monat: ", "quotekarte_jahr: ", "zutun: zutunKarte(hinweise, ", "jahreswechsel: ",
                  "tag: heuteKachel(", "woche: wocheKachel(", "gleitzeit: gleitzeitKachel(", "urlaub: urlaubKachel(", 'kachel("Freizeitkonto"', 'kachel("Krank "', 'return `<div class="dash">']
-        fest = ["${angebot}", "${heuteOben}", "${uebersichtReihe(teile, stand)}"]
+        fest = ["${angebot}", "${heuteOben}", "${zutunOben}", "${uebersichtReihe(teile, stand)}"]
         self.assertIn('return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`', self.start)   # Erster Start: Einrichtung, Demo-Angebot, Heute
         for folge in (teile, fest):
             orte = [self.dash.index(t, self.dash.index('return `<div class="dash">') if folge is fest else 0) for t in folge]
@@ -446,10 +493,10 @@ class AusschnittGrundlage(unittest.TestCase):
         self.assertIn('document.title = fensterTitel(name) + " · Zeiterfassung";', zeigen)
         self.assertIn('$("#zurueck").classList.toggle("da", zurueckDa(name));', zeigen)
         schreiben = re.findall(r'\$\("#inhalt"\)\.innerHTML = ([^;]*);', zeigen)
-        self.assertEqual(len(schreiben), 3)
+        self.assertEqual(len(schreiben), 2)                                                                  # Platzhalter und Fehlerseite
         for s in schreiben:
             self.assertIn("reiterHuelle(", s)
-        self.assertIn("baender() + reiterHuelle(html)", zeigen)                                             # Band vor der Hülle
+        self.assertIn("inhaltSetzen(baender() + reiterHuelle(html), nurBeiAenderung)", zeigen)              # Seite: Band vor der Hülle
         self.assertIn("aktiv(a, a.dataset.t === b)", zeigen)                                                 # aktiv nach Bereich
         self.assertNotIn("#reiter", zeigen.split("activeElement?.closest(", 1)[1].split(")", 1)[0])          # Fokus auf #titel nur nach Wechsel über die Navigation
 

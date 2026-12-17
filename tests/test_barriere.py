@@ -133,9 +133,8 @@ class Ansagen(unittest.TestCase):
         self.js = lesen("app.js")
 
     def test_sync_meldet_ende(self):
-        tippen = funktion(self.js, "syncSymbolTippen")
-        self.assertIn('"aria-busy"', tippen)
-        self.assertIn("SYNC_FERTIG", tippen)
+        """Seit 16.12.2026 öffnet die Wolke die Seite; „Jetzt synchronisieren“ dort sagt das Ergebnis in der Karte (syncErgebnisText)."""
+        self.assertIn("syncErgebnisText", funktion(self.js, "syncJetzt"))
 
     def test_fehler_toast_dringend(self):
         self.assertIn('"role", dringend ? "alert" : "status"', funktion(self.js, "toast"))

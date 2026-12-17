@@ -83,6 +83,7 @@ class Probe(unittest.TestCase):
         server.tagessicherung(self.db, self.daten).join(WARTEN_S)
         _beschaedigen(os.path.join(self.ordner, dbmod.nachtsicherungen(self.ordner)[-1]))
         echt = _hash(self.db.pfad)
+        server.protokoll.zuruecksetzen()                     # gedrosselte Meldung: ein früherer Test im selben Prozess schluckte sie sonst
         aus = io.StringIO()
         with contextlib.redirect_stdout(aus):
             self._sichern_und_proben()                       # von heute gibt es schon eine: der Start probt die vorhandene

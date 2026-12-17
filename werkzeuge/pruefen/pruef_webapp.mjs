@@ -114,6 +114,9 @@ async function mitDaten() {
   const daten = readFileSync(DATEN).toString("base64");
   const s = await js(`${HOLEN} holen("POST", "api/sicherung/wiederherstellen", {bestaetigt: true, daten: ${JSON.stringify(daten)}}).then(a => a[0])`);
   pruefe("Prüfdatensatz wiederhergestellt", s === 200, s);
+  // Monatsnachweis ab Werk nur bei „Nur Büro“ (16.12.2026): eingeschaltet, sonst landet seine Seite still auf der Übersicht und bleibt ungeprüft
+  const an = await js(`${HOLEN} holen("GET", "api/konfig").then(a => holen("PUT", "api/konfig", {modus: "ueberall", werte: {module_aus: a[1].werte.module_aus.filter(m => m !== "monatsnachweis")}})).then(a => a[0])`);
+  pruefe("Monatsnachweis eingeschaltet", an === 200, an);
   await laden("start");
   const tage = await js(`${HOLEN} holen("GET", "api/monat/${JAHRE[1]}/3").then(a => (a[1].tage || []).filter(t => t.ho || t.dst).length)`);
   pruefe(`Daten da (März ${JAHRE[1]} mit Tagen)`, tage > 0, tage);

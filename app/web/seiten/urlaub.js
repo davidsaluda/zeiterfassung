@@ -28,6 +28,7 @@ function urlaubZiel() {
 // Seite „Urlaub & Gleittage“ (ohne Gleittage „Urlaub“): Urlaubskarten, darunter (Modul „planung“) die Urlaubsplanung als Abschnitt mit eigenem Ladezustand.
 async function seiteUrlaub() {
   const html = await urlaubKarten();
+  if (window.urlaubDaten.vor_erfassung_ab) return html;      // vor dem Beginn nur der Satz: nichts zu binden, keine Planung
   window.nachher = () => { urlaubBinden(); urlaubZiel(); };
   if (!modulAn("planung")) return html;
   window.nachher = async () => {
@@ -70,13 +71,22 @@ const SEITE_LAEDT_NOCH = "Seite lädt noch, bitte gleich noch einmal.";
 const bezUnter = (titel, unter) => `<span class="bez">${titel}<small>${unter}</small></span>`;
 // Farbe von Rest und Verfügbar (eine Regel für beide Ansichten): im Minus rot, sonst ohne Farbe.
 const restKlasse = n => n < 0 ? "rot" : "";
-// Karten der Urlaub-Seite: einfache Ansicht mit Verbrauch und Rest, erweiterte mit Anspruch, Übertrag, Konten „Angesparter Urlaub“ und freien Tagen.
+// Hinweis (Text) an einem Konto „Angesparter Urlaub“, das im Jahr j nicht nutzbar ist: aus einem späteren Jahr „noch nicht“, sonst (verfallen) „nicht mehr“;
+// nutzbar "".
+function kontoNutzbarHinweis(k, j) {
+  if (k.nutzbar) return "";
+  return "in " + j + (+k.herkunft > j ? " noch nicht" : " nicht mehr") + " nutzbar";
+}
+// Karten der Urlaub-Seite: einfache Ansicht mit Verbrauch und Rest, erweiterte mit Anspruch, Übertrag, Konten „Angesparter Urlaub“ und freien Tagen;
+// ein Jahr ganz vor dem Erfassungsbeginn (vor_erfassung_ab) nur mit dem Satz vorErfassungHtml.
 async function urlaubKarten() {
-  const u = await api("GET", `/urlaub/${jahr}`), bruecken = brueckenKarte(jahr, u.brueckentage);
-  const auto = k => k.automatisch ? ` <small>(${komma(k.automatisch)} automatisch, ab ${de(k.automatisch_ab)})</small>` : "";
-  const konten = u.konten.map(k => `<div class="zeile"><span>aus ${k.herkunft}: ${tage(k.tage)}, genommen ${komma(k.genommen)}${auto(k)}${k.nutzbar ? "" : " <small>(in " + jahr + " nicht mehr nutzbar)</small>"}</span>
-    <span><b>${komma(k.rest)}</b>${k.von_hand ? ` <button ${kl("kontoLoeschen", k.herkunft, jahr)} class="gef" aria-label="Konto aus ${k.herkunft} löschen">✕</button>` : ""}</span></div>`).join("") || leerHtml("Noch kein Angesparter Urlaub eingetragen.");
+  const u = await api("GET", `/urlaub/${jahr}`);
   window.urlaubDaten = u;
+  if (u.vor_erfassung_ab) return karteMitTitel("ur-erh-t", `Urlaub ${esc(jahr)}`, vorErfassungHtml(u.vor_erfassung_ab));
+  const bruecken = brueckenKarte(jahr, u.brueckentage);
+  const auto = k => k.automatisch ? ` <small>(${komma(k.automatisch)} automatisch, ab ${de(k.automatisch_ab)})</small>` : "";
+  const konten = u.konten.map(k => `<div class="zeile"><span>aus ${k.herkunft}: ${tage(k.tage)}, genommen ${komma(k.genommen)}${auto(k)}${k.nutzbar ? "" : ` <small>(${esc(kontoNutzbarHinweis(k, jahr))})</small>`}</span>
+    <span><b>${komma(k.rest)}</b>${k.von_hand ? ` <button ${kl("kontoLoeschen", k.herkunft, jahr)} class="gef" aria-label="Konto aus ${k.herkunft} löschen">✕</button>` : ""}</span></div>`).join("") || leerHtml("Noch kein Angesparter Urlaub eingetragen.");
   const ansicht = speicher.l("ho_urlaub_ansicht", "einfach");
   const umschalter = segHtml([["einfach", "Einfach"], ["erweitert", "Erweitert"]], ansicht, {klasse: "segmitte keindruck", label: "Ansicht", klick: "urlaubAnsicht"});
   if (ansicht === "einfach") {
@@ -118,7 +128,8 @@ const BRUECKE_TOP = 3;                                    // so viele beste Vors
 const BRUECKE_ALLE = "ho_bruecken_alle";                // Speicher: Liste „Alle Vorschläge“ aufgeklappt ("1") oder zu
 const BRUECKE_STERNE_MAX = 3;                             // höchste Bewertung, gleich der obersten Stufe von urlaub.BRUECKE_STERNE
 // Status des Servers (bericht._bruecke_status) als Zeichen und Text; „offen“ braucht keinen. Schon belegte Vorschläge liefert der Server nicht.
-const BRUECKE_STATUS = {ueber_rest: ["!", "mehr als dein Resturlaub"]};
+// Der Rest zählt nur Erholungsurlaub; Angesparter Urlaub steht eigens daneben und wird nie dazugezählt.
+const BRUECKE_STATUS = {ueber_rest: ["!", "mehr als dein Rest an Erholungsurlaub (Angesparter Urlaub nicht mitgezählt)"]};
 // Karte „Brückentage <j>“ (nur das gezeigte Jahr): oben die BRUECKE_TOP besten, je Feiertag nur einer
 // (brueckeTop), darunter eingeklappt alle nach Monat gruppiert (brueckeMonate). Vorschläge kommen aus GET /urlaub/<J> (Feld brueckentage, nur ab heute).
 // Mit Urlaubsplanung öffnet ein Vorschlag deren Blatt mit diesen Tagen.
@@ -128,7 +139,7 @@ function brueckenKarte(j, liste) {
   const zeilen = nums => nums.map(i => brueckeZeile(liste[i], plan)).join("");
   const oben = top.length ? zeilen(top) : liste.length ? "" : leerHtml(`Keine Brückentage mehr in ${j}.`);
   const alle = liste.length > top.length ? `<details class="auf br-alle" data-merken="${BRUECKE_ALLE}"${speicher.l(BRUECKE_ALLE, "") === "1" ? " open" : ""}><summary>Alle ${liste.length} Vorschläge</summary>${brueckeMonate(liste, zeilen)}</details>` : "";
-  return karteMitTitel(`ur-br-${j}-t`, `Brückentage ${j}`, `${oben}${plan && top.length ? `<p class="hinweis">Tippe auf einen Vorschlag, um den Urlaub einzutragen.</p>` : ""}${alle}`, {klasse: "keindruck"});   // Vorschläge sind Bedienung, kein Stand: im Druck füllten sie Seiten (Abnahme 30.11.2026)
+  return karteMitTitel(`ur-br-${j}-t`, `Brückentage ${j}`, `${oben}${plan && top.length ? `<p class="hinweis">Wähle einen Vorschlag, um den Urlaub einzutragen.</p>` : ""}${alle}`, {klasse: "keindruck"});   // Vorschläge sind Bedienung, kein Stand: im Druck füllten sie Seiten (Abnahme 30.11.2026)
 }
 // Nummern der BRUECKE_TOP besten Vorschläge nach rang des Servers, nur die mit beste (der Server wählt je Feiertag einen, bericht._bruecke_beste);
 // Varianten desselben Feiertags nur unter „Alle Vorschläge“, auch wenn oben dann weniger stehen (Entscheidung des Entwicklers 13.12.2026,
@@ -148,7 +159,7 @@ function brueckeMonate(liste, zeilen) {
 }
 // Eine Zeile eines Vorschlags: Name (ohne Namen der Zeitraum, dann nicht doppelt), Sterne (mit Text für den Screenreader), Zeitraum der Urlaubstage,
 // „3 Urlaubstage · 10 Tage am Stück“, die geschenkten Tage (Text des Servers, grün nur zusätzlich zum „+“), Status.
-// Antippbar nur mit Urlaubsplanung; „mehr als dein Resturlaub“ bleibt antippbar, das Blatt warnt selbst
+// Antippbar nur mit Urlaubsplanung; „mehr als dein Rest an Erholungsurlaub“ bleibt antippbar, das Blatt warnt selbst
 // (Angesparter Urlaub oder Gleittage sind dort wählbar). Der Knopf trägt erste und letzte Urlaubstage selbst, denn die gemerkte Seite (ho_seite_…)
 // steht schon da, bevor die frische gezeichnet ist (Befund Debugging 05.12.2026).
 function brueckeZeile(b, plan) {

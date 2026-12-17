@@ -133,7 +133,7 @@ class ZuTunKompakt(unittest.TestCase):
     def karte(self, eintraege):
         """HTML der Karte „Zu tun“ zu den Einträgen (Bausteine wie test_bereiche, dazu die Teile der Karte aus start.js)."""
         start = lesen("seiten/start.js")
-        konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG"))]
+        konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const ZUTUN_DRINGEND"))]
         konst += [z for z in lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
         teile = [block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
@@ -238,7 +238,7 @@ class ZuTunOhneDoppelteAmpel(unittest.TestCase):
     def test_uebersicht_zaehlt_dieselben(self):
         rumpf = block(lesen("seiten/start.js"), "async function seiteStart(")
         self.assertIn("zutunZahl(ztSicht)", rumpf)
-        self.assertIn("zutun: zutunKarte(ztSicht)", rumpf)
+        self.assertIn("zutunTeilen(ztSicht)", rumpf)
 
 
 class WocheTageZuerst(unittest.TestCase):
@@ -404,9 +404,9 @@ class SyncEinrichtungZuerst(unittest.TestCase):
 
     def test_geraete_nach_der_einrichtung_wenn_nicht_bereit(self):
         karte = block(lesen("darstellung.js"), "async function syncKarte(")
-        self.assertIn("${bereit ? geraete : \"\"}", karte)
+        self.assertIn("${bereit && !fern ? syncGesundheitHtml(s.andere_geraete || []) + geraete : \"\"}", karte)   # Stand der Geräte (16.12.2026) davor
         self.assertIn("${bereit ? \"\" : geraete}", karte)
-        self.assertLess(karte.index("${bereit ? geraete"), karte.index("syncJetztKnopf(bereit)}"))       # U10: der Knopf kommt aus syncJetztKnopf
+        self.assertLess(karte.index("${bereit && !fern ? syncGesundheitHtml"), karte.index("syncJetztKnopf(bereit)}"))       # U10: der Knopf kommt aus syncJetztKnopf
         self.assertLess(karte.index("syncJetztKnopf(bereit)}"), karte.index("${bereit ? \"\" : geraete}"))
 
     def test_speicherorte_vor_der_hauptkarte_ohne_einrichtung(self):

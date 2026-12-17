@@ -24,9 +24,9 @@ DATUM_ZU_ISO = webtext.block(webtext.lesen("bausteine/zeitnavi.js"), "function d
 # Einzeilige Helfer der Grundlage, die die Seiten brauchen (werden aus dem Quelltext übernommen, nicht nachgebaut)
 HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const tage =", "const minusHinweis =", "const de =",
           "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const STUNDEN_GRENZE =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
-          "const segHtml =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const leerHtml =", "const auswahlHeute =", "const auffuellZeile =", "const quoteKopfHtml =", "const KOPF_ZEIT =", "const KOPF_SPIELRAUM =",
+          "const segHtml =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const leerHtml =", "const VOR_ERFASSUNG_SATZ =", "const vorErfassungHtml =", "const auswahlHeute =", "const auffuellZeile =", "const quoteKopfHtml =", "const KOPF_ZEIT =", "const KOPF_SPIELRAUM =",
           "const KOPF_NAMEN =", "const kopfHtml =", "const KONTO_TITEL =", "const kontoKarte =", "const ZEIT_JAHR_MIN =", "const ZEIT_KAL_GRENZEN =",
-          "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =", "const bueroWahlHtml =")
+          "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =", "const bueroWahlHtml =", "const PROGNOSE_OHNE_WERT =", "const AUTO_OHNE_TEMPO =", "const tempoQuote =", "const endeOffen =", "const endeQuote =", "const PW_KONTO =", "const pwForm =")
 
 
 def _helfer() -> str:
@@ -162,6 +162,51 @@ class Krank(unittest.TestCase):
         self.assertEqual(r["nachEintragen"], ["", "", ""])
         self.assertIn("<h3>Urlaub planen</h3>", r["urlaubHtml"])
         self.assertEqual((r["art"], r["von"]), ("urlaub", ""))
+
+    def test_blatt_monatswahl_per_tipp_auf_den_titel(self):
+        """Tipp auf den Titel (Punkt 14, Bericht 16.12.2026) öffnet die Monatswahl: 12 Monate mit Jahr ‹ ›; vergangene Monate beim Planen gesperrt,
+        der Titel meldet aria-expanded, ein Monat springt hin, schließt die Wahl und lässt Auswahl und Attest-Eingabe stehen; Jahr wechselt ohne Monat."""
+        tage = lambda m: [{"datum": f"2026-{m:02d}-{t:02d}", "tag": t, "wt": "Mo", "soll": 480, "art": "", "feiertag": "", "frei": False} for t in range(1, 29)]
+        vorher = """let BLATT = ""; const blatt = h => { BLATT = h; blattWache = null; }; const $ = () => ({removeAttribute() {}, querySelector() {}, dataset: {}, focus() {}});
+          const document = {activeElement: null}; Date.now = () => Date.parse("2026-06-15T12:00:00Z");
+          const toastFehler = () => {}; const rueckgaengigZeigen = () => {}; const zeigen = () => {};""" + BLATT_ZU
+        r = node("seiten/urlaub.js", """(async () => {
+            await planBlattOeffnen(); const zu = BLATT;
+            planVon = "2026-06-16"; planMonateUmschalten(); await planBlattZeichnen(); const offen = BLATT, jahr = planWahlJahr;
+            planWahlJahr = 2027; const naechstesJahr = planMonateKnoepfeHtml(); planWahlJahr = 2026;
+            planMonatWaehlen("2026-09"); await planBlattZeichnen(); const gewaehlt = [planMonat, planWahlOffen, planVon, BLATT];
+            return {zu, offen, jahr, naechstesJahr, gewaehlt};
+          })()""", {f"GET /monat/2026/{m}": {"jahr": 2026, "monat": m, "tage": tage(m)} for m in (6, 9)}, vorher=vorher)
+        self.assertIn('id="pl-titel"', r["zu"])
+        self.assertIn('aria-expanded="false"', r["zu"])
+        self.assertNotIn('id="pl-monate"', r["zu"])
+        self.assertIn('aria-expanded="true"', r["offen"])
+        self.assertEqual(r["offen"].count("data-monat="), 12)
+        self.assertIn('aria-label="Juni 2026"', r["offen"])
+        self.assertRegex(r["offen"], r'data-monat="2026-06" aria-pressed="true"')
+        self.assertRegex(r["offen"], r'data-monat="2026-05"[^>]*disabled')           # vor heute: nichts zu planen
+        self.assertNotRegex(r["offen"], r'data-monat="2026-06"[^>]*disabled')
+        self.assertNotRegex(r["offen"], r'data-monat="2026-12"[^>]*disabled')
+        self.assertEqual(r["jahr"], 2026)
+        self.assertNotRegex(r["naechstesJahr"], r"disabled")                           # 2027 liegt ganz in der Zukunft
+        self.assertEqual(r["gewaehlt"][:3], ["2026-09", False, "2026-06-16"])         # Auswahl bleibt über den Monatswechsel
+        self.assertNotIn('id="pl-monate"', r["gewaehlt"][3])
+        self.assertIn('aria-label="Monat wählen, September 2026"', r["gewaehlt"][3])
+
+    def test_blatt_monatswahl_krank_sperrt_ferne_monate(self):
+        """Bei „Krank eintragen“ sind Monate ganz nach heute + KRANK_VORAUS gesperrt, vergangene Monate wählbar."""
+        r = node("seiten/urlaub.js", """(async () => { Date.now = () => Date.parse("2026-06-15T12:00:00Z"); planArt = "krank"; planMonat = "2026-06"; planWahlJahr = 2026; return planMonateKnoepfeHtml(); })()""")
+        self.assertNotRegex(r, r'data-monat="2026-01"[^>]*disabled')
+        self.assertNotRegex(r, r'data-monat="2026-06"[^>]*disabled')
+        self.assertRegex(r, r'data-monat="2026-07"[^>]*disabled')
+
+    def test_blatt_monatswahl_tastatur_und_escape(self):
+        """Quelltext: Escape in der Monatswahl schließt nur sie (stopPropagation), Pfeiltasten springen um 1 und 3, Trefferflächen mind. 44 px."""
+        js, css = webtext.lesen(PLANBLATT), webtext.lesen("bausteine/planblatt.css")
+        self.assertIn('e.key === "Escape") { e.stopPropagation()', js)
+        self.assertIn("ArrowDown: PLAN_MONAT_SPALTEN", js)
+        for wahl in (".pl-titel{min-height:44px", ".plan-monate-raster button{min-height:44px", ".plan-jahr button{min-width:44px;min-height:44px"):
+            self.assertIn(wahl, css)
 
     def test_blatt_wacht_ueber_auswahl_und_attest(self):
         """Schließen verwirft nie ungefragt: Das Planen-Blatt meldet sich mit blattWachen an; mit gewähltem Tag oder Attest-Datum ist die Wache gleich scharf
@@ -420,7 +465,7 @@ class Urlaub(unittest.TestCase):
     def test_hinweis_direkt_unter_top_drei(self):
         """Der Hinweis zum Antippen steht unter den Top 3, vor „Alle Vorschläge“ (aufgeklappt rutschte er sonst unter bis zu 25 Zeilen)."""
         html = self.karte([self.vorschlag(f"2026-0{m}-01", m) for m in range(5, 10)])
-        self.assertLess(html.index("Tippe auf einen Vorschlag"), html.index('<details class="auf br-alle"'))
+        self.assertLess(html.index("Wähle einen Vorschlag"), html.index('<details class="auf br-alle"'))
 
     def test_sterne_ueber_hoechstwert_ohne_fehler(self):
         """Mehr Sterne als BRUECKE_STERNE_MAX (Server-Wert nur gekoppelt) wirft keinen RangeError, die leeren Sterne entfallen."""
@@ -435,7 +480,7 @@ class Urlaub(unittest.TestCase):
         html = self.karte([self.vorschlag("2026-05-15", 0), self.vorschlag("2026-06-05", 1, status="ueber_rest")])
         self.assertNotIn("br-status", html.split("Fest 2026-05-15")[1].split("Fest 2026-06-05")[0])
         self.assertEqual(html.count('data-klick="brueckeEintragen"'), 2)
-        self.assertIn("mehr als dein Resturlaub", html)
+        self.assertIn("mehr als dein Rest an Erholungsurlaub (Angesparter Urlaub nicht mitgezählt)", html)
         self.assertIn('aria-hidden="true">!', html)
 
     def test_nur_das_gezeigte_jahr(self):
@@ -489,7 +534,8 @@ class Urlaub(unittest.TestCase):
 
 MONAT_DEZ = {"jahr": 2026, "monat": 12, "tage": [
     {"datum": f"2026-12-{t:02d}", "tag": t, "wt": "MoDiMiDoFrSaSo"[((t + 0) % 7) * 2:((t + 0) % 7) * 2 + 2], "frei": t in (25, 26) or (t + 0) % 7 in (5, 6),
-     "wochenende": (t + 0) % 7 in (5, 6), "soll": not (t in (25, 26) or (t + 0) % 7 in (5, 6)), "art": "", "feiertag": "1. Weihnachtstag" if t == 25 else ""}
+     "wochenende": (t + 0) % 7 in (5, 6), "soll": not (t in (25, 26) or (t + 0) % 7 in (5, 6)),
+     "tagessoll_zeit": "" if t in (25, 26) or (t + 0) % 7 in (5, 6) else "08:00", "art": "", "feiertag": "1. Weihnachtstag" if t == 25 else ""}
     for t in range(1, 32)]}                                     # 01.12.2026 ist ein Dienstag: (t + 0) % 7 == 1 heißt Di
 
 
@@ -522,6 +568,11 @@ class PlanenBlatt(unittest.TestCase):
         n = node("seiten/urlaub.js", f"planArbeitstage({json.dumps(MONAT_DEZ['tage'])}, '2026-12-21', '2026-12-31')")
         self.assertEqual(n, 8)                                     # 21.–24. und 28.–31.; 25. Feiertag, 26./27. Wochenende
         self.assertEqual(node("seiten/urlaub.js", f"planArbeitstage({json.dumps(MONAT_DEZ['tage'])}, '2026-12-25', '2026-12-25')"), 0)
+
+    def test_arbeitstage_vor_dem_erfassungsbeginn(self):
+        """Abnahme 16.12.2026: Vor dem Erfassungsbeginn hat ein Arbeitstag kein Soll (soll False), bleibt aber ein Arbeitstag laut Kalender (tagessoll_zeit)."""
+        tage = [{**t, "soll": False, "vor_konto": True} if t["datum"] < "2026-12-28" else t for t in MONAT_DEZ["tage"]]
+        self.assertEqual(node("seiten/urlaub.js", f"planArbeitstage({json.dumps(tage)}, '2026-12-21', '2026-12-31')"), 8)
 
     def test_arten_ohne_abgeschaltete_module(self):
         arten = node("seiten/urlaub.js", "planArten(false).map(a => a[0])", konfig={"module_aus": ["gleittage"]})
@@ -566,7 +617,7 @@ def block(**mehr) -> dict:
 
 def prognose(**mehr) -> dict:
     """Prognose aus /api/horest mit sechs Varianten (letzte rot)."""
-    return {"auto_quote": "78,00 %", "auto_rot": False, "ohne_daten": False, "buero_reicht_nicht": False, "noetig": "00:00", "noetig_tage": 0,
+    return {"auto_quote": "78,00 %", "auto_rot": False, "ohne_daten": False, "ende_offen": False, "buero_reicht_nicht": False, "noetig": "00:00", "noetig_tage": 0,
             "varianten": [{"rate": r, "quote": f"{90 - 5 * r},00 %", "rot": r == 5} for r in range(6)], **mehr}
 
 
@@ -688,7 +739,7 @@ class Jahr(unittest.TestCase):
     def test_pdf_name(self):
         quelle = re.search(r"function pdfName\(url\) \{.*?\n\}\n", webtext.lesen("grundlage.js"), re.S)[0]
         lauf = subprocess.run(["node", "-e", quelle + 'console.log(pdfName("api/jahr/2026.pdf"))'], capture_output=True, text=True, encoding="utf-8")
-        self.assertEqual(lauf.stdout.strip(), "Jahresrueckblick-2026.pdf")
+        self.assertEqual(lauf.stdout.strip(), "Zeiterfassung-Jahresrueckblick-2026.pdf")
 
 
 class Zustaende(unittest.TestCase):

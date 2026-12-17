@@ -43,6 +43,37 @@ function syncEigenesHtml(e, mitName = false) {
     <input type="text" id="sync-geraet-name" maxlength="${esc(e.name_max)}" autocomplete="off" value="${esc(e.eigener_name)}">
     <div id="sync-name-meldung" role="status"></div><div class="knoepfe"><button type="button" ${kl("syncGeraetName")}>Name speichern</button></div>` : ""}</div>`;
 }
+// ---- Stand der Geräte (Entscheidung des Entwicklers 16.12.2026): Felder gleich, hinkt_seit, alte_version je Gerät rechnet der Kern (sync.geraete_stand)
+const STAND_GLEICH = "Alle Geräte auf demselben Stand", STAND_OFFEN = "Noch nicht alle Geräte auf demselben Stand. Das gleicht sich beim nächsten Synchronisieren an.";
+const STAND_UNBEKANNT = "Der Stand eines Geräts ist unbekannt: Seine Sync-Datei ist hier noch nicht gelesen.";   // gesperrt (anderes Passwort) oder nie gelesen
+// Sätze für gelbe Geräte: erst die hinterherhinkenden (ältestes zuerst), dann die mit älterer App. Namen unmaskiert (geraetName).
+function standSaetze(liste) {
+  const hinkt = liste.filter(g => g.hinkt_seit).sort((a, b) => a.hinkt_seit < b.hinkt_seit ? -1 : 1);
+  return [...hinkt.map(g => geraetName(g) + " hinkt seit " + de(g.hinkt_seit.slice(0, 10)) + " hinterher"), ...liste.filter(g => g.alte_version).map(g => geraetName(g) + " benutzt eine ältere App-Version")];
+}
+// Angemeldete Geräte mit Stand vom Kern (ältere Antwort ohne „gleich“ zählt nicht).
+const standAktiv = liste => liste.filter(g => !g.abgemeldet && "gleich" in g);
+// Lage von „Stand der Geräte“: alt (gelb: ein Gerät hinkt oder hat eine ältere App), ok (jedes gleich; unbekannt ist nicht grün), offen; ohne Geräte "".
+function standLage(liste) {
+  const aktiv = standAktiv(liste);
+  return !aktiv.length ? "" : standSaetze(aktiv).length ? "alt" : aktiv.every(g => g.gleich === true) ? "ok" : "offen";
+}
+// Abschnitt „Stand der Geräte“ über der Liste: Ampel mit Zeichen (nie nur Farbe) und ein Satz je gelbem Gerät, sonst grün oder „noch nicht“.
+// Ohne angemeldete Geräte mit Stand (ältere Antwort, alle abgemeldet) "". Alle Namen maskiert.
+function syncGesundheitHtml(liste) {
+  const lage = standLage(liste);
+  if (!lage) return "";
+  const aktiv = standAktiv(liste), gelb = standSaetze(aktiv);
+  const satz = lage === "ok" ? STAND_GLEICH : aktiv.some(g => g.gleich === false) ? STAND_OFFEN : STAND_UNBEKANNT;
+  const zeilen = gelb.length ? gelb.map(t => `<b>${esc(t)}</b>`).join("<br>") : `<b>${esc(satz)}</b>`;
+  return `<h3 class="unter">Stand der Geräte</h3><div id="sync-gesundheit" role="status"><p class="sync-stand"><span class="sync-ampel ${esc(lage)}" aria-hidden="true">${esc(SYNC_AMPEL[lage][0])}</span><span>${zeilen}</span></p></div>`;
+}
+// Zeile je Gerät in der Liste: gleicher Stand, hinkt seit, weicht ab; dazu ältere App. Ohne Stand vom Kern "". Text, die Aufrufer maskieren.
+function geraetStandText(g) {
+  if (!("gleich" in g) || g.abgemeldet) return "";
+  const stand = g.hinkt_seit ? "hinkt seit " + de(g.hinkt_seit.slice(0, 10)) + " hinterher" : g.gleich ? "gleicher Stand wie dieses Gerät" : g.gleich === false ? "Stand weicht noch ab" : "";
+  return [stand, g.alte_version ? "ältere App-Version" : ""].filter(Boolean).join(", ");
+}
 // Speichert den eigenen Namen dieses Geräts (leer: Vorgabe „<Fassung> · <Gerät>“); ein Fehler steht am Feld, die Eingabe bleibt.
 function syncGeraetName() {
   return syncSenden("PUT", "/abgleich", {geraet_name: $("#sync-geraet-name").value}, "Name gespeichert. Deine anderen Geräte sehen ihn nach dem nächsten Synchronisieren.", "#sync-name-meldung", "#sync-geraet-name");
@@ -68,11 +99,11 @@ function seiteSync() {
 // Schickt eine Sync-Aktion an die App und zeichnet bei Erfolg die Karte neu (liefert true). Bei einem Fehler wird die Karte nicht neu gezeichnet,
 // damit getippte Eingaben (Token, Adresse, Code) stehen bleiben (liefert false). Meldung und Hinweis erscheinen im Feld feld der Karte des Themas
 // (sonst stünden sie oben, außer Sicht), in der Führung (dort gibt es nur eines) und ohne feld in #sync-meldung. eingabe: Feld, um das es beim
-// Speichern geht; ein Fehler steht dann daran und das Feld bekommt den Fokus (formFehler).
+// Speichern geht; ein Fehler steht dann daran und das Feld bekommt den Fokus (formFehler). hinweis: Text oder Funktion der Antwort (Ergebnis des Syncs).
 async function syncSenden(methode, pfad, werte, hinweis, feld, eingabe) {
   try {
     const antwort = await api(methode, pfad, werte);
-    hinweis = antwort?.hinweis || hinweis;                             // der Dienst nennt einen eigenen (z. B. GitHub beim Koppeln nicht übernommen)
+    hinweis = antwort?.hinweis || (typeof hinweis === "function" ? hinweis(antwort) : hinweis);   // der Dienst nennt einen eigenen (z. B. GitHub beim Koppeln nicht übernommen)
     await syncKarte(antwort, feld ? "" : hinweis);
     const box = feld && syncBox(feld);
     if (box) { box.innerHTML = `<p class="hinweis">${esc(hinweis)}</p>`; box.scrollIntoView({block: "nearest"}); }
@@ -160,15 +191,26 @@ async function netzEntfernen(name, passwort) {
     return antwort.ok || antwort.status === 404 ? "" : await ablageFehlerText(antwort);
   } catch (e) { return e.status ? e.message : SYNC_SERVER_WEG; }          // Meldung der App (z. B. Passwort) oder keine Verbindung
 }
-// Speichert den Cloud-Ordner für den Sync (Desktop).
-function syncOrdner() { return syncSenden("PUT", "/abgleich", {ordner: $("#sync-ordner").value.trim()}, "Ordner gespeichert.", "#sync-ordner-meldung", "#sync-ordner"); }
-// „Jetzt synchronisieren“: In der Web-App zuerst mit der Ablage des Servers, sonst über die App.
+const SYNC_ORDNER_WEG = "Ordner entfernt. Dieses Gerät synchronisiert nicht mehr über den Cloud-Ordner.";
+// Speichert den Cloud-Ordner für den Sync (Desktop); ein leeres Feld entfernt ihn.
+function syncOrdner() {
+  const ordner = $("#sync-ordner").value.trim();
+  return syncSenden("PUT", "/abgleich", {ordner}, ordner ? "Ordner gespeichert." : SYNC_ORDNER_WEG, "#sync-ordner-meldung", "#sync-ordner");
+}
+// „Jetzt synchronisieren“: In der Web-App zuerst mit der Ablage des Servers, sonst über die App. Ohne Eingabe in #sync-pw (erster Lauf der Führung)
+// gilt das Passwort aus Schritt 3; die Meldung folgt dem Ergebnis (syncErgebnisText).
 async function syncJetzt() {
-  const pw = $("#sync-pw") ? $("#sync-pw").value : "";
+  const pw = $("#sync-pw")?.value || SYNC_PW_FUEHRUNG;
   if (DEMO?.aktiv) { $("#sync-meldung").innerHTML = syncDemoHinweis(); return; }   // bekannter Zustand, kein Fehler: neutral statt roter Meldung des Dienstes (D37)
   $("#sync-meldung").innerHTML = `<p class="hinweis">Synchronisiere …</p>`;
-  if (PLATTFORM === "browser" && EIGEN) { const s = await netzSync(pw); if (s) { await syncKarte(s, s.letzter?.ok ? "Mit dem Server synchronisiert." : ""); return; } }
-  syncSenden("POST", "/abgleich/jetzt", {passwort: pw}, "Synchronisiert.");
+  if (PLATTFORM === "browser" && EIGEN) {
+    const s = await netzSync(pw), text = s?.letzter?.ok ? syncErgebnisText({...s.letzter, uebernommen: s.neu}) : "";
+    if (s) { await syncKarte(s, text); if (text) toast(text); return; }
+    if (ABLAGE_FEHLER === ABLAGE_ANMELDUNG) { await syncKarte(); return; }   // Anmeldung abgelaufen: die Karte nennt es, kein „Nichts Neues“ daneben
+  }
+  let text = "";                                                       // Ergebnis zusätzlich als Meldung: die neu gezeichnete Karte sagt der Screenreader nicht sicher an
+  const ergebnis = a => { const t = syncErgebnisText(a?.letzter); text = a?.letzter?.ok === false ? "" : t; return t; };
+  if (await syncSenden("POST", "/abgleich/jetzt", {passwort: pw}, ergebnis) && text) toast(text);
 }
 // QR-Code des anderen Geräts mit der Kamera lesen (Android-App). Das Bild bleibt im Gerät; gelesen wird nur der Code.
 let scanStrom = null;
@@ -228,7 +270,7 @@ async function syncPasswort() {
   const a = $("#sync-pw1").value, b = $("#sync-pw2").value;
   if (a.length < SYNC_PASSWORT_ALT_MIN) { formFehler($("#sync-meldung"), `Das Passwort braucht mindestens ${SYNC_PASSWORT_MIN} Zeichen.`, {feld: $("#sync-pw1")}); return; }
   if (a !== b) { formFehler($("#sync-meldung"), "Die beiden Eingaben sind verschieden.", {feld: $("#sync-pw2")}); return; }
-  return syncSenden("POST", "/abgleich/passwort", {passwort: a, belege: await netzBelege(a)}, "Passwort gespeichert. Bitte jetzt an einem sicheren Ort notieren.");
+  return syncSenden("POST", "/abgleich/passwort", {passwort: a, belege: await netzBelege(a)}, "Passwort festgelegt. Notiere es jetzt an einem sicheren Ort.");
 }
 // Entscheidet einen Konflikt: „hier“ behält den Eintrag dieses Geräts, „dort“ übernimmt den des anderen.
 function syncWahl(art, schluessel, wahl) { syncSenden("POST", "/abgleich/entscheiden", {art, schluessel, wahl}, "", "#sync-k-meldung"); }
@@ -241,8 +283,13 @@ async function syncAlle(wahl) {
 
 // ---- Geführte Einrichtung (M6): wer auf Rechner oder Android noch nichts eingerichtet hat, geht vier Schritte (Speicherort, Angaben, Sync-Passwort,
 // erster Lauf), je Schritt eine Karte. Die Schritte nutzen dieselben Felder und Wege wie die Karten für Eingerichtete; Fehler lassen die Eingaben stehen.
+let SYNC_DATEIEN_DA = false;                                          // am gewählten Speicherort liegen schon Sync-Dateien (Antwort „dateien_da“ auf Schritt 2)
+const SYNC_PW_FESTLEGEN = "Sync-Passwort festlegen", SYNC_PW_EINGEBEN = "Sync-Passwort eingeben";
 let SYNC_SCHRITT = null, SYNC_WEG = "", SYNC_GEZEIGT = null;           // null: nicht geführt (Leerzustand oder heutige Karten)
 let SYNC_ALLE = false;                                                    // „Alle Einstellungen zeigen“ gilt bis zum Neuladen
+// Passwort aus Schritt 3 für den ersten Lauf (Schritt 4 hat kein Feld): sonst bliebe die Datei des anderen Geräts gesperrt (eigenes Salz je Gerät).
+// Nur im Speicher der Seite, nie in speicher oder im DOM; Fertig, Abbrechen und „Alle Einstellungen“ vergessen es.
+let SYNC_PW_FUEHRUNG = "";
 const SYNC_SCHRITTE = 4, SYNC_PASSWORT_SCHRITT = 3, SYNC_ERSTER_LAUF = 4;
 const SYNC_FUEHRT = ["desktop", "android"];
 const SYNC_BEISPIEL = "Beispiel: So sieht die Liste deiner Geräte aus.";   // über der Liste der Geräte im Demo-Modus (syncGeraeteHtml)
@@ -266,28 +313,35 @@ function syncAngabenHtml(s) {
     ? `<p class="hinweis">Es öffnet sich die Ordnerauswahl deines Geräts. Wähle dort einen Ordner in Google Drive (oder einen anderen Ordner).</p><div class="knoepfe"><a class="btn" href="zeiterfassung://ordner">Cloud-Ordner wählen</a></div>`
     : `<label for="sync-ordner">Ordner zum Synchronisieren (ganzer Pfad)</label><input type="text" id="sync-ordner" autocomplete="off" spellcheck="false" value="${esc(s.ordner || "")}">`;
   if (SYNC_WEG === "server") return `<label for="sync-server">Adresse des eigenen Servers, so wie im Browser (auch mit IP und Port)</label><input type="url" id="sync-server" autocomplete="off" spellcheck="false" value="${esc(s.server || "")}">
-    <label for="sync-s-benutzer">Benutzername oder E-Mail (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
-    <label for="sync-s-passwort">Passwort beim Server (wird nicht gespeichert)</label><input type="password" id="sync-s-passwort" autocomplete="current-password">`;
+    ${pwForm(`<label for="sync-s-benutzer">Benutzername oder E-Mail (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
+    <label for="sync-s-passwort">Passwort beim Server (wird nicht gespeichert)</label><input type="password" id="sync-s-passwort" autocomplete="current-password">`, false)}`;
   if (SYNC_WEG === "github") return `<p class="hinweis">${GITHUB_PRIVAT} Es sollte leer sein. Dazu kommt ein Token nur für dieses Repo mit „Contents: Read and write“.</p>
-    <label for="sync-gh-repo">Repo (konto/name)</label><input type="text" id="sync-gh-repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="konto/name">
-    <label for="sync-gh-token">Token</label><input type="password" id="sync-gh-token" autocomplete="off">`;
+    ${pwForm(`<label for="sync-gh-repo">Repo (konto/name)</label><input type="text" id="sync-gh-repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="konto/name">
+    <label for="sync-gh-token">Token</label><input type="password" id="sync-gh-token" autocomplete="off">`, false)}`;
   if (SYNC_WEG === "koppeln") return `<p class="hinweis">Am anderen Gerät unter „Synchronisieren“ „Code anzeigen“ wählen. ${SYNC_IM_NETZ}</p>
     <label for="sync-code">Code vom anderen Gerät</label><input type="text" id="sync-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="24">${s.plattform === "android" ? `<video id="sync-video" class="koppel-video" playsinline muted hidden></video>` : ""}`;
   return `<p class="hinweis">Die anderen Geräte tragen danach die Adresse dieses Geräts als eigenen Server ein. Erreichbar sind nur die verschlüsselten Sync-Dateien, nicht die App. ${SYNC_IM_NETZ}</p>`;
 }
-// Inhalt eines Schritts: [Überschrift, Felder, Knopf „Weiter“ oder die Aktion des Schritts].
+// Inhalt eines Schritts: [Überschrift, Felder, Knopf „Weiter“ oder die Aktion des Schritts]. Schritt 3 heißt „eingeben“, sobald eine Antwort
+// Sync-Dateien am Speicherort meldete; das Merkmal bleibt, weil ein späterer Stand (GET) es für Server und GitHub nicht mehr nennt.
 function syncSchrittInhalt(s) {
+  if (s.dateien_da === true) SYNC_DATEIEN_DA = true;
   const wege = SYNC_WEGE.filter(([, , , modul]) => !modul || modulAn(modul));
   if (SYNC_SCHRITT === 1) return ["Wo sollen die Daten liegen?", `<div class="profil-wahl">${wege.map(([k, name, satz]) => `<button type="button" ${kl("syncWegWaehlen", k)}><b>${name}</b><small>${satz}</small></button>`).join("")}</div>`, ""];
   if (SYNC_SCHRITT === 2) return [SYNC_WEGE.find(([k]) => k === SYNC_WEG)[1], syncAngabenHtml(s),
     SYNC_WEG === "koppeln" ? `<button class="prim" ${kl("syncKoppelnAnnehmen")}>Koppeln</button>${s.plattform === "android" ? `<button type="button" ${kl("syncScannen")}>QR-Code scannen</button>` : ""}` : `<button class="prim" ${kl("syncWeiter")}>Weiter</button>`];
-  if (SYNC_SCHRITT === SYNC_PASSWORT_SCHRITT) return ["Sync-Passwort festlegen", `<label for="sync-pw1">Sync-Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">
-    <label for="sync-pw2">Sync-Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">
+  if (SYNC_SCHRITT === SYNC_PASSWORT_SCHRITT) return [SYNC_DATEIEN_DA ? SYNC_PW_EINGEBEN : SYNC_PW_FESTLEGEN, `${pwForm(`<label for="sync-pw1">Sync-Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">`)}
+    ${pwForm(`<label for="sync-pw2">Sync-Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
     <p class="hinweis"><b>Ohne dieses Passwort sind die Sync-Dateien nicht lesbar.</b> Es wird nirgends gespeichert. Bewahre es getrennt vom Gerät auf.</p>`, `<button class="prim" ${kl("syncWeiter")}>Weiter</button>`];
   const l = s.letzter;
   return ["Zum ersten Mal synchronisieren", `<p class="hinweis">Einträge, die nur auf einem Gerät stehen, kommen ohne Rückfrage auf alle anderen. Gefragt wirst du nur, wenn derselbe Tag auf zwei Geräten verschieden ist.</p>
-    ${!l ? "" : l.ok ? `<p class="hinweis"><b>Synchronisiert.</b> ${l.uebernommen === 1 ? "Eine Änderung" : `${Number(l.uebernommen) || 0} Änderungen`} übernommen.</p>` : meldung(l.fehler)}`,
+    ${!l ? "" : l.ok ? `<p class="hinweis">${esc(syncErgebnisText(l))}</p>` : meldung(l.fehler)}${l && (!l.ok || l.gesperrt) ? syncPwFeldFuehrung() : ""}`,
     `<button class="${l?.ok ? "" : "prim"}" ${kl("syncJetzt")}>Jetzt synchronisieren</button><button class="${l?.ok ? "prim" : ""}" ${kl("syncFertig")}>Fertig</button>`];
+}
+// Schritt 4, wenn der Lauf eine Datei nicht lesen konnte oder scheiterte: Feld für das Sync-Passwort (Schritt 3 übersprungen, weil schon eines da war,
+// oder dort ein anderes eingegeben als auf den anderen Geräten); syncJetzt liest es vor SYNC_PW_FUEHRUNG.
+function syncPwFeldFuehrung() {
+  return pwForm(`<label for="sync-pw">Sync-Passwort (dasselbe wie auf deinen anderen Geräten)</label><input type="password" id="sync-pw" autocomplete="current-password">`);
 }
 // Karte der Führung: ohne Schritt der Leerzustand mit „Einrichten“, sonst der Schritt mit Zähler, Zurück und seiner Aktion.
 function syncEinrichtenKarte(s) {
@@ -334,23 +388,27 @@ async function syncFreigabeWeg() {
   if (s && !s.passwort) { await syncKarte(s); return true; }
   return syncFreigabe(true);
 }
-// Schritt 3: Passwort speichern; beim Weg „Dieses Gerät als Speicherort“ danach die Freigabe einschalten.
+// Schritt 3: Passwort speichern und für den ersten Lauf merken (SYNC_PW_FUEHRUNG); beim Weg „Dieses Gerät als Speicherort“ danach die Freigabe einschalten.
 async function syncPasswortSchritt() {
-  return (await syncPasswort()) === true && (SYNC_WEG !== "freigabe" || syncFreigabe(true));
+  const pw = $("#sync-pw1").value;
+  if ((await syncPasswort()) !== true) return false;
+  SYNC_PW_FUEHRUNG = pw;
+  return SYNC_WEG !== "freigabe" || syncFreigabe(true);
 }
 // „Weiter“ in Schritt 2 (Weg speichern) und 3 (Sync-Passwort festlegen).
 function syncWeiter() {
+  if (SYNC_SCHRITT === 2) SYNC_DATEIEN_DA = false;                     // die Antwort auf das Speichern sagt neu, ob am Speicherort Dateien liegen
   return SYNC_SCHRITT === 2 ? syncSchrittNach(SYNC_PASSWORT_SCHRITT, syncWegSpeichern) : syncSchrittNach(SYNC_ERSTER_LAUF, syncPasswortSchritt);
 }
 // Startet die Führung mit der Wahl des Speicherorts.
-function syncEinrichten() { SYNC_SCHRITT = 1; syncKarte(); }
+function syncEinrichten() { SYNC_SCHRITT = 1; SYNC_DATEIEN_DA = false; syncKarte(); }
 // Wählt den Weg (Schritt 1) und zeigt seine Angaben.
-function syncWegWaehlen(weg) { SYNC_WEG = weg; SYNC_SCHRITT = 2; syncKarte(); }
+function syncWegWaehlen(weg) { SYNC_WEG = weg; SYNC_SCHRITT = 2; SYNC_DATEIEN_DA = false; syncKarte(); }
 // Einen Schritt zurück; aus Schritt 4 zurück zu den Angaben (Schritt 3 erscheint nur ohne Passwort).
 function syncZurueck() { SYNC_SCHRITT = SYNC_SCHRITT === SYNC_ERSTER_LAUF ? 2 : SYNC_SCHRITT - 1; syncKarte(); }
 // Beendet die Führung ohne Änderung (zurück zum Leerzustand).
-function syncAbbrechen() { SYNC_SCHRITT = null; syncKarte(); }
+function syncAbbrechen() { SYNC_PW_FUEHRUNG = ""; SYNC_SCHRITT = null; syncKarte(); }
 // Nach dem ersten Lauf: die heutigen Karten.
-function syncFertig() { SYNC_SCHRITT = null; syncKarte(); }
+function syncFertig() { SYNC_PW_FUEHRUNG = ""; SYNC_SCHRITT = null; syncKarte(); }
 // Zeigt statt der Führung alle heutigen Karten (alle Wege und Schalter auf einmal).
-function syncAlleWege() { SYNC_SCHRITT = null; SYNC_ALLE = true; syncKarte(); }
+function syncAlleWege() { SYNC_PW_FUEHRUNG = ""; SYNC_SCHRITT = null; SYNC_ALLE = true; syncKarte(); }

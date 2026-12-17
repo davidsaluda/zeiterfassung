@@ -17,7 +17,7 @@ from tests.testhilfen import node_json  # noqa: E402
 
 # Einzeilige Helfer der Grundlage, die die Seiten brauchen (werden aus dem Quelltext übernommen, nicht nachgebaut)
 HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const de =", "const iso =",
-          "const hhmm =", "const MONATE =", "const modulAn =", "const ARTEN =", "const ANSEHEN =", "const leerHtml =", "const auswahlHeute =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const KOPF_NAMEN =", "const kopfHtml =")
+          "const hhmm =", "const MONATE =", "const modulAn =", "const ARTEN =", "const ANSEHEN =", "const leerHtml =", "const VOR_ERFASSUNG_SATZ =", "const vorErfassungHtml =", "const auswahlHeute =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const KOPF_NAMEN =", "const kopfHtml =")
 BOESE = '<img src=x onerror="alert(1)">'                                      # Text aus der API, der nie als HTML ankommen darf
 
 
@@ -112,7 +112,7 @@ class Export(unittest.TestCase):
 
     def test_vorschau_uebersicht_kalender_alle_tage(self):
         html = self.seite()
-        self.assertIn("<td>HO-Quote im Jahr</td><td>73,2 %</td>", html)
+        self.assertIn("<td>HO-Quote</td><td>73,2 %</td>", html)                                         # Texte wie die PDF (Debugging 16.12.2026)
         self.assertIn("<td>Tage im Büro (auch mit HO am selben Tag)</td><td>30</td>", html)
         kal = html[html.index('id="ex-kal-t"'):html.index('id="ex-alle-t"')]
         self.assertIn("<td>Erholungsurlaub</td><td>1</td>", kal)                                        # 2026: ein Urlaubstag (der 30.12.2025 zählt zu 2025)
@@ -121,7 +121,7 @@ class Export(unittest.TestCase):
         alle = html[html.index('id="ex-alle-t"'):]
         self.assertEqual(alle.count("<tr><td"), 5)
         self.assertIn("<td>30.12.2025</td><td>Erholungsurlaub</td><td></td>", alle)
-        self.assertIn("<td>05.01.2026</td><td>–</td><td>08:00</td>", alle)                              # HO + Büro über zeitText
+        self.assertIn("<td>05.01.2026</td><td>Arbeitstag</td><td>08:00</td>", alle)                      # HO + Büro über zeitText, Art "" wie die Suche
 
     def test_format_links(self):
         html = self.seite()
@@ -332,6 +332,67 @@ class Monatsnachweis(unittest.TestCase):
 ZEITRAUM = {"von": "09.03.2026", "bis": "10.03.2026", "tage": 2, "ab_vorjahr": False, "ins_folgejahr": False, "hinweis": "", "attest_tage": 2,
             "attest_text": "mit Attest", "attest_datum": "09.03.2026"}
 START = {"ab": "2026-06-16", "ho_min": 6000, "dst_min": 2730, "urlaub": 10, "gleittage": 2, "krank": 3, "kind_krank": 1}
+
+
+def zutun_mit(*kennungen, aus=()) -> str:
+    """JS, das zutunLaden (Antwort mit den Kennungen) und zutunSichtbar (ohne die abgehakten in aus) ersetzt und die Aufrufe zählt."""
+    eintraege = [{"id": k, "stufe": "info"} for k in kennungen]
+    return (f"globalThis.ZUTUN_ABRUFE = 0; globalThis.zutunLaden = async () => (ZUTUN_ABRUFE++, {{eintraege: {json.dumps(eintraege)}}}); "
+            f"globalThis.zutunSichtbar = a => a.eintraege.filter(e => !{json.dumps(list(aus))}.includes(e.id));")
+
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class NachweisVormonat(unittest.TestCase):
+    """Fund MONAT (Bedienung 16.12.2026): In den ersten Tagen eines Monats öffnet der Nachweis ohne Monat in der Adresse den Vormonat, solange
+    „Zu tun“ an dessen Nachweis erinnert (dieselbe Quelle, keine zweite Regel); „Heute“ öffnet immer den laufenden Monat."""
+
+    def start(self, heute: str, zutun: str) -> list:
+        """[Startmonat, Abrufe von Zu tun] am Tag heute (JJJJ-MM-TT) mit dem Zu-tun-Ersatz zutun."""
+        j, m, t = (int(x) for x in heute.split("-"))
+        aufruf = f"(async () => {{ {zutun} heute.setTime(new Date({j}, {m - 1}, {t}, 12).getTime()); return [await nachweisStartMonat(), ZUTUN_ABRUFE]; }})()"
+        return node("seiten/monatsnachweis.js", aufruf)
+
+    def test_erste_tage_mit_erinnerung_vormonat(self):
+        self.assertEqual(self.start("2026-12-03", zutun_mit("sicherung", "monatsnachweis-2026-11")), ["2026-11-01", 1])
+
+    def test_bis_zur_grenze_einschliesslich(self):
+        self.assertEqual(self.start("2026-12-10", zutun_mit("monatsnachweis-2026-11"))[0], "2026-11-01")
+
+    def test_nach_der_grenze_laufender_monat_ohne_abruf(self):
+        self.assertEqual(self.start("2026-12-11", zutun_mit("monatsnachweis-2026-11")), ["2026-12-11", 0])
+
+    def test_ohne_erinnerung_laufender_monat(self):
+        self.assertEqual(self.start("2026-12-03", zutun_mit("sicherung"))[0], "2026-12-03")
+
+    def test_abgehakt_laufender_monat(self):
+        self.assertEqual(self.start("2026-12-03", zutun_mit("monatsnachweis-2026-11", aus=["monatsnachweis-2026-11"]))[0], "2026-12-03")
+
+    def test_zutun_aus_laufender_monat(self):
+        zutun = "globalThis.ZUTUN_ABRUFE = 0; globalThis.zutunLaden = async () => null; globalThis.zutunSichtbar = a => (a?.eintraege || []);"
+        self.assertEqual(self.start("2026-12-03", zutun)[0], "2026-12-03")
+
+    def test_jahreswechsel_dezember_des_vorjahres(self):
+        self.assertEqual(self.start("2027-01-05", zutun_mit("monatsnachweis-2026-12"))[0], "2026-12-01")
+
+    def test_fremde_kennung_zaehlt_nicht(self):
+        self.assertEqual(self.start("2026-12-03", zutun_mit("monatsnachweis-2026-13x"))[0], "2026-12-03")
+
+    def test_seite_ohne_monat_zeigt_vormonat(self):
+        aufruf = f"(async () => {{ {zutun_mit('monatsnachweis-2026-11')} heute.setTime(new Date(2026, 11, 3, 12).getTime()); return await seiteMonatsnachweis(); }})()"
+        html = node("seiten/monatsnachweis.js", aufruf, nachweis_api(), hash_="#/monatsnachweis")
+        self.assertIn("<h2>November 2026</h2>", html)
+        self.assertIn('href="api/monatsnachweis/2026/11.pdf"', html)
+
+    def test_adresse_mit_monat_bleibt(self):
+        api = {**nachweis_api(), "GET /monatsnachweis/2026/12": nachweis_antwort(monat=12, name="Dezember 2026")}
+        aufruf = f"(async () => {{ {zutun_mit('monatsnachweis-2026-11')} heute.setTime(new Date(2026, 11, 3, 12).getTime()); return [await seiteMonatsnachweis(), ZUTUN_ABRUFE]; }})()"
+        html, abrufe = node("seiten/monatsnachweis.js", aufruf, api, hash_="#/monatsnachweis/2026/12")
+        self.assertIn("<h2>Dezember 2026</h2>", html)
+        self.assertEqual(abrufe, 0)
+
+    def test_heute_oeffnet_laufenden_monat_in_der_adresse(self):
+        self.assertEqual(node("seiten/monatsnachweis.js", "(nachweisHeute(), [location.hash, gezeigt])", hash_="#/monatsnachweis/2026/9"), ["#/monatsnachweis/2026/11", 0])
+        self.assertEqual(node("seiten/monatsnachweis.js", "(nachweisHeute(), [location.hash, gezeigt])", hash_="#/monatsnachweis/2026/11"), ["#/monatsnachweis/2026/11", 1])
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")

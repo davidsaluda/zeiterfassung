@@ -22,6 +22,8 @@ from routen import ziele
 from tests import testhilfen
 from tests.vorlage import SERVER_TAKT
 from tests.speicherziel import TestZiel
+import email.message
+from unittest import mock
 
 PASSWORT = "pruef-passwort-1"
 
@@ -219,7 +221,10 @@ class SchreibenGebremst(MitServer):
         return status
 
     def test_falsche_schreib_nachweise_sperren_lesen_und_schreiben(self):
+        sync._EINGANG.clear()
+        self.addCleanup(sync._EINGANG.clear)
         self.assertEqual(self.falsch_schreiben(ziele.LESE_VERSUCHE), 403)
+        self.assertFalse(sync._EINGANG)                              # abgewiesen: weckt die Automatik des Servers nicht (Uhr-Sync 16.12.2026)
         self.assertEqual(self.falsch_schreiben(1), 429)
         zufall = self.liste()["nachweis"]["zufall"]
         self.assertEqual(self.datei_holen(self.name, zufall, self.nachweis(zufall, self.name))[0], 429)
@@ -658,6 +663,40 @@ class HilfeNenntDieMeldungAlterApps(unittest.TestCase):
         self.assertNotIn(sicherung.ABLAGE_OHNE_PASSWORT.split(". ")[0], hilfe)
         self.assertIn("mit einer älteren Version als dieser", hilfe)
         self.assertNotIn("Version vor dem 10.12.2026", hilfe)
+
+
+# --- Sicherheit Welle 2 (16.12.2026, Fund 7) --------------------------------------------------------------------------------------
+
+W2_PROXY, W2_FREMD, W2_ECHT = "192.0.2.1", "192.0.2.7", "198.51.100.9"   # Dokumentations-Adressen (RFC 5737)
+
+
+class W2AbsenderHinterProxy(unittest.TestCase):
+    """Fund 7: Ein Server ohne Anmeldedienst hinter dem eingetragenen Proxy (HO_PROXY) zählt falsche Nachweise je echter Adresse."""
+
+    @staticmethod
+    def handler(gegenstelle: str, weiter: str = "", nur_ablage: bool = False):
+        """Handler ohne Verbindung mit Gegenstelle und X-Forwarded-For."""
+        h = object.__new__(server.Handler)
+        h.client_address, h.headers, h.nur_ablage = (gegenstelle, 1), email.message.Message(), nur_ablage
+        if weiter:
+            h.headers["X-Forwarded-For"] = weiter
+        return h
+
+    def test_absender(self):
+        with mock.patch.dict(os.environ, {"HO_PLATTFORM": "server", "HO_PROXY": W2_PROXY}):
+            os.environ.pop("HO_ANMELDEDIENST", None)
+            self.assertEqual(self.handler(W2_PROXY, f"{W2_FREMD}, {W2_ECHT}")._absender(), W2_ECHT)     # nur der letzte Eintrag (vom Proxy)
+            self.assertEqual(self.handler(W2_FREMD, W2_ECHT)._absender(), W2_FREMD)                    # nicht vom Proxy: Kopf zählt nicht
+            self.assertEqual(self.handler(W2_PROXY, W2_ECHT, nur_ablage=True)._absender(), W2_PROXY)   # 8793: nie der Kopf
+            self.assertEqual(self.handler(W2_PROXY)._absender(), W2_PROXY)
+            self.assertEqual(self.handler(W2_PROXY, "2001:db8:1:2::5")._absender(), "2001:db8:1:2::/64")      # IPv6: das /64 (Adresswechsel im Netz)
+            self.assertEqual(self.handler(W2_PROXY, "2001:db8:1:2:ffff::9")._absender(), "2001:db8:1:2::/64")
+            self.assertEqual(self.handler(W2_PROXY, "::ffff:" + W2_ECHT)._absender(), W2_ECHT)                    # IPv4 in IPv6 als IPv4
+            self.assertEqual(self.handler(W2_PROXY, "kaputt")._absender(), W2_PROXY)                              # unlesbar: die Gegenstelle
+        with mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"}):
+            os.environ.pop("HO_PROXY", None)
+            os.environ.pop("HO_ANMELDEDIENST", None)
+            self.assertEqual(self.handler(W2_PROXY, W2_ECHT)._absender(), W2_PROXY)                    # ohne HO_PROXY wie bisher
 
 
 if __name__ == "__main__":

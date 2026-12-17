@@ -164,7 +164,9 @@ class Starter(Grundlage):
     def test_lauf_dienst_fenster_beenden(self):
         faden, e, halt, geoeffnet = self.starten()
         port = e["port"]
-        self.assertEqual(geoeffnet, [f"http://127.0.0.1:{port}/?z={self.zugang}"])
+        self.assertEqual(len(geoeffnet), 1)
+        self.assertRegex(geoeffnet[0], rf"^http://127\.0\.0\.1:{port}/\?z=[0-9a-f]+\.[0-9a-f]{{32}}\.[0-9a-f]{{64}}$")   # Einmal-Token, nie das Geheimnis
+        self.assertNotIn(self.zugang, geoeffnet[0])
         self.assertRegex(self.zugang, r"^[0-9a-f]{64}$")
         self.assertEqual(json.load(open(os.path.join(self.daten, "laeuft.json")))["port"], port)
         for m, p in (("GET", "/"), ("GET", "/api/version"), ("GET", "/api/sicherung"), ("GET", "/health"), ("PUT", "/api/tag")):       # ein anderes Programm ohne das Geheimnis
@@ -178,7 +180,8 @@ class Starter(Grundlage):
         # zweiter Start: kein zweiter Dienst, nur das Fenster der laufenden App
         zweites = []
         self.assertEqual(desktop.lauf(self.daten, lambda adresse, daten: zweites.append(adresse)), 0)
-        self.assertEqual(zweites, [f"http://127.0.0.1:{port}/?z={self.zugang}"])
+        self.assertEqual(len(zweites), 1)
+        self.assertTrue(zweites[0].startswith(f"http://127.0.0.1:{port}/?z=") and self.zugang not in zweites[0] and zweites[0] != geoeffnet[0])
         self.assertEqual(self.anfrage(port, "POST", "/api/desktop/beenden", {}, {"Sec-Fetch-Site": "cross-site"})[0], 403)
         self.assertFalse(halt.is_set())
         self.assertEqual(self.anfrage(port, "POST", "/api/desktop/beenden", {})[0], 200)
@@ -277,7 +280,8 @@ class Starter(Grundlage):
                 break
             halt.wait(0.05)
         f = falsch.fenster[0]
-        self.assertEqual((f.titel, f.adresse), ("Zeiterfassung", desktop.adresse(e["port"], self.zugang)))
+        self.assertEqual(f.titel, "Zeiterfassung")
+        self.assertTrue(f.adresse.startswith(f"http://127.0.0.1:{e['port']}/?z=") and self.zugang not in f.adresse)   # Einmal-Token statt Geheimnis
         # Tempo (22.11.2026): Das Fenster entsteht mit der Ladeseite vor dem Dienst; WebView2 startet, während der Dienst hochfährt
         self.assertFalse(f.dienst_lief)
         self.assertEqual(f.html, desktop.LADESEITE)

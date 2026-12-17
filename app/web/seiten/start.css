@@ -21,7 +21,10 @@
   --start-min-kennzahl:8em;--start-min-quote:16em;--start-min-konto:7em;--start-balken:6px;--start-spalten-breit:1;--start-konten-neben:var(--start-konten);
   --start-balken-bahn:color-mix(in srgb,var(--tx) 12%,transparent);--start-balken-fuell:var(--acc-ui)}
 @container uebersicht (min-width:860px){.dash>*{--start-hero-spalten:1fr auto;--start-hero-knoepfe-zeile:1/span 2;--start-hero-ausrichtung:flex-end;--start-hero-prim-folge:1;
-  --start-hero-prim-basis:auto;--start-kennzahlen:3;--start-gleitzeit-breite:0%;--start-quote:2;--start-quote-monat-folge:-1;--start-ring:120}}
+  --start-hero-prim-basis:auto;--start-kennzahlen:3;--start-gleitzeit-breite:0%;--start-quote:2;--start-quote-monat-folge:-1;--start-ring:120}
+  /* Mit nur einem Ort hat die Karte einen Textknopf mehr („Stempeluhr“): 1fr ließe der Knopfreihe ihre volle Breite und bräche die Lage bei großer
+     Schrift mitten im Wort; so hält die Lage ihre Breite (höchstens die Hälfte), die Knöpfe brechen um */
+  .dash>.heute-karte:has(#hk-blatt){--start-hero-spalten:fit-content(50%) auto}}
 /* Nach der Fensterbreite, gleiche Stufe wie --main-max (grundlage.css, ab 1600 px breiter): Der Inhalt ist von etwa 1550 bis 1599 px Fenster gleich
    breit, die Stufe wäre am Container nicht sicher zu treffen; der Container (breit) hält das Handy-Design auf breiten Fenstern heraus. */
 /* Neben der Quote (Skizze Breit) ist jedes Konto eine Zeile: Titel links, Zahl rechts, Zusatz darunter; die schmalen Quote-Karten setzen den Text unter
@@ -45,6 +48,12 @@ body[data-design] .dash>.heute-karte.kachel{display:grid;grid-template-columns:v
 .dash>.heute-karte>.pp-hinweis{grid-column:1/-1}
 .dash>.heute-karte>.knoepfe>.prim{order:var(--start-hero-prim-folge);flex:1 1 var(--start-hero-prim-basis)}
 .dash>.heute-karte>.knoepfe>.leise{color:var(--acc-fg,var(--acc));padding:0 var(--a-3)}
+/* Notiz von heute (start.js heuteNotizHtml): eigene Zeile über die volle Breite; eine lange Anmerkung kürzt … in einer Zeile, sonst sprengte sie die Karte */
+.dash>.heute-karte>.hk-notiz{grid-column:1/-1;min-width:0}
+.hk-notiz>#hk-notiz-knopf[hidden]{display:none}   /* offenes Feld: die Knopf-Stile (display) überstimmten sonst hidden */
+.hk-notiz>#hk-notiz-knopf{display:flex;align-items:center;gap:6px;min-height:44px;min-width:44px;max-width:100%;padding:0;color:var(--acc-fg,var(--acc))}
+.hk-notiz>#hk-notiz-knopf>span{color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hk-notiz>#hk-notiz-knopf>.ic{flex:none;width:18px;height:18px}
 /* Reihen (start.js uebersichtReihe): k = kleinere von Anzahl (--anzahl) und Spalten der Reihe. Jede Kachel ist ganze Pixel breit (abgerundet), die letzte
    nimmt den Rest (höchstens k − 1 px), in einer Reihe ohne sie die Lücke (space-between): alle Kanten auf ganzen Pixeln, jede Reihe endet am rechten Rand.
    Wäre eine Kachel schmaler als --min (große Schrift), steht sie allein in ihrer Reihe (max/min-Weiche statt Mindestbreite, sonst bliebe rechts eine Lücke). */
@@ -81,7 +90,7 @@ body[data-design] .dash .card.kachel>*{margin-left:0;margin-right:0}
 body[data-design=handy] .dash .kachel>b{font-size:round(down,min(28px,21cqi),1px)}   /* ganze Pixel (Sichtung 08.12.2026), abgerundet: passt weiter in die Kachel */
 .dash .kachel>b .k-art{font-size:round(down,min(1em,calc(204cqi / var(--zeichen,10))),1px);overflow-wrap:anywhere}   /* so groß wie „Frei“; nur wenn das längste Stück (start.js, „Erholungs-“) bei 375 px nicht passt, so viel kleiner, dass es passt (fett im Mittel 0,49 em je Zeichen); nie „Erholung|surlaub“, Notbruch nur, wenn ein Stück allein nicht passt */
 .dash .kachel>small{order:1;font-size:var(--schrift-3);--zh:1.45;line-height:round(up,calc(var(--zh) * 1em),1px);color:var(--tx-2)}
-.dash .kachel .etikett{display:inline-block}   /* „Saldo dieser Woche“ bleibt ganz, der Wert rückt bei Platzmangel als Ganzes in die nächste Zeile (eine Angabe je Zeile) */
+.dash .kachel .etikett{display:inline-block}   /* „Saldo bis heute“ bleibt ganz, der Wert rückt bei Platzmangel als Ganzes in die nächste Zeile (eine Angabe je Zeile) */
 .dash .heute-karte .gross{display:block;font-size:var(--schrift-11);overflow-wrap:anywhere}   /* Notbruch nur, wenn ein Wort allein nicht passt („Freizeitausgleich“ bei 200 % Schrift); sonst ragte es aus der Karte */
 .dash .heute-karte>div:not(.knoepfe) span{color:var(--tx-2)}
 /* Klickbare Kachel (design.md 3.2, F-KZ3): Link über die ganze Fläche, auch über dem Ring; der Hilfe-Knopf liegt darüber (kein Knopf in einem Link) */
@@ -171,7 +180,7 @@ body[data-seite=start] #stempel-banner{display:none}
 .anordnen-link a{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--rr);color:var(--tx-2);font-size:var(--schrift-4);text-decoration:none}
 .anordnen-link a:hover{color:var(--tx);text-decoration:underline}
 .anordnen-link .ic{flex:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-/* Live-Zeichen im Kopf (Auftrag Z4, 14.12.2026): Punkt „läuft mit“ neben dem Titel des Live-Stands, solange die Uhr seit heute läuft (stempeluhr.js livePunktLaufend).
+/* Live-Zeichen im Kopf (Auftrag Z4, 14.12.2026): Punkt „zählt live mit“ neben dem Titel des Live-Stands, solange die Uhr seit heute läuft (stempeluhr.js livePunktLaufend).
    Farben über Token, damit ein Stil sie umstellen kann. Der Titel teilt sich dann seine Zeile mit dem Punkt; wird es eng (schmales Handy, große Schrift),
    rutscht der Text unter den Titel statt das Wort zu brechen. order 2, weil „header h1“ order 1 trägt. Im Druck aus (Druck-Block in grundlage.css),
    bei reduzierter Bewegung still (Block in grundlage.css). */

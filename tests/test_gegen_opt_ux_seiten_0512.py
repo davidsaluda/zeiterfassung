@@ -41,7 +41,7 @@ from test_bereiche import SEITEN_ALLE  # noqa: E402  (nur die Liste der Seiten; 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 
 # ---- Namen und Texte: an den Bau anpassen ------------------------------------------------------------------------------------------
-SALDO_WOCHE = "Saldo dieser Woche"            # Zeile der Kachel „Diese Woche“
+SALDO_WOCHE = "Saldo bis heute"            # Zeile der Kachel „Diese Woche“
 AMPEL_WOERTER = ("Büro-Zeit nötig", "Nicht zu halten")   # Wörter der Quote-Ampel (gelb, rot)
 VOR_BEGINN = "vor Beginn der Erfassung"
 HEUTE_KNOPF = "Heute"

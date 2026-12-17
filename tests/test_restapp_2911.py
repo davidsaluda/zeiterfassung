@@ -286,6 +286,7 @@ let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false, rueckId = null;
 const syncErlaubt = () => true, ohneNetz = () => false, netzFrist = () => undefined, modulAn = () => true, autoLokal = () => true;
 const setInterval = () => 0, zurueckGedrosselt = () => {{}}, SYNC_TAKT = 1;
 const netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500;
+let NETZ_NOCHMAL = false, NETZ_EIGENE = "", NETZ_LISTE = ""; const ablageAbgelaufen = () => false, ablageAbdruck = () => "", syncSymbolLaden = async () => {{}}, ABLAGE_ANMELDUNG = "x", ablageListePruefen = () => {{}}, SEITE_TAKT = 1;   // seit 16.12.2026 (Web-Sync)
 const fetch = async adresse => {{ abrufe.push(adresse); return {{ok: false, status: 404}}; }};"""
     teile = "\n".join(js_auszug(js, n) for n in ("ABLAGE", "aufPages", "netzSync", "netzAutomatik"))
     prog = f"{vorab}\n{teile}\n{ablauf}.then(() => console.log(JSON.stringify(abrufe)));"   # netzSync allein: Knopf „Jetzt synchronisieren“

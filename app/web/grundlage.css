@@ -28,6 +28,8 @@
   --c-urlaub:#2f9e44;--c-gleit:#6f46e0;--c-krank:#e03131;--c-kd:#828894;--c-ez:#d6336c;--c-frei:#26968a;--c-fam:#b07d00;--c-feiertag:#b92727;
   --zahl-grund:#c92a2a;   /* Zahl am Symbol, beide Modi: weiße Schrift 5,46:1 */
   --acc:#007aff;--acc-t:#fff;--acc-k:#006fe8;--acc-rand:#007aff;--acc-fg:#004ea3;--acc-ui:#0068d9;--acc-bg:color-mix(in srgb,var(--acc) 14%,var(--card));--nav-toenung:34%;--nav-hebung:transparent;--leiste-hebung:var(--card-fest);
+  /* Hell liegen roter Hinweis, Blätter-Pfeile und „Heute“ am Handy auf getöntem Grund: dort Ampel-Rot und Fläche über der Karte (4,5:1, Analyse 16.12.2026); dunkel bleiben die bisherigen Werte */
+  --hinweis-rot:var(--rot-t);--kopf-knopf-grund:color-mix(in srgb,var(--mut) 14%,var(--card));--heute-grund:var(--acc-bg);
   /* Maße: Abstände im 4er-Raster, Radien, Bedienhöhe */
   --a-1:4px;--a-2:8px;--a-3:12px;--a-4:16px;--a-5:20px;--a-6:24px;--a-8:32px;--a-10:40px;
   --r-klein:10px;--r-feld:12px;--r-mittel:16px;--r:20px;--r-gross:26px;--r-blatt:30px;--r-leiste:30px;--r-pille:999px;
@@ -54,6 +56,7 @@
   --gelbbg:color-mix(in srgb,#ffd60a 16%,transparent);
   --c-urlaub:#51cf66;--c-gleit:#9b7bff;--c-krank:#ff6b6b;--c-kd:#9aa1ac;--c-ez:#f06595;--c-frei:#38c7b4;--c-fam:#fcc419;--c-feiertag:#ff8787;
   --acc-fg:#91c6ff;--acc-ui:#4da2ff;--nav-toenung:34%;--nav-hebung:rgba(255,255,255,.08);
+  --hinweis-rot:#ff6b61;--kopf-knopf-grund:color-mix(in srgb,var(--mut) 14%,transparent);--heute-grund:color-mix(in srgb,var(--acc) 14%,transparent);
   --leiste-hebung:color-mix(in srgb,#fff 8%,var(--card-fest));--leiste-deckung:82%}}   /* Tableiste: 6 % Weiß ließ hellen Inhalt durch, „Abwesend“ fiel auf 3,1:1 (G2); 82 % feste Karte über dem Glas (--card) hält auch Weiß dahinter über 4,5:1, das Glas bleibt angedeutet; ohne Glas ist --card selbst fest */
 /* Milchglas mit Rückfall „ohne Durchscheinen“. !important, weil der Dunkel-Satz höhere Spezifität hat (F-F0) */
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--card:var(--card-fest)!important;--kopf-deckung:100%!important}}
@@ -92,7 +95,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font:var(--schrift-6) -apple-
 :where(*,::before,::after){line-height:round(up,calc(var(--zh) * 1em),1px)}
 a{color:var(--acc-fg,var(--acc))}   /* Links im Fließtext in der Akzentschrift (4,5:1 bei jedem Akzent), nicht im Browser-Blau */
 button,.btn{font:inherit;border:1px solid var(--knopf-rand,var(--line));background:color-mix(in srgb,var(--tx) 7%,transparent);color:var(--tx);border-radius:var(--knopf-r);padding:var(--knopf-pad);cursor:pointer;text-decoration:none;display:inline-block;
-  transition:background-color var(--dauer-1) var(--kurve),transform var(--dauer-1) var(--kurve),filter var(--dauer-1) var(--kurve)}
+  transition:background-color var(--dauer-1) var(--kurve),transform var(--dauer-1) var(--kurve),filter var(--dauer-1) var(--kurve);-webkit-user-select:none;user-select:none}
 button:active,.btn:active{transform:scale(.97)}
 /* Knopf-Bausatz (D6): Grundknopf (= sekundär) oben, Varianten Haupt (.prim), Gefahr (.gef, Alias .gefahr) und Text (.leise, Alias .text; Aliase nach den Namen im Plan, je an button und .btn); Maße nur als Token
    (--knopf-pad, --knopf-pad-prim, --knopf-r), die Designs setzen nur Token. Die Füllung des Hauptknopfs steht bei den anderen Akzent-Flächen (--acc-k).
@@ -270,6 +273,13 @@ body[data-design=web] #blatt .inh{max-width:520px;height:auto;height:calc-size(a
 :is(#blatt,#tag-daneben) .blatt-unter{grid-column:var(--blatt-titel-spalte,1);margin:2px 0 0;font-size:var(--schrift-3);color:var(--tx-2);font-variant-numeric:tabular-nums}
 #blatt .blatt-x{grid-column:var(--blatt-x-spalte,2);grid-row:1/span 2;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-pille);background:var(--frei);color:var(--tx);display:inline-flex;align-items:center;justify-content:center}
 #blatt .blatt-x .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+/* ‹ › neben dem Titel (Tag-Blatt, Fund 6, 16.12.2026): Reihe ‹ Titel › X, Titel mittig zwischen den Pfeilen; Pfeile in der Akzentfarbe wie ‹ › im Kopf der Seiten, das X bleibt neutral; zwei Kennungen, weil die Spalten des Handy-Kopfs (body[data-design=handy]) sonst vorgehen */
+#blatt #blatt-inh>.blatt-kopf:has(>.blatt-kopf-knopf){--blatt-kopf-spalten:44px minmax(0,1fr) 44px 44px;--blatt-titel-spalte:2;--blatt-x-spalte:4;text-align:center}
+#blatt .blatt-kopf>.blatt-kopf-knopf{grid-row:1;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:var(--r-pille);background:var(--frei);color:var(--acc-fg,var(--acc));font-size:var(--schrift-9)}
+#blatt .blatt-kopf>#e-vor{grid-column:1}
+#blatt .blatt-kopf>#e-nach{grid-column:3}
+#blatt #blatt-inh>.blatt-kopf:has(>.blatt-kopf-knopf)>.blatt-x{grid-row:1}
+#blatt #blatt-inh>.blatt-kopf:has(>.blatt-kopf-knopf)>.blatt-unter{grid-column:1/-1}   /* Zeile unter Pfeilen und X über die ganze Breite: zwischen den Pfeilen brach „Saldo −08:00“ bei 375 px um */
 #blatt .blatt-fuss{position:sticky;bottom:calc(-1 * var(--blatt-unten));z-index:1;margin:var(--a-4) calc(-1 * var(--blatt-rand)) calc(-1 * var(--blatt-unten));padding:var(--blatt-fuss-innen) var(--blatt-rand) var(--blatt-unten);background:var(--pop);border-top:1px solid var(--line)}
 #blatt .blatt-fuss>:is(button,.btn){flex:1 1 0;min-width:min(100%,max-content);padding-inline:var(--blatt-knopf-innen)}   /* Schließen und Speichern gleich breit (Vorlage Blatt): gleicher Innenabstand, sonst ist der Hauptknopf um sein breiteres Polster breiter; passt ein langer Knopf nicht, bricht die Reihe um statt den Text zu quetschen */
 #blatt .blatt-fuss>#e-weiter{flex-basis:100%;order:-1}   /* „Speichern und weiter“ (Nachtragen aus Zu tun) als eigene Zeile über Speichern und Schließen: zu dritt nebeneinander brach er in 4 Zeilen um (Fund D5); Schließen bleibt ganz unten */
@@ -319,8 +329,8 @@ body[data-design=handy] .zeile:last-child{border-bottom:0}
 body[data-design=handy] .zeile.gr{padding:14px 16px}
 body[data-design=handy] .kopf{margin:0 0 14px}
 body[data-design=handy] .kopf h2{font-size:var(--schrift-9);font-weight:600}
-body[data-design=handy] .kopf button{background:color-mix(in srgb,var(--mut) 14%,transparent);border:0;color:var(--acc-fg,var(--acc));font-size:var(--schrift-10)}
-body[data-design=handy] .heute-knopf{background:color-mix(in srgb,var(--acc) 14%,transparent)!important}
+body[data-design=handy] .kopf button{background:var(--kopf-knopf-grund);border:0;color:var(--acc-fg,var(--acc));font-size:var(--schrift-10)}
+body[data-design=handy] .heute-knopf{background:var(--heute-grund)!important}
 body[data-design=handy] .raster div{border-radius:var(--r-klein)}
 body[data-design=handy] .ring .fort,body[data-design=handy] .ring .bahn{stroke-width:9}
 body[data-design=handy] .tag{grid-template-columns:44px 1fr auto;border-radius:0;border-bottom:.5px solid var(--line);gap:10px}
@@ -398,7 +408,7 @@ body[data-design=web] #seitennav :is(a,button){--nav-polster:14px;padding:11px v
 body[data-design=web] .marke{padding-left:14px}   /* Logo in einer Flucht mit den Symbolen der Navigation (--nav-polster), seit die Schnell-Symbole im Kopf stehen (Fund 8) */
 body[data-design=web] .kopf h2{font-size:var(--schrift-13)}
 body[data-design=web] button:hover{background:color-mix(in srgb,var(--tx) 12%,transparent)}
-body[data-design=web] button.prim:hover{background:var(--acc-k);filter:brightness(1.08)}
+body[data-design=web] button.prim:hover{background:color-mix(in srgb,var(--acc-k) 92%,#000)}   /* dunkler statt heller: brightness(1.08) drückte weiße Schrift unter 4,5:1 */
 
 /* ===== Stempeluhr, Prognose, Kalender, Woche ===== */
 #stempel-banner{display:flex;align-items:center;gap:10px;margin:8px 16px 0;padding:10px 14px;border-radius:var(--r-mittel);cursor:pointer;font-weight:600;position:sticky;top:8px;z-index:4}
@@ -418,6 +428,7 @@ body[data-design=web] #stempel-banner{margin:6px auto 0;width:calc(100% - 64px);
 .prognose>span{font-size:var(--schrift-1);font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ok-t,var(--ok));padding-top:2px}
 .prognose.knapp{background:var(--gelbbg-fest)}.prognose.knapp>span{color:var(--gelb-t)}
 .prognose.ueber{background:var(--rotbg-fest)}.prognose.ueber>span{color:var(--rot-t,var(--rot))}
+.prognose.offen{background:color-mix(in srgb,var(--mut) 8%,var(--card-fest))}.prognose.offen>span{color:var(--tx-2)}   /* ohne Tempo keine Ampel (ende_offen); 8 %: darüber fiele Rot auf einer Kachel unter dem Zeiger unter 4,5:1 */
 .prognose b.rot{color:var(--rot-t,var(--rot))}
 body[data-design=handy] .card>:is(.prognose,.buero-wahl){margin:0 16px 16px}
 .zeile.pro{font-size:var(--schrift-4);color:var(--mut)}.zeile.pro b{color:var(--tx)}
@@ -586,6 +597,13 @@ body[data-design=handy] .kopfleiste:has(#zurueck.da) h1{font-size:var(--schrift-
 #sync-symbol::after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:var(--mut);box-shadow:0 0 0 2px var(--bg)}
 #sync-symbol.sync-ok::after{background:var(--ok)}#sync-symbol.sync-rot::after{background:var(--rot)}
 #sync-symbol.sync-laeuft svg{animation:sync-puls 1s ease-in-out infinite}
+/* Zeit des letzten Syncs unter der Wolke (Bedienung 2, 16.12.2026): Wolke rückt nach oben, der Punkt nach oben rechts; ab einem Tag gelb (Punkt und Zeit,
+   die Zeit nennt dann das Datum, also nicht nur Farbe). Nur Zusatz für Sehende, der Name des Knopfs nennt den Stand. Wird die
+   Schrift so groß, dass die Zeit nicht in die Wolke passt, blendet sie syncZeitEinpassen aus (grundlage.js). */
+#sync-symbol .sync-zeit{position:absolute;left:0;right:0;bottom:2px;font-size:var(--schrift-1);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);font-weight:600;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
+#sync-symbol:has(.sync-zeit) svg{margin-top:-12px}
+#sync-symbol:has(.sync-zeit)::after{top:4px;bottom:auto}
+#sync-symbol.sync-alt::after{background:var(--gelb)}#sync-symbol.sync-alt .sync-zeit{color:var(--gelb-t)}
 @keyframes sync-puls{50%{opacity:.35}}
 /* Symbole in der oberen Leiste wie der Menü-Knopf: rund, dezent hinterlegt */
 button.leiste{border:0;background:color-mix(in srgb,var(--tx) 10%,transparent);color:var(--tx)}button.leiste svg{width:20px;height:20px}
@@ -606,7 +624,7 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;padding:0}
 
 /* ===== Urlaubsplanung ===== */
 .plan-vorschau{margin:10px 0 4px}body[data-design=handy] .plan-vorschau>.zeile,body[data-design=handy] #sich-info>.zeile{padding-left:0;padding-right:0}
-.hinweis.rot{color:#ff6b61}
+.hinweis.rot{color:var(--hinweis-rot)}
 button:disabled{opacity:.45}button[aria-busy="true"]{opacity:.6;cursor:progress}
 
 
@@ -1012,7 +1030,7 @@ body[data-design] .card.leer{display:flex;flex-direction:column;align-items:cent
   #huelle{box-shadow:none!important}   /* sein Schatten ist der Rand zur Seitenleiste; ohne Leiste blieb er als graue Linie links auf jedem Blatt (Firefox) */
   .card>:not(table,:has(table)){break-inside:avoid}
   .card>h2{break-after:avoid}
-  header>:not(.kopfleiste),.kopfleiste>:not(.titel-allein),nav,#seite,#reiter,#tag-daneben,.knoepfe,.keindruck,.schnell,#toast,#rueck,.kopf>button,.kopf-rechts,.demo-band button,.demo-band .btn,.fuss-zwei,#sprung,#live-punkt{display:none!important}
+  header>:not(.kopfleiste),.kopfleiste>:not(.titel-allein),nav,#seite,#reiter,#tag-daneben,.knoepfe,.keindruck,.schnell,#toast,#rueck,.kopf>button,.kopf-rechts,.demo-band button,.demo-band .btn,.fuss-zwei,#app-beenden,.fuss-strich:has(+#app-beenden),#sprung,#live-punkt{display:none!important}
   /* Platz für die Leiste unten (Innenrand von main, Fuß) schob sonst eine leere Seite nach (Druckbild Monat 30.11.2026) */
   main{padding-bottom:0!important}
   .fuss{margin:16px 0 0!important;padding-bottom:0!important}

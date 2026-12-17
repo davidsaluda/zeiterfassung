@@ -7,4 +7,4 @@ NAME = "Nur Homeoffice"                                      # Anzeigename; steh
 BESCHREIBUNG = "Nur Homeoffice, ohne Büro-Tage."
 # Eingebaute Regeln, nur ohne Büro-Tage. Der HO-Spielraum ist aus (ohne Grenze kein Spielraum), Gleittage, Familientage (gelten vor allem für Beamte) und Freizeitkonto sind in diesem Profil aus. Akzentfarbe Blau (eine der 6, wie profil_buero_homeoffice.py; so zeigte die App das frühere Grün schon).
 PROFIL = {"name": NAME, "beschreibung": BESCHREIBUNG, "aktiv": False, "voreinstellung": False, "akzent": "#007aff", "farbe": "auto",
-          "werte": {"ho_modus": "nur", "module_aus": ["horest", "gleittage", "familientage", "freizeit"]}}
+          "werte": {"ho_modus": "nur", "module_aus": ["monatsnachweis", "horest", "gleittage", "familientage", "freizeit"]}}

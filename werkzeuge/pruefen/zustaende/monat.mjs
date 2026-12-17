@@ -25,6 +25,11 @@ const RASTER = `speicher.s("ho_monat_ansicht", "kalender"); await zeigen(); awai
 
 export const DEMO_TAG = [
   ["monat/tag-blatt", "monat", `await tagBearbeiten("${FEST}");`],
+  // Fund 6 (16.12.2026): › im Blatt über dem Monat öffnet den Folgetag im selben Blatt, die Seite bleibt der Monat (am Rechner kein Sprung in die Spalte)
+  ["monat/tag-blatt-blaettern", "monat", `const vor = location.hash; ${OFFEN} document.querySelector("#blatt.auf #e-nach").click(); await __ruhig(); await __ruhig();
+    const ziel = zeitBlaetternDatum("tag", "${FEST}", 1).split("-").reverse().join(".");
+    if (location.hash !== vor || !document.querySelector("#blatt.auf h3")?.textContent.endsWith(ziel)) throw new Error("› verlässt den Monat oder öffnet nicht " + ziel + ": " + location.hash);
+    if (!document.querySelector("#blatt.auf #e-vor")) throw new Error("Folgetag ohne ‹ ›");`],
   // Zurück (Browser, Wischgeste, Android-Taste) bei offenem Blatt schließt nur das Blatt, der Monat bleibt (Fehlermeldung 22.11.2026: sprang zur Übersicht)
   ["monat/tag-blatt-zurueck", "monat", `const vor = location.hash; await tagBearbeiten("${FEST}"); history.back(); await new Promise(r => setTimeout(r, 300)); await __ruhig();
     if (document.querySelector("#blatt.auf")) throw new Error("Zurück schließt das Blatt nicht");
@@ -93,12 +98,15 @@ export const DEMO_TAG = [
 ];
 // Runde 2.4: Monats-Raster (M1), Liste, „Krank im Dienst“ im Tag-Blatt
 export const DEMO_RASTER = [
-  // Auftrag 29.11. kalender: Mai 2026 im Raster, 1.5. und Christi Himmelfahrt gestrichelt mit Namen im title, Legende „Feiertag oder freier Tag“
+  // Auftrag 29.11. kalender: Feiertage gestrichelt mit Namen im title, Legende „Feiertag oder freier Tag“. Dezember 2026: 25. (Freitag, ohne Soll) und
+  // 26.12. gelten in jedem Bundesland und liegen nach dem Erfassungsbeginn der Demo (04.09.2026, 75 Tage vor der festen Uhr), so stehen Kennzahlen
+  // daneben (vorher Mai 2026, seit 16.12. dort nur der Satz vor dem Beginn; Sept. bis Nov. 2026 haben bundesweit nur Feiertage am Wochenende)
   ["monat/feiertag", "monat", `${RASTER}
-    for (let i = 0; i < 24 && !document.querySelector('#inhalt .kz[data-d="2026-05-01"]'); i++) { await zeitBlaettern(document.querySelector('#inhalt .kz[data-d]').dataset.d > "2026-05" ? -1 : 1); await __ruhig(); }
-    for (const d of ["2026-05-01", "2026-05-14"]) { const k = document.querySelector('#inhalt .kz[data-d="' + d + '"]');
+    for (let i = 0; i < 24 && !document.querySelector('#inhalt .kz[data-d="2026-12-25"]'); i++) { await zeitBlaettern(document.querySelector('#inhalt .kz[data-d]').dataset.d > "2026-12" ? -1 : 1); await __ruhig(); }
+    for (const d of ["2026-12-25", "2026-12-26"]) { const k = document.querySelector('#inhalt .kz[data-d="' + d + '"]');
       if (!k?.classList.contains("feiertag") || !k.title) throw new Error("Feiertag " + d + " ohne Klasse oder Namen"); }
-    if (!document.querySelector("#inhalt .legende i.p.feiertag")) throw new Error("Legende ohne Feiertag");`],
+    if (!document.querySelector("#inhalt .legende i.p.feiertag")) throw new Error("Legende ohne Feiertag");
+    if (!document.querySelector("#inhalt .monat-grid .links .monat-zaehler")) throw new Error("Kennzahlen fehlen neben dem Feiertag");`],
   // Karte „Gleitzeit-Verlauf“ (Wunsch 25.11.2026): Letzte 3 Monate bis zum gezeigten Tag, Bild mit Achsen, Satz für den Screenreader, Tabelle; ins Bild gerollt
   ["monat/gleitzeit-verlauf", "monat", `const k = document.querySelector("#inhalt .gz-verlauf");
     if (!k || !k.closest(".card").querySelector(".sr") || !k.closest(".card").querySelector("details table")) throw new Error("Gleitzeit-Verlauf fehlt");
@@ -135,21 +143,41 @@ export const DEMO_RASTER = [
     seitenCacheLeeren(); await zeigen(); await __ruhig();
     const l = document.querySelector("#inhalt .legende"), z = (window.monatDaten?.tage || []).find(x => x.datum === d);
     if (!l || !l.innerText.includes("Dienstbefreiung")) throw new Error(\`Legende ohne Dienstbefreiung (\${d}: \${z?.art}, \${l?.innerText})\`);`],
-  // Usability 09.12.2026, U2: Knopf „Monatsnachweis“ desselben Monats neben dem Monats-PDF, auch am Handy sichtbar, 44 px; Ziel ist der Nachweis desselben Monats
+  // Usability 09.12.2026, U2: Knopf „Monatsnachweis“ desselben Monats neben „Monatsübersicht als PDF“, auch am Handy sichtbar, 44 px; Ziel ist der Nachweis desselben Monats
   ["monat/nachweis-knopf", "monat", `const a = document.querySelector("#inhalt .monat-schnell a.nachweis");
     if (!a?.checkVisibility() || a.getBoundingClientRect().height < 44) throw new Error("Knopf Monatsnachweis fehlt, unsichtbar oder unter 44 px");
     if (a.getAttribute("href") !== "#/monatsnachweis/" + jahr + "/" + monat) throw new Error("Ziel falsch: " + a.getAttribute("href"));
     a.scrollIntoView({block: "center"});`],
+  // Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): Modul aus, die Karte „Im Monat“ hat keinen Knopf „Monatsnachweis“
+  ["monat/ohne-monatsnachweis", "monat", `KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), "monatsnachweis"]}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();
+    const z = document.querySelector("#inhalt .monat-zaehler");
+    if (!z || document.querySelector('#inhalt a[href^="#/monatsnachweis"]')) throw new Error("Karte „Im Monat“ fehlt oder Knopf Monatsnachweis trotz Modul aus");
+    z.scrollIntoView({block: "center"});`],
+  // Entscheidung des Entwicklers 16.12.2026: ein Monat ganz vor dem Erfassungsbeginn (die Demo beginnt im Prüfjahr) zeigt den Satz über den Tagen, keine Kennzahlen
+  ["monat/vor-beginn", "monat", `history.replaceState(history.state, "", zeitAdresse("monat", (heute.getFullYear() - 5) + "-03-01")); await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (!document.querySelector("#inhalt [data-d]")) throw new Error("Tage zum Nachtragen fehlen");
+    if (document.querySelector("#inhalt .monat-zaehler, #inhalt .monat-grid .links")) throw new Error("Kennzahlen vor dem Erfassungsbeginn");`],
 ];
 export const DEMO_PROGNOSE = [
   // Prognose-Kasten des Monats (Runde 0c): „Bei diesem Tempo“ steht da (der Fall „nicht mehr ausgleichbar“ steht in der Rot-Phase)
   ["monat/prognose-monat", "monat", `const k = document.querySelector("#inhalt .prognose");
     if (!k || !k.innerText.includes("Bei diesem Tempo")) throw new Error("Prognose-Kasten des Monats ohne „Bei diesem Tempo“");`],
-  // D5 (Plan 09.12.2026): Prognose als eigene Karte, Zähler als Reihen mit dem Monats-PDF als Textknopf im Kopf (ins Bild gerollt)
+  // Sichtung 17.12.2026: ohne gearbeiteten Tag (ende_offen) waren Monatskasten und aufgeklappte Jahres-Prognose grün wie „sicher“; jetzt neutral („offen“).
+  // Die Antworten des Dienstes werden nur fürs Bild so gesetzt (Monat und Karten der Quote-Ampel, monatLive), die Daten bleiben.
+  ["monat/prognose-ohne-tempo-aufgeklappt", "monat", `const echt = api, offen = g => g && Object.assign(g, {ohne_daten: true, ende_offen: true});
+    api = async (m, p, b) => { const r = await echt(m, p, b);
+      if (m === "GET") [r?.monat_prognose, r?.jahr_prognose, r?.karte?.monat_prognose, r?.karte?.jahr_prognose, r?.jahr?.karte?.jahr_prognose].forEach(offen); return r; };
+    jpOffen = true; await zeigen(); await __ruhig();
+    const monat = document.querySelector("#inhalt .prognose.oben"), jahr = document.querySelector("#inhalt details.jp-auf[open]>.prognose");
+    if (!monat?.classList.contains("offen") || !monat.innerText.includes("Bei diesem Tempo: –")) throw new Error("Monatskasten ohne Tempo nicht neutral: " + (monat ? monat.className : "kein Kasten"));
+    if (!jahr?.classList.contains("offen")) throw new Error("aufgeklappte Jahres-Prognose ohne Tempo nicht neutral: " + (jahr ? jahr.className : "nicht offen"));
+    jahr.scrollIntoView({block: "center"});`],
+  // D5 (Plan 09.12.2026): Prognose als eigene Karte, Zähler als Reihen mit „Monatsübersicht als PDF“ als Textknopf im Kopf (ins Bild gerollt)
   ["monat/karten-entflochten", "monat", `const p = document.querySelector("#inhalt .links>.card.monat-prognose"), z = document.querySelector("#inhalt .monat-zaehler");
     if (!p || p.querySelector(".hero")) throw new Error("Prognose nicht als eigene Karte");
     if (!z || z.querySelectorAll(".zaehler>.zeile").length < 3) throw new Error("Zähler nicht als Reihen");
-    const pdf = z.querySelector(".karte-kopf>.pdf"); if (pdf && pdf.getBoundingClientRect().height < 44) throw new Error("Monats-PDF unter 44 px");
+    const pdf = z.querySelector(".karte-kopf>.pdf"); if (pdf && pdf.getBoundingClientRect().height < 44) throw new Error("Monatsübersicht als PDF unter 44 px");
     z.scrollIntoView({block: "center"});`],
   // Nacharbeit D5: Modul Gleittage aus; die Reihe fehlt, und die letzte sichtbare Reihe hat keinen Trennstrich (vorher behielt Krank ihn)
   ["monat/zaehler-ohne-gleittage", "monat", `KONFIG = {...KONFIG, module_aus: [...(KONFIG.module_aus || []), "gleittage"]}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();

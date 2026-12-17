@@ -63,7 +63,7 @@ class WidgetKlasse(unittest.TestCase):
     def test_knoepfe_nur_feste_kurzbefehle(self):
         self.assertIn("MainActivity.KURZBEFEHL", self.java)
         self.assertIn("MainActivity.KURZBEFEHL_EXTRA", self.java)
-        self.assertEqual(re.findall(r'knopf\(c, v, R\.id\.\w+, "([^"]+)"\)', self.java), ["kommen_ho", "kommen_dst", "gehen"])
+        self.assertEqual(re.findall(r'knopf\(c, v, R\.id\.\w+, "([^"]+)"\)', self.java), ["kommen_ho", "kommen_dst", "gehen", "pause", "weiter"])
         self.assertIn("PendingIntent.FLAG_IMMUTABLE", self.java)
         self.assertNotIn("FLAG_MUTABLE", self.java)
 
@@ -79,10 +79,10 @@ class WidgetKlasse(unittest.TestCase):
         self.assertIn(".cancel(", self.java)                                    # ohne laufende Uhr kein Takt
 
     def test_stand_nur_gepruefte_werte(self):
-        setzen = _rumpf(self.java, "static void uhrSetzen(Context c, long beginn, String art) {")
+        setzen = _rumpf(self.java, "static void uhrSetzen(Context c, long beginn, String art, long pause, long soll, boolean meldung) {")
         self.assertIn("ORTE", setzen)                                           # Ort nur aus der festen Liste
         self.assertIn("System.currentTimeMillis()", setzen)                     # Beginn nicht in der Zukunft
-        self.assertIn("return;", setzen)                                        # ohne Änderung nichts schreiben
+        self.assertIn("e.getLong(BEGINN, 0) != neu", setzen)                    # ohne Änderung nichts schreiben
         self.assertIn('ORTE = {"ho", "dst"}', self.java)
 
     def test_texte_aus_strings(self):
@@ -97,8 +97,8 @@ class WidgetMeldung(unittest.TestCase):
 
     def test_huelle_nimmt_nur_zahl_und_ort(self):
         java = _ohne_kommentare(_lesen(*JAVA, "MainActivity.java"))
-        self.assertIn("public void uhrMelden(long beginn, String art) {", java)
-        self.assertIn("Widget.uhrSetzen(getApplicationContext(), beginn, art)", java)
+        self.assertIn("public void uhrMelden(long beginn, String art, long pause, long soll, boolean meldung) {", java)
+        self.assertIn("Widget.uhrSetzen(getApplicationContext(), beginn, art, pause, soll, meldung)", java)
 
     def test_seite_meldet_bei_jeder_anzeige(self):
         js = _lesen(WURZEL, "app", "web", "stempeluhr.js")

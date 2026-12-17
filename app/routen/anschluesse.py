@@ -4,6 +4,7 @@ Freigabe der Oberfläche auf OBERFLAECHE_PORT (8794) und die eigenen Adressen. T
 Andere Dateien lesen sie nur als anschluesse.<Name>, nie über from-Import."""
 import hashlib
 import hmac
+import io
 import os
 import secrets
 import socket
@@ -28,6 +29,7 @@ HANDY_CODE_DAUER = 10 * 60
 HANDY_COOKIE_DAUER = 7 * 24 * 3600
 HANDY_CODE_UNGUELTIG = "Dieser Code ist abgelaufen oder schon benutzt. Bitte am Rechner den neuen QR-Code scannen."
 HANDY_VERLAENGERN = 24 * 3600
+HANDY_HOECHSTDAUER = 30 * 24 * 3600                         # Fund 2 (16.12.2026): ab dem Einlösen („seit“) gilt ein Handy-Cookie höchstens so lange, auch gleitend; danach neu koppeln
 HANDYS_MAX = 10                                            # mehr Handys hat niemand; das am längsten unbenutzte fällt weg
 HANDY_NAMEN = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android-Handy"))   # aus dem User-Agent, nur grob (keine Kennung)
 HANDY_NAME_SONST = "Browser"
@@ -56,6 +58,15 @@ ABLAGE_ZEITLIMIT = 30                                      # Sekunden je Lesen a
 ABLAGE_FRIST = 120                                         # Sekunden je Verbindung insgesamt: 8 MB brauchen auch mit 1 Mbit/s nur rund 70 s, danach wird getrennt
 ABLAGE_JE_GERAET = 2                                       # Plätze je Absender-Adresse: Ein Gerät allein belegt nie alle; ein Synchronisieren braucht nur eine Verbindung
 ABLAGE_WARTEND_JE_GERAET = 32                              # weitere Verbindungen einer Adresse, die ohne Faden auf ihren Platz warten (viele gleichzeitige Anfragen eines Geräts); mehr: sofort zu
+# 8794 (Fund 1, 16.12.2026): dieselben Plätze, Werte für die Oberfläche
+OBERFLAECHE_GLEICHZEITIG = 32                              # Verbindungen zugleich (bis HANDYS_MAX Handys, je Seite einige Verbindungen)
+OBERFLAECHE_JE_GERAET = 8                                  # je Adresse: ein Browser öffnet bis zu sechs Verbindungen, dazu Vorab-Verbindungen
+OBERFLAECHE_WARTEND_JE_GERAET = 32                         # weitere Verbindungen einer Adresse, die ohne Faden warten
+OBERFLAECHE_WARTEN = 5.0                                   # Sekunden, die eine weitere Verbindung auf einen Platz wartet
+OBERFLAECHE_FRIST = None                                   # keine Frist je Verbindung: Keep-alive des eigenen Handys bleibt (Kopf-Frist und Zeitlimit genügen)
+OBERFLAECHE_KOPF_FRIST = 10                                # Sekunden für Anfragezeile und Kopf der ersten Anfrage einer Verbindung zusammen
+OBERFLAECHE_ZEITLIMIT_VORHER = 10                          # Sekunden je Lesen, bis ein gültiger Zugang da ist
+OBERFLAECHE_ZEITLIMIT = 120                                # Sekunden je Lesen danach (wie die Oberfläche selbst)
 _PLAETZE = threading.BoundedSemaphore                      # beim Laden gemerkt: Tests ersetzen „threading“ dieses Moduls
 _SCHLOSS = threading.Lock
 _WECKER = threading.Timer
@@ -68,10 +79,16 @@ class AblageDienst(Dienst):
     kein Platz frei, wartet die Annahme bis ABLAGE_WARTEN und schließt die Verbindung sonst ohne Faden und ohne Lesen (ein Gerät im Netz kann so den
     Speicher nicht füllen, Debugging 08.12.2026). Jede Verbindung endet spätestens nach ABLAGE_FRIST und trägt nur eine Anfrage (_ablage_klasse)."""
 
+    grenzen = "ABLAGE_"                                    # Vorsatz der Grenzen in diesem Modul (je Aufruf gelesen: Tests binden sie am Modul um)
+
+    def _grenze(self, name: str):
+        """Wert der Grenze name (z. B. „JE_GERAET“) für diesen Dienst aus den Konstanten mit dem Vorsatz grenzen."""
+        return globals()[self.grenzen + name]
+
     def __init__(self, *a, **k):
         """Wie Dienst, dazu die Plätze, die belegten Plätze und die wartenden Verbindungen je Adresse."""
         super().__init__(*a, **k)
-        self.plaetze = _PLAETZE(ABLAGE_GLEICHZEITIG)
+        self.plaetze = _PLAETZE(self._grenze("GLEICHZEITIG"))
         self.je_geraet = {}                                # Absender-Adresse -> belegte Plätze
         self.wartend = {}                                  # Absender-Adresse -> deque von (Verbindung, Absender, bis)
         self.geraete_schloss = _SCHLOSS()
@@ -81,18 +98,18 @@ class AblageDienst(Dienst):
         Faden starten, ohne Platz die Verbindung schließen."""
         adresse = client_address[0]
         with self.geraete_schloss:
-            voll = self.je_geraet.get(adresse, 0) >= ABLAGE_JE_GERAET
+            voll = self.je_geraet.get(adresse, 0) >= self._grenze("JE_GERAET")
             if voll:
                 schlange = self.wartend.setdefault(adresse, deque())
-                if len(schlange) < ABLAGE_WARTEND_JE_GERAET:
-                    schlange.append((request, client_address, time.monotonic() + ABLAGE_WARTEN))
+                if len(schlange) < self._grenze("WARTEND_JE_GERAET"):
+                    schlange.append((request, client_address, time.monotonic() + self._grenze("WARTEN")))
                     return
             else:
                 self.je_geraet[adresse] = self.je_geraet.get(adresse, 0) + 1
         if voll:
             self.shutdown_request(request)
             return
-        if not self.plaetze.acquire(timeout=ABLAGE_WARTEN):
+        if not self.plaetze.acquire(timeout=self._grenze("WARTEN")):
             self._platz_abgeben(adresse)
             self.shutdown_request(request)
             return
@@ -105,16 +122,19 @@ class AblageDienst(Dienst):
 
     def process_request_thread(self, request, client_address):
         """Wie ThreadingMixIn, je Verbindung mit Frist ABLAGE_FRIST. Danach übernimmt der Faden mit beiden Plätzen die nächste wartende Verbindung
-        derselben Adresse; ohne eine gibt er die Plätze frei."""
+        derselben Adresse; ohne eine gibt er die Plätze frei. Frist None (8794): ohne Wecker, Keep-alive bleibt offen."""
         try:
             while request is not None:
-                wecker = _WECKER(ABLAGE_FRIST, _trennen, (request,))
-                wecker.daemon = True
-                wecker.start()
+                frist = self._grenze("FRIST")
+                wecker = _WECKER(frist, _trennen, (request,)) if frist else None
+                if wecker:
+                    wecker.daemon = True
+                    wecker.start()
                 try:
                     super().process_request_thread(request, client_address)
                 finally:
-                    wecker.cancel()
+                    if wecker:
+                        wecker.cancel()
                 request, client_address = self._naechste(client_address[0])
         finally:
             self.plaetze.release()
@@ -174,6 +194,12 @@ class AblageDienst(Dienst):
         super().server_close()
 
 
+class OberflaecheDienst(AblageDienst):
+    """Dienst für 8794 (Fund 1, 16.12.2026): Plätze gesamt und je Adresse wie 8793, aber mit den Grenzen OBERFLAECHE_* (ein Browser öffnet bis zu
+    sechs Verbindungen) und ohne Frist je Verbindung (Keep-alive des eigenen Handys). Gegen tropfende Köpfe wirkt _OberflaecheZugang."""
+    grenzen = "OBERFLAECHE_"
+
+
 def _trennen(verbindung) -> None:
     """Frist um: beide Richtungen schließen; ein wartendes Lesen des Handlers endet damit sofort. Schon geschlossen: nichts zu tun."""
     try:
@@ -192,6 +218,57 @@ class _EineAnfrage:
             self.send_header("Connection", "close")
         self.close_connection = True
         super().end_headers()
+
+
+class _FristLeser(io.RawIOBase):
+    """Liest für einen Handler vom Socket; solange sein Kopf noch nicht da ist, wartet jeder Schritt höchstens bis zur Frist (handler.kopf_ende),
+    danach TimeoutError (wie im Anmeldedienst). Ein Wecker, der den Socket von außen schließt, weckt ein wartendes Lesen nicht auf jedem System."""
+
+    def __init__(self, handler):
+        """Merkt den Handler (Socket und Frist)."""
+        super().__init__()
+        self.handler = handler
+
+    def readable(self) -> bool:
+        """Lesbar."""
+        return True
+
+    def readinto(self, puffer) -> int:
+        """Liest höchstens len(puffer) Bytes -> Anzahl (0 am Ende). Nach der Frist für den Kopf TimeoutError."""
+        frist = self.handler.kopf_ende
+        if frist is not None:
+            rest = frist - time.monotonic()
+            if rest <= 0:
+                raise TimeoutError("Kopf zu langsam")
+            self.handler.connection.settimeout(min(rest, self.handler.timeout))
+        return self.handler.connection.recv_into(puffer)
+
+
+class _OberflaecheZugang:
+    """Für 8794 (Fund 1): Die erste Anfrage einer Verbindung muss ihren Kopf binnen OBERFLAECHE_KOPF_FRIST schicken, und bis zu einem gültigen Zugang
+    gilt je Lesen nur OBERFLAECHE_ZEITLIMIT_VORHER. Sonst hielte ein Gerät im Netz, das alle paar Sekunden ein Byte schickt, Fäden ohne Zugang fest."""
+    timeout = None                                         # in _oberflaeche_bauen auf OBERFLAECHE_ZEITLIMIT_VORHER gesetzt
+    kopf_ende = None                                       # Frist (monotonic) für Anfragezeile und Kopf; None, sobald der Kopf da ist
+
+    def setup(self):
+        """Wie üblich, aber gelesen wird über _FristLeser mit der Kopf-Frist."""
+        super().setup()
+        self.kopf_ende = time.monotonic() + OBERFLAECHE_KOPF_FRIST
+        self.rfile = io.BufferedReader(_FristLeser(self))
+
+    def parse_request(self):
+        """Wie üblich; danach gilt das Zeitlimit je Lesen statt der Kopf-Frist."""
+        ok = super().parse_request()
+        self.kopf_ende = None
+        self.connection.settimeout(self.timeout)
+        return ok
+
+    def _zugang_pruefen(self, methode: str, pfad: str) -> bool:
+        """Wie üblich; mit gültigem Zugang gilt für diese Verbindung das Zeitlimit der Oberfläche (OBERFLAECHE_ZEITLIMIT)."""
+        umgeleitet = super()._zugang_pruefen(methode, pfad)
+        self.timeout = OBERFLAECHE_ZEITLIMIT
+        self.connection.settimeout(self.timeout)
+        return umgeleitet
 
 
 _freigabe = {"dienst": None, "handler": None}               # handler: Klasse für 8793, gemerkt beim Einschalten (auch wenn der Anschluss zu bleibt), None nach dem Ausschalten
@@ -437,8 +514,10 @@ def _oberflaeche_dienst(daten: str, an: bool, adresse: str = "") -> None:
 
 
 def _oberflaeche_bauen(daten: str, adresse: str) -> Dienst:
-    """Neuer Dienst für 8794 an der Adresse. Den Zugang prüft der Handler über die Handys in geraet.json (handy_pruefen, handy_einloesen)."""
-    return Dienst((adresse, OBERFLAECHE_PORT), type("O", (_oberflaeche["handler"],), {"fern": True, "erlaubte_hosts": frozenset(), "zugang": "handy", "antworten": {}}))
+    """Neuer Dienst für 8794 an der Adresse, mit Plätzen (OberflaecheDienst) und Kopf-Frist (_OberflaecheZugang). Den Zugang prüft der Handler über die
+    Handys in geraet.json (handy_pruefen, handy_einloesen)."""
+    return OberflaecheDienst((adresse, OBERFLAECHE_PORT), type("O", (_OberflaecheZugang, _oberflaeche["handler"]), {
+        "fern": True, "erlaubte_hosts": frozenset(), "zugang": "handy", "antworten": {}, "timeout": OBERFLAECHE_ZEITLIMIT_VORHER}))
 
 
 def oberflaeche_stand(daten: str):
@@ -459,13 +538,24 @@ def _handy_hash(wert: str) -> str:
 
 
 def _handys_gelesen(g: dict) -> list:
-    """Die gemerkten Handys aus geraet.json, deren Cookie noch gilt (zuletzt benutzt vor höchstens HANDY_COOKIE_DAUER Sekunden); fehlt die Liste, passt
-    ein Eintrag nicht oder ist er abgelaufen, fällt er weg (aus der Datei beim nächsten Schreiben der Liste)."""
+    """Die gemerkten Handys aus geraet.json, deren Cookie noch gilt (zuletzt benutzt vor höchstens HANDY_COOKIE_DAUER Sekunden und eingelöst vor
+    höchstens HANDY_HOECHSTDAUER, _seit_gilt); fehlt die Liste, passt ein Eintrag nicht oder ist er abgelaufen, fällt er weg (aus der Datei beim
+    nächsten Schreiben der Liste)."""
     liste, jetzt = g.get("oberflaeche_handys"), time.time()
     if not isinstance(liste, list):
         return []
     felder = {"id": str, "hash": str, "name": str, "seit": str, "zuletzt": (int, float), "host": str}
-    return [h for h in liste if isinstance(h, dict) and all(isinstance(h.get(k), t) for k, t in felder.items()) and jetzt - h["zuletzt"] <= HANDY_COOKIE_DAUER]
+    return [h for h in liste if isinstance(h, dict) and all(isinstance(h.get(k), t) for k, t in felder.items()) and jetzt - h["zuletzt"] <= HANDY_COOKIE_DAUER
+            and _seit_gilt(h["seit"], jetzt)]
+
+
+def _seit_gilt(seit: str, jetzt: float) -> bool:
+    """Liegt das Einlösen („seit“, Ortszeit auf Minuten) höchstens HANDY_HOECHSTDAUER zurück und höchstens HANDY_VERLAENGERN in der Zukunft (Zeitumstellung,
+    nicht verstellte Uhr)? Unlesbar: nein (das Handy koppelt neu)."""
+    try:
+        return -HANDY_VERLAENGERN <= jetzt - datetime.fromisoformat(seit).timestamp() <= HANDY_HOECHSTDAUER
+    except (ValueError, OverflowError, OSError):
+        return False
 
 
 def handy_code(daten: str) -> str:

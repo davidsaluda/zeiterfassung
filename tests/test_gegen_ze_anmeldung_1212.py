@@ -163,7 +163,7 @@ class KeineAufzaehlung(Basis):
             """Merkt die Rundenzahl und rechnet echt."""
             aufrufe.append(runden)
             return echt(pw, salz, runden)
-        with mock.patch.object(anmeldedienst, "_ableiten", zaehlen):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "_ableiten", zaehlen):
             for name, pw in (("niemand.da", "falsch-falsch"), ("anna", "falsch-falsch"), (ANNA_MAIL, "falsch-falsch"),
                              ("unbekannt@example.org", "falsch-falsch")):
                 aufrufe.clear()

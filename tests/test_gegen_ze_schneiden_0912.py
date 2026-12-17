@@ -380,7 +380,8 @@ class SyncErgebnis(SyncGrundlage):
 
     def test_erster_lauf_legt_ab_zweiter_nicht(self):
         r = self.lauf(self.a, self.oa)
-        self.assertEqual(set(r), ERGEBNIS_FELDER)
+        self.assertEqual(set(r), ERGEBNIS_FELDER | {sync.ABGELEGT})                    # abgelegt nur in der Rückgabe (Protokollzeile), nicht im Stand
+        self.assertTrue(r[sync.ABGELEGT])
         self.assertEqual({k: r[k] for k in ERGEBNIS_FELDER - {sync.STAND}},
                          {"zeit": "2033-01-02T09:30:00", "ok": True, "fehler": "", "geraete": 0, "uebernommen": 0, "gesperrt": 0, "uebersprungen": 0})
         self.assertEqual(r[sync.STAND], self.a.gen)
@@ -663,8 +664,8 @@ class DesktopAufraeumen(unittest.TestCase):
         halt, gesehen = threading.Event(), {}
 
         def bereit(port, zugang):
-            """Merkt den Port für das Schein-Fenster."""
-            gesehen["port"] = port
+            """Merkt Port und Zugangsgeheimnis für das Schein-Fenster (die Adresse trägt nur ein Einmal-Token)."""
+            gesehen.update(port=port, zugang=zugang)
 
         def installieren(daten, app):
             """Ersatz für jetzt_installieren: hält fest, was beim Aufruf schon aufgeräumt ist."""
@@ -672,7 +673,7 @@ class DesktopAufraeumen(unittest.TestCase):
 
         def fenster(adresse, daten):
             """Ruft die Route POST /api/update/installieren über den laufenden Dienst auf (wie die Seite)."""
-            zugang = adresse.split("z=", 1)[1]
+            zugang = gesehen["zugang"]
             c = http.client.HTTPConnection("127.0.0.1", gesehen["port"], timeout=10)
             try:
                 c.request("POST", "/api/update/installieren", body=b"{}", headers={"Content-Type": "application/json", "Cookie": "ho_zugang=" + zugang})

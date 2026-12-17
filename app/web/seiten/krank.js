@@ -97,9 +97,10 @@ const krankZahlen = k => wertZeile("Kranktage", k.kranktage) + (k.krank_start > 
 // Erklärt die Markierung „im Dienst“ an den Tagen einer Phase; steht über den Phasen, nah am Chip, und nur, wenn eine Phase solche Tage hat.
 const KRANK_IM_DIENST_ERKLAERT = `<p class="hinweis">„im Dienst“ heißt Krank im Dienst: Du hast gearbeitet, der Tag ist kein Kranktag.</p>`;
 
-// Seite „Krank“: Kennzahlen, Warnung bei fehlendem Attest, Phasen, Einträge vor Beginn der Erfassung.
+// Seite „Krank“: Kennzahlen, Warnung bei fehlendem Attest, Phasen, Einträge vor Beginn der Erfassung; ein Jahr ganz vor dem Erfassungsbeginn nur mit dem Satz vorErfassungHtml.
 async function seiteKrank() {
   const k = await api("GET", `/krank/${jahr}`);
+  if (k.vor_erfassung_ab) return karteMitTitel("kr-zahlen-t", `Kranktage ${esc(jahr)}`, vorErfassungHtml(k.vor_erfassung_ab));   // Jahr ganz vor dem Erfassungsbeginn (16.12.2026): nur der Satz
   // Text und Farbe je Status einer Phase; jeder Wert aus bericht.KRANK_STATUS braucht einen Eintrag, sonst bricht die Seite.
   const STATUS = {attest: ["Attest abgegeben", "ok"], ohne: ["ohne Attest (bis 3 Tage)", "mut"], fehlt: ["Attest fehlt", "rot"], dienst: ["Krank im Dienst", "mut"], frei: ["zählt nicht (kein Arbeitstag)", "mut"]};
   const karten = k.phasen.map(p => krankPhase(p, STATUS[p.status])).join("") || leerHtml(k.liste.length ? "Seit Beginn der Erfassung keine Krankmeldungen." : `Keine Krankmeldungen in ${jahr}.`);

@@ -24,6 +24,8 @@ HANDY_PLATTFORMEN = ("android", "browser")                 # haben die verschlü
 SICHERUNGSDATEI = "/api/handysicherung/datei/"             # dahinter der Name einer verschlüsselten Sicherung
 
 
+SICHERUNG_NUR_AM_RECHNER = "Sicherungsdateien gibt es nur am Rechner, in der App dort."
+
 class SicherungRouten:
     """Routen für Sicherung, Wiederherstellen, Werkseinstellungen, Handy-Sicherung; Teil der Klasse Handler (Mixin)."""
 
@@ -47,6 +49,7 @@ class SicherungRouten:
             return self._werkseinstellungen(self._body(), demo_an)
         g = re.fullmatch(r"/api/sicherung/davor/([\w.\-]+)", p)
         if m == "GET" and g:                                 # den Stand vor einem Wiederherstellen herunterladen (nur Namen aus der Liste, nie ein Pfad)
+            self._nicht_am_handy()
             ordner = os.path.join(self.daten_ordner, "sicherung") if self.daten_ordner else ""
             if demo_an or not ordner or not VOR_WIEDERHERSTELLUNG.fullmatch(g[1]) or g[1] not in {s["name"] for s in sicherung_liste(ordner)}:
                 raise Fehler("Nicht gefunden", 404)
@@ -62,18 +65,28 @@ class SicherungRouten:
             except konfig.Meldung as e:
                 raise Fehler(str(e))
         if m == "GET" and p == "/api/sicherung":
-            self._senden(200, db.sicherung_bytes(), "application/octet-stream", {"Content-Disposition": f'attachment; filename="zeiterfassung-{date.today().isoformat()}.db"'})
+            self._nicht_am_handy()
+            self._senden(200, db.sicherung_bytes(), "application/octet-stream", {"Content-Disposition": f'attachment; filename="Zeiterfassung-{date.today().isoformat()}.db"'})
             return None
         return NICHT_ZUSTAENDIG
 
+    def _nicht_am_handy(self) -> None:
+        """Fund 3 (16.12.2026): Über die Freigabe für das Handy (8794, fern) gibt es keine Sicherungsdatei, sonst zöge ein gestohlenes Handy-Cookie die
+        ganze Datenbank in einem Zug. Fehler 403."""
+        if self.fern:
+            raise Fehler(SICHERUNG_NUR_AM_RECHNER, 403)
+
     def _wiederherstellen(self, b: dict, demo_an: bool) -> dict:
         """Den Datenbestand aus einer Sicherung ersetzen: {"bestaetigt": true, "datei": "<Name aus /api/sicherung/liste>"} oder
-        {"bestaetigt": true, "daten": "<Datei als Base64>"} (.db). Der Stand davor wird gesichert."""
+        {"bestaetigt": true, "daten": "<Datei als Base64>"} (.db). Der Stand davor wird gesichert.
+        Mit "pruefen": true statt "bestaetigt" nur die Prüfung der Datei (Db.sicherung_pruefen), ohne etwas zu ersetzen: Die Oberfläche fragt erst
+        danach „Alles ersetzen?“ (pruefen gewinnt auch neben bestaetigt). Rückgabe {"ok": true}; Fehler 400 mit dem Grund bei einer falschen Datei."""
         if demo_an:
             raise Fehler("Im Demo-Modus lässt sich nichts wiederherstellen")
         if not self.daten_ordner:
             raise Fehler("Kein Datenordner", 503)
-        if b.get("bestaetigt") is not True:
+        nur_pruefen = b.get("pruefen") is True
+        if not nur_pruefen and b.get("bestaetigt") is not True:
             raise Fehler("Bitte bestätigen: Wiederherstellen ersetzt alle Einträge und Einstellungen")
         ordner = os.path.join(self.daten_ordner, "sicherung")
         with tempfile.TemporaryDirectory() as t:
@@ -90,6 +103,9 @@ class SicherungRouten:
                 with open(quelle, "wb") as f:
                     f.write(roh)
             try:
+                if nur_pruefen:
+                    Db.sicherung_pruefen(quelle)
+                    return {"ok": True}
                 r = self.db.wiederherstellen(quelle, ordner, neuester_stand=True)
             except konfig.Meldung as e:
                 raise Fehler(str(e))
@@ -154,7 +170,8 @@ class SicherungRouten:
             elif m == "POST" and p == "/api/handysicherung/jetzt":
                 sicherung.sichern(self.db, ordner, ziel)
             elif m == "POST" and p == "/api/handysicherung/wiederherstellen":
-                if b.get("bestaetigt") is not True:
+                nur_pruefen = b.get("pruefen") is True         # vor der Rückfrage: sicherung.vorpruefen, ersetzt nichts (wie bei .db)
+                if not nur_pruefen and b.get("bestaetigt") is not True:
                     raise Fehler("Bitte bestätigen: Wiederherstellen ersetzt alle Einträge und Einstellungen")
                 passwort = _text(b.get("passwort"), "Passwort")
                 if b.get("datei"):
@@ -165,6 +182,9 @@ class SicherungRouten:
                     roh = base64_lesen(b.get("daten"), "daten")
                     if not roh:
                         raise Fehler("Keine Sicherung gewählt")
+                if nur_pruefen:
+                    sicherung.vorpruefen(ordner, roh, passwort or None)
+                    return {"ok": True}
                 r = sicherung.wiederherstellen(self.db, ordner, roh, passwort or None)
                 konfig.laden(self.db)
                 self.antworten.clear()

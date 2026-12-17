@@ -40,6 +40,9 @@ def uhr_anhalten(test: unittest.TestCase, wann: datetime = UHR_MITTAGS) -> None:
     test.addCleanup(p.stop)
 
 
+UHR_SATZ = ("meta", "stempel_laufend")                     # Satz der laufenden Uhr im Sync (seit Format 13)
+
+
 class MitDienst(unittest.TestCase):
     """Grundlage: je Test ein eigener Dienst mit leerer Datenbank."""
 
@@ -319,7 +322,9 @@ class Rueckgaengig(MitDienst):
         self.assertEqual(self.zurueck(r), {"ok": True, "tage": 0})
         self.assertIsNone(self.db.stempel_lesen())                                              # kein offener Stempel
         self.assertEqual(self.tage()[heute], vorher)
-        self.assertEqual(self.db.saetze(), saetze)                                              # nichts für die Synchronisierung geändert
+        ohne_uhr = lambda s: {k: v for k, v in s.items() if k != UHR_SATZ}                    # seit Sync-Format 13 wandert die Uhr: nur ihr Satz ändert sich
+        self.assertEqual(ohne_uhr(self.db.saetze()), ohne_uhr(saetze))
+        self.assertEqual(json.loads(self.db.saetze()[UHR_SATZ]["wert"]["v"]).keys(), {"beendet"})   # Kommen und zurück: Stopp dieser Uhr, sie steht überall still
         self.assertFalse(self.gut("GET", "/api/stempel")["laeuft"])
 
     def test_kommen_zurueck_leerer_tag_bleibt_leer(self):
@@ -348,7 +353,8 @@ class Rueckgaengig(MitDienst):
         self.assertIsNone(self.db.stempel_lesen())
 
     def test_kommen_zurueck_kein_geist_auf_anderem_geraet(self):
-        """Die Stempeluhr bleibt auf dem Gerät (kein Satz in saetze()): Kommen und Rückgängig schicken nichts hinaus, das andere Gerät sieht keine Uhr."""
+        """Kommen und Rückgängig: Das andere Gerät sieht danach keine Uhr und keinen Konflikt; seit Sync-Format 13 geht nur der Satz der Uhr
+        (Löschmarke) hinaus, die Tage bleiben, wie sie waren."""
         from daten.db import Db
         heute = date.today()
         anderes = Db(os.path.join(self.ordner, "anderes.db"), "b" * 16)
@@ -356,9 +362,8 @@ class Rueckgaengig(MitDienst):
         sync.zusammenfuehren(anderes, self.db.saetze())
         saetze = self.db.saetze()
         r = self.gut("POST", "/api/stempel", {"aktion": "start", "art": "ho", "beginn": "00:00"})
-        self.assertEqual(self.db.saetze(), saetze)
         self.zurueck(r)
-        self.assertEqual(self.db.saetze(), saetze)
+        self.assertEqual({k: v for k, v in self.db.saetze().items() if k != UHR_SATZ}, saetze)
         self.assertEqual(sync.zusammenfuehren(anderes, self.db.saetze())["konflikte"], 0)
         self.assertIsNone(anderes.stempel_lesen())
         self.assertEqual([t.ho for t in anderes.tage_alle()], [60])
@@ -578,6 +583,23 @@ class Einrichtung(MitDienst):
     def test_nicht_im_sync(self):
         self.gut("PUT", "/api/einrichtung", {"stand": "fertig"})
         self.assertNotIn(("meta", "einrichtung"), self.db.saetze())          # gilt je Gerät
+
+
+class WerkseinstellungenMitUhr(MitDienst):
+    """Uhr-Sync (Auftrag 16.12.2026, Punkt 5): Nach den Werkseinstellungen bleibt keine laufende Uhr und kein Satz der Uhr (laufend, verdrängt,
+    Pause), sonst ginge er beim nächsten Synchronisieren wieder hinaus. Nachweis-Test: Das Zurücksetzen spielt eine leere Datenbank ein."""
+
+    def test_keine_uhr_und_keine_saetze(self):
+        jetzt = datetime(2033, 5, 2, 8, 0).astimezone()
+        stempel.start(self.db, "ho", jetzt)
+        stempel.stop(self.db, jetzt + timedelta(hours=2), als_pause=True)
+        stempel.start(self.db, "ho", jetzt + timedelta(hours=3))
+        self.db.meta_setzen(stempel.VERWORFEN_META, stempel.verworfen_text([{"art": "dst", "start": jetzt, "gemeldet": jetzt}]))
+        self.assertTrue({UHR_SATZ, ("meta", stempel.PAUSE_META), ("meta", stempel.VERWORFEN_META)} <= set(self.db.saetze()))
+        self.gut("POST", "/api/werkseinstellungen", {"bestaetigt": True})
+        self.assertIsNone(self.db.stempel_lesen())
+        self.assertEqual({k for k in self.db.saetze() if k[1] in (stempel.UHR_META, stempel.PAUSE_META, stempel.VERWORFEN_META)}, set())
+        self.assertEqual([self.db.meta_lesen(k) for k in (stempel.UHR_META, stempel.PAUSE_META, stempel.VERWORFEN_META)], [None] * 3)
 
 
 class DemoAngebot(MitDienst):

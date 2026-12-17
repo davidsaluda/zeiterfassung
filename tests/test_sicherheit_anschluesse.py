@@ -662,7 +662,7 @@ class FreigabeNurMitPasswort(MitNetz):
         Ohne Passwort geht Schritt 2 weiter ohne Einschalten, Schritt 3 schaltet nach dem Passwort ein; mit Passwort wie bisher in Schritt 2."""
         programm = """const fs = require("fs"), vm = require("vm"); const ctx = vm.createContext({});
           vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), ctx);
-          vm.runInContext(`var ein = 0, mitPasswort = false; SYNC_WEG = "freigabe"; api = async () => ({passwort: mitPasswort}); syncKarte = async () => {};
+          vm.runInContext(`var ein = 0, mitPasswort = false; SYNC_WEG = "freigabe"; api = async () => ({passwort: mitPasswort}); syncKarte = async () => {}; $ = () => ({value: ""});
             syncFreigabe = async () => { ein++; return true; }; syncPasswort = async () => true;`, ctx);
           (async () => {
             const a = [await vm.runInContext("syncWegSpeichern()", ctx), ctx.ein];

@@ -57,16 +57,18 @@ class SyncStandBeimStart(unittest.TestCase):
     """Nr. 4: Beim Start (Desktop, Android, Server) fragt die App GET /api/abgleich einmal, nicht dreimal; nach einem Sync beim Zurückkommen
     fragt sie den neuen Stand nach (sonst sähe seiteAktuellHalten die Übernahme nicht)."""
 
-    def _lauf(self, auto: bool, danach: str = "") -> list:
-        """Startet syncStart mit Attrappen (auto: Automatik an) und führt danach aus; Rückgabe: alle Abfragen in Reihenfolge."""
+    def _lauf(self, auto: bool, danach: str = "", eingerichtet: bool = True, ordner: bool = None) -> list:
+        """Startet syncStart mit Attrappen (auto: Automatik an; eingerichtet: Passwort und ein Ziel gesetzt; ordner: das Ziel ist ein Ordner,
+        ohne Angabe wie eingerichtet) und führt danach aus; Rückgabe: alle Abfragen in Reihenfolge."""
+        ordner = eingerichtet if ordner is None else ordner
         g = lesen("grundlage.js")
-        return _node(f"const ANTW = {{'/abgleich': {{stand: 'a', konflikte: [], auto: {json.dumps(auto)}, fern: false}}, '/demo': {{aktiv: false}}}};",
+        return _node(f"const ANTW = {{'/abgleich': {{stand: 'a', konflikte: [], auto: {json.dumps(auto)}, passwort: {json.dumps(eingerichtet)}, ziel: {{eingerichtet: {json.dumps(ordner)}}}, sync_eingerichtet: {json.dumps(eingerichtet)}, fern: false}}, '/demo': {{aktiv: false}}}};",
                      "let STAND = null, KONFLIKTE = 0, ZURUECK_ZULETZT = 0, DEMO = null, ZUHOERER = null;",
                      "const ZURUECK_ABSTAND_MS = 60000, SEITE_TAKT = 120000, PLATTFORM = 'desktop';",
                      "const document = {hidden: false, addEventListener: (n, f) => { ZUHOERER = f; }}; const setInterval = () => 0;",
                      "const syncSymbol = () => {}, letzterNachholen = () => {}, modulAn = () => true, seitenName = () => 'monat', zeigen = () => {};",
                      "const syncErlaubt = () => true, neuZeichnen = () => true, zutunZahlLaden = () => {}, stempelAuffrischen = async () => {};", API,
-                     "const SICHT_AUFGABEN = [];", block(g, "function beimSichtwechsel("), block(g, "async function syncStart("), block(g, "async function beimZurueckkommen("), block(g, "async function seiteAktuellHalten("),
+                     "const SICHT_AUFGABEN = [];", "const sofortWartenAn = () => {}, seiteNeuPruefen = () => {};", block(g, "function beimSichtwechsel("), block(g, "async function syncStart("), block(g, "async function beimZurueckkommen("), block(g, "async function seiteAktuellHalten("),
                      f"await syncStart(); {WARTEN} {danach} aus(PFADE);")
 
     def test_start_ohne_automatik_einmal(self):
@@ -75,6 +77,15 @@ class SyncStandBeimStart(unittest.TestCase):
     def test_start_mit_automatik_fragt_nach_dem_sync_neu(self):
         """Mit Automatik: Stand holen, synchronisieren, den neuen Stand holen; vorher dreimal geholt."""
         pfade = self._lauf(True)
+        self.assertEqual([p for p in pfade if "abgleich" in p], ["GET /abgleich", "POST /abgleich/jetzt", "GET /abgleich"])
+
+    def test_automatik_ohne_eingerichteten_sync_schickt_nichts(self):
+        """Server (Docker) ab Werk ohne Passwort: kein POST /abgleich/jetzt, der mit 400 scheiterte und rote „Zu tun“-Einträge brächte."""
+        self.assertNotIn("POST /abgleich/jetzt", self._lauf(True, eingerichtet=False))
+
+    def test_nur_server_synchronisiert_beim_zurueckkehren(self):
+        """Fund uhrsync 16.12.2026 (Befund 2): Nur eigener Server oder GitHub, kein Ordner: Die Rückkehr synchronisiert trotzdem."""
+        pfade = self._lauf(True, ordner=False)
         self.assertEqual([p for p in pfade if "abgleich" in p], ["GET /abgleich", "POST /abgleich/jetzt", "GET /abgleich"])
 
     def test_zurueckkommen_als_ereignis_fragt_selbst(self):
@@ -199,6 +210,7 @@ class SekundentaktNurMitUhr(unittest.TestCase):
         return _node(f"let g = 0, r = 0; const stempelDaten = {stempel}; const document = {{hidden: {json.dumps(verborgen)}}};",
                      "const gleitzeitLaufend = () => { g++; }, regelzeitPruefen = () => { r++; }, uhr = () => '', stempelSekunden = () => 0, $ = () => null;",
                      "const tagWechselPruefen = () => {};",   # Tageswechsel: eigener Test (test_heute_mitternacht_1212)
+                     "let LAUFEND_STAND = ''; const pflichtHinweisLaufend = () => {}, laufendeMinuten = () => 0, laufendesKonto = () => 0;",   # Minutenwechsel: eigener Test (test_sync_web_1612)
                      block(lesen("anlauf.js"), "function sekundenTakt("),
                      "sekundenTakt(); aus({g, r});")
 

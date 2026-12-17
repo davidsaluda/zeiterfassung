@@ -39,12 +39,14 @@ KRANK_IM_DIENST_AUFGEFUELLT = "davon Krank im Dienst aufgefüllt"   # Zeile unte
 DAVON_BEFREIT = "davon Dienstbefreiung"                       # Zeile unter der Ist-Zeit: stundenweise Dienstbefreiung (zählt im Ist, nicht in der Quote)
 BEFREIT_HINWEIS = "Dienstbefreiung {}"                        # Hinweis am Tag mit stundenweiser Dienstbefreiung (Monatsbericht, Monatsnachweis)
 ERHOLUNG = "Erholungsurlaub"                                 # Kennzahl und Spalte: nur Erholungsurlaub, Angesparter Urlaub zählt getrennt
-MONAT_ABWESEND = [(ERHOLUNG, "urlaub"), ("Gleittage", "gleittage"), ("Krank", "krank")]   # Kennzahlen nur, wenn sie zutreffen (bericht.zutreffend)
+ANGESPART = ARTEN["angespart"]                               # eigene Kennzahl, nie mit dem Erholungsurlaub zusammengezählt
+MONAT_ABWESEND = [(ERHOLUNG, "urlaub"), (ANGESPART, "angespart"), ("Gleittage", "gleittage"), ("Krank", "krank")]   # Kennzahlen nur, wenn sie zutreffen (bericht.zutreffend)
 
 
 def monat_dokument(db, j: int, m: int, zeitformat: str = "hhmm") -> list:
     """Monatsbericht als Blöcke (Titel, Kennzahlen, Tagestabelle) für PDF und Excel; Dauern im Zeitformat „hhmm“ oder „dezimal“.
-    Spalte Kappzeit nur, wenn ein Tag des Monats Kappzeit hat (stempel.mit_eintraegen); Erholungsurlaub, Gleittage und Krank nur, wenn sie zutreffen.
+    Spalte Kappzeit nur, wenn ein Tag des Monats Kappzeit hat (stempel.mit_eintraegen); Erholungsurlaub, Angesparter Urlaub, Gleittage und Krank nur, wenn sie zutreffen.
+    Spalte Soll: soll_zeit der Tageszeile (bericht._zeile, vor dem Erfassungsbeginn leer).
     Wie die Seite Monat: „davon Krank im Dienst aufgefüllt“ nur, wenn es welche gibt; mit nur einem Arbeitsort (EIN_ORT) ohne HO, Büro und Quote."""
     d = stempel.mit_eintraegen(db, bericht.monat(db, j, m, zeitformat), zeitformat)
     kapp = any(z.get("kappzeit") for z in d["tage"])
@@ -405,6 +407,15 @@ def hinweise_der_tage(db, tage: list) -> dict:
     zählen, nur sie werden gerechnet (bericht.zeilen_der_tage): für CSV mit allen Tagen und den Kalender."""
     kandidaten = [t for t in tage if t.art in WERKTAG_ARTEN]
     return {t.datum.isoformat(): h for t, z in zip(kandidaten, bericht.zeilen_der_tage(db, kandidaten)) if (h := zaehlt_nicht(z))}
+
+
+def hinweise_alle_tage(db, tage: list) -> dict:
+    """{Datum (ISO): Hinweis} für die CSV „Alle erfassten Tage“ wie hinweise_monat: „Zählt nicht: …“ (hinweise_der_tage) und/oder ZEITUMSTELLUNG an
+    Tagen mit Uhrzeit über eine Zeitumstellung (stempel.ueber_umstellung). Nicht für den Kalender: zaehlende_tage ließe sonst Umstellungstage weg."""
+    nicht = hinweise_der_tage(db, tage)
+    # wandsprung sucht binär: nur für Tage mit Uhrzeit rechnen, die anderen können keine Umstellung haben
+    umstellung = {t.datum.isoformat() for t in tage if t.kommen >= 0 and stempel.ueber_umstellung(t, stempel.wandsprung(t.datum))}
+    return {d: h for d in sorted(set(nicht) | umstellung) if (h := " · ".join(x for x in (nicht.get(d, ""), ZEITUMSTELLUNG if d in umstellung else "") if x))}
 
 
 def zaehlende_tage(db, tage: list) -> list:

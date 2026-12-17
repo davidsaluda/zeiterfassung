@@ -50,6 +50,7 @@ body[data-design=web] .monat-grid>*{min-width:0}
 /* Am Rechner mit dem Tag daneben (Bereich Zeit): unter 1512 px Fensterbreite stehen Kennzahlen und Kalender untereinander, sonst würde das Raster zu schmal */
 /* Vorgabe 19.11.2026: zuerst das Raster, dann die Kennzahlen; zweispaltig steht das Raster links und die Kennzahlen rechts */
 @media (min-width:1512px){body[data-design=web][data-seite=monat] .monat-grid{grid-template-columns:minmax(0,1fr) 380px}}
+@media (min-width:1512px){body[data-seite=monat] .monat-grid.vor-erfassung{grid-template-columns:minmax(0,1fr)}}   /* vor dem Erfassungsbeginn ohne Kennzahlen-Spalte: das Raster nimmt die ganze Breite; ohne Design-Schalter (D25), gleich stark wie die Zeile davor und später, gilt also; am Handy ist das Raster ein Block */
 @media (min-width:1512px){
   /* Rückmeldung 22.11.2026: Die Karte rollt nie in sich (die Jahr-Box war abgeschnitten). Die Spalte klebt nur, wenn sie ins Fenster passt (monatKlebt):
      Eine klebende Spalte, die höher ist als das Fenster, ließe Stempeluhr und Monats-PDF bis zum Ende der Liste unerreichbar; dann rollt sie mit der Seite */
@@ -94,9 +95,9 @@ body[data-design=handy] .card{--card-prognose-oben:var(--a-4);--card-zahlen-rand
 .card>.tag-zahlen{margin:var(--card-zahlen-rand,var(--a-2) 0 0)}
 #inhalt:has(.zeit-leer) #tag-eintraege:not(:has(.tag)){display:none}
 /* Monatsübersicht entflochten (Plan 09.12.2026, D5): Karte Monat, Karte Prognose, Karte der Zähler als schlichte Reihen mit dem Monats-PDF als Textknopf im Kopf */
-.karte-kopf{display:flex;align-items:center;justify-content:space-between;gap:var(--a-3)}
+.karte-kopf{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--a-3)}   /* bei großer Schrift rückt der Textknopf unter den Titel und bricht dort um */
 .karte-kopf>h2{margin:0}
-.karte-kopf>.pdf{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;font-weight:600;white-space:nowrap}
+.karte-kopf>.pdf{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;font-weight:600}
 .card>.karte-kopf{padding:var(--card-kopf-innen,0)}
 .monat-zaehler{--zaehler-zeile:40px}
 .monat-zaehler .zaehler>.zeile{min-height:var(--zaehler-zeile);padding-block:6px}

@@ -48,7 +48,10 @@ DUNKEL_VORHER = {
     "--rot-t": "#ff918a", "--gelb": "#ffd60a", "--gelb-t": "#ffd60a", "--gelbbg": "color-mix(in srgb,#ffd60a 16%,transparent)",
     "--c-urlaub": "#51cf66", "--c-gleit": "#9b7bff", "--c-krank": "#ff6b6b", "--c-kd": "#9aa1ac", "--c-ez": "#f06595", "--c-frei": "#38c7b4",
     "--c-fam": "#fcc419", "--c-feiertag": "#ff8787", "--acc-fg": "#91c6ff", "--acc-ui": "#4da2ff", "--nav-toenung": "34%",
-    "--nav-hebung": "rgba(255,255,255,.08)", "--leiste-hebung": "color-mix(in srgb,#fff 8%,var(--card-fest))", "--leiste-deckung": "82%"}   # G2 (14.12.2026): Tableiste deckender, ihre Pille deckend
+    "--nav-hebung": "rgba(255,255,255,.08)", "--leiste-hebung": "color-mix(in srgb,#fff 8%,var(--card-fest))", "--leiste-deckung": "82%",   # G2 (14.12.2026): Tableiste deckender, ihre Pille deckend
+    # Kontrast Hell (16.12.2026): Token für Werte, die vorher als Literal in den Regeln standen; dunkel dieselben Werte, also bildgleich
+    "--hinweis-rot": "#ff6b61", "--kopf-knopf-grund": "color-mix(in srgb,var(--mut) 14%,transparent)",
+    "--heute-grund": "color-mix(in srgb,var(--acc) 14%,transparent)"}
 
 
 def stil():

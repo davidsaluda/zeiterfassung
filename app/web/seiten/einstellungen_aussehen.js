@@ -66,6 +66,17 @@ function kuerzelSchalten(an) {
   speicher.s(KUERZEL, an ? KUERZEL_AN : KUERZEL_AUS);
   kuerzelLinkSetzen();
 }
+// Karte „Benachrichtigung“ (Bedienung 16.12.2026, nur Android mit Stempeluhr): leise Benachrichtigung mit Gehen und Pause, solange die Uhr läuft; nur auf diesem Gerät.
+function uhrMeldungKarte() {
+  if (PLATTFORM !== "android" || !modulAn("stempel")) return "";
+  return `<div class="card"><h2>Benachrichtigung</h2><div class="zeile"><span>${UHR_MELDUNG_NAME}<br><small>Leise, mit Gehen und Pause. Gilt nur auf diesem Gerät</small></span><input type="checkbox" ${uhrMeldungAn() ? "checked" : ""} data-wechsel="uhrMeldungSchalten" data-nur-geraet aria-label="${UHR_MELDUNG_NAME}"></div></div>`;
+}
+const UHR_MELDUNG_NAME = "Benachrichtigung, solange die Uhr läuft";
+// Schalter der Karte „Benachrichtigung“: merkt die Wahl auf diesem Gerät und meldet sie gleich der Hülle (an zeigt, aus nimmt die Benachrichtigung weg).
+function uhrMeldungSchalten(an) {
+  speicher.s(UHR_MELDUNG, an ? UHR_MELDUNG_AN : UHR_MELDUNG_AUS);
+  widgetMelden(!!stempelDaten?.laeuft);
+}
 // Pfeile der Knöpfe „nach oben“ und „nach unten“ (nur Zeichen, der Name steht in aria-label).
 // Griff zum Ziehen (D9, nur am Rechner sichtbar): sechs Punkte, nur Zeichen; mit Tastatur und am Handy verschieben die Pfeile.
 const GRIFF = `<span class="griff" data-ziehen="uebersichtZiehen" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></svg></span>`;
@@ -136,7 +147,7 @@ function uebersichtAnordnenZeigen() {
 async function einstAussehen() {
   const [kf, browser] = await Promise.all([api("GET", "/konfig"), browserWahlHtml(false)]);
   KONFIG = kf.werte;
-  const html = `<section id="aussehen" aria-label="Aussehen">${seiteDarstellung()}${uebersichtKarte()}${zeitformatKarte(KONFIG)}${abmeldeFrageKarte()}${kuerzelKarte()}${neuKarte()}${browser}</section>`;
+  const html = `<section id="aussehen" aria-label="Aussehen">${seiteDarstellung()}${uebersichtKarte()}${zeitformatKarte(KONFIG)}${abmeldeFrageKarte()}${kuerzelKarte()}${uhrMeldungKarte()}${neuKarte()}${browser}</section>`;
   einstBinden(Object.fromEntries(ZEITFORMATE.map(([w]) => [`zf-${w}`, ["click", zeitformatSetzen]])));
   if (hashTeile()[2] === "anordnen") { const vorher = window.nachher; window.nachher = () => { vorher?.(); uebersichtAnordnenZeigen(); }; }   // nach dem Binden der Knöpfe
   return html;

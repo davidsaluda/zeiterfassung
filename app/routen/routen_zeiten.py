@@ -21,6 +21,7 @@ from kern import suche
 from daten import papierkorb
 from daten import rueckgaengig
 from daten import stempel
+from daten import sync
 from kern import urlaub as ur
 from kern import woche
 from daten.db import Db, Vormerkung
@@ -411,7 +412,9 @@ def tag_mit_rueckgaengig(db: Db, p: dict) -> dict:
     """PUT /api/tag: speichert den Tag wie tag_speichern und merkt das Rückgängig (samt den Einträgen des Tages), auch für die Tage der Krank-Phase,
     deren Attest mitgeändert wurde.
     Hat das Speichern den Tag geleert oder einen Eintrag entfernt, kommt der Stand davor in den Papierkorb (papierkorb.ablegen).
-    Rückgabe: wie tag_speichern, dazu "rueckgaengig" ({"id", "text"} oder None). Fehler 400 wie tag_speichern; dann ist nichts gemerkt."""
+    Rückgabe: wie tag_speichern, dazu "rueckgaengig" ({"id", "text"} oder None) und, wenn der gespeicherte Tag vor „Erfassung gültig ab“ liegt
+    und dadurch nicht zählt, "vor_beginn" (ab als JJJJ-MM-TT; die Oberfläche bietet dann an, den Beginn vorzuverlegen).
+    Fehler 400 wie tag_speichern; dann ist nichts gemerkt."""
     d = _datum(p.get("datum"))
     schluessel = stempel.EINTRAEGE_META.format(d.isoformat())
     with db.aufnahme() as aufnahme:
@@ -419,7 +422,11 @@ def tag_mit_rueckgaengig(db: Db, p: dict) -> dict:
         r = tag_speichern(db, p)
         vorher, nachher = aufnahme.get(d.isoformat(), (None, None))
         papierkorb.ablegen(db, d.isoformat(), vorher, nachher, eintraege, len(stempel.eintraege(db, _tag_von(db, d))))
-    return {**r, "rueckgaengig": _merken(db, GESPEICHERT if nachher else GELEERT, aufnahme, meta={schluessel: liste_vorher})}
+    antwort = {**r, "rueckgaengig": _merken(db, GESPEICHERT if nachher else GELEERT, aufnahme, meta={schluessel: liste_vorher})}
+    sw = db.startwerte_lesen()
+    if nachher and sw and d < sw.ab:
+        antwort["vor_beginn"] = sw.ab.isoformat()
+    return antwort
 
 
 def planen(db: Db, art: str, vorschau: dict, angespart: int = 0, attest: str = "") -> dict:
@@ -556,7 +563,7 @@ class ZeitenRouten:
         if p == "/api/stempel":
             jetzt = stempel.jetzt()                         # mit Versatz: „Gehen“ zählt über die Zeitumstellung echte Minuten
             if m == "GET":
-                return stempel.status(db, jetzt)
+                return {**stempel.status(db, jetzt), **sync.fremde_uhr(db, self.daten_ordner)}   # Uhr von einem anderen Gerät: Hinweis einmal je Uhr
             if m == "POST":
                 b = self._body()
                 aktion = b.get("aktion")

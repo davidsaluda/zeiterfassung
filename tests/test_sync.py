@@ -265,6 +265,19 @@ class Zusammenfuehren(Geraete):
         self.assertEqual(self.tag(self.a, DI).ho, 480)
         self.assertEqual(self.a.saetze()[("tag", "2033-05-02")]["fassung"], {"a" * 16: 1, "b" * 16: 1})
 
+    def test_zeit_mit_anderem_versatz_zaehlt_als_zeitpunkt(self):
+        """Ein fremdes Gerät darf seine Satz-Zeit mit anderem Versatz schreiben: Welche Fassung neuer ist, entscheidet der Zeitpunkt, nicht der Text
+        (11:30+02:00 ist vor 10:00+00:00)."""
+        self.uhr = T0 + timedelta(hours=2)
+        self.b.uhr = lambda: datetime(2033, 5, 2, 11, 30, tzinfo=timezone(timedelta(hours=2)))
+        self.a.tag_setzen(MO, 480, 0, "", "")
+        self.b.tag_setzen(MO, 480, 0, "", "")                                   # gleicher Inhalt, getrennt: der neuere Vermerk bleibt
+        self.a.tag_setzen(DI, 480, 0, "", "")
+        self.b.tag_setzen(DI, 0, 480, "", "")                                   # verschiedener Inhalt: Vorschlag „hier“
+        self.holen(self.a, self.b)
+        self.assertEqual(self.a.saetze()[("tag", "2033-05-02")]["zeit"], "2033-05-02T10:00:00+00:00")
+        self.assertEqual(sync.konfliktliste(self.a)[0]["neuer"], sync.HIER)
+
     def test_jahreswechsel(self):
         silvester, neujahr = date(2032, 12, 31), date(2033, 1, 1)
         self.a.jahr_setzen(2032, 30, [])
@@ -543,9 +556,9 @@ class Eingang(Geraete):
         Format 8 seit 25.11.2026: Einträge je Tag (eintraege_<Datum>); Release 20261125.0025 schreibt Format 7.
         Format 9 seit 29.11.2026: Regel elternzeit_kuerzen (Kürzung bei Elternzeit).
         Format 10 seit 01.12.2026: ignorierte Befunde von „Daten prüfen“ (pruefen_ignoriert_<Schlüssel>).
-        Format 11 seit 02.12.2026: Pause von Hand ausdrücklich 0 je Eintrag (regeln.PAUSE_AUS)."""
-        self.assertEqual(sync.FORMAT, 12)                              # seit 09.12.2026 (Dienstbefreiung)
-        self.assertEqual(json.loads(sync.paket(self.a))["format"], 12)
+        Format 11 seit 02.12.2026: Pause von Hand ausdrücklich 0 je Eintrag (regeln.PAUSE_AUS). Format 12 seit 09.12.2026: Dienstbefreiung."""
+        self.assertEqual(sync.FORMAT, 13)                              # seit 16.12.2026 (laufende Stempeluhr)
+        self.assertEqual(json.loads(sync.paket(self.a))["format"], 13)
         for alt in (2, 3, 4, 5, 6, 7, 8):                                                    # Format 1 bis 3 bleiben lesbar
             self.assertEqual(sync.paket_lesen(self.datei(self.satz())), sync.paket_lesen(self.datei(self.satz(), format=alt)))
         konfig.profil_speichern(self.a, "Teilzeit", "#aa3300", "hell")
@@ -1179,7 +1192,8 @@ class Ablauf(unittest.TestCase):
 
     def test_automatik(self):
         t0 = datetime(2033, 5, 2, 9, 0, 0)
-        zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0, (-1, None))
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):              # ab Werk an nur am Server (sync.automatisch)
+            zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0, (-1, None))
         self.assertIsNone(r)                                                    # aus
         sicherung.geraet_aendern(self.oa, **{"abgleich_auto": True})
         zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0, zustand)
@@ -1286,6 +1300,23 @@ class Schnittstelle(unittest.TestCase):
         self.assertEqual(self.js("PUT", "/api/abgleich", {"ordner": self.ordner})[0], 400)
         self.assertEqual(sicherung.geraet_lesen(self.ordner)["ziel_ordner"], "")
 
+    def test_3_ordner_schaltet_automatik_ein(self):
+        """Abnahme 16.12.2026: Ein neu eingetragener Ordner schaltet „Automatisch synchronisieren“ ein wie Server und GitHub."""
+        sicherung.geraet_aendern(self.ordner, ziel_ordner="", abgleich_auto=False, sync_auto_gewaehlt=False)   # die Klasse teilt den Dienst
+        self.assertEqual(self.js("PUT", "/api/abgleich", {"ordner": self.ordner})[0], 200)
+        self.assertTrue(sicherung.geraet_lesen(self.ordner)["abgleich_auto"])
+
+    def test_3_ordner_laesst_bewusst_ausgeschaltete_automatik_aus(self):
+        """Hat die Person die Automatik selbst ausgeschaltet, bleibt sie beim Eintragen eines Ordners aus; eine Wahl derselben Anfrage gilt."""
+        sicherung.geraet_aendern(self.ordner, ziel_ordner="", abgleich_auto=False, sync_auto_gewaehlt=False)   # die Klasse teilt den Dienst
+        self.assertEqual(self.js("PUT", "/api/abgleich", {"auto": False})[0], 200)
+        self.assertEqual(self.js("PUT", "/api/abgleich", {"ordner": self.ordner})[0], 200)
+        self.assertFalse(sicherung.geraet_lesen(self.ordner)["abgleich_auto"])
+        self.assertEqual(self.js("PUT", "/api/abgleich", {"ordner": "", "auto": False})[0], 200)
+        sicherung.geraet_aendern(self.ordner, sync_auto_gewaehlt=False)
+        self.assertEqual(self.js("PUT", "/api/abgleich", {"ordner": self.ordner, "auto": False})[0], 200)
+        self.assertFalse(sicherung.geraet_lesen(self.ordner)["abgleich_auto"])
+
     def test_4_demo_und_fremde_seite(self):
         for m, p in (("PUT", "/api/abgleich"), ("POST", "/api/abgleich/passwort"), ("POST", "/api/abgleich/jetzt"), ("POST", "/api/abgleich/entscheiden")):
             self.assertEqual(self.js(m, p, {"passwort": PASSWORT, "alle": "dort"}, {"Cookie": "ho_demo=1"})[0], 400, p)
@@ -1296,6 +1327,90 @@ class Schnittstelle(unittest.TestCase):
         self.assertIn('(n === "sync" && !MIT_SYNC.includes(PLATTFORM))', text)                    # nur in den lokalen Fassungen
         for stueck in ("Jetzt synchronisieren", "Dieses Gerät", "Anderes Gerät", "Wie synchronisiere ich mehrere Geräte?"):
             self.assertIn(stueck, text)
+
+
+class MonatsnachweisUmstellungImSync(Geraete):
+    """Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): Die Umstellung alter Regeln schaltet das Modul nur im
+    Speicher aus. Schaltet die Person es auf einem Gerät wieder ein, gewinnt das im Sync, auch gegen ein Gerät, das erst danach aktualisiert."""
+
+    def test_wieder_eingeschaltet_gilt_auf_allen_geraeten(self):
+        alt = {k: v for k, v in konfig.STANDARD.items() if k != konfig.MONATSNACHWEIS_UMGESTELLT}
+        self.a.meta_setzen("konfig", json.dumps({"versionen": [{"ab": konfig.BEGINN, "werte": {**alt, "module_aus": []}}]}))
+        self.holen(self.b, self.a)                           # beide Geräte mit denselben Regeln einer älteren Fassung
+        konfig.laden(self.a)
+        self.assertIn(konfig.MONATSNACHWEIS, konfig.CFG["module_aus"])
+        self.weiter()
+        konfig.aendern({"module_aus": []}, "rueckwirkend")     # die Person schaltet es auf a wieder ein
+        konfig.speichern(self.a)
+        konfig.laden(self.b)                                  # b aktualisiert erst jetzt: aus, aber nur im Speicher
+        self.assertIn(konfig.MONATSNACHWEIS, konfig.CFG["module_aus"])
+        self.assertEqual(self.holen(self.b, self.a)["konflikte"], 0)
+        self.assertEqual(self.holen(self.a, self.b)["konflikte"], 0)
+        for db in (self.a, self.b):
+            konfig.laden(db)
+            self.assertNotIn(konfig.MONATSNACHWEIS, konfig.CFG["module_aus"])
+
+    def _alt_setzen(self, db, **werte):
+        """Speichert auf db Regeln einer älteren Fassung (ohne Kennung, Monatsnachweis an), mit den angegebenen Werten."""
+        alt = {k: v for k, v in konfig.STANDARD.items() if k != konfig.MONATSNACHWEIS_UMGESTELLT}
+        db.meta_setzen("konfig", json.dumps({"versionen": [{"ab": konfig.BEGINN, "werte": {**alt, "module_aus": [], **werte}}]}))
+
+    def _a_schaltet_wieder_ein(self):
+        """a und b mit denselben alten Regeln; a aktualisiert (Modul aus) und schaltet den Monatsnachweis wieder ein (Kennung gespeichert)."""
+        self._alt_setzen(self.a)
+        self.holen(self.b, self.a)
+        konfig.laden(self.a)
+        self.weiter()
+        konfig.aendern({"module_aus": []}, "rueckwirkend")
+        konfig.speichern(self.a)
+        self.assertIn(konfig.MONATSNACHWEIS_UMGESTELLT, self.a.meta_lesen("konfig"))
+
+    def _bleibt_an(self, db):
+        """Monatsnachweis auf db an, auch nach erneutem Laden (kein erneutes Ausschalten), und die Kennung gespeichert."""
+        for _ in range(2):
+            konfig.laden(db)
+            self.assertNotIn(konfig.MONATSNACHWEIS, konfig.CFG["module_aus"])
+        self.assertIn(konfig.MONATSNACHWEIS_UMGESTELLT, db.meta_lesen("konfig"))
+
+    def test_konflikt_dort_mit_alten_regeln_bleibt_an(self):
+        # update.md Befund 2: b ändert unter der alten Fassung seine Regeln, a wählt im Konflikt „dort“
+        self._a_schaltet_wieder_ein()
+        self.weiter()
+        self._alt_setzen(self.b, wochenstunden=30.0)
+        self.assertEqual(self.holen(self.a, self.b)["konflikte"], 1)
+        sync.entscheiden(self.a, "meta", "konfig", sync.DORT)
+        self._bleibt_an(self.a)
+        self.assertEqual(konfig.CFG["wochenstunden"], 30.0)              # die Regeln von dort gelten
+        self.assertEqual(self.holen(self.b, self.a)["konflikte"], 0)
+        self._bleibt_an(self.b)
+
+    def test_neuere_alte_regeln_bleibt_an(self):
+        # b kennt die Regeln von a schon und speichert danach alte ohne Kennung: a übernimmt sie, behält aber die Umstellung als eigene Änderung
+        self._a_schaltet_wieder_ein()
+        self.holen(self.b, self.a)
+        self.weiter()
+        self._alt_setzen(self.b, wochenstunden=30.0)
+        self.assertEqual(self.holen(self.a, self.b)["konflikte"], 0)
+        self._bleibt_an(self.a)
+        self.assertEqual(konfig.CFG["wochenstunden"], 30.0)
+        self.assertEqual(self.holen(self.b, self.a)["konflikte"], 0)
+        self._bleibt_an(self.b)
+
+    def test_eigene_ohne_kennung_uebernimmt_nichts(self):
+        # Umstellung nur im Speicher: die eigenen gespeicherten Regeln tragen keine Kennung, also bleibt der fremde Text, wie er ist
+        self._alt_setzen(self.a)
+        self.holen(self.b, self.a)
+        self.weiter()
+        self._alt_setzen(self.b, wochenstunden=30.0)
+        self.holen(self.a, self.b)
+        self.assertEqual(self.a.meta_lesen("konfig"), self.b.meta_lesen("konfig"))
+
+    def test_kaputte_fremde_regeln_ohne_fehler(self):
+        eigen = json.dumps({"versionen": [{"ab": "1970-01-01", "werte": {konfig.MONATSNACHWEIS_UMGESTELLT: True, "module_aus": []}}]})
+        for fremd in ("{}", '{"versionen": 5}', '{"versionen": [5]}', '{"versionen": [{"ab": 1, "werte": []}]}',
+                      '{"versionen": [{"ab": "2026-01-01", "werte": {"module_aus": 5}}]}', "kein json"):
+            with self.subTest(fremd=fremd):
+                self.assertEqual(konfig.umstellung_uebernehmen(eigen, fremd), fremd)
 
 
 class AppVersionImSync(unittest.TestCase):

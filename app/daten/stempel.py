@@ -12,7 +12,8 @@ dessen Einträge über Mitternacht reichen können: liste_text); gezeigt wird di
 bildet achse_von auf die Achse ab. Wo die Zone die Uhr umstellt, sagt nur _ortszeit."""
 import json
 import re
-from datetime import date, datetime, timedelta
+import secrets
+from datetime import date, datetime, timedelta, timezone
 
 from daten import konfig
 from kern import regeln
@@ -21,9 +22,35 @@ from kern.zeit import parse_hhmm, fmt_dauer, fmt_hhmm
 # Einträge je Tag (Wunsch vom 23.11.2026): [art, kommen, gehen, pause, minuten] je „Gehen“, als JSON in meta. Seit 25.11.2026 beim Synchronisieren (db.SYNC_META,
 # Sync-Format 8), sonst zeigte ein anderes Gerät den Tag zusammengefasst. Der Tag selbst bleibt die eine Wahrheit (siehe eintraege).
 EINTRAEGE_META = "eintraege_{}"
-# Pause an der Stempeluhr (U21, 10.12.2026): {datum, seit, art, bis} des letzten „Pause“; bis = Ende des Eintrags auf der Achse. Nur dieses Gerät
-# (nicht in db.SYNC_META, Sync-Format unverändert); jede Oberfläche desselben Dienstes sieht so „Weiter“. Gilt nur, solange der Tag danach nichts gebucht hat.
+# Pause an der Stempeluhr (U21, 10.12.2026): {datum, seit, art, bis} des letzten „Pause“; bis = Ende des Eintrags auf der Achse. Seit 16.12.2026 im Sync
+# (db.SYNC_META, Sync-Format 13), damit „Weiter“ auf jedem Gerät erscheint. Gilt nur, solange der Tag danach nichts gebucht hat.
 PAUSE_META = "stempel_pause"
+PAUSE_FELDER = {"datum", "seit", "art", "bis"}
+# Die laufende Uhr als Sync-Satz (Sync-Format 13, Entscheidung des Entwicklers 16.12.2026): {art, start, kennung} mit start als ISO ohne Sekunden,
+# der Stopp {beendet: kennung} (fehlt = keine Uhr). Die Kennung (Zufall je Kommen) sorgt dafür, dass ein Stopp nur die Uhr beendet, die er meint
+# (Entscheidung der Leitung 16.12.2026, sync.uhr_entscheiden); Sätze ohne Kennung (Arbeitsstände vom 16.12.2026) gelten wie bisher.
+# Die Tabelle stempel bleibt die Wahrheit auf dem Gerät; Db schreibt beides in einer Transaktion.
+UHR_META = "stempel_laufend"
+KENNUNG_FELD, BEENDET_FELD = "kennung", "beendet"
+KENNUNG_BYTES = 8                                          # 16 Hexzeichen: zwei Geräte ziehen praktisch nie dieselbe
+KENNUNG_TEXT = re.compile(r"[0-9a-f]{16}", re.ASCII)
+SATZ_TEXT_MAX = 128                                        # Uhr mit Versatz und Kennung: knapp 80 Zeichen, mit Luft
+# Die Uhren, die beim Synchronisieren der Konfliktregel weichen mussten (sync.uhr_entscheiden): JSON-Liste aus {art, start, gemeldet}, höchstens
+# VERWORFEN_MAX (die jüngsten); gemeldet = erste Meldung in Weltzeit, je Uhr, damit eine spätere Verdrängung erledigte Funde nicht weckt.
+# Daten prüfen und Zu tun melden jede, bis ihre Zeit ab dem Beginn nach der Meldung nachgetragen oder der Fund ignoriert ist.
+VERWORFEN_META = "stempel_verworfen"
+VERWORFEN_MAX = 10                                         # je Sync weicht höchstens eine Uhr; zehn offene reichen weit
+UHR_FELDER = {"art", "start"}
+VERWORFEN_FELDER = UHR_FELDER | {"gemeldet"}
+GEMELDET_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00", re.ASCII)   # Weltzeit auf die Sekunde, wie die Zeit im Protokoll
+ORT_NAMEN = {"ho": "Homeoffice", "dst": "Büro"}
+UHR_TEXT_MAX = 64
+VERWORFEN_TEXT_MAX = VERWORFEN_MAX * 2 * UHR_TEXT_MAX          # je Eintrag Uhr und Meldezeit
+PAUSE_TEXT_MAX = 128                                       # Pause-Merker {datum, seit, art, bis}: knapp 70 Zeichen, mit Luft
+PAUSE_BIS_MAX = regeln.GEHEN_MAX_MIN + 60                  # Ende auf der Achse: am Tag der Herbst-Umstellung eine Stunde mehr (_gehen_grenze)
+# fromisoformat nimmt mehr an (etwa ein Nullzeichen am Ende): Beginn und Datum der Sätze nur in genau dieser Form
+UHR_START = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:[+-]\d{2}:\d{2})?", re.ASCII)
+DATUM_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 UHRZEIT_TEXT = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d", re.ASCII)   # der Merker kann aus einer eingespielten .db kommen: nur echte Uhrzeiten, nur ASCII-Ziffern
 EINTRAEGE_MAX = 48                                         # mehr Kommen und Gehen an einem Tag gilt als kaputter Wert
 EINTRAEGE_TEXT_MAX = 4096                                  # 48 Einträge brauchen rund 1600 Zeichen; Längeres nehmen Synchronisieren und Wiederherstellen nicht an
@@ -149,12 +176,24 @@ def status(db, jetzt: datetime) -> dict:
     tag = _tag_von(db, jetzt.date())
     heute = {"ho": fmt_hhmm(tag.ho) if tag and tag.ho else "", "dst": fmt_hhmm(tag.dst) if tag and tag.dst else ""}
     if not s:
-        return {"laeuft": False, "heute": heute, **_pause_offen(db)}
+        return {"laeuft": False, "heute": heute, "letzter_ort": letzter_ort(db, jetzt.date()), **_pause_offen(db)}
     b = _angleichen(s["start"], jetzt)
     sek = max(0, int((jetzt - b).total_seconds()))
     wand, sprung = b.replace(tzinfo=None), _sprung(b)
     return {"laeuft": True, "art": s["art"], "start": wand.isoformat(timespec="seconds"), "start_text": wand.strftime("%H:%M"),
             "start_datum": wand.date().isoformat(), "sekunden": sek, "heute": heute, **({"sprung": sprung} if sprung else {}), **_live(db, b, s["art"])}
+
+
+def letzter_ort(db, bis: date) -> str:
+    """Ort („ho“ oder „dst“) des zuletzt gebuchten Eintrags bis zum Tag bis, für die Vorbelegung beim Kommen (Bedienung 16.12.2026); gesucht im Jahr
+    von bis und im Vorjahr (Jahreswechsel). Mit Einträgen der Stempeluhr zählt der letzte, sonst gilt ein Tag mit HO und Büro als Büro-Tag. Ohne Arbeit ""."""
+    for jahr in (bis.year, bis.year - 1):
+        tage = [t for t in db.tage(jahr) if t.datum <= bis and (t.ho or t.dst)]
+        if tage:
+            t = max(tage, key=lambda x: x.datum)
+            liste = eintraege(db, t)
+            return max(liste, key=lambda e: e[2])[0] if liste else ("dst" if t.dst else "ho")
+    return ""
 
 
 def wandsprung(tag: date) -> list:
@@ -626,8 +665,7 @@ def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", fre
     tag_pruefen(tag, ho + dst, frei)
     kommen, gehen, pause = tageszeiten(liste, kapp, spanne_beides(alt), tag)
     db.tag_setzen(tag, ho, dst, alt.art if alt else "", alt.notiz if alt else "", alt.konto if alt else 0, alt.attest if alt else "", 1 if frei else 0,
-                  kommen, gehen, pause, meta=(EINTRAEGE_META.format(tag.isoformat()), liste_text(tag, liste)), befreit=alt.befreit if alt else 0)
-    db.stempel_loeschen()
+                  kommen, gehen, pause, meta=(EINTRAEGE_META.format(tag.isoformat()), liste_text(tag, liste)), befreit=alt.befreit if alt else 0, uhr_beenden=True)
     if als_pause:
         pause_merken(db, tag, e, art, liste)
     r = status(db, jetzt)
@@ -825,6 +863,147 @@ def liste_text_gueltig(v) -> bool:
     """Wert der Einträge eines Tages aus Synchronisieren oder Sicherung: Text bis EINTRAEGE_TEXT_MAX Zeichen. Den Inhalt prüft eintraege beim Lesen
     (ein kaputter Wert gibt dort keine Einträge), damit ein Gerät mit einem alten, ungültigen Wert das Synchronisieren der anderen nicht blockiert."""
     return isinstance(v, str) and len(v) <= EINTRAEGE_TEXT_MAX
+
+
+def uhr_text(uhr: dict) -> str:
+    """Die Uhr {art, start} als Wert des Sync-Satzes UHR_META bzw. VERWORFEN_META: JSON, Beginn ISO ohne Sekunden (mit Versatz, wenn er einen hat)."""
+    return json.dumps({"art": uhr["art"], "start": uhr["start"].replace(second=0, microsecond=0).isoformat(timespec="minutes")}, sort_keys=True)
+
+
+def neue_kennung() -> str:
+    """Zufällige Kennung einer neuen Uhr (beim Kommen), KENNUNG_BYTES als Kleinbuchstaben-Hex."""
+    return secrets.token_hex(KENNUNG_BYTES)
+
+
+def satz_text(uhr, kennung: str) -> str:
+    """Wert des Sync-Satzes UHR_META: die Uhr {art, start} mit ihrer Kennung, ohne Uhr (None) der Stopp {beendet: kennung} für die Uhr mit dieser Kennung."""
+    if uhr is None:
+        return json.dumps({BEENDET_FELD: kennung})
+    return json.dumps({**json.loads(uhr_text(uhr)), KENNUNG_FELD: kennung}, sort_keys=True)
+
+
+def satz_lesen(v) -> tuple:
+    """Wert von UHR_META -> (Uhr {art, start} oder None, Kennung oder None). Ein Stopp gibt (None, Kennung), eine Uhr ohne Kennung (Uhr, None),
+    ein fehlender oder ungültiger Wert (satz_gueltig) (None, None)."""
+    if not satz_gueltig(v):
+        return None, None
+    d = json.loads(v)
+    if BEENDET_FELD in d:
+        return None, d[BEENDET_FELD]
+    return {"art": d["art"], "start": datetime.fromisoformat(d["start"])}, d.get(KENNUNG_FELD)
+
+
+def satz_gueltig(v) -> bool:
+    """Wert von UHR_META aus dem Synchronisieren: Uhr wie uhr_text_gueltig, mit Kennung genau {art, start, kennung}, oder Stopp genau {beendet};
+    Kennung genau 16 Hexzeichen in Kleinbuchstaben. Keine weiteren Felder, höchstens SATZ_TEXT_MAX Zeichen."""
+    try:
+        d = json.loads(v) if isinstance(v, str) and len(v) <= SATZ_TEXT_MAX else None
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(d, dict):
+        return False
+    if d.keys() == {BEENDET_FELD}:
+        return _kennung_gueltig(d[BEENDET_FELD])
+    if d.keys() == UHR_FELDER | {KENNUNG_FELD}:
+        return _kennung_gueltig(d[KENNUNG_FELD]) and uhr_text_gueltig(json.dumps({k: d[k] for k in UHR_FELDER}))
+    return uhr_text_gueltig(v)
+
+
+def _kennung_gueltig(k) -> bool:
+    """Ist k eine Kennung wie neue_kennung (Text, genau 16 Hexzeichen in Kleinbuchstaben)?"""
+    return isinstance(k, str) and KENNUNG_TEXT.fullmatch(k) is not None
+
+
+def uhr_text_gueltig(v) -> bool:
+    """Wert einer Uhr aus dem Synchronisieren: JSON genau {art, start}, Ort HO oder Büro, Beginn „JJJJ-MM-TTThh:mm“ (mit oder ohne Versatz) 1970 bis 2200."""
+    try:
+        d = json.loads(v) if isinstance(v, str) and len(v) <= UHR_TEXT_MAX else None
+        if not isinstance(d, dict) or d.keys() != UHR_FELDER or d["art"] not in ORTE or not isinstance(d["start"], str) or not UHR_START.fullmatch(d["start"]):
+            return False
+        b = datetime.fromisoformat(d["start"])
+    except (ValueError, RecursionError):
+        return False
+    return regeln.JAHR_MIN <= b.year <= regeln.JAHR_MAX
+
+
+def verworfen_text(uhren: list) -> str:
+    """Verdrängte Uhren [{art, start, gemeldet}] als Wert von VERWORFEN_META: ohne Doppelte (dieselbe Uhr behält die früheste Meldung, damit
+    beide Geräte gleich vereinen), nach Beginn, höchstens VERWORFEN_MAX (die jüngsten)."""
+    eindeutig = {}
+    for u in sorted(uhren, key=lambda u: u["gemeldet"], reverse=True):
+        eindeutig[uhr_text(u)] = u
+    texte = sorted(eindeutig, key=lambda t: (zeitpunkt(eindeutig[t]["start"]), t))[-VERWORFEN_MAX:]
+    return "[" + ",".join(_verworfen_eintrag(eindeutig[t]) for t in texte) + "]"
+
+
+def _verworfen_eintrag(u: dict) -> str:
+    """Eine verdrängte Uhr {art, start, gemeldet} als JSON wie uhr_text, dazu die Meldezeit in Weltzeit auf die Sekunde."""
+    return json.dumps({**json.loads(uhr_text(u)), "gemeldet": u["gemeldet"].astimezone(timezone.utc).isoformat(timespec="seconds")}, sort_keys=True)
+
+
+def verworfen_aus_text(v) -> list:
+    """Wert von VERWORFEN_META -> [{art, start, gemeldet}], leer, wenn er fehlt oder ungültig ist (verworfen_text_gueltig)."""
+    if not verworfen_text_gueltig(v):
+        return []
+    return [{"art": d["art"], "start": datetime.fromisoformat(d["start"]), "gemeldet": datetime.fromisoformat(d["gemeldet"])} for d in json.loads(v)]
+
+
+def verworfen_text_gueltig(v) -> bool:
+    """Wert von VERWORFEN_META aus dem Synchronisieren: JSON-Liste aus höchstens VERWORFEN_MAX Einträgen, je genau {art, start, gemeldet}:
+    Uhr wie uhr_text_gueltig, gemeldet Weltzeit „JJJJ-MM-TTThh:mm:ss+00:00“ 1970 bis 2200."""
+    try:
+        liste = json.loads(v) if isinstance(v, str) and len(v) <= VERWORFEN_TEXT_MAX else None
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(liste, list) and len(liste) <= VERWORFEN_MAX and all(_verworfen_eintrag_gueltig(d) for d in liste)
+
+
+def _verworfen_eintrag_gueltig(d) -> bool:
+    """Ein Eintrag der Liste VERWORFEN_META: genau VERWORFEN_FELDER, Uhr gültig, Meldezeit in genau dieser Form und im erlaubten Jahr."""
+    if not isinstance(d, dict) or d.keys() != VERWORFEN_FELDER or not isinstance(d["gemeldet"], str) or not GEMELDET_TEXT.fullmatch(d["gemeldet"]):
+        return False
+    try:
+        jahr = datetime.fromisoformat(d["gemeldet"]).year
+    except ValueError:
+        return False
+    return regeln.JAHR_MIN <= jahr <= regeln.JAHR_MAX and uhr_text_gueltig(json.dumps({k: d[k] for k in UHR_FELDER}))
+
+
+def nachgetragen(db, uhr: dict) -> bool:
+    """Ist die Zeit der verdrängten Uhr {art, start, gemeldet} nachgetragen? Ja, wenn ein Eintrag genau an ihrem Beginn und Ort beginnt: Dann hat
+    ein anderes Gerät genau diese Uhr per Gehen gebucht, auch vor der Meldung (Vorab-Abnahme 16.12.2026: Gehen der Uhr, für die ein drittes Gerät
+    gerade entschieden hatte). Sonst muss der Tag des Beginns einen Eintrag haben, der die Minute des Beginns deckt (spannen), und darf nicht vor
+    ihrer Meldung zuletzt geändert sein: Eine Buchung von vorher (etwa das Gehen, das die Uhr verdrängt hat) deckt nur den Anfang."""
+    tag = _ortstag(uhr["start"])
+    t = next((t for t in db.tage(tag.year) if t.datum == tag), None)
+    if t is None:
+        return False
+    m = _achse(tag, uhr["start"])
+    if any(e[0] == uhr["art"] and e[1] == m for e in eintraege(db, t) or _aus_dem_tag(t)):
+        return True
+    geaendert = db.satz_zeit("tag", tag.isoformat())
+    if geaendert is None or zeitpunkt(geaendert) < uhr["gemeldet"]:
+        return False
+    return any(k <= m < g for k, g in spannen(eintraege(db, t), t.kommen, t.gehen, t.datum))
+
+
+def zeitpunkt(t: datetime) -> datetime:
+    """Zeitpunkt zum Vergleichen: ohne Versatz gilt die Ortszeit."""
+    return t if t.tzinfo else t.astimezone()
+
+
+def pause_text_gueltig(v) -> bool:
+    """Wert des Pause-Merkers PAUSE_META aus dem Synchronisieren: JSON genau {datum, seit, art, bis}, Datum 1970 bis 2200, seit hh:mm,
+    Ort HO oder Büro, bis ganze Minuten 0 bis PAUSE_BIS_MAX."""
+    try:
+        d = json.loads(v) if isinstance(v, str) and len(v) <= PAUSE_TEXT_MAX else None
+        if not isinstance(d, dict) or d.keys() != PAUSE_FELDER or not isinstance(d["datum"], str) or not DATUM_TEXT.fullmatch(d["datum"]):
+            return False
+        tag = date.fromisoformat(d["datum"])
+    except (ValueError, RecursionError):
+        return False
+    return (regeln.JAHR_MIN <= tag.year <= regeln.JAHR_MAX and isinstance(d["seit"], str) and bool(UHRZEIT_TEXT.fullmatch(d["seit"]))
+            and d["art"] in ORTE and type(d["bis"]) is int and 0 <= d["bis"] <= PAUSE_BIS_MAX)
 
 
 def _block_ohne_uhrzeit(n: int, b: dict) -> list:

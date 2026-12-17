@@ -212,5 +212,31 @@ globalThis.document = {{querySelector: () => null}};"""
         self.assertNotIn("/abgleich/entfernen", [s[1] for s in schritte])
 
 
+def konstante(text: str, name: str) -> str:
+    """Wert einer Konstante „const NAME = …;“ aus einer JS-Datei als Quelltext; Fehler, wenn sie fehlt."""
+    treffer = re.search(r"const " + name + r" = (.+?);", text)
+    if not treffer:
+        raise AssertionError(name + " fehlt")
+    return treffer.group(1)
+
+
+class GleicheWerteInAllenSkripten(unittest.TestCase):
+    """start.js, sw.js und die Oberfläche (grundlage.js) tauschen Nachrichten und Speicher-Namen aus, haben aber je eine eigene Konstante:
+    Weicht eine ab, bricht der Start still (Bericht code-betrieb Punkt 15). Dieser Test macht jede Abweichung rot."""
+
+    PAARE = ((("mobil", "web", "sw.js"), ("WARTET", "NICHT_BEREIT", "WEITER")),
+             (("app", "web", "grundlage.js"), ("KEKS_SPEICHER", "KERN_LAEDT")))
+
+    def test_konstanten_gleich_wie_in_start_js(self):
+        start = lesen("mobil", "web", "start.js")
+        for teile, namen in self.PAARE:
+            andere = lesen(*teile)
+            for name in namen:
+                self.assertEqual(konstante(start, name), konstante(andere, name), "/".join(teile) + ": " + name)
+
+    def test_alter_merker_ist_der_name_der_oberflaeche(self):
+        self.assertIn("speicher.s(" + konstante(lesen("mobil", "web", "start.js"), "MERKER_ALT"), lesen("app", "web", "grundlage.js"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -330,9 +330,9 @@ class MonatKnopfreihe(unittest.TestCase):
     def test_pdf_im_kopf_ohne_hauptknopf(self):
         seite = block(lesen("seiten/monat.js"), "async function seiteMonat(")
         kopf = re.search(r'<div class="karte-kopf">(.*?)</div>', seite).group(1)
-        self.assertIn('${linkAn(pdf) ? `<a class="leise pdf" href="${pdf}">Monats-PDF</a>`', kopf)
+        self.assertIn('${linkAn(pdf) ? `<a class="leise pdf keindruck" href="${pdf}">Monatsübersicht als PDF</a>`', kopf)
         reihe = re.search(r'<div class="knoepfe monat-schnell">(.*?)</div>', seite).group(1)
-        self.assertNotIn("Monats-PDF", reihe)
+        self.assertNotIn("Monatsübersicht als PDF", reihe)
         self.assertNotIn('class="prim"', reihe)
 
     def test_handy_ohne_pdf_keine_leere_reihe(self):

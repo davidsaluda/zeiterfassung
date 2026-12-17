@@ -2,7 +2,8 @@
 """Sicherheit der Synchronisierung (Funde der Prüfung vom 19.11.2026, Bereich „sync-krypto“): Zähler nach dem Wiederherstellen,
 gemerkte Schlüssel nach einem Passwortwechsel, Regeln einer neueren Version, Grenze der Fassung, Sicherung vor der Synchronisierung,
 Zeitlimit für den eigenen Server, Zurücksetzen der Gerätedatei und Koppeln neben einem eigenen Server.
-Alle Daten sind erfunden, die Passwörter stehen nur für diese Tests hier."""
+Alle Daten sind erfunden, die Passwörter stehen nur für diese Tests hier.
+Sync-Routen am laufenden Dienst (Ablage, Kopplung, Geräte) prüft tests/test_sicherheit_sync_dienst.py."""
 import hashlib
 import http.server
 import json
@@ -19,6 +20,7 @@ from daten import sync
 from daten import konfig
 from daten import sicherung
 from daten.db import Db
+import server
 from tests.vorlage import SERVER_TAKT
 from tests.speicherziel import TestZiel  # noqa: E402
 from tests import testhilfen
@@ -769,3 +771,58 @@ class NetzZielOhneNachweis(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DateienAmSpeicherort(unittest.TestCase):
+    """Abnahme 16.12.2026: Die Einrichtung nennt Schritt 3 „Sync-Passwort eingeben“, wenn am Speicherort schon Sync-Dateien anderer Geräte liegen.
+    Die Antwort sagt das nur als Wahrheitswert „dateien_da“ (nur wenn wahr, ohne Namen oder Pfade); mit gesetztem Sync-Passwort fragt GET nicht mehr."""
+
+    def setUp(self):
+        """Dienst der Fassung desktop mit leerem Daten- und leerem Sync-Ordner im Temp-Ordner."""
+        os.environ["HO_PLATTFORM"] = "desktop"
+        self.t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.daten, self.ablage = os.path.join(self.t.name, "daten"), os.path.join(self.t.name, "ablage")
+        os.makedirs(self.daten), os.makedirs(self.ablage)
+        self.httpd, self.db = server.erstellen(self.daten, 0)
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+
+    def tearDown(self):
+        """Dienst anhalten, Fassung und Einstellungen zurücksetzen, Temp-Ordner entfernen."""
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        os.environ.pop("HO_PLATTFORM", None)
+        konfig.zuruecksetzen()
+        self.t.cleanup()
+
+    def js(self, methode, pfad, daten=None):
+        """Anfrage an den Dienst: (Status, Antwort)."""
+        return testhilfen.json_anfrage(self.httpd.server_address[1], methode, pfad, daten)
+
+    def test_leerer_ordner_ohne_merkmal(self):
+        s, d = self.js("PUT", "/api/abgleich", {"ordner": self.ablage})
+        self.assertEqual(s, 200, d)
+        self.assertNotIn("dateien_da", d)
+        self.assertNotIn("dateien_da", self.js("GET", "/api/abgleich")[1])
+
+    def test_datei_eines_anderen_geraets(self):
+        fremd = "abgleich-0123456789abcdef.zsich"
+        with open(os.path.join(self.ablage, fremd), "wb") as f:
+            f.write(b"verschluesselt")
+        s, d = self.js("PUT", "/api/abgleich", {"ordner": self.ablage})
+        self.assertEqual((s, d.get("dateien_da")), (200, True), d)
+        self.assertIs(self.js("GET", "/api/abgleich")[1].get("dateien_da"), True)
+        for verraten in (fremd, "0123456789abcdef"):
+            self.assertNotIn(verraten, json.dumps(d))
+        self.assertEqual(self.js("POST", "/api/abgleich/passwort", {"passwort": PASSWORT})[0], 200)
+        self.assertNotIn("dateien_da", self.js("GET", "/api/abgleich")[1])          # danach geht es um den ersten Lauf, nicht mehr um die Überschrift
+
+    def test_nur_eigene_datei_ohne_merkmal(self):
+        eigene = sicherung.sync_name(sicherung.geraet_lesen(self.daten)["geraet"])
+        with open(os.path.join(self.ablage, eigene), "wb") as f:
+            f.write(b"verschluesselt")
+        self.assertNotIn("dateien_da", self.js("PUT", "/api/abgleich", {"ordner": self.ablage})[1])
+
+    def test_ziel_mit_fehler_zaehlt_wie_leer(self):
+        with unittest.mock.patch.object(sicherung.OrdnerZiel, "sync_namen", side_effect=OSError("weg")):
+            s, d = self.js("PUT", "/api/abgleich", {"ordner": self.ablage})
+        self.assertEqual((s, "dateien_da" in d), (200, False), d)

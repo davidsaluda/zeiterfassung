@@ -10,6 +10,7 @@ OPTIMIERUNG = os.path.join(STAMM, "OPTIMIERUNG.md")
 KOPF_BLOCKIERT = "**Blockiert (braucht den Entwickler)**"
 SKRIPT = re.compile(r"[\w.-]+\.py\b")
 GESCHLOSSEN = ("Play Store", "signieren", "echten Geräten", "am Gerät")
+CODE = re.compile(r"`[^`]*`")                            # Befehle und Dateinamen (etwa `signieren.py anlegen`) sind kein geschlossener Punkt
 
 
 def blockiert_zeilen() -> list:
@@ -50,7 +51,7 @@ class BlockiertNurRepoSkripte(unittest.TestCase):
         """Entscheidung des Entwicklers 02.12.2026: App bleibt frei (Quelltext öffentlich, Source Available), Android-Rückmeldungen über Issues.
         Play Store, Signieren der Windows-App und echte Geräte sind darum nicht mehr blockiert."""
         zeilen = blockiert_zeilen()
-        treffer = [z for z in zeilen for wort in GESCHLOSSEN if wort in z]
+        treffer = [z for z in zeilen for wort in GESCHLOSSEN if wort in CODE.sub("", z)]
         self.assertEqual(treffer, [])
 
 

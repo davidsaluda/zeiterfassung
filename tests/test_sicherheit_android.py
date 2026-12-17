@@ -1,12 +1,11 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Android-Kurzbefehle am App-Symbol (Phase 2, funktionen 12): nur drei feste Werte, nie Text aus dem Intent in JavaScript.
-Die Klasse wandert später nach tests/test_sicherheit.py."""
+"""Android-Kurzbefehle am App-Symbol (Phase 2, funktionen 12): nur drei feste Werte, nie Text aus dem Intent in JavaScript."""
 import os
 import re
 import unittest
 
 HAUPT = os.path.join(os.path.dirname(__file__), "..", "mobil", "android", "app", "src", "main")
-KURZBEFEHLE = ("kommen_ho", "kommen_dst", "gehen")
+KURZBEFEHLE = ("kommen_ho", "kommen_dst", "gehen", "pause", "weiter")
 AKTION = "de.zeiterfassung.app.KURZBEFEHL"
 
 
@@ -49,15 +48,16 @@ class AndroidKurzbefehle(unittest.TestCase):
     def test_drei_feste_kurzbefehle(self):
         xml = _lesen(HAUPT, "res", "xml", "shortcuts.xml")
         self.assertEqual(re.findall(r'android:shortcutId="([^"]+)"', xml), list(KURZBEFEHLE))
-        self.assertEqual(xml.count(f'android:action="{AKTION}"'), 3)
-        self.assertEqual(xml.count('android:targetClass="de.zeiterfassung.app.Kurzbefehl"'), 3)   # nicht exportierter Alias (Fund 1, 08.12.2026)
-        self.assertEqual(xml.count('android:targetPackage="de.zeiterfassung.app"'), 3)
+        self.assertEqual(xml.count(f'android:action="{AKTION}"'), len(KURZBEFEHLE))
+        self.assertEqual(xml.count('android:targetClass="de.zeiterfassung.app.Kurzbefehl"'), len(KURZBEFEHLE))   # nicht exportierter Alias (Fund 1, 08.12.2026)
+        self.assertEqual(xml.count('android:targetPackage="de.zeiterfassung.app"'), len(KURZBEFEHLE))
         self.assertEqual(re.findall(r'<extra android:name="kurzbefehl" android:value="([^"]+)"', xml), list(KURZBEFEHLE))
         self.assertNotRegex(xml, r'Label="[^@]')                               # Texte nur aus strings.xml
         texte = _lesen(HAUPT, "res", "values", "strings.xml")
         for name, text in (("kurzbefehl_kommen_ho", "Kommen Homeoffice"), ("kurzbefehl_kommen_ho_kurz", "Homeoffice"),
                            ("kurzbefehl_kommen_dst", "Kommen Büro"), ("kurzbefehl_kommen_dst_kurz", "Büro"),
-                           ("kurzbefehl_gehen", "Gehen"), ("kurzbefehl_gehen_kurz", "Gehen")):
+                           ("kurzbefehl_gehen", "Gehen"), ("kurzbefehl_gehen_kurz", "Gehen"),
+                           ("kurzbefehl_pause", "Pause"), ("kurzbefehl_weiter", "Weiter")):
             self.assertIn(f'<string name="{name}">{text}</string>', texte)
 
     def test_manifest_meta_data(self):
@@ -74,7 +74,7 @@ class AndroidKurzbefehle(unittest.TestCase):
 
     def test_extra_nur_aus_fester_liste(self):
         self.assertIn(f'static final String KURZBEFEHL = "{AKTION}"', self.java)
-        self.assertIn('KURZBEFEHLE = {"kommen_ho", "kommen_dst", "gehen"}', self.java)
+        self.assertIn('KURZBEFEHLE = {"kommen_ho", "kommen_dst", "gehen", "pause", "weiter"}', self.java)
         self.assertIn("for (String fest : KURZBEFEHLE)", self.java)
         # Hauptregel: kurzbefehlOffen bekommt nur die Konstante aus der Liste oder null, nie den Wert aus dem Intent
         zuweisungen = {rechts.strip() for rechts in re.findall(r"kurzbefehlOffen\s*=(?!=)([^;]+);", self.java)}
@@ -115,8 +115,10 @@ class AndroidKurzbefehle(unittest.TestCase):
         js = _lesen(HAUPT, "..", "..", "..", "..", "..", "app", "web", "stempeluhr.js")
         self.assertIn("async function kurzbefehl(kennung) {", js)
         orte = re.search(r"const KURZBEFEHL_ORT = new Map\(\[(.*)\]\);", js)[1]
-        self.assertEqual(sorted([*re.findall(r'\["(\w+)", "\w+"\]', orte), "gehen"]), sorted(KURZBEFEHLE))
-        self.assertIn('kennung === "gehen"', js)
+        aktionen = re.findall(r'"(\w+)"', re.search(r"const KURZBEFEHL_AKTIONEN = \[(.*)\];", js)[1])
+        self.assertEqual(sorted([*re.findall(r'\["(\w+)", "\w+"\]', orte), *aktionen]), sorted(KURZBEFEHLE))
+        for aktion in aktionen:
+            self.assertIn(f'kennung === "{aktion}"', js)
 
 class AndroidFundeSicherheitspruefung(unittest.TestCase):
     """Funde der Sicherheitsprüfung vom 19.11.2026 in der Android-Hülle (Gerätesicherung, Ordnerwahl nach Neuaufbau, Extras fremder Apps)."""

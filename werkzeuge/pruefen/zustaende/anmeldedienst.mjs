@@ -4,7 +4,7 @@
 // Schalter: pfad (Adresse der Seite), kombi (Namen der Kombinationen, in denen der Zustand läuft), angemeldet (vorher mit PW anmelden),
 // fehler (die Seite zeigt die Antwort auf ein falsches Passwort; der eingegebene Name bleibt stehen). Der Anmeldedienst erlaubt der Seite keine Skript-Anfragen (CSP), beides macht pruef_design.mjs von außen.
 
-const KOMBI = /^(handy-375|web-1280)-dunkel$/;
+const KOMBI = /^(handy-375|web-1280)-(dunkel|hell)$/;   // Farbe aus PRUEF_FARBE (pruef_design.mjs)
 // Fokus auf ein Feld; Pflicht: Der Fokusrahmen ist wirklich zu sehen (bei Haken und Auswahlpunkten sitzt er am Etikett).
 const fokus = sel => `const e = document.querySelector("${sel}"); e.focus(); const g = e.closest("label.person") || e;
   if (!e.matches(":focus-visible") || getComputedStyle(g).outlineStyle === "none") throw new Error("Fokus nicht sichtbar: ${sel} ");`;

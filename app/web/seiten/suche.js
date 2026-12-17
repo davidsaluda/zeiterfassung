@@ -21,9 +21,10 @@ let suchWahl = null, suchErgebnis = null, suchAdresse = "";
 let suchTimer = 0, suchNr = 0;
 // Von und Bis einer Schnellwahl, lokal gerechnet (toISOString läge um Mitternacht einen Tag daneben). „Letzte 12 Monate“: ab dem Tag nach demselben
 // Datum im Vorjahr (am 29.02. ab dem 01.03.) bis Jahresende, damit geplante Tage des laufenden Jahres wie bisher gefunden werden.
+// „Alle Jahre“: Von und Bis leer (das Feld zeigt seinen Platzhalter statt 01.01.1970 und 31.12.2200), sucheAbfrage setzt die Grenzen.
 function sucheZeitraum(k) {
   const j = heute.getFullYear(), m = heute.getMonth(), jahresende = `${j}-12-31`;
-  if (k === SUCHE_ALLE) return {von: `${ZEIT_JAHR_MIN}-01-01`, bis: `${ZEIT_JAHR_MAX}-12-31`};
+  if (k === SUCHE_ALLE) return {von: "", bis: ""};
   if (k !== SUCHE_ZEITRAUM_VORGABE) return {von: `${j}-01-01`, bis: jahresende};
   const von = new Date(j - 1, m, Math.min(heute.getDate(), new Date(j - 1, m + 1, 0).getDate()) + 1);
   return {von: `${von.getFullYear()}-${pad(von.getMonth() + 1)}-${pad(von.getDate())}`, bis: jahresende};
@@ -82,15 +83,16 @@ async function seiteSuche() {
   if (neu) { suchWahl = {...sucheVorgabe(), text: adresse}; suchErgebnis = null; }
   suchWahl ??= sucheVorgabe();
   const w = suchWahl;
+  // zuweisen statt addEventListener: Bei gleichem HTML bleibt der DOM stehen (inhaltSetzen), nachher läuft trotzdem und bände sonst doppelt
   window.nachher = () => {
-    $("#s-text")?.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); sucheStarten(); } });
-    $("#s-text")?.addEventListener("input", sucheNachPause);
-    $("#s-art")?.addEventListener("change", sucheStarten);
-    for (const id of ["s-von", "s-bis"]) $("#" + id)?.addEventListener("change", () => sucheZeitraumMarkieren(""));
-    if ($("#s-ort")) { artBinden("s-ort"); $("#s-ort").addEventListener("click", e => { if (e.target.closest("button")) sucheStarten(); }); }
-    $("#s-zeitraum")?.addEventListener("click", e => { const b = e.target.closest("button"); if (b) sucheZeitraumWaehlen(b.dataset.v); });
+    const feld = $("#s-text");
+    if (feld) { feld.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); sucheStarten(); } }; feld.oninput = sucheNachPause; }
+    if ($("#s-art")) $("#s-art").onchange = sucheStarten;
+    for (const id of ["s-von", "s-bis"]) if ($("#" + id)) $("#" + id).onchange = () => sucheZeitraumMarkieren("");
+    if ($("#s-ort")) { artBinden("s-ort"); $("#s-ort").onclick = e => { if (e.target.closest("button")) sucheStarten(); }; }
+    if ($("#s-zeitraum")) $("#s-zeitraum").onclick = e => { const b = e.target.closest("button"); if (b) sucheZeitraumWaehlen(b.dataset.v); };
     // am Ergebnis, nicht am Knopf: Das gemerkte Ergebnis zeichnet seiteSuche selbst (Zurück vom Tag), sucheZeigen läuft dann nicht
-    $("#s-ergebnis")?.addEventListener("click", e => { if (e.target.closest("#s-alle")) sucheZeitraumWaehlen(SUCHE_ALLE); });
+    if ($("#s-ergebnis")) $("#s-ergebnis").onclick = e => { if (e.target.closest("#s-alle")) sucheZeitraumWaehlen(SUCHE_ALLE); };
     zeitTagSprung();
     if (neu) { suchAdresse = adresse; sucheStarten(); }       // erst hier merken: Eine überholte Seite (zeigen) kommt nie bis nachher
   };
@@ -124,6 +126,11 @@ function sucheNachPause() {
   clearTimeout(suchTimer);
   suchTimer = setTimeout(() => { if ($("#s-text")) sucheStarten(); }, SUCHE_TIPP_MS);
 }
+// Abfrage an GET /suche aus den Kriterien w: nur Angaben mit Wert; leeres Von oder Bis heißt offen und geht als Grenze 1970 bzw. 2200 mit (der Dienst braucht beide).
+function sucheAbfrage(w) {
+  const grenzen = {...w, von: w.von || `${ZEIT_JAHR_MIN}-01-01`, bis: w.bis || `${ZEIT_JAHR_MAX}-12-31`};
+  return new URLSearchParams(Object.entries(grenzen).filter(([k, v]) => v && k !== "zeitraum"));
+}
 // Liest die Kriterien aus dem Formular, fragt den Dienst und zeigt Laden, Ergebnis oder Fehler; die Eingaben bleiben stehen.
 // Eine Antwort, die eine neuere Suche überholt hat, wird verworfen.
 async function sucheStarten() {
@@ -131,7 +138,7 @@ async function sucheStarten() {
   const feld = id => $("#" + id).value, nr = ++suchNr;
   suchWahl = {text: feld("s-text").trim(), art: feld("s-art"), ort: einOrt() ? "" : $("#s-ort button.on")?.dataset.v ?? "", von: feld("s-von"), bis: feld("s-bis"),
     zeitraum: $("#s-zeitraum button.on")?.dataset.v ?? ""};
-  const abfrage = new URLSearchParams(Object.entries(suchWahl).filter(([k, v]) => v && k !== "zeitraum"));
+  const abfrage = sucheAbfrage(suchWahl);
   sucheZeigen(sucheKarte(`<div class="lade klein" role="status" aria-busy="true" aria-label="Sucht …"></div>`));
   try {
     const antwort = await api("GET", "/suche?" + abfrage);

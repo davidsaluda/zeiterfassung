@@ -22,13 +22,16 @@ $("#menue").onclick = menueBlatt;
 const KOPF = "#huelle > header";
 // Merkt das Kopfende (Abstand vom Seitenanfang) als --kopf-unten: Die Tag-Spalte am Rechner beginnt dort und endet so bei Bildlauf 0 im Fenster,
 // ob die Reiterleiste neben oder unter dem Titel steht (grundlage.css). Eine feste Kopfhöhe passte nur für eine der beiden Lagen.
-function kopfEndeMerken() { document.body.style.setProperty("--kopf-unten", Math.ceil($(KOPF).getBoundingClientRect().bottom + scrollY) + "px"); }
+// Ohne Kopf (nach „App beenden“ ersetzt appBeenden den Inhalt der Seite) nichts.
+function kopfEndeMerken() { const k = $(KOPF); if (k) document.body.style.setProperty("--kopf-unten", Math.ceil(k.getBoundingClientRect().bottom + scrollY) + "px"); }
 new ResizeObserver(kopfEndeMerken).observe($(KOPF));
 // Höhe der klebenden Kopfleiste (Handy) als --kopfleiste-hoehe an <html> für scroll-padding-top: Fokus und Sprungziele rollen nie unter sie (WCAG 2.4.11).
 // Sie wächst mit Titel einer Unterseite, Jahreswahl und großer Schrift; eine feste Zahl passte nur für eine Lage.
 // Nur bei neuem Wert und erst im nächsten Bild: Ein Stil-Wechsel im Rückruf des Beobachters meldet WebKit sonst als „ResizeObserver loop“.
 function kopfleisteHoeheMerken() {
-  const wurzel = document.documentElement.style, hoehe = Math.ceil($(".kopfleiste").getBoundingClientRect().height) + "px";
+  const leiste = $(".kopfleiste");
+  if (!leiste) return;                                               // nach „App beenden“ (wie kopfEndeMerken)
+  const wurzel = document.documentElement.style, hoehe = Math.ceil(leiste.getBoundingClientRect().height) + "px";
   if (hoehe !== wurzel.getPropertyValue("--kopfleiste-hoehe")) requestAnimationFrame(() => wurzel.setProperty("--kopfleiste-hoehe", hoehe));
 }
 new ResizeObserver(kopfleisteHoeheMerken).observe($(".kopfleiste"));
@@ -53,8 +56,7 @@ document.addEventListener("click", async ev => {
   if (a && (a.id === "sich-dl" || a.id === "hs-dl")) handGesichert();   // Sicherung von Hand (Herunterladen oder Teilen): Zeitpunkt merken
   if (a && /\.pdf$/i.test(ziel) && !(teilenAn() && teilenMoeglich())) {
     ev.preventDefault();
-    try { await pdfSpeichern(a.getAttribute("href")); }
-    catch (e) { if (e.name === "LadeFehler" || (alsApp() && e.name !== "AbortError")) toastFehler(e.message); else if (e.name !== "AbortError") location.href = a.getAttribute("href"); }
+    await pdfKlick(a.getAttribute("href"));
     return;
   }
   if (!a || /[?&]ansehen=1/.test(a.getAttribute("href")) || !/(\.(pdf|docx|xlsx|csv|json|ics|db|zsich)|api\/sicherung|api\/abgleich\/datei)$/i.test(ziel)) return;   // „ansehen“: Kalender öffnen statt laden (wie bisher)
@@ -157,13 +159,16 @@ function tagWechselPruefen() {
   if (!eingabeOffen()) zeigen();
 }
 // Sekundentakt: erst der Tageswechsel, sonst steht ohne laufende Uhr alles still (den Wechsel beim Kommen und Gehen zeichnet stempelAnzeige). Bei
-// verborgener App nur die Prüfung der Regelarbeitszeit; gezeichnet wird wieder mit dem ersten Takt nach dem Zurückkommen.
+// verborgener App nur die Prüfung der Regelarbeitszeit; gezeichnet wird wieder mit dem ersten Takt nach dem Zurückkommen. Die laufenden Werte zählen in
+// ganzen Minuten: Sie zeichnet der Takt nur beim Wechsel der Minute seit dem Beginn (Wechsel, nicht Sekunde 0: gedrosselte Zeitgeber verpassten sie);
+// der Pausen-Hinweis zählt auf die Sekunde und läuft jeden Takt.
 function sekundenTakt() {
   tagWechselPruefen();
   if (!stempelDaten || !stempelDaten.laeuft) return;
   regelzeitPruefen();
   if (document.hidden) return;
-  gleitzeitLaufend();
+  const minute = Math.floor(stempelSekunden() / 60) + "/" + laufendeMinuten() + "/" + laufendesKonto();   // Minute seit Beginn und die Werte: ein Wert, der stillsteht (Kappzeit), oder einer, der nicht im selben Takt kippt, zählt beides
+  if (minute !== LAUFEND_STAND) { LAUFEND_STAND = minute; gleitzeitLaufend(); } else pflichtHinweisLaufend();
   const s = uhr(stempelSekunden());
   [$("#b-uhr"), $("#s-uhr")].forEach(e => { if (e) e.textContent = s; });
 }
@@ -175,6 +180,8 @@ if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     //
 beimSichtwechsel(() => { if (!document.hidden) { tagWechselPruefen(); quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
 beimSichtwechsel(lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
 beimSichtwechsel(updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
+beimSichtwechsel(vorDemVerbergen);             // Web-App: wartende Änderung vor dem Verbergen hinaus (grundlage.js)
+addEventListener("pagehide", vorDemVerbergen);
 
 // Auf- und Zuklappen: Jahr-Wahl (jp-auf) klebt am Monat; ein Abschnitt mit data-merken bleibt auf oder zu wie zuletzt gewählt (Schlüssel im Speicher,
 // etwa „Alle Vorschläge“ der Brückentage); data-auf ruft beim Aufklappen diese Aktion (etwa die Liste der Lizenzen, die erst dann lädt).
@@ -205,6 +212,7 @@ function feldNormieren(e) {
   if (e.target.matches?.("input[data-zeit]")) e.target.value = feldWert(e.target);
 }
 document.addEventListener("blur", feldNormieren, true);
+document.addEventListener("submit", ev => ev.preventDefault());   // Formulare gibt es nur um Passwortfelder (pwForm); abgeschickt wird nie, die Knöpfe senden selbst
 $("#sprung").onclick = () => $("#inhalt").focus();   // Tastatur: am Menü vorbei direkt zum Inhalt (kein Link: #inhalt wäre für die Seitenwahl eine Adresse)
 zeitWischen($("#inhalt"));                                    // Tag, Woche, Monat: waagrecht wischen blättert (bausteine/zeitnavi.js)
 $("#blatt").onclick = e => { if (e.target.id === "blatt") blattZu(); };
@@ -226,8 +234,8 @@ document.addEventListener("keydown", e => {
 
 api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; der Live-Stand fragt selbst
 
-const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, ueberallAbmelden, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminSitzungenBeenden, adminPasswort, adminSperren, adminSperreAufheben, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminPasswortRegeln, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
-const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
+const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, ueberallAbmelden, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminSitzungenBeenden, adminPasswort, adminSperren, adminSperreAufheben, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminEinladung, adminPasswortRegeln, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, plusTaste, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
+const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, uhrMeldungSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
 document.addEventListener("click", ev => {
   const e = ev.target.closest && ev.target.closest("[data-klick]");
   if (!e || e.disabled || beschaeftigt(e)) return;

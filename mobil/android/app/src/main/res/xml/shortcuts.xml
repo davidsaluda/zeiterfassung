@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kurzbefehle am App-Symbol (ab Android 7.1): fest, ohne Bibliothek. Ziel ist der nicht exportierte Alias Kurzbefehl (Fund 1, 08.12.2026). Die Hülle nimmt nur diese drei Werte an und reicht eine Konstante an die Oberfläche. -->
+<!-- Kurzbefehle am App-Symbol (ab Android 7.1): fest, ohne Bibliothek. Ziel ist der nicht exportierte Alias Kurzbefehl (Fund 1, 08.12.2026). Die Hülle nimmt nur diese fünf Werte an und reicht eine Konstante an die Oberfläche. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="kommen_ho"
@@ -38,6 +38,32 @@
             android:targetPackage="de.zeiterfassung.app"
             android:targetClass="de.zeiterfassung.app.Kurzbefehl">
             <extra android:name="kurzbefehl" android:value="gehen" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="pause"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/kurzbefehl_pause"
+        android:shortcutLongLabel="@string/kurzbefehl_pause">
+        <intent
+            android:action="de.zeiterfassung.app.KURZBEFEHL"
+            android:targetPackage="de.zeiterfassung.app"
+            android:targetClass="de.zeiterfassung.app.Kurzbefehl">
+            <extra android:name="kurzbefehl" android:value="pause" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="weiter"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/kurzbefehl_weiter"
+        android:shortcutLongLabel="@string/kurzbefehl_weiter">
+        <intent
+            android:action="de.zeiterfassung.app.KURZBEFEHL"
+            android:targetPackage="de.zeiterfassung.app"
+            android:targetClass="de.zeiterfassung.app.Kurzbefehl">
+            <extra android:name="kurzbefehl" android:value="weiter" />
         </intent>
     </shortcut>
 </shortcuts>

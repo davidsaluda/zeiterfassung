@@ -232,6 +232,18 @@ class Sync(unittest.TestCase):
         e = zutun.eintraege(self.db, date(2032, 1, 3), {"ziel": {"eingerichtet": True}, "passwort": True, "letzter": {"ok": True, "zeit": "2031-12-27T23:00:00"}})
         self.assertEqual(ids(e), ["abgleich-alt"])
 
+    def test_geraet_hinkt_ueber_sieben_tage(self):
+        """Stand der Geräte (16.12.2026): Hinkt ein anderes Gerät mehr als SYNC_ALT_TAGE hinterher, ein gelber Eintrag; abgemeldete zählen nicht."""
+        def geraet(seit, **mehr):
+            """Ein anderes Gerät aus andere_geraete mit hinkt_seit."""
+            return {"name": "abgleich-aaaaaaaaaaaaaaaa.zsich", "kurz": "aaaaaa", "hinkt_seit": seit, "abgemeldet": False, **mehr}
+        self.assertNotIn("abgleich-geraet-alt", ids(self._r(andere_geraete=[geraet("2031-06-11T08:00:00")])))
+        e = [x for x in self._r(andere_geraete=[geraet("2031-06-10T23:00:00"), geraet("")]) if x["id"] == "abgleich-geraet-alt"]
+        self.assertEqual([(x["stufe"], x["ziel"]) for x in e], [("gelb", "#/sync")])
+        self.assertIn("10.06.2031", e[0]["text"])
+        self.assertNotIn("abgleich-geraet-alt", ids(self._r(andere_geraete=[geraet("2031-06-01T08:00:00", abgemeldet=True)])))
+        self.assertNotIn("abgleich-geraet-alt", ids(self._r(andere_geraete=[{"name": "kaputt"}])))   # Werte von außen: fehlende Felder melden nichts
+
     def test_modul_aus_oder_sync_aus(self):
         self.assertEqual(self._r(passwort=False, modul_aus=True), [])
         konfig.aendern({"module_aus": ["abgleich"]}, "rueckwirkend")
@@ -887,8 +899,9 @@ class Monatsnachweis(unittest.TestCase):
     „Nicht mehr zeigen“ nur diesen Monat abhakt). Nur mit Modul monatsnachweis, Name oder Arbeitgeber im Kopf und Einträgen im Vormonat."""
 
     def setUp(self):
-        """Frische Testdatenbank mit Kopf (Arbeitgeber) und Einträgen im November und Dezember 2030."""
+        """Frische Testdatenbank mit Modul Monatsnachweis (ab Werk nur bei „Nur Büro“ an), Kopf (Arbeitgeber) und Einträgen im November und Dezember 2030."""
         self.db = standard_db(self)
+        konfig.aendern({"module_aus": []}, "rueckwirkend")
         self.db.nachweis_kopf_setzen({"arbeitgeber": "Musterfirma"})
         arbeit(self.db, date(2030, 11, 1), date(2030, 12, 31))
 
@@ -938,6 +951,11 @@ class Monatsnachweis(unittest.TestCase):
 
     def test_modul_aus_kein_eintrag(self):
         konfig.aendern({"module_aus": ["monatsnachweis"]}, "rueckwirkend")
+        self.assertEqual(self.nachweis(date(2030, 12, 2)), [])
+
+    def test_ab_werk_kein_eintrag(self):
+        """Eingebaute Regeln (Entscheidung des Entwicklers 16.12.2026): Monatsnachweis aus, also keine Erinnerung."""
+        konfig.zuruecksetzen()
         self.assertEqual(self.nachweis(date(2030, 12, 2)), [])
 
 

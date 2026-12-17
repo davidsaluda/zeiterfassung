@@ -20,7 +20,7 @@ import threading
 import time
 import webbrowser
 
-from daten import protokoll
+from daten import einmal, protokoll
 
 if os.name == "nt":                                          # nur Windows; der Import darf anderswo (Server, Tests) nicht scheitern
     import msvcrt
@@ -295,8 +295,7 @@ def markierung_entfernen(ordner: str) -> int:
                 pass
             except OSError as e:
                 if not gemeldet:
-                    print(f"Markierung „aus dem Internet“ ließ sich nicht entfernen ({type(e).__name__}). Falls kein App-Fenster kommt: {NOTWEG}.",
-                          flush=True)
+                    protokoll.fehler(f"Markierung „aus dem Internet“ ließ sich nicht entfernen. Falls kein App-Fenster kommt: {NOTWEG}.", e, drosseln=False)
                     gemeldet = True
     return entfernt
 
@@ -384,7 +383,7 @@ def app_fenster_da() -> bool:
         import webview  # noqa: F401
         return True
     except Exception as e:                                   # auch ein Fehler beim Laden der Anzeige
-        print(f"Kein eigenes App-Fenster ({type(e).__name__}), es öffnet sich der Browser", flush=True)
+        protokoll.fehler("Kein eigenes App-Fenster, es öffnet sich der Browser", e, drosseln=False)
         return False
 
 
@@ -406,7 +405,7 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
         fenster = webview.create_window(TITEL, html=LADESEITE, x=lage[0], y=lage[1], width=lage[2], height=lage[3], min_size=FENSTER_MIN,
                                         text_select=True)    # sonst hängt pywebview einen <style>-Block an, den die CSP sperrt; das Markieren regelt grundlage.css
     except Exception as e:
-        print(f"Kein eigenes App-Fenster ({type(e).__name__}), es öffnet sich der Browser", flush=True)
+        protokoll.fehler("Kein eigenes App-Fenster, es öffnet sich der Browser", e, drosseln=False)
         return False
     gezogen, am_ende = [], []
     try:
@@ -471,8 +470,7 @@ def app_fenster(adresse_holen, daten: str, halt: threading.Event) -> bool:
         webview.start(wache, private_mode=False, storage_path=os.path.join(daten, APP_PROFIL))
     except Exception as e:
         verworfen.set()
-        print(f"Das App-Fenster ließ sich nicht starten ({type(e).__name__}), es öffnet sich der Browser. "
-              f"Stammt die Zip aus dem Internet: {NOTWEG}.", flush=True)
+        protokoll.fehler(f"Das App-Fenster ließ sich nicht starten, es öffnet sich der Browser. Stammt die Zip aus dem Internet: {NOTWEG}.", e, drosseln=False)
         return False
     gewaehlt = gewaehlte_groesse(gezogen + am_ende, start, flaeche)   # pywebview meldet auch die Startgröße: gemerkt wird nur eine gewählte
     if gewaehlt:
@@ -538,7 +536,7 @@ def _auf_lebenszeichen_warten(daten: str, version: str, prozess, frist: float) -
 def _rueckweg(app: str, daten: str, version: str, prozess, starten, gelaufen: bool = True) -> int:
     """Die neue Fassung startete nicht: diese Version nicht erneut laden, beenden, <App> -> <App>.kaputt, <App>.alt -> <App>, alte Fassung starten. -> 1.
     gelaufen=False (Kopieren oder Starten scheiterte, die neue Fassung lief nie): vorübergehend (update.scheitern), die Version bleibt erlaubt.
-    Kein Schritt endet mit Traceback (das Hilfsprogramm hat keine Konsole): Fehler kommen nur mit ihrer Art ins Protokoll. Scheitert das Umbenennen,
+    Kein Schritt endet mit Traceback (das Hilfsprogramm hat keine Konsole): Fehler kommen mit Art und Stapel, ohne Meldungstext ins Protokoll. Scheitert das Umbenennen,
     bleibt <App>.alt stehen und die Person sieht RUECKWEG_FEHLER mit den Ordnernamen."""
     from daten import update
     if gelaufen:                                            # zuerst: auch wenn danach etwas scheitert, lädt die App diese Version nie wieder
@@ -553,7 +551,7 @@ def _rueckweg(app: str, daten: str, version: str, prozess, starten, gelaufen: bo
             _umbenennen(app, app + KAPUTT)
         _umbenennen(app + ALT, app)
     except OSError as e:
-        print("Rückweg:", type(e).__name__, flush=True)
+        protokoll.fehler("Rückweg", e, drosseln=False)
         name = os.path.basename(app)
         startfehler_zeigen(RUECKWEG_FEHLER.format(app=name, alt=name + ALT))
         return 1
@@ -572,11 +570,11 @@ def _beenden(prozess) -> None:
 
 
 def _versuchen(schritt, *argumente) -> None:
-    """Ein Schritt des Rückwegs; ein Fehler kommt nur mit seiner Art ins Protokoll, die nächsten Schritte laufen weiter."""
+    """Ein Schritt des Rückwegs; ein Fehler kommt mit Art und Stapel, ohne Meldungstext ins Protokoll, die nächsten Schritte laufen weiter."""
     try:
         schritt(*argumente)
     except Exception as e:                                  # jeder Fehler: das Hilfsprogramm soll die alte Fassung trotzdem zurückholen
-        print("Rückweg:", type(e).__name__, flush=True)
+        protokoll.fehler("Rückweg", e, drosseln=False)
 
 
 def _alte_umgebung() -> dict:
@@ -613,7 +611,7 @@ def tauschen(app: str, pid: int, daten: str, quelle: str = None, warten=_prozess
         shutil.copytree(quelle, app)
         prozess = starten([os.path.join(app, EXE)], {**os.environ, UPDATE_TAUSCH: "1"})
     except OSError as e:                                    # die neue Fassung lief nie (Platte voll, Virenscanner): vorübergehend, nicht sperren
-        print("Tausch:", type(e).__name__, flush=True)
+        protokoll.fehler("Tausch", e, drosseln=False)
         return _rueckweg(app, daten, version, None, starten, gelaufen=False)
     if _auf_lebenszeichen_warten(daten, version, prozess, frist):
         return 0
@@ -691,7 +689,7 @@ def update_beim_start(daten: str, app) -> bool:
     """Beim Start (E4 a): Reste eines Tauschs löschen und ein bereitliegendes Paket installieren. -> True, wenn das Hilfsprogramm läuft und diese
     Fassung sofort enden muss. Ohne App-Ordner (Quelltext) nichts. Die vom Hilfsprogramm gestartete Fassung installiert nichts und meldet
     „installiert“ erst mit dem Lebenszeichen (_lebenszeichen): Startet ihr Dienst nicht, bliebe die Meldung sonst nach dem Rückweg stehen.
-    Jeder Fehler hier kommt nur mit seiner Art ins Protokoll (-> False): Ein Update darf den Start nie verhindern."""
+    Jeder Fehler hier kommt mit Art und Stapel, ohne Meldungstext ins Protokoll (-> False): Ein Update darf den Start nie verhindern."""
     if not app:
         return False
     try:
@@ -701,7 +699,7 @@ def update_beim_start(daten: str, app) -> bool:
         from daten import update
         return update.art() == "still" and tausch_starten(daten, app)
     except Exception as e:                                  # auch Fehler beim Merken des Fehlers (geraet.json gesperrt)
-        print("Update beim Start:", type(e).__name__, flush=True)
+        protokoll.fehler("Update beim Start", e, drosseln=False)
         return False
 
 
@@ -765,7 +763,8 @@ def anschluss_lesen(daten: str) -> int:
 def _dienst_erstellen(server, daten: str, zugang: str):
     """Erstellt den Dienst auf 127.0.0.1, zuerst auf dem gemerkten Port (anschluss_lesen), ist der belegt, auf einem freien (server.erstellen
     öffnet die Datenbank dabei nur einmal).
-    Beim ersten Start (noch kein Merker) merkt er sich den Port, auf dem er läuft. -> (httpd, db) wie server.erstellen."""
+    Beim ersten Start (noch kein Merker) merkt er sich den Port, auf dem er läuft. Dazu einmal je Gerät die Automatik für einen schon gewählten
+    Ordner (ziele.ordner_bestand_umstellen). -> (httpd, db) wie server.erstellen."""
     # ausweichen positionell: Attrappen von server.erstellen in den Tests nehmen nur *a
     httpd, db = server.erstellen(daten, anschluss_lesen(daten), "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang, True)
     if not os.path.exists(os.path.join(daten, ANSCHLUSS)):
@@ -774,12 +773,14 @@ def _dienst_erstellen(server, daten: str, zugang: str):
                 f.write(str(httpd.server_address[1]))
         except OSError:                                     # ohne Merker starten; gemerkt wird beim nächsten Start
             pass
+    from routen.ziele import ordner_bestand_umstellen
+    ordner_bestand_umstellen(daten)
     return httpd, db
 
 
 def adresse(port: int, zugang: str) -> str:
     """Einstieg für das eigene Fenster: Der Dienst setzt daraufhin das Zugangs-Cookie und leitet auf / um."""
-    return f"http://127.0.0.1:{port}/?z={zugang}"
+    return f"http://127.0.0.1:{port}/?z={einmal.einmal_token(zugang)}"
 
 
 def ordner_schuetzen(daten: str) -> None:
@@ -893,7 +894,7 @@ def jetzt_installieren(daten: str, app: str, starten=_programm_starten) -> None:
         if tausch_starten(daten, app, starten):
             return
     except OSError as e:                                    # auch das Merken des Fehlers scheiterte: trotzdem neu starten
-        print("Installieren:", type(e).__name__, flush=True)
+        protokoll.fehler("Installieren", e, drosseln=False)
     starten([sys.executable], {k: v for k, v in os.environ.items() if k != UPDATE_TAUSCH})
 
 
@@ -912,7 +913,7 @@ def _lebenszeichen(daten: str) -> None:
             update.lebenszeichen(daten)                     # zuerst: ohne Lebenszeichen geht das Hilfsprogramm den Rückweg, „installiert“ wäre falsch
             update.installiert_melden(daten)
         except OSError as e:
-            print("Lebenszeichen:", type(e).__name__, flush=True)
+            protokoll.fehler("Lebenszeichen", e, drosseln=False)
 
 
 def startfehler_zeigen(text: str = STARTFEHLER) -> None:

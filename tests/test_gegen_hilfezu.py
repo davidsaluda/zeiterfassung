@@ -27,7 +27,7 @@ TRENNER = "·"                                       # zwischen Gruppentitel und
 # summary-Text im Bau: „Titel· 10 Fragen“ (Trenner und „ Fragen“ in eigenen span, Leerzeichen daher frei); seit 01.12.2026 bei einem Abschnitt „1 Frage“
 KOPF = re.compile(rf"^(.*?)\s*{re.escape(TRENNER)}\s*(\d+)\s*Fragen?$")
 
-HINWEIS_WOERTER = ("Bereich", "aufklappen")         # Satz oben: „Bereich antippen zum Aufklappen“
+HINWEIS_WOERTER = ("Bereich", "aufklappen")         # Satz oben: „Wähle einen Bereich zum Aufklappen“
 ZUSTAND_ALLE_ZU = "hilfe/alle-zu"
 QUELLE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HILFE_MJS = os.path.join(QUELLE, "werkzeuge", "pruefen", "zustaende", "hilfe.mjs")

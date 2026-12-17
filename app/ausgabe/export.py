@@ -22,6 +22,10 @@ TAGESSUMME = "Summe {}"                     # letzte Blockzeile eines Tages mit 
 HINWEIS_SPALTE = "hinweis"
 CSV_KOPF = {"dienststelle": "buero", "dienststelle_minuten": "buero_minuten"}
 BEFREIT_SPALTEN = ("dienstbefreiung", "dienstbefreiung_minuten")             # stundenweise Dienstbefreiung, nur wenn ein Tag sie hat (09.12.2026)
+# Monats-CSV: feste Spalten, damit zusammengeführte Monate nicht verrutschen (16.12.2026); kappzeit und hinweis stehen immer da (leer, wenn nichts),
+# und zwar hinten, damit die Grundspalten ihre bisherige Stelle behalten
+MONAT_SPALTEN = ("datum", "wochentag", "feiertag", "arbeitstag", "soll", "ho", "dienststelle", "kommen", "gehen", "pause", "art", "notiz", "attest",
+                 "aufgefuellt", "kappzeit", HINWEIS_SPALTE)
 
 
 def _kappzeit(db, t, zeitformat: str) -> dict:
@@ -59,7 +63,7 @@ def mit_befreit(felder: list, zeilen: list) -> list:
 
 
 def mit_hinweisen(zeilen: list, hinweise: dict) -> list:
-    """Zeilen von alle_tage, dazu „hinweis“ aus {Datum (ISO): Text} (dokument.hinweise_der_tage) an den Tagen, die einen haben. Nur für die CSV:
+    """Zeilen von alle_tage, dazu „hinweis“ aus {Datum (ISO): Text} (dokument.hinweise_alle_tage) an den Tagen, die einen haben. Nur für die CSV:
     die JSON-Form von alle_tage bleibt, wie sie ist."""
     return [{**z, HINWEIS_SPALTE: hinweise[z["datum"]]} if z["datum"] in hinweise else z for z in zeilen]
 
@@ -114,12 +118,11 @@ def _csv_tag(z: dict) -> list:
 
 
 def tage_csv_monat(zeilen: list) -> bytes:
-    """Tage eines Monats als CSV (Semikolon, mit BOM, Kopfzeile über CSV_KOPF; Tage mit Blöcken über _csv_tag); „arbeitstag“ wird zu ja/nein,
-    Texte werden gegen Formeln entschärft."""
+    """Tage eines Monats als CSV (Semikolon, mit BOM, Kopfzeile über CSV_KOPF; Tage mit Blöcken über _csv_tag); Spalten fest nach MONAT_SPALTEN,
+    nur die Dienstbefreiung hängt hinten an, wenn ein Tag sie hat (mit_befreit); „arbeitstag“ wird zu ja/nein, Texte werden gegen Formeln entschärft."""
     o = io.StringIO()
     w = csv.writer(o, delimiter=";", lineterminator="\r\n")
-    felder = mit_kappzeit(["datum", "wochentag", "feiertag", "arbeitstag", "soll", "ho", "dienststelle", "kommen", "gehen", "pause", "art", "notiz", "attest", "aufgefuellt"], zeilen)
-    felder = mit_hinweis(mit_befreit(felder, zeilen), zeilen)
+    felder = mit_befreit(list(MONAT_SPALTEN), zeilen)
     w.writerow([CSV_KOPF.get(f, f) for f in felder])
     for z in (x for tag in zeilen for x in _csv_tag(tag)):
         w.writerow([JA_NEIN[bool(z[f])] if f == "arbeitstag" and z[f] != "" else _csv_sicher(z.get(f, "")) for f in felder])
@@ -127,7 +130,7 @@ def tage_csv_monat(zeilen: list) -> bytes:
 
 
 # ---------------------------------------------------------------- Kalender (.ics)
-ICS_ARTEN = {"urlaub": "Erholungsurlaub", "angespart": "Angesparter Urlaub", "gleittag": "Gleittag", "krank": "Krank", "krank_attest": "Krank (mit Attest)",
+ICS_ARTEN = {"urlaub": "Erholungsurlaub", "angespart": "Angesparter Urlaub", "gleittag": "Gleittag", "krank": "Krank", "krank_attest": "Krank mit Attest",
              "familientag": "Familientag", "elternzeit": "Elternzeit", "freizeit": "Freizeitausgleich", "sonderurlaub_tag": "Sonderurlaub", "kind_krank": "Kind krank",
              "dienstbefreiung_tag": "Dienstbefreiung"}
 ICS_UID_ALT = {"Erholungsurlaub": "urlaub", "Angesparter Urlaub": "urlaub"}   # UID-Teil wie vor der Umbenennung 30.11.2026: erneuter Import ersetzt statt doppelt

@@ -12,6 +12,8 @@ const wiederhergestelltText = r => `Wiederhergestellt: ${tage(r.tage)}.${uhrBeen
 const ZSICH_FASSUNGEN = ["android", "browser"];                       // nur dort gibt es /api/handysicherung
 const WH_ARTEN_DB = ".db,application/octet-stream", WH_ARTEN_ALLE = ".db,.zsich,application/octet-stream", WH_ZSICH = ".zsich";
 const HANDY_DB_TITEL = "Datenbank als Datei";                      // trennt in „Sichern“ die verschlüsselte Sicherung von der Datei .db
+// Der Cloud-Ordner der Sicherung ist zugleich das Ziel des Synchronisierens (mobil/README, gemeinsames Ziel); die Karte sagt es (Abnahme 16.12.2026)
+const HANDY_ORDNER_SYNC = "Derselbe Ordner dient auch zum Synchronisieren mit deinen anderen Geräten.";
 const HANDY_ZIEL_TITEL = "Sicherung aus dem Ziel";                   // Teil der Karte „Wiederherstellen“, kein zweites „… wiederherstellen“
 const DATUM_BINDESTRICH = /(\d)-(?=\d)/g;                            // Bindestrich zwischen Ziffern: im Dateinamen nicht umbrechen (U+2011)
 const WH_LABEL_DB = "Sicherungsdatei von diesem Gerät (.db)", WH_LABEL_ALLE = "Sicherungsdatei (.db oder .zsich)";
@@ -37,26 +39,31 @@ const PAPIERKORB_LOESCHEN = "Endgültig löschen";
 const PAPIERKORB_LOESCHEN_JA = "Eintrag endgültig löschen";       // Knopf der Rückfrage: Verb und Gegenstand (U23)
 const PAPIERKORB_GELOESCHT = "Eintrag vom {datum} endgültig gelöscht.";
 const PAPIERKORB_LOESCHEN_FRAGE = "Eintrag vom {datum} endgültig löschen?\n\nDer Eintrag verschwindet aus dem Papierkorb. Das lässt sich nicht rückgängig machen.";
+// Am Handy über die Freigabe der Windows-App (FERN) gibt es keine Sicherungsdatei (wie routen_sicherung.SICHERUNG_NUR_AM_RECHNER)
+const SICHERUNG_NUR_AM_RECHNER = "Sicherungsdateien gibt es nur am Rechner, in der App dort.";
 // Seite „Sicherung“ in der Reihenfolge der Tätigkeit (U4, 10.12.2026): drei Karten Sichern, Wiederherstellen, Prüfen. Die verschlüsselte Sicherung
 // (Handy, Web-App) setzt handySicherung als Teile in die Karten Sichern und Wiederherstellen; „App prüfen“ steht hinter „Erweitert“.
+// Mit verschlüsselter Sicherung (ZSICH_FASSUNGEN) stehen die Karten verdeckt hinter einer Ladeanzeige, bis sichInfo ihren Teil eingesetzt hat: Sonst
+// sprang die Seite nach etwa 1 s von der allgemeinen auf die Android-Karte, und ein Tipp traf ein anderes Element (Abnahme 16.12.2026).
 function seiteSicherung() {
   window.nachher = () => { sichInfo(); papierkorbLaden(); };
-  return `<div class="card" id="sichern-karte"><h2>Sichern</h2>
+  const verdeckt = ZSICH_FASSUNGEN.includes(PLATTFORM) ? " hidden" : "";
+  return `${verdeckt ? `<div class="lade" id="sich-lade" role="status" aria-busy="true" aria-label="Lädt …"></div>` : ""}<div class="card" id="sichern-karte"${verdeckt}><h2>Sichern</h2>
       <p class="hinweis" id="sich-db">Die komplette Datenbank (alle Tage, Urlaub, Regeln, Einstellungen) als Datei. Damit lässt sich alles wiederherstellen.</p>
-      <div class="knoepfe"><a class="btn prim" id="sich-dl" href="api/sicherung">Sicherung herunterladen</a></div>
+      ${FERN ? `<p class="hinweis">${SICHERUNG_NUR_AM_RECHNER}</p>` : `<div class="knoepfe"><a class="btn prim" id="sich-dl" href="api/sicherung">Sicherung herunterladen</a></div>`}
       <div id="sich-info"></div></div>
-    <div class="card" id="wiederherstellen-karte"><h2>Wiederherstellen</h2>
+    <div class="card" id="wiederherstellen-karte"${verdeckt}><h2>Wiederherstellen</h2>
       <p class="hinweis">Ersetzt alle Einträge und Einstellungen durch den Stand einer Sicherung. Der jetzige Stand wird vorher automatisch gesichert.</p>
       ${FERN ? `<p class="hinweis">Wiederherstellen geht nur am Rechner, in der App dort.</p>` : `<p class="hinweis" id="wh-zsich" hidden>${WH_ZSICH_TEXT}</p>
       <label for="wh-datei" id="wh-label">${WH_LABEL_DB}</label>
       <input type="file" id="wh-datei" accept="${WH_ARTEN_DB}" hidden data-wechsel="dateiNameZeigen">
       <div class="knoepfe dateiwahl"><button type="button" ${kl("dateiWaehlen")}>Datei auswählen</button><span id="wh-name">keine Datei gewählt</span></div>
-      <label for="wh-pw" class="wh-pw" hidden>Passwort der Sicherung</label><input type="password" id="wh-pw" class="wh-pw" autocomplete="current-password" hidden>
+      ${pwForm(`<label for="wh-pw" class="wh-pw" hidden>Passwort der Sicherung</label><input type="password" id="wh-pw" class="wh-pw" autocomplete="current-password" hidden>`)}
       <div class="knoepfe"><button class="gef" ${kl("wiederherstellen")}>Wiederherstellen …</button></div>`}
       <div id="wh-fehler"></div>
       <div id="wh-davor"></div>
       <p class="hinweis">Exporte (PDF, Excel, CSV) enthalten nur die Tage, keine Einstellungen. Sie lassen sich hier nicht einspielen.</p></div>
-    <div class="card" id="pruefen-karte"><h2>Prüfen</h2>
+    <div class="card" id="pruefen-karte"${verdeckt}><h2>Prüfen</h2>
       <h3 class="unter">Daten prüfen</h3>
       <p class="hinweis">Sucht in allen Tagen nach Unstimmigkeiten: Gehen vor Kommen, Urlaub und Arbeitszeit am selben Tag, ${modulAn("stempel") ? PRUEFEN_LAUFENDE_UHR : ""}Arbeitszeit an Feiertagen, mehr Urlaub als Anspruch. Die Prüfung ändert nichts.</p>
       <div class="knoepfe"><button id="pruefen-knopf" ${kl("datenPruefen")}>Daten prüfen</button></div>
@@ -178,16 +185,19 @@ async function papierkorbLoeschen(id, datum, knopf) {
 // Zeigt die Ladezeile (W1) im Meldungsfeld einer Karte.
 function wartenZeigen(box) { box.innerHTML = `<p class="hinweis" role="status">${SICHERUNG_WARTEN}</p>`; }
 // Ersetzt alle Daten durch eine gewählte Sicherungsdatei (höchstens 5 MB), nach Rückfrage. Den alten Stand sichert die App vorher.
+// Erst prüft der Dienst die Datei (pruefen: true, ersetzt nichts): Eine falsche Datei meldet er, bevor die App „Alles ersetzen?“ fragt.
 // Eine verschlüsselte Sicherung (.zsich) geht mit Passwort an handyWiederDatei (eine Dateiwahl für beide, U4).
 async function wiederherstellen() {
   const box = $("#wh-fehler"), datei = $("#wh-datei").files[0]; box.innerHTML = "";
   if (istZsich(datei)) return handyWiederDatei();
   if (!datei) { box.innerHTML = meldung("Erst eine Sicherungsdatei wählen."); return; }
   if (datei.size > 5 * 1024 * 1024) { box.innerHTML = meldung("Die Datei ist zu groß (höchstens 5 MB)."); return; }
+  const daten = await dateiVorpruefen(box, datei, "/sicherung/wiederherstellen");
+  if (daten === null) return;
   if (!(await frage(`Alle Einträge und Einstellungen ersetzen?\n\nDatei: „${dateiNameAmStueck(datei.name)}“\n\n${WIEDERHERSTELLEN_FOLGEN}`, SICHERUNG_ERSETZEN_JA, true))) return;
   wartenZeigen(box);
   try {
-    const r = await api("POST", "/sicherung/wiederherstellen", {bestaetigt: true, daten: await dateiBase64(datei)});
+    const r = await api("POST", "/sicherung/wiederherstellen", {bestaetigt: true, daten});
     seitenCacheLeeren();
     nachDemLaden(wiederhergestelltText(r));
   } catch (e) { box.innerHTML = meldung(e.message); }
@@ -210,15 +220,21 @@ async function sichInfo() {
     const i = await api("GET", "/sicherung/info");
     davor = i.davor;
     html += nachtFehler(i.nacht_fehler) + probeZeile(i.probe);
-    if (ZSICH_FASSUNGEN.includes(i.plattform)) handySicherung();
+    if (ZSICH_FASSUNGEN.includes(i.plattform)) await handySicherung();
   } catch (e) {}
+  sicherungAufdecken();
   html += `<div class="zeile"><span>Zuletzt von Hand gesichert (dieses Gerät)</span><b>${zeit(speicher.l("ho_gesichert", ""))}</b></div>`;
   if ($("#sich-info")) $("#sich-info").innerHTML = html;
-  if ($("#wh-davor")) $("#wh-davor").innerHTML = davor ? `<div class="zeile"><span class="bez">Stand vor dem letzten Wiederherstellen<small>${esc(zeit(davor.zeit))}</small></span>
+  if ($("#wh-davor")) $("#wh-davor").innerHTML = davor && !FERN ? `<div class="zeile"><span class="bez">Stand vor dem letzten Wiederherstellen<small>${esc(zeit(davor.zeit))}</small></span>
     <a class="btn" href="api/sicherung/davor/${encodeURIComponent(davor.name)}">Herunterladen</a></div>` : "";
 }
 
 const HANDY_RHYTHMUS = [["taeglich", "täglich"], ["woechentlich", "wöchentlich"], ["aenderung", "bei jeder Änderung"]];
+// Deckt die Karten der Seite Sicherung auf und nimmt die Ladeanzeige weg (seiteSicherung); ohne verdeckte Karten ändert es nichts.
+function sicherungAufdecken() {
+  $("#sich-lade")?.remove();
+  document.querySelectorAll("#sichern-karte,#wiederherstellen-karte,#pruefen-karte").forEach(k => { k.hidden = false; });
+}
 // Setzt die Teile „name“ (html, mehrere Elemente) als direkte Kinder vor das Element vor und ersetzt dort die alten Teile desselben Namens.
 // Direkte Kinder der Karte, weil die Ränder am Handy nur für sie gelten (.card>…); getippte Eingaben der übrigen Karte bleiben stehen.
 function teilSetzen(vor, name, html) {
@@ -238,7 +254,7 @@ async function handySicherung(stand, hinweis) {
   if (!$("#sich-db")) return;
   teilSetzen($("#sich-db"), "handy", handySichernHtml(s, hinweis));
   teilSetzen($("#wh-davor"), "ziel", handyZielHtml(s));
-  $("#sich-dl").classList.remove("prim");                          // Hauptknopf der Karte ist dann „Jetzt sichern“
+  $("#sich-dl")?.classList.remove("prim");                          // Hauptknopf der Karte ist dann „Jetzt sichern“
   if (ZSICH_FASSUNGEN.includes(s.plattform)) zsichErlauben();
 }
 // Teil der Karte „Sichern“: Ziel, letzte Sicherung, Automatik, Aufbewahren, Passwort, „Jetzt sichern“; darunter folgt die Datenbank als Datei.
@@ -255,15 +271,15 @@ function handySichernHtml(s, hinweis) {
       <div class="zeile"><span class="bez">Letzte Sicherung${s.geprueft && l && l.ok && s.geprueft !== l.zeit ? `<small>zuletzt geprüft ${esc(zeitpunktText(s.geprueft))}, nichts Neues</small>` : l && !l.ok ? "<small>fehlgeschlagen</small>" : ""}</span><b>${esc(letzte)}</b></div>
       ${l && !l.ok ? meldung(l.fehler) : ""}
       <div class="zeile"><span>Sicherungen im Ziel</span><b>${s.sicherungen.length}</b></div>
-      ${s.plattform === "android" ? `<div class="knoepfe"><a class="btn" href="zeiterfassung://ordner">${s.ziel.eingerichtet ? "Anderen Ordner wählen" : "Cloud-Ordner wählen"}</a></div><p class="hinweis">Es öffnet sich die Ordnerauswahl deines Geräts. Wähle dort einen Ordner in Google Drive (oder einen anderen Ordner). Die App darf nur in diesen einen Ordner schreiben.</p>` : ""}
+      ${s.plattform === "android" ? `<div class="knoepfe"><a class="btn" href="zeiterfassung://ordner">${s.ziel.eingerichtet ? "Anderen Ordner wählen" : "Cloud-Ordner wählen"}</a></div><p class="hinweis">Es öffnet sich die Ordnerauswahl deines Geräts. Wähle dort einen Ordner in Google Drive (oder einen anderen Ordner). Die App darf nur in diesen einen Ordner schreiben.${modulAn("abgleich") ? " " + HANDY_ORDNER_SYNC : ""}</p>` : ""}
       ${imBrowser ? "" : `<div class="zeile"><span>Automatisch sichern</span><input type="checkbox" ${s.auto ? "checked" : ""}${s.passwort ? "" : " disabled"} data-wechsel="handyAuto" aria-label="Automatisch sichern"></div>
       <label for="hs-rhythmus">Wie oft</label><select id="hs-rhythmus" data-wechsel="handyRhythmus">${HANDY_RHYTHMUS.map(([w, n]) => `<option value="${w}"${w === s.rhythmus ? " selected" : ""}>${n}</option>`).join("")}</select>`}
       <label for="hs-behalten">Aufbewahren</label><select id="hs-behalten" data-wechsel="handyBehalten">${[3, 7, 14, 30].concat([3, 7, 14, 30].includes(s.behalten) ? [] : [s.behalten]).sort((a, b) => a - b).map(n => `<option value="${n}"${n === s.behalten ? " selected" : ""}>die letzten ${n} Sicherungen</option>`).join("")}</select>
       <h3 class="unter">Passwort der Sicherung</h3>
       <p class="hinweis"><b>Ohne dieses Passwort ist die Sicherung nicht lesbar.</b> Es wird nirgends gespeichert. Ein vergessenes Passwort kann niemand auslesen. Du kannst aber jederzeit ein neues festlegen; ältere Sicherungen öffnet weiter nur das alte. Bewahre es getrennt vom Handy auf, zum Beispiel in einem Passwort-Tresor.</p>
       <div class="zeile"><span>Passwort</span><b>${s.passwort ? "festgelegt" : "noch keines"}</b></div>
-      <label for="hs-pw1">${s.passwort ? "Neues Passwort" : "Passwort"} (mindestens ${SYNC_PASSWORT_MIN} Zeichen)</label><input type="password" id="hs-pw1" autocomplete="current-password">
-      <label for="hs-pw2">Passwort wiederholen</label><input type="password" id="hs-pw2" autocomplete="current-password">
+      ${pwForm(`<label for="hs-pw1">${s.passwort ? "Neues Passwort" : "Passwort"} (mindestens ${SYNC_PASSWORT_MIN} Zeichen)</label><input type="password" id="hs-pw1" autocomplete="current-password">`)}
+      ${pwForm(`<label for="hs-pw2">Passwort wiederholen</label><input type="password" id="hs-pw2" autocomplete="current-password">`)}
       <div class="knoepfe"><button ${kl("handyPasswort")}>${s.passwort ? "Passwort ändern" : "Passwort festlegen"}</button></div>
       ${s.passwort ? `<p class="hinweis">Nach einer Änderung gilt das neue Passwort für neue Sicherungen. Ältere Sicherungen öffnet weiter das alte Passwort.</p>` : ""}
       <div id="hs-pw-meldung" role="status"></div>
@@ -279,7 +295,7 @@ function handyZielHtml(s) {
   return `<h3 class="unter">${HANDY_ZIEL_TITEL}</h3>
       <p class="hinweis">Ersetzt alle Einträge und Einstellungen. Der jetzige Stand wird vorher automatisch gesichert.</p>
       ${wahl ? `<label for="hs-datei">Sicherung</label><select id="hs-datei">${wahl}</select>
-      <label for="hs-pw3">Passwort der Sicherung (nur nötig bei Sicherungen von einem anderen Gerät oder mit einem früheren Passwort)</label><input type="password" id="hs-pw3" autocomplete="current-password">
+      ${pwForm(`<label for="hs-pw3">Passwort der Sicherung (nur nötig bei Sicherungen von einem anderen Gerät oder mit einem früheren Passwort)</label><input type="password" id="hs-pw3" autocomplete="current-password">`)}
       <div class="knoepfe"><button class="gef" ${kl("handyWieder")}>Aus Sicherung wiederherstellen …</button></div>` : `<p class="hinweis">Im Ziel liegt noch keine Sicherung.</p>`}
       <div id="hs-wh-meldung"></div>`;
 }
@@ -312,7 +328,9 @@ async function handyPasswort() {
   if (a.length < SYNC_PASSWORT_ALT_MIN) { formFehler(box, `Das Passwort braucht mindestens ${SYNC_PASSWORT_MIN} Zeichen.`, {feld: $("#hs-pw1")}); return; }
   if (a !== b) { formFehler(box, "Die beiden Eingaben sind verschieden.", {feld: $("#hs-pw2")}); return; }
   wartenZeigen(box);
-  try { await handySicherung(await api("POST", "/handysicherung/passwort", {passwort: a, belege: await netzBelege(a)})); syncKarte(); $("#hs-pw-meldung").innerHTML = `<p class="hinweis">Passwort gespeichert. Bitte jetzt an einem sicheren Ort notieren.</p>`; }
+  try { await handySicherung(await api("POST", "/handysicherung/passwort", {passwort: a, belege: await netzBelege(a)})); syncKarte();
+    // die Karte ist neu gezeichnet, die Rolllage sprang dabei: zur Bestätigung rollen, sonst sieht man keine Rückmeldung (Abnahme 16.12.2026)
+    $("#hs-pw-meldung").innerHTML = `<p class="hinweis">Passwort festgelegt. Notiere es jetzt an einem sicheren Ort.</p>`; $("#hs-pw-meldung").scrollIntoView({block: "center"}); }
   catch (e) { formFehler(box, e.message); }
 }
 // Stellt aus einer Sicherung im Ziel wieder her, nach Rückfrage. Das Passwort braucht es nur bei fremden Geräten oder altem Passwort.
@@ -327,14 +345,28 @@ async function handyWieder() {
   } catch (e) { box.innerHTML = meldung(e.message); }
 }
 
-// Stellt aus einer gewählten Sicherungsdatei (.zsich, höchstens 5 MB) mit Passwort wieder her, nach Rückfrage (aus wiederherstellen, eine Dateiwahl).
+// Liest die Datei und lässt sie vom Dienst unter pfad prüfen (pruefen: true, ersetzt nichts), bevor die App „Alles ersetzen?“ fragt; mehr: weitere
+// Felder (Passwort). Rückgabe: die Datei als Base64 oder null, dann steht die Meldung in box.
+async function dateiVorpruefen(box, datei, pfad, mehr = {}) {
+  wartenZeigen(box);
+  try {
+    const daten = await dateiBase64(datei);
+    await api("POST", pfad, {pruefen: true, daten, ...mehr});
+    box.innerHTML = "";
+    return daten;
+  } catch (e) { box.innerHTML = meldung(e.message); return null; }
+}
+// Stellt aus einer gewählten Sicherungsdatei (.zsich, höchstens 5 MB) mit Passwort wieder her, nach Prüfung und Rückfrage (aus wiederherstellen, eine Dateiwahl).
+// Die Prüfung liest nur den Kopf und ob ein Passwort nötig ist (sicherung.vorpruefen); ein falsches Passwort meldet erst das Wiederherstellen.
 async function handyWiederDatei() {
   const box = $("#wh-fehler"), datei = $("#wh-datei").files[0]; box.innerHTML = "";
   if (datei.size > 5 * 1024 * 1024) { box.innerHTML = meldung("Die Datei ist zu groß (höchstens 5 MB)."); return; }
+  const passwort = $("#wh-pw").value, daten = await dateiVorpruefen(box, datei, "/handysicherung/wiederherstellen", {passwort});
+  if (daten === null) return;
   if (!(await frage(`Alle Einträge und Einstellungen ersetzen?\n\nDatei: „${dateiNameAmStueck(datei.name)}“\n\n${WIEDERHERSTELLEN_FOLGEN}`, SICHERUNG_ERSETZEN_JA, true))) return;
   wartenZeigen(box);
   try {
-    const r = await api("POST", "/handysicherung/wiederherstellen", {bestaetigt: true, daten: await dateiBase64(datei), passwort: $("#wh-pw").value});
+    const r = await api("POST", "/handysicherung/wiederherstellen", {bestaetigt: true, daten, passwort});
     seitenCacheLeeren();
     nachDemLaden(wiederhergestelltText(r));
   } catch (e) { box.innerHTML = meldung(e.message); }

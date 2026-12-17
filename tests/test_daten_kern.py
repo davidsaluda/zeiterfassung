@@ -395,6 +395,62 @@ class AlteVermerkSpalten(Basis):
         self.assertFalse({"vermerk", "geprueft"} & set(wert))
 
 
+class UhrSatzUmstellung(Basis):
+    """Update mit laufender Uhr (Sync-Format 13, 16.12.2026): Der Start schreibt den Satz stempel_laufend bzw. löscht ungültige Uhr-Sätze
+    nur nach einer Sicherung „vor-umstellung-…“ mit dem Stand davor; ohne solche Umstellung keine Kopie."""
+
+    def alter_stand(self, uhr=True, satz=None):
+        """Datenbank wie aus der Fassung vor Format 13: ein Tag, auf Wunsch eine heute laufende Uhr (nur Tabelle) und ein roher Uhr-Satz."""
+        pfad = Db(self.pfad()).pfad
+        with contextlib.closing(sqlite3.connect(pfad)) as c, c:
+            c.execute("INSERT INTO tag (datum, ho) VALUES ('2026-12-14', 480)")
+            if uhr:
+                c.execute("INSERT INTO stempel (id,art,start) VALUES (1,'ho',?)", (datetime.now().replace(second=0, microsecond=0).isoformat(timespec="seconds"),))
+            if satz is not None:
+                c.execute("INSERT INTO meta (k,v) VALUES (?,?)", (stempel.UHR_META, satz))
+        return pfad
+
+    def satz(self, pfad):
+        """Wert von stempel_laufend in der Datei pfad oder None."""
+        r = roh(pfad, "SELECT v FROM meta WHERE k=?", stempel.UHR_META)
+        return r[0][0] if r else None
+
+    def test_satz_nachtragen_sichert_vorher(self):
+        pfad = self.alter_stand()
+        Db(pfad)
+        self.assertIsNotNone(self.satz(pfad))
+        self.assertEqual(len(kopien(pfad)), 1)
+        self.assertIsNone(self.satz(os.path.join(os.path.dirname(pfad), "sicherung", kopien(pfad)[0])))   # die Kopie ist der Stand davor
+        Db(pfad)
+        self.assertEqual(len(kopien(pfad)), 1)                                              # zweiter Start: Satz da, keine weitere Kopie
+
+    def test_ungueltiger_satz_sichert_vorher(self):
+        pfad = self.alter_stand(uhr=False, satz="kaputt")
+        Db(pfad)
+        self.assertIsNone(self.satz(pfad))
+        self.assertEqual(len(kopien(pfad)), 1)
+        self.assertEqual(self.satz(os.path.join(os.path.dirname(pfad), "sicherung", kopien(pfad)[0])), "kaputt")
+
+    def test_ungueltiger_satz_bei_laufender_uhr_wird_ersetzt(self):
+        pfad = self.alter_stand(satz="kaputt")
+        Db(pfad)
+        self.assertTrue(stempel.satz_gueltig(self.satz(pfad)))
+        self.assertEqual(len(kopien(pfad)), 1)
+
+    def test_ohne_uhr_keine_sicherung(self):
+        pfad = self.alter_stand(uhr=False)
+        Db(pfad)
+        self.assertEqual(kopien(pfad), [])
+
+    def test_alte_uhr_ohne_satz_keine_sicherung(self):
+        # eine Uhr von gestern bekommt keinen Satz (Db._uhr_satz_faellig), also ändert sich nichts
+        pfad = self.alter_stand(uhr=False)
+        with contextlib.closing(sqlite3.connect(pfad)) as c, c:
+            c.execute("INSERT INTO stempel (id,art,start) VALUES (1,'ho',?)", ((datetime.now() - timedelta(days=2)).replace(microsecond=0).isoformat(),))
+        Db(pfad)
+        self.assertEqual((kopien(pfad), self.satz(pfad)), ([], None))
+
+
 class SyncNeueFelder(Basis):
     """Format 5 (rechenkern.md 0, R4, R4b, funktionen.md 0.2): Namen der freien Tage und Stunden je Tag wandern in der Synchronisierung mit.
     Dateien älterer Geräte (bis Format 4) tragen sie nicht: Dann gelten Name "" und "" (wie kommen/gehen/pause bei Format 1). Vermerk und geprüft am Tag
@@ -427,9 +483,9 @@ class SyncNeueFelder(Basis):
         self.assertEqual(db.abschnitte()[0].tagesminuten, "Mo:480,Di:360,Mi:240")
 
     def test_format_11(self):
-        # rechenkern.md 0: Geräte mit Format 10 bis 3 melden „bitte aktualisieren“ statt „ungültig“ (6: Unterschrift des Monatsnachweises, 7: Resturlaub behalten und Kappung der Gleitzeit, Zusatzurlaub, 8: Einträge je Tag, 9: Kürzung bei Elternzeit, 10: ignorierte Befunde von „Daten prüfen“, 11: Pause von Hand 0 je Eintrag, 12: Dienstbefreiung)
-        self.assertEqual(self.sync.FORMAT, 12)
-        self.assertEqual(json.loads(self.sync.paket(self.a))["format"], 12)
+        # rechenkern.md 0: Geräte mit Format 10 bis 3 melden „bitte aktualisieren“ statt „ungültig“ (6: Unterschrift des Monatsnachweises, 7: Resturlaub behalten und Kappung der Gleitzeit, Zusatzurlaub, 8: Einträge je Tag, 9: Kürzung bei Elternzeit, 10: ignorierte Befunde von „Daten prüfen“, 11: Pause von Hand 0 je Eintrag, 12: Dienstbefreiung, 13: laufende Stempeluhr)
+        self.assertEqual(self.sync.FORMAT, 13)
+        self.assertEqual(json.loads(self.sync.paket(self.a))["format"], 13)
 
     def test_felder_wandern_mit(self):
         # Weg 3 auf B: Mi 03.09.2025 (kein Feiertag) Soll 240 = Mi 4 Stunden. Ginge tagesminuten verloren, rechnete B Weg 2: 18 h × 60 / 3 Tage = 360.
@@ -655,8 +711,8 @@ class KonfigNeueRegeln(Basis):
         self.assertEqual(konfig.pruefen({"module_aus": ["kind_krank", "monatsnachweis", "sonderurlaub"]})["module_aus"],
                          [m for m in konfig.MODULE if m in ("kind_krank", "monatsnachweis", "sonderurlaub")])
         for name, p in konfig.PROFILE_FEST.items():                                          # ab Werk in allen mitgelieferten Profilen an
-            with self.subTest(profil=name):
-                self.assertFalse({"sonderurlaub", "kind_krank", "dienstbefreiung", "monatsnachweis"} & set(p["werte"]["module_aus"]))
+            with self.subTest(profil=name):                                                  # Monatsnachweis nur bei „Nur Büro“ (MonatsnachweisNurBuero)
+                self.assertFalse({"sonderurlaub", "kind_krank", "dienstbefreiung"} & set(p["werte"]["module_aus"]))
 
     def test_feiertag_namen_gleich_feiertage(self):
         # alle Namen, die feiertage._feiertage in irgendeinem Bundesland und Jahr liefert (Frauentag in MV erst ab 2023), plus Mariä Himmelfahrt (Bayern-Schalter)
@@ -1805,14 +1861,14 @@ class Vorlagen(Basis):
     def test_werte_nur_zeiterfassung(self):
         p = konfig.PROFILE_FEST[self.NUR_ZEIT]
         self.assertEqual(p["werte"], {**konfig.STANDARD, "ho_modus": "ohne", "fasching_std": None, "heiligabend_frei": False, "silvester_frei": False,
-                                      "module_aus": ["horest", "familientage", "angespart"]})
+                                      "module_aus": ["horest", "familientage", "angespart", "monatsnachweis"]})
         self.assertEqual(p["beschreibung"], "Arbeitszeit, Urlaub und Gleitzeit. Ohne Homeoffice-Grenze.")
         self.assertFalse(p["voreinstellung"])
 
     def test_werte_mit_grenze(self):
         p = konfig.PROFILE_FEST[self.MIT_GRENZE]
         self.assertEqual(p["werte"], {**konfig.STANDARD, "fasching_std": None, "heiligabend_frei": False, "silvester_frei": False,
-                                      "module_aus": ["familientage", "angespart"]})
+                                      "module_aus": ["familientage", "angespart", "monatsnachweis"]})
         self.assertEqual((p["werte"]["ho_modus"], p["werte"]["ho_grenze"]), ("grenze", 80))
         self.assertEqual(p["beschreibung"], "Arbeitszeit, Urlaub und Gleitzeit. Mit Homeoffice-Grenze, Quote und Spielraum.")
         self.assertFalse(p["voreinstellung"])
@@ -2022,6 +2078,67 @@ class EinstellungNamenInDerOberflaeche(unittest.TestCase):
             with self.assertRaises(konfig.KonfigFehler) as f:
                 konfig.pruefen({schluessel: 99999})
             self.assertTrue(str(f.exception).startswith(konfig.EINSTELLUNG_NAMEN[schluessel] + ":"))
+
+
+class MonatsnachweisNurBuero(Basis):
+    """Entscheidung des Entwicklers 16.12.2026: Modul Monatsnachweis ab Werk nur im Profil „Nur Büro“. Ältere Regeln (ohne die Kennung
+    konfig.MONATSNACHWEIS_UMGESTELLT) schalten es beim Laden einmal aus, wenn das gewählte Profil nicht „Nur Büro“ ist; nur im Speicher,
+    damit ein späteres Wiedereinschalten auf einem anderen Gerät im Sync gewinnt."""
+    MODUL = "monatsnachweis"
+
+    def _alt(self, module_aus=()):
+        """Regeln einer älteren Fassung: ohne die Kennung, Monatsnachweis an (module_aus wie angegeben)."""
+        return {**{k: v for k, v in konfig.STANDARD.items() if k != konfig.MONATSNACHWEIS_UMGESTELLT}, "module_aus": list(module_aus)}
+
+    def _laden(self, werte, profil=""):
+        """Legt die Regeln als alte Fassung in einer neuen Datenbank ab (wahlweise mit gewähltem Profil), lädt sie und gibt die Datenbank zurück."""
+        db = Db(self.pfad())
+        db.meta_setzen("konfig", json.dumps({"versionen": [{"ab": konfig.BEGINN, "werte": werte}]}))
+        if profil:
+            db.meta_setzen(konfig.PROFIL_WAHL, profil)
+        konfig.laden(db)
+        return db
+
+    def test_profile_ab_werk(self):
+        for name, p in konfig.PROFILE_FEST.items():
+            with self.subTest(profil=name):
+                self.assertEqual(self.MODUL in p["werte"]["module_aus"], name != konfig.profil_nur_buero.NAME)
+
+    def test_eingebaute_regeln_ohne_monatsnachweis(self):
+        self.assertIn(self.MODUL, konfig.STANDARD["module_aus"])
+
+    def test_alte_regeln_ohne_profil_aus(self):
+        db = self._laden(self._alt(["gleittage"]))
+        self.assertEqual(konfig.CFG["module_aus"], [m for m in konfig.MODULE if m in ("gleittage", self.MODUL)])
+        self.assertIs(konfig.CFG[konfig.MONATSNACHWEIS_UMGESTELLT], True)
+        self.assertNotIn(konfig.MONATSNACHWEIS_UMGESTELLT, db.meta_lesen("konfig"))   # nur im Speicher, nicht als eigene Änderung gespeichert
+
+    def test_alte_regeln_anderes_profil_aus(self):
+        self._laden(self._alt(), konfig.profil_mit_grenze.NAME)
+        self.assertIn(self.MODUL, konfig.CFG["module_aus"])
+
+    def test_alte_regeln_nur_buero_bleibt_an(self):
+        self._laden(self._alt(), konfig.profil_nur_buero.NAME)
+        self.assertNotIn(self.MODUL, konfig.CFG["module_aus"])
+
+    def test_alte_regeln_kein_homeoffice_ohne_profil_bleibt_an(self):
+        # „Nur Büro“ ist ab Werk nicht aktiv und damit beim ersten Start kaum wählbar; wer es später angewendet hat, hat ho_modus „kein“
+        self.assertEqual(konfig.HO_NUR_BUERO, konfig.PROFILE_FEST[konfig.profil_nur_buero.NAME]["werte"]["ho_modus"])
+        self._laden({**self._alt(), "ho_modus": konfig.HO_NUR_BUERO})
+        self.assertNotIn(self.MODUL, konfig.CFG["module_aus"])
+
+    def test_wieder_eingeschaltet_bleibt_an(self):
+        db = self._laden(self._alt())
+        konfig.aendern({"module_aus": []}, "rueckwirkend")
+        konfig.speichern(db)
+        for _ in range(2):
+            konfig.laden(db)
+            self.assertNotIn(self.MODUL, konfig.CFG["module_aus"])
+
+    def test_kennung_nur_true(self):
+        with self.assertRaises(konfig.KonfigFehler):
+            konfig.pruefen({konfig.MONATSNACHWEIS_UMGESTELLT: False})
+        self.assertEqual(konfig.pruefen({konfig.MONATSNACHWEIS_UMGESTELLT: False}, True), {})
 
 
 if __name__ == "__main__":

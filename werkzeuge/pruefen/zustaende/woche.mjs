@@ -82,7 +82,7 @@ export const DEMO_WOCHE = [
   ["woche/wochenziel", "woche", `const b = document.querySelector("#inhalt .wz[role=progressbar]");
     if (!b || !b.getAttribute("aria-valuetext") || !b.querySelector(".wz-marke") || b.closest(".card").querySelector(".wz-satz")) throw new Error("Wochenziel fehlt oder alter Satz da");
     const k = document.querySelector("#inhalt #woche-karte"), text = document.querySelector("#inhalt").innerText;
-    if (!k || k !== b.closest(".card") || !k.innerText.includes("Saldo der Woche")) throw new Error("Karte „Diese Woche“ fehlt");
+    if (!k || k !== b.closest(".card") || !k.innerText.includes("Saldo der ganzen Woche")) throw new Error("Karte „Diese Woche“ fehlt");
     if (/Soll bis heute|Saldo bis|Am Anfang der Woche|In dieser Woche/.test(text) || [...document.querySelectorAll("#inhalt h2")].some(h => /^(Heute,|Gleitzeit-Konto|Freizeitkonto)/.test(h.innerText)))
       throw new Error("Teile, die nicht zur Woche gehören, noch da");
     if (k.getBoundingClientRect().width < k.parentElement.getBoundingClientRect().width - 40) throw new Error("Karte „Diese Woche“ nicht in voller Breite");
@@ -128,6 +128,11 @@ export const DEMO_WOCHE = [
     if (document.querySelectorAll("#inhalt .tag.sammel").length !== 1) throw new Error("Wochenende nicht als eine Zeile");
     const e = document.querySelector("#inhalt .woche-erklaerung"); if (!e || e.open) throw new Error("Erklärung nicht einklappbar oder schon offen");
     e.querySelector("summary").click(); await __ruhig(); e.scrollIntoView({block: "center"});`],
+  // Entscheidung des Entwicklers 16.12.2026: eine Woche ganz vor dem Erfassungsbeginn zeigt den Satz über den Tagen statt Karte und Verlauf
+  ["woche/vor-beginn", "woche", `history.replaceState(history.state, "", zeitAdresse("woche", (heute.getFullYear() - 5) + "-03-04")); await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (!document.querySelector("#inhalt .tag[data-d]")) throw new Error("Tage zum Nachtragen fehlen");
+    if (document.querySelector("#woche-karte, #inhalt .gz-verlauf")) throw new Error("Kennzahlen vor dem Erfassungsbeginn");`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("woche")];

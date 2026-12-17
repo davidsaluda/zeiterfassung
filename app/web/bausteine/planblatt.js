@@ -2,8 +2,9 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Planen-Blatt mit Monats-Raster für „Urlaub planen“ (Seite Urlaub) und „Krank eintragen“ (Seite Krank); als Baustein, weil beide Seiten es öffnen.
 // ---- Urlaubsplanung (M3): Blatt mit Monats-Raster. Erster Tipp = erster Tag, zweiter = letzter (davor getippt: getauscht). Geplante Tage sind normale Tageseinträge.
-let planArt = "urlaub", planAttest = "", planAngespart = 0, planTimer = 0, planVon = "", planBis = "", planMonat = "", planFamilie = false, planMonate = {};
+let planNeuOffen = false, planArt = "urlaub", planAttest = "", planAngespart = 0, planTimer = 0, planVon = "", planBis = "", planMonat = "", planFamilie = false, planMonate = {}, planWahlOffen = false, planWahlJahr = 0;
 const PLAN_WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const PLAN_MONAT_SPALTEN = 3;                                                          // Monatswahl: 4 Reihen à 3 Monate, Pfeil hoch/runter springt eine Reihe
 const PLAN_SCHRITT = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7};        // Pfeiltasten im Raster: ein Tag, eine Woche
 // Dasselbe Blatt als „Krank eintragen“ (Seite Krank): Art und Tage voraus wie planung.KRANK_ART und planung.KRANK_VORAUS
 const PLAN_KRANK = "krank", KRANK_VORAUS = 7;
@@ -28,8 +29,9 @@ const planAttestHtml = () => `<div class="reihe pl-attest"><div><label for="pl-a
 // Planbare Arten wie planung.PLAN_ARTEN, ohne abgeschaltete Module; „Kind krank“ ist nicht planbar (R5), Familientage nur, wenn sie aktiv sind.
 const planArten = familie => [["urlaub", "Erholungsurlaub"], ["angespart", "Angesparter Urlaub"], ["gleittag", "Gleittag"], ["sonderurlaub_tag", "Sonderurlaub"]]
   .concat(familie ? [["familientag", "Familientag"]] : []).filter(a => artAn(a[0]));
-// Zahl der Soll-Tage im Zeitraum aus den Tageszeilen von GET /api/monat (nur Anzeige; gezählt wird beim Eintragen vom Server).
-const planArbeitstage = (tage, von, bis) => tage.filter(t => t.soll && t.datum >= von && t.datum <= (bis || von)).length;
+// Zahl der Arbeitstage laut Kalender im Zeitraum aus den Tageszeilen von GET /api/monat (tagessoll_zeit, auch vor dem Erfassungsbeginn;
+// nur Anzeige; gezählt wird beim Eintragen vom Server).
+const planArbeitstage = (tage, von, bis) => tage.filter(t => t.tagessoll_zeit && t.datum >= von && t.datum <= (bis || von)).length;
 // Merkt einen Tipp im Raster: der erste setzt den ersten Tag, der zweite den letzten, der dritte beginnt neu.
 function planTipp(iso) {
   if (!planVon || planBis) { planVon = iso; planBis = ""; }
@@ -53,7 +55,7 @@ function planRaster(m) {
   const zellen = [...Array(vorne).fill('<span role="gridcell"></span>'), ...m.tage.map(t => {
     const alt = alterTagHinweis(t), ende = t.datum === planVon || t.datum === bis, drin = !!planVon && t.datum >= planVon && t.datum <= bis;
     const ansage = [`${t.wt} ${de(t.datum)}`, t.feiertag, ARTEN[t.art], alt, t.datum === planVon ? "erster Tag" : "", planBis && planBis !== planVon && t.datum === planBis ? "letzter Tag" : ""].filter(Boolean).join(", ");
-    const klasse = [t.soll ? "" : "frei", planFeiertag(t) ? "feiertag" : "", alt ? "kein-werktag" : "", drin ? "im-zeitraum" : "", ende ? "gewaehlt" : ""].filter(Boolean).join(" ");
+    const klasse = [t.tagessoll_zeit ? "" : "frei", planFeiertag(t) ? "feiertag" : "", alt ? "kein-werktag" : "", drin ? "im-zeitraum" : "", ende ? "gewaehlt" : ""].filter(Boolean).join(" ");
     return `<span role="gridcell"><button type="button" class="${klasse}" data-tag="${t.datum}"${planFeiertag(t) ? ` title="${esc(t.feiertag)}"` : ""} aria-pressed="${ende}" aria-label="${esc(ansage)}" tabindex="${t.datum === fokus ? 0 : -1}"${planGesperrt(t.datum, heute) ? " disabled" : ""}>${t.tag}${t.art ? `<i class="p a-${esc(t.art)}"></i>` : ""}${alt ? `<small aria-hidden="true">${ALTER_TAG_ZEICHEN}</small>` : ""}</button></span>`;
   })];
   const zeilen = [];
@@ -84,24 +86,61 @@ const planWahlText = () => !planVon ? "Tippe auf den ersten Tag." : planBis && p
 function planBlattOeffnen(krank) {
   const art = krank === true ? PLAN_KRANK : planArt === PLAN_KRANK ? "urlaub" : planArt;
   if ((art === PLAN_KRANK) !== (planArt === PLAN_KRANK)) { planVon = planBis = planAttest = ""; planAngespart = 0; }
-  planArt = art; planMonate = {}; planMonat = (planVon || planHeute()).slice(0, 7); return planBlattZeichnen();
+  planArt = art; planMonate = {}; planWahlOffen = false; planMonat = (planVon || planHeute()).slice(0, 7); return planBlattZeichnen();
 }
 // Blättert im Blatt einen Monat vor oder zurück.
 function planMonatWechseln(r) {
   const d = new Date(Date.UTC(+planMonat.slice(0, 4), +planMonat.slice(5, 7) - 1 + r, 1));
-  planMonat = d.toISOString().slice(0, 7); planBlattZeichnen();
+  planMonat = d.toISOString().slice(0, 7); planWahlJahr = d.getUTCFullYear(); planBlattZeichnen();
+}
+// Monatswahl unter dem Titel: Jahr mit ‹ › und die 12 Monate; vergangene Monate beim Planen und Monate nach heute + KRANK_VORAUS bei Krank sind gesperrt
+// (planGesperrt für alle Tage des Monats). Der gezeigte Monat ist gedrückt.
+function planMonateHtml() {
+  if (!planWahlOffen) return "";
+  return `<div id="pl-monate" class="plan-monate" role="group" aria-label="Monat wählen"><div class="plan-jahr"><button type="button" id="pl-jahr-zurueck" aria-label="Vorheriges Jahr">‹</button><b aria-live="polite">${esc(planWahlJahr)}</b><button type="button" id="pl-jahr-vor" aria-label="Nächstes Jahr">›</button></div><div class="plan-monate-raster">${planMonateKnoepfeHtml()}</div></div>`;
+}
+// Die 12 Monatsknöpfe der Monatswahl im Jahr planWahlJahr.
+function planMonateKnoepfeHtml() {
+  const heute = planHeute(), jahrZahl = planWahlJahr, ersterTag = n => jahrZahl + "-" + (n < 10 ? "0" : "") + n + "-01";
+  return MONATE.map((name, i) => {
+    const von = ersterTag(i + 1), bis = planTagPlus(i < 11 ? ersterTag(i + 2) : (jahrZahl + 1) + "-01-01", -1), jm = von.slice(0, 7);
+    const gesperrt = planGesperrt(von, heute) && planGesperrt(bis, heute);
+    return `<button type="button" data-monat="${esc(jm)}" aria-pressed="${esc(jm === planMonat)}" aria-label="${esc(name)} ${esc(jahrZahl)}"${gesperrt ? " disabled" : ""}>${esc(name.slice(0, 3))}</button>`;
+  }).join("");
+}
+// Öffnet oder schließt die Monatswahl (Tipp auf den Titel); beim Öffnen steht sie im Jahr des gezeigten Monats, der Fokus geht auf diesen Monat.
+function planMonateUmschalten() {
+  planWahlOffen = !planWahlOffen; planNeuOffen = planWahlOffen; planWahlJahr = +planMonat.slice(0, 4); planBlattZeichnen();
+}
+// Wählt einen Monat der Monatswahl, schließt sie und gibt den Fokus dem Titel zurück; Auswahl und Eingaben des Blatts bleiben.
+function planMonatWaehlen(jm) { planMonat = jm; planWahlOffen = false; planBlattZeichnen().then(() => $("#pl-titel")?.focus({preventScroll: true})); }
+// Verdrahtet Titel und Monatswahl: Klick, Pfeiltasten (Monat ±1, Reihe ±3), Escape schließt nur die Wahl und nicht das Blatt.
+function planMonateWachen() {
+  $("#pl-titel").onclick = planMonateUmschalten;
+  const box = $("#pl-monate"); if (!box) return;
+  box.onclick = e => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    if (b.dataset.monat) planMonatWaehlen(b.dataset.monat);
+    else { planWahlJahr += b.id === "pl-jahr-vor" ? 1 : -1; planBlattZeichnen(); }
+  };
+  box.onkeydown = e => {
+    if (e.key === "Escape") { e.stopPropagation(); planWahlOffen = false; planBlattZeichnen().then(() => $("#pl-titel")?.focus({preventScroll: true})); return; }
+    const schritt = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -PLAN_MONAT_SPALTEN, ArrowDown: PLAN_MONAT_SPALTEN}[e.key]; if (!schritt) return;
+    const knoepfe = [...box.querySelectorAll("button[data-monat]")], i = knoepfe.indexOf(document.activeElement), ziel = knoepfe[i + schritt];
+    e.preventDefault(); if (i >= 0 && ziel && !ziel.disabled) ziel.focus();
+  };
 }
 // Zeichnet das Blatt (nach Tipp, Monatswechsel, Art) und gibt den Fokus dem Tag zurück, der ihn hatte.
 async function planBlattZeichnen() {
-  const fokus = document.activeElement?.dataset?.tag;
+  const fokus = document.activeElement?.dataset?.tag, fokusId = document.activeElement?.id;
   let m;
   try { m = await planMonatLaden(planMonat); } catch (e) { toastFehler(e.message); return; }
   const krank = planArt === PLAN_KRANK, arten = krank ? [] : planArten(planFamilie);
   if (!krank && !arten.some(a => a[0] === planArt)) planArt = arten[0]?.[0] || "urlaub";
   blatt(`<h3>${krank ? "Krank eintragen" : "Urlaub planen"}</h3>
     ${krank ? "" : `<span class="feld-titel" id="pl-art-titel">Art</span>${segHtml(arten, planArt, {id: "pl-art", beschriftet: "pl-art-titel", klick: "planArtWaehlen"})}${planAufteilungHtml()}`}
-    <div class="plan-monat"><button type="button" id="pl-zurueck" aria-label="Vorheriger Monat">‹</button><b>${MONATE[m.monat - 1]} ${m.jahr}</b><button type="button" id="pl-vor" aria-label="Nächster Monat">›</button></div>
-    ${planRaster(m)}<p class="hinweis" id="pl-wahl">${planWahlText()}</p>
+    <div class="plan-monat"><button type="button" id="pl-zurueck" aria-label="Vorheriger Monat">‹</button><button type="button" id="pl-titel" class="pl-titel" aria-expanded="${esc(planWahlOffen)}" aria-label="Monat wählen, ${esc(MONATE[m.monat - 1])} ${esc(m.jahr)}">${esc(MONATE[m.monat - 1])} ${esc(m.jahr)}</button><button type="button" id="pl-vor" aria-label="Nächster Monat">›</button></div>
+    ${planMonateHtml()}${planRaster(m)}<p class="hinweis" id="pl-wahl">${planWahlText()}</p>
     <div id="pl-vorschau" class="plan-vorschau" aria-live="polite"></div>${krank ? planAttestHtml() : ""}
     <p class="hinweis">Wochenenden, Feiertage und freie Tage überspringt die App. ${krank ? KRANK_HINWEIS : "Geplante Tage zählen genauso wie genommene."}</p><div id="pl-fehler"></div>
     <div class="knoepfe"><button class="prim" id="pl-ok" ${kl("planEintragen")} disabled>Eintragen</button><button type="button" ${kl("planZuruecksetzen")}>Zurücksetzen</button><button type="button" id="pl-zu">Abbrechen</button></div>`);
@@ -111,8 +150,11 @@ async function planBlattZeichnen() {
   raster.onkeydown = planTaste;
   const ang = $("#pl-angespart"); if (ang) ang.oninput = () => { planAngespart = Math.max(0, parseInt(ang.value, 10) || 0); planVorschau(); };
   const att = $("#pl-attest"); if (att) att.oninput = () => { planAttest = att.value; };
+  planMonateWachen();
   $("#pl-zurueck").onclick = () => planMonatWechseln(-1); $("#pl-vor").onclick = () => planMonatWechseln(1); $("#pl-zu").onclick = blattZu;
   if (fokus) raster.querySelector(`[data-tag="${fokus}"]`)?.focus({preventScroll: true});
+  else if (fokusId?.startsWith("pl-") && !planNeuOffen) document.getElementById(fokusId)?.focus({preventScroll: true});
+  if (planNeuOffen) { planNeuOffen = false; $("#pl-monate [aria-pressed=true]")?.focus({preventScroll: true}); }
   planVorschau();
 }
 // Schließen verwirft nie ungefragt (blattWachen): Mit gewähltem Tag oder Attest-Datum fragt das Blatt gleich, denn ein Tipp ins Raster ist keine Eingabe

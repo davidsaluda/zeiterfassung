@@ -209,12 +209,12 @@ class SicherungUndPauseBeschrieben(unittest.TestCase):
 
     def test_pause_nur_desselben_dienstes(self):
         self.assertNotIn("sobald es die Pause kennt", self.hilfe("pause"))
-        self.assertNotIn("etwa die Web-App vom Server", self.hilfe("pause"))     # Nacharbeit R3: die hat eine eigene Datenbank, die Pause kommt per Sync nicht mit
+        self.assertNotIn("etwa die Web-App vom Server", self.hilfe("pause"))     # Nacharbeit R3: die hat eine eigene Datenbank, die Pause kommt seit 16.12.2026 per Sync mit (Format 13)
         self.assertIn("„Weiter“ zeigt jede Oberfläche, die mit denselben Daten arbeitet (die Seite des Servers in einem anderen Browser oder die freigegebene "
-                      "Oberfläche der Windows-App); über Synchronisieren kommt eine Pause nicht mit; „Pause nicht beendet“ meldet die App nur, wenn danach "
+                      "Oberfläche der Windows-App) und jedes Gerät, das mit dir synchronisiert; „Pause nicht beendet“ meldet die App nur, wenn danach "
                       "an diesem Tag noch nichts gebucht ist.", self.hilfe("pause"))
         zeile = self.readme("- **Pause und Weiter")
-        self.assertIn("Meta `stempel_pause`, nur dieses Gerät, nicht im Sync", zeile)
+        self.assertIn("Meta `stempel_pause`, seit 16.12.2026 im Sync", zeile)
         self.assertIn("hält je Gerät nur noch „Nicht mehr zeigen“", zeile)
         self.assertNotIn("bleibt lokal", zeile)
 

@@ -27,7 +27,7 @@ def api_fehler(status: int, kopf: dict | None = None, koerper: str = "{}", ohne_
     holen = ('async () => { throw new TypeError("Failed to fetch"); }' if ohne_netz else
              f'async () => new Response({json.dumps(koerper)}, {{status: {status}, headers: {json.dumps(kopf or {})}}})')
     prog = "\n".join([
-        'let ADMIN = false, BENUTZER = "", GELADEN = "", NEUE_VERSION = false, SCHREIBEN_OFFEN = 0;',
+        'let ADMIN = false, BENUTZER = "", GELADEN = "", NEUE_VERSION = false, SCHREIBEN_OFFEN = 0, EIGENE_AENDERUNG_BIS = 0; const EIGENE_GILT_MS = 10000;',
         'const abmeldenKnopf = () => {}, neueVersionMelden = () => {}, syncBald = () => {}, fehlerMerken = () => {}, eingabeGespeichert = () => {};   // fehlerMerken: Fehlerprotokoll, eingabeGespeichert: Merker (eigene Tests)',
         f'globalThis.fetch = {holen};',
         *(js_auszug(GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KOPF_DIENST", "FEHLER_SPEICHER", "NICHT_BEREIT_STATUS", "RUECKGAENGIG_ENDE", "VORSCHAU_ENDE", "api")),

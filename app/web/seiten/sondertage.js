@@ -43,6 +43,8 @@ function freizeitKarte(f) {
 async function seiteSondertage() {
   const frei = modulAn("freizeit");
   const [u, f] = await Promise.all([api("GET", `/urlaub/${jahr}`), frei ? api("GET", "/freizeit/verlauf") : null]);
+  // Ein Jahr ganz vor dem Erfassungsbeginn: der Satz statt der Zähler, nur wenn es Zähler gäbe (das Freizeitkonto gilt über alle Jahre und bleibt)
   const paar = sondertageKarten(u);
-  return (paar ? `<div class="gitter paar">${paar}</div>` : "") + (frei ? freizeitKarte(f) : "");
+  const vor = u.vor_erfassung_ab && paar ? karteMitTitel("so-vor-t", `Sondertage ${esc(jahr)}`, vorErfassungHtml(u.vor_erfassung_ab)) : "";
+  return vor + (paar && !vor ? `<div class="gitter paar">${paar}</div>` : "") + (frei ? freizeitKarte(f) : "");
 }

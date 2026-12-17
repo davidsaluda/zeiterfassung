@@ -165,6 +165,7 @@ class ElternzeitAbMonatsmitte(unittest.TestCase):
         self.addCleanup(konfig.zuruecksetzen)
         self.db.abschnitt_speichern(Abschnitt(date(2027, 3, 15), date(2027, 4, 30), 0.0, "elternzeit", "Mo,Di,Mi,Do,Fr"))
         self.db.abschnitt_speichern(Abschnitt(date(2027, 5, 1), date(2027, 12, 31), 30.0, "teilzeit", "Mo,Di,Mi,Do"))
+        self.db.tag_setzen(date(2027, 1, 1), 0, 0, "", "Beginn")   # erster Eintrag: Soll zählt erst ab dem Erfassungsbeginn (Abnahme 16.12.2026)
 
     def monat(self, m: int) -> dict:
         """Monatsbericht 2027 mit „heute“ am Jahresende."""

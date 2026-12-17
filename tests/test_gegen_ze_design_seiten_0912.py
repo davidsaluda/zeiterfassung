@@ -207,7 +207,8 @@ function messWoche(A, fall, aus) {
   const inhalt = document.querySelector("#inhalt");
   aus.wocheDa = !!w;
   const zeile = t => { const e = blattText(inhalt, t)[0]; if (!e) return null; let z = e; const k = karteVon(e); while (z.parentElement && z.parentElement !== k) z = z.parentElement; return re(z); };
-  aus.werteZeilen = ["Ist", "Soll der ganzen Woche", "Saldo der Woche"].map(zeile);
+  aus.werteZeilen = ["Ist", "Soll der ganzen Woche", "Saldo der ganzen Woche"].map(zeile);
+  aus.vorErfassung = !!w?.vor_erfassung_ab; aus.vorSatz = [...inhalt.querySelectorAll("*")].some(e => sichtbar(e) && e.textContent.trim().startsWith("Vor dem Erfassungsbeginn"));   // Woche ganz vor dem Beginn: Satz statt Karte
   const we = w.tage.filter(t => ["Sa", "So"].includes(t.wt));
   aus.wochenendeLeer = we.length === 2 && we.every(t => !(t.ho || t.dst || t.art || t.notiz));
   aus.zeilenD = [...inhalt.querySelectorAll("[data-d]")].filter(sichtbar).map(e => e.dataset.d);
@@ -250,7 +251,7 @@ function messMonat(A, fall, aus) {
   aus.zaehler = ["Tage HO", "Arbeitstage (Soll)", "Erholungsurlaub"].map(t => { const e = blattText(inhalt, t)[0]; if (!e) return null; let z = e;
     while (z.parentElement && !z.parentElement.matches(".card, .raster, ul, dl, table, tbody")) z = z.parentElement;
     const s = getComputedStyle(z); return {text: t, kachel: alpha(s.backgroundColor) > 0 || parseFloat(s.borderTopWidth) > 0 || parseFloat(s.borderLeftWidth) > 0}; });
-  const pdf = [...inhalt.querySelectorAll("a, button")].find(e => e.textContent.trim() === "Monats-PDF");
+  const pdf = [...inhalt.querySelectorAll("a, button")].find(e => e.textContent.trim() === "Monatsübersicht als PDF");
   aus.pdfDa = !!pdf;
   if (pdf) { const k = karteVon(pdf), h = k?.querySelector("h2"), p = pdf.getBoundingClientRect(), hb = h?.getBoundingClientRect(), s = getComputedStyle(pdf);
     aus.pdfImKopf = !!hb && Math.abs((p.top + p.bottom) / 2 - (hb.top + hb.bottom) / 2) <= 12; aus.pdfText = alpha(s.backgroundColor) === 0 && !pdf.classList.contains("prim"); aus.pdfHoch = p.height; }
@@ -343,7 +344,7 @@ def _antworten() -> dict:
     os.environ["HO_DEMO_SAMEN"] = "gegentest-design-seiten"
     p = _pfade()
     pfade = [p["woche"], p["wocheVor"], p["wocheJw"], *p["monate"], p["jahr"], p["verlaufJahr"], p["verlauf"], "/konfig", "/stempel", "/demo",
-             f"/quote/ampel/{HEUTE.year}/{HEUTE.month}"]
+             f"/quote/ampel/{HEUTE.year}/{HEUTE.month}", "/zutun/fehlend"]   # /zutun/fehlend: das Tag-Blatt holt die fehlenden Tage (Fund 6, 16.12.2026)
     antworten = {}
     with tempfile.TemporaryDirectory(prefix="gegen-design-seiten-", ignore_cleanup_errors=True) as ordner:
         web_start.starten(ordner)
@@ -590,10 +591,15 @@ class D19Woche(unittest.TestCase):
     """Woche: Werte-Zeilen höchstens 48 px, leeres Wochenende als eine Zeile, Erklärtext einklappbar, Marke „Soll“ beschriftet."""
 
     def test_werte_zeilen_48(self):
-        """Ist, Soll der ganzen Woche, Saldo der Woche: je Zeile höchstens 48 px."""
+        """Ist, Soll der ganzen Woche, Saldo der Woche: je Zeile höchstens 48 px. Eine Woche ganz vor dem Erfassungsbeginn (KW 1 2026 liegt vor den
+        Demo-Tagen) zeigt statt der Karte nur den Satz (Entscheidung des Entwicklers 16.12.2026)."""
         for n in faelle("woche"):
             m = fall(n)
             with self.subTest(n):
+                if m["vorErfassung"]:
+                    self.assertTrue(m["vorSatz"], "Satz „Vor dem Erfassungsbeginn“ fehlt")
+                    self.assertEqual(m["werteZeilen"], [None, None, None])
+                    continue
                 for z in m["werteZeilen"]:
                     self.assertIsNotNone(z)
                     self.assertLessEqual(z["h"], WERTE_ZEILE_MAX + TOL)
@@ -700,11 +706,11 @@ class D5Monatsuebersicht(unittest.TestCase):
                     self.assertFalse(z["kachel"], z["text"])
 
     def test_pdf_textknopf_im_kopf(self):
-        """„Monats-PDF“ als Textknopf auf Höhe des Kartentitels, mindestens 44 px hoch."""
+        """„Monatsübersicht als PDF“ als Textknopf auf Höhe des Kartentitels, mindestens 44 px hoch."""
         for n in ("monat-375", "monat-1280-dunkel"):
             m = fall(n)
             with self.subTest(n):
-                self.assertTrue(m["pdfDa"], "kein Monats-PDF")
+                self.assertTrue(m["pdfDa"], "kein Knopf Monatsübersicht als PDF")
                 self.assertTrue(m["pdfImKopf"], "nicht auf Höhe des Kartentitels")
                 self.assertTrue(m["pdfText"], "kein Textknopf")
                 self.assertGreaterEqual(m["pdfHoch"], MIN_TIPP - TOL)

@@ -19,6 +19,7 @@ from kern import feiertage
 from daten import konfig
 from kern import regeln
 from kern import woche
+from kern import zutun
 from daten import sicherung
 from daten import update
 from daten.db import Db, InzwischenGeaendert, UEBERNAHME_FEHLER
@@ -311,7 +312,7 @@ class EinstellungenRouten:
             if int(g[1]) >= len(liste):
                 raise Fehler("Nicht gefunden", 404)
             x = liste[int(g[1])]
-            datei = "Profil-" + (re.sub(r"[^A-Za-z0-9_-]+", "_", x["name"].translate(UMLAUTE)).strip("_") or "eigen") + ".json"     # Dateiname nur ASCII
+            datei = "Zeiterfassung-Profil-" + (re.sub(r"[^A-Za-z0-9_-]+", "_", x["name"].translate(UMLAUTE)).strip("_") or "eigen") + ".json"     # Dateiname nur ASCII
             self._senden(200, json.dumps(konfig.profil_datei(x), ensure_ascii=False, indent=1).encode(), "application/json; charset=utf-8",
                          {"Content-Disposition": f'attachment; filename="{datei}"'})
             return None
@@ -422,7 +423,10 @@ class EinstellungenRouten:
     def _konfig_speichern(self, db, werte: dict, b: dict) -> None:
         """PUT /api/konfig ohne das Modul „Sync“: Feiertage und Regeln prüfen, als neue Version speichern. Fehler 400 mit der Meldung der Regel."""
         self._konfig_aendern(db, werte, b)
-        konfig.speichern(db)
+        try:
+            konfig.speichern(db)
+        except konfig.KonfigFehler as e:                     # zu umfangreich für die anderen Geräte: verständlich statt „Ungültige Eingabe“
+            raise Fehler(str(e))
 
     def _konfig_aendern(self, db, werte: dict, b: dict) -> None:
         """Gemeinsamer Teil von Speichern und Vorschau: Feiertage und Regeln prüfen und im geltenden Regelstand ändern (noch nicht gespeichert).
@@ -466,7 +470,8 @@ class EinstellungenRouten:
 
     def _startwerte(self, m: str, db, demo_an: bool) -> dict:
         """GET /api/startwerte[?ab=JJJJ-MM-TT] (Stand oder Vorbelegung für ab, schreibt nichts) und PUT /api/startwerte (setzen, ändern,
-        löschen ohne stille Sprünge, bericht.startwerte_speichern). Rückgabe: bericht.startwerte_stand bzw. {"ok", "hinweise"}.
+        löschen ohne stille Sprünge, bericht.startwerte_speichern). Rückgabe: bericht.startwerte_stand mit "vorschlag" (zutun.startwerte_offen, "" ohne)
+        bzw. {"ok", "hinweise"}.
         Fehler 400 bei ungültigem oder künftigem Datum und Werten außerhalb der Grenzen (dann ist nichts geschrieben), im Demo-Modus beim Schreiben."""
         heute = date.today()
         try:
@@ -477,7 +482,8 @@ class EinstellungenRouten:
                 return {"ok": True, "hinweise": bericht.startwerte_speichern(db, werte, heute) + _verschoben(alt, werte)}
             treffer = STARTWERTE_AB.search(self.path.partition("?")[2])
             ab = _datum(treffer[1]) if treffer else None
-            return bericht.startwerte_stand(db, ab, heute)
+            vorschlag = zutun.startwerte_offen(db, heute)
+            return {**bericht.startwerte_stand(db, ab, heute), "vorschlag": vorschlag.isoformat() if vorschlag else ""}
         except konfig.KonfigFehler as e:
             raise Fehler(str(e))
 

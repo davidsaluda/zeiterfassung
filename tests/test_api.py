@@ -346,11 +346,11 @@ class T(unittest.TestCase):
             s, kopf, daten = self.call("GET", f"/api/profile/{nr}.json")
             self.assertEqual(s, 200)
             self.assertTrue(kopf["Content-Disposition"].isascii())
-            self.assertRegex(kopf["Content-Disposition"], r'filename="Profil-[A-Za-z0-9_-]+\.json"')
+            self.assertRegex(kopf["Content-Disposition"], r'filename="Zeiterfassung-Profil-[A-Za-z0-9_-]+\.json"')
             self.assertEqual(json.loads(daten)["name"], x["name"])
             self.assertEqual(self.js("POST", "/api/profile/import", json.loads(daten))[0], 400)
         s, kopf, _ = self.call("GET", f"/api/profile/{[x['name'] for x in liste].index(BUERO_HOMEOFFICE)}.json")
-        self.assertIn('filename="Profil-Buero_Homeoffice.json"', kopf["Content-Disposition"])
+        self.assertIn('filename="Zeiterfassung-Profil-Buero_Homeoffice.json"', kopf["Content-Disposition"])
 
     def test_profile_im_demo_modus_unveraendert(self):
         """Im Demo-Modus lassen sich Profile weder schalten, übernehmen noch für den ersten Start wählen."""

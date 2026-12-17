@@ -28,7 +28,7 @@ VORHER = STUBS + "\n" + ZEIT_HELFER + "\nlet stempelHeute = () => false;"   # St
 def leer_tag(datum: str, **mehr) -> dict:
     """Ein Arbeitstag ohne Eintrag, wie GET /woche ihn liefert (Soll 8 Stunden)."""
     return {"datum": datum, "tag": int(datum[8:]), "wt": "Mo", "ho": "", "dst": "", "art": "", "notiz": "", "frei": False, "feiertag": "",
-            "soll": "08:00", "soll_min": 480, "ist_soll_min": 0, "zukunft": False, "saldo": "", **mehr}
+            "soll": "08:00", "tagessoll_zeit": "08:00", "soll_min": 480, "ist_soll_min": 0, "zukunft": False, "saldo": "", **mehr}
 
 
 @MIT_NODE
@@ -110,7 +110,7 @@ class LeerhinweisNurInDerLaufendenWoche(unittest.TestCase):
         self.assertIn("noch nichts eingetragen", h)
 
     def test_ohne_soll_kein_satz(self):
-        self.assertNotIn("noch nichts eingetragen", self.zeile("2026-11-16", "2026-11-18", soll="", soll_min=0, frei=True))
+        self.assertNotIn("noch nichts eingetragen", self.zeile("2026-11-16", "2026-11-18", soll="", tagessoll_zeit="", soll_min=0, frei=True))
 
     def test_spaeterer_tag_zeigt_sein_soll(self):
         self.assertIn("Soll 8:00", self.zeile("2026-11-20", "2026-11-18", zukunft=True).replace("08:00", "8:00"))

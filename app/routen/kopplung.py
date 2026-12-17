@@ -244,5 +244,5 @@ def koppeln_annehmen(daten: str, code, ersetzen: bool = False) -> str:
     except OSError:                                          # erst danach speichern: Sonst bliebe dieses Gerät halb gekoppelt
         raise Fehler("Das andere Gerät hat die Antwort nicht angenommen. Bitte dort einen neuen Code anzeigen und es noch einmal versuchen.")
     hinweis = _koppel_merken(daten, inhalt, uebernehmen=True)
-    sicherung.geraet_aendern(daten, ablage_adresse=f"http://{ip}:{anschluesse.FREIGABE_PORT}")
+    sicherung.geraet_aendern(daten, ablage_adresse=f"http://{ip}:{anschluesse.FREIGABE_PORT}", abgleich_auto=True)   # gekoppelt heißt: synchronisiert von selbst
     return hinweis

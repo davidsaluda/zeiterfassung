@@ -70,6 +70,24 @@ def _ab(db):
     return sw.ab if sw else None
 
 
+def _soll_ab(db):
+    """Erster Tag mit Soll (summe soll_ab) für Monats- und Jahressummen und die Quote-Karte: Beginn des Gleitzeit-Kontos (woche.konto_beginn:
+    „ab“ der Startwerte, sonst erster Eintrag, höchstens heute), damit Zähler und Exporte dasselbe Soll zeigen wie die Tageszeilen (_zeile)."""
+    return wo.konto_beginn(db, date.today())
+
+
+def _vor_erfassung_ab(db, ende: date) -> str:
+    """Beginn der Erfassung (_soll_ab, woche.konto_beginn) als JJJJ-MM-TT, wenn der ganze Zeitraum bis ende (Jahr: 31.12., Monat: letzter Tag,
+    Woche: Sonntag) davor liegt, sonst "". Die Seiten zeigen dann nur „Vor dem Erfassungsbeginn“ statt Zahlen und Konten (Abnahme und Entscheidung
+    des Entwicklers 16.12.2026; Monat und Woche behalten ihre Tage zum Nachtragen); gerechnet wird wie bisher, ein Jahr davor erzeugt weder
+    Übertrag noch Konto (_uebertrag zählt erst ab dem Jahr des Beginns). Ohne Eintrag und Startwerte gibt es keinen Beginn: "" (konto_beginn
+    nähme heute, eine leere App zeigte sonst schon für das Vorjahr den Satz)."""
+    beginn = _soll_ab(db)
+    if ende >= beginn or (not db.startwerte_lesen() and not db.tage_alle()):   # die Probe auf eine leere App erst hier: Woche und Monat fragen oft
+        return ""
+    return beginn.isoformat()
+
+
 def _vor_beginn(d: date, ab) -> bool:
     """True, wenn der Tag (oder das letzte Datum eines Zeitraums) vor „ab“ liegt."""
     return ab is not None and d < ab
@@ -82,23 +100,23 @@ def _gemerkt(db, schluessel: tuple, rechnen) -> dict:
 
 
 def _monat_summe(db, j: int, m: int) -> dict:
-    """Summe eines Monats ab „ab“ (ohne Startwerte: die gelten nur für das ganze Jahr). Gemerkt (_gemerkt): Jahr, Urlaub und HO-Rest brauchen dieselben Monate."""
+    """Summe eines Monats ab „ab“ (ohne Startwerte: die gelten nur für das ganze Jahr), Soll-Tage und -Minuten erst ab _soll_ab. Gemerkt (_gemerkt): Jahr, Urlaub und HO-Rest brauchen dieselben Monate."""
     def rechnen():
         """Die Monatssumme aus den Tagen des Jahres."""
         tage, eigene, abschnitte, _ = _kontext(db, j)
-        return summe(tage, eigene, abschnitte, date(j, m, 1), date(j, m, calendar.monthrange(j, m)[1]), ab=_ab(db))
+        return summe(tage, eigene, abschnitte, date(j, m, 1), date(j, m, calendar.monthrange(j, m)[1]), ab=_ab(db), soll_ab=_soll_ab(db))
     return _gemerkt(db, ("monat_summe", j, m), rechnen)
 
 
 def jahr_summe(db, j: int) -> dict:
-    """Zählregel Jahressumme mit Startwerten (R6): summe des Jahres j ab „ab“, im Jahr von „ab“ mit dem Stand bis zum Vortag (Start-HO, -Büro,
+    """Zählregel Jahressumme mit Startwerten (R6): summe des Jahres j ab „ab“ (Soll-Tage und -Minuten erst ab _soll_ab), im Jahr von „ab“ mit dem Stand bis zum Vortag (Start-HO, -Büro,
     -Urlaub, -Gleittage, -Kranktage, -Kind krank). Eine Stelle für Jahr, HO-Rest, Urlaub, Krank, Übersicht, Übertrag und Zu tun.
     Eingaben: Db, Jahr. Rückgabe: Ergebnis von regeln.summe (mit start und krank_start), eine eigene Kopie. Keine Fehler.
     Gemerkt (_gemerkt): Die Übersicht fragt dasselbe Jahr mehrfach ab, der Übertrag jedes Vorjahr einmal."""
     def rechnen():
         """Die Jahressumme aus den Tagen des Jahres."""
         tage, eigene, abschnitte, _ = _kontext(db, j)
-        return summe(tage, eigene, abschnitte, date(j, 1, 1), date(j, 12, 31), ab=_ab(db), start=db.startwerte_jahr(j))
+        return summe(tage, eigene, abschnitte, date(j, 1, 1), date(j, 12, 31), ab=_ab(db), start=db.startwerte_jahr(j), soll_ab=_soll_ab(db))
     return _gemerkt(db, ("jahr_summe", j), rechnen)
 
 
@@ -132,8 +150,9 @@ def _zahlen(s: dict) -> dict:
 
 def monat(db, jahr: int, m: int, zeitformat: str = "hhmm") -> dict:
     """Auswertung eines Monats: eine Zeile je Tag, Summen, Anzeigetexte (Dauern im Zeitformat „hhmm“ oder „dezimal“), Prognose für Monat und Jahr. Mit Startwerten (R6): erfassung_ab,
-    vor_beginn (Monat endet vor ab) und vor_beginn_text („vor Beginn der Erfassung (ab TT.MM.JJJJ)“ für die Exporte, sonst leer). soll_konto_min und
-    saldo_konto_min der Tage (Wochenzeilen) zählen erst ab woche.konto_beginn wie das Konto; die Summen (summe) bleiben bei „ab“ der Startwerte."""
+    vor_beginn (Monat endet vor ab) und vor_beginn_text („vor Beginn der Erfassung (ab TT.MM.JJJJ)“ für die Exporte, sonst leer). Soll der Tage (soll, soll_zeit,
+    soll_konto_min, saldo_konto_min) und der Summen (summe: soll_tage, soll_min) zählt erst ab woche.konto_beginn wie das Konto (_soll_ab).
+    vor_erfassung_ab: Beginn der Erfassung, wenn der ganze Monat davor liegt (_vor_erfassung_ab), sonst ""."""
     tage, eigene, abschnitte, _ = _kontext(db, jahr)
     namen = tag_namen(db, (jahr,))
     letzter = date(jahr, m, calendar.monthrange(jahr, m)[1])
@@ -148,7 +167,7 @@ def monat(db, jahr: int, m: int, zeitformat: str = "hhmm") -> dict:
     return {"jahr": jahr, "monat": m, "name": MONATE[m - 1], "tage": zeilen, "summe": _zahlen(s), "text": _fmt(s, zeitformat), "rot": s["quote_rot"],
             "erfassung_ab": ab.isoformat() if ab else "", "vor_beginn": davor, "vor_beginn_text": VOR_BEGINN_AB.format(datum=de(ab)) if davor else "",
             "jahr_prognose": prognose(db, jahr, zeitformat=zeitformat), "monat_prognose": prognose(db, jahr, m, zeitformat=zeitformat),
-            "familientage_aktiv": familientage_aktiv(db, jahr)}
+            "familientage_aktiv": familientage_aktiv(db, jahr), "vor_erfassung_ab": _vor_erfassung_ab(db, letzter)}
 
 
 def zeilen_der_tage(db, tage: list) -> list:
@@ -180,14 +199,17 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
     (Soll fürs Gleitzeit-Konto wie woche.soll_tag) und saldo_konto_min (Gleitzeit-Saldo wie woche.saldo_tag, an freien Tagen 0, weil die Arbeit
     dort zum Freizeitkonto zählt), damit die Oberfläche nur summiert und nicht selbst zählt oder filtert.
     Ein Tag vor ab (R6) zeigt seine Einträge, hat aber vor_beginn True, keine Auffüllung, kein Soll (auch nicht in soll, soll_zeit) und keinen Saldo fürs Konto.
-    konto_ab (woche.konto_beginn, nur Monat und Woche): ein Tag davor hat kein Soll und keinen Saldo fürs Konto (soll_konto_min, saldo_konto_min 0).
+    konto_ab (woche.konto_beginn, nur Monat und Woche): ein Tag davor hat vor_konto True, kein Soll (soll, soll_zeit, die auch Monats-PDF, -XLSX und -CSV
+    zeigen) und keinen Saldo fürs Konto (soll_konto_min, saldo_konto_min 0). tagessoll_zeit: Tagessoll eines Soll-Tags ab ab, auch vor konto_ab
+    (Vorbelegung beim Nachtragen des Tages davor).
     kein_werktag: der Tag trägt eine Werktag-Art an einem Tag, der kein Werktag ist (regeln.kein_werktag_eintrag), zählt also nirgends.
     ohne_stunden_urlaub: Grund (regeln.ohne_stunden_name, Auswahltext der Art), wenn der Tag eine Werktag-Art in einem Abschnitt ohne Stunden trägt (regeln.ohne_stunden_eintrag),
     sonst ""; so ein Tag zählt nirgends (regeln.zaehlt_werktag_art)."""
     a = regeln.abschnitt_fuer(d, abschnitte)
     vor = _vor_beginn(d, ab)
     ohne_konto = vor or _vor_beginn(d, konto_ab)
-    soll = not vor and regeln.ist_soll_tag(d, eigene, abschnitte)
+    soll_tag = not vor and regeln.ist_soll_tag(d, eigene, abschnitte)
+    soll = soll_tag and not ohne_konto
     ist = (t.ho + t.dst) if t else 0
     auf = regeln.aufgefuellt_min(d, t, eigene, abschnitte, ab)
     bef = regeln.befreit_min(d, t, eigene, abschnitte, ab)
@@ -196,13 +218,14 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
         "feiertag": namen.get(d, "") or (f"Faschingsdienstag · Soll {format(konfig.fuer(d)['fasching_std'], 'g').replace('.', ',')} Std." if feiertage.ist_faschingsdienstag(d) and soll else ""),
         "frei": ist_frei(d, eigene), "wochenende": d.weekday() >= 5, "soll": soll, "abschnitt": a.art if a else "",
         "soll_zeit": fmt_dauer(regeln.tagessoll_min(d, abschnitte), zeitformat) if soll else "",
+        "tagessoll_zeit": fmt_dauer(regeln.tagessoll_min(d, abschnitte), zeitformat) if soll_tag else "",
         "ho": fmt_dauer(t.ho, zeitformat) if t and t.ho else "", "dst": fmt_dauer(t.dst, zeitformat) if t and t.dst else "",
         "art": t.art if t else "", "notiz": t.notiz if t else "", "konto": t.konto if t else 0, "attest": t.attest if t else "", "freigabe": t.freigabe if t else 0,
         "ist_min": ist, "aufgefuellt": fmt_dauer(auf, zeitformat) if auf else "", "aufgefuellt_min": auf, "ist_soll_min": ist + auf + bef,
         "befreit": fmt_dauer(bef, zeitformat) if bef else "", "befreit_min": bef, "befreit_eingetragen": t.befreit if t else 0,
         "befreit_gekappt": _befreit_gekappt(d, t, bef, eigene, abschnitte, ab),
         "soll_konto_min": 0 if ohne_konto else wo.soll_tag(d, t, eigene, abschnitte), "saldo_konto_min": 0 if ohne_konto else wo.saldo_tag(d, t, eigene, abschnitte),
-        "vor_beginn": vor, "kein_werktag": regeln.kein_werktag_eintrag(d, t.art if t else "", eigene),
+        "vor_beginn": vor, "vor_konto": ohne_konto, "kein_werktag": regeln.kein_werktag_eintrag(d, t.art if t else "", eigene),
         "ohne_stunden_urlaub": regeln.ohne_stunden_eintrag(d, t.art if t else "", eigene, abschnitte),
         **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_hhmm(t.pause)} if t and t.kommen >= 0
            else {"kommen": "", "gehen": "", "pause": ""}),
@@ -218,7 +241,7 @@ def tag_min(s: dict, von, bis, eigene, abschnitte) -> int:
 
 RATE_SCHLUESSEL = {"jahr": "buero_pro_woche", "monat": "buero_pro_woche_monat"}   # gemerkte Annahme je Karte (Monat, Jahr)
 ZEITRAUM_FEHLER = "Zeitraum: monat oder jahr"
-RATE_OHNE_DATEN = 1.0                                       # noch kein Tag gearbeitet: „Automatisch“ rechnet 1 Büro-Tag pro Woche
+RATE_OHNE_DATEN = 1.0                                       # weder im Zeitraum noch im Jahr bis heute ein Tag gearbeitet: „Automatisch“ rechnet 1 Büro-Tag pro Woche
 
 
 def buero_rate(db, zeitraum="jahr"):
@@ -279,6 +302,16 @@ def _ueblich(werte) -> int:
     return max(zahl, key=lambda w: (zahl[w], w))
 
 
+def _tempo(s: dict, tage, eigene, abschnitte, von: date, heute: date, ab) -> tuple:
+    """Büro-Tage und gearbeitete Tage (Tag mit HO und Büro zählt als Büro-Tag) für „Automatisch“: aus der Summe s des Zeitraums, ohne gearbeiteten
+    Tag dort (Monatsanfang) aus dem Jahr von „von“ bis heute (Entscheidung der Leitung 17.12.2026), damit der Monat das bisherige Tempo nimmt
+    statt der Annahme RATE_OHNE_DATEN. Tage vor ab und nach heute zählen nicht, Startwerte nie (sie haben keine Tage). Rückgabe (büro, gearbeitet)."""
+    if s["ho_tage"] + s["dst_tage"]:
+        return s["dst_tage"], s["ho_tage"] + s["dst_tage"]
+    j = summe(tage, eigene, abschnitte, date(von.year, 1, 1), min(heute, date(von.year, 12, 31)), stichtag=heute, ab=ab)
+    return j["dst_tage"], j["ho_tage"] + j["dst_tage"]
+
+
 def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None, ab=None, start=None, zeitformat="hhmm", s=None):
     """Ausblick auf das Ende des Zeitraums von bis (Monat oder Jahr). Rückgabe None, wenn keine Soll-Zeit mehr geplant ist; keine Fehler.
     Eingaben: Tage, eigene freie Tage und Abschnitte, Zeitraum, rate_hand (0 bis BUERO_TAGE_MAX
@@ -289,8 +322,10 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
     r Büro-Tage, je Soll-Tag der Woche im Zeitraum min(1, r / Arbeitstage je Woche laut Abschnitt), sodass kurze Wochen anteilig zählen;
     schon eingetragene Büro-Tage der Woche werden abgezogen, höchstens die Rest-Tage der Woche; Minuten mit dem Tagessoll der Rest-Tage,
     daher gilt immer gesamt = Ist + geplant. Automatisch ist dieselbe Rechnung mit rate_auto: bisheriger Anteil der Büro-Tage (Tag mit HO
-    und Büro zählt als Büro-Tag) mal die übliche Zahl der Arbeitstage je Woche, auf eine Stelle gerundet, damit Text und Zahl zusammenpassen;
-    ohne gearbeiteten Tag RATE_OHNE_DATEN und ohne_daten True. auto_quote, auto_rot und auto_buero_tage kommen immer mit, auch bei rate_hand.
+    und Büro zählt als Büro-Tag, ohne gearbeiteten Tag im Zeitraum der Anteil im Jahr bis heute, _tempo) mal die übliche Zahl der Arbeitstage
+    je Woche, auf eine Stelle gerundet, damit Text und Zahl zusammenpassen; ohne gearbeiteten Tag auch im Jahr RATE_OHNE_DATEN und ohne_daten True,
+    dazu ende_offen (ohne_daten und kein rate_hand): die Quote am Ende käme nur aus der Annahme, Anzeige und „Zu tun“ lesen nur dieses Feld.
+    auto_quote, auto_rot und auto_buero_tage kommen immer mit, auch bei rate_hand.
     buero_reicht_nicht: auch mit Büro an allen Rest-Tagen (HO am Ende = bisherige HO-Zeit) bleibt die Quote über der Grenze, gleich bei
     jeder Zahl der Arbeitstage je Woche. Quote minutengenau gegen die Grenze des Profils (regeln.ueber_grenze, genau auf der Grenze nicht rot).
     Dauern als Text im Zeitformat („hhmm“ oder „dezimal“); Antwort-Form wie bisher (test_altstand), darum keine neuen *_min-Felder.
@@ -308,8 +343,8 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
     grenze = regeln.grenze_min(gesamt, gr)
     tag = tag_min(s, anfang, bis, eigene, abschnitte)
     wochen = _rest_wochen(tage, eigene, abschnitte, anfang, bis, heute)
-    gearbeitet = s["ho_tage"] + s["dst_tage"]
-    rate_auto = runden(s["dst_tage"] / gearbeitet * _ueblich(n for w in wochen for n in w.n_rest), 1) if gearbeitet else RATE_OHNE_DATEN
+    buero_tage_bisher, gearbeitet = _tempo(s, tage, eigene, abschnitte, von, heute, ab)
+    rate_auto = runden(buero_tage_bisher / gearbeitet * _ueblich(n for w in wochen for n in w.n_rest), 1) if gearbeitet else RATE_OHNE_DATEN
 
     def variante(r):
         """Bei r Büro-Tagen je Woche: (HO-Minuten am Ende, Büro-Minuten und -Tage der Restzeit)."""
@@ -331,7 +366,7 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
             "restwochen": len(wochen), "rest_tage": sum(len(w.rest) for w in wochen), "buero_tage": int(runden(buero_tage)), "buero": dauer(buero_min),
             "quote_ende": fmt_prozent(ho_ende / gesamt),
             "auto_quote": fmt_prozent(ho_auto / gesamt), "auto_rot": regeln.ueber_grenze(ho_auto, gesamt, gr), "auto_buero_tage": int(runden(auto_tage)),
-            "ohne_daten": not gearbeitet, "buero_reicht_nicht": regeln.ueber_grenze(h, gesamt, gr),
+            "ohne_daten": not gearbeitet, "ende_offen": not gearbeitet and rate_hand is None, "buero_reicht_nicht": regeln.ueber_grenze(h, gesamt, gr),
             "status": "ueber" if reserve < 0 else ("knapp" if reserve < tag else "sicher"),
             "reserve": dauer(abs(reserve)), "reserve_tage": abs(reserve) // tag, "reserve_min": reserve,
             "noetig": dauer(noetig), "noetig_tage": noetig_tage, "noetig_je_woche": runden(noetig_tage / len(wochen), 1),
@@ -359,7 +394,8 @@ def _prognose_rechnen(db, j: int, m, heute, zeitformat: str, tage, s):
 
 
 def jahr(db, j: int, zeitformat: str = "hhmm") -> dict:
-    """Auswertung eines Jahres: je Monat und gesamt die Summen (Texte im Zeitformat „hhmm“ oder „dezimal“), dazu Urlaubsstand und Jahresprognose."""
+    """Auswertung eines Jahres: je Monat und gesamt die Summen (Texte im Zeitformat „hhmm“ oder „dezimal“), dazu Urlaubsstand und Jahresprognose,
+    vor_erfassung_ab (_vor_erfassung_ab: Beginn, wenn das ganze Jahr davor liegt, sonst "")."""
     ab = _ab(db)
     monate = []
     for m in range(1, 13):
@@ -367,7 +403,8 @@ def jahr(db, j: int, zeitformat: str = "hhmm") -> dict:
         monate.append({"monat": m, "name": MONATE[m - 1], "summe": _zahlen(s), "text": _fmt(s, zeitformat), "rot": s["quote_rot"],
                        "vor_beginn": _vor_beginn(date(j, m, calendar.monthrange(j, m)[1]), ab)})
     g = jahr_summe(db, j)
-    return {"jahr": j, "monate": monate, "gesamt": _zahlen(g), "text": _fmt(g, zeitformat), "rot": g["quote_rot"], "urlaub": urlaub_stand(db, j), "jahr_prognose": prognose(db, j, zeitformat=zeitformat)}
+    return {"jahr": j, "monate": monate, "gesamt": _zahlen(g), "text": _fmt(g, zeitformat), "rot": g["quote_rot"], "urlaub": urlaub_stand(db, j), "jahr_prognose": prognose(db, j, zeitformat=zeitformat),
+            "vor_erfassung_ab": _vor_erfassung_ab(db, date(j, 12, 31))}
 
 
 def _in_tagen(s: dict, von, bis, eigene, abschnitte, zeitformat: str = "hhmm") -> dict:
@@ -418,12 +455,12 @@ def quote_ampel(db, jetzt: datetime, zeitformat: str = "hhmm", jahr: int | None 
     laufend = _laufend_heute(db, jetzt, heute)
     if laufend:
         tage = _mit_laufender_uhr(tage, heute, laufend)
-    ab, start = _ab(db), db.startwerte_jahr(jahr)
+    ab, start, soll_ab = _ab(db), db.startwerte_jahr(jahr), _soll_ab(db)
     von = date(jahr, monat, 1)
     bis = date(jahr, monat, calendar.monthrange(jahr, monat)[1])
     j_von, j_bis = date(jahr, 1, 1), date(jahr, 12, 31)
-    s_monat = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab)                  # eine Summe je Zeitraum für Ampel und Karte
-    s_jahr = summe(tage, eigene, abschnitte, j_von, j_bis, stichtag=heute, ab=ab, start=start)
+    s_monat = summe(tage, eigene, abschnitte, von, bis, stichtag=heute, ab=ab, soll_ab=soll_ab)                  # eine Summe je Zeitraum für Ampel und Karte
+    s_jahr = summe(tage, eigene, abschnitte, j_von, j_bis, stichtag=heute, ab=ab, start=start, soll_ab=soll_ab)
     tage_prognose = tage if laufend else None                                                  # ohne Uhr die gemerkten Prognosen der Routen
     karte = {"karte": _karte_monat(db, s_monat, tage_prognose, (eigene, abschnitte), heute, zeitformat, von, bis)} if von <= heute <= bis else {}
     karte_jahr = {"karte": _karte_jahr(db, s_jahr, tage_prognose, heute, zeitformat, jahr)} if jahr == heute.year else {}
@@ -625,7 +662,8 @@ def urlaub_stand(db, j: int) -> dict:
     """Stand des Urlaubs eines Jahres: Anspruch (inkl. Zusatzurlaub; erholung = gespeicherter Erholungsurlaub, zusatzurlaub = davon Zusatz, elternzeit_kuerzung = Kürzung wegen Elternzeit, schon abgezogen), Übertrag, genommen, Rest (nach der Frist ohne den weggefallenen Übertrag; heute = date.today()), Frist des Übertrags
     (frist ISO oder "", frist_vorbei, frist_offen, frist_angespart, frist_verfallen, frist_sicher, frist_ansparen, resturlaub_behalten, behalten_moeglich; Regeln dienstverhaeltnis, resturlaub_frist, resturlaub_ansparen am 01.01.), Gleittage, Familientage, angesparte Konten und Monatsverlauf,
     dazu die Zähler Sonderurlaub, Dienstbefreiung (ganze Tage, stundenweise Minuten und Tage; ohne Limit) und Kind krank mit Jahreslimit, Rest und Dienstverhältnis des Jahres (R5, N5; beide ziehen nichts vom Urlaub ab). Mit Startwerten (R6) zählen
-    Start-Urlaub, -Gleittage und -Kind krank im Jahr von ab mit (Felder *_start); im Verlauf zieht der Monat von ab den Start-Urlaub ab."""
+    Start-Urlaub, -Gleittage und -Kind krank im Jahr von ab mit (Felder *_start); im Verlauf zieht der Monat von ab den Start-Urlaub ab.
+    vor_erfassung_ab: Beginn der Erfassung, wenn das ganze Jahr davor liegt (_vor_erfassung_ab), sonst ""."""
     ein = db.jahr_einstellung(j)
     uebertrag, uebertrag_auto, uebertrag_hand = _uebertrag(db, j)
     s = jahr_summe(db, j)
@@ -665,7 +703,8 @@ def urlaub_stand(db, j: int) -> dict:
             "kind_krank_rest": max(0, regeln.kind_krank_max(j) - s["kind_krank"]),
             "urlaub_start": sw.urlaub if sw else 0, "gleittage_start": sw.gleittage if sw else 0, "kind_krank_start": sw.kind_krank if sw else 0,
             "angespart_genommen_jahr": s["angespart"], "konten": liste,
-            "naechstes_konto": ur.naechstes_konto(verf), "verlauf": verlauf, "eigene_frei": [d.isoformat() for d in sorted(ein["eigene_frei"])]}
+            "naechstes_konto": ur.naechstes_konto(verf), "verlauf": verlauf, "eigene_frei": [d.isoformat() for d in sorted(ein["eigene_frei"])],
+            "vor_erfassung_ab": _vor_erfassung_ab(db, date(j, 12, 31))}
 
 
 BRUECKE_RAND = timedelta(days=14)                          # so weit über das Jahr hinaus zählen freie Tage einer Brücke (Jahreswechsel)
@@ -815,7 +854,8 @@ def krank(db, j: int, heute: date = None) -> dict:
     Hinweis VOR_BEGINN), bilden aber keine Phase und zählen nicht in ohne_attest (der Startwert auch nicht: er hat keine einzelnen Tage).
     Phasen werden wie in _zeitraeume über den Jahreswechsel verfolgt (Einträge aus j − 1 bis j + 1), damit ab dem 4. Tag einer Phase vom
     Dezember das Attest auch im Januar fehlt; gezeigt werden Phasen mit einem Tag im Jahr j, im Jahr gekappt; Liste und Kennzahlen bleiben beim Jahr j.
-    heute (Vorgabe date.today()) entscheidet, ob eine Phase noch läuft (_laeuft_noch)."""
+    heute (Vorgabe date.today()) entscheidet, ob eine Phase noch läuft (_laeuft_noch). vor_erfassung_ab: Beginn der Erfassung, wenn das ganze Jahr
+    davor liegt (_vor_erfassung_ab), sonst ""."""
     jahre = (j - 1, j, j + 1)
     tage = [t for y in jahre for t in db.tage(y)]
     eigene, abschnitte = eigene_frei(db, jahre), db.abschnitte()
@@ -836,7 +876,8 @@ def krank(db, j: int, heute: date = None) -> dict:
     liste = [e for d, e in sorted(liste.items()) if d.year == j]
     fehlt_n = sum(1 for e in liste if e.get("hinweis") == ATTEST_FEHLT)
     return {"jahr": j, "kranktage": s["krank"], "krank_start": s["krank_start"], "attest": s["krank_attest"], "im_dienst": s["krank_dienst"],
-            "attest_fehlt": fehlt_n, "liste": liste, "phasen": list(reversed(phasen)), "ohne_attest": s["krank"] - s["krank_start"] - s["krank_attest"]}
+            "attest_fehlt": fehlt_n, "liste": liste, "phasen": list(reversed(phasen)), "ohne_attest": s["krank"] - s["krank_start"] - s["krank_attest"],
+            "vor_erfassung_ab": _vor_erfassung_ab(db, date(j, 12, 31))}
 
 
 def _laeuft_noch(bis: date, heute: date, trenner) -> bool:
@@ -876,7 +917,8 @@ def _krank_phase(phase: list, jahr: int = None, laeuft: bool = True) -> dict:
 def steuer(db, j: int, zeitformat: str = "hhmm") -> dict:
     """Zahlen für die Homeoffice-Übersicht eines Jahres: Tage je Art, HO- und Büro-Stunden, Quote, Zeiträume für Krank und Elternzeit.
     Mit Startwerten im Jahr von ab (R6): Zahlen mit dem Stand bis zum Vortag, start (Wörterbuch: ab und die Zählwerte regeln.START_FELDER) und
-    stand_bis (TT.MM.JJJJ, sonst leer); Zeiträume nur aus Tagen ab ab. Stunden im Zeitformat (Minuten in jahr_summe)."""
+    stand_bis (TT.MM.JJJJ, sonst leer); Zeiträume nur aus Tagen ab ab. Stunden im Zeitformat (Minuten in jahr_summe). vor_erfassung_ab: Beginn der
+    Erfassung, wenn das ganze Jahr davor liegt (_vor_erfassung_ab), sonst ""."""
     s = jahr_summe(db, j)
     ab = _ab(db)
     start = s["start"] and {k: s["start"][k] for k in ("ab",) + regeln.START_FELDER}      # ohne Gleitzeit- und Freizeitkonto: die Übersicht kann an Dritte gehen
@@ -884,7 +926,7 @@ def steuer(db, j: int, zeitformat: str = "hhmm") -> dict:
             "krank_dienst": s["krank_dienst"], "familientage": s["familientage"], "sonderurlaub": s["sonderurlaub"], "kind_krank": s["kind_krank"],
             "dienstbefreiung": s["dienstbefreiung"], "befreit_tage": s["befreit_tage"], "befreit_stunden": fmt_dauer(s["befreit_min"], zeitformat), "befreit_min": s["befreit_min"], "ho_tage": s["ho_tage"], "dst_tage": s["dst_tage"], "elternzeit_tage": s["elternzeit_tage"],
             "ho_stunden": fmt_dauer(s["ho_min"], zeitformat), "dst_stunden": fmt_dauer(s["dst_min"], zeitformat), "quote": fmt_prozent(s["quote"]),
-            **_zeitraeume(db, j)}
+            "vor_erfassung_ab": _vor_erfassung_ab(db, date(j, 12, 31)), **_zeitraeume(db, j)}
 
 
 def _zeitraeume(db, j: int) -> dict:
@@ -1025,6 +1067,7 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
     (Ist gegen Soll der ganzen Woche, Marke Soll bis heute); tagesziel: der heutige Tag der laufenden Woche (_tagesziel, sonst TAGESZIEL_LEER);
     kappung: Text der Kappung, wenn ein Stichtag bis heute in der Woche liegt (sonst ""). Tage vor dem Beginn des Gleitzeit-Kontos (woche.konto_beginn: Startwerte
     „ab“, sonst erster Eintrag, höchstens heute) zählen kein Soll und keinen Saldo, wie im Konto (Entscheidung des Entwicklers 15.12.2026).
+    vor_erfassung_ab: Beginn der Erfassung, wenn die ganze Woche davor liegt (_vor_erfassung_ab), sonst "".
     jetzt (Vorgabe: Uhrzeit des Rechners) setzen nur Tests."""
     try:
         montag = date.fromisocalendar(j, kw, 1)
@@ -1046,7 +1089,7 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
         t = tage.get(d)
         z = _zeile(d, t, eigene, abschnitte, namen, ab, zeitformat, konto_ab)
         ist, ist_soll = z["ist_min"], z["ist_soll_min"]
-        vor_konto = z["vor_beginn"] or d < konto_ab               # vor dem Beginn des Kontos (auch ohne Startwerte) weder Soll noch Saldo
+        vor_konto = z["vor_konto"]                                # vor dem Beginn des Kontos (auch ohne Startwerte) weder Soll noch Saldo
         soll = wo.soll_tag(d, t, eigene, abschnitte)
         fz = 0 if vor_konto else wo.freizeit_tag(d, t, eigene, abschnitte)      # vor „ab“ (R6) auch nicht im Freizeitkonto
         if d == heute_:
@@ -1084,7 +1127,8 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
             "wochenziel": wo.wochenziel_balken(soll_woche, ist_soll_s, soll_bis_heute, zeitformat),
             "tagesziel": _tagesziel(db, *heute_zeile, jetzt, zeitformat) if heute_zeile else dict(TAGESZIEL_LEER),
             "kappung": " · ".join(wo.kappung_text(k, zeitformat) for k in wo.kappungen(db, ende) if montag <= k["datum"] and k["verfallen_min"]),
-            "familientage_aktiv": familientage_aktiv(db, j), "heute_in_woche": montag <= heute_ <= sonntag, "vor": list(vor.isocalendar()[:2]), "nach": list(nach.isocalendar()[:2])}
+            "familientage_aktiv": familientage_aktiv(db, j), "heute_in_woche": montag <= heute_ <= sonntag, "vor": list(vor.isocalendar()[:2]), "nach": list(nach.isocalendar()[:2]),
+            "vor_erfassung_ab": _vor_erfassung_ab(db, sonntag)}
 
 
 TAGESZIEL_LEER = {"satz": "", "gehen": "", "saldo_heute": "", "saldo_heute_min": 0, "soll_tag": "", "soll_tag_min": 0, "freizeit": False,

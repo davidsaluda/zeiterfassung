@@ -148,7 +148,7 @@ class AutomatikSchritt(unittest.TestCase):
         self.assertIsNone(self.schritt(self.T + 14 * MIN, zustand)[1])              # braucht ein Eingreifen: erst im normalen Takt
 
     def test_abgeschaltet_laesst_zustand_unberuehrt(self):
-        sicherung.geraet_aendern(self.t, abgleich_auto=False)
+        sicherung.geraet_aendern(self.t, abgleich_auto=False, sync_auto_gewaehlt=True)     # die Person hat ausgeschaltet (am Server sonst ab Werk an)
         self.ziel.stoerung = "weg"
         z = (3, self.T, 2)
         self.assertEqual(self.schritt(self.T + 20 * MIN, z), (z, None))

@@ -352,7 +352,7 @@ class N2MerkerLesbar(unittest.TestCase):
             return f.read()
 
     def test_alte_schluessel_werden_gelesen(self):
-        """Merker aus früheren Fassungen (localStorage ho_zutun_aus, ho_zutun_spaeter) bleiben lesbar."""
+        """Merker aus früheren Fassungen (localStorage ho_zutun_aus, ho_zutun_spaeter) bleiben lesbar (einmal an den Dienst übergeben, zutunMerkerUebernehmen)."""
         js = self.lesen("bausteine", "bereiche.js")
         self.assertIn('zutunGemerkt("ho_zutun_aus"', js)
         self.assertIn('zutunGemerkt("ho_zutun_spaeter"', js)
@@ -362,8 +362,9 @@ class N2MerkerLesbar(unittest.TestCase):
         self.assertRegex(self.lesen("bausteine", "bereiche.js"), r"zutunGemerkt = \(schluessel, leer\) => \{ try \{[^}]*JSON\.parse[^}]*\} catch \(e\) \{ return leer; \} \}")
 
     def test_rote_eintraege_nie_dauerhaft_aus(self):
-        """„Nicht mehr anzeigen“ gilt nie für rote Einträge."""
-        self.assertIn('e.stufe !== "rot" && zutunGemerkt("ho_zutun_aus"', self.lesen("bausteine", "bereiche.js"))
+        """„Nicht mehr anzeigen“ gilt nie für rote Einträge; seit 16.12.2026 filtert der Dienst (zutun.markieren, Verhalten in test_zutun_merker)."""
+        with open(os.path.join(WEB, "..", "kern", "zutun.py"), encoding="utf-8") as f:
+            self.assertIn('e["stufe"] != "rot" and e["id"] in aus', f.read())
 
 
 class N9Fenster(Grundlage):

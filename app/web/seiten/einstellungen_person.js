@@ -15,11 +15,11 @@ async function gleitzeitSetzen() {
 const STARTWERTE_JAHRESFELDER = ["sw-ho", "sw-dst", "sw-urlaub", "sw-gleittage", "sw-krank", "sw-kind_krank"];
 // Ein Feld der Startwerte mit Beschriftung; zahl: ganze Tage, sonst Text (Stunden „8:30“ oder „8,5“); versteckt: Ort, den der Homeoffice-Modus nicht kennt.
 const startwertFeld = (id, name, wert, zahl, modul = "", versteckt = false) => `<div${modul ? md(modul) : ""}${versteckt ? " hidden" : ""}><label for="sw-${id}">${name}</label><input id="sw-${id}" value="${esc(String(wert))}"${zahl ? ' type="number" min="0" step="1" inputmode="numeric"' : ' inputmode="decimal" placeholder="z. B. 300:00 oder 300,5"'}></div>`;
-// Karte „Erfassung gültig ab“ (R6): Datum und der Stand bis zum Vortag (Zeiten, genommene Tage, Gleitzeit-Saldo).
+// Karte „Erfassung gültig ab“ (R6): Datum (ohne Startwerte der Vorschlag aus der Einrichtung „Ab heute“) und der Stand bis zum Vortag (Zeiten, genommene Tage, Gleitzeit-Saldo).
 function startwerteKarte(s) {
   return `<div class="card" id="startwerte"><h2>Erfassung gültig ab</h2>
     <p class="hinweis">Ab diesem Tag erfasst du in der App. Was davor im Jahr war, trägst du hier als Stand bis zum Vortag ein. Stunden als „8:30“ oder „8,5“.</p>
-    <label for="sw-ab">Erfassung gültig ab</label><input type="date" id="sw-ab" value="${esc(s.ab)}" max="${datumZuIso(new Date())}">
+    <label for="sw-ab">Erfassung gültig ab</label><input type="date" id="sw-ab" value="${esc(s.ab || s.vorschlag || "")}" min="${STARTWERTE_FRUEHESTENS}" max="${datumZuIso(new Date())}">
     <h3 class="unter" id="sw-bis">Stand bis ${s.stand_bis ? esc(s.stand_bis) : "zum Vortag"}</h3>
     <div class="reihe">${startwertFeld("ho", "HO-Zeit (Stunden)", s.ho, false, "", einOrt() === "dst")}${startwertFeld("dst", "Büro-Zeit (Stunden)", s.dst, false, "", einOrt() === "ho")}</div>
     <div class="reihe">${startwertFeld("urlaub", "Urlaub genommen (Tage)", s.urlaub, true, "urlaub")}${startwertFeld("gleittage", "Gleittage genommen", s.gleittage, true, "gleittage")}</div>
@@ -34,10 +34,15 @@ function startwerteSperren(ab, bisText = "") {
   STARTWERTE_JAHRESFELDER.forEach(id => { const e = document.getElementById(id); if (e) e.disabled = gesperrt; });
   if (bisText) $("#sw-bis").textContent = `Stand bis ${bisText}`;
 }
+const STARTWERTE_FRUEHESTENS = "1970-01-01";                    // wie die Datumsgrenze des Dienstes
+const STARTWERTE_ZUKUNFT = "Erfassung gültig ab: nicht in der Zukunft";   // wie konfig.STARTWERTE_ZUKUNFT
 // Neues Datum: Vorbelegung vom Server holen (Gleitzeit am Vortag, „Stand bis“); die übrigen Eingaben bleiben stehen. Fehler (Zukunft) im Feld der Karte.
+// Beim Tippen der Jahreszahl meldet das Feld Zwischenwerte wie „0002-…“: erst ein Datum ab feld.min fragt den Dienst, sonst stünde je Ziffer ein 400 in der Konsole.
 async function startwerteDatum(feld) {
   $("#sw-fehler").innerHTML = "";
   if (!feld.value) return startwerteSperren("");
+  if (feld.value < feld.min) return;
+  if (feld.value > feld.max) return formFehler($("#sw-fehler"), STARTWERTE_ZUKUNFT, {feld});
   try { const s = await api("GET", `/startwerte?ab=${encodeURIComponent(feld.value)}`); $("#sw-gleitzeit").value = s.gleitzeit; startwerteSperren(s.ab, s.stand_bis); }
   catch (e) { formFehler($("#sw-fehler"), e.message, {feld}); }
 }
@@ -93,7 +98,7 @@ function kontenKarten(gz) {
 async function einstPerson() {
   const [sw, gz, kopf] = await Promise.all([api("GET", "/startwerte"), api("GET", "/gleitzeit"), api("GET", "/nachweiskopf")]);
   const html = startwerteKarte(sw) + kontenKarten(gz) + nachweisKopfKarte(kopf);
-  window.nachher = () => startwerteSperren(sw.ab);
+  window.nachher = () => sw.ab || !sw.vorschlag ? startwerteSperren(sw.ab) : startwerteDatum($("#sw-ab"));   // Vorschlag nach „Ab heute“: Stand bis zum Vortag gleich mit vorbelegen
   einstBinden({"sw-ab": ["change", startwerteDatum], "sw-speichern": ["click", startwerteSpeichern], "sw-loeschen": ["click", startwerteLoeschen], "nk-speichern": ["click", nachweisKopfSpeichern]});
   return html;
 }

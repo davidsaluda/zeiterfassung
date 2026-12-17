@@ -22,11 +22,11 @@ Schnittstelle (JSON, Fehler als {"fehler": "..."} mit Status 400/403/404/413/415
   GET  /api/planung   POST /api/planung/vorschau|/api/planung {art, von, bis, angespart}   DELETE /api/planung/<von>_<bis>_<art>   GET /api/planung/<von>_<bis>,….ics  (Urlaubsplanung)
   GET  /api/kalender[/<jahr>].ics[?arten=urlaub,krank][&ansehen=1]   (Urlaub, Gleittage, Krank usw. als Ganztagstermine; Arten wie in export.ICS_ARTEN)
   GET  /api/buero   PUT /api/buero (andere Methoden 405) {rate (0–5 oder leer = automatisch), zeitraum: monat|jahr}   (Annahme „Büro-Tage pro Woche“ der Prognose je Karte)
-  GET  /api/sicherung/liste   POST /api/sicherung/wiederherstellen {bestaetigt: true, datei | daten (Base64)}   (ersetzt alle Daten, sichert vorher)
+  GET  /api/sicherung/liste   POST /api/sicherung/wiederherstellen {bestaetigt: true, datei | daten (Base64)}   (ersetzt alle Daten, sichert vorher; {pruefen: true, …} prüft nur)
   POST /api/werkseinstellungen {bestaetigt: true}   (alles auf Anfang: leere Datenbank, Regeln Voreinstellung; sichert vorher)
   Nur in der Handy- und der Browser-Fassung (HO_PLATTFORM=android|browser), sonst 404; verschlüsselte Sicherung in den Cloud-Ordner des Geräts (sicherung.py):
   GET  /api/handysicherung   PUT /api/handysicherung {auto, rhythmus, behalten}   POST /api/handysicherung/passwort {passwort}
-  POST /api/handysicherung/jetzt   POST /api/handysicherung/wiederherstellen {bestaetigt: true, datei | daten (Base64), passwort}
+  POST /api/handysicherung/jetzt   POST /api/handysicherung/wiederherstellen {bestaetigt: true, datei | daten (Base64), passwort} ({pruefen: true, …} prüft nur den Kopf)
   GET  /api/handysicherung/datei/<Name>   (eine verschlüsselte Sicherung als Datei, Name aus der Liste)
   Nur in den lokalen Fassungen (HO_PLATTFORM=desktop|android|browser), sonst 404; Synchronisieren mit anderen Geräten über den Cloud-Ordner (sync.py):
   Nur im Browser (kein Cloud-Ordner): GET /api/abgleich/datei (eigene Sync-Datei)   POST /api/abgleich/einlesen {name, daten (Base64), passwort}
@@ -62,6 +62,7 @@ from http.server import BaseHTTPRequestHandler
 from daten import sync
 from routen import anschluesse
 from daten import demo
+from daten import einmal
 from ausgabe import design
 from daten import konfig
 from daten import papierkorb
@@ -69,6 +70,7 @@ from daten import protokoll
 from daten import rueckgaengig
 from daten import sicherung
 from daten import update
+from daten import wecker
 from routen.anschluesse import Dienst, freigabe_an, freigabe_schalten, oberflaeche_schalten
 from daten.db import Db, nacht_versuch_merken, probe_merken, sicherung_stand, wiederherstell_probe
 from routen.eingabe import Fehler, MIT_ADRESSE, MIT_UPDATE_PRUEFUNG, NICHT_ZUSTAENDIG, SERVER_ADMIN, _jahr, plattform, update_gesperrt
@@ -133,8 +135,8 @@ NUR_SYNC_SCHLOSS = ("/api/werkseinstellungen",)
 # „Jetzt auf Update prüfen“ wartet bis zu update.ZEITLIMIT auf GitHub und darf Kommen und Gehen nicht aufhalten (wie die Automatik): Die Rate
 # hat ein eigenes Schloss, geraet.json schreibt sicherung.geraet_aendern unter seinem Schloss.
 EIGENES_SCHLOSS = ("/api/selbsttest", "/api/update/pruefen")
-NICHT_MERKEN = ("/health", "/api/stempel", "/api/zutun", "/api/heute", "/api/quote/ampel", "/api/version", "/api/demo", "/api/sicherung/info", "/api/handysicherung", "/api/abgleich", "/api/ablage", "/api/ablage/koppeln", "/api/desktop/browser", "/api/update",
-                "/api/startwerte", "/api/jahreswechsel", "/api/einrichtung", "/api/pruefen", "/api/gleitzeit/verlauf", "/api/feiertage", "/api/suche", "/api/papierkorb", "/api/konfig", "/api/sicherung/liste")   # hängen von der Uhrzeit, von Dateien oder (verlauf, startwerte, suche) von der Abfrage nach „?“ ab
+NICHT_MERKEN = ("/health", "/api/stempel", "/api/zutun", "/api/zutun/fehlend", "/api/heute", "/api/quote/ampel", "/api/version", "/api/demo", "/api/sicherung/info", "/api/handysicherung", "/api/abgleich", "/api/ablage", "/api/ablage/koppeln", "/api/desktop/browser", "/api/update",
+                "/api/startwerte", "/api/jahreswechsel", "/api/einrichtung", "/api/pruefen", "/api/gleitzeit/verlauf", "/api/feiertage", "/api/suche", "/api/papierkorb", "/api/konfig", "/api/sicherung/liste", "/api/stand/warten", "/api/ablage/warten")   # hängen von der Uhrzeit, von Dateien oder (verlauf, startwerte, suche) von der Abfrage nach „?“ ab
 NICHT_MERKEN_ANFANG = ("/api/feiertage/", "/api/gleitzeit/verlauf/", "/api/monatsnachweis/", "/api/jahreswechsel/",
                        "/api/woche/", "/api/monat/", "/api/quote/ampel/")   # dieselben Gründe, Pfade mit Jahr oder Unterpfad; /api/woche, /api/monat: rechnen mit der laufenden Uhr
 # Skripte nur aus eigenen Dateien: keine eingebetteten Skripte und keine Inline-Handler (die Oberfläche bedient sich über data-klick, siehe anlauf.js).
@@ -421,7 +423,8 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
     def _zugang_pruefen(self, methode: str, pfad: str) -> bool:
         """Nur lokale Fassungen (Desktop, Handy): Der Dienst lauscht zwar nur im eigenen Gerät, dort erreicht ihn aber jedes Programm. Deshalb gilt
         je Start ein Zugangsgeheimnis: Die Hülle gibt es dem eigenen Fenster als Cookie mit; ohne das Cookie gibt es nichts, auch nicht die Oberfläche.
-        Einstieg ohne Cookie: GET /?z=<Geheimnis> setzt es und leitet auf / um (so öffnet der Desktop-Starter sein Fenster). -> True, wenn umgeleitet wurde.
+        Einstieg ohne Cookie: GET /?z=<Einmal-Token> (daten.einmal, so öffnet der Desktop-Starter sein Fenster, Fund 8) oder /?z=<Geheimnis>
+        (Prüfwerkzeuge, die es aus laeuft.json kennen) setzt es und leitet auf / um. -> True, wenn umgeleitet wurde.
         Am Handy (8794) gilt _handy_zugang."""
         if not self.zugang:
             return False
@@ -429,7 +432,9 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
             return self._handy_zugang(methode, pfad)
         if any(name == ZUGANG_COOKIE and hmac.compare_digest(wert.encode(), self.zugang.encode()) for name, wert in self._kekse):
             return False
-        if methode == "GET" and pfad == "/" and hmac.compare_digest(self.path.partition("?")[2].encode(), ("z=" + self.zugang).encode()):
+        anfrage = self.path.partition("?")[2]
+        if methode == "GET" and pfad == "/" and anfrage.startswith("z=") and (
+                hmac.compare_digest(anfrage.encode(), ("z=" + self.zugang).encode()) or einmal.einmal_einloesen(self.zugang, anfrage[2:])):
             self._kopf_senden(303, {"Location": "/", "Set-Cookie": f"{ZUGANG_COOKIE}={self.zugang}; Path=/; HttpOnly; SameSite=Strict",
                                     "Cache-Control": "no-store", "Content-Length": "0"})
             return True
@@ -682,7 +687,9 @@ def handler_erstellen(daten: str, zugang: str = ""):
     alt, neu = os.path.join(daten, "homeoffice.db"), os.path.join(daten, "zeiterfassung.db")
     if os.path.exists(alt) and not os.path.exists(neu):      # Umbenennung 15.11.2026 (Projekt homeoffice -> zeiterfassung)
         os.rename(alt, neu)
-    db = Db(neu, sicherung.geraet_lesen(daten)["geraet"])
+    g = sicherung.geraet_lesen(daten)
+    db = Db(neu, g["geraet"])
+    db.lebende = sync.lebende_kennungen(g)               # eigene Änderungen vor dem ersten Synchronisieren kürzen wie danach (db.fassung_kuerzen)
     sicherung.rechte_schuetzen(daten)                        # nach Db: eine eben angelegte Datenbank ist dabei
     konfig.profile_aus_ordner(os.path.join(daten, konfig.PROFIL_ORDNER))   # weitere feste Profile (z. B. private); vor laden(): das Voreinstellungs-Profil gibt die Grundregeln
     konfig.laden(db)
@@ -805,19 +812,37 @@ def _sicherung_schleife(db: Db, daten: str, warten=time.sleep):
             ziel += timedelta(days=1)
         warten((ziel - jetzt).total_seconds())
         ordner = os.path.join(daten, SICHERUNG_ORDNER)
-        _sicherung_versuchen(ordner, lambda: db.tage_alle() and db.sicherung(ordner))   # wie tagessicherung: eine leere Datenbank verdrängte sonst nach 7 Nächten jede Sicherung mit Daten
+        _sicherung_versuchen(ordner, lambda: sichern_wenn_tage(db, ordner))
+
+
+SICHERUNG_ZEILE = "Nachtsicherung geschrieben: {datei}, {kb} kB, {dauer} ms"   # nur der Dateiname: der Pfad trüge den Datenordner
+
+
+def sichern_wenn_tage(db: Db, ordner: str, nur_wenn_fehlt: bool = False) -> bool:
+    """Die eine Bedingung für Nachtschleife und Start: sichert die Datenbank nach ordner, wenn sie Tage hat (eine leere verdrängte sonst nach
+    sieben Nächten jede Sicherung mit Daten); nur_wenn_fehlt (Start): nur, wenn die Sicherung von heute fehlt. Ein Erfolg kommt mit Datei,
+    Größe und Dauer ins Protokoll (SICHERUNG_ZEILE). -> True, wenn gesichert. Fehler von db.sicherung gehen weiter (_sicherung_versuchen)."""
+    if not db.tage_alle():
+        return False
+    if nur_wenn_fehlt and (sicherung_stand(ordner) or {}).get("datei") == f"zeiterfassung-{date.today().isoformat()}.db":
+        return False
+    beginn = time.monotonic()
+    ziel = db.sicherung(ordner)
+    print(SICHERUNG_ZEILE.format(datei=os.path.basename(ziel), kb=os.path.getsize(ziel) // 1024, dauer=round((time.monotonic() - beginn) * 1000)),
+          flush=True)
+    return True
 
 
 def _sicherung_versuchen(ordner: str, schritt):
     """Führt schritt (eine Sicherung nach ordner) aus und merkt Zeit und Ergebnis (nacht_versuch_merken), damit die Seite Sicherung und „Zu tun“
-    einen Fehler sofort zeigen. Ein Fehler steht nur mit seiner Art im Log und geht nie weiter: Start und Nachtschleife laufen weiter.
+    einen Fehler sofort zeigen. Ein Fehler steht mit Art und Stapel, ohne Meldungstext im Log (protokoll.fehler) und geht nie weiter: Start und Nachtschleife laufen weiter.
     Gelingt er, probt _probe_starten die jüngste Sicherung im Hintergrund. Die Web-App ohne Server (browser) hat keine Nachtsicherung: dort wird nichts gemerkt.
     Rückgabe: der Faden der Probe oder None."""
     try:
         schritt()
         ok = True
     except Exception as e:                                   # jede Art (Rechte, voller Datenträger, kaputte Datei): nur sichtbar machen
-        print("Sicherung fehlgeschlagen:", type(e).__name__, flush=True)
+        protokoll.fehler("Sicherung fehlgeschlagen", e)
         ok = False
     if plattform() == "browser":
         return None
@@ -835,7 +860,7 @@ def _probe_starten(ordner: str) -> threading.Thread:
 
 def _probe_versuchen(ordner: str) -> None:
     """Wiederherstell-Probe (db.wiederherstell_probe) der jüngsten Sicherung in ordner, auch einer, die beim Start schon da war (nach einem Neustart
-    ist das gemerkte Ergebnis weg). Merkt Zeit und Ergebnis (probe_merken); ein Fehler steht nur mit seiner Art im Log. Ohne Sicherung nichts."""
+    ist das gemerkte Ergebnis weg). Merkt Zeit und Ergebnis (probe_merken); ein Fehler steht mit Art und Stapel, ohne Meldungstext im Log (protokoll.fehler). Ohne Sicherung nichts."""
     stand = sicherung_stand(ordner)
     if not stand:
         return
@@ -843,7 +868,7 @@ def _probe_versuchen(ordner: str) -> None:
         wiederherstell_probe(os.path.join(ordner, stand["datei"]))
         ok = True
     except Exception as e:                                   # jede Art: nur sichtbar machen, nie den Faden der Nachtsicherung beenden
-        print("Wiederherstell-Probe fehlgeschlagen:", type(e).__name__, flush=True)
+        protokoll.fehler("Wiederherstell-Probe fehlgeschlagen", e)
         ok = False
     probe_merken(ordner, ok)
 
@@ -853,13 +878,7 @@ def tagessicherung(db: Db, daten: str):
     Lokale Fassungen laufen nachts meist nicht; auf dem Server holt das eine Nachtsicherung nach, die wegen eines Neustarts ausfiel.
     Scheitert sie, merkt _sicherung_versuchen das, der Start geht weiter. Rückgabe: der Faden der Wiederherstell-Probe oder None."""
     ordner = os.path.join(daten, SICHERUNG_ORDNER)
-
-    def schritt():
-        """Sichern, wenn es Tage gibt und die Sicherung von heute fehlt."""
-        stand = sicherung_stand(ordner)
-        if db.tage_alle() and (stand is None or stand["datei"] != f"zeiterfassung-{date.today().isoformat()}.db"):
-            db.sicherung(ordner)
-    return _sicherung_versuchen(ordner, schritt)
+    return _sicherung_versuchen(ordner, lambda: sichern_wenn_tage(db, ordner, nur_wenn_fehlt=True))
 
 
 HOST_ANGABE = re.compile(r"\[([^\]]+)\](?::[0-9]{1,5})?|([^:\[\]]+)(?::[0-9]{1,5})?")   # [IPv6]:Anschluss oder Name/IPv4:Anschluss
@@ -888,7 +907,7 @@ def _update_pruefen(daten: str, heute: date) -> None:
     abschaltbar), und lädt dort ein neueres Paket (update.paket_laden, Schnittstelle U).
     Auf dem Server (Docker) nur im Dienst eines Admins hinter dem Anmeldedienst (SERVER_ADMIN, gesetzt von _update_erlaubt), in der Web-App nie.
     Nie in Prüfläufen (Umgebung OHNE_UPDATE) und mit Prüfversion nur gegen den lokalen Prüf-Spiegel (update.spiegel_aktiv): Ihre Nummer liegt sonst
-    über jedem Release, ein Hinweis käme nie. Ein Fehler hält die Automatik nicht an; ins Protokoll kommt nur seine Art.
+    über jedem Release, ein Hinweis käme nie. Ein Fehler hält die Automatik nicht an; ins Protokoll kommen Art und Stapel, ohne Meldungstext.
     Rückgabe: der Faden des Downloads (_laden_starten) oder None."""
     if update_gesperrt():
         return None
@@ -897,7 +916,7 @@ def _update_pruefen(daten: str, heute: date) -> None:
     try:
         update.pruefen(daten, heute)
     except Exception as e:
-        print("Update-Prüfung:", type(e).__name__, flush=True)
+        protokoll.fehler("Update-Prüfung", e)
         return None
     return _laden_starten(daten, heute) if plattform() in update.SELBST else None
 
@@ -913,11 +932,11 @@ def _laden_starten(daten: str, heute: date):
     art = plattform()
 
     def laden():
-        """Lädt; ein Fehler kommt nur mit seiner Art ins Protokoll, der Merker wird immer frei."""
+        """Lädt; ein Fehler kommt mit Art und Stapel, ohne Meldungstext ins Protokoll, der Merker wird immer frei."""
         try:
             update.paket_laden(daten, art, heute=heute)
         except Exception as e:
-            print("Update laden:", type(e).__name__, flush=True)
+            protokoll.fehler("Update laden", e)
         finally:
             _UPDATE_LAEDT.release()
     try:
@@ -932,11 +951,11 @@ def _laden_starten(daten: str, heute: date):
 def _update_jetzt(daten: str, heute: date) -> str:
     """Knopf „Jetzt auf Update prüfen“ (POST /api/update/pruefen, die Route hat Fassung, Anschluss, Rolle, Prüflauf und Rate schon geprüft):
     fragt sofort (update.jetzt_pruefen) und startet in der Windows- und der Android-App danach das Laden wie die Automatik (_laden_starten,
-    paket_laden entscheidet wie dort). Ein unerwarteter Fehler der Verbindung kommt nur mit seiner Art ins Protokoll. -> update.ERGEBNIS_*."""
+    paket_laden entscheidet wie dort). Ein unerwarteter Fehler der Verbindung kommt mit Art und Stapel, ohne Meldungstext ins Protokoll. -> update.ERGEBNIS_*."""
     try:
         ergebnis = update.jetzt_pruefen(daten, heute)
     except Exception as e:
-        print("Update-Prüfung:", type(e).__name__, flush=True)
+        protokoll.fehler("Update-Prüfung", e)
         return update.ERGEBNIS_FEHLER
     if plattform() in update.SELBST:
         _laden_starten(daten, heute)
@@ -951,36 +970,99 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
     Jeder Durchgang gleicht zuerst den Anschluss 8793 an das Netz an (anschluesse.freigabe_angleichen; im Container wirkungslos, dort gibt es
     keinen gemerkten Handler). Solange ein Rückgängig offen ist, wartet das Synchronisieren (nicht die Sicherung am Handy). Einmal am Tag räumt sie
     den Papierkorb auf, auch ohne Sicherung: Ohne Tage sichert die Nacht nicht, Abgelaufenes bliebe sonst liegen (Befund 116).
-    ziel_holen: liefert das Ziel für Sicherung und Synchronisieren (Vorgabe: Ordner aus der Umgebung bzw. aus geraet.json)."""
+    Den eigenen Server fragt sie jede Minute nach seiner Liste (_sync_netz), damit Änderungen der anderen Geräte binnen etwa einer Minute ankommen.
+    ziel_holen: liefert das Ziel für Sicherung und Synchronisieren (Vorgabe: Ordner aus der Umgebung bzw. aus geraet.json).
+    Jeder Schritt läuft für sich (_versuchen): Wirft einer, etwa das Aufräumen des Papierkorbs bei voller Platte, laufen die folgenden trotzdem;
+    sonst verhungerte das Synchronisieren still hinter einem Fehler, der sich jede Minute wiederholt."""
     gesichert, abgeglichen, netz, frei, github = -1, (-1, None), (-1, None), (-1, None), (-1, None)
-    aufgeraeumt = None
+    aufgeraeumt, netz_liste = None, None
     ziel_holen = ziel_holen or (lambda: sicherung.ziel_aus_umgebung(daten))
-    while not halt.wait(abstand):
+    gesehen = wecker.zahl()
+    while not wecker.ruhen(halt, abstand, gesehen):     # nach einer Änderung schon nach wecker.AUFWACHEN_NACH: die andere Seite sieht sie in Sekunden
+        gesehen = wecker.zahl()                          # Meldungen während des Durchgangs wecken den nächsten (z. B. Ende von Rückgängig)
         try:
-            anschluesse.freigabe_angleichen(daten)              # ohne Schloss: Netzwechsel bei laufender App (Ruhezustand, Café), Start vor dem WLAN
-            ziel, jetzt = ziel_holen(), datetime.now()
-            if aufgeraeumt != jetzt.date():
-                db.papierkorb_aufraeumen()
+            _versuchen("Freigabe", lambda: anschluesse.freigabe_angleichen(daten))   # ohne Schloss: Netzwechsel bei laufender App (Ruhezustand, Café), Start vor dem WLAN
+            ziel, jetzt = _versuchen("Ziel", ziel_holen, OHNE_ZIEL), datetime.now()
+            ziel_gelesen, ziel = ziel is not OHNE_ZIEL, (None if ziel is OHNE_ZIEL else ziel)
+            if aufgeraeumt != jetzt.date() and _versuchen("Papierkorb", lambda: db.papierkorb_aufraeumen() or True, False):
                 aufgeraeumt = jetzt.date()
             if plattform() == "android":
-                gesichert, _ = sicherung.automatik_schritt(db, daten, ziel, jetzt, gesichert)
-            _update_pruefen(daten, jetzt.date())
-            if rueckgaengig.offen(db):                           # kein Stand geht hinaus, den die Person Sekunden später zurücknimmt
+                gesichert = _versuchen("Sicherung", lambda: sicherung.automatik_schritt(db, daten, ziel, jetzt, gesichert)[0], gesichert)
+            _versuchen("Update", lambda: _update_pruefen(daten, jetzt.date()))
+            if _versuchen("Rückgängig", lambda: rueckgaengig.offen(db), True):   # kein Stand geht hinaus, den die Person Sekunden später zurücknimmt
                 continue
-            g = sicherung.geraet_lesen(daten)                   # „Jetzt synchronisieren“ gescheitert: die Staffel beginnt auch dann
-            abgeglichen, netz, github, frei = (sync.nach_hand(z, g, k) for z, k in ((abgeglichen, sync.ORDNER_SCHLUESSEL), (netz, "netz"), (github, "github"), (frei, "ablage")))
-            abgeglichen, _ = sync.automatik_schritt(db, daten, ziel, jetzt, abgeglichen)
-            if sync.faellig(netz, db.gen, jetzt):                # eigener Server (Desktop), wenn eingetragen und erreichbar
-                erreichbar = netz_ziel(daten)
-                netz = sync.automatik_schritt(db, daten, erreichbar, jetzt, netz)[0] if erreichbar is not None else sync.unerreicht(netz, db.gen, jetzt)   # nicht da: nach 1, 5, 15 Minuten wieder fragen
-            if sync.faellig(github, db.gen, jetzt):              # GitHub, wenn verbunden, eingeschaltet und erreichbar
-                erreichbar = github_ziel(daten, pruefen=True) if sicherung.geraet_lesen(daten)["abgleich_auto"] else None
-                github = sync.automatik_schritt(db, daten, erreichbar, jetzt, github)[0] if erreichbar is not None else sync.unerreicht(github, db.gen, jetzt)
-            if freigabe_an(daten):                               # dieses Gerät ist selbst Speicherort: die Dateien der anderen lesen, die eigene hinlegen
-                frei, _ = sync.automatik_schritt(db, daten, eigene_ablage(daten), jetzt, frei)
-            sync.abmelden_nach(daten, ziel)                      # an jedem eingerichteten Ziel liegt das Abschalten jetzt vor
-        except Exception as e:                               # die Automatik darf die App nie anhalten
-            print("Automatik:", type(e).__name__, flush=True)
+            # „Jetzt synchronisieren“ gescheitert: die Staffel beginnt auch dann
+            abgeglichen, netz, github, frei = _versuchen("Staffel", lambda: tuple(sync.nach_hand(z, sicherung.geraet_lesen(daten), k) for z, k in (
+                (abgeglichen, sync.ORDNER_SCHLUESSEL), (netz, "netz"), (github, "github"), (frei, "ablage"))), (abgeglichen, netz, github, frei))
+            abgeglichen = _versuchen("Sync ordner", lambda: _sync_schritt(sync.ORDNER_SCHLUESSEL, db, daten, ziel, jetzt, abgeglichen), abgeglichen)
+            # eigener Server (Desktop), wenn eingetragen und erreichbar; GitHub, wenn verbunden, eingeschaltet und erreichbar
+            netz, netz_liste = _versuchen("Sync netz", lambda: _sync_netz(db, daten, jetzt, netz, netz_liste), (netz, netz_liste))
+            github = _versuchen("Sync github", lambda: _sync_wenn_erreichbar("github", db, daten, lambda: github_ziel(daten, pruefen=True)
+                                                                             if sicherung.geraet_lesen(daten)["abgleich_auto"] else None, jetzt, github), github)
+            if _versuchen("Freigabe lesen", lambda: freigabe_an(daten), False):   # dieses Gerät ist selbst Speicherort: die Dateien der anderen lesen, die eigene hinlegen
+                frei = _versuchen("Sync ablage", lambda: _sync_schritt("ablage", db, daten, eigene_ablage(daten), jetzt, frei), frei)
+            if ziel_gelesen:                                         # ohne gelesenes Ziel fehlte der Ordner in der Liste: die Abmeldung gälte zu früh
+                _versuchen("Abmelden", lambda: sync.abmelden_nach(daten, ziel))   # an jedem eingerichteten Ziel liegt das Abschalten jetzt vor
+        except Exception as e:                           # Netz unter den Schritten: ein Fehler außerhalb von _versuchen beendete sonst den Faden
+            protokoll.fehler("Automatik", e)
+
+
+OHNE_ZIEL = object()                                       # ziel_holen warf: kein Ziel, und die Abmeldung wartet
+SYNC_ZEILE = "Sync {ziel}: {ergebnis}, {uebernommen} übernommen, {geraete} Geräte, {dauer} ms"   # ohne Fehlertext, Pfad, Adresse oder Gerät
+SYNC_ZAEHLER = protokoll.Tageszaehler("Sync", ("ruhig",))   # Läufe ohne Übernahme, eigenes Ablegen und Fehler: nur als Zahl je Tag
+
+
+def _versuchen(art: str, schritt, sonst=None):
+    """Ein Schritt der Automatik für sich: -> schritt(). Wirft er, kommt der Fehler gedrosselt mit Datei und Zeile ins Protokoll
+    (protokoll.fehler, „Automatik <art>“) und die Rückgabe ist sonst; die Automatik darf die App nie anhalten."""
+    try:
+        return schritt()
+    except Exception as e:
+        protokoll.fehler(f"Automatik {art}", e)
+        return sonst
+
+
+def _sync_schritt(art: str, db: Db, daten: str, ziel, jetzt: datetime, zustand: tuple) -> tuple:
+    """sync.automatik_schritt für das Ziel der Art art (ordner, netz, github, ablage); lief ein Synchronisieren, steht eine Zeile im Protokoll
+    (SYNC_ZEILE: Art, ok oder Fehler, übernommene Sätze, Geräte, Dauer), aber nur mit übernommenen Sätzen, eigenem Ablegen oder Fehler; ruhige Läufe
+    (je Ziel alle 15 Minuten, am eigenen Server auch nach einer geänderten Liste) zählt nur SYNC_ZAEHLER, sonst füllten sie das Protokoll. -> neuer Zustand."""
+    beginn = time.monotonic()
+    zustand, ergebnis = sync.automatik_schritt(db, daten, ziel, jetzt, zustand)
+    if ergebnis is not None and ergebnis.get("ok") and not ergebnis.get("uebernommen") and not ergebnis.get(sync.ABGELEGT):
+        SYNC_ZAEHLER.zaehlen("ruhig")
+    elif ergebnis is not None:
+        print(SYNC_ZEILE.format(ziel=art, ergebnis="ok" if ergebnis.get("ok") else "Fehler", uebernommen=ergebnis.get("uebernommen", 0),
+                                geraete=ergebnis.get("geraete", 0), dauer=round((time.monotonic() - beginn) * 1000)), flush=True)
+    return zustand
+
+
+def _sync_wenn_erreichbar(art: str, db: Db, daten: str, ziel_finden, jetzt: datetime, zustand: tuple) -> tuple:
+    """Wie _sync_schritt für ein Ziel im Netz, nur wenn es fällig ist (sync.faellig); erst dann sucht ziel_finden() es (Netzzugriff). Ist es nicht
+    da (None), zählt ein Fehlversuch (sync.unerreicht: nach 1, 5, 15 Minuten wieder fragen)."""
+    if not sync.faellig(zustand, db.gen, jetzt):
+        return zustand
+    erreichbar = ziel_finden()
+    if erreichbar is None:
+        return sync.unerreicht(zustand, db.gen, jetzt)
+    return _sync_schritt(art, db, daten, erreichbar, jetzt, zustand)
+
+
+def _sync_netz(db: Db, daten: str, jetzt: datetime, zustand: tuple, liste_vorher):
+    """Eigener Server (Desktop, Android) wie _sync_wenn_erreichbar. Läuft die Sync-Automatik ohne Fehlversuch, holt jeder Durchgang (jede Minute)
+    nur die Liste der Ablage (netz_ziel: Namen und Summen, keine Datei) und synchronisiert sofort, wenn sich eine Datei eines anderen Geräts geändert
+    hat; sonst sähe das Gerät eine Änderung erst nach sync.AUTOMATIK_ABSTAND (Befund 3, 16.12.2026). Nach einem Fehlversuch gilt nur die Staffel
+    (unterwegs keine Wartezeit jede Minute). -> (neuer Zustand, Summen der fremden Dateien laut Liste oder None)."""
+    g = sicherung.geraet_lesen(daten)
+    if (zustand[2:] or (0,))[0] or not (sync.automatisch(g) and g["schluessel"]) or sync.aus(daten):
+        return _sync_wenn_erreichbar("netz", db, daten, lambda: netz_ziel(daten), jetzt, zustand), None
+    ziel = netz_ziel(daten)
+    if ziel is None:                                         # auch zwischen zwei Takten: ab jetzt die Staffel, nicht jede Minute die Wartezeit
+        return sync.unerreicht(zustand, db.gen, jetzt), None
+    eigene = sicherung.sync_name(g["geraet"])
+    liste = {n: s for n, s in ziel.summen.items() if n != eigene}
+    if liste_vorher is not None and liste != liste_vorher:
+        zustand = (zustand[0], None)                         # ohne Zeit des letzten Versuchs ist sync.faellig sofort wahr
+    return _sync_wenn_erreichbar("netz", db, daten, lambda: ziel, jetzt, zustand), liste
 
 
 def dienst() -> None:

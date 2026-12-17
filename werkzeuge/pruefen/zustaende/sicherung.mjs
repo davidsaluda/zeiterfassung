@@ -3,8 +3,9 @@
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
 
-// GET /api/… beantworten, ohne den Dienst zu fragen; „nie“ lässt die Antwort ausbleiben (Ladezustand)
-const ANTWORT = (pfad, antwort) => `const echt = api; api = (m, p, b) => p === "${pfad}" ? ${antwort === "nie" ? "new Promise(() => {})" : `Promise.resolve(${JSON.stringify(antwort)})`} : echt(m, p, b);`;
+// GET /api/… beantworten, ohne den Dienst zu fragen; „nie“ lässt die Antwort ausbleiben (Ladezustand). Die Prüfung vor dem Wiederherstellen
+// (pruefen: true, Debugging 16.12.2026) geht durch, damit die Rückfrage kommt
+const ANTWORT = (pfad, antwort) => `const echt = api; api = (m, p, b) => p === "${pfad}" && !b?.pruefen ? ${antwort === "nie" ? "new Promise(() => {})" : `Promise.resolve(${JSON.stringify(antwort)})`} : p === "${pfad}" ? Promise.resolve({ok: true}) : echt(m, p, b);`;
 // Antwort von GET /pruefen mit je einem Fund jeder Art (nur angezeigt, nichts gespeichert); Schlüssel wie im Rechenkern 16 Hex-Zeichen
 const FUND_LISTE = [
   {id: "gehen-vor-kommen", datum: "2026-11-18", text: "18.11.2026: Gehen (07:00) liegt vor Kommen (16:00).", ziel: "#/tag/2026-11-18", schwere: "fehler", schluessel: "1".repeat(16)},
@@ -89,6 +90,13 @@ export const DEMO = [
   ["sicherung/wiederherstellen-rueckfrage", "sicherung", `${ANTWORT("/sicherung/wiederherstellen", "nie")} ${WH_DATEI}
     if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage vor dem Wiederherstellen fehlt");
     if (!document.querySelector("#blatt.auf").innerText.includes("Mit Synchronisieren gilt dieser Stand danach auf allen Geräten.")) throw new Error("Hinweis zum Synchronisieren fehlt");`, {fokus: true}],
+  // Debugging 16.12.2026: falsche Datei (keine Datenbank) meldet der Dienst schon bei der Prüfung, die Rückfrage „Alles ersetzen?“ kommt nicht.
+  // Die Demo lehnt jedes Wiederherstellen ab, darum antwortet die Prüfung hier mit dem Text des Dienstes (db.SICHERUNG_KEINE_DB)
+  ["sicherung/wiederherstellen-falsche-datei", "sicherung", `{ const echt = api; api = (m, p, b) => p === "/sicherung/wiederherstellen" && b?.pruefen
+      ? Promise.reject(new Error("Die Datei ist keine Datenbank-Sicherung dieser App (.db)")) : echt(m, p, b); } ${WH_DATEI}
+    if (document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage trotz falscher Datei");
+    if (!document.querySelector("#wh-fehler .fehler")?.innerText.includes("keine Datenbank-Sicherung")) throw new Error("Meldung zur falschen Datei fehlt");
+    document.querySelector("#wiederherstellen-karte").scrollIntoView({block: "start"});`],
   ["sicherung/app-pruefen-ok", "sicherung", `${ANTWORT("/selbsttest", {anzahl: 120, abweichungen: []})} document.querySelector("#app-pruefen-karte summary").click(); await __ruhig(); __k("App prüfen"); await __ruhig();
     document.querySelector("#app-pruefen-karte").scrollIntoView({block: "start"});
     if (!document.querySelector("#app-pruefen-ergebnis").innerText.includes("Alle")) throw new Error("Ergebnis „alle Werte stimmen“ fehlt");`],
@@ -140,6 +148,17 @@ export const DEMO = [
   ["sicherung/handy-passwort-laedt", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "android", davor: null})} { ${ANTWORT("/handysicherung", HANDY)} } { ${ANTWORT("/handysicherung/passwort", "nie")} }
     await zeigen(); await __ruhig(); __f("#hs-pw1", "pruef-passwort-1"); __f("#hs-pw2", "pruef-passwort-1"); __k("Passwort festlegen"); await __ruhig();
     if (!document.querySelector("#hs-pw-meldung [role=status]")) throw new Error("Ladezeile beim Passwort der Handy-Sicherung fehlt");`],
+  // Abnahme Android 16.12.2026: in Android (und der Web-App) stehen die Karten verdeckt hinter der Ladeanzeige, bis die verschlüsselte Sicherung da ist;
+  // sonst sprang die Seite nach etwa 1 s von der allgemeinen auf die Android-Karte, und ein Tipp traf ein anderes Element
+  ["sicherung/handy-laedt", "sicherung", `PLATTFORM = "android"; ${ANTWORT("/sicherung/info", {plattform: "android", davor: null})} { ${ANTWORT("/handysicherung", "nie")} }
+    await zeigen(); await __ruhig();
+    const offen = ["#sichern-karte", "#wiederherstellen-karte", "#pruefen-karte"].filter(k => getComputedStyle(document.querySelector(k)).display !== "none");
+    if (offen.length || !document.querySelector("#sich-lade")?.getClientRects().length) throw new Error("Karten vor dem Laden sichtbar oder Ladeanzeige fehlt: " + offen);`],
+  // Abnahme Android 16.12.2026: nach „Passwort festlegen“ steht die Bestätigung im Bild (die Karte wird neu gezeichnet, die Rolllage sprang)
+  ["sicherung/handy-passwort-gespeichert", "sicherung", `${ANTWORT("/sicherung/info", {plattform: "android", davor: null})} { ${ANTWORT("/handysicherung", HANDY)} } { ${ANTWORT("/handysicherung/passwort", {...HANDY, passwort: true})} }
+    await zeigen(); await __ruhig(); __f("#hs-pw1", "pruef-passwort-1"); __f("#hs-pw2", "pruef-passwort-1"); __k("Passwort festlegen"); await __ruhig();
+    const m = document.querySelector("#hs-pw-meldung"), r = m?.getBoundingClientRect();
+    if (!m?.textContent.includes("Passwort festgelegt") || r.top < 0 || r.bottom > innerHeight) throw new Error("Bestätigung nach „Passwort festlegen“ nicht im Bild");`],
   // Reiter des Bereichs Daten: „Sicherung“ und „Synchronisieren“ ungekürzt nebeneinander, auch am Handy
   ["sicherung/reiter-breite", "sicherung", `const l = document.querySelector("#reiter"), t = [...l.querySelectorAll("[role=tab]")];
     if (l.hidden || t.map(x => x.textContent).join() !== "Sicherung,Synchronisieren") throw new Error("Reiter Sicherung und Synchronisieren fehlen");

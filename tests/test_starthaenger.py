@@ -305,7 +305,8 @@ const ruhe = () => new Promise(ok => setTimeout(ok, 10));
         self.assertIn("const NETZ_WARTEN_MS = 15000;", self.js)
         p = node(f"""{HAENGENDES_NETZ}
 const PLATTFORM = "browser", EIGEN = "/mobil/", syncErlaubt = () => true;
-let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false;
+let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false, rueckId = null; const autoLokal = () => true;
+let NETZ_NOCHMAL = false, NETZ_EIGENE = "", NETZ_LISTE = ""; const ablageAbgelaufen = () => false, ablageAbdruck = () => "", syncSymbolLaden = async () => {{}}, ABLAGE_ANMELDUNG = "x", ablageListePruefen = () => {{}}, SEITE_TAKT = 1;   // seit 16.12.2026 (Web-Sync)
 var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const NETZ_WARTEN_MS = 100;
 {zeile(self.js, "ABLAGE")}

@@ -17,10 +17,12 @@ function jahrBalken(j) {
 }
 // Seite „Jahr“ (Jahresrückblick): eine Karte mit Quote-Ampel des Jahres neben dem Ring (Kopf der Quote-Karte), Summen und Säulen je Monat, darunter die Tabelle der Monate mit Jahres-PDF und der Gleitzeit-Verlauf (woche.js).
 // Im laufenden Jahr gehen Kopf, Summen, Säulen und die Zeilen des laufenden Monats und der Summe mit der Uhr (Auftrag 14.12.2026, E3b; jahrLive).
+// Ein Jahr ganz vor dem Erfassungsbeginn (vor_erfassung_ab) zeigt nur den Satz vorErfassungHtml (Abnahme 16.12.2026).
 async function seiteJahr() {
   // Ampel des Jahres: im laufenden Jahr mit dem laufenden Monat (Uhr von jetzt), sonst ab Januar; ein vergangenes Jahr hat keine
   const ampelMonat = jahr === heute.getFullYear() ? heute.getMonth() + 1 : 1, mein = zeigenZaehler;
   const [j, verlauf, qa] = await Promise.all([api("GET", `/jahr/${jahr}`), gleitzeitVerlauf("jahr", jahr), quoteAmpelLaden(jahr, ampelMonat)]);
+  if (j.vor_erfassung_ab) return karteMitTitel("jahr-t", `Jahr ${esc(jahr)}`, vorErfassungHtml(j.vor_erfassung_ab), {klasse: "jahr-karte"});
   const live = q => jahrLive(j, q, ampelMonat);
   // Takt erst nach dem Einsetzen der Seite, sonst schriebe er noch ins alte DOM
   window.nachher = () => { gzVerlaufEinpassen(); if (jahr === heute.getFullYear() && mein === zeigenZaehler) quoteLiveSetzen(jahr, ampelMonat, qa, q => jahrLiveTeile(live(q), q)); };

@@ -40,6 +40,7 @@ def melden(stempel, jetzt_ms: int, huelle: str = "rec") -> dict:
         "const aufrufe = []; const window = {ZeiterfassungHuelle: " + huellen[huelle] + "};",
         f"Date.now = () => {jetzt_ms};",
         f"let stempelDaten = {json.dumps(stempel)};",
+        "const pauseHeute = () => false, pauseGemerkt = () => null, uhrMeldungAn = () => true;",   # Pause und Schalter prüft test_widget_pause_android
         sekunden, widget,
         "let fehler = '';",
         "try { widgetMelden(!!(stempelDaten && stempelDaten.laeuft)); } catch (e) { fehler = String(e); }",
@@ -128,7 +129,7 @@ class SeiteOhneLaufendeUhr(unittest.TestCase):
 
 
 class EinheitlicheKurzbefehle(unittest.TestCase):
-    """Widget, Hülle und App-Symbol kennen genau dieselben drei Kurzbefehle; Knöpfe und Layout passen zusammen."""
+    """Widget, Hülle und App-Symbol kennen genau dieselben Kurzbefehle; Knöpfe und Layout passen zusammen."""
 
     def setUp(self):
         """Liest Widget.java ohne Kommentare und das Layout widget.xml."""
@@ -156,7 +157,7 @@ class EinheitlicheKurzbefehle(unittest.TestCase):
         """Screenreader liest den Text des Knopfs; jeder Knopf trägt einen Text aus strings.xml, der dort existiert."""
         texte = _lesen(HAUPT, "res", "values", "strings.xml")
         knoepfe = re.findall(r"<Button(.*?)/>", self.layout, re.S)
-        self.assertEqual(len(knoepfe), 3)
+        self.assertEqual(len(knoepfe), len(KURZBEFEHLE))
         for k in knoepfe:
             name = re.search(r'android:text="@string/(\w+)"', k).group(1)
             self.assertRegex(texte, rf'<string name="{name}">[^<]+</string>')
@@ -178,7 +179,7 @@ class NurFesteTexteImWidget(unittest.TestCase):
 
     def test_ort_nur_als_index_in_feste_liste(self):
         """Der gemerkte Ort wird nur als Index in ORTE benutzt und gespeichert wird nur ein Wert aus ORTE, nie der übergebene Text."""
-        setzen = _rumpf(self.java, "static void uhrSetzen(Context c, long beginn, String art) {")
+        setzen = _rumpf(self.java, "static void uhrSetzen(Context c, long beginn, String art, long pause, long soll, boolean meldung) {")
         self.assertIn("ORTE[ort]", setzen)
         self.assertNotIn("putString(ART, art)", setzen)
 

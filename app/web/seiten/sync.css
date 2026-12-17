@@ -32,7 +32,7 @@ body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
 .sync-ampel{flex:none;width:28px;height:28px;border-radius:var(--r-pille);display:grid;place-items:center;font-weight:700;color:#fff}
 .sync-ampel.ok{background:color-mix(in srgb,var(--ok) 60%,#000)}
 .sync-ampel.rot{background:color-mix(in srgb,var(--rot) 75%,#000)}
-.sync-ampel.alt{background:color-mix(in srgb,var(--gelb) 50%,#000)}
+.sync-ampel.alt,.sync-ampel.geraete{background:color-mix(in srgb,var(--gelb) 50%,#000)}
 .sync-ampel.offen{background:var(--line);color:var(--tx)}
 #sync-karte details.sync-andere{margin-top:14px}
 .sync-wege{padding:12px 16px 4px}   /* Wege im Aufklapper stehen ohne Karte: Rand wie der Text in den Karten */

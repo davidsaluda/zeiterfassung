@@ -74,13 +74,13 @@ def starten(daten: str, plattform: str) -> None:
         json.dump({"geraet": GERAET, **({"ziel_ordner": wolke} if plattform == "desktop" else {})}, f)
     import pruefdaten
     import server
+    ausgabe, sys.stdout = sys.stdout, open(os.devnull, "w")  # Protokoll der App (etwa „Nachtsicherung geschrieben“) nicht vor dem Anschluss
     httpd, db = server.erstellen(daten, 0)
     if plattform == "desktop":
         httpd.RequestHandlerClass.beenden = threading.Event().set     # wie desktop.py, ohne den Prozess zu beenden
     pruefdaten.befuellen(db)
     server.tagessicherung(db, daten)
-    print(httpd.server_address[1], flush=True)
-    sys.stdout = open(os.devnull, "w")                  # Protokoll der App: niemand liest die Leitung, sie darf nicht volllaufen
+    print(httpd.server_address[1], file=ausgabe, flush=True)   # die Leitung liest danach niemand, das Protokoll bleibt umgeleitet
     httpd.serve_forever()
 
 
@@ -159,6 +159,8 @@ def _plattform_abfragen(plattform: str, anfragen: list) -> list:
             wache = threading.Timer(START_WARTEN, prozess.kill)       # hängt die App vor der ersten Zeile, liefert readline nach dem Abbruch ""
             wache.start()
             zeile = prozess.stdout.readline()
+            while zeile and not zeile.strip().isdigit():         # Meldungen der App vor dem Anschluss (etwa die Nachtsicherung) übergehen
+                zeile = prozess.stdout.readline()
             wache.cancel()
             if not zeile.strip().isdigit():
                 fehler.seek(0)

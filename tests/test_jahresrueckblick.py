@@ -156,7 +156,7 @@ class JahrPdfRoute(unittest.TestCase):
     def test_route(self):
         s, kopf, roh = self.roh("GET", "/api/jahr/2025.pdf")
         self.assertEqual((s, kopf["Content-Type"]), (200, "application/pdf"))
-        self.assertEqual(kopf["Content-Disposition"], f'attachment; filename="{dokument.JAHR_DATEI}-2025.pdf"')
+        self.assertEqual(kopf["Content-Disposition"], f'attachment; filename="Zeiterfassung-{dokument.JAHR_DATEI}-2025.pdf"')
         self.assertTrue(roh.startswith(b"%PDF"))
 
     def test_zeitformat(self):

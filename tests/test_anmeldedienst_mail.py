@@ -296,7 +296,7 @@ class VersandTest(unittest.TestCase):
         """Attrappe starten; sie lauscht auf 127.0.0.1, das N8 sonst sperrt (geprüft in SmtpZielTest)."""
         self.attrappe = SmtpAttrappe()
         self.addCleanup(self.attrappe.beenden)
-        self.enterContext(mock.patch.object(anmeldedienst, "_smtp_ip_erlaubt", lambda _ip: True))
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_ip_erlaubt", lambda _ip: True))
 
     def test_starttls_ohne_angebot_sendet_nichts(self):
         """Bietet der Server kein STARTTLS an, geht weder Passwort noch Mail im Klartext hinaus; das Protokoll nennt nur die Fehlerart."""
@@ -319,7 +319,7 @@ class VersandTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             anmeldedienst.mail_senden(einstellungen(self.attrappe.port), "ziel@example.org", "Betreff", "Text")
         self.assertEqual(self.attrappe.befehle[0].lower(), "ehlo localhost")
-        with mock.patch.object(anmeldedienst.smtplib, "SMTP_SSL", side_effect=OSError) as ssl_smtp, redirect_stdout(io.StringIO()):
+        with mock.patch.object(anmeldedienst.anmelde_mail.smtplib, "SMTP_SSL", side_effect=OSError) as ssl_smtp, redirect_stdout(io.StringIO()):
             anmeldedienst.mail_senden(einstellungen(self.attrappe.port, "ssl"), "ziel@example.org", "Betreff", "Text")
         self.assertEqual(ssl_smtp.call_args.kwargs.get("local_hostname"), "localhost")
 
@@ -332,7 +332,7 @@ class VersandTest(unittest.TestCase):
             kontexte.append(echt())
             return kontexte[-1]
         echt = ssl.create_default_context
-        with mock.patch.object(anmeldedienst.ssl, "create_default_context", merken), redirect_stdout(io.StringIO()):
+        with mock.patch.object(anmeldedienst.anmelde_mail.ssl, "create_default_context", merken), redirect_stdout(io.StringIO()):
             for art in ("ssl", "starttls"):
                 anmeldedienst.mail_senden(einstellungen(self.attrappe.port, art), "ziel@example.org", "Betreff", "Text")
         self.assertEqual(len(kontexte), 2)
@@ -342,7 +342,7 @@ class VersandTest(unittest.TestCase):
 
     def test_text_mail_mit_anmeldung(self):
         """Über die Naht im Klartext zur Attrappe: Anmeldung beim Server, eine Text-Mail (kein HTML) an genau die Adresse."""
-        with mock.patch.object(anmeldedienst, "_smtp_oeffnen", self.attrappe.klartext):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_oeffnen", self.attrappe.klartext):
             self.assertTrue(anmeldedienst.mail_senden(einstellungen(self.attrappe.port), "ziel@example.org", "Betreff", "Hallo"))
         self.assertTrue(any(b.upper().startswith("AUTH") for b in self.attrappe.befehle))
         m = self.attrappe.nachrichten[0]
@@ -351,7 +351,7 @@ class VersandTest(unittest.TestCase):
 
     def test_keine_kopfzeilen_aus_der_adresse(self):
         """Eine Adresse mit Zeilenumbruch oder zweitem Empfänger wird nicht verschickt (Kopfzeilen-Injektion)."""
-        with mock.patch.object(anmeldedienst, "_smtp_oeffnen", self.attrappe.klartext):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_oeffnen", self.attrappe.klartext):
             for an in ("ziel@example.org\r\nBcc: x@example.org", "ziel@example.org, x@example.org", "", "ziel@example.org\n"):
                 with self.subTest(an=an), redirect_stdout(io.StringIO()):
                     self.assertFalse(anmeldedienst.mail_senden(einstellungen(self.attrappe.port), an, "Betreff", "Text"))
@@ -373,19 +373,19 @@ class SmtpZielTest(unittest.TestCase):
 
     def test_loopback_ohne_verbindung(self):
         """Der Server zeigt auf 127.0.0.1: keine Verbindung, kein Versand."""
-        with mock.patch.object(anmeldedienst.smtplib, "SMTP", side_effect=AssertionError("verbunden")):
+        with mock.patch.object(anmeldedienst.anmelde_mail.smtplib, "SMTP", side_effect=AssertionError("verbunden")):
             self.assertFalse(self.senden())
         self.assertEqual(self.attrappe.befehle, [])
 
     def test_eine_gesperrte_adresse_reicht(self):
         """Löst der Name auch auf eine gesperrte Adresse auf, geht keine Verbindung hinaus."""
-        with mock.patch.object(anmeldedienst, "_smtp_adressen", return_value=["198.51.100.7", "127.0.0.1"]), \
-                mock.patch.object(anmeldedienst.smtplib, "SMTP", side_effect=AssertionError("verbunden")):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_adressen", return_value=["198.51.100.7", "127.0.0.1"]), \
+                mock.patch.object(anmeldedienst.anmelde_mail.smtplib, "SMTP", side_effect=AssertionError("verbunden")):
             self.assertFalse(self.senden())
 
     def test_rebinding_nach_dem_verbinden(self):
         """Die erste Auflösung nennt eine erlaubte Adresse, verbunden ist aber 127.0.0.1: kein EHLO, kein Versand."""
-        with mock.patch.object(anmeldedienst, "_smtp_adressen", return_value=["198.51.100.7"]):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_adressen", return_value=["198.51.100.7"]):
             self.assertFalse(self.senden())
         self.assertFalse(any(b.upper().startswith(("EHLO", "AUTH", "MAIL")) for b in self.attrappe.befehle), self.attrappe.befehle)
         self.assertEqual(self.attrappe.nachrichten, [])
@@ -414,7 +414,7 @@ class MailBasis(KleinBasis):
         super().setUp()
         self.attrappe = SmtpAttrappe()
         self.addCleanup(self.attrappe.beenden)
-        self.enterContext(mock.patch.object(anmeldedienst, "_smtp_oeffnen", self.attrappe.klartext))
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_oeffnen", self.attrappe.klartext))
 
     def mit_mail(self, *personen, **angaben):
         """Startet den Anmeldedienst mit Versand (ohne auf die Dienste zu warten)."""
@@ -615,7 +615,7 @@ class PasswortVergessenTest(MailBasis):
         self.vorbereiten()
         halt = threading.Event()
         echt = anmeldedienst.mail_senden
-        with mock.patch.object(anmeldedienst, "mail_senden", lambda *a: halt.wait(5) and echt(*a)):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "mail_senden", lambda *a: halt.wait(5) and echt(*a)):
             beginn = time.monotonic()
             self.assertEqual(self.formular("/passwort-vergessen", {"benutzer": "anna"})[0], 200)
             self.assertLess(time.monotonic() - beginn, 2.5)
@@ -684,6 +684,35 @@ class NeuAnlegenMitMailTest(MailBasis):
         self.assertIsNotNone(self.anmelden("ben@example.org", passwort("ben")))
         self.assertEqual(self.bestaetigen(token, passwort("ben"))[0], 400)
         self.assertEqual(self.anfrage("GET", f"/bestaetigen?t={token}")[0], 400)
+
+    def test_einladung_gilt_mit_versand_nur_einmal(self):
+        """Sicherheit Punkt 14: Mit Versand wird der Einladungs-Code schon beim Formular verbraucht; eine zweite Anlage mit demselben Code
+        vor der Bestätigung der ersten bekommt keine Mail. Der Link der ersten legt die Person auch im Modus „nur mit Einladung“ an."""
+        self.mit_mail("anna")
+        anmeldedienst.liste_schreiben(self.liste, {**anmeldedienst.liste_lesen(self.liste), "neu_anlegen_offen": False, "neu_anlegen_einladung": True})
+        code, _ = self.pf.einladung_neu()
+        pw = passwort("ben")
+        status, _, text = self.formular("/neu", {"benutzer": "ben", "mail": "ben@example.org", "passwort": pw, "passwort2": pw, "einladung": code})
+        self.assertEqual(status, 200, text)
+        status, _, text = self.formular("/neu", {"benutzer": "carl", "mail": "carl@example.org", "passwort": pw, "passwort2": pw, "einladung": code})
+        self.assertEqual(status, 403, text)
+        self.assertIn(anmeldedienst.TEXT_EINLADUNG_FALSCH, text)
+        (m,) = self.mails()
+        self.assertEqual(m["To"], "ben@example.org")
+        _, token = self.link(m)
+        self.assertEqual(self.bestaetigen(token, pw)[0], 303)
+        self.assertIn("ben", [p["benutzer"] for p in anmeldedienst.personen_lesen(self.liste)])
+
+    def test_anlage_ohne_code_gilt_nach_umstellen_auf_einladung_nicht(self):
+        """Eine Anlage aus der Zeit, als Neu anlegen offen war, wird nach dem Umstellen auf „nur mit Einladung“ nicht mehr zur Person
+        (sonst umginge ein wartender Link die Einladung bis zu 24 h lang); wie bei „zu“."""
+        self.mit_mail("anna")
+        anmeldedienst.liste_schreiben(self.liste, {**anmeldedienst.liste_lesen(self.liste), "neu_anlegen_offen": True})
+        self.registrieren("ben", "ben@example.org")
+        _, token = self.link(self.mails()[0])
+        anmeldedienst.liste_schreiben(self.liste, {**anmeldedienst.liste_lesen(self.liste), "neu_anlegen_offen": False, "neu_anlegen_einladung": True})
+        self.assertNotEqual(self.bestaetigen(token, passwort("ben"))[0], 303)
+        self.assertNotIn("ben", [p["benutzer"] for p in anmeldedienst.personen_lesen(self.liste)])
 
     def test_falsches_passwort_zaehlt_je_link_und_verwirft_anlage(self):
         """A2: Falsche Passwörter am Link einer wartenden Anlage zählen je Link (auch von immer neuen Adressen); nach MAIL_NEU_FEHLER_MAX
@@ -870,7 +899,7 @@ class NeuAnlegenMitMailTest(MailBasis):
         """A3: Warten schon AUSSTEHEND_MAX Anlagen, bleibt eine neue ohne Mail und ohne Eintrag; die wartenden bleiben bis zum Ablauf (sonst
         verdrängte eine Flut aus vielen Adressen echte Anmeldungen). Die Antwort ist gleich, das Protokoll meldet es dem Admin."""
         self.mit_mail("anna")
-        with mock.patch.object(anmeldedienst, "AUSSTEHEND_MAX", 1), mock.patch.object(anmeldedienst, "melden_gedrosselt") as melden:
+        with mock.patch.object(anmeldedienst.anmelde_mail, "AUSSTEHEND_MAX", 1), mock.patch.object(anmeldedienst.anmelde_grund, "melden_gedrosselt") as melden:
             erste = self.registrieren("ben", "ben@example.org")
             self.pf.sperre_anlage.eintraege.clear()
             zweite = self.registrieren("cleo", "cleo@example.org")
@@ -886,7 +915,7 @@ class NeuAnlegenMitMailTest(MailBasis):
         bleibt gleich und es entsteht keine Anlage; eine Stunde später geht es wieder."""
         self.mit_mail("anna")
         antworten = []
-        with mock.patch.object(anmeldedienst, "ANLAGE_MAILS_JE_STUNDE", 2), mock.patch.object(anmeldedienst, "melden_gedrosselt") as melden:
+        with mock.patch.object(anmeldedienst.anmelde_mail, "ANLAGE_MAILS_JE_STUNDE", 2), mock.patch.object(anmeldedienst.anmelde_grund, "melden_gedrosselt") as melden:
             for name in ("ben", "cleo", "dora"):
                 self.pf.sperre_anlage.eintraege.clear()
                 antworten.append(self.registrieren(name, f"{name}@example.org"))
@@ -1134,7 +1163,7 @@ class AdminMailTest(MailBasis):
     def test_test_mail_scheitert_sichtbar(self):
         """Nimmt der Server die Mail nicht an, meldet die Antwort das (ohne Einzelheiten des Servers)."""
         sitzung = self.admin_sitzung()
-        with mock.patch.object(anmeldedienst, "mail_senden", return_value=False):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "mail_senden", return_value=False):
             status, _, text = self.anfrage("POST", "/anmeldedienst/admin/test-mail", {}, GLEICH, sitzung=sitzung)
         self.assertEqual((status, anmeldedienst.json.loads(text)["fehler"]), (502, anmeldedienst.TEXT_TESTMAIL_FEHLER))
 
@@ -1331,7 +1360,7 @@ class SmtpVorlagenTest(unittest.TestCase):
 
     def test_ohne_mitgelieferte_datei(self):
         """Fehlt die mitgelieferte Datei, startet der Dienst trotzdem (Protokoll, nur eigene Vorlagen)."""
-        with mock.patch.object(anmeldedienst, "SMTP_VORLAGEN_MITGELIEFERT", os.path.join(self.enterContext(_tmp()), "fehlt.json")):
+        with mock.patch.object(anmeldedienst.anmelde_mail, "SMTP_VORLAGEN_MITGELIEFERT", os.path.join(self.enterContext(_tmp()), "fehlt.json")):
             vorlagen, protokoll = self.laden([vorlage()])
         self.assertEqual([v["id"] for v in vorlagen], ["firma"])
         self.assertIn("fehlt.json", protokoll)

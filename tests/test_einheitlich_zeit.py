@@ -43,7 +43,7 @@ class KnopfreihenUndKlassen(unittest.TestCase):
         """Monats-PDF steht seit D5 (Plan 09.12.2026) als Textknopf im Kopf der Karte der Zähler, nur wenn das Modul PDF an ist; am Handy bleibt
         in der Reihe nur der Monatsnachweis (U2)."""
         monat = lesen("seiten/monat.js")
-        self.assertRegex(monat, r'<div class="karte-kopf"><h2 id="monat-zaehler-t">\$\{MONAT_ZAEHLER\}</h2>\$\{linkAn\(pdf\) \? `<a class="leise pdf" href="\$\{pdf\}">Monats-PDF</a>`')
+        self.assertRegex(monat, r'<div class="karte-kopf"><h2 id="monat-zaehler-t">\$\{MONAT_ZAEHLER\}</h2>\$\{linkAn\(pdf\) \? `<a class="leise pdf keindruck" href="\$\{pdf\}">Monatsübersicht als PDF</a>`')
         self.assertNotIn('class="prim"${md("stempel")}', monat)
         self.assertIn("body[data-design=handy] .monat-schnell>:not(.nachweis){display:none}", lesen("seiten/monat.css"))
 

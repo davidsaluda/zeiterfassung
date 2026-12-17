@@ -15,6 +15,8 @@ from unittest import mock
 import tests_laufen
 
 ALLE = sorted(n[:-3] for n in os.listdir(os.path.dirname(os.path.abspath(__file__))) if n.startswith("test_") and n.endswith(".py"))
+GEMEINSAM_GEMESSEN = {"test_gegen_opt_verlauf_0512": ("VerlaufImErstenBildschirm", "KeineKante", "VorschauKachel", "AuroraUndUni"),
+                      "test_tests_laufen": ("Auswahl",)}   # Klassen mit teurer gemeinsamer Messung je Prozess
 
 
 BEISPIEL = """import unittest
@@ -42,6 +44,12 @@ def ids(suite):
 class Auswahl(unittest.TestCase):
     """Welche Testdateien zu geänderten Dateien gehören."""
 
+    @classmethod
+    def setUpClass(cls):
+        """Liest die Bezüge aller Testdateien einmal für die Klasse: hält ihre Methoden in einem Prozess (tests_laufen.GEMEINSAMER_AUFBAU),
+        einzeln las jede Methode alle Testdateien neu (Messung 16.12.2026: 26 × 4,7 s)."""
+        cls.echte_bezuege = staticmethod({m: tests_laufen.bezuege_gemerkt(m) for m in ALLE}.__getitem__)
+
     def waehle(self, *geaendert):
         """Auswahl für die genannten Pfade (Schreibweise wie git, mit /)."""
         return tests_laufen.betroffene_tests(list(geaendert))
@@ -59,6 +67,14 @@ class Auswahl(unittest.TestCase):
         server = set(self.waehle("app/server.py"))
         for pfad in ("app/routen/routen_zeiten.py", "app/routen/eingabe.py", "app/routen/anschluesse.py", "app/routen/kopplung.py", "app/routen/ziele.py"):
             self.assertLessEqual(server, set(self.waehle(pfad)), pfad)
+
+    def test_teile_des_anmeldedienstes_wie_einstieg(self):
+        """Seit der Zerlegung (16.12.2026) binden die Tests den Einstieg anmeldedienst ein, nicht seine Teile anmelde_*.py: Eine Änderung an einem
+        Teil wählt mindestens dieselben Tests wie eine am Einstieg (sonst träfe sie nur die Tests, die den Dateinamen nennen)."""
+        einstieg = set(self.waehle("anmeldedienst/anmeldedienst.py"))
+        for name in sorted(os.listdir(os.path.join(tests_laufen.REPO, "anmeldedienst"))):
+            if name.startswith("anmelde_") and name.endswith(".py"):
+                self.assertLessEqual(einstieg, set(self.waehle("anmeldedienst/" + name)), name)
 
     def test_unbenannte_datei_trifft_die_tests_dessen_der_sie_nennt(self):
         """Eine neue Datei ohne direkten Testbezug (webview_js.mjs) trifft die Tests der Datei, die sie nennt (pruef_windows_app), nicht alle."""
@@ -94,6 +110,12 @@ class Auswahl(unittest.TestCase):
         self.assertTrue({"test_webapp", "test_sicherheit"} <= set(wahl))
         self.assertLess(len(wahl), len(ALLE))
 
+    def test_weboberflaeche_teile_der_sicherheit(self):
+        """Die aus test_sicherheit geteilten Dateien laufen wie vorher die ganze Datei bei jeder Änderung an app/web mit."""
+        teile = {"test_sicherheit_anmeldedienst", "test_sicherheit_sync_dienst", "test_sicherheit_wiederherstellen",
+                 "test_sicherheit_export", "test_sicherheit_betrieb", "test_sicherheit_bau", "test_sicherheit_eingaben"}
+        self.assertLessEqual(teile, set(self.waehle("app/web/app.js")))
+
     def test_gelesene_datei(self):
         """Eine Testdatei, die eine Datei mit ihrem Namen liest, gehört dazu (test_api liest app.js)."""
         self.assertIn("test_api", self.waehle("app/web/app.js"))
@@ -101,7 +123,7 @@ class Auswahl(unittest.TestCase):
     def test_web_datei_im_unterordner_trifft_die_leser_des_helfers(self):
         """Eine Datei in einem Unterordner von app/web (nach dem Schnitt z. B. seiten/monat.js) nennt keine Testdatei beim Namen.
         Sie trifft die Web-Tests und jede Testdatei, die die Oberfläche über tests/webtext.py liest; eine andere Änderung trifft diese nicht."""
-        echt = tests_laufen.bezuege
+        echt = self.echte_bezuege
         def mit_helfer(modul):
             """Wie bezuege, aber test_qr bindet webtext ein."""
             module, texte = echt(modul)
@@ -122,8 +144,12 @@ class Auswahl(unittest.TestCase):
     def test_geaenderte_testdatei_wird_neu_gelesen(self):
         """Ändert sich die Änderungszeit einer Testdatei, gilt der Zwischenspeicher für sie nicht mehr."""
         tests_laufen.betroffene_tests(["app/kern/urlaub.py"])
-        echt = os.stat(os.path.join(tests_laufen.REPO, "tests", "test_urheber.py"))
-        with mock.patch.object(tests_laufen.os, "stat", return_value=mock.Mock(st_mtime_ns=echt.st_mtime_ns + 1)),                 mock.patch.object(tests_laufen.ast, "parse", wraps=tests_laufen.ast.parse) as lesen:
+        echt = os.stat
+        def neuer(pfad, *args, **kwargs):
+            """Wie os.stat, aber test_urheber.py hat eine neue Änderungszeit (die anderen Dateien bleiben gemerkt)."""
+            stand = echt(pfad, *args, **kwargs)
+            return mock.Mock(st_mtime_ns=stand.st_mtime_ns + 1) if str(pfad).endswith("test_urheber.py") else stand
+        with mock.patch.object(tests_laufen.os, "stat", neuer),                 mock.patch.object(tests_laufen.ast, "parse", wraps=tests_laufen.ast.parse) as lesen:
             tests_laufen.betroffene_tests(["app/kern/urlaub.py"])
         self.assertGreater(lesen.call_count, 0)
 
@@ -179,7 +205,7 @@ class Auswahl(unittest.TestCase):
     def test_zustaende_der_design_pruefung(self):
         """zustaende/*.mjs liest test_webapp über einen Helfer (glob), ohne den Namen zu nennen: Eine Änderung dort wählt fest test_webapp und
         test_pruef_design, nicht alle Tests. Nennt ein anderer Test zufällig einen gleichnamigen Pfad, fallen die beiden trotzdem nicht heraus."""
-        echt = tests_laufen.bezuege
+        echt = self.echte_bezuege
         def nennt_start(modul):
             """Wie bezuege, aber test_qr nennt einen Pfad, der auf /start.mjs endet."""
             module, texte = echt(modul)
@@ -214,17 +240,21 @@ class Auswahl(unittest.TestCase):
 
     def test_kaputte_testdatei_laeuft_mit(self):
         """Eine Testdatei, die sich gerade nicht lesen lässt (Syntaxfehler mitten im Bearbeiten), läuft immer mit und wird dann rot gemeldet."""
-        echt = tests_laufen.bezuege
+        echt = self.echte_bezuege
         def kaputt(modul):
             """Wie bezuege, aber test_qr ist kaputt."""
             if modul == "test_qr":
                 raise SyntaxError("mitten im Bearbeiten")
             return echt(modul)
-        tests_laufen.bezuege = kaputt
-        try:
+        with mock.patch.object(tests_laufen, "bezuege", kaputt):
             self.assertIn("test_qr", self.waehle("app/kern/urlaub.py"))
-        finally:
-            tests_laufen.bezuege = echt
+
+    def test_kaputte_testdatei_hinterlaesst_echte_bezuege(self):
+        """Nach dem Test mit kaputter Testdatei steht wieder die echte Funktion bezuege da, nicht die gemerkte Tabelle der Klasse
+        (sonst läsen spätere Tests im selben Prozess alte Werte statt der Dateien)."""
+        vorher = tests_laufen.bezuege
+        self.assertTrue(type(self)("test_kaputte_testdatei_laeuft_mit").run().wasSuccessful())
+        self.assertIs(tests_laufen.bezuege, vorher)
 
     def test_nichts_geaendert(self):
         """Ohne Änderung läuft nichts."""
@@ -238,6 +268,8 @@ class Auswahl(unittest.TestCase):
         if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_ablauf_waechter.py")):   # fehlt in der Quelltext-Kopie (weitergabe_bauen.OHNE_TESTS)
             self.assertIn("test_ablauf_waechter", self.waehle("OPTIMIERUNG.md"))
         self.assertIn("test_github", self.waehle("README.md"))                # test_github liest README.md
+        for doku in ("README.md", "ENTWICKLER.md"):                          # Wächter der Testverweise läuft auch bei --seit, wenn nur Doku geändert ist
+            self.assertIn("test_doku_testverweise", self.waehle(doku), doku)
 
     def test_referenz_text_waehlt_pruef_design(self):
         """Die Textdatei neben einem Referenzbild nennt kein Test beim Namen, aber test_pruef_design liest alle über den Ordner
@@ -263,7 +295,7 @@ class Auswahl(unittest.TestCase):
         """Ein Referenzbild, das eine Testdatei beim Namen nennt (auch als Teil eines f-Strings), wählt diese Testdatei aus, keine anderen ohne Bezug.
         Ein erfundener Name, damit kein echtes Referenzbild das Beispiel bricht."""
         bild = "web-375-hell--nur-ein-beispiel.jpg"
-        echt = tests_laufen.bezuege
+        echt = self.echte_bezuege
         def nennt_bild(modul):
             """Wie bezuege, aber test_qr nennt das Bild wie ein f-String „{ordner}/<bild>“."""
             module, texte = echt(modul)
@@ -556,6 +588,16 @@ class Aufteilen(unittest.TestCase):
         lader = unittest.TestLoader()
         teile = [t for e in tests_laufen.einheiten(dateien, dauer) for t in ids(lader.loadTestsFromName("tests." + e))]
         self.assertEqual(sorted(teile), sorted(t for m in dateien for t in ids(lader.loadTestsFromName("tests." + m))))
+
+    def test_teure_messung_je_klasse_einmal(self):
+        """Klassen, deren Methoden dieselbe teure Messung teilen (Chrome-Aufnahmen, Bezüge aller Testdateien), laufen als eine Einheit:
+        einzeln wiederholte jede Methode die Messung in einem eigenen Prozess (Messung 16.12.2026: 13 × 64 s Chrome, 26 × 4,7 s Bezüge)."""
+        lang = tests_laufen.GRENZE_TEILEN + 1
+        for modul, klassen in GEMEINSAM_GEMESSEN.items():
+            dauer = {modul: lang} | {f"{modul}.{k}": lang for k in klassen}
+            einheiten = tests_laufen.einheiten([modul], dauer)
+            for klasse in klassen:
+                self.assertIn(f"{modul}.{klasse}", einheiten, klasse)
 
     def test_klasse_ohne_tests_ist_gruen(self):
         """Eine Basisklasse ohne eigene Tests meldet „NO TESTS RAN“ (Rückgabe 5); das ist kein Fehler."""

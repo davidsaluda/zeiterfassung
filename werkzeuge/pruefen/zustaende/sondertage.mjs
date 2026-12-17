@@ -33,4 +33,8 @@ export const DEMO = [
     seitenCacheLeeren(); await zeigen(); await __ruhig(); document.querySelector("#so-frei-t").scrollIntoView({block: "start"}); await __ruhig();
     const t = document.querySelector("#inhalt .freizeitkonto").innerText;
     if (!t.includes("Noch keine Arbeit an freien Tagen.") || !t.includes("Noch kein Freizeitausgleich genommen.")) throw new Error("Leerzustand Freizeitkonto fehlt");`],
+  // Abnahme 16.12.2026: ein Jahr ganz vor dem Erfassungsbeginn (die Demo beginnt im Prüfjahr): der Satz statt der Zähler, das Freizeitkonto bleibt
+  ["sondertage/vor-beginn", "sondertage", `jahr = heute.getFullYear() - 5; await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (document.querySelector("#inhalt .gitter.paar")) throw new Error("Zähler vor dem Erfassungsbeginn");`],
 ];

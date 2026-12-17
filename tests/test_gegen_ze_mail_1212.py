@@ -140,7 +140,7 @@ class MailBasis(KleinBasis):
         """smtplib ersetzen, bevor ein Test den Dienst startet."""
         super().setUp()
         self.post = Postfach()
-        self.enterContext(mock.patch.object(anmeldedienst, "_smtp_adressen", return_value=[SMTP_ADRESSE]))   # N8: keine echte Namensauflösung
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_adressen", return_value=[SMTP_ADRESSE]))   # N8: keine echte Namensauflösung
         self.enterContext(mock.patch.object(smtplib, "SMTP_SSL", self.post.klasse("SMTP_SSL")))
         self.enterContext(mock.patch.object(smtplib, "SMTP", self.post.klasse("SMTP")))
         for name in ("SMTP_SSL", "SMTP"):                     # falls der Dienst die Klassen direkt eingebunden hat
@@ -489,8 +489,10 @@ class Geheimnisse(MailBasis):
             self.assertTrue(k.check_hostname)
 
     def test_quelle_ohne_abgeschaltete_pruefung(self):
-        with open(os.path.join(WURZEL, "anmeldedienst", "anmeldedienst.py"), encoding="utf-8") as f:
-            quelle = f.read()
+        quelle = ""
+        for pfad in glob.glob(os.path.join(WURZEL, "anmeldedienst", "*.py")):   # alle Teile des Dienstes
+            with open(pfad, encoding="utf-8") as f:
+                quelle += f.read()
         self.assertIn("import smtplib", quelle)
         self.assertIn("create_default_context", quelle)
         for verboten in ("_create_unverified_context", "CERT_NONE", "check_hostname = False", "check_hostname=False"):
@@ -530,8 +532,8 @@ class KeinKlartext(KleinBasis):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        self.enterContext(mock.patch.object(anmeldedienst, "_smtp_ip_erlaubt", lambda _ip: True))   # N8 sperrt 127.0.0.1 und fremde Ports sonst
-        self.enterContext(mock.patch.object(anmeldedienst, "SMTP_PORTE", anmeldedienst.SMTP_PORTE | {server.server_address[1]}))
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_ip_erlaubt", lambda _ip: True))   # N8 sperrt 127.0.0.1 und fremde Ports sonst
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_mail, "SMTP_PORTE", anmeldedienst.SMTP_PORTE | {server.server_address[1]}))
         anmeldedienst.smtp_speichern(os.path.dirname(self.liste), einrichtung(host="127.0.0.1", port=server.server_address[1], verschluesselung="starttls"))
 
     def test_kein_auth_mail_oder_data_ohne_tls(self):
@@ -637,7 +639,7 @@ class KeineVerbindungNachAussen(unittest.TestCase):
                         {k.module or "" for k in ast.walk(baum) if isinstance(k, ast.ImportFrom)}
                 if any(n.split(".")[0] in ("smtplib", "smtpd", "imaplib", "poplib") for n in namen):
                     funde.add(os.path.relpath(pfad, WURZEL).replace("\\", "/"))
-        self.assertEqual(funde, {"anmeldedienst/anmeldedienst.py"})
+        self.assertEqual(funde, {"anmeldedienst/anmelde_mail.py"})   # seit 16.12.2026 nur der Mail-Teil
 
 
 if __name__ == "__main__":

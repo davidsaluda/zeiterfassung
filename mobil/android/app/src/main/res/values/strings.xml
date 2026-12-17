@@ -16,6 +16,8 @@
     <string name="kurzbefehl_kommen_dst_kurz">Büro</string>
     <string name="kurzbefehl_gehen">Gehen</string>
     <string name="kurzbefehl_gehen_kurz">Gehen</string>
+    <string name="kurzbefehl_pause">Pause</string>
+    <string name="kurzbefehl_weiter">Weiter</string>
     <!-- Startbildschirm-Widget (Widget.java): Knöpfe nutzen die kurzen Texte der Kurzbefehle; %1$s ist der Ort, %2$s die Uhrzeit des Beginns. -->
     <string name="widget_name">Stempeluhr</string>
     <string name="widget_beschreibung">Kommen, Gehen und die laufende Zeit</string>
@@ -24,6 +26,14 @@
     <string name="widget_ort_dst">Büro</string>
     <string name="widget_seit">%1$s seit %2$s</string>
     <string name="widget_dauer_name">Läuft seit %1$s Stunden</string>
+    <!-- %1$s ist die Uhrzeit (von einem anderen Tag mit Datum), gerechnet von der Seite (Pause der Stempeluhr, soll_erreicht_um von GET /api/stempel). -->
+    <string name="widget_pause_seit">Pause seit %1$s</string>
+    <string name="widget_soll">Soll um %1$s</string>
+    <!-- Benachrichtigung, solange die Uhr läuft (Uhrmeldung.java): eigener, leiser Kanal. -->
+    <string name="uhrmeldung_kanal">Stempeluhr läuft</string>
+    <!-- Hinweis, wenn der Sync eine auf einem anderen Gerät gestartete Uhr übernimmt (Uhrmeldung.fremd): %1$s Beginn hh:mm, %2$s Name des Geräts. -->
+    <string name="uhrmeldung_fremd">Kommen um %1$s auf %2$s – die Uhr läuft auch hier</string>
+    <string name="uhrmeldung_fremd_geraet">einem anderen Gerät</string>
     <!-- Erinnerung „Gehen vergessen?“ (Erinnerung.java), Wortlaut wie die Rückfrage der App: %1$s Beginn, %2$s Ort, %3$s Ende der Regelarbeitszeit. -->
     <string name="erinnerung_kanal">Erinnerung an Gehen</string>
     <string name="erinnerung_titel">Gehen vergessen?</string>

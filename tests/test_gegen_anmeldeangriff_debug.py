@@ -178,7 +178,7 @@ class GegenSperreOffenesKontoZeitTest(AnmeldedienstBasis):
         for _ in range(anmeldedienst.ADRESSE_GRENZE):
             self.anmelden(self.ids["offen"], FALSCH, AD_ADRESSE_A)
         code = "C" * 16
-        with mock.patch.object(anmeldedienst, "code_passt", return_value=True):
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "code_passt", return_value=True):
             self.assertEqual(self.anmelden(self.ids["offen"], code, AD_ADRESSE_A)[0], 409)
 
 

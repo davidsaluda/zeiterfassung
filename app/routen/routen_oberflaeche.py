@@ -80,6 +80,7 @@ class OberflaecheRouten:
         if p == "/api/demo":
             if m == "GET":                                     # leer: echte Datenbank ohne Einträge; aktiv: dieser Browser nutzt die Demo
                 angebot = self._erster_start(demo_an) and bool(konfig.gewaehlt(self.db) or self.db.einrichtung_stand())   # erst mit Regeln der Person
+                angebot = angebot and self.db.stempel_lesen() is None   # läuft die Uhr, ist „Noch keine Einträge“ falsch; die Einrichtung bleibt
                 return {"leer": not self.db.tage_alle(), "aktiv": demo_an, "angebot": angebot}
             if m == "POST":                                    # Demo neu mit Beispieldaten füllen (die echte Datenbank bleibt unberührt)
                 with _DEMO_SCHLOSS:                            # zwischen Leeren und Befüllen sähe eine Anfrage sonst eine leere Demo und befüllte sie ein zweites Mal

@@ -70,8 +70,8 @@ class MonatsnachweisRouten(MitDienst):
         self.assertEqual(d["summe"]["stunden"], "08:00")
 
     def test_pdf_und_docx(self):
-        for pfad, typ, name in ((MONAT + ".pdf", "application/pdf", "Monatsnachweis-2026-11.pdf"),
-                                (MONAT + ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Monatsnachweis-2026-11.docx")):
+        for pfad, typ, name in ((MONAT + ".pdf", "application/pdf", "Zeiterfassung-Monatsnachweis-2026-11.pdf"),
+                                (MONAT + ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Zeiterfassung-Monatsnachweis-2026-11.docx")):
             s, h, b = self.roh("GET", pfad)
             self.assertEqual(s, 200, pfad)
             self.assertEqual(h["Content-Type"], typ)
@@ -231,8 +231,28 @@ class QuoteMonat(unittest.TestCase):
     def test_jahr_sicher_kein_hinweis(self):
         self.assertIsNone(eintrag(nur_ho_bis(date(2031, 11, 17), buero_vor_monat=True), date(2031, 11, 17), "quote-monat"))
 
-    def test_null_minuten_im_monat_kein_hinweis(self):
-        self.assertIsNone(eintrag(nur_ho_bis(date(2031, 11, 3)), date(2031, 11, 3), "quote-monat"))
+    def test_null_minuten_im_monat_tempo_aus_dem_jahr(self):
+        """Am Monatsanfang ohne gearbeiteten Tag im Monat gilt das Tempo des Jahres (nur HO, Entscheidung der Leitung 17.12.2026): der Hinweis kommt
+        (vorher kein Hinweis, weil der Monat ohne Daten mit der Annahme 1 Büro-Tag je Woche rechnete)."""
+        self.assertEqual(eintrag(nur_ho_bis(date(2031, 11, 3)), date(2031, 11, 3), "quote-monat")["stufe"], "gelb")
+
+    @staticmethod
+    def sechs_tage() -> Db:
+        """Leere Datenbank mit Abschnitt Mo–Sa 48 h für 2031: die Annahme 1 Büro-Tag je Woche ergäbe über 80 %."""
+        db = frisch()
+        db.abschnitt_speichern(Abschnitt(date(2031, 1, 1), date(2031, 12, 31), 48.0, "normal", "Mo,Di,Mi,Do,Fr,Sa"))
+        return db
+
+    def test_ohne_tempo_kein_hinweis(self):
+        """Ohne gearbeiteten Tag im Jahr (ende_offen) kein Hinweis aus der Annahme: sonst bekäme jede leere Datenbank am Monatsanfang
+        „noch n Büro-Tage nötig“, denn ohne Ist sind immer 20 % der geplanten Zeit Büro nötig."""
+        self.assertIsNone(eintrag(self.sechs_tage(), date(2031, 3, 3), "quote-monat"))
+
+    def test_ohne_tempo_von_hand_hinweis(self):
+        """Gegenprobe: 1 Büro-Tag je Woche von Hand im Monat ist eine echte Annahme, der Hinweis mit den nötigen Büro-Tagen bleibt."""
+        db = self.sechs_tage()
+        db.meta_setzen(bericht.RATE_SCHLUESSEL["monat"], "1")
+        self.assertIn("Büro-Tage in diesem Monat nötig", eintrag(db, date(2031, 3, 3), "quote-monat")["text"])
 
     def test_modus_ohne_grenze(self):
         konfig.aendern({"ho_modus": "kein"}, "rueckwirkend")
@@ -436,6 +456,14 @@ class ZutunGenau(unittest.TestCase):
         self.assertTrue(zutun._sync_eingerichtet({"ziel": {"eingerichtet": True, "art": "browser"}, "letzter": {"ok": True}}))
         self.assertTrue(zutun._sync_eingerichtet({"ziel": {"eingerichtet": True, "art": "drive"}}))   # Google Drive wählt die Person selbst
 
+    def test_eigener_server_gilt_als_eingerichtet(self):
+        """Fund uhrsync 16.12.2026 (Befund 2): Ein eingetragener eigener Server ist ein Ziel, auch ohne Ordner; leere Adresse nicht."""
+        self.assertTrue(zutun._sync_eingerichtet({"ziel": {"eingerichtet": False, "art": ""}, "server": "https://server.example"}))
+        self.assertFalse(zutun._sync_eingerichtet({"ziel": {"eingerichtet": False, "art": ""}, "server": ""}))
+        db = frisch()
+        db.tag_setzen(date(2030, 12, 1), 0, 480, "", "")
+        self.assertEqual(zutun._sicherung(db, MUT_HEUTE, {"letzte_sicherung": "", "server": "https://server.example"}), [])   # keine Mahnung zur Sicherung
+
     def test_sicherung_genau(self):
         db = frisch()
         db.tag_setzen(date(2030, 12, 1), 0, 480, "", "")
@@ -506,13 +534,37 @@ class ZutunGenau(unittest.TestCase):
             self.assertEqual(zutun._quote(frisch(), MUT_HEUTE, True), [])
 
     def test_prognose_gelb(self):
-        ueber = {"status": "ueber", "quote_ende": "85,0 %"}
+        ueber = {"status": "ueber", "quote_ende": "85,0 %", "ende_offen": False}
         with mock.patch.object(bericht, "jahr_nicht_zu_halten", return_value=False), mock.patch.object(bericht, "prognose", return_value=ueber):
             self.assertEqual(form(zutun._quote(frisch(), MUT_HEUTE, True)),
                              [("quote-grenze", "gelb", "Prognose 2031 über 80 % Homeoffice (85,0 %).", "Ansehen", "#/horest")])
-        for p in ({"status": "unter", "quote_ende": "50,0 %"}, None):                  # None: keine Hochrechnung möglich
+        for p in ({"status": "unter", "quote_ende": "50,0 %", "ende_offen": False}, None):                  # None: keine Hochrechnung möglich
             with mock.patch.object(bericht, "jahr_nicht_zu_halten", return_value=False), mock.patch.object(bericht, "prognose", return_value=p):
                 self.assertEqual(zutun._quote(frisch(), MUT_HEUTE, True), [])
+
+    @staticmethod
+    def sechs_tage() -> Db:
+        """Leere Datenbank mit Abschnitt Mo–Sa 48 h für 2031: „Automatisch“ ohne gearbeiteten Tag (1 Büro-Tag je Woche) ergäbe 83,33 %."""
+        db = frisch()
+        db.abschnitt_speichern(Abschnitt(date(2031, 1, 1), date(2031, 12, 31), 48.0, "normal", "Mo,Di,Mi,Do,Fr,Sa"))
+        return db
+
+    def test_prognose_ohne_daten_keine_warnung(self):
+        """Ohne gearbeiteten Tag gibt es kein Tempo: keine Warnung aus der Annahme „Automatisch“ (wie die Anzeige, endeOffen; Sichtung 16.12.2026)."""
+        self.assertEqual(zutun._quote(self.sechs_tage(), date(2031, 3, 24), True), [])
+
+    def test_prognose_ohne_daten_von_hand_warnt(self):
+        """Gegenprobe: 1 Büro-Tag je Woche von Hand gewählt ist eine echte Annahme, die Warnung bleibt."""
+        db = self.sechs_tage()
+        db.meta_setzen(bericht.RATE_SCHLUESSEL["jahr"], "1")
+        self.assertEqual(form(zutun._quote(db, date(2031, 3, 24), True)),
+                         [("quote-grenze", "gelb", "Prognose 2031 über 80 % Homeoffice (83,33 %).", "Ansehen", "#/horest")])
+
+    def test_prognose_mit_daten_warnt(self):
+        """Gegenprobe: mit einem gearbeiteten Tag (nur Homeoffice) rechnet „Automatisch“ nach dem Tempo, die Warnung bleibt."""
+        db = self.sechs_tage()
+        db.tag_setzen(date(2031, 3, 21), 480, 0, "", "")
+        self.assertEqual([(e["id"], e["stufe"]) for e in zutun._quote(db, date(2031, 3, 24), True)], [("quote-grenze", "gelb")])
 
     def test_saldo_genau_an_der_grenze(self):
         db = frisch()
@@ -785,7 +837,7 @@ class ExportFormate(MitDienst):
         self.assertNotIn("Content-Disposition", kopf)
         s, kopf, _ = self.roh("GET", "/api/export.csv")
         self.assertEqual(s, 200)
-        self.assertRegex(kopf["Content-Disposition"], r'^attachment; filename="zeiterfassung-alle-tage-\d{4}-\d{2}-\d{2}\.csv"$')
+        self.assertRegex(kopf["Content-Disposition"], r'^attachment; filename="Zeiterfassung-alle-Tage-\d{4}-\d{2}-\d{2}\.csv"$')
 
     def test_monat_excel(self):
         """Monat als Excel-Mappe: Blätter Kennzahlen und Tage wie im PDF, Dateiname wie die anderen Monatsdateien."""

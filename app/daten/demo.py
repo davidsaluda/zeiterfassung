@@ -66,10 +66,7 @@ def passt(db) -> bool:
 
 def zuruecksetzen(db, heute: date = None, samen=None):
     """Demo-Datenbank leeren und neu (zufällig) befüllen."""
-    with db._c() as c:
-        for t in ("tag", "jahr", "abschnitt", "konto", "meta", "stempel"):
-            c.execute(f"DELETE FROM {t}")
-    db._geaendert()                                       # sonst bleiben alte Werte im Zwischenspeicher, falls das Befüllen abbricht
+    db.leeren()                                           # leert auch den Zwischenspeicher, falls das Befüllen abbricht
     befuellen(db, heute or date.today(), samen)
 
 
@@ -284,7 +281,7 @@ BEISPIEL_ALTER_TAGE = 3                                                # zuletzt
 
 
 def beispiel_geraete(zufall, eigene_fassung: str, heute: date) -> list:
-    """1 bis BEISPIEL_GERAETE_MAX andere Geräte, je eine andere Fassung als diese, zufällig, in der Form von sync.andere_geraete."""
+    """1 bis BEISPIEL_GERAETE_MAX andere Geräte, je eine andere Fassung als diese, zufällig, in der Form von sync.andere_geraete samt sync.geraete_stand (die Demo zeigt alle auf demselben Stand)."""
     fassungen = zufall.sample([f for f in sync.FASSUNGEN if f != eigene_fassung], zufall.randint(1, BEISPIEL_GERAETE_MAX))
     liste = []
     for fassung in fassungen:
@@ -292,7 +289,8 @@ def beispiel_geraete(zufall, eigene_fassung: str, heute: date) -> list:
         zeit = datetime.combine(heute - timedelta(days=zufall.randint(0, BEISPIEL_ALTER_TAGE)), time(zufall.randint(7, 19), zufall.randint(0, 59)))
         liste.append({"name": sicherung.sync_name(kennung), "kurz": kennung[:6], "erstellt": zeit.isoformat(timespec="seconds"), "app": VERSION,
                       "eigener_name": zufall.choice(BEISPIEL_NAMEN), "fassung": fassung, "modell": zufall.choice(BEISPIEL_MODELLE[fassung]),
-                      "alt": False, "abgemeldet": False, "veraltet": False})
+                      "alt": False, "abgemeldet": False, "veraltet": False,
+                      "gleich": True, "hinkt_seit": "", "alte_version": False})
     return liste
 
 

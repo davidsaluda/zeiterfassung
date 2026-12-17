@@ -386,7 +386,7 @@ class DemoJetztNeutral(unittest.TestCase):
         from tests.testhilfen import node_json
         js = webtext.lesen("seiten/sync.js")
         demo = re.search(r"^const SYNC_DEMO = .*$", js, re.M)[0]
-        prog = "\n".join([demo, 'const DEMO = {aktiv: true}, PLATTFORM = "server", EIGEN = false, box = {innerHTML: ""}, $ = () => box; let gesendet = 0;',
+        prog = "\n".join([demo, 'const DEMO = {aktiv: true}, PLATTFORM = "server", EIGEN = false, box = {innerHTML: ""}, $ = () => box; let gesendet = 0, SYNC_PW_FUEHRUNG = "";',
                           "const syncSenden = () => { gesendet++; };", re.search(r"^function syncDemoHinweis\(.*$", js, re.M)[0], webtext.block(js, "async function syncJetzt("),
                           "syncJetzt().then(() => console.log(JSON.stringify([box.innerHTML, gesendet])));"])
         html, gesendet = node_json(prog)

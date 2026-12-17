@@ -232,15 +232,15 @@ api = async (m, p) => { SPUR.push([m, p, F["#pruefen-knopf"].disabled, F["#pruef
 
     def test_erste_karte_der_sicherung(self):
         """U4 (10.12.2026): Sichern zuerst, Daten prüfen in der Karte „Prüfen“ danach (vorher stand Daten prüfen oben)."""
-        seite = node("seiten/sicherung.js", "seiteSicherung()", vorher="const FERN = false;")
+        seite = node("seiten/sicherung.js", "seiteSicherung()", vorher="const FERN = false, PLATTFORM = 'server';")
         self.assertLess(seite.index("Sicherung herunterladen"), seite.index("Daten prüfen"))
         self.assertIn('data-klick="datenPruefen"', seite)
 
     def test_text_daten_pruefen_nennt_laufende_uhr_nur_mit_stempeluhr(self):
         """Plan 08.12.2026 A1: Die Karte „Daten prüfen“ nennt Einträge in der Zeit der laufenden Stempeluhr nur mit Modul Stempeluhr."""
         teil = "Einträge in der Zeit der laufenden Stempeluhr, "
-        an = node("seiten/sicherung.js", "seiteSicherung()", vorher="const FERN = false;")
-        aus = node("seiten/sicherung.js", "seiteSicherung()", konfig={"module_aus": ["stempel"]}, vorher="const FERN = false;")
+        an = node("seiten/sicherung.js", "seiteSicherung()", vorher="const FERN = false, PLATTFORM = 'server';")
+        aus = node("seiten/sicherung.js", "seiteSicherung()", konfig={"module_aus": ["stempel"]}, vorher="const FERN = false, PLATTFORM = 'server';")
         self.assertIn("Urlaub und Arbeitszeit am selben Tag, " + teil + "Arbeitszeit an Feiertagen", an)
         self.assertNotIn(teil, aus)
         self.assertIn("Urlaub und Arbeitszeit am selben Tag, Arbeitszeit an Feiertagen", aus)
@@ -298,7 +298,7 @@ class Jahreswechsel(unittest.TestCase):
     def test_ort_unter_zu_tun(self):
         start = block(lesen("seiten/start.js"), "async function seiteStart(")
         self.assertIn('api("GET", "/jahreswechsel").catch(() => null)', start)
-        self.assertLess(start.index("zutun: zutunKarte(ztSicht)"), start.index("jahreswechsel: jahreswechselKarte(jwAntwort)"))
+        self.assertLess(start.index("zutun: zutunKarte(hinweise, "), start.index("jahreswechsel: jahreswechselKarte(jwAntwort)"))
 
 
 class ZuTunZiele(unittest.TestCase):

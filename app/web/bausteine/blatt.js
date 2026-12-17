@@ -17,7 +17,7 @@ const BLATT_FREI = ["blatt", "toast", "rueck"];
 // Sperrt die Seite hinter dem Blatt (inert), solange das Blatt offen ist.
 function blattSperre(offen) { for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
 // ---- Blattvorlage (Plan 09.12.2026, D22): Jedes Blatt beginnt mit seinem Titel (h3) und endet mit seiner Knopfreihe (.knoepfe). Daraus wird ein fester
-// Kopf (Titel, eine Zeile .blatt-unter darunter, Schließen-X) und ein fester Fuß; die Aufrufer bleiben, wie sie sind. Aussehen nur über Klassen und Token.
+// Kopf (Titel, eine Zeile .blatt-unter darunter, Knöpfe .blatt-kopf-knopf, Schließen-X) und ein fester Fuß; die Aufrufer bleiben, wie sie sind. Aussehen nur über Klassen und Token.
 const BLATT_X_NAME = "Schließen";
 const BLATT_X_SVG = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 // Baut Kopf und Fuß im Inhalt inh (#blatt-inh). Eine Rückfrage (frage) bekommt kein X: Ihr sicherer Knopf ist die einzige Antwort „nein“.
@@ -29,6 +29,7 @@ function blattVorlage(inh) {
     titel.before(kopf);
     kopf.append(titel);
     if (kopf.nextElementSibling?.classList.contains("blatt-unter")) kopf.append(kopf.nextElementSibling);
+    kopf.append(...inh.querySelectorAll(":scope>.blatt-kopf-knopf"));   // Knöpfe neben dem Titel (‹ › im Tag-Blatt) kleben mit ihm oben
     if (!inh.querySelector(":scope>.frage-knoepfe")) {
       const x = document.createElement("button");
       x.type = "button"; x.className = "blatt-x"; x.setAttribute("aria-label", BLATT_X_NAME); x.innerHTML = BLATT_X_SVG; x.onclick = () => blattZu();

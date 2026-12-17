@@ -36,16 +36,15 @@ function steuerAbwesenheit(s, kern) {
       ${zeilen}`, {klasse: "spiel"}) : "";
 }
 // Seite „Steuer“ des gewählten Jahres; Quote, Stunden und HO-/Büro-Tage immer, alles andere nur, wenn es zutrifft (wie die Exporte, Auftrag 29.11.2026). Formate wie auf der Seite Export (exportKnoepfe, Format-Module);
-// ist keines erlaubt, fehlt die Karte „Übersicht herunterladen“.
+// ist keines erlaubt, fehlt die Karte „Übersicht herunterladen“. Ein Jahr ganz vor dem Erfassungsbeginn zeigt nur den Satz vorErfassungHtml.
 async function seiteSteuer() {
   const s = await api("GET", `/steuer/${jahr}`);
+  if (s.vor_erfassung_ab) return karteMitTitel("st-ho-t", `Homeoffice ${esc(jahr)}`, vorErfassungHtml(s.vor_erfassung_ab));   // Jahr ganz vor dem Erfassungsbeginn (16.12.2026): nur der Satz
   const knoepfe = exportKnoepfe(FORMATE_UEBERSICHT.map(([n, e]) => [n, `api/steuer/${jahr}.${e}`]), `Homeoffice-Übersicht ${jahr}`);
   // Hervorgehobener Wert, nur Etikett und Zahl: die Herleitung steht einmal in den Zeilen darunter (D22); neutral, weil Jahresquote und Urlaubstage hier keinen Ampelstatus haben (D21).
   const kern = (titel, wert) => `<div class="spiel-kern neutral"><span>${titel}</span><b>${esc(wert)}</b></div>`;
   return `<div class="gitter paar">${karteMitTitel("st-ho-t", `Homeoffice ${jahr}`, `
-      ${kern("HO-Quote im Jahr", s.quote)}
-      ${steuerZeile("Tage im Homeoffice (nur HO)", s.ho_tage)}${steuerZeile("Tage im Büro (auch mit HO am selben Tag)", s.dst_tage)}
-      ${steuerZeile("HO-Stunden", s.ho_stunden)}${steuerZeile("Büro-Stunden", s.dst_stunden)}`, {klasse: "spiel"})}
+      ${UEBERSICHT_ZEILEN.map(([feld, text]) => feld === "quote" ? kern(text, s[feld]) : steuerZeile(text, s[feld])).join("")}`, {klasse: "spiel"})}
     ${steuerAbwesenheit(s, kern)}</div>
     ${steuerStart(s)}
     ${knoepfe ? karteMitTitel("st-laden-t", `Übersicht ${jahr} herunterladen`, knoepfe) : ""}

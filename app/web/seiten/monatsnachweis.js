@@ -1,12 +1,15 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Seite „Monatsnachweis“ (funktionen.md 3): Kopf ‹ Monat › wie Tag, Woche und Monat, Schalter „mit Beginn und Ende“, Unterschrift, Vorschau aus GET /api/monatsnachweis/<J>/<M>, PDF und Word.
-// Der Monat steht in der Adresse (#/monatsnachweis/J/M, geprüft von zeitParameter); ohne Angabe gilt der aktuelle Monat.
+// Der Monat steht in der Adresse (#/monatsnachweis/J/M, geprüft von zeitParameter); ohne Angabe gilt der aktuelle Monat, in den ersten Tagen
+// der Vormonat, solange „Zu tun“ an seinen Nachweis erinnert (nachweisStartMonat).
 const NACHWEIS_ZEITEN = "ho_nachweis_zeiten";                     // Schalter je Gerät (Speicher), ab Werk aus
 const NACHWEIS_ANGABEN = [["name", "Name"], ["arbeitgeber", "Arbeitgeber"], ["personalnummer", "Personalnummer"]];        // dokument.NACHWEIS_ANGABEN
 const NACHWEIS_ORT_DATUM = "Ort, Datum", NACHWEIS_UNTERSCHRIFT = "Unterschrift", NACHWEIS_VORGESETZT = "Vorgesetzter/Vorgesetzte";   // dokument.NACHWEIS_…
 const NACHWEIS_DATUM_WAHL = [["", "leer (von Hand)"], ["heute", "heute"], ["letzter", "letzter Arbeitstag"], ["eigen", "eigenes Datum"]];   // db.NACHWEIS_WAHL, dazu „eigen“
 const NACHWEIS_TEXT_MAX = 80;
+const NACHWEIS_VORMONAT_BIS_TAG = 10;                              // bis zu diesem Tag des Monats öffnet der Nachweis ohne Monat den offenen Vormonat
+const NACHWEIS_ERINNERUNG = /^monatsnachweis-(\d{4})-(\d{2})$/;     // Kennung der Erinnerung in „Zu tun“ (zutun._monatsnachweis), trägt den Vormonat
 // Summen in Tagen (dokument.NACHWEIS_SUMMEN): nur über 0 und mit eingeschaltetem Modul (gleichnamig); Arbeitsstunden gesamt stehen immer da (Auftrag 29.11.2026).
 const NACHWEIS_SUMMEN_TAGE = [["Erholungsurlaub (Tage)", "urlaub"], ["Angesparter Urlaub (Tage)", "angespart"], ["Gleittage", "gleittage"], ["Freizeitausgleich (Tage)", "freizeit"], ["Dienstbefreiung (Tage)", "dienstbefreiung"]];                                         // wie db.NACHWEIS_MAX
 // Nur für den angezeigten Nachweis, nicht gemerkt: überschriebener Name (null = aus den Personendaten) und eigenes Datum. Gilt je Monat.
@@ -20,8 +23,19 @@ function nachweisMonatWaehlen(w) { if (w) location.hash = `#/monatsnachweis/${+w
 function nachweisNachbar(j, m, r) { const d = new Date(j, m - 1 + r, 1, 12); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; }
 // Aktionen des Kopfs ‹ Titel › für den Monat j/m (kopfHtml): Blättern und Datumsfeld öffnen einen Monat über die Adresse, „Heute“ den aktuellen.
 const nachweisKopfAktionen = (j, m) => ({blaettern: r => kl("nachweisMonatWaehlen", nachweisNachbar(j, m, r)), heute: "nachweisHeute", datum: "nachweisMonatWaehlen"});
-// „Heute“: aktueller Monat (die Adresse ohne Monat; steht sie schon da, nur neu zeichnen).
-function nachweisHeute() { if (location.hash === "#/monatsnachweis") zeigen(); else location.hash = "#/monatsnachweis"; }
+// „Heute“: aktueller Monat ausdrücklich in der Adresse (ohne Monat öffnet die Seite in den ersten Tagen den Vormonat); steht er schon da, nur neu zeichnen.
+function nachweisHeute() {
+  const ziel = "#/monatsnachweis/" + heute.getFullYear() + "/" + (heute.getMonth() + 1);
+  if (location.hash === ziel) zeigen(); else location.hash = ziel;
+}
+// Startdatum der Seite ohne Monat in der Adresse: bis NACHWEIS_VORMONAT_BIS_TAG der Erste des Monats aus der sichtbaren Erinnerung in „Zu tun“
+// (dieselbe Regel wie dort, abgehakt oder später zählt nicht), sonst heute. Zu tun aus oder nicht erreichbar: heute.
+async function nachweisStartMonat() {
+  const heuteIso = zeitHeuteIso();
+  if (+heuteIso.slice(8) > NACHWEIS_VORMONAT_BIS_TAG) return heuteIso;
+  const offen = zutunSichtbar(await zutunLaden()).map(e => NACHWEIS_ERINNERUNG.exec(e.id)).find(Boolean);
+  return offen ? [offen[1], offen[2], "01"].join("-") : heuteIso;
+}
 // Abfrage für Vorschau und Dateien: nur was für diesen Nachweis gilt (Name, eigenes Datum); leer ohne solche Angaben.
 function nachweisAbfrage() {
   const q = new URLSearchParams();
@@ -102,9 +116,9 @@ function nachweisVorschau(n, mz) {
     ${tabelle("Summen", ["Summe", "Wert"], summen.map(([t, w]) => `<tr><td>${t}</td><td class="anm">${esc(w)}</td></tr>`).join(""))}
     ${nachweisUnterschriften(n.unterschrift)}</section>`;
 }
-// Seite „Monatsnachweis“: Monat aus der Adresse; ohne Eintrag im Monat der Leerzustand mit dem Weg zum Eintragen.
+// Seite „Monatsnachweis“: Monat aus der Adresse (ohne Angabe nachweisStartMonat); ohne Eintrag im Monat der Leerzustand mit dem Weg zum Eintragen.
 async function seiteMonatsnachweis() {
-  const von = zeitParameter(hashTeile(), zeitHeuteIso()).von, j = +von.slice(0, 4), m = +von.slice(5, 7), mz = speicher.l(NACHWEIS_ZEITEN, "") === "1";
+  const teile = hashTeile(), von = zeitParameter(teile, teile.length > 1 ? zeitHeuteIso() : await nachweisStartMonat()).von, j = +von.slice(0, 4), m = +von.slice(5, 7), mz = speicher.l(NACHWEIS_ZEITEN, "") === "1";
   if (nachweisEinmal.monat !== `${j}-${m}`) nachweisEinmal = {monat: `${j}-${m}`, name: null, datum: "", eigen: false, offen: {}};
   const [{monate}, n, kopf] = await Promise.all([api("GET", "/zeitraeume"), api("GET", `/monatsnachweis/${j}/${m}${nachweisAbfrage()}`), api("GET", "/nachweiskopf")]);
   const wahl = kopfHtml("monat", `${MONATE[m - 1]} ${j}`, "mn-kal", `${j}-${pad(m)}-01`, nachweisKopfAktionen(j, m)) + nachweisWahl(j, m, mz, NACHWEIS_ANGABEN.every(([k]) => !kopf[k]));

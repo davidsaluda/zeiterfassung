@@ -1044,7 +1044,7 @@ class ProfilNurHomeoffice(unittest.TestCase):
         from daten import konfig
         from daten.profil_nur_homeoffice import NAME, BESCHREIBUNG
         p = konfig.PROFILE_FEST[NAME]
-        self.assertEqual(p["werte"], {**konfig.STANDARD, "ho_modus": "nur", "module_aus": ["horest", "gleittage", "familientage", "freizeit"]})
+        self.assertEqual(p["werte"], {**konfig.STANDARD, "ho_modus": "nur", "module_aus": ["horest", "gleittage", "familientage", "freizeit", "monatsnachweis"]})
         self.assertEqual((p["farbe"], p["beschreibung"], BESCHREIBUNG), ("auto", "Nur Homeoffice, ohne Büro-Tage.", "Nur Homeoffice, ohne Büro-Tage."))
         self.assertFalse(p["voreinstellung"])
         self.assertEqual(p["akzent"], "#007aff")                                          # Blau der 6 Akzentfarben; den Kontrast passt darstellung.js an (test_themen)
@@ -1979,6 +1979,15 @@ class DemoPasstZumProfil(unittest.TestCase):
                     if p["werte"]["ho_modus"] == "kein":
                         self.assertFalse([t.datum for t in tage if t.ho])
                     self.assertFalse({a for a, m in arten.items() if m in aus} & {t.art for t in tage})
+                konfig.zuruecksetzen()
+
+    def test_nachweis_kopf_nur_bei_nur_buero(self):
+        """Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): Nur dort füllt die Demo den Kopf des Nachweises."""
+        from daten import konfig
+        for name, p in konfig.PROFILE_FEST.items():
+            with self.subTest(name=name):
+                db, _ = self._demo(p["werte"])
+                self.assertEqual(any(db.nachweis_kopf().values()), name == konfig.NUR_BUERO)
                 konfig.zuruecksetzen()
 
     def test_dienstbefreiung_nur_an_soll_tagen(self):

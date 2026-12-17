@@ -2,7 +2,7 @@
 // Zustände der Seite start (Live-Stand) für die Design-Prüfung (Prüfwerkzeug, gehört nicht zur App). Form wie in pruef_design.mjs: [Name, Seite, Klick-Skript, Schalter].
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
-import {EINGERICHTET, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_NUR_MINUS, GZ_NUR_PLUS, GZ_OHNE_GRENZEN, QUOTE_LIVE, QUOTE_LIVE_TAKT, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_AUS, STEMPEL_LAEUFT, STEMPEL_START, ZUTUN_ALS} from "./gemeinsam.mjs";
+import {EINGERICHTET, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_NUR_MINUS, GZ_NUR_PLUS, GZ_OHNE_GRENZEN, QUOTE_LIVE, QUOTE_LIVE_TAKT, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_AUS, STEMPEL_LAEUFT, STEMPEL_START, SYNC_ALS, ZUTUN_ALS} from "./gemeinsam.mjs";
 import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
@@ -12,14 +12,14 @@ const SERVER_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip"
 // sättigt den Verlauf zusätzlich, mit 1,39 war die Pille im Bild kaum zu sehen; gemessen jetzt mindestens 1,78, Grenze 1,6. Hell mindestens 1,28 (Orange:
 // heller Ton nah am weißen Glas, dort trägt vor allem der Farbton); mehr Tönung drückte die blaue Schrift unter 4,5:1, Grenze 1,25.
 const PILLE_ABHEBUNG = {dunkel: 1.6, hell: 1.25};
-// Live-Zeichen im Kopf (Auftrag Z4, 14.12.2026): Punkt „läuft mit“ neben dem Titel der Übersicht, solange die Uhr seit heute läuft. Prüft Text, Vorlesetext ohne
+// Live-Zeichen im Kopf (Auftrag Z4, 14.12.2026): Punkt „zählt live mit“ neben dem Titel der Übersicht, solange die Uhr seit heute läuft. Prüft Text, Vorlesetext ohne
 // aria-live, ganze Pixel, Ruhe bei reduzierter Bewegung (die Prüfung stellt sie immer ein), Kontrast (Text 4,5:1, Punkt 3:1 gegen den Grund) und die Lage rechts
 // vom Titel in dessen Zeile (bei großer Schrift darf er unter den Titel rutschen, nur nicht aus dem Kopf ragen).
 const LIVE_PUNKT_PRUEFEN = `const p = document.querySelector("#live-punkt"), t = document.querySelector("#titel");
-    if (!p || p.hidden || !p.offsetWidth) throw new Error("Punkt „läuft mit“ fehlt bei laufender Uhr");
-    if (p.closest("[aria-live], [role=status]")) throw new Error("Punkt „läuft mit“ in einer Live-Region");
+    if (!p || p.hidden || !p.offsetWidth) throw new Error("Punkt „zählt live mit“ fehlt bei laufender Uhr");
+    if (p.closest("[aria-live], [role=status]")) throw new Error("Punkt „zählt live mit“ in einer Live-Region");
     if (!p.querySelector(".sr")?.textContent.includes("Werte laufen mit der Uhr mit")) throw new Error("Vorlesetext des Punkts fehlt");
-    if (!p.textContent.includes("läuft mit")) throw new Error("Text „läuft mit“ fehlt");
+    if (!p.textContent.includes("zählt live mit")) throw new Error("Text „zählt live mit“ fehlt");
     const i = p.querySelector("i"), ib = i.getBoundingClientRect(), pb = p.getBoundingClientRect(), tb = t.getBoundingClientRect();
     const kb = [...document.querySelectorAll("#huelle > header, .kopfleiste")].map(e => e.getBoundingClientRect()).find(b => b.width > 0);   // am Handy ist der Kopf display:contents, die Leiste trägt
     for (const v of [ib.left, ib.top, ib.width, ib.height]) if (Math.abs(v - Math.round(v)) > 0.01) throw new Error("Punkt auf halben Pixeln: " + [ib.left, ib.top, ib.width, ib.height]);
@@ -202,7 +202,7 @@ export const LEER_LEISTE = [
   ["start/tab-name-einzeilig", "start", `const a = document.querySelector("#nav a[data-t=start] .nav-lang");
     if (a?.textContent !== "Live-Stand") throw new Error("Tab der Seite start heißt " + JSON.stringify(a?.textContent));
     for (const n of document.querySelectorAll("#nav :is(.nav-lang, .nav-kurz)")) { if (!n.offsetParent) continue;
-      if (n.getClientRects().length !== 1) throw new Error("Name in der Tableiste bricht um: " + n.textContent); }`, {nur: "handy", kombi: /^handy-375-dunkel$/, vorher: EINGERICHTET}],
+      if (n.getClientRects().length !== 1) throw new Error("Name in der Tableiste bricht um: " + n.textContent); }`, {nur: "handy", kombi: /^handy-375-(dunkel|hell)$/, vorher: EINGERICHTET}],
 ];
 // Erster Start (funktionen.md 6.1): Karte „Erster Start“ auf der leeren App, Schritt für Schritt per Klick; die Vorlage „Mit Homeoffice-Grenze“
 // hat alle sechs Schritte mit Zahl. Befund, wenn ein Schritt fehlt oder ein Knopf der Vorlagen unter 44 px hoch ist.
@@ -270,19 +270,54 @@ export const LEER_EINRICHTUNG = [
     if (await __api("PUT", "/tag", {datum: iso(heute.getFullYear(), heute.getMonth() + 1, heute.getDate()), ho: "", dst: "08:00", art: "", notiz: ""}) !== 200) throw new Error("Erster Eintrag lässt sich nicht speichern");
     await zeigen(); await __ruhig();
     if (document.querySelector(".demo-angebot")) throw new Error("Karte „Erst einmal ausprobieren?“ steht nach dem ersten Eintrag noch da");`],
+  // Debugging 16.12.2026: Läuft die Uhr, ist „Noch keine Einträge“ falsch; nach „Kommen“ verschwindet die Karte „Erst einmal ausprobieren?“
+  ["leer/start-uhr-ohne-demo", "start", `__k("Überspringen"); await __ruhig();
+    if (!document.querySelector(".demo-angebot")) throw new Error("Karte „Erst einmal ausprobieren?“ fehlt vor dem Kommen");
+    rueckWarten = () => {}; await kommenMit("ho"); await __ruhig(); await zeigen(); await __ruhig();
+    if (document.querySelector(".demo-angebot")) throw new Error("Karte „Erst einmal ausprobieren?“ steht bei laufender Uhr noch da");`],
   ["leer/start-mit-sync", "start", `if (document.querySelector("#einrichtung, .demo-angebot")) throw new Error("Einrichtung oder Demo-Karte trotz Synchronisieren");`, {vorher: EINGERICHTET}],
 ];
+// Web-Sync (Bedienung 2, 16.12.2026): Zeit des letzten Syncs an der Wolke, ab einem Tag gelb mit Datum. Die Zeit ist vorgetäuscht (Uhr der Prüfung 18.11.2026 10:30);
+// geprüft: Text, Gelb, Lage innerhalb der Wolke, Name des Knopfs nennt den Stand.
+// Bei vergrößerter Schrift passt die Zeit nicht in die Wolke und wird unsichtbar (syncZeitEinpassen); geprüft wird der Text, die Sichtbarkeit nach der Breite.
+const SYNC_ZEIT_PRUEFEN = (text, alt) => `await syncSymbolLaden(); await __ruhig(); const w = document.querySelector("#sync-symbol"), z = w?.querySelector(".sync-zeit");
+    if (w.classList.contains("sync-alt") !== ${alt}) throw new Error("Gelb ab einem Tag stimmt nicht");
+    if (!z || z.textContent !== ${JSON.stringify(text)}) throw new Error("Zeit an der Wolke: " + (z?.textContent ?? "fehlt"));
+    if ((z.style.visibility === "hidden") !== (textBreite(z) > w.clientWidth)) throw new Error("Zeit sichtbar, obwohl sie nicht passt (oder umgekehrt)");
+    if (z.style.visibility === "hidden") return;
+    const wb = w.getBoundingClientRect(), zb = z.getBoundingClientRect();
+    if (zb.left < wb.left - 0.5 || zb.right > wb.right + 0.5 || zb.bottom > wb.bottom + 0.5) throw new Error("Zeit ragt aus der Wolke");
+    if (!w.getAttribute("aria-label").includes("antippen für den Stand")) throw new Error("Name der Wolke nennt den Stand nicht");`;
+const LETZTER_SYNC = zeit => ({letzter: {ok: true, zeit, geraete: 1, uebernommen: 0}, konflikte: [], fehler_ziele: []});
+// Vorab-Abnahme 16.12.2026, Befund 1: frisches Gerät (Einrichtung „seit heute“), nur heute gebucht, „Gehen“ zeichnet den ersten Punkt in die Kachel
+// „Gleitzeit“; „Rückgängig“ lässt die Uhr weiterlaufen, der Verlauf ist wieder leer. Der Takt der Uhr zeichnete das Bild aus dem leeren Verlauf
+// und der Live-Stand zeigte die Fehlerseite („Cannot read properties of undefined (reading 'datum')“).
+export const LEER_GEHEN_RUECKGAENGIG = [
+  ["leer/start-gehen-rueckgaengig", "start", `${STEMPEL_START} await __ruhig();
+    rueckWarten = () => {}; await schnellGehen(); await zeigen(); await __ruhig();
+    if (!document.querySelector("#gz-kachel svg.gz-verlauf")) throw new Error("Kachel Gleitzeit ohne Bild nach dem Gehen");
+    const knopf = document.querySelector('#rueck:not([hidden]) [data-klick="rueckgaengig"]');
+    if (!knopf) throw new Error("keine Rückgängig-Leiste nach dem Gehen"); knopf.click(); await __ruhig();
+    if (!stempelDaten?.laeuft) throw new Error("Rückgängig hat die Uhr nicht wieder gestartet");
+    const inhalt = document.querySelector("#inhalt");
+    if (!inhalt.querySelector(".heute-karte") || inhalt.querySelector('[data-klick="zeigen"]')) throw new Error("Fehlerseite nach Gehen und Rückgängig: " + inhalt.innerText.slice(0, 120));`,
+    {vorher: `if (await __api("PUT", "/einrichtung", {stand: "fertig", seit: "heute"}) !== 200) throw new Error("Einrichtung lässt sich nicht abschließen");`}],
+];
+export const DEMO_SYNC_ZEIT = [
+  ["start/sync-zeit-sichtbar", "start", `${SYNC_ALS(LETZTER_SYNC("2026-11-18T05:49:00"))} ${SYNC_ZEIT_PRUEFEN("05:49", false)}`],
+  ["start/sync-zeit-alt", "start", `${SYNC_ALS(LETZTER_SYNC("2026-11-16T08:00:00"))} ${SYNC_ZEIT_PRUEFEN("16.11.", true)}`],
+];
 export const DEMO_STEMPEL = [
-  // Auftrag Z4 (14.12.2026): Punkt „läuft mit“ erscheint mit „Kommen“ ohne Neuladen (geprüft vor zeigen()), danach im Bild der Übersicht
+  // Auftrag Z4 (14.12.2026): Punkt „zählt live mit“ erscheint mit „Kommen“ ohne Neuladen (geprüft vor zeigen()), danach im Bild der Übersicht
   ["start/live-punkt-laeuft", "start", `${STEMPEL_LAEUFT} await __ruhig(); { ${LIVE_PUNKT_PRUEFEN} } await zeigen(); await __ruhig(); { ${LIVE_PUNKT_PRUEFEN} }`],
   // Ohne laufende Uhr kein Punkt: nach Kommen und Verwerfen verschwindet er ohne Neuladen
   // Der Inhalt springt dabei nicht: Unterkante des Kopfs mit und ohne Punkt gleich (nur bei Schrift 100 %; größere Schrift darf den Kopf wachsen lassen)
   ["start/live-punkt-aus", "start", `const unten = () => Math.round(document.querySelector("#inhalt").getBoundingClientRect().top + scrollY);
-    const vorher = unten(); ${STEMPEL_LAEUFT} await __ruhig(); if (document.querySelector("#live-punkt")?.hidden !== false) throw new Error("Punkt „läuft mit“ fehlt bei laufender Uhr");
+    const vorher = unten(); ${STEMPEL_LAEUFT} await __ruhig(); if (document.querySelector("#live-punkt")?.hidden !== false) throw new Error("Punkt „zählt live mit“ fehlt bei laufender Uhr");
     const mit = unten(), normal = getComputedStyle(document.documentElement).fontSize === "16px";
     if (normal && mit !== vorher) throw new Error("Inhalt springt mit dem Punkt um " + (mit - vorher) + " px");
     ${STEMPEL_AUS} await stempelLaden(); await __ruhig(); const p = document.querySelector("#live-punkt");
-    if (p && !p.hidden && p.offsetWidth) throw new Error("Punkt „läuft mit“ steht ohne laufende Uhr noch da");
+    if (p && !p.hidden && p.offsetWidth) throw new Error("Punkt „zählt live mit“ steht ohne laufende Uhr noch da");
     await zeigen(); await __ruhig();`],   // Bild: Karte Heute wie nach „Verwerfen“ in der App (stempelUebernehmen zeichnet neu)
   // Z11 (14.12.2026): Start der Web-App aus dem Seitenspeicher. Solange der Rechenkern lädt (data-kern), steht der gemerkte Live-Stand von heute mit dem Band
   // „Wird aktualisiert …“ da, nicht bedienbar (inert) und ohne Schreibzugriffe; hier nachgestellt mit dem Merker statt eines echten Rechenkerns.
@@ -303,6 +338,12 @@ export const DEMO_STEMPEL = [
   ["start/zutun-laufende-uhr", "start", `${STEMPEL_LAEUFT} ${ZUTUN_ALS([{id: "laufende-uhr", stufe: "rot", text: "Ein Eintrag am 18.11.2026 überschneidet sich mit der laufenden Stempeluhr. Bitte den Tag ändern, sonst wird „Gehen“ abgelehnt.", knopf: "Tag ändern", ziel: "#/tag/2026-11-18/bearbeiten"}])}
     if (!document.querySelector('#zutun li.zt-rot[data-zutun="laufende-uhr"] a[href="#/tag/2026-11-18/bearbeiten"]')) throw new Error("Zu tun ohne Eintrag zur laufenden Stempeluhr");
     if (!document.querySelector("#inhalt .heute-karte #hk-gehen")) throw new Error("Karte Heute ohne laufende Stempeluhr");`],
+  // Notfall 16.12.2026 (Sync-Format 13): Stempeluhr, die beim Synchronisieren dem früheren Kommen eines anderen Geräts weichen musste; Text wie
+  // eintraege_pruefen.TEXT_UHR_VERWORFEN (der längste rote Eintrag der Karte, muss bei 375 px umbrechen statt hinauszuragen)
+  ["start/zutun-uhr-verworfen", "start", `${ZUTUN_ALS([{id: "uhr-verworfen", stufe: "rot", text: "18.11.2026: Stempeluhr ab 08:10 Uhr (Büro) beim Synchronisieren beendet, nicht gebucht: Auf einem anderen Gerät lief schon eine Uhr oder sie wurde dort beendet. Bitte die Zeit nachtragen.", knopf: "Tag ändern", ziel: "#/tag/2026-11-18"}])}
+    const e = document.querySelector('#zutun li.zt-rot[data-zutun="uhr-verworfen"]'); if (!e?.querySelector('a[href="#/tag/2026-11-18"]')) throw new Error("Zu tun ohne Eintrag zur verdrängten Stempeluhr");
+    if (e.scrollWidth > e.clientWidth + 1) throw new Error("Eintrag zur verdrängten Stempeluhr ragt hinaus");
+    e.scrollIntoView({block: "center"});`],
   // Karte „Zu tun“ (18.11.2026): rot, gelb und Hinweis gemischt; rote ohne „Nicht mehr zeigen“. Ohne Einträge keine Karte.
   ["start/zutun", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} const k = document.querySelector("#zutun"); if (!k) throw new Error("Karte Zu tun fehlt");
     if (k.querySelector(".zt-rot [data-klick=zutunAus]")) throw new Error("Roter Eintrag mit „Nicht mehr zeigen“");
@@ -395,7 +436,7 @@ export const DEMO_STEMPEL = [
   // Reihenfolge der Übersicht ab Werk (Entscheidung des Entwicklers 24.11.2026): Heute-Karte, Heute, Diese Woche, Gleitzeit, Zu tun, Quote im Monat, Urlaub;
   // Befund bei anderer Folge.
   ["start/reihenfolge", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} ${KACHEL_TITEL}
-    const folge = [document.querySelector("#inhalt .heute-karte"), kachel("Heute"), kachel("Diese Woche"), kachel("Gleitzeit"), document.querySelector("#zutun"), document.querySelector("#inhalt .quote"), kachel("Urlaub")];
+    const folge = [document.querySelector("#inhalt .heute-karte"), document.querySelector("#zutun"), kachel("Heute"), kachel("Diese Woche"), kachel("Gleitzeit"), document.querySelector("#zutun-hinweise"), document.querySelector("#inhalt .quote"), kachel("Urlaub")];   // rot und gelb unter Heute, Hinweise am Platz (Bedienung 16.12.2026)
     if (folge.some(e => !e)) throw new Error("Karte der Übersicht fehlt: Nr. " + (folge.findIndex(e => !e) + 1));
     folge.reduce((a, b) => { if (!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)) throw new Error("Reihenfolge der Übersicht falsch"); return b; });`],
   // Übersicht anordnen (22.11.2026): „Gleitzeit“ aus, „Krank“ ganz nach oben (je Gerät gemerkt); „Zu tun“ aus heißt ganz aus (23.11.2026): keine Karte, keine Zahl
@@ -567,6 +608,19 @@ export const DEMO_STEMPEL = [
     if (!document.querySelector("#blatt-inh .hinweis.mitte")) throw new Error("Hinweis nicht zentriert");`],
   ["start/stempel-fehler", "start", `stempelBlatt(); __f("#s-beginn", "25:99"); document.querySelector("#s-start").click();`],
   ["start/stempel-beginn-fokus", "start", `stempelBlatt(); document.querySelector("#s-beginn").focus();`, {fokus: true}],
+  // Bedienung 16.12.2026, Punkt 1: Kommen belegt den zuletzt gebuchten Ort vor (letzter_ort von GET /api/stempel; hier Büro vorgetäuscht)
+  ["start/kommen-ort-buero", "start", `stempelDaten = {...stempelDaten, laeuft: false, letzter_ort: "dst"}; stempelBlatt(); await __ruhig();
+    if (!einOrt() && document.querySelector("#s-art button.on")?.dataset.v !== "dst") throw new Error("Ort beim Kommen nicht wie zuletzt gebucht (Büro)");`],
+  // Punkt 13: Kommen ohne Verbindung bietet „Mit hh:mm erneut versuchen“ an (Zeit des ersten Tipps); nur angezeigt, nichts gebucht
+  ["start/offline-erneut", "start", `const echt = api; api = async (m, p, b) => { if (m === "POST" && p === "/stempel" && b?.aktion === "start") throw Object.assign(new Error("Keine Verbindung zur App. Deine Eingabe ist nicht gespeichert. Bitte die Verbindung prüfen und es noch einmal versuchen."), {ohneNetz: true}); return echt(m, p, b); };
+    schnellKommen(); await __ruhig(); document.querySelector("#k-dst")?.click(); await __ruhig();
+    if (!document.querySelector("#s-fehler .fehler")) throw new Error("Meldung ohne Verbindung fehlt");
+    const k = document.querySelector("#s-fehler #k-erneut"); if (!k || !/^Mit \\d\\d:\\d\\d erneut versuchen$/.test(k.textContent)) throw new Error("Knopf „Mit hh:mm erneut versuchen“ fehlt");`],
+  // Punkt 4: rote und gelbe Einträge direkt unter der Karte Heute, Hinweise am Platz der Karte
+  ["start/zutun-oben", "start", `${ZUTUN_ALS(ZUTUN_GEMISCHT)} await __ruhig(); const k = document.querySelector("#zutun");
+    if (!k || !k.previousElementSibling?.matches(".heute-karte")) throw new Error("Zu tun mit roten und gelben Einträgen nicht direkt unter Heute");
+    if (k.querySelector("li.zt-info")) throw new Error("Hinweis in der Karte oben");
+    if (!document.querySelector('#zutun-hinweise li.zt-info[data-zutun="admin-papierkorb"]')) throw new Error("Hinweis nicht am Platz der Karte");`],
   ["start/stempel-laeuft", "start", `stempelBlatt(); __f("#s-beginn", "08:00"); document.querySelector("#s-start").click();`],
 ];
 export const DEMO_GEHEN = [
@@ -768,6 +822,23 @@ export const DEMO_PLUS = [
     const r = document.querySelector("#rueck:not([hidden])");
     if (!r || !r.innerText.includes("Kommen um") || !r.querySelector("button")) throw new Error("Rückgängig-Leiste nach Kommen fehlt");
     if (document.querySelector("#toast.an")) throw new Error("Meldung und Rückgängig-Leiste zugleich");`],
+  // Hauptknopf der Karte Heute (Entscheidung des Entwicklers 16.12.2026): mit nur einem Ort (Profil nur Büro, nur im Browser umgestellt) bucht er sofort
+  // wie die mittlere Taste, mit Rückgängig-Leiste und ohne Blatt; mit zwei Orten öffnet er weiter das Blatt mit Ortswahl
+  ["start/hauptknopf-ein-ort-kommen", "start", `rueckWarten = () => {}; KONFIG = {...KONFIG, ho_modus: "kein"}; seitenCacheLeeren(); navAnpassen(); await zeigen(); await __ruhig();
+    document.querySelector("#hk-gehen").click(); await __ruhig(); await zeigen(); await __ruhig();
+    if (document.querySelector("#blatt.auf")) throw new Error("Hauptknopf öffnet mit einem Ort das Blatt");
+    if (!document.querySelector("#hk-blatt[data-klick=stempelBlatt]")) throw new Error("Textknopf Stempeluhr fehlt");
+    const r = document.querySelector("#rueck:not([hidden])");
+    if (!r || !r.innerText.includes("Kommen um") || !r.innerText.includes("Büro") || !r.querySelector("button")) throw new Error("Kommen am einzigen Ort nicht sofort gebucht");`],
+  ["start/hauptknopf-ein-ort-gehen", "start", `rueckWarten = () => {}; KONFIG = {...KONFIG, ho_modus: "kein"}; seitenCacheLeeren(); navAnpassen();
+    await __api("POST", "/stempel", {aktion: "start", art: "dst", beginn: "08:00"}); await stempelLaden(); await zeigen(); await __ruhig();
+    const k = document.querySelector("#hk-gehen"); if (!/^Gehen jetzt buchen, \\d\\d:\\d\\d$/.test(k?.getAttribute("aria-label"))) throw new Error("Name wie die Stempel-Taste fehlt: " + k?.getAttribute("aria-label"));
+    k.click(); await __ruhig(); await zeigen(); await __ruhig();
+    if (document.querySelector("#blatt.auf")) throw new Error("Hauptknopf öffnet mit einem Ort das Blatt");
+    const r = document.querySelector("#rueck:not([hidden])");
+    if (!r || !r.innerText.includes("Gehen um") || !r.querySelector("button")) throw new Error("Gehen am einzigen Ort nicht sofort gebucht");`],
+  ["start/hauptknopf-zwei-orte", "start", `if (einOrt()) return "entfaellt"; document.querySelector("#hk-gehen").click(); await __ruhig();
+    if (!document.querySelector("#blatt.auf #s-art")) throw new Error("Hauptknopf öffnet mit zwei Orten nicht das Blatt mit Ortswahl");`],
   // Debugging 29.11. pdfbericht: Uhr seit heute 12:00 läuft nach dem Ende der Regelarbeitszeit (20:02): Rückfrage mit Satz zur Kappzeit.
   // Die feste Uhr der Prüfung (18.11.2026) liegt vor KAPPZEIT_AB, dort fragt die App gewollt nicht; darum hier Montag 30.11.2026, 20:02.
   // live wie GET /api/stempel: 30 Minuten Pause nach 6:00, ab 20:00 (Minute 480) zählt nichts mehr; „Gehen um“ darum 20:00
@@ -944,7 +1015,30 @@ export const DEMO_HAUPTKARTE = [["start/hauptkarte", "start", `${STEMPEL_START} 
       throw new Error("Hauptknopf nicht " + (breit ? "rechts außen neben dem Text" : "vorn über die volle Breite"));
     for (const b of k.parentElement.querySelectorAll(".k-balken")) { const bb = b.getBoundingClientRect(), f = b.firstElementChild.getBoundingClientRect();
       if (b.getAttribute("aria-hidden") !== "true" || f.width > bb.width + 0.5 || f.width % 1) throw new Error("Balken: nicht aria-hidden, zu lang oder auf halben Pixeln"); }
-    if (document.querySelectorAll("#inhalt .k-tag .k-balken, #inhalt .k-woche .k-balken").length !== 2) throw new Error("Balken in Heute und Woche fehlen");`]];
+    if (document.querySelectorAll("#inhalt .k-tag .k-balken, #inhalt .k-woche .k-balken").length !== 2) throw new Error("Balken in Heute und Woche fehlen");`],
+  // Notiz zum Tag in der Karte Heute (Entscheidung des Entwicklers 16.12.2026): Textknopf ab 44 px, Feld in der Karte statt Blatt; Escape verwirft ohne Verlust,
+  // Speichern zeigt die Anmerkung im Knopf und bietet Rückgängig an
+  ["start/heute-notiz-leer", "start", `await __ruhig(); const k = document.querySelector("#inhalt .heute-karte #hk-notiz-knopf"), f = document.querySelector("#hk-notiz-form");
+    if (!k || k.textContent !== "Notiz" || k.offsetHeight < 44) throw new Error("Knopf Notiz fehlt, trägt schon Text oder unter 44 px: " + k?.textContent);
+    if (!f.hidden) throw new Error("Feld offen ohne Tipp");
+    k.click(); __f("#hk-notiz-text", "weg"); document.querySelector("#hk-notiz-text").dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+    if (!f.hidden || document.querySelector("#hk-notiz-text").value !== "" || document.activeElement !== k) throw new Error("Escape verwirft nicht oder Fokus nicht zurück am Knopf");
+    k.scrollIntoView({block: "center"});`],
+  ["start/heute-notiz-offen", "start", `await __ruhig(); document.querySelector("#hk-notiz-knopf").click(); await __ruhig(); __f("#hk-notiz-text", "Zahnarzt 10 Uhr");
+    if (document.activeElement?.id !== "hk-notiz-text") throw new Error("Fokus nicht im Feld");
+    if (document.querySelector("#blatt.auf")) throw new Error("Notiz öffnet ein Blatt");
+    if (document.querySelector("#hk-notiz-knopf").offsetHeight) throw new Error("Knopf Notiz bleibt neben dem offenen Feld sichtbar");
+    for (const b of document.querySelectorAll("#hk-notiz-form button")) if (b.offsetHeight < 44) throw new Error("Knopf unter 44 px: " + b.textContent);
+    document.querySelector("#hk-notiz-form").scrollIntoView({block: "center"});`, {fokus: true}],
+  // Lange Anmerkung: eine Zeile, am Handy mit … gekürzt, nie über den Rand der Karte; verglichen ohne Leerzeichen-Art (beschriften hält „10 Uhr“ mit geschütztem Leerzeichen zusammen)
+  ["start/heute-notiz-gespeichert", "start", `await __ruhig(); const __n = "Zahnarzt 10 Uhr, danach Werkstatt und die Unterlagen für die Steuer abholen";
+    document.querySelector("#hk-notiz-knopf").click(); __f("#hk-notiz-text", __n); document.querySelector("#hk-notiz-ok").click(); await __ruhig();
+    const k = document.querySelector("#hk-notiz-knopf"), t = k?.querySelector("span");
+    if (!k || k.textContent.replace(/\\s/g, " ") !== __n || !document.querySelector("#hk-notiz-form").hidden) throw new Error("Notiz nach dem Speichern nicht im Knopf: " + k?.textContent);
+    if (k.getBoundingClientRect().right > k.closest(".heute-karte").getBoundingClientRect().right - 1 || t.getBoundingClientRect().height > k.offsetHeight) throw new Error("Lange Notiz ragt aus der Karte oder bricht um");
+    if (innerWidth < 500 && !(t.scrollWidth > t.clientWidth)) throw new Error("Lange Notiz am Handy nicht gekürzt");
+    if (!document.querySelector("#rueck:not([hidden])")) throw new Error("Rückgängig fehlt nach dem Speichern");
+    k.scrollIntoView({block: "center"});`]];
 export const SONDER = [SONDER_ZUSTAND("start")];
 // Pausen sichtbar (05.12.2026): Hinweis zur Pflichtpause in der Karte Heute bei laufender Uhr, vor und nach der Schwelle. Die Uhr beginnt
 // so viele Minuten vor jetzt, dass die Schwelle von PFLICHT_AB Minuten in sek Sekunden erreicht ist (42 Minuten: Beginn 3:18 Std. vor jetzt),

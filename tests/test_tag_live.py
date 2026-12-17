@@ -53,7 +53,7 @@ def rechnen(stempel, tag: dict) -> dict:
         block(uhr, "function stempelFrueher("), *_zeilen(uhr, "const stempelHeute ", "const stempelOrt ", "function stempelSekunden(", "const stempelMinuten "),
         block(uhr, "function laufendeMinuten("), block(uhr, "function stueckWert("),
         block(blatt, "function tagKarteHtml("),
-        *_zeilen(blatt, "const tagMitLaufend ", "const kappzeitZeile ", "const KD_AUFGEFUELLT ", "const BEFREIT_GEKAPPT "), block(blatt, "function befreitHinweis("), block(blatt, "function laufendZeileHtml("), block(blatt, "function tagLaufendHtml("),
+        *_zeilen(blatt, "const tagMitLaufend ", "const kappzeitZeile ", "const VOR_ERFASSUNG ", "const ohneSollName ", "const KD_AUFGEFUELLT ", "const BEFREIT_GEKAPPT "), block(blatt, "function befreitHinweis("), block(blatt, "function laufendZeileHtml("), block(blatt, "function tagLaufendHtml("),
         f"const r = tagLaufendHtml({json.dumps(tag)}, 'Heute'); console.log(JSON.stringify({{minuten: laufendeMinuten(), ...r}}));"])
     lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
     if lauf.returncode:

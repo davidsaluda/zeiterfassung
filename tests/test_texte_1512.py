@@ -71,7 +71,7 @@ class Meldungen(unittest.TestCase):
                       lesen("app", "web", "seiten", "einstellungen_geraete.js"))
 
     def test_anmeldedienst_sperre_und_versand(self):
-        a = lesen("anmeldedienst", "anmeldedienst.py")
+        a = "".join(lesen("anmeldedienst", n) for n in os.listdir(os.path.join(WURZEL, "anmeldedienst")) if n.endswith(".py"))   # alle Teile
         self.assertIn('TEXT_GESPERRT = "Zu viele Fehlversuche. Bitte später noch einmal versuchen (höchstens eine Stunde)."', a)
         self.assertIn('TEXT_MAIL_GESTOERT_AENDERN = "E-Mail-Versand gestört. Bitte später noch einmal versuchen."', a)
 

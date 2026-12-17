@@ -1,6 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-"""Gegentests zum Auftrag Z4 (Entscheidung des Entwicklers 14.12.2026): Live-Zeichen im Kopf der Seite start („läuft mit“, pulsierender Punkt bei laufender
-Uhr). Unabhängig vom bauenden Team geschrieben, ohne dessen Namen zu kennen: Anker ist der sichtbare Text „läuft mit“ als Zeichenkette im Code; von dort
+"""Gegentests zum Auftrag Z4 (Entscheidung des Entwicklers 14.12.2026): Live-Zeichen im Kopf der Seite start („zählt live mit“, pulsierender Punkt bei laufender
+Uhr). Unabhängig vom bauenden Team geschrieben, ohne dessen Namen zu kennen: Anker ist der sichtbare Text „zählt live mit“ als Zeichenkette im Code; von dort
 aus werden Markup, Klassen, Stile und die Funktionen gesucht, die das Zeichen schreiben. Geprüft: Screenreader-Text ohne aria-live, nur seit heute
 (stempelHeute, also nicht für eine Uhr seit dem Vortag über Mitternacht), nur auf der Seite start, Takt nur bei Änderung, Verschwinden nach „Gehen“ ohne
 Neuladen, Farbe über Token, keine halben Pixel, kein Pulsieren bei reduzierter Bewegung, ein Satz in der Hilfe der Startseite, zwei Zustände der
@@ -15,12 +15,12 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from webtext import GESAMT_STIL, WEB, block, lesen, skripte  # noqa: E402
 
-SICHTBAR = "läuft mit"
+SICHTBAR = "zählt live mit"
 ZUSTAND_LAEUFT = "start/live-punkt-laeuft"
 ZUSTAND_AUS = "start/live-punkt-aus"
 PRUEF_ORDNER = os.path.join(HIER, "..", "werkzeuge", "pruefen")
 # Zeichenkette mit dem sichtbaren Text (nicht in Kommentaren): "…", '…', `…` oder Text zwischen > und < im Markup
-LITERAL = re.compile(r"""(["'`])(?:(?!\1).)*läuft mit(?:(?!\1).)*\1|>[^<>]*läuft mit[^<>]*<""")
+LITERAL = re.compile(r"""(["'`])(?:(?!\1).)*zählt live mit(?:(?!\1).)*\1|>[^<>]*zählt live mit[^<>]*<""")
 KONSTANTE = re.compile(r"^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=")
 FUNKTION = re.compile(r"^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|^const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>", re.M)
 KENNUNG = re.compile(r'(?:class|id)="([^"$]+)"')
@@ -115,10 +115,10 @@ def _regeln() -> list:
 
 
 class GrundlageDesZeichens(unittest.TestCase):
-    """Das Zeichen gibt es: sichtbarer Text „läuft mit“ im Markup, mit eigener Klasse."""
+    """Das Zeichen gibt es: sichtbarer Text „zählt live mit“ im Markup, mit eigener Klasse."""
 
     def test_text_laeuft_mit_im_code(self):
-        self.assertTrue(_treffer(), "kein „läuft mit“ als Zeichenkette in app/web (Skripte oder index.html)")
+        self.assertTrue(_treffer(), "kein „zählt live mit“ als Zeichenkette in app/web (Skripte oder index.html)")
 
     def test_markup_mit_eigener_klasse(self):
         self.assertTrue(_klassen(), "Markup des Zeichens ohne eigene CSS-Klasse oder id")
@@ -223,7 +223,7 @@ class HilfeUndPruefung(unittest.TestCase):
     def test_satz_in_hilfe_zur_startseite(self):
         hilfe = lesen("seiten/hilfe.js")
         eintraege = [z for z in hilfe.splitlines() if 'weg: "{weg_start}"' in z]
-        self.assertTrue(any(SICHTBAR in z for z in eintraege), "kein Satz mit „läuft mit“ in einem Hilfe-Eintrag zur Startseite")
+        self.assertTrue(any(SICHTBAR in z for z in eintraege), "kein Satz mit „zählt live mit“ in einem Hilfe-Eintrag zur Startseite")
 
     def test_hilfe_satz_nur_mit_stempeluhr(self):
         """Ohne Modul Stempeluhr gibt es das Zeichen nicht: der Satz steht in einem [[stempel]]-Teil."""

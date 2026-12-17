@@ -8,7 +8,7 @@ import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 
-from daten import papierkorb, stempel
+from daten import papierkorb, stempel, wecker
 from daten.db import InzwischenGeaendert
 from kern.regeln import Tag
 
@@ -127,5 +127,6 @@ def tag_vergessen(db, iso: str, nachher) -> None:
 
 
 def verwerfen(db) -> None:
-    """Vergisst das gemerkte Rückgängig (neue Aktion, „Jetzt synchronisieren“)."""
+    """Vergisst das gemerkte Rückgängig (neue Aktion, „Jetzt synchronisieren“) und weckt die Automatik: Sie hat den Sync solange zurückgehalten."""
     db._rueckgaengig = None
+    wecker.melden()

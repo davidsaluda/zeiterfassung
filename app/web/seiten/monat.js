@@ -7,7 +7,8 @@ const ORT_NAME = {ho: "Homeoffice", ds: "Büro"};
 const WT_KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 // ---- Prognose-Text
 // Prognose-Kasten des Monats (monat_prognose): „Bei diesem Tempo“ ist immer die Quote von Automatisch, auch wenn eine Zahl von Hand gewählt ist.
-// Der Satz folgt der Büro-Zeit, die noch nötig ist (noetig), außer wenn auch Büro an allen Rest-Tagen nicht reicht; status färbt nur den Kasten (Reserve bei der gewählten Annahme).
+// Der Satz folgt der Büro-Zeit, die noch nötig ist (noetig), außer wenn auch Büro an allen Rest-Tagen nicht reicht; status färbt nur den Kasten (Reserve bei der gewählten Annahme),
+// nicht ohne Tempo (endeOffen), denn dann käme die Farbe nur aus der Annahme.
 // Ob Büro an allen Rest-Tagen noch reicht, sagt buero_reicht_nicht (so auch im Jahr, im HO-Spielraum und auf dem Live-Stand). Die letzte Kachel (5 Büro-Tage je Woche)
 // taugt dafür nicht: Bei 6 Arbeitstagen deckt sie nicht alle Rest-Tage ab.
 function prognoseHtml(p) {
@@ -18,13 +19,13 @@ function prognoseHtml(p) {
     ? `Damit es unter ${KONFIG.ho_grenze} % bleibt, brauchst du noch mindestens <b>${p.noetig} Std.</b> Büro (etwa ${tage(p.noetig_tage)}).`
     : `Alle restlichen Tage im Homeoffice wären möglich (dann ${p.varianten[0].quote}).`;
   // Etikett oben, jede Aussage in eigener Zeile (Entscheidung des Entwicklers 24.11.2026: daneben ließ es links Leerraum, „·“ brach mitten im Satz um)
-  return `<div class="prognose ${p.status} oben"><span>Prognose</span><div><p>Bei diesem Tempo: <b class="${p.auto_rot ? "rot" : ""}">${p.auto_quote}</b></p><p>${satz}</p></div></div>`;
+  return `<div class="prognose ${esc(prognoseKlasse(p))} oben"><span>Prognose</span><div><p>Bei diesem Tempo: <b class="${!p.ohne_daten && p.auto_rot ? "rot" : ""}">${esc(tempoQuote(p))}</b></p><p>${satz}</p></div></div>`;
 }
 
 // Jahres-Prognose als Aufklapp-Feld (für den Monat); der Zustand „offen“ bleibt nach dem Neuzeichnen erhalten.
 function jahresPrognoseAufklapp(p) {
   if (!p) return "";
-  return `<details class="jp-auf"${jpOffen ? " open" : ""}><summary><span class="am-stueck">Jahres-Prognose ${p.jahr}</span><b class="${p.status === "ueber" ? "rot" : ""}">${p.quote_ende}</b></summary>${jahresPrognoseHtml(p)}</details>`;
+  return `<details class="jp-auf"${jpOffen ? " open" : ""}><summary><span class="am-stueck">Jahres-Prognose ${p.jahr}</span><b class="${!endeOffen(p) && p.status === "ueber" ? "rot" : ""}">${esc(endeQuote(p))}</b></summary>${jahresPrognoseHtml(p)}</details>`;
 }
 // ---- Monat
 async function seiteMonat() {
@@ -45,12 +46,13 @@ async function seiteMonat() {
     if (window.scrollHeute) { window.scrollHeute = false; const h = document.querySelector(".tag.heute, .kz.heute"); if (h) h.scrollIntoView({block: "center", behavior: "smooth"}); else window.scrollTo({top: 0, behavior: "smooth"}); }
   };
   const umschalter = segHtml([["kalender", "Raster"], ["liste", "Liste"]], ansicht, {klasse: "segmitte keindruck", label: "Ansicht", klick: "monatAnsicht"});
-  const pdf = `api/monat/${jahr}/${monat}.pdf`;
-  return `${kopfHtml("monat", esc(`${m.name} ${m.jahr}`), "m-kal", d)}
-    <div class="monat-grid"><div class="rechts">${umschalter}<div class="card">${ansicht === "kalender" ? raster : liste}</div></div>
+  const pdf = `api/monat/${jahr}/${monat}.pdf`, vor = m.vor_erfassung_ab;
+  // Monat ganz vor dem Erfassungsbeginn (Entscheidung des Entwicklers 16.12.2026): Satz oben, die Tage bleiben zum Nachtragen, Kennzahlen voller Nullen fehlen
+  return `${kopfHtml("monat", esc(`${m.name} ${m.jahr}`), "m-kal", d)}${vor ? `<div class="card">${vorErfassungHtml(vor)}</div>` : ""}
+    <div class="monat-grid${vor ? " vor-erfassung" : ""}"><div class="rechts">${umschalter}<div class="card">${ansicht === "kalender" ? raster : liste}</div></div>${vor ? "" : `
     <div class="links"><div class="card"><h2>Monatsübersicht</h2>${kopf}</div>${monatPrognoseKarte(prognose)}
-    <section class="card monat-zaehler" aria-labelledby="monat-zaehler-t"><div class="karte-kopf"><h2 id="monat-zaehler-t">${MONAT_ZAEHLER}</h2>${linkAn(pdf) ? `<a class="leise pdf" href="${pdf}">Monats-PDF</a>` : ""}</div>${monatZaehlerHtml(ml.summe)}
-    <div class="knoepfe monat-schnell">${nachweisKnopf(jahr, monat)}<button${md("stempel")} ${kl("stempelBlatt")}>Stempeluhr</button></div></section></div>${verlauf}</div>`;
+    <section class="card monat-zaehler" aria-labelledby="monat-zaehler-t"><div class="karte-kopf"><h2 id="monat-zaehler-t">${MONAT_ZAEHLER}</h2>${linkAn(pdf) ? `<a class="leise pdf keindruck" href="${pdf}">Monatsübersicht als PDF</a>` : ""}</div>${monatZaehlerHtml(ml.summe)}
+    <div class="knoepfe monat-schnell">${nachweisKnopf(jahr, monat)}<button${md("stempel")} ${kl("stempelBlatt")}>Stempeluhr</button></div></section></div>${verlauf}`}</div>`;
 }
 // Monat m mit den Live-Werten (Auftrag 14.12.2026, E3b) und daraus gezeichnet: ml (Summen, quoteLiveSumme), mit ganz Raster („kalender“) oder Liste
 // (jede andere ansicht), Kopf der Monatsübersicht und Prognosen. Quote, HO, Büro und Prognosen kommen aus den Karten des Dienstes (qa.karte, qa.jahr.karte), die laufenden Minuten

@@ -63,7 +63,8 @@ class TageszeileOhneDoppelterSatz(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_zeile_ohne_soll_ohne_satz(self):
-        h = node(TAGBLATT, f"tagZeileHtml({json.dumps(leer_tag('2026-11-18', soll=''))}, '2026-11-18', saldoKlasse, true)", vorher=VORHER)
+        """Tag mit 0 Minuten Tagessoll laut Kalender (soll und tagessoll_zeit leer): kein Satz; vor dem Erfassungsbeginn zählt tagessoll_zeit."""
+        h = node(TAGBLATT, f"tagZeileHtml({json.dumps(leer_tag('2026-11-18', soll='', tagessoll_zeit=''))}, '2026-11-18', saldoKlasse, true)", vorher=VORHER)
         self.assertNotIn(LEER_SATZ, h)
 
 

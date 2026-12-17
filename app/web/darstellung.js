@@ -270,6 +270,7 @@ const AURORA_BEZUG = {dunkel: 0.14, hell: 0.14}, AURORA_MAX = 40;
 // zarte Tönung, am PC kaum von Uni zu trennen), Grenze --tx-3 auf dem Grund wie bei Aurora; dunkel unverändert (dort schon klar, mehr färbt die Seite).
 const VERLAUF_BEZUG = {dunkel: 0.12, hell: 0.14}, VERLAUF_MAX = {dunkel: 25, hell: AURORA_MAX};
 const AKZENT_TOENUNG = 0.14, AKZENT_ZIEL = 4.6, BEDIEN_ZIEL = 3.1;   // stärkste Tönung (--acc-bg); Ziele mit Zuschlag über WCAG 4,5 (Text) und 3 (Bedienelement)
+const BEDIEN_GRUND_ZIEL = 3;   // --acc-ui gegen den getönten Seitengrund: WCAG 3 ohne Zuschlag, sonst würden auch Akzente dunkler, die 3:1 schon halten
 // Name der gespeicherten Akzentfarbe: ein Name aus AKZENTE bleibt, der Hex-Wert einer dieser Farben wird ihr Name. Alles andere (eine bis 25.11.2026
 // wählbare Farbe, ein eigener Hex-Wert aus Sicherung, Synchronisieren oder Profil) wird still Blau (hasOwn: Namen wie „toString“ zählen nicht).
 function akzentName(a) {
@@ -329,10 +330,12 @@ function nachbarAnteil(c, dunkel, ton = akzentNachbar(c), anteil = auroraAnteil(
 }
 // Name des gespeicherten Hintergrunds; ein unbekannter Wert (auch aus dem Objekt-Prototyp) wird still die Vorgabe (Aurora).
 const hintergrundName = h => Object.hasOwn(HINTERGRUENDE, h) ? h : HINTERGRUND_VORGABE;
+// Stärkster Akzent-Anteil am Grund in Prozent: Aurora --aurora, sonst --schimmer.
+const grundAnteil = (c, dunkel, h) => h === "aurora" ? auroraAnteil(c, dunkel) : schimmerAnteil(c, dunkel);
 // Ungünstigste Fläche unter Akzent c auf Hintergrund h: Glas über dem Grund mit dem stärksten Akzent-Anteil (Aurora: --aurora, sonst --schimmer), darauf
 // --tx-2 mit 14 %, mit und ohne 14 % Akzent; dunkel die hellere, hell die dunklere. Je Farbe gerechnet, damit jede Akzentfarbe ihr Ziel erreicht (Z1).
 function akzentFlaeche(c, dunkel, h = HINTERGRUND_VORGABE) {
-  const [grund, glas, text2] = AKZENT_BEZUG[dunkel ? "dunkel" : "hell"], anteil = h === "aurora" ? auroraAnteil(c, dunkel) : schimmerAnteil(c, dunkel);
+  const [grund, glas, text2] = AKZENT_BEZUG[dunkel ? "dunkel" : "hell"], anteil = grundAnteil(c, dunkel, h);
   const neutral = farbMix(farbMix(farbMix(grund, c, anteil / 100), "#ffffff", glas), text2, AKZENT_TOENUNG), getoent = farbMix(neutral, c, AKZENT_TOENUNG);
   return (leuchtdichte(getoent) > leuchtdichte(neutral)) === dunkel ? getoent : neutral;
 }
@@ -343,11 +346,12 @@ function akzentSchrift(c, dunkel = istDunkel(), h = HINTERGRUND_VORGABE) {
   if (dunkel && L < 0.06) return "#e5e5ea";
   return lesbar(c, akzentFlaeche(c, dunkel, h), dunkel ? "#ffffff" : "#000000", AKZENT_ZIEL);
 }
-// Akzent als Bedienelement (--acc-ui, F-AK2): Fokusring, Rand, Schalter; 3:1 gegen die ungünstigste Fläche des Hintergrunds h und gegen den Seitengrund
-// (dunkel) bzw. Weiß (hell).
+// Akzent als Bedienelement (--acc-ui, F-AK2): Fokusring, Rand, Schalter; 3:1 gegen die ungünstigste Fläche des Hintergrunds h, gegen den Seitengrund
+// (dunkel) bzw. Weiß (hell) und gegen den Grund an seiner stärksten Akzent-Stelle (der Fokusring steht auch direkt darauf; Graphit hell lag bei 2,98).
 function akzentBedien(c, dunkel = istDunkel(), h = HINTERGRUND_VORGABE) {
-  const zu = dunkel ? "#ffffff" : "#000000";
-  return lesbar(lesbar(c, akzentFlaeche(c, dunkel, h), zu, BEDIEN_ZIEL), dunkel ? GRUND_DUNKEL : "#ffffff", zu, BEDIEN_ZIEL);
+  const zu = dunkel ? "#ffffff" : "#000000", getoent = farbMix(AKZENT_BEZUG[dunkel ? "dunkel" : "hell"][0], c, grundAnteil(c, dunkel, h) / 100);
+  const r = lesbar(lesbar(c, akzentFlaeche(c, dunkel, h), zu, BEDIEN_ZIEL), dunkel ? GRUND_DUNKEL : "#ffffff", zu, BEDIEN_ZIEL);
+  return lesbar(r, getoent, zu, BEDIEN_GRUND_ZIEL);
 }
 // Rand des Hauptknopfs: sehr helle Farben dunkel umrandet; im Dunkeln wie die Fläche (der rohe Akzent wirkte dort wie ein Fehler-Ring), hell der Akzent.
 const akzentRand = (c, dunkel) => farbHell(c) ? "color-mix(in srgb, #000 28%, transparent)" : dunkel ? knopfFarbe(c) : c;
@@ -474,7 +478,7 @@ function syncGeraeteHtml(liste, tage, eigenes) {
   // Je Gerät eine Listenzeile (D30); Knopf darin unter dem Text: Der lange Text des Knopfs ließe bei 375 px neben den Angaben keinen Platz
   const zeile = g => {
     const name = geraetName(g), vorgabe = g.eigener_name && !g.alt ? geraetVorgabe(g) : "";   // mit eigenem Namen steht die Vorgabe (Fassung, Gerät) darunter
-    return `<div class="zeile sync-eintrag"><p class="sync-geraet"><b>${esc(name)}</b><br><small>${vorgabe ? esc(vorgabe) + "<br>" : ""}${g.erstellt ? "zuletzt synchronisiert " + esc(zeitpunktText(g.erstellt)) : "Stand unbekannt"}<br>Kennung ${esc(g.kurz)}${g.app ? `, Version <span class="geraet-version">${esc(versionText(g.app))}</span>` : ""}${g.abgemeldet ? ", abgemeldet" : ""}${g.veraltet ? `, <b>seit über ${esc(tage)} Tagen nichts Neues: entfernen?</b>` : ""}</small></p>
+    return `<div class="zeile sync-eintrag"><p class="sync-geraet"><b>${esc(name)}</b><br><small>${vorgabe ? esc(vorgabe) + "<br>" : ""}${g.erstellt ? "zuletzt synchronisiert " + esc(zeitpunktText(g.erstellt)) : "Stand unbekannt"}${geraetStandText(g) ? "<br>" + esc(geraetStandText(g)) : ""}<br>Kennung ${esc(g.kurz)}${g.app ? `, Version <span class="geraet-version">${esc(versionText(g.app))}</span>` : ""}${g.abgemeldet ? ", abgemeldet" : ""}${g.veraltet ? `, <b>seit über ${esc(tage)} Tagen nichts Neues: entfernen?</b>` : ""}</small></p>
     ${DEMO?.aktiv ? "" : `<div class="knoepfe"><button type="button" class="gef" ${kl("syncGeraetEntfernen", g.name, name, g.kurz)} aria-label="${esc(name)} (${esc(g.kurz)}) entfernen">Gerät entfernen</button></div>`}</div>`;
   };
   return `<h3 class="unter">Geräte</h3>${DEMO?.aktiv && liste.length ? `<p class="hinweis">${SYNC_BEISPIEL}</p>` : ""}${eigenes ? syncEigenesHtml(eigenes, !DEMO?.aktiv) : ""}${liste.map(zeile).join("")}${liste.length ? `<p class="hinweis">${SYNC_GERAET_NEU}</p>` : ""}`;
@@ -548,28 +552,29 @@ async function syncKarte(stand, hinweis) {
       ${status ? syncStatusHtml(s, bereit) + meldungen : wege}
       ${fern ? "" : server ? `<p class="hinweis">Handy und Windows-App legen ihre Einträge verschlüsselt hier ab. Mit dem Passwort synchronisiert auch diese Seite selbst und zeigt dann denselben Stand wie die Geräte.</p>
       ${window.isSecureContext ? `<div class="zeile"><span>Web-App fürs Handy (läuft auch ohne Verbindung)</span><a class="btn" href="mobil/">Öffnen</a></div>`
-        : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 15 Minuten und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
+        : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 15 Minuten, sobald ein anderes Gerät etwas Neues hat (geöffnet nach wenigen Sekunden; nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist), vor dem Sperren des Handys und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
       <ol class="hinweis"><li>„Jetzt synchronisieren“ wählen, dann „Meine Sync-Datei speichern“ und die Datei in den Sync-Ordner der anderen Geräte legen (zum Beispiel in iCloud Drive; eine ältere Datei ersetzen).</li>
-      <li>Aus demselben Ordner die Datei des anderen Geräts wählen („Datei eines anderen Geräts einlesen“).</li></ol>` : `<p class="hinweis">Hält Handy und Windows-App auf demselben Stand: Jedes Gerät legt seine Einträge verschlüsselt in denselben Cloud-Ordner und liest die der anderen. Dafür braucht es keinen eigenen Server und keinen fremden Dienst.</p>
+      <li>Aus demselben Ordner die Datei des anderen Geräts wählen („Datei eines anderen Geräts einlesen“).</li></ol>` : `<p class="hinweis">Hält deine Geräte auf demselben Stand: Jedes Gerät legt seine Einträge verschlüsselt am gemeinsamen Speicherort ab (Cloud-Ordner, eigener Server oder GitHub) und liest die der anderen.</p>
       <div class="zeile"><span>Ordner</span><b>${s.ziel.eingerichtet ? esc(HANDY_ZIEL[s.ziel.art]) : "nicht eingerichtet"}</b></div>`}
       ${status ? "" : `<div class="zeile"><span>Geräte beim Synchronisieren<br><small>dieses mitgezählt${s.geraete_weg ? `, ${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : ""}</small></span><b>${s.geraete_aktiv}</b></div>`}
-      ${bereit ? geraete : ""}
+      ${bereit && !fern ? syncGesundheitHtml(s.andere_geraete || []) + geraete : ""}
       ${status ? "" : `<div class="zeile"><span class="bez">Zuletzt synchronisiert${l ? `<small>${syncLaufText(l)}</small>` : ""}</span><b>${esc(letzter)}</b></div>`}
       ${l && !l.ok ? meldung(l.fehler) : ""}
       ${s.fehler_text ? meldung(s.fehler_text) : ""}
+      ${s.ablage_anmeldung ? `<div class="knoepfe"><a class="btn prim" href="${ANMELDE_SEITE}">Anmelden</a></div>` : ""}
       ${l && l.uebersprungen ? `<p class="hinweis" id="sync-uebersprungen">${uebersprungenText(l.uebersprungen)}</p>` : ""}
       ${!l && !fern ? `<p class="hinweis"><b>Vor dem ersten Synchronisieren:</b> Einträge, die nur auf einem Gerät stehen, kommen ohne Rückfrage auf alle anderen. Gefragt wirst du nur, wenn derselbe Tag auf zwei Geräten verschieden ist. Deshalb vorher auf jedem Gerät nachsehen, ob dort nur echte Einträge stehen.</p>` : ""}
       ${l && l.gesperrt ? `<p class="hinweis"><b>Ein anderes Gerät wartet:</b> Um seine Einträge zu lesen, hier einmal das Passwort eingeben (dasselbe wie dort).</p>` : ""}
-      ${fern ? "" : s.passwort ? `<label for="sync-pw">Passwort (nur nötig, wenn ein neues Gerät dazukommt)</label><input type="password" id="sync-pw" autocomplete="current-password">${desktop || server ? `
+      ${fern ? "" : s.passwort ? `${pwForm(`<label for="sync-pw">Passwort (nur nötig, wenn ein neues Gerät dazukommt)</label><input type="password" id="sync-pw" autocomplete="current-password">`)}${desktop || server ? `
       <details class="auf"><summary>Passwort neu festlegen (auch wenn das alte vergessen ist)</summary>
       <p class="hinweis">Das neue Passwort gilt ab sofort fürs Synchronisieren und für neue Sicherungen. Danach auf jedem anderen Gerät dasselbe neue Passwort festlegen. Ältere Sicherungen öffnet weiter nur das alte Passwort. Deine Einträge bleiben unberührt.</p>
-      <label for="sync-pw1">Neues Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen)</label><input type="password" id="sync-pw1" autocomplete="current-password">
-      <label for="sync-pw2">Neues Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">
-      <div class="knoepfe"><button ${kl("syncPasswort")}>Neues Passwort festlegen</button></div></details>` : ""}` : desktop || server ? `<label for="sync-pw1">Passwort für Synchronisieren und Sicherung (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">
-      <label for="sync-pw2">Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">
+      ${pwForm(`<label for="sync-pw1">Neues Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen)</label><input type="password" id="sync-pw1" autocomplete="current-password">`)}
+      ${pwForm(`<label for="sync-pw2">Neues Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
+      <div class="knoepfe"><button ${kl("syncPasswort")}>Neues Passwort festlegen</button></div></details>` : ""}` : desktop || server ? `${pwForm(`<label for="sync-pw1">Passwort für Synchronisieren und Sicherung (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">`)}
+      ${pwForm(`<label for="sync-pw2">Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
       <div class="knoepfe"><button ${kl("syncPasswort")}>Passwort festlegen</button></div>
       <p class="hinweis"><b>Ohne dieses Passwort sind die ${server ? "Dateien am Speicherort" : "Dateien im Cloud-Ordner"} nicht lesbar.</b> Es wird nirgends gespeichert. Ein vergessenes Passwort kann niemand auslesen. Du kannst aber jederzeit ein neues festlegen; ältere Sicherungen öffnet weiter nur das alte.</p>` : `<p class="hinweis">Erst unter ${esc(weg("sicherung"))}, Karte „Sichern“, Abschnitt „Passwort der Sicherung“, ein Passwort festlegen. Auf allen Geräten dasselbe Passwort verwenden.</p>`}
-      ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 15 Minuten${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
+      ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 15 Minuten${!browser || NETZ ? "; die offene Seite zeigt Neues von anderen Geräten sofort (Rückfall: alle 90 Sekunden)" : ""}${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
       ${status && !(browser && bereit) ? "" : `<div class="knoepfe">${status ? "" : syncJetztKnopf(bereit)}
         ${browser && bereit && l && l.ok ? `<a class="btn" href="api/abgleich/datei">Meine Sync-Datei speichern</a>` : ""}
         ${browser && bereit ? `<button type="button" ${kl("syncDateiWaehlen")}>Datei eines anderen Geräts einlesen</button><input type="file" id="sync-datei" accept=".zsich,application/octet-stream" hidden data-wechsel="syncEinlesen">` : ""}</div>`}
@@ -579,6 +584,14 @@ async function syncKarte(stand, hinweis) {
     ${server || browser || fern || !modulAn("koppeln") ? "" : syncKoppelnKarte(s)}`;
   beschriften($("#sync-karte")); syncZumGeraet();
 }
+const PW_KONTO = "Zeiterfassung";                                // Name im versteckten Benutzerfeld von pwForm, unter dem der Passwort-Manager das Passwort ablegt
+// Passwortfelder stehen in einem Formular: Chrome meldet sie sonst („Password field is not contained in a form“), Passwort-Manager ordnen sie schlechter zu.
+// Abgeschickt wird es nie (anlauf.js fängt submit ab); Knöpfe stehen außerhalb, sonst klickte Enter den ersten. konto: verstecktes Benutzerfeld PW_KONTO,
+// dem der Passwort-Manager das Passwort zuordnet (false, wenn inhalt ein eigenes Benutzerfeld hat oder kein Sync-Passwort ist: ein GitHub-Token
+// unter PW_KONTO überschriebe das gespeicherte Sync-Passwort). Nie autocomplete new-password: Safari setzte
+// dann ein zufälliges Passwort ein, das auf den anderen Geräten niemand kennt (test_webapp). Je Formular nur ein Passwortfeld: Passwort und
+// Wiederholung in einem Formular sind das Muster einer Neuanmeldung, das Safari ebenso deuten könnte (Vorsicht, nicht gemessen).
+const pwForm = (inhalt, konto = true) => `<form class="pw-form">${konto ? `<input type="text" autocomplete="username" value="${PW_KONTO}" aria-label="Konto" hidden readonly>` : ""}${inhalt}</form>`;
 // Einzahl- oder Mehrzahl-Text zu einer Anzahl („ein Gerät“, „3 Geräte“).
 const anzahlText = (n, eins, viele) => n === 1 ? eins : `${n} ${viele}`;
 // Karte „Konflikte“: je Konflikt zwei Wahlknöpfe (der neuere Eintrag hervorgehoben), dazu „Alle auf einmal“; ohne Konflikt ein Satz.
@@ -598,7 +611,8 @@ function syncOrte(s, desktop, lokal, fern) {
 }
 const SYNC_ANDERE = "Anderen Speicherort einrichten";
 // Ampel der Statuszeile (U10): Lage (zugleich Klasse) zu [Zeichen, Wort]; nie nur die Farbe
-const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"]};
+const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"],
+  geraete: ["!", "Synchronisiert, aber nicht alle Geräte auf dem Stand"]};
 const SYNC_TAG_MS = 864e5;                                       // ein Kalendertag zwischen zwei UTC-Mitternächten
 const SYNC_TAG_MIN = 24 * 60;                                      // ab einem Tag nennt „zuletzt“ das Datum statt „vor … Std.“
 // Ist am Sync etwas zu tun (Fehler, Passwort nötig, Konflikt, Anmeldung, ein Ziel gescheitert)? Gleiche Regel für Wolke und Statuszeile.
@@ -615,13 +629,26 @@ function syncVorText(t) {
 function syncTageSeit(t, jetzt = new Date()) {
   return Math.round((Date.UTC(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate()) - Date.parse(String(t).slice(0, 10))) / SYNC_TAG_MS);
 }
-// Lage der Ampel: rot vor offen vor alt (letzter Erfolg ab der Grenze alt_tage von „Zu tun“) vor ok.
+// Lage der Ampel: rot vor offen vor alt (letzter Erfolg ab der Grenze alt_tage von „Zu tun“) vor geraete vor ok. geraete: „Stand der Geräte“
+// darunter ist gelb (steht nur mit Passwort auf der Seite); sonst stünde oben grün „Alles auf dem Stand“ über einem gelben Gerät (Abnahme 16.12.2026).
 function syncLage(s) {
   const l = s.letzter;
-  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : "ok";
+  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : s.passwort && standLage(s.andere_geraete || []) === "alt" ? "geraete" : "ok";
 }
-// Ergebnis eines Laufs: wie viele Geräte gelesen und Änderungen übernommen, sonst „fehlgeschlagen“.
-const syncLaufText = l => l.ok ? `${anzahlText(l.geraete, "ein anderes Gerät", "andere Geräte")} gelesen, ${anzahlText(l.uebernommen, "eine Änderung", "Änderungen")} übernommen` : "fehlgeschlagen";
+// Die Datei eines anderen Geräts blieb zu (eigenes Salz je Gerät): ohne dieses Passwort kommen seine Einträge nie an (Abnahme 16.12.2026)
+const SYNC_WARTET = "Ein anderes Gerät wartet: Gib hier einmal das Sync-Passwort ein (dasselbe wie dort), dann kommen seine Einträge.";
+const SYNC_NICHT = "Nicht synchronisiert:";                       // vor dem Grund eines gescheiterten Laufs
+// Ergebnis eines Laufs: wie viele Geräte gelesen und Änderungen übernommen, ob ein Gerät auf das Passwort wartet, sonst „fehlgeschlagen“.
+const syncLaufText = l => l.ok ? `${anzahlText(l.geraete, "ein anderes Gerät", "andere Geräte")} gelesen, ${anzahlText(l.uebernommen, "eine Änderung", "Änderungen")} übernommen${l.gesperrt ? `, ${anzahlText(Number(l.gesperrt), "ein Gerät wartet", "Geräte warten")} auf das Passwort` : ""}` : "fehlgeschlagen";
+// Meldung nach „Jetzt synchronisieren“ und im ersten Lauf der Führung aus dem Ergebnis l (letzter der Sync-Antwort): bei Fehlschlag der Grund,
+// bei gesperrter Datei eines anderen Geräts SYNC_WARTET, sonst Erfolg mit Zahl oder „Nichts Neues.“. Nie fest „Synchronisiert.“: das stand sonst unter „fehlgeschlagen“.
+function syncErgebnisText(l) {
+  if (!l) return "Synchronisiert.";
+  if (!l.ok) return SYNC_NICHT + " " + l.fehler;                  // Text, kein HTML: die Aufrufer maskieren
+  if (l.gesperrt) return SYNC_WARTET;
+  const n = Number(l.uebernommen) || 0;
+  return `Synchronisiert. ${n ? anzahlText(n, "Eine Änderung", "Änderungen") + " übernommen." : "Nichts Neues."}`;
+}
 // Zeile unter dem Wort der Statuszeile: „zuletzt …“, Zahl der Geräte, abgemeldete Geräte, Ergebnis des letzten Laufs.
 const syncStatusTeile = s => [s.letzter ? `zuletzt ${syncVorText(s.letzter.zeit)}` : "", anzahl(s.geraete_aktiv, "Gerät", "Geräte"),
   s.geraete_weg ? `${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : "", s.letzter ? syncLaufText(s.letzter) : ""].filter(Boolean).join(" · ");
@@ -721,8 +748,8 @@ function syncServerKarte(s) {
   return `<div class="card"><h2>Eigener Server als Speicherort</h2>
       <label for="sync-server">Adresse des Servers</label><input type="url" id="sync-server" autocomplete="off" spellcheck="false" placeholder="Adresse wie im Browser" value="${esc(s.server || "")}">
       <p class="hinweis">Optional: Adresse der Zeiterfassung im Heimnetz, so wie im Browser. Geht auch mit IP und Port, auch über VPN.</p>
-      <label for="sync-s-benutzer">Benutzername oder E-Mail (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
-      <label for="sync-s-passwort">Passwort beim Server (wird nicht gespeichert)</label><input type="password" id="sync-s-passwort" autocomplete="current-password">
+      ${pwForm(`<label for="sync-s-benutzer">Benutzername oder E-Mail (nur bei einem Server mit Anmeldung)</label><input type="text" id="sync-s-benutzer" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label for="sync-s-passwort">Passwort beim Server (wird nicht gespeichert)</label><input type="password" id="sync-s-passwort" autocomplete="current-password">`, false)}
       ${anm.fehler ? meldung(SERVER_ANMELDUNG_FEHLER[anm.fehler] || SERVER_ANMELDUNG_FEHLER.anmeldung) : ""}
       <div id="sync-srv-meldung" role="status"></div><div class="knoepfe"><button class="prim" ${kl("syncServer")}>Adresse speichern</button></div>
       ${anm.angemeldet ? `<div class="zeile"><span>Beim Server angemeldet als Gerät<br><small>${esc(anm.geraet)}</small></span><button type="button" ${kl("syncServerAbmelden")}>Abmelden</button></div>` : ""}</div>`;
@@ -745,8 +772,8 @@ function syncGithubKarte(s) {
       ${s.plattform === "browser" && NETZ ? `<p class="hinweis">${SYNC_GITHUB_NUR_SERVER}</p>` : ""}
       <div id="sync-gh-meldung" role="status"></div><div class="knoepfe"><button type="button" class="gef" ${kl("syncGithubTrennen")}>Verbindung trennen</button></div>` : `<p class="hinweis">Von überall erreichbar, ohne eigenen Server und ohne VPN: Jedes Gerät legt seine Einträge verschlüsselt in ein eigenes Repo bei GitHub. ${GITHUB_PRIVAT} So richtest du es ein:</p>
       <ol class="hinweis"><li>Bei GitHub ein leeres, privates Repo nur zum Synchronisieren anlegen.</li><li>Unter Settings → Developer settings → Fine-grained tokens ein Token anlegen: nur für dieses Repo, Berechtigung „Contents: Read and write“.</li><li>Repo und Token hier eintragen. Weitere Geräte bekommen beides beim Koppeln per Code von selbst.</li></ol>
-      <label for="sync-gh-repo">Repo (konto/name)</label><input type="text" id="sync-gh-repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="konto/name">
-      <label for="sync-gh-token">Token</label><input type="password" id="sync-gh-token" autocomplete="off">
+      ${pwForm(`<label for="sync-gh-repo">Repo (konto/name)</label><input type="text" id="sync-gh-repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="konto/name">
+      <label for="sync-gh-token">Token</label><input type="password" id="sync-gh-token" autocomplete="off">`, false)}
       <div id="sync-gh-meldung" role="status"></div><div class="knoepfe"><button type="button" class="prim" ${kl("syncGithub")}>Mit GitHub verbinden</button></div>`}</div>`;
 }
 // Karte „Geräte koppeln“: Code anzeigen (mit Passwort) oder den Code des anderen Geräts eingeben bzw. scannen (Android).
@@ -901,7 +928,7 @@ function neuKarte() {
   const an = speicher.l(NEU_ZEIGEN, "") !== NEU_AUS;
   return `<div class="card"><h2>Neu in dieser Version</h2><div class="zeile"><span>Nach einem Update zeigen<br><small>kurzer Hinweis auf die Neuigkeiten, gilt nur auf diesem Gerät</small></span><input type="checkbox" ${an ? "checked" : ""} data-wechsel="neuSchalten" data-nur-geraet aria-label="Neu in dieser Version nach einem Update zeigen"></div><div class="knoepfe">${wikiLink("Neuigkeiten im Wiki", NEU_WIKI, ' class="btn"')}</div></div>`;
 }
-// ---- Hilfen: Art-Wahl (Homeoffice ist vorausgewählt), Toast
+// ---- Hilfen: Art-Wahl (vorausgewählt ist wert, beim Kommen der zuletzt gebuchte Ort), Toast
 function artWahl(id, wert, frage) {
   if (einOrt()) return festerOrt(id);
   return `<label id="${id}-name">${frage}</label>${segHtml([["ho", "Homeoffice"], ["dst", "Büro"]], wert, {id, beschriftet: `${id}-name`})}`;
@@ -913,6 +940,7 @@ function artBinden(id) {
 // Gewählter Ort einer Ortswahl („ho“ oder „dst“, Voreinstellung Homeoffice).
 const artWert = id => (document.querySelector(`#${id} button.on`) || {dataset: {v: "ho"}}).dataset.v;
 const TOAST_MIN_MS = 3200, TOAST_MS_JE_ZEICHEN = 60;
+const TOAST_AUSBLENDEN_MS = 200;                        // wie --dauer-2 in grundlage.css: erst nach dem Ausblenden ist der Text weg
 // Das Meldungsfeld unten (role=status); wird bei Bedarf angelegt.
 function toastFeld() { let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); } return t; }
 // Beim Start der Windows- und Android-App, einmal nach einem Selbst-Update: „Neue Version installiert“ (GET /api/update installiert), danach gemerkt (PUT gemeldet).
@@ -932,24 +960,44 @@ function toast(text, dauer = toastDauer(text), oben = false, dringend = false) {
   const t = toastFeld();
   t.classList.toggle("oben", oben);
   t.setAttribute("role", dringend ? "alert" : "status");               // vor dem Text: die Rolle entscheidet, wie dringend der Screenreader ihn ansagt
-  t.textContent = festText(text); t.classList.add("an"); clearTimeout(t._z); t._z = setTimeout(() => t.classList.remove("an"), dauer);
+  // ausgeblendet ohne Text: sonst erreicht TalkBack die alte, unsichtbare Meldung (Abnahme 16.12.2026); _z hält immer die nächste Uhr, ein neuer Toast hält beide an
+  t.textContent = festText(text); t.classList.add("an"); clearTimeout(t._z);
+  t._z = setTimeout(() => { t.classList.remove("an"); t._z = setTimeout(() => { t.textContent = ""; }, TOAST_AUSBLENDEN_MS); }, dauer);
 }
 // Fehlermeldung: dringend angesagt und doppelt so lange sichtbar, damit sie sich in Ruhe lesen lässt.
 function toastFehler(text) { toast(text, 2 * toastDauer(text), false, true); }
 // ---- Jahres-Prognose (fester Bürotag je Woche)
+const PROGNOSE_OHNE_WERT = "–";
+// Quote „Bei diesem Tempo“ der Prognose p: Ohne gearbeiteten Tag gibt es kein Tempo, die Zahl käme nur aus der Annahme RATE_OHNE_DATEN.
+const tempoQuote = p => p.ohne_daten ? PROGNOSE_OHNE_WERT : p.auto_quote;
+// Quote am Ende ist offen, wenn sie aus „Automatisch“ ohne gearbeiteten Tag käme; die Regel steht nur im Rechenkern (bericht.hochrechnung, ende_offen).
+const endeOffen = p => p.ende_offen;
+// Quote am Ende der gewählten Annahme oder „–“, wenn sie offen ist (endeOffen).
+const endeQuote = p => endeOffen(p) ? PROGNOSE_OHNE_WERT : p.quote_ende;
+// Klasse des Prognose-Kastens: Ampel-Status, ohne Tempo (endeOffen) neutral „offen“, denn .prognose ohne Klasse sieht aus wie „sicher“.
+const prognoseKlasse = p => endeOffen(p) ? "offen" : p.status;
+const PROGNOSE_OHNE_TEMPO = "Noch kein gearbeiteter Tag, darum noch keine Prognose nach deinem Tempo.";
+// Knopf „Automatisch (…)“ ohne gearbeiteten Tag (ohne_daten), auch bei einer Zahl von Hand: dann gibt es keinen Schnitt des Jahres, nur RATE_OHNE_DATEN
+const AUTO_OHNE_TEMPO = "noch kein Tempo";
+// Kasten der Jahres-Prognose p: Quote am Jahresende mit Luft oder Zuviel, Annahme und Kacheln „Büro pro Woche“; ohne gearbeiteten Tag mit
+// „Automatisch“ (endeOffen) statt Quote und Annahme nur der Hinweis, neutral statt Ampel-Farbe.
 function jahresPrognoseHtml(p) {
   if (!p) return "";
+  const offen = endeOffen(p);
   let satz;
-  if (p.status === "ueber") satz = `<b class="rot">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
+  if (offen) satz = PROGNOSE_OHNE_TEMPO;
+  else if (p.status === "ueber") satz = `<b class="rot">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
     ? `Auch mit Büro an allen restlichen Tagen bleibt es über ${p.grenze ?? KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
     : `Es fehlen noch mindestens ${tage(p.noetig_tage)} Büro (etwa ${komma(p.noetig_je_woche)} pro Woche).`}`;
   else satz = `<b>${p.quote_ende}</b> am Jahresende. Noch <b>${p.reserve} Std.</b> (${tage(p.reserve_tage)}) HO-Luft bis ${p.grenze ?? KONFIG.ho_grenze} %.`;
-  return `<div class="prognose ${p.status}"><span>Jahr ${p.jahr}</span><div>${satz}<br><small>Annahme: ${anzahl(p.restwochen, "Woche", "Wochen")} Rest, ${tage(p.rate)} Büro pro Woche${p.rate_hand ? "" : " (automatisch)"}, Rest Homeoffice.</small>
+  if (!offen) satz += `<br><small>Annahme: ${anzahl(p.restwochen, "Woche", "Wochen")} Rest, ${tage(p.rate)} Büro pro Woche${p.rate_hand ? "" : " (automatisch)"}, Rest Homeoffice.</small>`;
+  return `<div class="prognose ${esc(prognoseKlasse(p))}"><span>Jahr ${p.jahr}</span><div>${satz}
     <span class="var-titel">Büro pro Woche (antippen, um die Annahme zu wählen):</span>${bueroWahlHtml(p)}</div></div>`;
 }
 // Kacheln „Büro pro Woche“ mit der Quote am Jahresende je Annahme und Knopf „Automatisch“ (Jahres-Prognose p; Monat im Kasten, Spielraum in der Jahr-Karte).
-// Markiert ist die Kachel, die genau die angezeigte Rechnung ist: von Hand gewählt oder Automatisch mit ganzer Zahl (gleiche Rechnung, gleiche Quote).
-const bueroWahlHtml = p => `<div class="varianten">${p.varianten.map(v => `<button type="button" class="${v.rot ? "rot" : ""} ${v.rate === p.rate ? "gew" : ""}" ${kl("bueroSetzen", String(v.rate))} aria-label="${tage(v.rate)} Büro pro Woche annehmen, Quote ${v.quote}${v.rot ? ", über der Grenze" : ""}"><b>${v.quote}</b><small>${tage(v.rate)}</small></button>`).join("")}</div><button type="button" class="auto-knopf ${p.rate_hand ? "" : "gew"}" ${kl("bueroSetzen", "")}>Automatisch (${tage(p.rate_auto)} Büro, nach deinem Jahr)</button>`;
+// Markiert ist die Kachel, die genau die angezeigte Rechnung ist: von Hand gewählt oder Automatisch mit ganzer Zahl (gleiche Rechnung, gleiche Quote);
+// ohne Tempo (endeOffen) keine, denn die Zahl von „Automatisch“ wäre nur die Annahme des Rechenkerns.
+const bueroWahlHtml = p => `<div class="varianten">${p.varianten.map(v => `<button type="button" class="${v.rot ? "rot" : ""} ${v.rate === p.rate && !endeOffen(p) ? "gew" : ""}" ${kl("bueroSetzen", String(v.rate))} aria-label="${tage(v.rate)} Büro pro Woche annehmen, Quote ${v.quote}${v.rot ? ", über der Grenze" : ""}"><b>${v.quote}</b><small>${tage(v.rate)}</small></button>`).join("")}</div><button type="button" class="auto-knopf ${p.rate_hand ? "" : "gew"}" ${kl("bueroSetzen", "")}>Automatisch (${p.ohne_daten ? AUTO_OHNE_TEMPO : `${tage(p.rate_auto)} Büro, nach deinem Jahr`})</button>`;
 // Wählt die Annahme „Büro pro Woche“ der Jahres-Prognose (leer = automatisch).
 async function bueroSetzen(w) { try { await api("PUT", "/buero", {rate: w}); zeigen(); } catch (e) { toastFehler(e.message); } }
 

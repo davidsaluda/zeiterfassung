@@ -30,6 +30,11 @@ MESSUNG = "doku/design_pruefung.js"
 BASIS_DATEIEN = ["werkzeuge/pruefen", MESSUNG]                     # genug für pruef_design.mjs --liste
 AUSWAHLEN = ([], ["--voll", "-"], ["--voll", "urlaub"])            # voller Lauf, Gate-Stichprobe, Gate mit einer Seite voll
 WARTEZEIT = 120
+# Ausnahmen, die nach BASIS mit Grund dazukamen: je genau eine Zeile, eng auf einen neuen Zustand (kann keinen alten Befund verschlucken).
+# 16.12.2026 (Notiz Heute): lange Anmerkung im Knopf der Karte Heute endet gewollt mit Punkten
+NEUE_AUSNAHMEN = ('  [/^start\\/heute-notiz-gespeichert abgeschnitten: span „Zahnarzt /, "Lange Anmerkung im Knopf der Karte Heute endet gewollt einzeilig mit Punkten (sonst sprengte sie die Karte); ganz steht sie im Namen für den Screenreader und im Feld nach einem Tipp"],',
+                  # 16.12.2026 (Sichtung): Programmfehler beim Zeichnen geht mit Absicht in die Konsole (Zustand tag/fehler-zeichnen)
+                  '  [/^tag\\/fehler-zeichnen\\S* konsole: TypeError: Prüffehler beim Zeichnen/, "Der Zustand erzwingt einen Programmfehler beim Zeichnen; die Fehlerseite schreibt die technische Meldung mit Absicht in die Konsole statt auf die Seite (grundlage.seitenFehlerText)"],',)
 
 
 def _git():
@@ -105,9 +110,9 @@ def fremde_ziele(quelle: str) -> list:
     return [z for z in fetch_ziele(quelle) if z.lstrip("`\"'").startswith(("http:", "https:")) and not z.lstrip("`\"'").startswith("http://127.0.0.1")]
 
 
-def plan_verluste(basis: dict, jetzt: dict) -> list:
+def plan_verluste(basis: dict, jetzt: dict, zugelassen: int = 0) -> list:
     """Was der Plan jetzt gegen basis verliert (Zustände, Seiten, Reihenfolge je Phase, Kombinationen, Auswahl, Bilder, Rundgang, neue Ausnahmen).
-    Rückgabe: Liste lesbarer Gründe, leer = nichts verloren."""
+    zugelassen: Zahl der geprüften Ausnahmen aus NEUE_AUSNAHMEN, die jetzt mehr da sein dürfen. Rückgabe: Liste lesbarer Gründe, leer = nichts verloren."""
     gruende = []
     for name, seite in basis["zustaende"].items():
         if jetzt["zustaende"].get(name) != seite:
@@ -129,7 +134,7 @@ def plan_verluste(basis: dict, jetzt: dict) -> list:
             zahlen = all(type(w) is int for w in (n[feld], k[feld]))   # Z3 liefert beim Rundgang die Seitenzahl, der alte Plan ja/nein
             if (n[feld] < k[feld]) if zahlen else bool(n[feld]) != bool(k[feld]):
                 gruende.append(f"{k['name']}: {feld} {n[feld]} statt {k[feld]}")
-    if jetzt["ausnahmen"] != basis["ausnahmen"]:
+    if jetzt["ausnahmen"] != basis["ausnahmen"] + zugelassen:
         gruende.append("Ausnahmen (ERLAUBT) geändert: ein Befund könnte verschluckt werden")
     return gruende
 
@@ -157,7 +162,7 @@ class OhneVerlustAnAussage(unittest.TestCase):
         mindestens so vielen gewählten Zuständen, Bilder und Rundgang wie vorher, ERLAUBT unverändert."""
         for auswahl, (basis, jetzt) in self.plaene.items():
             with self.subTest(auswahl=" ".join(auswahl) or "voll"):
-                self.assertEqual(plan_verluste(basis, jetzt), [])
+                self.assertEqual(plan_verluste(basis, jetzt, len(NEUE_AUSNAHMEN)), [])
 
     def test_waechter_plan_erkennt_verlust(self):
         """Gegenprobe: ein fehlender Zustand, eine kleinere Auswahl, ein abgeschaltetes Bild und eine neue Ausnahme fallen auf."""
@@ -170,6 +175,7 @@ class OhneVerlustAnAussage(unittest.TestCase):
         jetzt["kombis"][-1]["bilder"] = not jetzt["kombis"][-1]["bilder"]
         jetzt["ausnahmen"] += 1
         self.assertEqual(len(plan_verluste(basis, jetzt)), 4)
+        self.assertEqual(len(plan_verluste(basis, jetzt, 1)), 3)                # eine zugelassene neue Ausnahme zählt nicht als Verlust
 
     def test_waechter_rundgang_seiten(self):
         """Gegenprobe Rundgang: Seitenzahl gegen Seitenzahl zählt weniger Seiten als Verlust (16 -> 15); gegen den alten Plan (ja/nein) zählt nur,
@@ -184,10 +190,14 @@ class OhneVerlustAnAussage(unittest.TestCase):
         self.assertEqual(len(plan_verluste(plan(True), plan(0))), 1)
 
     def test_ausnahmen_unveraendert(self):
-        """Keine Ausnahme dazu, keine breiter: der Block ERLAUBT_ALLE und sein Filter sind Wort für Wort wie vorher (sonst wird ein Befund verschluckt)."""
+        """Keine Ausnahme dazu, keine breiter: der Block ERLAUBT_ALLE und sein Filter sind Wort für Wort wie vorher (sonst wird ein Befund verschluckt),
+        bis auf die Zeilen aus NEUE_AUSNAHMEN, die genau so dastehen."""
         alt = erlaubt_block(_lesen(self.basis_ordner, MJS))
         self.assertTrue(alt)
-        self.assertEqual(erlaubt_block(_lesen(pruef_design.HIER, MJS)), alt)
+        jetzt = erlaubt_block(_lesen(pruef_design.HIER, MJS)).splitlines()
+        for zeile in NEUE_AUSNAHMEN:
+            self.assertEqual(jetzt.count(zeile), 1, zeile)
+        self.assertEqual("\n".join(z for z in jetzt if z not in NEUE_AUSNAHMEN), alt)
 
     def test_befundarten_bleiben(self):
         """Jede Befundart, die das Werkzeug vorher melden konnte (bild, flackert, laden, sprung …), meldet es weiter."""

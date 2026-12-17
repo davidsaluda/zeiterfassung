@@ -198,5 +198,22 @@ class OhneAnschluss(unittest.TestCase):
             self.assertEqual(handler.daten_ordner, ordner)
 
 
+class SelbsttestAusEinerQuelle(unittest.TestCase):
+    """Der Text des Selbsttests (Rechenwerte, Abweichungen, AES) entsteht nur in pruefdaten.geraet_selbsttest: Web- und Android-Fassung
+    rufen ihn nur auf, damit beide Fassungen nie auseinanderlaufen (Bericht code-betrieb Punkt 15)."""
+
+    HUELLEN = (("mobil", "web", "web_start.py"), ("mobil", "android", "app", "src", "main", "python", "handy_start.py"))
+
+    def test_web_start_gibt_den_gemeinsamen_text_weiter(self):
+        from unittest import mock
+        with mock.patch.object(pruefdaten, "geraet_selbsttest", return_value="gemeinsam"):
+            self.assertEqual(web_start.selbsttest(), "gemeinsam")
+
+    def test_keine_huelle_baut_den_text_selbst(self):
+        for teile in self.HUELLEN:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", *teile), encoding="utf-8") as f:
+                self.assertFalse("Rechenwerte," in f.read(), "/".join(teile))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,11 +1,13 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Karte „Zu tun“ der Übersicht (Auftrag 18.11.2026): sammelt, was die Person erledigen sollte, aus dem Rechenkern
 und dem Stand von Sicherung und Synchronisieren. Gleich in allen Fassungen; gerechnet wird nur mit vorhandenen Funktionen (Krank, Urlaub, Quote, Saldo).
-Ein Eintrag: {"id", "stufe" (rot, gelb, info), "text", "knopf", "ziel" ("#/<seite>")}, bei tage-fehlen mit mehreren Tagen dazu "fehlend" (ISO-Daten). Abgeschaltete Module erzeugen keine Einträge."""
+Ein Eintrag: {"id", "stufe" (rot, gelb, info), "text", "knopf", "ziel" ("#/<seite>")}, ausgeblendet dazu "ausgeblendet" (markieren), bei tage-fehlen mit mehreren Tagen dazu "fehlend" (ISO-Daten). Abgeschaltete Module erzeugen keine Einträge."""
 from datetime import date, datetime, timedelta
 
 from kern import bericht
+from kern import eintraege_pruefen
 from daten import konfig
+from daten.db_schema import ERLEDIGT, ZUTUN_AUS_VORSILBE, ZUTUN_KENNUNG, ZUTUN_SPAETER_VORSILBE
 from kern import regeln
 from daten import sicherung
 from daten import stempel
@@ -19,6 +21,7 @@ STUFEN = ("rot", "gelb", "info")                 # Reihenfolge in der Karte
 UPDATE_PLATTFORMEN = ("desktop", "android")       # nur dort führt der Knopf zur Release-Seite; sonst lädt die Web-App neu bzw. aktualisiert die Verwaltung
 JETZT_AKTUALISIEREN = "Jetzt aktualisieren"         # Knopf zur Datei des neuesten Release (update.DOWNLOAD)
 SYNC_ALT_TAGE = 7
+GERAET_HINKT = "{wer} seit dem {datum} hinterher: Eine Änderung dieses Geräts fehlt dort noch. Details unter Synchronisieren, Stand der Geräte."
 NETZ_FRAGE_TEXT = "Die Freigabe für andere Geräte ist zu, bis du dieses Netz bestätigst (Synchronisieren → Ist das dein Heimnetz?)."
 TEXT_NACHT_FEHLER = "Nachtsicherung am {datum} fehlgeschlagen. Ordner „sicherung“ im Datenordner prüfen (Rechte, freier Platz)."
 TEXT_PROBE_FEHLER = "Probe der Sicherung am {datum} fehlgeschlagen: Die Sicherung ließ sich nicht fehlerfrei einspielen. Bitte „Daten prüfen“ starten. Die App probt erneut beim nächsten Start und nach der nächsten Nachtsicherung."
@@ -61,6 +64,10 @@ STEMPEL_MITTERNACHT = "Die Stempeluhr endet jetzt spätestens um 23:59. Einstell
 TAGESSOLL_BESTAND = "Wochenstunden passen nicht zu den Arbeitstagen: mehr als 24 Stunden je Arbeitstag. Bitte unter Arbeitszeit ändern."
 TAGESSOLL_ABSCHNITT = "Der Abschnitt vom {von} bis {bis} hat mehr als 24 Stunden je Arbeitstag. Bitte unter Arbeitszeit ändern."
 ARBEITSZEIT_ZIEL = "#/einstellungen/arbeitszeit"
+SPAETER_TAGE = 7                                  # „Später“ blendet so viele Tage aus
+AUSBLENDEN = {"spaeter": ZUTUN_SPAETER_VORSILBE, "aus": ZUTUN_AUS_VORSILBE}   # Wahl unter „Ausblenden“ und ihr Meta-Satz
+AUSBLENDEN_FEHLER = "Eintrag oder Wahl unbekannt."
+BIS_FEHLER = "Später bis: Datum JJJJ-MM-TT von 1970 bis 2200"
 
 
 def _eintrag(id_: str, stufe: str, text: str, knopf: str, ziel: str) -> dict:
@@ -98,7 +105,7 @@ def eintraege(db, heute: date, stand: dict) -> list:
     if an({"monat"}):
         r += _luecken(db, _tag(heute), vergessen)
     if an({"stempel"}):
-        r += _stempel(db, heute) + _laufende_uhr(db, heute) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
+        r += _stempel(db, heute) + _laufende_uhr(db, heute) + _uhr_verworfen(db) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
     if an({"krank"}):
         r += _attest(db, _tag(heute))
     if an({"urlaub", "angespart"}):
@@ -117,6 +124,35 @@ def eintraege(db, heute: date, stand: dict) -> list:
         r += _saldo(db, _tag(heute)) + _kappung(db, _tag(heute))
     r += _geraet_kaputt(_tag(heute), stand) + _tagessoll(db, _tag(heute)) + _admin(stand.get("admin")) + _update(stand)
     return sorted(r, key=lambda e: STUFEN.index(e["stufe"]))
+
+
+def ausblenden(db, kennung, art, heute: date, bis=None) -> None:
+    """„Später“ (art "spaeter", bis heute + SPAETER_TAGE) oder „Nicht mehr zeigen“ (art "aus") für den Eintrag „kennung“, als Meta-Satz, der
+    mit Synchronisieren und Sicherung wandert. Jede Kennung der richtigen Form, auch eines gerade nicht gemeldeten Eintrags (Übernahme alter
+    Merker aus dem Browser-Speicher). bis (Text JJJJ-MM-TT, nur bei dieser Übernahme): ein alter Merker behält sein Datum, höchstens
+    heute + SPAETER_TAGE; heute oder früher zeigt den Eintrag sofort wieder. Fehler: KonfigFehler bei ungültiger Kennung, Wahl oder bis;
+    dann ist nichts geschrieben."""
+    if not isinstance(kennung, str) or not ZUTUN_KENNUNG.fullmatch(kennung) or not isinstance(art, str) or art not in AUSBLENDEN:
+        raise konfig.KonfigFehler(AUSBLENDEN_FEHLER)
+    grenze = heute + timedelta(days=SPAETER_TAGE)
+    if bis is not None:
+        grenze = min(grenze, konfig._datum_im_bereich(bis, BIS_FEHLER))
+    db.meta_setzen(AUSBLENDEN[art] + kennung, grenze.isoformat() if art == "spaeter" else ERLEDIGT)
+
+
+def markieren(db, liste: list, heute: date) -> list:
+    """Die Einträge aus „liste“, ausgeblendete mit "ausgeblendet": True (die Oberfläche zeigt sie nicht, zählt sie aber für das Band zur Sicherung).
+    „Später“ gilt bis zum Tag vor seinem Datum und nur, wenn es höchstens SPAETER_TAGE voraus liegt (ein Wert aus einer fremden Datei versteckte
+    sonst einen roten Eintrag für immer); „Nicht mehr zeigen“ nie für rote."""
+    aus = {k[len(ZUTUN_AUS_VORSILBE):] for k, v in db.meta_mit(ZUTUN_AUS_VORSILBE).items() if v == ERLEDIGT}
+    spaeter = {k[len(ZUTUN_SPAETER_VORSILBE):]: _datum(v) for k, v in db.meta_mit(ZUTUN_SPAETER_VORSILBE).items()}
+    grenze = heute + timedelta(days=SPAETER_TAGE)
+
+    def versteckt(e):
+        """Ist der Eintrag ausgeblendet?"""
+        bis = spaeter.get(e["id"])
+        return (bis is not None and heute < bis <= grenze) or (e["stufe"] != "rot" and e["id"] in aus)
+    return [{**e, "ausgeblendet": True} if versteckt(e) else e for e in liste]
 
 
 def _tagessoll(db, heute: date) -> list:
@@ -191,11 +227,19 @@ STARTWERTE_KNOPF = "Startwerte eintragen"
 STARTWERTE_ZIEL = "#/einstellungen/person"
 
 
-def _startwerte(db, heute: date) -> list:
-    """startwerte-<J> (info, eine Kennung je Jahr, also nach „Nicht mehr zeigen“ nie wieder): im Jahr der Einrichtung „ab heute“ (Db.einrichtung_ab),
-    wenn sie nach dem 1.1. lag und noch keine Startwerte gespeichert sind."""
+def startwerte_offen(db, heute: date):
+    """Tag der Einrichtung „ab heute“ (Db.einrichtung_ab), solange dafür Startwerte fehlen: im selben Jahr, nach dem 1.1., noch keine gespeichert.
+    Sonst None. Erinnerung in „Zu tun“ und Vorschlag für „Erfassung gültig ab“ (GET /api/startwerte) folgen derselben Regel."""
     ab = db.einrichtung_ab()
     if ab is None or ab.year != heute.year or ab == date(ab.year, 1, 1) or db.startwerte_lesen() is not None:
+        return None
+    return ab
+
+
+def _startwerte(db, heute: date) -> list:
+    """startwerte-<J> (info, eine Kennung je Jahr, also nach „Nicht mehr zeigen“ nie wieder): solange startwerte_offen einen Tag liefert."""
+    ab = startwerte_offen(db, heute)
+    if ab is None:
         return []
     return [_eintrag(f"startwerte-{ab.year}", "info", STARTWERTE_TEXT, STARTWERTE_KNOPF, STARTWERTE_ZIEL)]
 
@@ -261,7 +305,7 @@ def _sync_eingerichtet(stand: dict) -> bool:
     ziel = stand.get("ziel") or {}
     art = ziel.get("art")
     begonnen = art not in EIGENE_ABLAGE or stand.get("letzter") or (art != WEB_SPEICHER and stand.get("passwort"))
-    return bool((ziel.get("eingerichtet") and begonnen) or stand.get("github"))
+    return bool((ziel.get("eingerichtet") and begonnen) or stand.get("server") or stand.get("github"))   # server: eingetragene Adresse (Desktop, Android)
 
 
 def _sync(heute: date, stand: dict) -> list:
@@ -285,7 +329,17 @@ def _sync(heute: date, stand: dict) -> list:
     zuletzt = _datum(letzter.get("zeit")) if letzter.get("ok") else None
     if zuletzt and (heute - zuletzt).days >= SYNC_ALT_TAGE:
         r.append(_eintrag("abgleich-alt", "gelb", f"Seit {_tagen((heute - zuletzt).days)} nicht synchronisiert (zuletzt am {bericht.de(zuletzt)}).", "Synchronisieren", "#/sync"))
-    return r
+    return r + _geraet_hinkt(heute, stand.get("andere_geraete") or [])
+
+
+def _geraet_hinkt(heute: date, geraete: list) -> list:
+    """Stand der Geräte (16.12.2026): Andere Geräte, die eine Änderung dieses Geräts seit mehr als SYNC_ALT_TAGE nicht haben (sync.geraete_stand,
+    Feld hinkt_seit), als ein gelber Eintrag mit dem frühesten Datum. Abgemeldete zählen nicht; Werte von außen, Unlesbares meldet nichts."""
+    seit = [d for g in geraete if isinstance(g, dict) and not g.get("abgemeldet") and (d := _datum(g.get("hinkt_seit"))) and (heute - d).days > SYNC_ALT_TAGE]
+    if not seit:
+        return []
+    wer = "Ein anderes Gerät hinkt" if len(seit) == 1 else f"{len(seit)} andere Geräte hinken"
+    return [_eintrag("abgleich-geraet-alt", "gelb", GERAET_HINKT.format(wer=wer, datum=bericht.de(min(seit))), "Ansehen", "#/sync")]
 
 
 def sync_fehler_text(stand: dict, letzter: dict) -> str:
@@ -337,6 +391,13 @@ def _laufende_uhr(db, heute) -> list:
     jetzt = heute if isinstance(heute, datetime) else db.uhr()
     return [_eintrag(LAUFENDE_UHR_ID, "rot", LAUFENDE_UHR_TEXT.format(datum=bericht.de(d)), "Tag ändern", ZIEL_TAG.format(d.isoformat()))
             for d, _ in stempel.tage_an_der_uhr(db, jetzt)]
+
+
+def _uhr_verworfen(db) -> list:
+    """uhr-verworfen (rot): Eine Uhr musste beim Synchronisieren weichen (eintraege_pruefen.uhr_verworfen); bleibt, bis ihre Zeit ab dem Beginn
+    nachgetragen oder der Fund unter „Daten prüfen“ ignoriert ist (der Merker wandert mit)."""
+    ignoriert = db.befunde_ignoriert()
+    return [_eintrag(f["id"], "rot", f["text"], "Tag ändern", f["ziel"]) for f in eintraege_pruefen.uhr_verworfen(db) if f["schluessel"] not in ignoriert]
 
 
 def _stempel(db, heute) -> list:
@@ -463,7 +524,8 @@ def _resturlaub_jahr(db, heute: date, j: int) -> list:
 
 def _quote(db, heute: date, horest_an: bool) -> list:
     """quote-grenze: nur im Homeoffice-Modus mit Grenze. Rot, wenn die Quote des Jahres (mit Startwerten) auch mit Büro in der ganzen Restzeit
-    über der Grenze bliebe (bericht.jahr_nicht_zu_halten, wie die Quote-Ampel); gelb, wenn die Jahres-Prognose darüber liegt. Eine Quote über
+    über der Grenze bliebe (bericht.jahr_nicht_zu_halten, wie die Quote-Ampel); gelb, wenn die Jahres-Prognose darüber liegt, außer sie
+    hätte noch kein Tempo (ende_offen der Prognose, wie die Anzeige). Eine Quote über
     der Grenze, die noch zu halten ist (etwa nach dem ersten HO-Tag), ist so nur gelb."""
     regel = konfig.fuer(heute)
     if regel["ho_modus"] != "grenze":
@@ -473,7 +535,7 @@ def _quote(db, heute: date, horest_an: bool) -> list:
     if bericht.jahr_nicht_zu_halten(db, heute):
         return [_eintrag("quote-grenze", "rot", f"Homeoffice {j} über {regel['ho_grenze']} %.", "Ansehen", ziel)]
     p = bericht.prognose(db, j, heute=heute)
-    if p and p["status"] == "ueber":
+    if p and p["status"] == "ueber" and not p["ende_offen"]:
         return [_eintrag("quote-grenze", "gelb", f"Prognose {j} über {regel['ho_grenze']} % Homeoffice ({p['quote_ende']}).", "Ansehen", ziel)]
     return []
 
@@ -481,12 +543,13 @@ def _quote(db, heute: date, horest_an: bool) -> list:
 def _quote_monat(db, heute: date) -> list:
     """quote-monat: Die Prognose des laufenden Monats liegt über der Grenze und das Jahr ist nicht sicher (die Quote gilt fürs Jahr, funktionen.md 2a).
     Gelb mit den nötigen Büro-Tagen; rot, wenn auch nur noch Büro nicht reicht (die nötige Zeit ist auf die geplante begrenzt, deshalb zählt
-    buero_reicht_nicht). Bei genau der Grenze kein Hinweis: Status „ueber“ gilt erst darüber."""
+    buero_reicht_nicht). Bei genau der Grenze kein Hinweis: Status „ueber“ gilt erst darüber. Ohne Tempo (ende_offen: kein gearbeiteter Tag im Jahr,
+    keine Zahl von Hand) kein Hinweis, denn ohne Ist wären immer 20 % der geplanten Zeit Büro „nötig“."""
     regel = konfig.fuer(heute)
     if regel["ho_modus"] != "grenze":
         return []
     pm = bericht.prognose(db, heute.year, heute.month, heute)
-    if not pm or pm["status"] != "ueber" or pm["noetig_tage"] <= 0:
+    if not pm or pm["ende_offen"] or pm["status"] != "ueber" or pm["noetig_tage"] <= 0:
         return []
     pj = bericht.prognose(db, heute.year, heute=heute)
     if pj and pj["status"] == "sicher":

@@ -42,7 +42,12 @@ const SEITEN_WAHL = wert("--seiten") ? wert("--seiten").split(",") : null, LISTE
 // --voll a,b (Release-Gate, pruef_design.py --gate): diese Seiten in allen Kombinationen, alle übrigen nur in STICHPROBE; „-“: keine Seite voll.
 // STICHPROBE wie in pruef_design.py (Entscheidung des Entwicklers 23.11.2026); --stichprobe a,b,c ersetzt sie (pruef_design.py --geaendert bei nur Text).
 const VOLL = wert("--voll") ? wert("--voll").split(",").filter(s => s !== "-") : null;
-const STICHPROBE = wert("--stichprobe") ? wert("--stichprobe").split(",") : ["handy-375-dunkel", "web-1280-dunkel"];
+// Aussehen des Laufs (16.12.2026): Umgebung PRUEF_FARBE (dunkel|hell), PRUEF_AKZENT (AKZENT_FARBEN), PRUEF_HINTERGRUND (HINTERGRUENDE); ab Werk die Vorgaben
+// der App wie seit 10.12.2026. Die Farbe steht im Namen der gewöhnlichen Kombinationen (-hell), Akzent und Hintergrund trennt nur die eigene --runde.
+const FARBE_WERK = "dunkel", FARBEN = [FARBE_WERK, "hell"], [HINTERGRUND_WERK, AKZENT_WERK] = [HINTERGRUENDE[0], AKZENT_FARBEN[0]];
+const FARBE = process.env.PRUEF_FARBE || FARBE_WERK, AKZENT = process.env.PRUEF_AKZENT || AKZENT_WERK, HINTERGRUND = process.env.PRUEF_HINTERGRUND || HINTERGRUND_WERK;
+const AUSSEHEN_WERK = FARBE === FARBE_WERK && AKZENT === AKZENT_WERK && HINTERGRUND === HINTERGRUND_WERK;
+const STICHPROBE = wert("--stichprobe") ? wert("--stichprobe").split(",") : [`handy-375-${FARBE}`, `web-1280-${FARBE}`];
 // Ob die Seite in der Kombination k läuft: ohne --voll immer, sonst nur voll geprüfte Seiten oder in einer Kombination der Stichprobe.
 const vollOderStichprobe = (k, seite) => !VOLL || VOLL.includes(seite) || STICHPROBE.includes(k.name);
 // --umgekehrt: Zustände jeder Phase rückwärts (ein Zustand, der vom vorigen abhängt, fällt auf); --ohne-ausnahme <Muster>: passende ERLAUBT-Einträge abschalten
@@ -58,7 +63,7 @@ const HIER = new URL("../../", import.meta.url), pfad = p => new URL(p, HIER);
 const REFERENZ = pfad("doku/design/referenz/"), ABWEICHUNG = pfad("doku/design/abweichung/");
 // --runde <Name>: Ablage aller Bilder und Texte dieses Laufs (ohne: „letzter“ wie RUNDE_STANDARD in pruef_design.py, das immer einen Namen übergibt);
 // --bezug <Ordner>: Ablage eines früheren Laufs, jede Abweichung davon ist ein Befund (bild-runde, text-runde)
-const RUNDE_NAME = wert("--runde") || "letzter";
+const RUNDE_STANDARD = "letzter", RUNDE_NAME = wert("--runde") || RUNDE_STANDARD;
 // Ausgang bei falschen Einstellungen (Auswahl, Rundenname, kein Chrome): pruef_design.py startet den Teil dann nicht noch einmal (KONFIG_FEHLER wie dort).
 const KONFIG_FEHLER = 4;
 // Meldet falsche Einstellungen (auch als Grund in PRUEF_GRUND für die Gesamtzeile von pruef_design.py) und beendet den Teil mit KONFIG_FEHLER.
@@ -70,6 +75,13 @@ function konfigFehler(text) {
 // Wie auswahl_fehler in pruef_design.py, auch für den direkten Aufruf: Die Ablage bleibt unter build/design-runde (sonst etwa in doku/design/referenz),
 // und mit --ohne-bildbefund entsteht keine Referenz.
 if (!/^\w[\w.-]*$/.test(RUNDE_NAME)) { konfigFehler(`Name der Runde nur aus Buchstaben, Ziffern, Punkt und Minus: ${RUNDE_NAME}`); }
+// Die Werte landen in einem Skript für die Seite (ho_farbe, ho_akzent, ho_hintergrund): nur die bekannten Namen.
+for (const [variable, gelesen, erlaubt] of [["PRUEF_FARBE", FARBE, FARBEN], ["PRUEF_AKZENT", AKZENT, AKZENT_FARBEN], ["PRUEF_HINTERGRUND", HINTERGRUND, HINTERGRUENDE]]) {
+  if (!erlaubt.includes(gelesen)) { konfigFehler(`${variable} nur ${erlaubt.join(", ")}: ${gelesen}`); }
+}
+// Außerhalb der Vorgaben nur Messbefunde in eigener Ablage: In Dunkel heißen die Kombinationen wie die Standard-Kombinationen, ein Lauf mit Bildbefund
+// (oder --erneuern, das Gate) überschriebe sonst Referenzen, und die Ablage „letzter“ ist der Bezug des nächsten Standardlaufs.
+if (!AUSSEHEN_WERK && (!OHNE_BILDBEFUND || RUNDE_NAME === RUNDE_STANDARD)) { konfigFehler("PRUEF_FARBE, PRUEF_AKZENT, PRUEF_HINTERGRUND außerhalb der Vorgaben nur mit --ohne-bildbefund und eigener --runde"); }
 if (OHNE_BILDBEFUND && (ERNEUERN || TEXTE_ANLEGEN)) { konfigFehler("--erneuern und --texte-anlegen legen Referenzen an, --ohne-bildbefund übergeht sie: nur eines davon"); }
 const RUNDE = pfad(`build/design-runde/${RUNDE_NAME}/`), BEZUG = wert("--bezug") ? pathToFileURL(resolve(wert("--bezug")) + sep) : null;
 const BEZUG_NAME = wert("--bezug") ? basename(resolve(wert("--bezug"))) : null;   // Ordnername in kaesten-<Teil>.json: bildpakete.py verwirft Kästen gegen einen anderen Bezug
@@ -94,7 +106,7 @@ async function gestoppt(schritt, f) {
 // ---- Kombinationen
 const KOMBIS = [];
 // Nur Dunkel mit Standard-Hintergrund und Standard-Akzentfarbe (Entscheidung des Entwicklers 10.12.2026: Abweichungen in Hell, anderen Hintergründen
-// oder Akzentfarben kommen über Issues). Mit Bildern (Referenz, Text-Abdruck); 768 px (Tablet) seit 25.11.2026 nur mit den Layout-Regeln (Verschlankung). Rundgang nur dunkel.
+// oder Akzentfarben kommen über Issues); Läufe für solche Issues mit PRUEF_FARBE, PRUEF_AKZENT, PRUEF_HINTERGRUND (oben), Sonder-Kombinationen bleiben dunkel. Mit Bildern (Referenz, Text-Abdruck); 768 px (Tablet) seit 25.11.2026 nur mit den Layout-Regeln (Verschlankung). Rundgang nur dunkel.
 const MIT_BILDERN = ["handy-375", "web-1280"], MIT_KLICKS = ["handy-375", "web-1280"];
 // Debugging 29.11. designabdeckung: weitere Breiten mit Bildern nur im Release-Gate (--gate-bilder, setzt pruef_design.py --gate), für jeden Lauf zu teuer.
 // Fehlt ihre Referenz, legt das Gate sie an (Entscheidung des Entwicklers 29.11.2026): Danach misst jedes Gate gegen sie.
@@ -108,17 +120,17 @@ const schwelleFuer = name => gateBreite(name) ? GATE_SCHWELLE : SCHWELLE;
 const WEIT_AB = 900, designBei = breite => breite >= WEIT_AB ? "web" : "handy";
 for (const breite of [360, 375, 390, 430, 768, 1280, 1920]) {
   const design = designBei(breite);
-  KOMBIS.push({design, breite, hoehe: breite < 700 ? 812 : 900, farbe: "dunkel", bilder: MIT_BILDERN.includes(`${design}-${breite}`) || GATE_BILDER && GATE_MIT_BILDERN.includes(`${design}-${breite}`), klicks: MIT_KLICKS.includes(`${design}-${breite}`)});
+  KOMBIS.push({design, breite, hoehe: breite < 700 ? 812 : 900, farbe: FARBE, bilder: MIT_BILDERN.includes(`${design}-${breite}`) || GATE_BILDER && GATE_MIT_BILDERN.includes(`${design}-${breite}`), klicks: MIT_KLICKS.includes(`${design}-${breite}`)});
 }
-KOMBIS.push({design: "handy", breite: 812, hoehe: 375, farbe: "dunkel", zusatz: "quer"});               // Handy quer
-KOMBIS.push({design: "handy", breite: 375, hoehe: 476, bildschirm: 812, farbe: "dunkel", zusatz: "tastatur", nurFokus: true});           // Bildschirmtastatur nimmt 336 px des Bildschirms (812)
-for (const schrift of [1.3, 2]) KOMBIS.push({design: "handy", breite: 375, hoehe: 812, farbe: "dunkel", zusatz: `schrift${schrift * 100}`, schrift});   // nur die Schrift größer (Schriftgröße des Geräts)
-for (const breite of [768, 1280]) KOMBIS.push({design: designBei(breite), breite, hoehe: 900, farbe: "dunkel", zusatz: "schrift130", schrift: 1.3});   // Tablet und Rechner mit größerer Schrift (Design-Abschluss 30.11.2026)
+KOMBIS.push({design: "handy", breite: 812, hoehe: 375, farbe: FARBE, zusatz: "quer"});               // Handy quer
+KOMBIS.push({design: "handy", breite: 375, hoehe: 476, bildschirm: 812, farbe: FARBE, zusatz: "tastatur", nurFokus: true});           // Bildschirmtastatur nimmt 336 px des Bildschirms (812)
+for (const schrift of [1.3, 2]) KOMBIS.push({design: "handy", breite: 375, hoehe: 812, farbe: FARBE, zusatz: `schrift${schrift * 100}`, schrift});   // nur die Schrift größer (Schriftgröße des Geräts)
+for (const breite of [768, 1280]) KOMBIS.push({design: designBei(breite), breite, hoehe: 900, farbe: FARBE, zusatz: "schrift130", schrift: 1.3});   // Tablet und Rechner mit größerer Schrift (Design-Abschluss 30.11.2026)
 // Seite vergrößert: 1280 px bei 130 % und 200 %. 375 px bei 130 % (288 CSS-px) entfiel am 29.11.2026: unter 320 CSS-px, der Grenze von WCAG 1.4.10
 // (Kopfleiste mit sieben runden Knöpfen und Kalender mit 7 Spalten passen dort nicht); Schrift 200 % prüft WCAG 1.4.4 am Handy.
-for (const [breite, z] of [[985, 130], [640, 200]]) KOMBIS.push({design: designBei(breite), breite, hoehe: 700, farbe: "dunkel", zusatz: `zoom${z}`});
+for (const [breite, z] of [[985, 130], [640, 200]]) KOMBIS.push({design: designBei(breite), breite, hoehe: 700, farbe: FARBE, zusatz: `zoom${z}`});
 // Seitenleiste am Rechner (Auftrag 18.11.2026): bei 600, 720, 800, 900 und 1080 px Fensterhöhe ohne Rollen; nur der Zustand „leiste/passt“ (900 px steckt schon oben in den Kombinationen)
-for (const breite of [1280, 1920]) for (const hoehe of [600, 720, 800, 1080]) KOMBIS.push({design: "web", breite, hoehe, farbe: "dunkel", zusatz: `hoehe${hoehe}`, nurLeiste: true});
+for (const breite of [1280, 1920]) for (const hoehe of [600, 720, 800, 1080]) KOMBIS.push({design: "web", breite, hoehe, farbe: FARBE, zusatz: `hoehe${hoehe}`, nurLeiste: true});
 // Sonder-Kombinationen (Runde 2.8, design.md 7.2): nur Messung, keine Bilder; sie fahren allein die Zustände mit Schalter sonder (je Hauptseite „<Seite>/kombi“, dazu je Hintergrund „start/hintergrund-<Name>/kombi“, Skript in
 // zustaende/gemeinsam.mjs), die gewöhnlichen Kombinationen fahren sie nie. Merkmale (landen als window.__kombi in der Seite):
 // glasAus (Schalter Glaseffekt auf Aus), bewegung (reduziert oder normal; die Prüfung stellt sonst immer „reduziert“ ein, damit Bilder ruhig bleiben), druck (Medium print).
@@ -135,7 +147,7 @@ sonder("web", 1280, "auto", "druck-auto", {druck: true, system: "dunkel", farbNa
 for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", "hochkontrast", {hochkontrast: true});
 // „Mehr Kontrast“ allein, mit normalen Farben (ohne forced-colors): nur so wirken --line und --knopf-rand sichtbar
 for (const [design, breite] of SONDER_BREITEN) sonder(design, breite, "dunkel", "mehr-kontrast", {mehrKontrast: true});
-const STANDARD_KOMBI = /^(handy|web)-\d+-dunkel$/;   // Name einer Kombination aus Design × Breite × Farbe, ohne Zusatz
+const STANDARD_KOMBI = /^(handy|web)-\d+-(dunkel|hell)$/;   // Name einer Kombination aus Design × Breite × Farbe (PRUEF_FARBE), ohne Zusatz
 const OHNE_TABLET = /^(?!\w+-768-)/;                      // Bild-Schalter: keine Bilder bei 768 px (seit 25.11.2026 nur Messungen, Verschlankung)
 // Leisten, die ein Wiki-Bild ohne leiste: true nie zeigt: untere Navigation (mit runder Taste), Seitenleiste, obere Symbolleiste, Bänder, klebende Leiste „Regeln speichern“, Fußzeile
 const FUSSZEILE = "footer.fuss", WIKI_LEISTEN = `#nav, #seite, header .kopfleiste, .demo-band, .regeln-leiste, ${FUSSZEILE}`;
@@ -165,8 +177,10 @@ const LEER = [
   ...sync.LEER_WIKI,
   ...sync.LEER_GERAETE_2911,
   ...sync.LEER_GERAETE_0112,   // Liste der Geräte 01.12.   // Auftrag 29.11. geraete
+  ...sync.LEER_WEBSYNC,   // Web-Sync 16.12.: Ergebnis, abgelaufene Anmeldung
   ...einstellungen.LEER_ADMIN,
   ...start.LEER_EINRICHTUNG,
+  ...start.LEER_GEHEN_RUECKGAENGIG,   // Vorab-Abnahme 16.12.: Gehen, dann Rückgängig auf frischem Gerät
   ...monatsnachweis.LEER,
   ...urlaub.LEER_ELTERNZEIT,   // Debugging 29.11. designfix: echte Elternzeit, Regeln nur außerhalb der Demo änderbar
   ...start.LEER_SICHERUNG,   // Debugging 29.11. oberflaeche2: Sicherungs-Erinnerung mit echten Daten
@@ -182,6 +196,7 @@ const DEMO = [
   // Die Fußzeile allein (in allen anderen Bildern unsichtbar, __vorBild): in jeder Standard-Kombination ein Bild, auch ohne Referenzbilder sonst
   ["fusszeile", "start", "", {kombi: STANDARD_KOMBI, bild: OHNE_TABLET, ausschnitt: {element: `${FUSSZEILE} > *`, rand: 8, leiste: true}}],
   ...start.DEMO_STEMPEL,
+  ...start.DEMO_SYNC_ZEIT,   // Web-Sync 16.12.: Zeit an der Wolke
   // Monat und Jahr: dieselben Zustände mit den Live-Werten der Quote-Karte und der Summen (Auftrag 14.12.2026, T2b)
   ...SEITEN.filter(s => s !== "start").flatMap(s => ({monat: monat.DEMO_QUOTE_LIVE, jahr: jahr.DEMO_QUOTE_LIVE})[s]
     || [[`${s}/stempel-laeuft`, s, `${STEMPEL_LAEUFT} ${s === "urlaub" ? URLAUB_START() : "await zeigen();"}`]]),
@@ -199,6 +214,7 @@ const DEMO = [
   ...woche.DEMO_NACHLAUF3,
   // Debugging 29.11. altertag
   ...tag.DEMO_ALTERTAG,
+  ...tag.DEMO_SICHTUNG_1612,   // Sichtung 16.12.: Fehlerseite, Tag vor dem Erfassungsbeginn
   ...woche.DEMO_ALTERTAG,
   // Debugging 29.11. ezhinweis
   ...monat.DEMO_EZHINWEIS,
@@ -225,6 +241,7 @@ const DEMO = [
   ...sync.DEMO_MELDUNG,
   ...sync.DEMO_GERAETE_2911,   // Auftrag 29.11. geraete
   ...sync.DEMO_GERAETE_0112,   // Liste der Geräte 01.12.
+  ...sync.DEMO_GESUNDHEIT_1612,   // Stand der Geräte 16.12.
   ...einstellungen.DEMO_GERAETE_2911,
   ...einstellungen.DEMO_TEXTE2_2911,   // Debugging 29.11. texte2
   ...monat.DEMO_RASTER,
@@ -283,6 +300,7 @@ const ERLAUBT_ALLE = [
   [/stoesst: button „(Helle Darstellung|Dunkle Darstellung|Zum heutigen Tag›)“ ↓ button(#menue-hilfe)? „/, "Menü am Handy, Gruppe „Ansicht und Hilfe“ (D12): eine Liste mit Trennlinien wie die Links darüber, die Zeilen schließen ohne Lücke aneinander"],
   [/abgeschnitten: span „Abmelden \(/, "Eintrag „Abmelden (Name)“ der Seitenleiste bei 1280 px: ein langer Name endet gewollt einzeilig mit „…“, der title zeigt ihn ganz (navAbmeldenInhalt in grundlage.js)", /^web-1280-/],
   [/abgeschnitten: div\.info/, "Lange Anmerkung in der Tagesliste endet gewollt mit Punkten, der ganze Text steht im Blatt des Tages"],
+  [/^start\/heute-notiz-gespeichert abgeschnitten: span „Zahnarzt /, "Lange Anmerkung im Knopf der Karte Heute endet gewollt einzeilig mit Punkten (sonst sprengte sie die Karte); ganz steht sie im Namen für den Screenreader und im Feld nach einem Tipp"],
   [/^(leer\/|rot\/)?(monat|horest)\S* abgeschnitten: h2 „\w+ \d{4}“/, "Monatsname im Kopf (Monat und HO-Spielraum, derselbe Kopf) endet bei 130 % und 200 % Schrift am Handy mit Punkten (einzeilig, die Pfeile daneben bleiben bedienbar)", /schrift130/],
   // Debugging 29.11. designabdeckung: bekannte Grenzen bei Schrift 200 % am Handy (WCAG 1.4.4), je Ursache eng
   [/abgeschnitten: Eingabefeld zu schmal: input#(hilfe-suche|sync-code|sync-server|ad-sb) /, "Platzhalter (Beispiel, kein Inhalt) eines Felds in ganzer Kartenbreite: Bei 200 % Schrift ist „XXXX-XXXX-XXXX-XXXX“, „Adresse wie im Browser“, „ganze E-Mail-Adresse“ (Benutzer beim Mail-Anbieter) bzw. „z. B. Urlaub, Pause, Sync“ breiter als das Handy; der eingegebene Text rollt im Feld, die Beschriftung darüber nennt, was hinein gehört (Design-Abschluss 30.11.2026)", /schrift200/],
@@ -297,6 +315,7 @@ const ERLAUBT_ALLE = [
   [/^(leer\/|rot\/)?jahr\S* abgeschnitten: aus dem Bild: tr\.klick/, "Jahrestabelle bei 200 % Schrift breiter als das Handy: Sie rollt waagrecht in ihrer Hülle (.tbl overflow-x:auto, .jahr-tbl); Tabellen nimmt WCAG 1.4.10 aus", /schrift200/],
   [/^jahr\/quote-grosse-schrift abgeschnitten: aus dem Bild: tr\.klick/, "Der Zustand verdoppelt die Schrift der Jahrestabelle samt Hülle in jeder Kombination (wie 200 % Schrift, N8): Sie rollt dann waagrecht in ihrer Hülle (.tbl overflow-x:auto); Tabellen nimmt WCAG 1.4.10 aus"],
   [/umbruch: .*getrennt: pre\.lizenz-text „/, "Lizenztexte fremder Bausteine stehen wörtlich wie geliefert (Jahreszahlen wie „1991-1995“), ihre Umbrüche gehören nicht zur App"],
+  [/^tag\/fehler-zeichnen\S* konsole: TypeError: Prüffehler beim Zeichnen/, "Der Zustand erzwingt einen Programmfehler beim Zeichnen; die Fehlerseite schreibt die technische Meldung mit Absicht in die Konsole statt auf die Seite (grundlage.seitenFehlerText)"],
   [FEHLER_400,"Die Fehler-Zustände und der Rundgang (drückt jeden Knopf, auch die, die die Demo ablehnt) lösen mit Absicht eine abgelehnte Eingabe aus"],
 ];
 // Ohne die Ausnahmen, deren Muster (ohne die Maskierung \/) oder Grund zu --ohne-ausnahme passt. Passt keine, bricht es ab: sonst gälte still alles weiter.
@@ -552,6 +571,8 @@ const bildAnders = v => v.felder > 0 || Math.abs(v.masse[1] - v.masse[3]) > HOEH
 // px: höchstens so hoch stellt ganzeSeite das Fenster (darüber wiederholt Chrome ab 16384 px den Seitenanfang, gemessen 09.12.2026); höhere
 // Seiten nimmt es in Kacheln auf (kachelLagen).
 const BILD_HOEHE_MAX = 16000;
+// Warte-Anfragen des Sofort-Syncs (api/stand/warten, Ablage/warten) bleiben bis 25 s offen und zählen nicht als offene Anfrage, sonst wird die Seite nie still
+const WARTE_ANFRAGE = /\/warten(\?|$)/;
 const SCHRIFT_RUNDEN = 5;                                    // __schriftRuhig: so oft vergrößern und zwei Frames warten, bis die Lage ruhig ist
 const IN_DER_SEITE = `(() => {
   const fest = new Date(2026, 10, 18, 10, 30).getTime(), D = Date;
@@ -560,7 +581,7 @@ const IN_DER_SEITE = `(() => {
   // __schreibt: Adressen, an denen der Dienst eine Änderung angenommen hat (frisch() setzt dann zurück), mit der Aktion aus dem Inhalt
   // („/api/stempel:start“): Nur Kommen und Verwerfen stellt STEMPEL_AUS wieder her. Die Vorschau der Planung und von „Krank eintragen“ fragt per POST und schreibt nichts.
   const aktion = o => { try { return JSON.parse(o?.body || "{}").aktion; } catch { return undefined; } };
-  window.fetch = (...a) => { __offen++; const schreibt = (a[1]?.method || "GET") !== "GET" && !["planung/vorschau", "krank/vorschau"].some(w => String(a[0]).includes(w)), was = aktion(a[1]);
+  window.fetch = (...a) => { if (${WARTE_ANFRAGE}.test(String(a[0]))) return holen(...a); __offen++; const schreibt = (a[1]?.method || "GET") !== "GET" && !["planung/vorschau", "krank/vorschau"].some(w => String(a[0]).includes(w)), was = aktion(a[1]);
     return holen(...a).then(r => { if (schreibt && r.ok) (window.__schreibt = window.__schreibt || new Set()).add(new URL(r.url).pathname + (was ? ":" + was : "")); return r; }).finally(() => setTimeout(() => __offen--, 0)); };
   window.__ruhig = async (max = 5000) => { const t = performance.now(); let still = 0;
     while (performance.now() - t < max) { await new Promise(r => setTimeout(r, 40)); if (__offen === 0 && !document.querySelector("#pl-vorschau:not([data-fertig])")) { if (++still >= 3) return true; } else still = 0; } return false; };   // die Planungs-Vorschau ruft erst nach einer Pause ab
@@ -836,7 +857,7 @@ const IN_DER_SEITE = `(() => {
 })()`;
 
 // ---- Auswahl: welche Zustände und Kombinationen dieser Lauf prüft
-const ZUSTAENDE = [...LEER, ...DEMO, ...ROT, ...anmeldedienst.ANMELDEDIENST, ...anmeldung.ANMELDUNG, ...anmeldung.MAIL];
+const ZUSTAENDE = [...LEER, ...DEMO, ...ROT, ...anmeldedienst.ANMELDEDIENST, ...anmeldung.ANMELDUNG, ...anmeldung.MAIL, ...anmeldung.EINLADUNG];
 // Seite eines Zustands: der Teil vor dem ersten Schrägstrich.
 const seiteVon = z => z[1].split("/")[0];
 // Jede Datei zustaende/<Seite>.mjs enthält nur Zustände ihrer Seite (je Runde gehört sie dem Team dieser Seite), ihr Name beginnt (nach leer/ bzw. rot/)
@@ -866,13 +887,14 @@ const rundgangSeiten = k => k.klicks && !NUR ? SEITEN.filter(s => (!SEITEN_WAHL 
 const PHASEN = [{name: "leer", zustaende: LEER}, {name: "demo", zustaende: DEMO, demo: ""}, {name: "rot", zustaende: ROT, demo: ROT_DATEN},
   {name: "anmeldedienst", zustaende: anmeldedienst.ANMELDEDIENST, anmeldedienst: true},   // Seiten des Anmeldedienstes: eigener Dienst, eigene Farbwahl
   {name: "anmeldung", zustaende: anmeldung.ANMELDUNG, anmeldedienst: "einmal-code"},   // dazu eine Person mit Einmal-Code (pruef_design.py ANMELDEDIENST_MIT_CODE)
-  {name: "mail", zustaende: anmeldung.MAIL, anmeldedienst: "mail"}];   // mit E-Mail-Versand (N15, pruef_design.py ANMELDEDIENST_MIT_MAIL), versendet wird nichts
+  {name: "mail", zustaende: anmeldung.MAIL, anmeldedienst: "mail"},   // mit E-Mail-Versand (N15, pruef_design.py ANMELDEDIENST_MIT_MAIL), versendet wird nichts
+  {name: "einladung", zustaende: anmeldung.EINLADUNG, anmeldedienst: "einladung"}];   // „Neu anlegen nur mit Einladung“ (pruef_design.py ANMELDEDIENST_MIT_EINLADUNG)
 // Die Phasen mit den gewählten Zuständen in Laufreihenfolge (mit --umgekehrt je Phase rückwärts).
 const phasenVon = k => PHASEN.map(p => ({...p, liste: (UMGEKEHRT ? [...p.zustaende].reverse() : p.zustaende).filter(z => gewaehlt(k, z))}));
 const AUSWAHL = KOMBIS.filter(k => (!SCHNELL || k.klicks) && (!KOMBI_WAHL || KOMBI_WAHL.includes(k.name)) && (ZUSTAENDE.some(z => gewaehlt(k, z)) || rundgangSeiten(k).length));
 if (LISTE) {                                                  // für pruef_design.py: Zuordnung Bild -> Seite (immer alle Zustände) und die gewählten Kombinationen;
   // für die Tests: Laufreihenfolge der ersten gewählten Kombination (folge), alle Namen je Phase (phasen) und Zahl der geltenden Ausnahmen
-  console.log(JSON.stringify({zustaende: Object.fromEntries(ZUSTAENDE.map(z => [bildTeil(z[0]), seiteVon(z)])), ausnahmen: ERLAUBT.length,
+  console.log(JSON.stringify({aussehen: {farbe: FARBE, akzent: AKZENT, hintergrund: HINTERGRUND}, zustaende: Object.fromEntries(ZUSTAENDE.map(z => [bildTeil(z[0]), seiteVon(z)])), ausnahmen: ERLAUBT.length,
     phasen: Object.fromEntries(PHASEN.map(p => [p.name, p.zustaende.map(z => z[0])])),
     folge: AUSWAHL.length ? phasenVon(AUSWAHL[0]).flatMap(p => p.liste.map(z => z[0])) : [],
     kombis: AUSWAHL.map(k => ({name: k.name, gewaehlt: ZUSTAENDE.filter(z => gewaehlt(k, z)).length, alle: ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length, bilder: !!k.bilder, rundgang: rundgangSeiten(k).length}))}));
@@ -1553,7 +1575,7 @@ const ERKENNBAR_QUALITAET = 95;                              // JPEG fast ohne V
 async function erkennbarMessen(k, name) {
   // Konstruiertes Stylesheet: die CSP der App sperrt <style> und style-Attribute (Lauf 05.12.2026: Inhalt blieb sonst im Bild)
   await js(`scrollTo(0, 0); const s = new CSSStyleSheet(); s.replaceSync("body * {visibility: hidden !important}"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s];`);
-  const [h, f] = [HINTERGRUENDE[0], AKZENT_FARBEN[0]];   // Vorgaben der App; die Prüfung ändert beide nicht
+  const [h, f] = [HINTERGRUND, AKZENT];   // ab Werk die Vorgaben der App, sonst PRUEF_HINTERGRUND und PRUEF_AKZENT
   const bild = await aufnehmen(ERKENNBAR_QUALITAET, null, `${k.name}--${name} ${h} ${f}`, true);
   const wert = await js(`const farbAbstand = ${farbAbstand};
     const b = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(bild)}), c => c.charCodeAt(0))], {type: "image/jpeg"}));
@@ -1715,8 +1737,9 @@ async function kombi(k) {
     await cdp("Emulation.setTouchEmulationEnabled", {enabled: handy});
     const erst = `?erst=${k.name}${Date.now()}`;              // eigene Suche: ab der zweiten Kombination steht Chrome schon auf der Adresse
     await oeffnen(`${ADRESSE}/${erst}`, `location.search === ${JSON.stringify(erst)}`);   // erst dann gehört localStorage zur App (about:blank: SecurityError)
-    // Akzent fest auf Blau: beim ersten Laden oben hat die App die Farben des Voreinstellungs-Profils übernommen (gewollt beim ersten Start).
-    await js(`localStorage.setItem("ho_farbe", "${k.farbe}"); localStorage.setItem("ho_akzent", "blau");`);
+    // Akzent fest (PRUEF_AKZENT): beim ersten Laden oben hat die App die Farben des Voreinstellungs-Profils übernommen (gewollt beim ersten Start).
+    // Hintergrund nur außerhalb der Vorgabe: ab Werk bleibt der Speicher wie vor dem 16.12.2026.
+    await js(`localStorage.setItem("ho_farbe", "${k.farbe}"); localStorage.setItem("ho_akzent", "${AKZENT}");${HINTERGRUND === HINTERGRUND_WERK ? "" : ` localStorage.setItem("ho_hintergrund", "${HINTERGRUND}");`}`);
     await laden(k);
     const grund = await js(SPEICHER_LESEN);
     for (const p of phasen.filter(p => p.liste.length || (p.name === "rot" && klicks))) {   // der Rundgang läuft mit den Daten der Phase rot

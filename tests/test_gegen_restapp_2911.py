@@ -348,6 +348,7 @@ let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false, rueckId = null;
 const syncErlaubt = () => true, ohneNetz = () => false, netzFrist = () => undefined, modulAn = () => {json.dumps(modul_an)}, autoLokal = () => true;
 const setInterval = () => 0, zurueckGedrosselt = () => {{}}, SYNC_TAKT = 1;
 const netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500;
+let NETZ_NOCHMAL = false, NETZ_EIGENE = "", NETZ_LISTE = ""; const ablageAbgelaufen = () => false, ablageAbdruck = () => "", syncSymbolLaden = async () => {{}}, ABLAGE_ANMELDUNG = "x", ablageListePruefen = () => {{}}, SEITE_TAKT = 1;   // seit 16.12.2026 (Web-Sync)
 const fetch = async a => {{ liste.push(a); return {{ok: false, status: 404}}; }};"""
     teile = "\n".join(js_auszug(js, n) for n in ("ABLAGE", "aufPages", "netzSync", "netzAutomatik"))
     prog = f"{vorab}\n{teile}\nnetzAutomatik().then(() => netzSync()).then(() => console.log(JSON.stringify({{liste, KEINE_ABLAGE}})));"
@@ -370,7 +371,8 @@ class GegenPages(unittest.TestCase):
 
 # ---- R6: Kommentare ohne „Synchronisierung“
 
-R6_DATEIEN = ("app/daten/db.py", "app/daten/konfig.py", "app/daten/sync.py", "app/daten/stempel.py", "app/daten/sicherung.py",
+R6_DATEIEN = ("app/daten/db.py", "app/daten/db_schema.py", "app/daten/db_pruefung.py", "app/daten/db_sync.py", "app/daten/db_sicherung.py",
+              "app/daten/konfig.py", "app/daten/sync.py", "app/daten/stempel.py", "app/daten/sicherung.py",
               "app/daten/rueckgaengig.py", "app/daten/papierkorb.py", "app/kern/regeln.py", "app/kern/zutun.py", "app/server.py",
               "app/routen/routen_ablage.py", "app/routen/routen_zeiten.py")
 R6_ZEICHENKETTEN = ("daten/sync.py", "daten/sicherung.py", "kern/zutun.py", "routen/routen_sync.py", "routen/routen_ablage.py", "server.py")

@@ -130,18 +130,23 @@ class Ablage(unittest.TestCase):
         self.assertEqual(self.anfrage("GET", "/mobil/")[0], 404)
 
     def test_3_geraet_gleicht_ueber_den_server_ab_und_der_server_selbst_auch(self):
+        sync._EINGANG.clear()
+        self.addCleanup(sync._EINGANG.clear)
         db, ordner = self.geraet("handy")
         db.tag_setzen(date(2027, 1, 4), 465, 0, "", "vom Handy")
         ziel = sicherung.NetzZiel(self.adresse)
         self.assertEqual(ziel.sync_namen(), [])
         r = sync.synchronisieren(db, ordner, ziel)                 # Server-Fund 16 (09.12.2026): ohne Passwort am Server nimmt die Ablage nichts an
         self.assertEqual((r["ok"], r["fehler"], ziel.sync_namen()), (False, sicherung.ABLAGE_OHNE_PASSWORT, []))
+        self.assertFalse(sync._EINGANG)                           # abgewiesen: weckt die Automatik nicht
         # Einrichtung: erst am Server das Passwort festlegen (Karte, Passwort), dann gleicht das Gerät mit demselben Passwort ab
         s, _, stand = self.anfrage("GET", "/api/abgleich")
         self.assertEqual((s, json.loads(stand)["plattform"], json.loads(stand)["passwort"]), (200, "server", False))
         self.assertEqual(self.anfrage("POST", "/api/abgleich/passwort", {"passwort": PASSWORT})[0], 200)
         r = sync.synchronisieren(db, ordner, ziel, PASSWORT)
         self.assertTrue(r["ok"], r)
+        self.assertTrue(sync._EINGANG)                            # Uhr-Sync 16.12.2026: die Datei eines anderen Geräts weckt die Automatik des Servers
+        sync._EINGANG.clear()
         eigene = sicherung.sync_name(sicherung.geraet_lesen(ordner)["geraet"])
         self.assertEqual(ziel.sync_namen(), [eigene])
         self.assertEqual(ziel.lesen(eigene)[:8], b"ZEITSICH")
@@ -278,6 +283,7 @@ class Ablage(unittest.TestCase):
             g, hier = sicherung.geraet_lesen(neu), sicherung.geraet_lesen(self.daten)
             self.assertEqual((g["schluessel"], g["salz"]), (hier["schluessel"], hier["salz"]))   # ohne eigenes Passwort: Schlüssel übernommen
             self.assertEqual(g["ablage_adresse"], f"http://127.0.0.1:{server.FREIGABE_PORT}")
+            self.assertTrue(g["abgleich_auto"])                                         # gekoppelt heißt: synchronisiert von selbst (16.12.2026)
             self.assertFalse(server._kopplung)                                          # ein Code koppelt genau ein Gerät
             self.assertEqual(self.anfrage("PUT", "/api/abgleich", {"freigabe": False})[0], 200)
             self.assertIsNone(server._freigabe["dienst"])

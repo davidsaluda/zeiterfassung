@@ -57,15 +57,13 @@ class KappzeitCsvDesMonats(unittest.TestCase):
     """Lücke 1: Die Monats-CSV hat die Spalte Kappzeit (Code), die Hilfe muss das sagen."""
 
     def test_code_monats_csv_hat_spalte_kappzeit(self):
-        """Anker: Hat ein Tag Kappzeit (31.12., Jahreswechsel), steht die Spalte in der Monats-CSV direkt nach Pause."""
+        """Anker: Hat ein Tag Kappzeit (31.12., Jahreswechsel), steht die Spalte in der Monats-CSV vor „hinweis“ hinten (feste Spalten, 16.12.2026)."""
         kopf = csv_kopf([CSV_TAG, {**CSV_TAG, "datum": "2026-12-30", "kappzeit": "01:00"}])
-        name = export.CSV_KOPF.get("kappzeit", "kappzeit")
-        self.assertIn(name, kopf)
-        self.assertEqual(kopf.index(name), kopf.index(export.CSV_KOPF.get("pause", "pause")) + 1)
+        self.assertEqual(kopf[-2:], [export.CSV_KOPF.get("kappzeit", "kappzeit"), export.HINWEIS_SPALTE])
 
-    def test_code_ohne_kappzeit_keine_spalte(self):
-        """Anker, Grenzfall 0 Minuten: Ohne Kappzeit (leer) fehlt die Spalte, die Hilfe sagt darum „dann“."""
-        self.assertNotIn(export.CSV_KOPF.get("kappzeit", "kappzeit"), csv_kopf([CSV_TAG, {**CSV_TAG, "kappzeit": ""}]))
+    def test_code_ohne_kappzeit_spalte_trotzdem(self):
+        """Anker, Grenzfall 0 Minuten: Ohne Kappzeit (leer) steht die Spalte trotzdem da (feste Spalten, 16.12.2026)."""
+        self.assertIn(export.CSV_KOPF.get("kappzeit", "kappzeit"), csv_kopf([CSV_TAG, {**CSV_TAG, "kappzeit": ""}]))
 
     def test_hilfe_nennt_csv_des_monats(self):
         """Abschnitt kappzeit nennt eine CSV außer der CSV „Alle Tage“ (die Monatsdatei als CSV)."""

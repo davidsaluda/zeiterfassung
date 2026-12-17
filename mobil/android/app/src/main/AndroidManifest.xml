@@ -39,7 +39,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Kurzbefehle am App-Symbol: Kommen Homeoffice, Kommen Büro, Gehen -->
+            <!-- Kurzbefehle am App-Symbol: Kommen Homeoffice, Kommen Büro, Gehen, Pause, Weiter -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <!-- Ziel der Kurzbefehle und Widget-Knöpfe (Fund 1, 08.12.2026): nicht exportiert, nur die App selbst und der Launcher (für ihre Kurzbefehle) starten ihn.

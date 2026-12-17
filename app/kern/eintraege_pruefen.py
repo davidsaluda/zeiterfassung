@@ -18,8 +18,9 @@ GEHEN_VOR_KOMMEN, DOPPELT, FEIERTAG, URLAUB = "gehen-vor-kommen", "doppelt", "ze
 BEFREIT_FREI = "dienstbefreiung-frei"                       # Dienstbefreiung an einem Tag ohne Soll zählt nicht (09.12.2026)
 BEFREIT_ZUVIEL = "dienstbefreiung-zuviel"                   # mehr Dienstbefreiung als bis zum Tagessoll fehlt: zählt nur bis dahin
 LAUFENDE_UHR_ID = stempel.LAUFENDE_UHR_ID                 # nach Synchronisieren oder Wiederherstellen (Entscheidung des Entwicklers 08.12.2026)
+UHR_VERWORFEN = "uhr-verworfen"                            # Uhr, die beim Synchronisieren der Konfliktregel weichen musste (Entscheidung des Entwicklers 16.12.2026)
 FEHLER, HINWEIS = "fehler", "hinweis"
-SCHWERE = {GEHEN_VOR_KOMMEN: FEHLER, DOPPELT: FEHLER, FEIERTAG: HINWEIS, URLAUB: FEHLER, LAUFENDE_UHR_ID: FEHLER, BEFREIT_FREI: HINWEIS, BEFREIT_ZUVIEL: HINWEIS}   # Arbeit am Feiertag kann gewollt sein
+SCHWERE = {GEHEN_VOR_KOMMEN: FEHLER, DOPPELT: FEHLER, FEIERTAG: HINWEIS, URLAUB: FEHLER, LAUFENDE_UHR_ID: FEHLER, UHR_VERWORFEN: FEHLER, BEFREIT_FREI: HINWEIS, BEFREIT_ZUVIEL: HINWEIS}   # Arbeit am Feiertag kann gewollt sein
 ZIEL_TAG = "#/tag/{}"
 ZIEL_URLAUB = "#/urlaub"
 ZIEL_SYNC = "#/sync"
@@ -35,6 +36,8 @@ TEXT_PAUSE_LANG = "Die Pause ist länger als die Zeit von Kommen bis Gehen"
 MINUTEN_TAG = 1440
 TEXT_DOPPELT = "{art} und {zeit} Stunden Arbeitszeit am selben Tag"
 TEXT_KONFLIKT = "zwei Fassungen nach dem Synchronisieren"
+TEXT_UHR_VERWORFEN = ("Stempeluhr ab {beginn} Uhr ({ort}) beim Synchronisieren beendet, nicht gebucht: Auf einem anderen Gerät lief schon "
+                      "eine Uhr oder sie wurde dort beendet. Bitte die Zeit nachtragen")
 TEXT_FEIERTAG_ZEIT = "{zeit} Stunden Arbeitszeit"
 TEXT_FEIERTAG_ART = "{art} zählt an freien Tagen nicht"
 TEXT_BEFREIT_FREI = "Dienstbefreiung zählt an freien Tagen nicht"
@@ -89,7 +92,7 @@ def funde(db) -> list:
     for t in tage:
         r += _gehen_vor_kommen(t) + _doppelt(t) + _feiertag(t, frei[t.datum.year])
         r += _ohne_stunden(t, eigene[t.datum.year], abschnitte) + _dienstbefreiung(t, eigene[t.datum.year], abschnitte)
-    r += _konflikte(db) + _urlaub(db, jahre, tage) + _laufende_uhr(db)
+    r += _konflikte(db) + _urlaub(db, jahre, tage) + _laufende_uhr(db) + uhr_verworfen(db)
     return sorted(r, key=lambda f: f["datum"])
 
 
@@ -155,6 +158,14 @@ def _laufende_uhr(db) -> list:
     """Tage, deren Einträge die laufende Stempeluhr bis jetzt (db.uhr) schneiden (stempel.tage_an_der_uhr): Synchronisieren
     übernimmt sie, „Gehen“ lehnt dann die doppelte Zeit ab. Der Text nennt nie jetzt: So bleibt der Schlüssel gleich, solange die Uhr läuft."""
     return [f for d, treffer in stempel.tage_an_der_uhr(db, db.uhr()) for f in _am_tag(LAUFENDE_UHR_ID, d, TEXT_LAUFENDE_UHR.format(**treffer))]
+
+
+def uhr_verworfen(db) -> list:
+    """Die Uhren, die beim Synchronisieren weichen mussten (stempel.VERWORFEN_META, sync.uhr_entscheiden), je eine als Fund mit Datum und Uhrzeit
+    ihres Beginns. Ist die Zeit ab dem Beginn nach der Meldung nachgetragen (stempel.nachgetragen), ist der Fund erledigt."""
+    return [f for uhr in stempel.verworfen_aus_text(db.meta_lesen(stempel.VERWORFEN_META)) if not stempel.nachgetragen(db, uhr)
+            for f in _am_tag(UHR_VERWORFEN, uhr["start"].date(), TEXT_UHR_VERWORFEN.format(beginn=uhr["start"].strftime("%H:%M"),
+                                                                                         ort=stempel.ORT_NAMEN[uhr["art"]]))]
 
 
 def _freie_tage(db, jahr: int) -> dict:

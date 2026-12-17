@@ -53,6 +53,14 @@ VORLAGEN = {"Vollzeit 40 Std.": {"wochenstunden": 40.0, **_MO_FR}, "Vollzeit 40,
 # oder eine alte Datei keinen Fehler auslöst; gespeichert reicht sie speichern unverändert weiter (UNBEKANNT), Geräte alter Version behalten sie so
 REGELN_ENTFALLEN = ("notiz_vorlagen",)
 STANDARD[SALDO_NULL_AUS] = True
+# Monatsnachweis ab Werk nur im Profil „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026). Regeln ohne die Kennung stammen von einer älteren Fassung:
+# _monatsnachweis_alt schaltet das Modul beim Laden einmal aus. Nur im Speicher, nie als eigene Änderung gespeichert: So gewinnt ein späteres
+# Einschalten auf einem anderen Gerät im Sync, und ein Gerät, das erst danach aktualisiert, schaltet es nicht wieder aus (die Kennung wandert mit).
+# Kommen im Sync Regeln eines Geräts mit älterer Fassung ohne Kennung, übernimmt umstellung_uebernehmen Kennung und Schalter aus den eigenen.
+MONATSNACHWEIS = "monatsnachweis"
+MONATSNACHWEIS_UMGESTELLT = "modul_monatsnachweis_nur_buero"
+HO_NUR_BUERO = "kein"   # Homeoffice-Modus des Profils „Nur Büro“: ab Werk nicht aktiv, daher oft nur per „Anwenden“ gesetzt, ohne gewähltes Profil
+STANDARD.update({MONATSNACHWEIS_UMGESTELLT: True, "module_aus": [MONATSNACHWEIS]})
 # Kappung der Gleitzeit (Auftrag vom 23.11.2026): Mit Ablauf des Stichtags (MM-TT) verfällt ein Plus über der Grenze (Minuten), gerechnet in woche.
 # „dienst“: an bei den Dienstverhältnissen in KAPPUNG_DIENSTE (Regel dienstverhaeltnis), sonst aus. Erste Kappung ab Werk 2027: Die Regel kam am
 # 23.11.2026, der Stichtag 2026 war schon vorbei, und ein Konto darf nicht rückwirkend kleiner werden; ein früheres Jahr stellt die Person selbst ein.
@@ -358,6 +366,11 @@ def _saldo_null_aus(k: str, v, gespeichert: bool):
     return v if v is True else _fehler_oder_ueberspringen("Hinweis-Grenzen: Kennung ungültig", gespeichert)
 
 
+def _monatsnachweis_umgestellt(k: str, v, gespeichert: bool):
+    """Kennung MONATSNACHWEIS_UMGESTELLT: nur True; aus einer Datei sonst überspringen, dann gilt die Umstellung."""
+    return v if v is True else _fehler_oder_ueberspringen("Module: Kennung ungültig", gespeichert)
+
+
 def _resturlaub_frist(k: str, v, gespeichert: bool):
     """Frist des Resturlaubs als MM-TT, nie der 29.02. (die Frist gibt es jedes Jahr)."""
     if not isinstance(v, str) or not _monatstag_gueltig(v) or v == "02-29":
@@ -430,7 +443,7 @@ def _ganze_zahl(k: str, v, gespeichert: bool) -> int:
 
 # Prüfung je Feld (k, v, gespeichert) -> bereinigter Wert oder UEBERSPRINGEN; Felder ohne Eintrag sind ganze Zahlen (_ganze_zahl)
 FELD_PRUEFUNGEN = {**dict.fromkeys(AUSWAHL_FELDER, _auswahl), **dict.fromkeys(JA_NEIN_FELDER, _ja_nein),
-                   "module_aus": _module_aus, SALDO_NULL_AUS: _saldo_null_aus, "resturlaub_frist": _resturlaub_frist, "kappung_stichtag": _kappung_stichtag,
+                   "module_aus": _module_aus, SALDO_NULL_AUS: _saldo_null_aus, MONATSNACHWEIS_UMGESTELLT: _monatsnachweis_umgestellt, "resturlaub_frist": _resturlaub_frist, "kappung_stichtag": _kappung_stichtag,
                    "arbeitstage": _arbeitstage, "pausen": lambda k, v, gespeichert: _pausen(v), "regelzeit": _regelzeit_feld,
                    "feiertage_eigen": lambda k, v, gespeichert: _feiertage_eigen(v, gespeichert), "feiertage_aus": lambda k, v, gespeichert: _feiertage_aus(v, gespeichert),
                    "fasching_std": _fasching_std, "wochenstunden": _wochenstunden}
@@ -514,6 +527,39 @@ def _saldo_minus_alt(werte: dict, r: dict) -> dict:
         r["zutun_saldo_minus"] = r["zutun_saldo_grenze"]
     return r
 
+
+def _monatsnachweis_alt(werte: dict, r: dict, nur_buero: bool) -> dict:
+    """Umstellung „Monatsnachweis nur bei Nur Büro“ (16.12.2026): Gelesene Werte ohne MONATSNACHWEIS_UMGESTELLT stammen von einer älteren Fassung.
+    Eingabe: die gelesenen Werte, dieselben aufgefüllt (r, mit der Kennung aus STANDARD) und ob das gewählte Profil „Nur Büro“ ist.
+    Als „Nur Büro“ zählt auch eine Version mit dessen Homeoffice-Modus (HO_NUR_BUERO).
+    Rückgabe: r, bei alten Werten außerhalb von „Nur Büro“ mit dem Modul Monatsnachweis unter module_aus."""
+    if MONATSNACHWEIS_UMGESTELLT not in werte and not (nur_buero or r["ho_modus"] == HO_NUR_BUERO):
+        r["module_aus"] = [m for m in MODULE if m in r["module_aus"] or m == MONATSNACHWEIS]
+    return r
+
+
+def umstellung_uebernehmen(eigen: str, fremd: str) -> str:
+    """Regeln eines anderen Geräts (Sync) mit der Umstellung „Monatsnachweis nur bei Nur Büro“ der eigenen zusammenführen: Fehlt einer fremden
+    Version MONATSNACHWEIS_UMGESTELLT, trägt aber die eigene Version, die an ihrem Gültig-ab gilt, die Kennung gespeichert, bekommt die fremde
+    Kennung und Schalter Monatsnachweis (module_aus) von dort. Sonst schaltete jedes Laden das Modul wieder aus (_monatsnachweis_alt), obwohl die
+    Person es nach der einmaligen Umstellung wieder eingeschaltet hat. Eingabe: beide Regeln als gespeicherter Text (wie speichern).
+    Rückgabe: der fremde Text, angepasst oder unverändert (auch bei unlesbaren Regeln, altem Format ohne Versionen oder über KONFIG_TEXT_MAX); nie ein Fehler."""
+    try:
+        eigene = sorted((v for v in json.loads(eigen)["versionen"] if isinstance(v["ab"], str)), key=lambda v: v["ab"])
+        d = json.loads(fremd)
+        geaendert = False
+        for v in d["versionen"]:
+            werte, ab = v["werte"], v["ab"]
+            gilt = next((e["werte"] for e in reversed(eigene) if e["ab"] <= ab), eigene[0]["werte"] if eigene else {})
+            if MONATSNACHWEIS_UMGESTELLT in werte or gilt.get(MONATSNACHWEIS_UMGESTELLT) is not True or not isinstance(werte["module_aus"], list):
+                continue
+            aus = MONATSNACHWEIS in gilt["module_aus"]
+            werte["module_aus"] = [m for m in werte["module_aus"] if m != MONATSNACHWEIS] + [MONATSNACHWEIS] * aus
+            werte[MONATSNACHWEIS_UMGESTELLT] = geaendert = True
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):   # Text eines anderen Geräts, nur grob geprüft (sync._wert_meta)
+        return fremd
+    neu = json.dumps(d, ensure_ascii=False) if geaendert else fremd
+    return neu if len(neu) <= KONFIG_TEXT_MAX else fremd
 
 def sicherung_tage(werte: dict) -> int:
     """Gelb-Grenze: nach so vielen Tagen ohne Sicherung erinnert die App (Karte „Zu tun“). Eingabe: Regeln eines Tages (z. B. CFG).
@@ -945,6 +991,12 @@ def laden(db):
     Eine bestehende ohne gespeicherte Regeln hat immer mit den eingebauten gerechnet und darf nicht rückwirkend andere bekommen."""
     zuruecksetzen()
     _schalter_aufraeumen(db)
+    nur_buero = bool(NUR_BUERO) and gewaehlt(db) == NUR_BUERO
+
+    def gelesen(werte: dict) -> dict:
+        """Werte einer gespeicherten Version prüfen, auffüllen und alte Fassungen umstellen."""
+        return _monatsnachweis_alt(werte, _aufgefuellt(_gespeicherte_werte(werte)), nur_buero)
+
     roh = db.meta_lesen("konfig")
     if not roh:
         if db.ist_neu():
@@ -953,7 +1005,7 @@ def laden(db):
     try:
         d = json.loads(roh)
         if isinstance(d, dict) and "versionen" in d:
-            vs = [{"ab": _datum(v["ab"]), "werte": _aufgefuellt(_gespeicherte_werte(v["werte"]))} for v in d["versionen"]]
+            vs = [{"ab": _datum(v["ab"]), "werte": gelesen(v["werte"])} for v in d["versionen"]]
             if not any(v["ab"] == BEGINN for v in vs):
                 vs.insert(0, {"ab": BEGINN, "werte": dict(STANDARD)})
             vs.sort(key=lambda v: v["ab"])
@@ -962,7 +1014,7 @@ def laden(db):
             stand.unbekannt.update({_datum(v["ab"]): _unbekannte(v["werte"]) for v in d["versionen"]})
         elif isinstance(d, dict):
             stand = _stand()
-            stand.versionen[:] = [{"ab": BEGINN, "werte": _aufgefuellt(_gespeicherte_werte(d))}]
+            stand.versionen[:] = [{"ab": BEGINN, "werte": gelesen(d)}]
             stand.unbekannt[BEGINN] = _unbekannte(d)
     except (ValueError, KeyError, TypeError, AttributeError):  # AttributeError: Werte einer Version kein Wörterbuch
         zuruecksetzen()
@@ -970,10 +1022,19 @@ def laden(db):
     _neu_berechnen()
 
 
+KONFIG_TEXT_MAX = 200_000                                     # Zeichen der gespeicherten Regeln; längere lehnt jeder Empfänger ab (sync._wert_meta)
+REGELN_ZU_LANG = "Die Regeln sind zu umfangreich zum Speichern. Bitte ältere Regel-Versionen löschen."
+
+
 def speichern(db):
-    """Schreibt alle Versionen als JSON in die Datenbank (Tabelle meta, Schlüssel „konfig“), mit den weitergereichten Werten (UNBEKANNT)."""
+    """Schreibt alle Versionen als JSON in die Datenbank (Tabelle meta, Schlüssel „konfig“), mit den weitergereichten Werten (UNBEKANNT).
+    KonfigFehler(REGELN_ZU_LANG) über KONFIG_TEXT_MAX Zeichen: Dann ist nichts gespeichert und der Stand im Speicher wieder der der Datenbank."""
     stand = _stand()
-    db.meta_setzen("konfig", json.dumps({"versionen": [{**v, "werte": {**v["werte"], **stand.unbekannt.get(v["ab"], {})}} for v in stand.versionen]}, ensure_ascii=False))
+    text = json.dumps({"versionen": [{**v, "werte": {**v["werte"], **stand.unbekannt.get(v["ab"], {})}} for v in stand.versionen]}, ensure_ascii=False)
+    if len(text) > KONFIG_TEXT_MAX:
+        laden(db)
+        raise KonfigFehler(REGELN_ZU_LANG)
+    db.meta_setzen("konfig", text)
 
 
 # ---- Profile: Vorbelegungen für „Einstellungen“ (ein Satz Regeln, dazu wahlweise eine Akzentfarbe). Mitgelieferte Profile je in einer eigenen
@@ -1040,6 +1101,7 @@ except ImportError:
 # Reihenfolge = Reihenfolge der Vorlagen beim ersten Start (funktionen.md 6.1); „Nur Büro“ und „Nur Homeoffice“ sind ab Werk ausgeschaltet
 MITGELIEFERT = tuple(m for m in (profil_nur_zeiterfassung, profil_mit_grenze, profil_buero_homeoffice, profil_nur_buero, profil_nur_homeoffice) if m)
 PROFILE_FEST = dict(p for p in (mitgeliefert(getattr(m, "PROFIL", None)) for m in MITGELIEFERT) if p)
+NUR_BUERO = getattr(profil_nur_buero, "NAME", "")                 # Profil, in dem der Monatsnachweis ab Werk an ist ("" = Datei fehlt)
 PROFIL_WAHL = "profil_wahl"                                   # Meta-Schlüssel: beim ersten Start gewähltes Profil (je Gerät, nicht im Sync)
 WAHL_FEHLER = "Bitte eines der mitgelieferten Profile wählen"
 WAHL_SCHON = "Das Profil ist schon gewählt. Ändern geht unter Einstellungen → Module und Profile."

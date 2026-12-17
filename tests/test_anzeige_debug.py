@@ -58,7 +58,7 @@ class KachelWocheWieKarte(unittest.TestCase):
     def test_freier_tag_zaehlt_nicht(self):
         html = self.kachel(frei=True, soll_min=0, arbeit_min=0)
         self.assertIn(">13:12<", html)
-        self.assertIn("Saldo dieser Woche −02:28", text(html))
+        self.assertIn("Saldo bis heute −02:28", text(html))
         self.assertNotIn('id="gz-kw"', html)                        # kein Weiterzählen im Takt (gleitzeitLaufend, uebersichtLaufend)
         self.assertNotIn('id="gz-saldo-kw"', html)
 
@@ -70,7 +70,7 @@ class KachelWocheWieKarte(unittest.TestCase):
     def test_arbeitstag_zaehlt_weiter_mit(self):
         html = self.kachel()
         self.assertIn('id="gz-kw" data-min="792">15:12<', html)
-        self.assertIn("Saldo dieser Woche −00:28", text(html))
+        self.assertIn("Saldo bis heute −00:28", text(html))
 
     def test_gleiche_regel_wie_karte(self):
         """Kachel und Karte fragen dieselbe Funktion: frei, vor „ab“, Arbeitstag, Tag nicht in der Woche."""

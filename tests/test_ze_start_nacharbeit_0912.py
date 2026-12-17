@@ -64,8 +64,8 @@ class HilfeUndDoku(unittest.TestCase):
 
     def test_monat_knopf_unter_der_monatsuebersicht(self):
         """Der Knopf steht unter der Monatsübersicht (seit D5 in der Karte „Im Monat“ unter dem Monats-PDF im Kartenkopf), nicht im Kopf."""
-        self.assertIn("Auf der Seite Monat öffnet ihn der Knopf „Monatsnachweis“ in der Karte „Im Monat“ für den gezeigten Monat.",
-                      hilfe_text("monatsnachweis"))   # Wortstellung (Prüfrunde 3)
+        self.assertIn("Auf der Seite Monat öffnet ihn der Knopf „Monatsnachweis“ in der Karte „Im Monat“ für den gezeigten Monat;",
+                      hilfe_text("monatsnachweis"))   # Wortstellung (Prüfrunde 3); seit 16.12.2026 folgt der Vormonat über das Menü
         readme = doku("README.md")
         self.assertIn("im Kopf der Karte „Im Monat“, darunter der Knopf „Monatsnachweis“", readme)
         self.assertNotIn("Knopf „Monatsnachweis“ im Kopf", readme)

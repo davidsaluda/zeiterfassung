@@ -324,8 +324,9 @@ class GegenDatumUeberHttp(unittest.TestCase):
 def sync_abrufe(host: str) -> list:
     """Abrufe von netzSync allein (ohne netzAutomatik vorher, KEINE_ABLAGE noch false) auf dem Rechner host."""
     vorab = f"""const PLATTFORM = "browser", EIGEN = "/mobil/", location = {{hostname: {json.dumps(host)}}}, liste = [];
-let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false;
-const syncErlaubt = () => true, ohneNetz = () => false, netzFrist = () => undefined, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500;
+let netzLaeuft = false, NETZ = false, KEINE_ABLAGE = false, rueckId = null;
+const syncErlaubt = () => true, ohneNetz = () => false, netzFrist = () => undefined, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, autoLokal = () => true;
+let NETZ_NOCHMAL = false, NETZ_EIGENE = "", NETZ_LISTE = ""; const ablageAbgelaufen = () => false, ablageAbdruck = () => "", syncSymbolLaden = async () => {{}}, ABLAGE_ANMELDUNG = "x", ablageListePruefen = () => {{}}, SEITE_TAKT = 1;   // seit 16.12.2026 (Web-Sync)
 const fetch = async a => {{ liste.push(a); return {{ok: false, status: 404}}; }};"""
     teile = "\n".join(js_auszug(lesen("app.js"), n) for n in ("ABLAGE", "aufPages", "netzSync"))
     prog = f"{vorab}\n{teile}\nnetzSync().then(() => console.log(JSON.stringify(liste)));"

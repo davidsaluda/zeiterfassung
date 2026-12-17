@@ -12,6 +12,7 @@ import time
 from daten import demo
 from daten import konfig
 from daten import sync
+from daten import wecker
 from routen import anschluesse
 from ausgabe import qr
 from daten import rueckgaengig
@@ -20,10 +21,12 @@ from kern import zutun
 from routen.anschluesse import _freigabe, _oberflaeche, freigabe_an, freigabe_schalten, oberflaeche_schalten, oberflaeche_stand
 from routen.eingabe import Fehler, MIT_ADRESSE, NICHT_ZUSTAENDIG, NUR_AM_RECHNER, _text, base64_lesen, plattform
 from routen.kopplung import _KOPPEL_SCHLOSS, _kopplung, koppeln_annehmen, koppeln_starten
-from routen.ziele import ABLAGE_GERAETE, ADRESSE, ANMELDE_MAX, ablage_einrichten, eigene_ablage, github_verbinden, github_ziel, netz_ziel
+from routen.ziele import ABLAGE_GERAETE, ADRESSE, ANMELDE_MAX, ablage_einrichten, eigene_ablage, github_verbinden, github_ziel, netz_ziel, ordner_einrichten
 
 BELEGE_FALSCH = f"Belege: Liste mit höchstens {sicherung.KURZ_PRUEFEN_MAX} Dateien erwartet"
 KEINE_SYNCDATEI = "Noch keine Sync-Datei. Erst „Jetzt synchronisieren“ wählen."
+# PUT /api/abgleich mit einem dieser Felder wählt einen Speicherort (Schritt 2 der Einrichtung); dazu das Ziel, das ihn liest
+WEG_ZIELE = {"ordner": lambda h: h._ziel(), "server": lambda h: netz_ziel(h.daten_ordner), "github": lambda h: github_ziel(h.daten_ordner)}
 KURZ = 6                                                  # Kurzform der Gerätekennung auf der Karte, wie sync.andere_geraete „kurz“
 SYNC_IM_NAMEN = re.compile(r"abgleich-[0-9a-f]{16}")     # Gerätekennung im Namen einer hereingeholten Sync-Datei (Browser-Fassung)
 
@@ -43,6 +46,11 @@ def _offen_an() -> dict:
 
 WIEDERHOLEN_KENNUNG = "wiederholen"                     # Kennung der Antwort: Der Fehlschlag vergeht von selbst (auch bei „Jetzt synchronisieren“)
 NICHT_ERREICHBAR = 503                                   # Status, wenn ein Sync an einem Fehler scheitert, der von selbst vergeht (sicherung.voruebergehend)
+STAND_WARTEN = "/api/stand/warten"                       # Sofort-Sync: eine offene Seite wartet hier auf einen neuen Datenstand (wecker.warten)
+STAND_SEIT = re.compile(r"\d{1,15}")                     # seit=<Datenstand> wie „stand“ aus GET /api/abgleich
+WARTEN_UNGUELTIG = "seit: Stand erwartet"
+PLAETZE_VOLL = "Zu viele Abfragen in kurzer Zeit. Die Seite fragt später wieder."
+PLAETZE_VOLL_STATUS = 429                                # nur bei Missbrauch (wecker.MISSBRAUCH_GRENZE); volle Plätze beenden die älteste mit 200
 
 
 class SyncRouten:
@@ -52,7 +60,27 @@ class SyncRouten:
         """Bedient Methode „m“ und Pfad „p“, wenn er zu diesem Bereich gehört; sonst NICHT_ZUSTAENDIG."""
         if p == "/api/abgleich" or p.startswith("/api/abgleich/"):
             return self._sync(m, p, demo_an, db)
+        if p == STAND_WARTEN and m == "GET":
+            return self._stand_warten()
         return NICHT_ZUSTAENDIG
+
+    def _stand_warten(self) -> dict:
+        """GET /api/stand/warten?seit=<Stand> (Sofort-Sync, Entscheidung des Entwicklers 16.12.2026): antwortet, sobald der Datenstand (db.gen, wie
+        „stand“ in GET /api/abgleich) nicht mehr seit ist, sonst nach wecker.WARTE_FRIST; ohne seit sofort. -> {"stand": Datenstand}, nichts sonst.
+        Sind alle Plätze belegt, endet die älteste wartende Anfrage sofort mit 200 und ihrem Stand. Fehler 400 bei ungültigem seit, 429 nur bei
+        Missbrauch (wecker.MISSBRAUCH_GRENZE, die Seite fällt dann auf ihren Takt zurück). Bricht die Seite ab, ist ihr Platz sofort frei, ohne Antwort."""
+        seit = self._abfrage().get("seit", "")
+        if seit and not STAND_SEIT.fullmatch(seit):
+            raise Fehler(WARTEN_UNGUELTIG)
+        return {"stand": self._warten(lambda: self.db.gen, int(seit)) if seit else self.db.gen}
+
+    def _warten(self, kennzeichen, seit):
+        """wecker.warten ohne Schloss der Datenbank -> neues Kennzeichen; Fehler 429 nur bei Missbrauch (wecker.MISSBRAUCH_GRENZE). Schließt die Seite
+        die Verbindung, ConnectionAbortedError: Der Platz ist sofort frei, _bearbeiten schreibt keine Antwort mehr."""
+        stand = wecker.warten(kennzeichen, seit, lambda: wecker.getrennt(self.connection))
+        if stand is None:
+            raise Fehler(PLAETZE_VOLL, PLAETZE_VOLL_STATUS)
+        return stand
 
     def _sync_ziele(self, pruefen: bool = False, warten: float = None, melden: bool = False) -> list:
         """Alle eingetragenen Ziele des Synchronisierens dieses Geräts in fester Reihenfolge: Ordner, eigene Ablage (Freigabe), eigener Server, GitHub.
@@ -99,10 +127,11 @@ class SyncRouten:
         b = self._body()
         if self.fern and p not in ("/api/abgleich/jetzt", "/api/abgleich/entscheiden"):
             raise Fehler(NUR_AM_RECHNER, 403)
-        unerreicht, hinweis = False, ""
+        unerreicht, hinweis, dateien_da = False, "", False
         try:
             if m == "PUT" and p == "/api/abgleich":
-                self._sync_einstellen(ordner, b)
+                hinweis = self._sync_einstellen(ordner, b)
+                dateien_da = self._dateien_da([w for w in WEG_ZIELE if b.get(w)])   # nur gesetzte Werte: Leeren und Trennen fragen nichts
             elif m == "POST" and p in ("/api/abgleich/koppeln", "/api/abgleich/koppeln/annehmen"):
                 hinweis = self._sync_koppeln(ordner, p, b)
             elif m == "POST" and p == "/api/abgleich/server-abmelden" and plattform() in MIT_ADRESSE:
@@ -139,23 +168,28 @@ class SyncRouten:
             raise Fehler(str(e), NICHT_ERREICHBAR if von_selbst else 400, WIEDERHOLEN_KENNUNG if wiederholen else "")   # die Web-App versucht es nach der Staffel wieder
         self.antworten.clear()
         self.gepackt.clear()
-        return {"ok": True, **self._sync_stand(), **({"unerreicht": True} if unerreicht else {}), **({"hinweis": hinweis} if hinweis else {})}
+        return {"ok": True, **self._sync_stand(), **({"unerreicht": True} if unerreicht else {}), **({"hinweis": hinweis} if hinweis else {}),
+                **({"dateien_da": True} if dateien_da else {})}
 
-    def _sync_einstellen(self, ordner: str, b: dict) -> None:
+    def _sync_einstellen(self, ordner: str, b: dict) -> str:
         """PUT /api/abgleich: eigener Name, Automatik, Ordner, Server, GitHub, Freigabe und Oberflächen-Freigabe dieses Geräts einstellen.
         Erst prüfen, dann schalten: Jede vorhersehbar ungültige Angabe (Typ, Plattform, Passwort, Netz) scheitert, bevor etwas wirkt. Scheitert danach
         ein Schritt (GitHub, Server, belegter Anschluss), nimmt die Route alles zurück: Anschlüsse und geraet.json wie vorher, Fehler weiter.
-        Sonst stehen alle Angaben zusammen in geraet.json."""
+        Sonst stehen alle Angaben zusammen in geraet.json. -> Hinweis für die Antwort (Server ohne Sync-Passwort) oder ""."""
         neu, server = self._angaben_pruefen(b)
+        hinweis = ""
         an = {k: b[k] is True for k in ("freigabe", "oberflaeche") if k in b}
         ip = anschluesse.netz_adresse() if any(an.values()) else ""
         self._schalter_pruefen(ordner, an, ip)
         vorher, offen = sicherung.geraet_lesen(ordner), _offen_an()
+        if "ziel_ordner" in neu:                         # eine ausdrückliche Wahl „auto“ derselben Anfrage gilt vor der Vorgabe des neuen Ordners
+            neu = {**ordner_einrichten(vorher, neu["ziel_ordner"]), **neu}
         try:
             if "github" in b:                            # ein eigenes Repo bei GitHub als Speicherort (alle Fassungen); None trennt die Verbindung
                 neu.update(github_verbinden(b["github"]))
             if server:                                   # zuletzt im Netz: Scheitert danach nichts mehr außer einem Anschluss, bleibt die Anmeldung gültig
-                neu.update(ablage_einrichten(ordner, *server))
+                felder, hinweis = ablage_einrichten(ordner, *server)
+                neu = {**felder, **neu}                  # eine ausdrückliche Wahl „auto“ derselben Anfrage gilt vor der Vorgabe der neuen Adresse
             if "freigabe" in an:                         # dieses Gerät als Speicherort für die anderen (ohne eigenen Server, ohne Cloud)
                 adresse = ip if an["freigabe"] else ""
                 _anschluss_fehler(anschluesse.FREIGABE_PORT, freigabe_schalten, self.__class__, an["freigabe"], ausdruecklich=True, adresse=adresse)
@@ -168,6 +202,7 @@ class SyncRouten:
         except BaseException:
             self._einstellen_zuruecknehmen(ordner, vorher, offen, neu.keys() | an.keys() | {"oberflaeche_zugang", "oberflaeche_code_bis", "oberflaeche_handys"})
             raise
+        return hinweis
 
     def _einstellen_zuruecknehmen(self, ordner: str, vorher: dict, offen: dict, felder) -> None:
         """Nach einem Fehler in _sync_einstellen: 8793 und 8794 wieder an die Adresse von vorher (offen: Adresse oder "") und die Felder von
@@ -194,6 +229,7 @@ class SyncRouten:
             if not isinstance(b["auto"], bool):
                 raise Fehler("Automatisch synchronisieren: an oder aus")
             neu["abgleich_auto"] = b["auto"]
+            neu["sync_auto_gewaehlt"] = True         # ab jetzt gilt der Schalter, auch am Server (sync.automatisch)
         if "ordner" in b:
             if plattform() != "desktop":
                 raise Fehler("Den Ordner legt auf diesem Gerät die App fest")
@@ -350,12 +386,31 @@ class SyncRouten:
         except OSError:
             raise Fehler(sicherung.ZIEL_WEG, 503)
 
+    def _dateien_da(self, wege: list) -> bool:
+        """Liegen an einem der Speicherorte wege (Schlüssel von WEG_ZIELE) schon Sync-Dateien anderer Geräte? Für die Überschrift von Schritt 3 der
+        Einrichtung („eingeben“ statt „festlegen“), deshalb nur ohne Sync-Passwort: Mit einem fragt nichts nach. Nur ein Wahrheitswert, keine Namen;
+        ein Ziel, das fehlt, nicht antwortet oder abweist, zählt wie leer (das Speichern ist dann schon geschehen und scheitert daran nicht)."""
+        g = sicherung.geraet_lesen(self.daten_ordner)
+        if g["schluessel"]:
+            return False
+        eigene = sicherung.sync_name(g["geraet"])
+        for weg in wege:
+            try:
+                ziel = WEG_ZIELE[weg](self)
+                if ziel is not None and any(name != eigene for name in ziel.sync_namen()):
+                    return True
+            except (OSError, ValueError):
+                continue
+        return False
+
     def _sync_stand(self) -> dict:
         """Der Stand des Synchronisierens für die Oberfläche. Am Handy der freigegebenen Oberfläche nur die Grundangaben; sonst mit GitHub-Repo (nie das Token), am Desktop auch Ordner, Server und Oberflächen-Freigabe."""
         d = {"plattform": plattform(), "fern": self.fern, "stand": self.db.gen, **sync.stand(self.db, self.daten_ordner, self._ziel())}   # stand: ändert sich mit jedem Schreiben, auch durch den Sync im Hintergrund
         d["alt_tage"] = zutun.SYNC_ALT_TAGE                    # ab da nennt die Statuszeile „Länger nicht synchronisiert“, dieselbe Grenze wie „Zu tun“
         if d.get("fehler_ziele"):                             # Wolke und Seite nennen fehlgeschlagene Ziele mit dem Text von „Zu tun“ (nur Namen, nie Repo oder Pfad)
             d["fehler_text"] = zutun.sync_fehler_text(d, None)
+        if not self.fern and plattform() != "server" and self._dateien_da(["ordner"]):
+            d["dateien_da"] = True                            # nur der lokale Ordner (Android wählt ihn ohne PUT), nur dann: Form der Antwort im Golden Master
         if self.fern:                                         # das Handy an der freigegebenen Oberfläche: Eingerichtet wird am Rechner
             return {**d, "sync_eingerichtet": zutun._sync_eingerichtet(d)}
         g = sicherung.geraet_lesen(self.daten_ordner)

@@ -6,6 +6,7 @@ import os
 import threading
 import time
 import traceback
+from datetime import date
 
 MELDUNG_FRIST = 60.0                                       # Sekunden: dieselbe Meldung höchstens einmal je Frist
 UNTERDRUECKT = " ({anzahl} gleiche Meldungen seit der letzten unterdrückt)"
@@ -13,7 +14,8 @@ UNTERDRUECKT = " ({anzahl} gleiche Meldungen seit der letzten unterdrückt)"
 DEBUG_SCHALTER = "HO_DEBUG"                                # "1": Meldungstexte und volle Pfade ins Protokoll (nur zur Fehlersuche)
 TRACEBACK_KOPF = "Traceback (most recent call last):\n"
 STAPEL_ZEILE = '  File "{datei}", line {s.lineno}, in {s.name}\n'     # nur der Dateiname: der volle Pfad trüge das Benutzerverzeichnis
-KETTE = "\nAusgelöst durch: "                              # vor dem Fehler, aus dem der vorige entstand (__cause__ oder __context__)
+KETTE = "\nAusgelöst durch: "                             # vor dem Fehler, aus dem der vorige entstand (__cause__ oder __context__)
+UEBERSICHT = "{name} am {tag:%d.%m.%Y}: {zahlen}"            # Tagesübersicht eines Tageszaehlers, nur Zahlen
 
 _SCHLOSS = threading.Lock()
 _STAND = {}                                                # Schlüssel -> [Zeit der letzten Ausgabe, unterdrückte seitdem]
@@ -31,6 +33,39 @@ def melden(schluessel: str, text: str, jetzt: float = None) -> None:
         anzahl = stand[1] if stand else 0
         _STAND[schluessel] = [jetzt, 0]
     print(text + (UNTERDRUECKT.format(anzahl=anzahl) if anzahl else ""), flush=True)
+
+
+def fehler(art: str, e: BaseException, drosseln: bool = True) -> None:
+    """Meldet den Fehler e eines Schritts art mit fehler_text: „<art>: <Art und Stapel>“, gedrosselt je Schritt und Fehlerart.
+    drosseln=False für Meldungen, die je Lauf nur einmal vorkommen (Start, Tausch beim Update): Die Drosselung gälte sonst über Läufe im selben
+    Prozess hinweg und schluckte eine zweite, echte Meldung."""
+    text = f"{art}: {fehler_text(e)}"
+    if drosseln:
+        melden(f"{art} {type(e).__name__}", text)
+    else:
+        print(text, flush=True)
+
+
+class Tageszaehler:
+    """Zählt Ereignisse je Art und schreibt beim ersten Ereignis eines neuen Tages eine Zeile mit den Zahlen des Vortags (UEBERSICHT):
+    So sieht das Protokoll, ob Geräte synchronisieren, ohne eine Zeile je Anfrage und ohne Namen, Pfade oder Kennungen."""
+
+    def __init__(self, name: str, arten: tuple):
+        """name: Kopf der Zeile; arten: die gezählten Arten in der Reihenfolge der Zeile."""
+        self.name, self.arten, self.tag, self.zahlen = name, arten, None, dict.fromkeys(arten, 0)
+        self.schloss = threading.Lock()
+
+    def zaehlen(self, art: str, heute: date = None) -> None:
+        """Zählt ein Ereignis der Art art (eine aus arten) am Tag heute (Vorgabe: date.today()).
+        shortcut: die Übersicht des letzten Tages erscheint erst mit dem nächsten Ereignis; ein Zeitgeber lohnt erst, wenn das stört."""
+        heute = heute or date.today()
+        with self.schloss:
+            if self.tag != heute:
+                if self.tag is not None:
+                    zahlen = ", ".join(f"{self.zahlen[a]} {a}" for a in self.arten)
+                    print(UEBERSICHT.format(name=self.name, tag=self.tag, zahlen=zahlen), flush=True)
+                self.tag, self.zahlen = heute, dict.fromkeys(self.arten, 0)
+            self.zahlen[art] += 1
 
 
 def ausfuehrlich() -> bool:

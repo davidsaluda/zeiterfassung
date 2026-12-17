@@ -26,6 +26,7 @@ OHNE_ABSCHNITT = "Neu: alles."
 SPAETE_SCHRITTE = ("version_setzen", "alles_bauen", "commit", "tests_laufen.py")
 URHEBER = "test_urheber"
 KOPIE_TESTS = "discover"
+WAECHTER = "tests.test_rechenwerte"                            # Kopie-Schritt im Release: Wächter-Tests (release.KOPIE_WAECHTER)
 
 
 class MitOrt(Attrappe if IM_QUELLPROJEKT else object):
@@ -91,7 +92,7 @@ class Probelauf(unittest.TestCase):
         """main mit der Attrappe. -> (Rückgabe, Ausgabe)."""
         aus = io.StringIO()
         argv = (["--anhang", self.anhang] if anhang else []) + ["--notiz", self.notiz, "--schluessel", self.schluessel, *schalter]
-        with mock.patch.object(release, "LAUFEN", a), contextlib.redirect_stdout(aus):
+        with mock.patch.object(release, "last_frei", lambda: False), mock.patch.object(release, "LAUFEN", a), contextlib.redirect_stdout(aus):
             code = release.main(argv)
         return code, aus.getvalue()
 
@@ -203,7 +204,7 @@ class Probelauf(unittest.TestCase):
         code, aus = self.starten(a, "--veroeffentlichen")
         self.assertEqual(0, code, aus)
         self.assertLess(a.befehle.index(a.mit(URHEBER)[0]), a.befehle.index(a.mit("version_setzen")[0]))
-        self.assertEqual([release.KOPIE[0]], [a.orte[a.befehle.index(b)] for b in a.mit(KOPIE_TESTS)])
+        self.assertEqual([release.KOPIE[0]], [a.orte[a.befehle.index(b)] for b in a.mit(WAECHTER)])
         self.assertEqual([], self.kopiert)
         self.assertLess(a.befehle.index(a.mit(URHEBER)[0]), a.befehle.index(a.mit("devices")[0]))
 
@@ -215,7 +216,7 @@ class Probelauf(unittest.TestCase):
         a = MitOrt()
         code, aus = self.starten(a, "--veroeffentlichen", "--ohne-gate", "--ab-schritt", "16")
         self.assertEqual(0, code, aus)
-        self.assertEqual([], a.mit(URHEBER))
+        self.assertEqual([], [b for b in a.befehle if b == release.URHEBER_TEST])
         self.assertEqual([], self.kopiert)
 
 

@@ -8,4 +8,4 @@ BESCHREIBUNG = "Arbeitszeit, Urlaub und Gleitzeit. Mit Homeoffice-Grenze, Quote 
 # Grenze 80 % aus den eingebauten Regeln (die Einrichtung fragt sie ab); keine Sonderregeln für Fasching, Heiligabend und Silvester, ohne Familientage und ohne angesparten Urlaub (gilt vor allem für Beamte).
 # Akzent und Farbe leer: die Vorlage lässt die Darstellung, wie sie ist.
 PROFIL = {"name": NAME, "beschreibung": BESCHREIBUNG, "aktiv": True, "voreinstellung": False, "akzent": "", "farbe": "",
-          "werte": {"fasching_std": None, "heiligabend_frei": False, "silvester_frei": False, "module_aus": ["familientage", "angespart"]}}
+          "werte": {"fasching_std": None, "heiligabend_frei": False, "silvester_frei": False, "module_aus": ["monatsnachweis", "familientage", "angespart"]}}

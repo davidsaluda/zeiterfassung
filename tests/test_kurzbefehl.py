@@ -28,7 +28,7 @@ class KurzbefehlOberflaeche(unittest.TestCase):
         self.assertLess(self.js.index('api("GET", "/konfig")'), self.js.index('modulAn("stempel")'))
 
     def test_nur_feste_kennungen(self):
-        self.assertIn('kennung !== "gehen" && !KURZBEFEHL_ORT.has(kennung)', self.js)
+        self.assertIn("!KURZBEFEHL_AKTIONEN.includes(kennung) && !KURZBEFEHL_ORT.has(kennung)", self.js)
 
     def test_bucht_nur_wenn_die_lage_passt(self):
         """Stempeluhr aus, Gehen ohne laufende Uhr, Kommen bei laufender Uhr, Ort, den das Profil nicht kennt: keine Buchung."""

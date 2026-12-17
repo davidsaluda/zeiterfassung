@@ -96,6 +96,22 @@ export const DEMO_PLANUNG = [
   // Planen-Blatt (M3): Dezember, erster und letzter Tag getippt, Vorschau „n Arbeitstage“
   ["urlaub/planen-blatt", "urlaub", `${URLAUB_START()} ${PLAN_WAEHLEN}
     if (!document.querySelector("#pl-vorschau").innerText.includes("Arbeitstage")) throw new Error("Vorschau ohne Arbeitstage");`],
+  // Optimierung 16.12.2026 Punkt 14: Tipp auf den Titel öffnet die Monatswahl (12 Monate, Jahr ‹ ›, je mind. 44 px); der Zeitraum bleibt gewählt
+  ["urlaub/planen-monatswahl", "urlaub", `${URLAUB_START()} ${PLAN_WAEHLEN}
+    document.querySelector("#pl-titel").click(); await __ruhig();
+    const m = [...document.querySelectorAll("#pl-monate [data-monat]")]; if (m.length !== 12) throw new Error("Monatswahl ohne 12 Monate: " + m.length);
+    const k = m.find(x => x.offsetHeight < 44 || x.offsetWidth < 44); if (k) throw new Error("Monat unter 44 px: " + k.dataset.monat);
+    if (document.querySelector("#pl-titel").getAttribute("aria-expanded") !== "true") throw new Error("Titel meldet nicht aria-expanded");
+    if (document.activeElement?.getAttribute("aria-pressed") !== "true") throw new Error("Fokus nicht auf dem gezeigten Monat");
+    if (!document.querySelector("#pl-wahl").innerText.includes("bis")) throw new Error("Auswahl nach dem Öffnen weg: " + document.querySelector("#pl-wahl").innerText);`],
+  // dasselbe, dann ein Monat des Folgejahres: Wahl schließt, Titel nennt den Monat, Fokus auf dem Titel, Zeitraum bleibt
+  ["urlaub/planen-monatswahl-gewaehlt", "urlaub", `${URLAUB_START()} ${PLAN_WAEHLEN}
+    document.querySelector("#pl-titel").click(); await __ruhig();
+    document.querySelector("#pl-jahr-vor").click(); await __ruhig(); document.querySelector('#pl-monate [data-monat$="-03"]').click(); await __ruhig();
+    if (document.querySelector("#pl-monate")) throw new Error("Monatswahl bleibt offen");
+    if (!/^März [0-9]{4}$/.test(document.querySelector("#pl-titel").textContent)) throw new Error("Titel nennt den Monat nicht: " + document.querySelector("#pl-titel").textContent);
+    if (document.activeElement?.id !== "pl-titel") throw new Error("Fokus nicht auf dem Titel");
+    if (!document.querySelector("#pl-wahl").innerText.includes("bis")) throw new Error("Auswahl nach dem Monatswechsel weg");`],
   // Debugging 29.11. pdfbericht: Vorschau nennt, wie viel Urlaub danach bleibt
   ["urlaub/planen-bleiben", "urlaub", `${URLAUB_START()} ${PLAN_WAEHLEN}
     const b = document.querySelector("#pl-vorschau .pl-bleiben"); if (!b || !b.innerText.startsWith("Danach bleiben")) throw new Error("Satz „Danach bleiben“ fehlt");`],
@@ -196,11 +212,11 @@ export const DEMO_PLANUNG = [
     r.click(); await __ruhig();
     if (!(await __liste()).some(x => x.urlaub[0] === __von)) throw new Error("Rückgängig stellt den Vorschlag nicht wieder her");
     await __buchen(); document.querySelector("#planung").scrollIntoView({block: "start"});`],
-  // Auftrag 05.12.2026: Rest des Erholungsurlaubs 0 (Anspruch und Übertrag 0, Wegwerf-Daten der Demo): jeder Vorschlag mit „mehr als dein Resturlaub“, bleibt antippbar
+  // Auftrag 05.12.2026: Rest des Erholungsurlaubs 0 (Anspruch und Übertrag 0, Wegwerf-Daten der Demo): jeder Vorschlag mit „mehr als dein Rest an Erholungsurlaub“, bleibt antippbar
   ["urlaub/brueckentage-resturlaub", "urlaub", `${URLAUB_START()}
     if (await __api("PUT", "/urlaub", {jahr, anspruch: 0, uebertrag: 0, eigene_frei: window.urlaubDaten.eigene_frei}) !== 200) throw new Error("Anspruch lässt sich nicht setzen");
     zeigen(); await __ruhig(); ${BRUECKEN_KARTE}
-    const z = __karte.querySelector(":scope > .bruecke"); if (!z?.textContent.includes("mehr als dein Resturlaub") || z.tagName !== "BUTTON") throw new Error("Hinweis Resturlaub fehlt oder nicht antippbar");
+    const z = __karte.querySelector(":scope > .bruecke"); if (!z?.textContent.includes("mehr als dein Rest an Erholungsurlaub") || z.tagName !== "BUTTON") throw new Error("Hinweis Rest an Erholungsurlaub fehlt oder nicht antippbar");
     __karte.scrollIntoView({block: "start"});`],
   // Beide Module aus (seit 29.11.2026 auch das Freizeitkonto, seit 09.12.2026 die Dienstbefreiung, beide haben eine Karte unter Sondertage): nur der Reiter Urlaub
   // bleibt, darum keine Reiterleiste (aufbau.md 12)
@@ -280,6 +296,10 @@ export const DEMO_AUFGEKLAPPT = [
     const fest = [...document.querySelectorAll("body *")].filter(e => getComputedStyle(e).position === "fixed" && e.offsetHeight && e.offsetHeight < innerHeight / 2 && e.getBoundingClientRect().bottom >= innerHeight - 1);
     const oben = Math.min(innerHeight, ...fest.map(e => e.getBoundingClientRect().top)); console.log("minus-abstand", JSON.stringify({letzte, oben, innerHeight}));
     if (letzte > oben + 1) throw new Error(\`Seitenende unter der festen Leiste: \${letzte} > \${oben}\`); h.scrollIntoView({block: "center"});`]),
+  // Abnahme 16.12.2026: ein Jahr ganz vor dem Erfassungsbeginn (die Demo beginnt im Prüfjahr) zeigt auch erweitert nur den Satz: kein Rest, keine Konten, keine Planung
+  ["urlaub/vor-beginn", "urlaub", `${URLAUB_START({ansicht: "erweitert"})} jahr = heute.getFullYear() - 5; await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (document.querySelector("#inhalt #planung, #inhalt .zeile, #inhalt table")) throw new Error("Rest, Konten oder Planung vor dem Erfassungsbeginn");`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("urlaub"),

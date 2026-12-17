@@ -225,6 +225,7 @@ def befuellen(db) -> None:
     for schluessel, wert in (("familientage_2026", "1"), (RESTURLAUB_BEHALTEN.format(2026), "1"), ("buero_pro_woche", "2.5"), ("buero_pro_woche_monat", "2.0")):
         db.meta_setzen(schluessel, wert)
     db.kappung_uebernahme_setzen(2026, 5)
+    db.nachweis_kopf_setzen(demo.NACHWEIS_KOPF)                        # die Demo setzt ihn nur mit Modul Monatsnachweis (ab Werk nur bei „Nur Büro“)
     db.jahreswechsel_abhaken(2025, "steuer")
     for datum, art, felder in (("2026-11-02", "angespart", {"konto": 2025}), ("2026-11-03", regeln.SONDERURLAUB, {"notiz": "Umzug"}),
                                ("2026-11-04", regeln.KIND_KRANK, {}), ("2026-11-05", regeln.KRANK_IM_DIENST, {"ho": "2:00", "dst": "1:00"}),

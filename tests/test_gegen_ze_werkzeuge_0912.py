@@ -119,10 +119,10 @@ class ZwischenspeicherWeitergabeWiki(unittest.TestCase):
     lassen sie wieder laufen."""
 
     def setUp(self):
-        """Gerüst; erster Lauf bricht bei den Kopie-Tests ab (unittest discover in der Kopie), Nummern der Schritte gemerkt."""
+        """Gerüst; erster Lauf bricht bei den Kopie-Tests ab (Wächter-Tests in der Kopie), Nummern der Schritte gemerkt."""
         self.r = release_geruest(self)
         self.kopie = self.r.ziele[1][0]
-        code, aus = self.r.starten(tr.Attrappe({"discover": (1, "rot")}), "--veroeffentlichen")
+        code, aus = self.r.starten(tr.Attrappe({tr.WAECHTER: (1, "rot")}), "--veroeffentlichen")
         self.assertEqual(1, code, aus[-800:])
         self.weitergabe_nr = schritt_nummer(aus, "weitergabe_bauen.py " + self.kopie)
         self.aufnahme_nr = schritt_nummer(aus, "--erneuern")
@@ -144,7 +144,7 @@ class ZwischenspeicherWeitergabeWiki(unittest.TestCase):
         self.assertEqual(0, code, aus[-800:])
         self.assertEqual([], self.weitergabe_laeufe(a))
         self.assertEqual([], a.mit("--erneuern"))
-        self.assertTrue(a.mit("discover"), "Kopie-Tests müssen wieder laufen (sie waren rot)")
+        self.assertTrue(a.mit(tr.WAECHTER), "Kopie-Tests müssen wieder laufen (sie waren rot)")
 
     def test_anderer_app_stand_wiederholt_beides(self):
         """Anderer App-Stand: Weitergabe und Wiki-Aufnahme laufen wieder. Eine Änderung am App-Code ändert app_stand und den Arbeitsbaum
@@ -228,7 +228,7 @@ class GateStandBleibt(unittest.TestCase):
     def setUp(self):
         """Erster Lauf: Gate grün, Abbruch bei den Kopie-Tests; danach trägt der Arbeitsbaum die gestempelte Version (git status)."""
         self.r = release_geruest(self)
-        code, aus = self.r.starten(tr.Attrappe({"discover": (1, "rot")}), "--veroeffentlichen")
+        code, aus = self.r.starten(tr.Attrappe({tr.WAECHTER: (1, "rot")}), "--veroeffentlichen")
         self.assertEqual(1, code, aus[-800:])
         self.nummer = fortsetzen_nummer(aus)
         self.gruen_vorher = self.stand()["gruen"]
@@ -242,7 +242,7 @@ class GateStandBleibt(unittest.TestCase):
 
     def test_fortsetzen_ohne_gate_leert_den_gruenen_stand_nicht(self):
         """Nach --ab-schritt N --ohne-gate (wieder rot): Commit und alle grünen Teile wie nach dem Gate."""
-        code, aus = self.r.starten(tr.Attrappe({"discover": (1, "rot")}), "--veroeffentlichen", "--ohne-gate", "--ab-schritt", str(self.nummer))
+        code, aus = self.r.starten(tr.Attrappe({tr.WAECHTER: (1, "rot")}), "--veroeffentlichen", "--ohne-gate", "--ab-schritt", str(self.nummer))
         self.assertEqual(1, code, aus[-800:])
         stand = self.stand()
         self.assertEqual(tr.GEMERKT, stand.get("commit"))
@@ -251,7 +251,7 @@ class GateStandBleibt(unittest.TestCase):
 
     def test_gate_fortsetzen_greift_danach(self):
         """Nach dem Fortsetzen verlangt --gate-fortsetzen keinen vollen Lauf (seit dem gemerkten Commit kein App-Code geändert)."""
-        self.r.starten(tr.Attrappe({"discover": (1, "rot")}), "--veroeffentlichen", "--ohne-gate", "--ab-schritt", str(self.nummer))
+        self.r.starten(tr.Attrappe({tr.WAECHTER: (1, "rot")}), "--veroeffentlichen", "--ohne-gate", "--ab-schritt", str(self.nummer))
         self.r.git.status = []
         a = tr.Attrappe()
         code, aus = self.r.starten(a, "--gate-fortsetzen")

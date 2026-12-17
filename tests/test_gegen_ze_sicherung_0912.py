@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import http.client
 from datetime import date, datetime, time, timedelta
 
@@ -572,16 +573,20 @@ class PauseImStandDesDienstes(unittest.TestCase):
 
 
 class SyncFormatBleibt(unittest.TestCase):
-    """U21 ohne Änderung des Sync-Formats: Was ein Gerät nach „Pause“ abgibt, gleicht dem nach „Gehen“ (grün vor und nach dem Umbau)."""
+    """U21: Was ein Gerät nach „Pause“ abgibt, gleicht dem nach „Gehen“; seit Sync-Format 13 (16.12.2026) kommt nur der Pause-Merker dazu,
+    damit „Weiter“ auf jedem Gerät erscheint."""
 
     def saetze(self, als_pause) -> list:
         """(art, schluessel, wert) aller Sätze des Sync-Pakets nach einem Tag mit Pause bzw. Gehen um 12:00."""
         db = neue_db(self)
-        buchen(db, date(2026, 12, 9), "08:00", "12:00", als_pause)
+        with mock.patch.object(stempel, "neue_kennung", return_value="0" * 16):   # die Kennung der Uhr ist Zufall je Kommen
+            buchen(db, date(2026, 12, 9), "08:00", "12:00", als_pause)
         return [(s["art"], s["schluessel"], s["wert"]) for s in json.loads(sync.paket(db))["saetze"]]
 
     def test_saetze_gleich_mit_und_ohne_pause(self):
-        self.assertEqual(self.saetze(True), self.saetze(None))
+        mit_pause = self.saetze(True)
+        self.assertEqual([s for s in mit_pause if s[1] != stempel.PAUSE_META], self.saetze(None))
+        self.assertIn(stempel.PAUSE_META, [s[1] for s in mit_pause])
 
     def test_paket_kennt_keinen_pausenmerker(self):
         self.assertNotIn("als_pause", json.dumps(json.loads(sync.paket(neue_db(self)))))

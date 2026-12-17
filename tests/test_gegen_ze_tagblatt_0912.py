@@ -100,6 +100,7 @@ class Dienst:
         for d in offen[:-(FEHLEN_ANZAHL + 1)]:              # einer mehr offen: den letzten meldet „stempel-vergessen“, nicht die Karte der fehlenden Tage
             self.speichern({"datum": d.isoformat(), "art": "", "ho": "8:00"})
         vergessen = zutun.vergessener_tag(self.db, heute)
+        self.vergessen = vergessen.isoformat() if vergessen else None
         self.fehlend = [d.isoformat() for d in zutun.fehlende_tage(self.db, heute) if d != vergessen]
 
     def speichern(self, tag: dict) -> None:
@@ -672,10 +673,12 @@ class U3NaechsterTag(unittest.TestCase):
             self.assertIsNotNone(dienst().tag(iso), f"{iso} nicht gespeichert")
 
     def test_letzter_tag_ohne_knopf(self):
-        """Am letzten fehlenden Tag gibt es den Knopf nicht mehr."""
+        """Am letzten Tag aus „Zu tun“ führt der Knopf nur noch zum Tag, den „Gehen vergessen“ meldet: Das Blatt bietet seit 16.12.2026 jeden
+        Tag ohne Eintrag an (GET /api/zutun/fehlend), die Karte nennt ihn nicht. Ohne solchen Tag gibt es den Knopf nicht mehr."""
         s = self.m["schritte"]
         self.assertEqual(len(s), FEHLEN_ANZAHL, f"Schritte {[x['knoepfe'] for x in s]}")
-        self.assertIsNone(self.knopf(s[-1]), s[-1]["knoepfe"])
+        erwartet = f"{KNOPF_NAECHSTER} (noch 1)" if dienst().vergessen else None
+        self.assertEqual(self.knopf(s[-1]), erwartet, s[-1]["knoepfe"])
 
     def test_fehler_bleibt_im_blatt(self):
         """Zweiter Tag mit Stunden „25:99“: Blatt bleibt beim selben Tag, Eingabe bleibt, Meldung sichtbar."""

@@ -11,9 +11,9 @@ const MODUL_GRUPPEN = [["Live-Stand", ["zutun"]], ["Zeit", ["woche", "monat", "s
 const DATEIFORMATE_TEXT = "Schaltet die Formate unter „Export“ und im Monatsnachweis. Ohne ein Format fehlt nur dessen Knopf, die Daten bleiben.";
 // Voreinstellungen (U9): welche Module sie abschalten. Nur Ansichten und Dateiformate, nie ein Modul mit gezählten oder geplanten Einträgen
 // (Zeit, Abwesenheit samt Urlaubsplanung). Profile bleiben davon unabhängig.
-const MODUL_VORLAGEN = {Einfach: ["horest", "nachweis", "ex_office", "ex_daten", "ex_kalender"], "Üblich": ["ex_kalender"], Alles: []};
+const MODUL_VORLAGEN = {Einfach: ["horest", "nachweis", "monatsnachweis", "ex_office", "ex_daten", "ex_kalender"], "Üblich": ["monatsnachweis", "ex_kalender"], Alles: []};   // Monatsnachweis ab Werk nur bei „Nur Büro“ (16.12.2026)
 // Die Voreinstellungen fragen den Homeoffice-Modus nicht ab (Prüfbefund 10.12.2026); was zum Modus passt, stellt ein Profil wieder ein.
-const VORLAGE_HO_TEXT = "Die Voreinstellung schaltet auch die Homeoffice-Seiten. Passend zu deinem Homeoffice-Modus stellt sie ein Profil unter „Vorbelegung (Profile)“ wieder ein. Umgekehrt setzt auch ein Profil die Module: „Büro + Homeoffice“ schaltet wieder alles ein, „Nur Büro“ und „Nur Homeoffice“ blenden nicht Gebrauchtes aus.";
+const VORLAGE_HO_TEXT = "Die Voreinstellung schaltet auch die Homeoffice-Seiten. Passend zu deinem Homeoffice-Modus stellt sie ein Profil unter „Vorbelegung (Profile)“ wieder ein. Umgekehrt setzt auch ein Profil die Module: „Büro + Homeoffice“ schaltet wieder alles außer dem Monatsnachweis ein, „Nur Büro“ und „Nur Homeoffice“ blenden nicht Gebrauchtes aus.";
 // Was nur für Sicherung und Synchronisieren gilt, steht in ihrer Gruppe „Daten“ statt vor der Bedienung (D33)
 const DATEN_TEXT = "Die Auswahl wird auch synchronisiert. Ohne „Sicherung“ erinnert die App auch nicht mehr ans Sichern. Ist „Synchronisieren“ aus, synchronisiert dieses Gerät nicht mehr: nicht von Hand, nicht automatisch und nicht als Speicherort für andere. „Synchronisieren“ gilt als einziges Modul nur für das Gerät, an dem du es schaltest. Beim Abschalten meldet sich das Gerät mit einem letzten Synchronisieren ab. Die anderen zählen mit: Solange noch mindestens zwei Geräte synchronisieren, geht das Synchronisieren dort weiter. Ist ein Gerät allein übrig, schaltet es das Synchronisieren von selbst ab.";
 const MODUL_SYNC = "abgleich";
@@ -130,7 +130,7 @@ const WERK_ANDERE = "Die anderen Geräte behalten ihre Einträge. Verbindest du 
 // Karte „Werkseinstellungen“ (ganz unten, Festlegung A9); nicht in der Demo und nicht über die freigegebene Oberfläche.
 function werkKarte() {
   return `${(DEMO && DEMO.aktiv) || FERN ? "" : `<div class="card"><h2>Werkseinstellungen</h2>
-    <p class="hinweis">Setzt die App auf Anfang. ${WERK_TEXT} ${WERK_ANDERE} Danach gelten wieder die Regeln der Voreinstellung und alle Module.</p>
+    <p class="hinweis">Setzt die App auf Anfang. ${WERK_TEXT} ${WERK_ANDERE} Danach gelten wieder die Regeln der Voreinstellung und alle Module außer dem Monatsnachweis.</p>
     <div id="ws-fehler"></div><div class="knoepfe"><button class="gef" ${kl("werkseinstellungen")}>Alles zurücksetzen</button></div></div>`}`;
 }
 // Setzt die App nach Rückfrage auf Werkseinstellungen (löscht Einträge und Einstellungen; den Stand davor sichert die App). Während der Server arbeitet,

@@ -254,8 +254,20 @@ def faelle():
     return [(name, c, dunkel) for name, c in AKZENTE.items() for dunkel in (False, True)]
 
 
+class EinmalGemessen:
+    """Beimischung für die Testklassen, die die Aufnahmen aller Fälle teilen: setUpClass nimmt sie einmal auf. Wer nicht nur von TestCase
+    erbt, bleibt in tests_laufen mit allen Methoden in einem Prozess; einzeln gestartet nähme jede Methode alle Fälle neu auf (Messung 16.12.2026: 64 s je Methode)."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Nimmt die Messseite für alle Fälle auf (gemerkt in messen)."""
+        super().setUpClass()
+        for farbe, _, dunkel in faelle():
+            messen(farbe, dunkel)
+
+
 @MIT_CHROME
-class VerlaufImErstenBildschirm(unittest.TestCase):
+class VerlaufImErstenBildschirm(EinmalGemessen, unittest.TestCase):
     """Der Verlauf ist im ersten Bildschirm klar erkennbar: jeder Akzent, Hell und Dunkel, Handy und Web, kurze und lange Seite."""
 
     def pruefe(self, name: str):
@@ -291,7 +303,7 @@ class VerlaufImErstenBildschirm(unittest.TestCase):
 
 
 @MIT_CHROME
-class KeineKante(unittest.TestCase):
+class KeineKante(EinmalGemessen, unittest.TestCase):
     """Nach dem ersten Bildschirm keine sichtbare Kante: gerollte lange Seite und Ganzseitenbild (Fenster auf Seitenhöhe), senkrechte Spalten."""
 
     def pruefe(self, hg: str, name: str):
@@ -342,7 +354,7 @@ class KontrastRechnungGilt(unittest.TestCase):
 
 
 @MIT_CHROME
-class VorschauKachel(unittest.TestCase):
+class VorschauKachel(EinmalGemessen, unittest.TestCase):
     """Einstellungen › Aussehen: die Kachel .hg-probe zeigt den Verlauf (wie der erste Bildschirm), Aurora und Uni wie bisher."""
 
     def kachel(self, farbe: str, dunkel: bool, hg: str) -> list:
@@ -365,7 +377,7 @@ class VorschauKachel(unittest.TestCase):
 
 
 @MIT_CHROME
-class AuroraUndUni(unittest.TestCase):
+class AuroraUndUni(EinmalGemessen, unittest.TestCase):
     """Aurora und Uni nur mitgeprüft: Aurora bleibt im ersten Bildschirm sichtbar, Uni einfarbig, auch auf langen Seiten."""
 
     def test_aurora_sichtbar(self):

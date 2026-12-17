@@ -11,7 +11,7 @@ import socket
 import threading
 import time
 
-from daten import sicherung
+from daten import protokoll, sicherung
 from routen.eingabe import Fehler, MIT_ADRESSE, plattform
 
 ABLAGE_GERAETE = 20                                          # so viele Sync-Dateien nimmt die Ablage des Servers höchstens an
@@ -264,39 +264,80 @@ def ablage_des_servers(daten: str):
     return sicherung.OrdnerZiel(ordner, "lokal")
 
 
+def ordner_einrichten(g: dict, pfad: str) -> dict:
+    """Felder für geraet.json zum Ordner pfad (g: Gerätedatei vorher). Ein neu eingetragener Ordner schaltet „Automatisch synchronisieren“ ein
+    wie Server und GitHub (eingetragen heißt: synchronisiert von selbst; Abnahme 16.12.2026); hat die Person den Schalter schon selbst bedient
+    (sync_auto_gewaehlt), gilt ihre Wahl. Derselbe oder ein leerer Ordner lässt die Automatik, wie sie ist."""
+    neu = pfad and pfad != g["ziel_ordner"] and not g["sync_auto_gewaehlt"]
+    return {"ziel_ordner": pfad, **({"abgleich_auto": True} if neu else {})}
+
+
+ORDNER_BESTAND_MERKER = "ordner_auto_umgestellt"   # geraet.json: die Einmal-Regel für den Bestand ist gelaufen
+
+
+def ordner_bestand_umstellen(daten: str, ordner: str | None = None) -> None:
+    """Beim ersten Start nach der Regel aus ordner_einrichten: Ein schon vorher gewählter Ordner (ordner; None: ziel_ordner aus geraet.json wie am
+    Desktop; Android gibt den Übergabe-Ordner der Hülle oder "") schaltet „Automatisch synchronisieren“ einmal ein wie eine neue Wahl; bewusst bedient bleibt aus.
+    Der Merker gilt danach immer, auch ohne Ordner, sonst zählte ein neues Gerät später als Bestand. Fehler beim Lesen oder Schreiben halten
+    den Start nicht auf; dann läuft die Regel beim nächsten Start."""
+    try:
+        g = sicherung.geraet_lesen(daten)
+        if g[ORDNER_BESTAND_MERKER]:
+            return
+        auto = ordner_einrichten({**g, "ziel_ordner": ""}, g["ziel_ordner"] if ordner is None else ordner).get("abgleich_auto")
+        sicherung.geraet_aendern(daten, **{ORDNER_BESTAND_MERKER: True}, **({"abgleich_auto": True} if auto else {}))
+    except OSError as e:
+        protokoll.melden("ordner_bestand " + type(e).__name__, f"Automatik für den Ordner-Bestand: {protokoll.fehler_text(e)}")
+
+
 def adresse_vervollstaendigen(adresse: str) -> str:
     """Server-Adresse ohne Schrägstrich am Ende; ohne Schema (nur Name oder IP) gilt https, weil Anmeldung und Schlüssel nur dort erlaubt sind."""
     adresse = adresse.strip().rstrip("/")
     return adresse if not adresse or "://" in adresse else "https://" + adresse
 
 
-def ablage_einrichten(daten: str, adresse: str, benutzer: str = "", passwort: str = "") -> dict:
-    """Prüft die Server-Adresse und gibt die Felder für geraet.json zurück. Verlangt der Anmeldedienst davor eine Anmeldung, meldet sich dieses Gerät
-    mit Benutzername oder E-Mail und Passwort an (POST /anmeldedienst/geraet) und merkt sich nur den Geräte-Schlüssel; das Passwort wird verworfen.
-    Ein gültiger Schlüssel für dieselbe Adresse bleibt. Fehler: Fehler mit Text für die Person (nie Schlüssel oder Passwort)."""
+# Gleich beim Speichern der Adresse statt erst als Fehler des nächsten Laufs (Abnahme 16.12.2026): Die Liste des Servers kündigt ohne Passwort nichts an
+SERVER_OHNE_SYNC_PASSWORT = ("Gespeichert. Auf dem Server ist aber noch kein Sync-Passwort festgelegt: Bitte dort in der Zeiterfassung unter "
+                             "Synchronisieren dasselbe Passwort festlegen wie hier.")
+
+
+def ablage_einrichten(daten: str, adresse: str, benutzer: str = "", passwort: str = "") -> tuple:
+    """Prüft die Server-Adresse -> (Felder für geraet.json, Hinweis für die Antwort). Verlangt der Anmeldedienst davor eine Anmeldung, meldet sich
+    dieses Gerät mit Benutzername oder E-Mail und Passwort an (POST /anmeldedienst/geraet) und merkt sich nur den Geräte-Schlüssel; das Passwort
+    wird verworfen. Ein gültiger Schlüssel für dieselbe Adresse bleibt. Eine neue Adresse schaltet „Automatisch synchronisieren“ ein wie GitHub
+    (eingetragen heißt: synchronisiert von selbst); dieselbe Adresse noch einmal lässt die Wahl der Person. Hinweis SERVER_OHNE_SYNC_PASSWORT, wenn
+    die Liste des Servers kein Sync-Passwort ankündigt, sonst "". Fehler: Fehler mit Text für die Person (nie Schlüssel oder Passwort)."""
     adresse = adresse_vervollstaendigen(adresse)
     if not adresse:
-        return {"ablage_adresse": ""}
+        return {"ablage_adresse": ""}, ""
     g = sicherung.geraet_lesen(daten)
+    felder, hinweis = _ablage_anmelden(g, adresse, benutzer, passwort)
+    return {**felder, **({"abgleich_auto": True} if adresse != g["ablage_adresse"] else {})}, hinweis
+
+
+def _ablage_anmelden(g: dict, adresse: str, benutzer: str, passwort: str) -> tuple:
+    """Prüft die Server-Adresse (g: Gerätedatei) und meldet das Gerät wenn nötig am Anmeldedienst an. -> (Felder der Ablage für geraet.json,
+    Hinweis). Fehler wie ablage_einrichten."""
     alt = g["ablage_schluessel"] if g["ablage_adresse"] == adresse else ""
     ziel = sicherung.NetzZiel(adresse, schluessel=alt)
     try:                                                     # jetzt prüfen: Später gilt „nicht erreichbar“ als „unterwegs“ und bleibt stumm
         try:
             ziel.sync_namen()
-            return {"ablage_adresse": adresse, "ablage_schluessel": alt, "ablage_geraet": g["ablage_geraet"] if alt else "", "ablage_fehler": ""}
+            felder = {"ablage_adresse": adresse, "ablage_schluessel": alt, "ablage_geraet": g["ablage_geraet"] if alt else "", "ablage_fehler": ""}
         except sicherung.AnmeldeFehler as e:
             if e.grund not in sicherung.ANMELDUNG_RUHT or not (benutzer and passwort):
                 raise
-        if not sicherung.bearer_erlaubt(adresse):
-            raise Fehler(sicherung.NUR_HTTPS)
-        name = f"{plattform()} {socket.gethostname()}"[:sicherung.GERAETE_NAME_MAX]
-        ziel.schluessel = ziel.anmelden(benutzer, passwort, name)
-        ziel.sync_namen()
+            if not sicherung.bearer_erlaubt(adresse):
+                raise Fehler(sicherung.NUR_HTTPS)
+            name = f"{plattform()} {socket.gethostname()}"[:sicherung.GERAETE_NAME_MAX]
+            ziel.schluessel = ziel.anmelden(benutzer, passwort, name)
+            ziel.sync_namen()
+            felder = {"ablage_adresse": adresse, "ablage_schluessel": ziel.schluessel, "ablage_geraet": name, "ablage_fehler": ""}
     except (sicherung.NurIpFehler, sicherung.AnmeldeFehler) as e:
         raise Fehler(str(e))
     except OSError:
         raise Fehler(NICHT_ERREICHBAR)
-    return {"ablage_adresse": adresse, "ablage_schluessel": ziel.schluessel, "ablage_geraet": name, "ablage_fehler": ""}
+    return felder, "" if ziel.ankuendigung else SERVER_OHNE_SYNC_PASSWORT
 
 
 def netz_ziel(daten: str, warten: float = None, melden: bool = False):

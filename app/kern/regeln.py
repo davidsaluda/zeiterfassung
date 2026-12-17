@@ -681,7 +681,7 @@ def zeitraeume_bilden(tage, unterbricht) -> list:
     return gruppen
 
 
-def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None, start=None) -> dict:
+def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None, start=None, soll_ab=None) -> dict:
     """Auswertung für einen Zeitraum. 'tage' sind die eingetragenen Tage (beliebig viele, werden gefiltert).
     stichtag: ab diesem Tag zählen Soll-Tage ohne Zeiteintrag und ohne „Krank im Dienst“ als noch geplante Arbeitszeit (Standard: heute); er wählt auch die HO-Grenze (ho_grenze_zeitraum).
     ist_min (HO + Büro) ist die Basis der Quote; ist_soll_min = ist_min + aufgefuellt_min + befreit_min ist das Ist neben dem Soll (R3, Dienstbefreiung).
@@ -689,7 +689,9 @@ def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None
     sonderurlaub und kind_krank zählen nur an Arbeitstagen laut Abschnitt (R5), krank_dienst nur an Soll-Tagen (K6), Urlaub und Gleittage nach der Zählregel Werktag.
     ab (R6, „Erfassung gültig ab“): Einträge und Kalendertage vor ab zählen nicht (kein Soll, keine Tage). start (Startwerte, nur für Jahressummen
     im Jahr von ab): Start-HO und Start-Büro kommen zu ho_min und dst_min (also in Quote und Ist), Start-Urlaub, -Gleittage, -Kranktage und
-    -Kind krank zu den Zählern; HO- und Büro-Tage zählen nur erfasste Tage. Im Ergebnis zusätzlich krank_start und start (Wörterbuch oder None)."""
+    -Kind krank zu den Zählern; HO- und Büro-Tage zählen nur erfasste Tage. Im Ergebnis zusätzlich krank_start und start (Wörterbuch oder None).
+    soll_ab (Beginn des Gleitzeit-Kontos, woche.konto_beginn): soll_tage und soll_min zählen erst ab diesem Tag, wie das Soll der Tageszeilen;
+    alle anderen Zähler, Quote und geplante Zeit bleiben (Abnahme 16.12.2026)."""
     stichtag = stichtag or date.today()
     gr = ho_grenze_zeitraum(von, bis, stichtag)
     if ab is not None:
@@ -714,13 +716,14 @@ def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None
             r["krank"] += 1
             r["krank_attest"] += art == KRANK_ATTEST
         if ist_soll_tag(d, eigene, abschnitte):
-            r["soll_tage"] += 1
+            vor_soll = soll_ab is not None and d < soll_ab
+            r["soll_tage"] += not vor_soll
             r["sonderurlaub"] += art == SONDERURLAUB                  # nur an Arbeitstagen laut Abschnitt (R5)
             r["kind_krank"] += art == KIND_KRANK
             r["dienstbefreiung"] += art == DIENSTBEFREIUNG
             r["krank_dienst"] += art == KRANK_IM_DIENST               # wie die Auffüllung nur an Soll-Tagen (K6)
             if art not in ABWESEND:
-                r["soll_min"] += tagessoll_min(d, abschnitte)
+                r["soll_min"] += 0 if vor_soll else tagessoll_min(d, abschnitte)
                 if d >= stichtag and not (t and (t.ho or t.dst or art == KRANK_IM_DIENST)):
                     r["geplant_min"] += max(0, tagessoll_min(d, abschnitte) - (t.befreit if t else 0))   # noch nicht gearbeitet, aber Soll
         r["aufgefuellt_min"] += aufgefuellt_min(d, t, eigene, abschnitte)

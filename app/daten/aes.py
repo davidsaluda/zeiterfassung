@@ -30,8 +30,9 @@ class Fehlt(RuntimeError):
     """Auf diesem Gerät fehlt AES oder PBKDF2 (weder OpenSSL noch pycryptodome)."""
 
 
-def _kandidaten():
-    """Wo OpenSSL liegen kann: neben dem Modul, mit dem hashlib rechnet (Windows, gepackte Desktop-App), oder als dessen Abhängigkeit (Server im Container, Android)."""
+def _mitgeliefert():
+    """Feste Orte von OpenSSL ohne Suchpfad: neben dem Modul, mit dem hashlib rechnet (Windows, gepackte Desktop-App), oder als dessen
+    Abhängigkeit (Server im Container, Android), sonst das laufende Programm selbst (OpenSSL fest eingebaut)."""
     try:
         import _hashlib
         pfad = getattr(_hashlib, "__file__", "") or ""
@@ -41,17 +42,22 @@ def _kandidaten():
         yield from sorted(glob.glob(os.path.join(os.path.dirname(pfad), "libcrypto*.dll")), reverse=True)
     elif pfad:
         yield pfad
+    if os.name != "nt":
+        yield None
+
+
+def _kandidaten():
+    """Wo OpenSSL liegen kann: erst die festen Orte (_mitgeliefert), zuletzt die Suche des Systems (ctypes.util.find_library)."""
+    yield from _mitgeliefert()
     name = ctypes.util.find_library("crypto")
     if name:
         yield name
-    if os.name != "nt":
-        yield None                                         # das laufende Programm selbst (OpenSSL fest eingebaut)
 
 
-def _laden(funktionen=_FUNKTIONEN, einrichten=None):
+def _laden(funktionen=_FUNKTIONEN, einrichten=None, kandidaten=None):
     """Sucht eine OpenSSL-Bibliothek mit allen „funktionen“ und richtet sie mit „einrichten“ ein (Vorgabe: AES, _einrichten; signatur.py nutzt
-    dasselbe Suchen für Ed25519). Gibt sie zurück oder None."""
-    for kandidat in _kandidaten():
+    dasselbe für Ed25519, aber nur an festen Orten: kandidaten=_mitgeliefert). Gibt sie zurück oder None."""
+    for kandidat in (kandidaten or _kandidaten)():
         try:
             lib = ctypes.CDLL(kandidat)
             if all(hasattr(lib, f) for f in funktionen):

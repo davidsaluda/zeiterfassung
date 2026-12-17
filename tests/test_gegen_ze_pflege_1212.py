@@ -245,7 +245,7 @@ class SignaturSchluesselOhneUmgebung(unittest.TestCase):
             release.signatur_schluessel_pruefen()
             release.signaturen_schreiben(VERSION, [self.datei])
         with open(self.datei + ".sig", "rb") as f:
-            sig = update._sig_lesen(f.read())
+            sig, _ = update._sig_lesen(f.read())
         self.assertTrue(signatur.pruefen(update.PRUEF_OEFFENTLICH, sig, update.nachricht(VERSION, os.path.basename(self.datei), update._sha256(self.datei))))
 
     def test_umgebung_geht_vor(self):

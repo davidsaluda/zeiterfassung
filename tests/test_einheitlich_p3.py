@@ -172,7 +172,7 @@ class WertZeilen(unittest.TestCase):
     def test_steuer_leitzahl_neutral(self):
         """D21: Quote und Erholungsurlaub der Seite Steuer haben keinen Ampelstatus, die Leitzahl steht neutral statt immer grün."""
         html = node_auswertung("seiten/steuer.js", "seiteSteuer()", {"GET /steuer/2026": STEUER})
-        self.assertIn('<div class="spiel-kern neutral"><span>HO-Quote im Jahr</span>', html)
+        self.assertIn('<div class="spiel-kern neutral"><span>HO-Quote</span>', html)
         self.assertNotIn('<div class="spiel-kern">', html)
         css = webtext.lesen("grundlage.css")
         self.assertIn(".spiel-kern.neutral{background:linear-gradient(var(--frei),var(--frei))var(--card-fest)}.spiel-kern.neutral>b{color:var(--tx)}", css)

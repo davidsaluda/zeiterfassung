@@ -62,9 +62,12 @@ ERLAUBTE_KANTEN = {
     ("zutun", "sicherung"): "Hinweis auf eine fällige Sicherung",
     ("zutun", "update"): "Hinweis auf eine neuere Version",
     ("zutun", "stempel"): "Hinweis auf einen Tag neben der laufenden Stempeluhr (nach Synchronisieren, Plan 08.12.2026 A1)",
+    ("zutun", "db_schema"): "Meta-Schlüssel und Kennungsform der Merker „Später“ und „Nicht mehr zeigen“, dieselben wie beim Prüfen der Sync-Sätze (16.12.2026)",
     ("eintraege_pruefen", "stempel"): "Befund: Tag neben der laufenden Stempeluhr (gemeinsame Prüfung stempel.uhr_schnitt)",
     ("rueckgaengig", "regeln"): "Tag des Stands davor für stempel.eintraege: Rückgängig prüft die Einträge, die nach dem Zurücksetzen gelten",
     ("db", "regeln"): "Arten und Prüfregeln beim Speichern",
+    ("db_pruefung", "regeln"): "Arten und Grenzen beim Prüfen einer Sicherung (aus db.py geteilt, 16.12.2026)",
+    ("db_schema", "regeln"): "Notizen beim Umstellen alter Daten bereinigen (aus db.py geteilt, 16.12.2026)",
     ("sync", "regeln"): "Arten und Prüfregeln für eingehende Einträge",       # heute sync.py, ab Runde 1.5 sync.py
     ("sync", "zeit"): "Minuten als HH:MM in Konflikttexten (fmt_hhmm statt eigener Kopie, Fund F16)",
     ("db", "urlaub"): "Urlaubskonto und Vorgabe",

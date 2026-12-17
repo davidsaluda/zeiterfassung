@@ -40,7 +40,7 @@ export const DEMO = [
     if (document.querySelector("#s-zeitraum [aria-pressed=true]")?.textContent.replace(/\\s+/g, " ") !== "Letzte 12 Monate") throw new Error("Vorgabe ist nicht „Letzte 12 Monate“");
     if (knoepfe.some(b => b.getBoundingClientRect().height < 44)) throw new Error("Schnellwahl unter 44 px");
     __k("Alle Jahre"); await __ruhig();
-    if (document.querySelector("#s-von").value !== "1970-01-01" || document.querySelector("#s-bis").value !== "2200-12-31") throw new Error("Alle Jahre setzt den Zeitraum nicht");
+    if (document.querySelector("#s-von").value !== "" || document.querySelector("#s-bis").value !== "") throw new Error("Alle Jahre lässt Von und Bis nicht leer");
     if (document.querySelectorAll("#s-ergebnis .tag[data-d]").length !== 3) throw new Error("Wechsel des Zeitraums sucht nicht von selbst");`, {fokus: true}],
   // U8: Leermeldung nennt den Zeitraum und bietet „In allen Jahren suchen“
   ["suche/keine-treffer-zeitraum", "suche", `${SUCHE_ALS({anzahl: 0, mehr: false, treffer: []})} __k("Dieses Jahr"); await __ruhig();
@@ -48,7 +48,7 @@ export const DEMO = [
     if (!leer?.innerText.includes("01.01." + j) || !leer.innerText.includes("31.12." + j)) throw new Error("Leermeldung ohne Zeitraum: " + leer?.innerText);
     location.hash = "#/monat"; await __ruhig(); location.hash = "#/suche"; await __ruhig();   // gemerktes Ergebnis nach Weg und Zurück: Knopf muss weiter wirken
     __k("In allen Jahren suchen"); await __ruhig();
-    if (document.querySelector("#s-von").value !== "1970-01-01") throw new Error("„In allen Jahren suchen“ setzt den Zeitraum nicht");
+    if (document.querySelector("#s-von").value !== "" || document.querySelector("#s-zeitraum [aria-pressed=true]")?.dataset.v !== "alle") throw new Error("„In allen Jahren suchen“ setzt den Zeitraum nicht");
     if (document.querySelector("#s-ergebnis .card.leer button")) throw new Error("Knopf bleibt, obwohl schon alle Jahre durchsucht sind");`],
   // U8: Tippen sucht nach kurzer Pause von selbst, Art und Ort ebenso
   ["suche/tippen", "suche", `${SUCHE_ALS(TREFFER)} const f = document.querySelector("#s-text"); f.value = "Nacht"; f.dispatchEvent(new Event("input", {bubbles: true}));

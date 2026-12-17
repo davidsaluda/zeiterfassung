@@ -134,11 +134,11 @@ class PauseUmMitternacht(MitDienst):
         self.assertEqual(self.gut("GET", "/api/stempel").get("pause"), {"datum": "2026-12-31", "seit": "23:59", "art": "dst"})
 
 
-class MerkerNurAufDiesemGeraet(unittest.TestCase):
-    """Ohne Änderung des Sync-Formats: Der Schlüssel des Merkers ist kein Sync-Schlüssel."""
+class MerkerWandertMit(unittest.TestCase):
+    """Seit Sync-Format 13 (16.12.2026) ist der Merker ein Sync-Schlüssel: „Weiter“ erscheint auf jedem Gerät (tests/test_sync_uhr.py)."""
 
-    def test_kein_sync_schluessel(self):
-        self.assertIsNone(SYNC_META.fullmatch(stempel.PAUSE_META))
+    def test_sync_schluessel(self):
+        self.assertIsNotNone(SYNC_META.fullmatch(stempel.PAUSE_META))
 
 
 def plus(stempel_daten, gesehen: str, heute: str) -> dict:

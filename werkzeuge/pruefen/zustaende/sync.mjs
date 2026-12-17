@@ -8,11 +8,14 @@ export const LEER_PASSWORT = [
   ["leer/sync-passwort-zu-kurz", "sync", `__f("#sync-pw1", "kurz"); __f("#sync-pw2", "kurz"); __k("Passwort festlegen"); await __ruhig();
     if (document.activeElement !== document.querySelector("#sync-pw1")) throw new Error("Fokus nach dem Fehler nicht im Passwortfeld");`],
   ["leer/sync-passwort-gesetzt", "sync", `__f("#sync-pw1", "${PW}"); __f("#sync-pw2", "${PW}"); __k("Passwort festlegen");`, {fokus: true}],
-  ["leer/sync-passwort-feld-fokus", "sync", `document.querySelector("#sync-pw").focus();`, {fokus: true, vorher: PASSWORT}],
-  ["leer/sync-passwort-neu-offen", "sync", `__k("Passwort neu festlegen");`, {vorher: PASSWORT}],
-  ["leer/sync-passwort-neu-zu-kurz", "sync", `__k("Passwort neu festlegen"); __f("#sync-pw1", "kurz"); __f("#sync-pw2", "kurz"); __k("Neues Passwort festlegen");`, {vorher: PASSWORT}],
+  // Mit Passwort gleicht der Dienst nach einiger Zeit selbst ab: Stand „Noch nicht synchronisiert“ vor dem Bild selbst festlegen (Fund 16.12.2026)
+  ["leer/sync-passwort-feld-fokus", "sync", `${SYNC_ALS({letzter: null})} await __ruhig(); document.querySelector("#sync-pw").focus();`, {fokus: true, vorher: PASSWORT}],
+  ["leer/sync-passwort-neu-offen", "sync", `${SYNC_ALS({letzter: null})} await __ruhig(); __k("Passwort neu festlegen");`, {vorher: PASSWORT}],
+  ["leer/sync-passwort-neu-zu-kurz", "sync", `${SYNC_ALS({letzter: null})} await __ruhig(); __k("Passwort neu festlegen"); __f("#sync-pw1", "kurz"); __f("#sync-pw2", "kurz"); __k("Neues Passwort festlegen");`, {vorher: PASSWORT}],
   ["leer/sync-abgeglichen", "sync", `__k("Jetzt synchronisieren");`, {vorher: PASSWORT}],
-  ["leer/sync-automatisch-an", "sync", `document.querySelector("[data-wechsel=syncAuto]").click();`, {vorher: ABGEGLICHEN}],
+  // Server (Docker): mit Passwort ist die Automatik ab Werk schon an; nur einschalten, nicht umschalten
+  ["leer/sync-automatisch-an", "sync", `if (!document.querySelector("[data-wechsel=syncAuto]").checked) { document.querySelector("[data-wechsel=syncAuto]").click(); await __ruhig(); }
+    if (!document.querySelector("[data-wechsel=syncAuto]").checked) throw new Error("Automatik nicht an");`, {vorher: ABGEGLICHEN}],
   // U10 (10.12.2026): eingerichtet oben die Statuszeile mit Ampel (Zeichen und Wort) und „Jetzt synchronisieren“; Wege und übrige Speicherorte im Aufklapper,
   // der eingerichtete Speicherort (hier GitHub) gleich unter der Hauptkarte; letzter Lauf vor mehr als einem Tag: Datum statt „vor …“ (Bild bleibt gleich)
   ["leer/sync-status-andere-offen", "sync", `document.querySelector("#sync-andere summary").click(); await __ruhig();
@@ -68,6 +71,12 @@ export const LEER_SERVER = [
 // Die Antworten des Dienstes sind vorgetäuscht (SYNC_ALS, Attrappe für das Koppeln); gespeichert wird nichts.
 // Text der Ablage bei 403 (sicherung.ABLAGE_NACHWEIS)
 const ABLAGE_NACHWEIS = "Der Speicherort nimmt die Datei dieses Geräts nur an, wenn es das Passwort kennt, das dort festgelegt ist. Bitte hier einmal das Passwort eingeben (dasselbe wie dort).";
+// Text der Ablage ohne Sync-Passwort am Server (sicherung.ABLAGE_OHNE_PASSWORT) und Hinweis beim Speichern der Adresse (ziele.SERVER_OHNE_SYNC_PASSWORT)
+const ABLAGE_OHNE_PASSWORT = "Der Server nimmt Sync-Dateien erst an, wenn dort ein Sync-Passwort festgelegt ist. Bitte in der Zeiterfassung auf dem Server unter Synchronisieren das Passwort festlegen (dasselbe wie hier).";
+const SERVER_OHNE_SYNC_PASSWORT = "Gespeichert. Auf dem Server ist aber noch kein Sync-Passwort festgelegt: Bitte dort in der Zeiterfassung unter Synchronisieren dasselbe Passwort festlegen wie hier.";
+// „Jetzt synchronisieren“ mit vorgetäuschtem Ergebnis letzter (der echte Lauf im Prüf-Dienst läuft, nur seine Antwort wird ersetzt)
+const JETZT_ALS = letzter => `const vorJetzt = api; api = async (m, p, b) => { const a = await vorJetzt(m, p, b); return m === "POST" && p === "/abgleich/jetzt" ? {...a, letzter: {...a.letzter, ...${JSON.stringify(letzter)}}} : a; };
+    __k("Jetzt synchronisieren"); await __ruhig(); api = vorJetzt;`;
 const KOPPELN_409 = "Dieses Gerät synchronisiert schon mit deinem eigenen Server. Koppeln würde diese Verbindung samt Anmeldung ersetzen. Leere erst die Adresse des eigenen Servers oder kopple trotzdem.";
 // Liste der anderen Geräte (22.11.2026): ein veraltetes (Neuinstallation, ältere App ohne Angaben) und ein aktuelles, dazu die Rückfrage vor dem Entfernen.
 // Seit 01.12.2026 mit Angaben aus der Sync-Datei: eigener Name, Fassung, Gerät grob; dieses Gerät als Web-App ohne eigenen Namen (Vorgabe), ein langer Name (40 Zeichen)
@@ -86,6 +95,16 @@ const ANDERE_STATUS = `const zeile = document.querySelector("#sync-status small"
 const GITHUB = {repo: "konto/zeiterfassung-daten", privat: true};
 const KONFLIKT = {titel: "Mi 18.11.2026", art: "tag", schluessel: "2026-11-18", neuer: "dort",
   hier: {text: "Homeoffice 08:00–16:30", zeit: "2026-11-18T16:35:00"}, dort: {text: "Büro 07:45–16:15", zeit: "2026-11-18T17:02:00"}};
+// Web-Sync (16.12.2026): „Jetzt synchronisieren“ nennt das Ergebnis (Bedienung 3); abgelaufene Anmeldung beim Server (H2, in der Web-App vom eigenen Server):
+// Text, Link „Anmelden“ und rote Wolke. Die Abweisung ist vorgetäuscht (ABLAGE_FEHLER), gespeichert wird nichts.
+export const LEER_WEBSYNC = [
+  ["leer/sync-ergebnis", "sync", `__k("Jetzt synchronisieren"); await __ruhig(); const t = document.querySelector("#sync-meldung")?.innerText || "";
+    if (!/Synchronisiert\\. (Nichts Neues|.* übernommen)\\./.test(t)) throw new Error("Ergebnis fehlt: " + t);`, {vorher: ABGEGLICHEN}],
+  ["leer/sync-anmeldung-abgelaufen", "sync", `ABLAGE_FEHLER = ABLAGE_ANMELDUNG; await zeigen(); await syncSymbolLaden(); await __ruhig();
+    if (!document.querySelector("#sync-karte").innerText.includes(ABLAGE_ANMELDUNG)) throw new Error("Text der abgelaufenen Anmeldung fehlt");
+    if (!document.querySelector('#sync-karte a[href="../"]')) throw new Error("Link „Anmelden“ fehlt");
+    if (!document.querySelector("#sync-symbol.sync-rot")) throw new Error("Wolke nicht rot");`, {vorher: ABGEGLICHEN}],
+];
 export const LEER_HINWEISE = [
   ["leer/sync-andere-geraete", "sync", `${ANDERE_GELESEN} ${SYNC_ALS(ANDERE)} await __ruhig(); ${ANDERE_STATUS}
     if (document.querySelectorAll("[data-klick=syncGeraetEntfernen]").length !== 3) throw new Error("Liste der anderen Geräte fehlt");
@@ -121,6 +140,22 @@ export const LEER_HINWEISE = [
   ["leer/sync-ablage-abgewiesen", "sync", `NETZ = true; ABLAGE_FEHLER = ${JSON.stringify(ABLAGE_NACHWEIS)}; ${SYNC_ALS({plattform: "browser"})} await __ruhig();
     if (!document.querySelector("#sync-karte .fehler")?.textContent.includes("Der Speicherort nimmt die Datei")) throw new Error("Meldung des Speicherorts fehlt");
     if (!document.querySelector("#sync-symbol").classList.contains("sync-rot")) throw new Error("Wolke nicht rot");`, {vorher: EINGERICHTET}],
+  // Debugging 16.12.2026: Die Meldung nach „Jetzt synchronisieren“ folgt dem Ergebnis (Grund oben statt „Synchronisiert.“ unter „fehlgeschlagen“)
+  ["leer/sync-jetzt-fehlgeschlagen", "sync", `${SYNC_ALS({plattform: "desktop"})} await __ruhig(); ${JETZT_ALS({ok: false, fehler: ABLAGE_OHNE_PASSWORT})}
+    const m = document.querySelector("#sync-meldung")?.innerText || "";
+    if (!m.includes("Nicht synchronisiert: Der Server nimmt") || m.includes("Synchronisiert.")) throw new Error("Meldung nach dem Lauf passt nicht zum Ergebnis: " + m);`, {vorher: EINGERICHTET}],
+  ["leer/sync-jetzt-wartet", "sync", `${SYNC_ALS({plattform: "desktop"})} await __ruhig(); ${JETZT_ALS({ok: true, fehler: "", geraete: 0, uebernommen: 0, gesperrt: 1})}
+    const m = document.querySelector("#sync-meldung")?.innerText || "";
+    if (!m.includes("Ein anderes Gerät wartet") || m.includes("Synchronisiert.")) throw new Error("Meldung bei gesperrter Datei fehlt: " + m);`, {vorher: EINGERICHTET}],
+  ["leer/sync-ordner-entfernt", "sync", `${SYNC_ALS({...DESKTOP, ordner: "C:\\Zeiterfassung"})} await __ruhig(); const vorOrdner = api;
+    api = async (m, p, b) => m === "PUT" && p === "/abgleich" ? {...await vorOrdner("GET", "/abgleich"), ordner: ""} : vorOrdner(m, p, b);
+    __f("#sync-ordner", ""); __k("Ordner speichern"); await __ruhig(); api = vorOrdner;
+    if (!document.querySelector("#sync-ordner-meldung")?.textContent.includes("Ordner entfernt.")) throw new Error("Meldung „Ordner entfernt“ fehlt");`, {vorher: EINGERICHTET}],
+  // Eigener Server ohne Sync-Passwort: der Hinweis kommt gleich beim Speichern der Adresse (Server eingetragen: die Karte steht offen unter der Hauptkarte)
+  ["leer/sync-server-ohne-passwort", "sync", `${SYNC_ALS({plattform: "desktop", server: "http://192.0.2.10:8099"})} await __ruhig(); const vorServer = api;
+    api = async (m, p, b) => m === "PUT" && p === "/abgleich" ? {...await vorServer("GET", "/abgleich"), hinweis: ${JSON.stringify(SERVER_OHNE_SYNC_PASSWORT)}} : vorServer(m, p, b);
+    __k("Adresse speichern"); await __ruhig(); api = vorServer;
+    if (!document.querySelector("#sync-srv-meldung")?.textContent.includes("noch kein Sync-Passwort")) throw new Error("Hinweis Server ohne Sync-Passwort fehlt");`, {vorher: EINGERICHTET}],
 ];
 // Bilder fürs Wiki (23.11.2026), nur angezeigt: Code zum Koppeln, iPhone am Rechner bedienen, Web-App mit Dateien von Hand und mit GitHub, Fehler bei GitHub,
 // Android mit Cloud-Ordner, eigener Server ohne Anmeldung, ein anderes Gerät wartet auf das Passwort
@@ -191,6 +226,25 @@ export const LEER_FUEHRUNG = [
     if (document.querySelector("#sync-grund")?.innerText !== "Erst oben einen Speicherort einrichten.") throw new Error("Grund am Knopf zeigt nicht nach oben");`],
   ["leer/sync-noch-kein-geraet", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(0)}`],
   ...[1, 2, 3, 4].map(n => [`leer/sync-einrichten-${n}`, "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(n)}`, {fokus: true}]),
+  // Debugging 16.12.2026: Schritt 4, die Datei des anderen Geräts blieb gesperrt: kein „Synchronisiert.“, sondern der Hinweis auf das Passwort
+  ["leer/sync-einrichten-4-wartet", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(3)}
+    { ${SYNC_ALS({...NICHTS, letzter: {ok: true, zeit: "2026-11-18T10:00:00", fehler: "", geraete: 0, uebernommen: 0, gesperrt: 1, uebersprungen: 0}})} } SYNC_SCHRITT = 4; await syncKarte(); await __ruhig();
+    const text = document.querySelector("#sync-karte").innerText;
+    if (!text.includes("Ein anderes Gerät wartet") || text.includes("Synchronisiert.")) throw new Error("Schritt 4 meldet Erfolg trotz gesperrter Datei");`, {fokus: true}],
+  // Nachbesserung 16.12.2026: geführt zeichnet „Weiter“ in Schritt 2 die Karte neu; der Hinweis „Server ohne Sync-Passwort“ steht dann in Schritt 3
+  ["leer/sync-einrichten-3-server-ohne-passwort", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(2)}
+    __f("#sync-server", "http://192.0.2.10:8099"); const vorServer = api;
+    api = async (m, p, b) => m === "PUT" && p === "/abgleich" ? {...await vorServer("GET", "/abgleich"), hinweis: ${JSON.stringify(SERVER_OHNE_SYNC_PASSWORT)}} : vorServer(m, p, b);
+    __k("Weiter"); await __ruhig(); api = vorServer;
+    if (!document.querySelector("#sync-pw1")) throw new Error("Schritt Sync-Passwort fehlt");
+    if (!document.querySelector("#sync-meldung")?.textContent.includes("noch kein Sync-Passwort")) throw new Error("Hinweis Server ohne Sync-Passwort fehlt in Schritt 3");`, {fokus: true}],
+  // Sichtung 17.12.2026: Liegen am Speicherort schon Sync-Dateien eines anderen Geräts (Antwort dateien_da), heißt Schritt 3 „Sync-Passwort eingeben“
+  ["leer/sync-einrichten-3-dateien-da", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(2)}
+    __f("#sync-server", "http://192.0.2.10:8099"); const vorDateien = api;
+    api = async (m, p, b) => m === "PUT" && p === "/abgleich" ? {...await vorDateien("GET", "/abgleich"), dateien_da: true} : vorDateien(m, p, b);
+    __k("Weiter"); await __ruhig(); api = vorDateien;
+    if (!document.querySelector("#sync-pw1")) throw new Error("Schritt Sync-Passwort fehlt");
+    if (document.querySelector("#sync-schritt-titel")?.textContent !== "Sync-Passwort eingeben") throw new Error("Überschrift „Sync-Passwort eingeben“ fehlt");`, {fokus: true}],
   // Android: Schritt 2 mit dem Weg „Per Code“, mit „QR-Code scannen“ (Bild im Wiki; nichts gekoppelt)
   ["leer/sync-einrichten-koppeln-android", "sync", `${SYNC_ALS({...NICHTS, plattform: "android"})} await __ruhig(); ${FUEHRUNG(1)}
     document.querySelector('[data-klick=syncWegWaehlen][data-arg*="koppeln"]').click(); await __ruhig();
@@ -247,6 +301,23 @@ export const DEMO_GERAETE_0112 = [
     if (!k.innerText.includes("Beispiel: So sieht die Liste deiner Geräte aus.")) throw new Error("Hinweis auf die Beispielgeräte fehlt");
     if (!document.querySelectorAll("#sync-karte .sync-geraet").length) throw new Error("Beispielgeräte fehlen in der Demo");
     if (k.querySelector("#sync-geraet-name, [data-klick=syncGeraetEntfernen]")) throw new Error("Namensfeld oder „Gerät entfernen“ in der Demo (der Server lehnt beides ab)");`],
+];
+// Stand der Geräte (Entscheidung des Entwicklers 16.12.2026): feste Antwort von GET /abgleich mit zwei anderen Geräten, Felder wie sync.geraete_stand
+const STAND_GERAET = (name, fassung, kennung, mehr) => ({name: `abgleich-${kennung}.zsich`, kurz: kennung.slice(0, 6), erstellt: "2026-12-10T08:00:00", app: "",
+  eigener_name: name, fassung, modell: "", alt: false, abgemeldet: false, veraltet: false, gleich: true, hinkt_seit: "", alte_version: false, ...mehr});
+const STAND_ALS = (liste, text, ampel) => `${SYNC_ALS({plattform: "desktop", ziel: {eingerichtet: true, art: "ordner"}, passwort: true, konflikte: [],
+  letzter: {ok: true, zeit: "2026-12-10T08:05:00", geraete: 2, uebernommen: 0}, andere_geraete: liste})} await __ruhig();
+    const g = document.querySelector("#sync-gesundheit");
+    if (!g?.innerText.includes(${JSON.stringify(text)})) throw new Error("Satz zum Stand der Geräte fehlt: " + ${JSON.stringify(text)});
+    if (!g.querySelector(".sync-ampel.${ampel}")) throw new Error("Ampel ${ampel} fehlt");
+    g.previousElementSibling.scrollIntoView({block: "start"});`;
+export const DEMO_GESUNDHEIT_1612 = [
+  ["sync/gesundheit-gruen", "sync", STAND_ALS([STAND_GERAET("Diensthandy", "android", "a1b2c3d4e5f60718"), STAND_GERAET("Laptop", "browser", "0f1e2d3c4b5a6978")],
+    "Alle Geräte auf demselben Stand", "ok")],
+  ["sync/gesundheit-gelb", "sync", STAND_ALS([STAND_GERAET("Diensthandy", "android", "a1b2c3d4e5f60718", {gleich: false, hinkt_seit: "2026-12-11T09:30:00"}),
+    STAND_GERAET("Laptop", "browser", "0f1e2d3c4b5a6978")], "Diensthandy hinkt seit 11.12.2026 hinterher", "alt")],
+  ["sync/gesundheit-alte-version", "sync", STAND_ALS([STAND_GERAET("Diensthandy", "android", "a1b2c3d4e5f60718", {alte_version: true}),
+    STAND_GERAET("Laptop", "browser", "0f1e2d3c4b5a6978")], "Diensthandy benutzt eine ältere App-Version", "alt")],
 ];
 export const DEMO_GERAETE_2911 = [
   ["sync/dieses-geraet", "sync", ZUM_GERAET],

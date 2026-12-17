@@ -38,7 +38,7 @@ def node(seite: str, aufruf: str, konfig: dict = None, vorher: str = "") -> obje
 
 def tag(datum: str, **mehr) -> dict:
     """Ein Tag wie in /api/monat und /api/woche (leer, Arbeitstag mit 08:00 Soll); mehr ersetzt Felder."""
-    return {"datum": datum, "tag": int(datum[8:]), "wt": "Mo", "frei": False, "soll": True, "soll_zeit": "08:00", "ho": "", "dst": "", "art": "", "notiz": "",
+    return {"datum": datum, "tag": int(datum[8:]), "wt": "Mo", "frei": False, "soll": True, "soll_zeit": "08:00", "tagessoll_zeit": "08:00", "ho": "", "dst": "", "art": "", "notiz": "",
             "feiertag": "", "ist_min": 0, "aufgefuellt": "", "aufgefuellt_min": 0, "ist_soll_min": 0, "soll_konto_min": 480,
             "saldo_konto_min": -480, "kommen": "", "gehen": "", "pause": "", "attest": "", "konto": 0, "freigabe": 0, **mehr}
 
@@ -287,6 +287,14 @@ class KrankImDienst(unittest.TestCase):
         self.assertIn("<span>Ist</span><b>08:00</b>", html)
         self.assertIn(">00:00</b>", html)
         self.assertIn("davon Krank im Dienst aufgefüllt 05:00", html)
+
+    def test_tageskarte_vor_dem_erfassungsbeginn(self):
+        """Abnahme 16.12.2026: Ein Arbeitstag vor dem Beginn (vor_konto) heißt „Vor dem Erfassungsbeginn“, nicht „Freier Tag“; das Wochenende davor bleibt frei."""
+        leer = dict(soll=False, soll_zeit="", soll_min=0, arbeit_min=0, vor_konto=True)
+        werktag = node(TAGBLATT, "tagKarteHtml(" + json.dumps(tag("2026-12-15", **leer)) + ", saldoKlasse, 'Dienstag')", vorher=STUBS)
+        self.assertIn("<span>Vor dem Erfassungsbeginn</span><b>kein Soll</b>", werktag)
+        sonntag = node(TAGBLATT, "tagKarteHtml(" + json.dumps(tag("2026-12-13", frei=True, **leer)) + ", saldoKlasse, 'Sonntag')", vorher=STUBS)
+        self.assertIn("<span>Freier Tag</span><b>kein Soll</b>", sonntag)
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")

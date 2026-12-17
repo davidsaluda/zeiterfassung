@@ -37,7 +37,8 @@ TESTORDNER = "tests"
 TEST_PRAEFIX = "test_"
 WEB_ORDNER = "app/web/"
 MODUL_ORDNER = ("app", "", "tests", "app/kern", "app/daten", "app/ausgabe", "app/routen", "werkzeuge", "werkzeuge/bauen", "werkzeuge/pruefen")                                          # dort liegen einbindbare Module (app/*.py und Skripte im Stammordner)
-WEB_TESTS = {"test_webapp", "test_sicherheit", "test_waechter", "test_altstand"}   # Wächter und Altstand prüfen die Oberfläche, ohne eine Datei beim Namen zu nennen
+SICHERHEIT_TEILE = {"test_sicherheit_eingaben", "test_sicherheit_bau", "test_sicherheit_betrieb", "test_sicherheit_export", "test_sicherheit_wiederherstellen", "test_sicherheit_sync_dienst", "test_sicherheit_anmeldedienst"}                # aus test_sicherheit geteilt (16.12.2026): laufen wie vorher die ganze Datei
+WEB_TESTS = {"test_webapp", "test_sicherheit", "test_waechter", "test_altstand"} | SICHERHEIT_TEILE   # Wächter und Altstand prüfen die Oberfläche, ohne eine Datei beim Namen zu nennen
 WEB_HELFER = "webtext"                                               # tests/webtext.py: wer die Oberfläche darüber liest, läuft bei jeder Änderung unter app/web mit
 WEB_FEST = "webtext:fest"                                            # Merker in den Modulen: liest über webtext nur fest benannte Dateien, läuft nur bei diesen mit
 WEB_NAMEN_FEST = {"lesen", "roh"}                                    # Funktionen von webtext, deren erstes Argument eine Datei unter app/web ist
@@ -55,6 +56,8 @@ DESIGN_SKRIPT, DESIGN_MODUL = "werkzeuge/pruefen/pruef_design.mjs", "pruef_desig
 ALTSTAND_MODULE = {"sync", "bericht", "woche", "export"}         # test_altstand prüft ihre Ergebnisse an Altdaten nur über HTTP und Dateien, ohne Import
 SERVER = "app/server.py"
 WIE_SERVER = ("app/routen/", "app/routen/eingabe.py", "app/routen/anschluesse.py", "app/routen/kopplung.py", "app/routen/ziele.py")   # seit dem Schnitt (Runde 1.4): Teile von server.py, die Tests binden server ein
+ANMELDEDIENST = "anmeldedienst/anmeldedienst.py"
+WIE_ANMELDEDIENST = "anmeldedienst/anmelde_"                # seit 16.12.2026: Teile des Anmeldedienstes, die Tests binden den Einstieg ein
 IMMER_BEI_AENDERUNG = {"test_rechenwerte"}                           # CLAUDE.md: vor und nach jeder Änderung grün
 KERN_ORDNER = "app/kern"
 RECHENKERN = {"regeln", "urlaub", "woche", "bericht"}                # CLAUDE.md „Zählregeln“: besonders streng prüfen
@@ -289,6 +292,8 @@ def treffer_fuer(pfad, bezug):
         treffer |= RECHENKERN_TESTS | {t for t, (module, _) in bezug.items() if module & RECHENKERN}
     if pfad.startswith(WIE_SERVER):
         treffer |= treffer_fuer(SERVER, bezug)
+    if pfad.startswith(WIE_ANMELDEDIENST):
+        treffer |= treffer_fuer(ANMELDEDIENST, bezug)
     if pfad.startswith(VORLAGEN_ORDNER):
         treffer |= VORLAGEN_TESTS & set(bezug)
     if pfad.startswith(REFERENZ_ORDNER) and pfad.endswith(".txt"):

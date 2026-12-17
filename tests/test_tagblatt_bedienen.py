@@ -124,7 +124,7 @@ class ZuTunMerktDieListe(unittest.TestCase):
         """HTML der Karte „Zu tun“ wie in test_ux_seiten_0512 (Teile aus start.js)."""
         from test_bereiche import rechnen
         start = webtext.lesen("seiten/start.js")
-        konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG"))]
+        konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const ZUTUN_DRINGEND"))]
         konst += [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
         teile = [webtext.block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
@@ -153,8 +153,91 @@ class NaechsterFehlenderTagVerdrahtet(unittest.TestCase):
 
     def test_sprung_nur_nach_erfolg(self):
         tb = webtext.lesen("bausteine/tagblatt.js")
-        self.assertIn("if (await senden(formWerte())) nachtragWeiter(datum, nachtrag);", tb)
+        self.assertIn("if (await speichern()) nachtragWeiter(datum, rest);", webtext.block(tb, "function nachtragKnopfNachreichen("))
+        self.assertIn("() => senden(formWerte())", webtext.block(tb, "async function tagBearbeiten("))
         self.assertIn("return true;", webtext.block(tb, "  const senden = async ("))
+
+
+@MIT_NODE
+class NachtragVomDienst(unittest.TestCase):
+    """Fund 6 (16.12.2026): Das Tag-Blatt holt die fehlenden Tage selbst vom Dienst (GET /zutun/fehlend), auch ohne Weg über „Zu tun“;
+    der offene Tag zählt nicht mit, unlesbare Werte kommen nie in die Adresse, ohne Antwort öffnet das Blatt ohne Knopf."""
+
+    def lauf(self, api: str, schritte: str):
+        """Lädt nachtragLaden aus bausteine/tagblatt.js mit der Attrappe api und führt schritte aus (Ausgabe per console.log als JSON)."""
+        js = webtext.lesen("bausteine/tagblatt.js")
+        teile = [z for z in js.splitlines() if z.startswith(("const NACHTRAG_PFAD", "const NACHTRAG_TAG", "const nachtragLaden"))]
+        return node_json("\n".join([f"const pfade = []; const api = {api};", *teile, schritte]))
+
+    def test_liste_ohne_den_offenen_tag(self):
+        r = self.lauf('async (m, p) => { pfade.push(m + " " + p); return {tage: ["2026-12-01", "2026-12-02", "2026-12-04", "x/../y"]}; }',
+                      'nachtragLaden("2026-12-02").then(t => console.log(JSON.stringify([t, pfade])));')
+        self.assertEqual(r, [["2026-12-01", "2026-12-04"], ["GET /zutun/fehlend"]])
+
+    def test_ohne_antwort_keine_tage(self):
+        r = self.lauf('async () => { throw new Error("weg"); }', 'nachtragLaden("2026-12-02").then(t => console.log(JSON.stringify(t)));')
+        self.assertEqual(r, [])
+
+    def test_blatt_laedt_die_liste_selbst(self):
+        tb = webtext.block(webtext.lesen("bausteine/tagblatt.js"), "async function tagBearbeiten(")
+        self.assertIn("nachtragLaden(datum)", tb)
+
+    def test_blatt_wartet_nicht_auf_die_liste(self):
+        """Das Blatt steht sofort; „Speichern und weiter“ kommt nach, sobald die Liste da ist (hängt die Verbindung, öffnet es trotzdem)."""
+        tb = webtext.block(webtext.lesen("bausteine/tagblatt.js"), "async function tagBearbeiten(")
+        self.assertNotRegex(tb, r"await (restLaden|nachtragLaden)")
+        self.assertIn("nachtragKnopfNachreichen(restLaden, ", tb)
+
+
+@MIT_NODE
+class TagBlaettern(unittest.TestCase):
+    """Fund 6 (16.12.2026): ‹ › im Tag-Blatt öffnen Vor- und Folgetag über die Adresse wie ein Tipp im Raster; ungespeicherte Änderungen fragt
+    vorher dieselbe Rückfrage wie Schließen ab, bei „Weiter bearbeiten“ bleibt alles."""
+
+    def lauf(self, schritte: str):
+        """Lädt blaetternHtml und tagBlaettern (bausteine/tagblatt.js) mit den Datumsregeln aus zeitnavi.js und Attrappen für Blatt und Adresse."""
+        js, nav = webtext.lesen("bausteine/tagblatt.js"), webtext.lesen("bausteine/zeitnavi.js")
+        teile = [z for z in js.splitlines() if z.startswith("const TAG_VOR")]
+        teile += [z for z in webtext.lesen("darstellung.js").splitlines() if z.startswith("const de = ")]
+        teile += [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith("const esc = ")]
+        prog = "\n".join(["const log = []; let blattWache = null, antwort = true, seite = \"tag\"; const location = {hash: \"#/tag/2026-12-31\"};",
+                          "const hashTeile = () => [seite]; const tagBearbeiten = async d => log.push(\"oeffnen \" + d); const formularFokus = () => log.push(\"fokus\");",
+                          "const zeitVerwerfenFrage = async d => { log.push(\"frage \" + d); return antwort; }; const blattZuOhneFrage = () => log.push(\"zu\");",
+                          *(webtext.block(nav, k) for k in ("function isoZuDatum(", "function datumZuIso(", "function zeitBlaetternDatum(")),
+                          *teile, webtext.block(js, "function blaetternHtml("), webtext.block(js, "function blaetterKnopf("),
+                          webtext.block(js, "async function tagBlaettern("), schritte])
+        return node_json(prog)
+
+    def test_knoepfe_nennen_das_ziel(self):
+        r = self.lauf('console.log(JSON.stringify([blaetternHtml("2026-12-31"), blaetternHtml("2028-03-01")]));')
+        self.assertIn('id="e-vor"', r[0])
+        self.assertIn('aria-label="Vortag: 30.12.2026"', r[0])
+        self.assertIn('aria-label="Folgetag: 01.01.2027"', r[0])                # Jahreswechsel
+        self.assertIn('aria-label="Vortag: 29.02.2028"', r[1])                  # Schaltjahr
+        self.assertIn('type="button"', r[0])
+
+    def test_ohne_aenderung_sofort_weiter(self):
+        r = self.lauf('tagBlaettern("2026-12-31", 1).then(() => console.log(JSON.stringify([log, location.hash])));')
+        self.assertEqual(r, [["zu"], "#/tag/2027-01-01/bearbeiten"])
+
+    def test_aenderung_fragt_und_bleibt_bei_nein(self):
+        r = self.lauf('blattWache = () => {}; antwort = false; tagBlaettern("2026-12-31", -1).then(() => console.log(JSON.stringify([log, location.hash])));')
+        self.assertEqual(r, [["frage 2026-12-31"], "#/tag/2026-12-31"])
+
+    def test_aenderung_verworfen_dann_weiter(self):
+        r = self.lauf('blattWache = () => {}; tagBlaettern("2026-12-31", -1).then(() => console.log(JSON.stringify([log, location.hash])));')
+        self.assertEqual(r, [["frage 2026-12-31", "zu"], "#/tag/2026-12-30/bearbeiten"])
+
+    def test_im_monat_bleibt_das_blatt_ueber_der_seite(self):
+        """Aus Monat oder Woche (am Rechner ein Dialog) wechselt ‹ › nicht die Seite, sondern öffnet den Tag im selben Blatt."""
+        r = self.lauf('seite = "monat"; tagBlaettern("2026-12-31", -1).then(() => console.log(JSON.stringify([log, location.hash])));')
+        self.assertEqual(r, [["oeffnen 2026-12-30", "fokus"], "#/tag/2026-12-31"])
+
+    def test_nur_im_blatt(self):
+        tb = webtext.lesen("bausteine/tagblatt.js")
+        self.assertIn('${ziel ? "" : blaetternHtml(datum)}', webtext.block(tb, "function tagFormularHtml("))
+        self.assertIn("tagBlaettern(datum, -1)", tb)
+        self.assertIn("tagBlaettern(datum, 1)", tb)
 
 
 def _phase(von: str, bis: str, status: str, attest: str = "") -> dict:

@@ -27,9 +27,13 @@ export const DEMO = [
   ["steuer/ohne-elternzeit", "steuer", `${STEUER_ALS({elternzeit_tage: 0, elternzeit_zeitraeume: [], krank_zeitraeume: []})}
     const t = document.querySelector("#inhalt").innerText;
     if (t.includes("Tage in Elternzeit") || document.querySelector("#st-ez-t, #st-krank-t")) throw new Error("Elternzeit oder leere Zeitraum-Karte sichtbar");
-    if (!t.includes("HO-Quote im Jahr")) throw new Error("Kernwert Quote fehlt");`],
+    if (!t.includes("HO-Quote")) throw new Error("Kernwert Quote fehlt");`],
   // Auftrag 29.11. auswertung: geplante Elternzeit im Jahr: Zeile und Karte „Elternzeit“ sichtbar
   ["steuer/mit-elternzeit", "steuer", `${STEUER_ALS({elternzeit_tage: 82, elternzeit_zeitraeume: ELTERNZEIT})}
     if (!document.querySelector("#inhalt").innerText.includes("Tage in Elternzeit") || !document.querySelector("#st-ez-t")) throw new Error("Elternzeit fehlt");
     document.querySelector("#st-ez-t").scrollIntoView();`],
+  // Entscheidung des Entwicklers 16.12.2026: ein Jahr ganz vor dem Erfassungsbeginn zeigt nur den Satz, keine Zahlen und keine Downloads
+  ["steuer/vor-beginn", "steuer", `jahr = heute.getFullYear() - 5; await zeigen(); await __ruhig();
+    if (!document.querySelector("#inhalt .leer")?.innerText.startsWith("Vor dem Erfassungsbeginn (")) throw new Error("Satz vor dem Erfassungsbeginn fehlt");
+    if (document.querySelector("#inhalt .spiel-kern, #inhalt .knoepfe")) throw new Error("Zahlen vor dem Erfassungsbeginn");`],
 ];

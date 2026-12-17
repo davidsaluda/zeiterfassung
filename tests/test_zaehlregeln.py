@@ -776,6 +776,77 @@ class PrognoseKennzeichen(unittest.TestCase):
         self.assertFalse(bericht.prognose(frisch(), 2031, 3, heute=date(2031, 2, 20))["buero_reicht_nicht"])
 
 
+class PrognoseTempoAusDemJahr(unittest.TestCase):
+    """Entscheidung der Leitung 17.12.2026 (A): Ohne gearbeiteten Tag im Monat nimmt „Automatisch“ den Anteil der Büro-Tage aus dem Jahr bis
+    heute (mal die übliche Zahl der Arbeitstage je Woche im Monat); erst ohne gearbeiteten Tag im Jahr gilt ohne_daten (RATE_OHNE_DATEN).
+    ende_offen = ohne_daten und keine Zahl von Hand: die eine Quelle für Anzeige und „Zu tun“ (B). Zählregeln unverändert."""
+    MAERZ = date(2031, 3, 3)                                    # Mo; März ohne Eintrag
+
+    @staticmethod
+    def januar(db):
+        """Mo 13. bis Fr 24.01.2031: 10 Tage je 8:00, Büro Mo und Di (4 Tage), sonst HO. Anteil Büro 4 / 10."""
+        for d in regeln.tage_im_zeitraum(date(2031, 1, 13), date(2031, 1, 24)):
+            if d.weekday() < 5:
+                buero = d.weekday() < 2
+                db.tag_setzen(d, 0 if buero else 480, 480 if buero else 0, "", "")
+        return db
+
+    def maerz(self, db):
+        """Monats-Prognose März 2031, heute Mo 03.03."""
+        return bericht.prognose(db, 2031, 3, heute=self.MAERZ)
+
+    def test_monat_leer_tempo_aus_dem_jahr(self):
+        """4 / 10 × 5 Arbeitstage = 2,0 Büro-Tage je Woche statt RATE_OHNE_DATEN; die Quote „Bei diesem Tempo“ ist damit keine Annahme mehr."""
+        p = self.maerz(self.januar(frisch()))
+        self.assertEqual((p["rate_auto"], p["ohne_daten"], p["ende_offen"]), (2.0, False, False))
+        self.assertEqual(p["auto_quote"], p["varianten"][2]["quote"])
+
+    def test_teilzeit_im_monat(self):
+        """Anteil aus dem Vollzeit-Januar, Arbeitstage aus dem Teilzeit-Abschnitt des März (Mo–Mi): 0,4 × 3 = 1,2."""
+        db = self.januar(frisch())
+        db.abschnitt_speichern(Abschnitt(date(2031, 3, 1), date(2031, 12, 31), 18.0, "teilzeit", "Mo,Di,Mi"))
+        self.assertEqual((self.maerz(db)["rate_auto"], self.maerz(db)["ohne_daten"]), (1.2, False))
+
+    def test_nach_elternzeit(self):
+        """Elternzeit im Februar dazwischen: das Tempo des Januar gilt im März weiter."""
+        db = self.januar(frisch())
+        db.abschnitt_speichern(Abschnitt(date(2031, 2, 1), date(2031, 2, 28), 0.0, "elternzeit", "Mo,Di,Mi,Do,Fr"))
+        self.assertEqual(self.maerz(db)["rate_auto"], 2.0)
+
+    def test_januar_ohne_daten(self):
+        """Im Januar ohne Eintrag hat auch das Jahr noch keinen gearbeiteten Tag: ohne_daten und offen, RATE_OHNE_DATEN."""
+        p = bericht.prognose(frisch(), 2031, 1, heute=date(2031, 1, 7))
+        self.assertEqual((p["rate_auto"], p["ohne_daten"], p["ende_offen"]), (bericht.RATE_OHNE_DATEN, True, True))
+
+    def test_jahreswechsel_heute_im_vorjahr(self):
+        """Januar des nächsten Jahres, angesehen im Dezember: das Jahr bis heute ist leer (Daten nur im Vorjahr), kein Fehler, ohne Tempo."""
+        p = bericht.prognose(self.januar(frisch()), 2032, 1, heute=date(2031, 12, 17))
+        self.assertEqual((p["ohne_daten"], p["ende_offen"], p["rate_auto"]), (True, True, bericht.RATE_OHNE_DATEN))
+
+    def test_nur_kuenftiger_eintrag(self):
+        """Ein Eintrag nach heute (Mai) ist kein Tempo des Jahres bis heute."""
+        db = frisch()
+        db.tag_setzen(date(2031, 5, 5), 0, 480, "", "")
+        self.assertEqual((self.maerz(db)["ohne_daten"], self.maerz(db)["ende_offen"]), (True, True))
+
+    def test_vor_erfassungsbeginn(self):
+        """Tage vor „Erfassung gültig ab“ (01.02.) zählen nirgends, also auch nicht als Tempo; nur Startwerte geben kein Tempo (nur Stunden, keine Tage)."""
+        db = mit_startwerte(self.januar(frisch()), date(2031, 2, 1), ho_min=4800, dst_min=4800)
+        self.assertEqual((self.maerz(db)["ohne_daten"], self.maerz(db)["ende_offen"]), (True, True))
+
+    def test_von_hand_nie_offen(self):
+        """Eine Zahl Büro-Tage von Hand ist eine echte Annahme: ende_offen falsch, ohne_daten bleibt (kein Tempo)."""
+        db = frisch()
+        db.meta_setzen(bericht.RATE_SCHLUESSEL["monat"], "2")
+        p = self.maerz(db)
+        self.assertEqual((p["ohne_daten"], p["ende_offen"], p["rate"]), (True, False, 2.0))
+
+    def test_jahres_prognose_unveraendert(self):
+        """Die Jahres-Prognose hat ihr Tempo schon aus dem Jahr: mit Januar-Daten wie bisher (4 / 10 × 5 = 2,0)."""
+        p = bericht.prognose(self.januar(frisch()), 2031, heute=self.MAERZ)
+        self.assertEqual((p["rate_auto"], p["ohne_daten"], p["ende_offen"]), (2.0, False, False))
+
+
 WEG3 = "Mo:480,Di:360,Mi:240"                                   # Stunden je Tag Mo 8, Di 6, Mi 4 (Wochen-Soll 1080 = 18:00)
 
 

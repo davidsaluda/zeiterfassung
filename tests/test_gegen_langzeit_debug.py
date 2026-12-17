@@ -17,7 +17,7 @@ from unittest import mock
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
 sys.path.insert(0, HIER)
-from daten import db as dbmod, papierkorb  # noqa: E402
+from daten import db as dbmod, db_sicherung, papierkorb  # noqa: E402
 from routen import routen_zeiten  # noqa: E402
 from tests.vorlage import frisch  # noqa: E402
 
@@ -150,12 +150,12 @@ class VerdichtenSchwelle(unittest.TestCase):
         self.frei = _frei(self.db.pfad)
 
     def test_genau_an_der_schwelle_kein_vacuum(self):
-        with mock.patch.object(dbmod, "VERDICHTEN_AB_SEITEN", self.frei):
+        with mock.patch.object(db_sicherung, "VERDICHTEN_AB_SEITEN", self.frei):
             self.assertFalse(self.db.verdichten())
         self.assertEqual(_frei(self.db.pfad), self.frei)
 
     def test_eine_seite_ueber_der_schwelle_vacuum(self):
-        with mock.patch.object(dbmod, "VERDICHTEN_AB_SEITEN", self.frei - 1):
+        with mock.patch.object(db_sicherung, "VERDICHTEN_AB_SEITEN", self.frei - 1):
             self.assertTrue(self.db.verdichten())
         self.assertEqual(_frei(self.db.pfad), 0)
 

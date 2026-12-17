@@ -6,8 +6,12 @@
 // Ein offenes Blatt verdeckt sie (grundlage.css), ihre Uhr wartet dann bis höchstens 55 s; nach dem Schließen des Blatts steht sie noch 15 s, damit man sie sicher sieht.
 const RUECK_MS = 15000, RUECK_NACH_MS = 5000, RUECK_NACH_BLATT_MS = 15000, RUECK_HOECHSTENS_MS = 55000;
 const RUECK_LUFT = 8;                                                     // px zwischen einem frei gerollten Tag und der Leiste
+// Ansage für den Bildschirmleser: Strg+Z nur, wo Maus oder Trackpad da sind (dann meist auch eine Tastatur); am Touch-Gerät ohne beides der Knopf (Abnahme 16.12.2026, TalkBack)
+const RUECK_ANSAGE_TOUCH = "Rückgängig über den Knopf „Rückgängig“ möglich.";
 const RUECK_ANSAGE = "Rückgängig mit Strg+Z möglich.", RUECK_ABGELAUFEN = "Rückgängig ist abgelaufen.", RUECK_GEMACHT = "Rückgängig gemacht.";
 const RUECK_KORB = "Papierkorb öffnen";                                 // U12: nach Leeren und Löschen der Weg zu „Gelöschte Tage (Papierkorb)“, steht neben Rückgängig
+// Ansage nach einer Aktion: mit feinem Zeiger (Maus, Trackpad) der Tastaturkürzel, sonst der Knopf.
+const rueckAnsage = () => window.matchMedia?.("(any-pointer: fine)").matches ? RUECK_ANSAGE : RUECK_ANSAGE_TOUCH;
 let rueckId = null, rueckUhr = null, rueckEnde = 0, rueckBeobachter = null;
 
 // Zeigt die Leiste für die Antwort einer Aktion ({rueckgaengig: {id, text}}); text ersetzt den Text des Dienstes (etwa „Tag geleert.“).
@@ -18,7 +22,7 @@ function rueckgaengigZeigen(antwort, text, korb = false) {
   rueckSchliessen(false);
   const leiste = $("#rueck"), t = document.createElement("span"), sr = document.createElement("span"), knopf = document.createElement("button");
   t.textContent = festText(text || antwort.rueckgaengig.text);                 // „08:00 bis 10:30 Uhr“, „02:00 Std.“ je eine Zeile
-  sr.className = "sr"; sr.textContent = " " + RUECK_ANSAGE;
+  sr.className = "sr"; sr.textContent = " " + rueckAnsage();
   knopf.type = "button"; knopf.className = "leise"; knopf.dataset.klick = "rueckgaengig"; knopf.textContent = "Rückgängig";
   leiste.hidden = false;                                                  // erst sichtbar, dann der Text: sonst sagt VoiceOver ihn nicht immer an
   rueckId = antwort.rueckgaengig.id; rueckEnde = Date.now() + RUECK_HOECHSTENS_MS;
@@ -52,12 +56,12 @@ function rueckWarten(ms) {
 }
 // Ruft blattZu() nach dem Schließen eines Blatts: Die Leiste war verdeckt und steht jetzt noch 15 s (höchstens bis 55 s ab der Aktion).
 function rueckNachBlatt() { if (rueckId) rueckWarten(Math.min(RUECK_NACH_BLATT_MS, rueckEnde - Date.now())); }
-// Schließt die Leiste; melden: dem Dienst das Ende sagen (Fehler egal, nach 60 s verfällt es dort ohnehin).
+// Schließt die Leiste; melden: dem Dienst das Ende sagen (Fehler egal, nach 60 s verfällt es dort ohnehin). Rückgabe: erfüllt, wenn der Dienst es weiß.
 function rueckSchliessen(melden) {
   clearTimeout(rueckUhr);
   const id = rueckId;
   rueckId = null; $("#rueck").hidden = true; $("#rueck").replaceChildren();
-  if (melden && id) api("POST", "/rueckgaengig/ende", {id}).catch(() => {});
+  return melden && id ? api("POST", "/rueckgaengig/ende", {id}).catch(() => {}) : Promise.resolve();
 }
 // Am Handy: rollt die Seite so weit, dass die Elemente (der geänderte Tag und seine Knöpfe) über der Leiste stehen (bfc-20); den Platz dafür gibt die
 // Fußzeile. Erst nach zwei Frames, weil die Leiste ihren Text im nächsten Frame bekommt. Am Rechner steht die Leiste über dem Inhalt, dort rollt nichts.

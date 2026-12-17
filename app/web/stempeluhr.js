@@ -20,11 +20,17 @@ const stempelKnopfName = d => d && d.laeuft ? `${STEMPEL_GEHEN}, jetzt ${jetztZe
 // Name der mittleren Taste bei laufender Uhr: „Gehen jetzt buchen, 14:32“. Sie bucht ohne Blatt aus (schnellGehen), darum ein anderer Name als stempelKnopfName;
 // seit einem früheren Tag öffnet sie das Blatt und heißt dann wie stempelKnopfName.
 const gehenSofortName = () => stempelFrueher() ? stempelKnopfName(stempelDaten) : `${STEMPEL_GEHEN} jetzt buchen, ${jetztZeit()}`;
+// Name der mittleren Taste für Screenreader: Gehen sofort (gehenSofortName), ohne Modul Stempeluhr „Heute eintragen“, in einer Pause von heute Weiter, sonst Kommen.
+const stempelTasteName = () => stempelDaten?.laeuft ? gehenSofortName() : !modulAn("stempel") ? "Heute eintragen" : pauseHeute() ? STEMPEL_WEITER_NAME : "Kommen buchen";
+// Hauptknopf der Karte Heute (Entscheidung des Entwicklers 16.12.2026): Mit nur einem Ort gibt es nichts zu wählen, er nimmt den Schnellweg der
+// mittleren Taste (plusTaste: sofort buchen mit Rückgängig, Uhr seit früherem Tag im Blatt) und heißt wie sie; mit zwei Orten öffnet er das Blatt (D1, 09.12.2026).
+const hauptKnopfAktion = () => einOrt() ? "plusTaste" : "stempelBlatt";
+const hauptKnopfName = d => einOrt() ? stempelTasteName() : stempelKnopfName(d);
 // Hält Beschriftung und Namen der Gehen-Knöpfe (Karte Heute, Stempel-Taste, Band) im Minutentakt auf der Uhrzeit; geschrieben wird nur bei Änderung.
 function gehenLaufend() {
   if (!stempelDaten?.laeuft) return;
   const text = stempelKnopf(stempelDaten), name = stempelKnopfName(stempelDaten), karte = $("#hk-gehen");
-  if (karte && karte.textContent !== text) { karte.textContent = text; karte.setAttribute("aria-label", name); }
+  if (karte && karte.textContent !== text) { karte.textContent = text; karte.setAttribute("aria-label", hauptKnopfName(stempelDaten)); }
   for (const [e, n] of [[$("#fab"), gehenSofortName()], [$("#b-gehen"), name]]) if (e && e.getAttribute("aria-label") !== n) e.setAttribute("aria-label", n);
 }
 // ---- Pause und Weiter (Auftrag vom 25.11.2026): „Pause“ bucht Gehen, „Weiter“ bucht Kommen; die Lücke dazwischen zählt auf die Pflichtpause an.
@@ -156,7 +162,7 @@ function gleitzeitLaufend() {
   pflichtHinweisLaufend();
   livePunktLaufend();
 }
-// Punkt „läuft mit“ neben dem Titel (index.html #live-punkt; zu sehen nur auf dem Live-Stand, das regelt start.css): da, solange die Uhr seit heute läuft.
+// Punkt „zählt live mit“ neben dem Titel (index.html #live-punkt; zu sehen nur auf dem Live-Stand, das regelt start.css): da, solange die Uhr seit heute läuft.
 // Geschrieben wird nur bei einer Änderung, der Sekundentakt lässt Screenreader und Fokus in Ruhe.
 function livePunktLaufend() {
   const p = $("#live-punkt"), weg = !stempelHeute();
@@ -276,15 +282,31 @@ function schnellKommen() {
   $("#k-dst").onclick = gesperrt(() => kommenMit("dst"));
   $("#k-mehr").onclick = () => stempelBlatt();
 }
-// Startet die Stempeluhr am Ort „art“ mit Beginn jetzt; danach die Rückgängig-Leiste (oder die Meldung oben, wenn der Dienst keine anbietet). Ein Fehler steht im Blatt.
-async function kommenMit(art) {
+// Startet die Stempeluhr am Ort „art“ mit Beginn zur Zeit des Tipps (tipp; ist er nicht mehr von heute: jetzt); danach die Rückgängig-Leiste (oder die Meldung
+// oben, wenn der Dienst keine anbietet). Ein Fehler steht im Blatt, ohne Verbindung dazu „Mit hh:mm erneut versuchen“ (erneutAnbieten).
+async function kommenMit(art, tipp = new Date()) {
   if (vorschauMeldet()) return;
   try {
-    const r = await api("POST", "/stempel", {aktion: "start", art, beginn: jetztZeit()});
+    const r = await api("POST", "/stempel", {aktion: "start", art, beginn: erneutZeit(tipp) || jetztZeit()});
     stempelUebernehmen(r, false);
     const text = `Kommen um ${r.start_text} Uhr gebucht · ${art === "ho" ? "Homeoffice" : "Büro"}.`;
     rueckgaengigZeigen(r, text) || meldungOben(text);
-  } catch (e) { if (!$("#s-fehler")) await stempelBlatt(); $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message); }   // ohne Box (Vorschau, Weiter) als Toast
+  } catch (e) {
+    if (!$("#s-fehler")) await stempelBlatt();
+    $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message);   // ohne Box (Vorschau, Weiter) als Toast
+    if (e.ohneNetz) erneutAnbieten(art, tipp);
+  }
+}
+// Uhrzeit hh:mm des Tipps tipp für einen neuen Versuch, nur solange er von heute ist und nicht nach jetzt liegt (Grenzen wie „Beginn korrigieren“); sonst "".
+function erneutZeit(tipp, jetzt = new Date()) {
+  return tipp.toDateString() === jetzt.toDateString() && tipp <= jetzt ? uhrzeitVon(tipp) : "";
+}
+// Kommen ohne Verbindung (Bedienung 16.12.2026): Knopf unter der Meldung, der mit der Zeit des ersten Tipps neu bucht statt mit der neuen Uhrzeit.
+function erneutAnbieten(art, tipp) {
+  const zeit = erneutZeit(tipp), box = $("#s-fehler");
+  if (!zeit || !box) return;
+  box.insertAdjacentHTML("beforeend", `<div class="knoepfe"><button type="button" class="prim" id="k-erneut">Mit ${zeit} erneut versuchen</button></div>`);
+  $("#k-erneut").onclick = gesperrt(() => kommenMit(art, tipp));
 }
 // Bucht mit einem Tipp aus: Ende jetzt, Pause nach Regel, Ort wie beim Kommen; danach die Rückgängig-Leiste (oder die Meldung oben, wenn der Dienst keine anbietet). Seit einem früheren Tag (Gehen vergessen) oder bei einem Fehler
 // (z. B. über 10 Stunden) öffnet sich das Blatt, damit nichts Falsches gebucht wird; dort steht der Grund.
@@ -298,35 +320,55 @@ async function schnellGehen() {
     rueckgaengigZeigen(r, text) || meldungOben(`${text} Ändern: oben auf „Heute“ tippen und den Tag öffnen.`);   // ohne Rückgängig: Hinweis, wie man es ändert
   } catch (e) { await stempelBlatt(); $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message); }
 }
-// Kurzbefehle am App-Symbol der Android-Fassung: Kennung je Ort fürs Kommen; dazu „gehen“ (Liste der Hülle: KURZBEFEHLE in MainActivity.java).
+// Kurzbefehle am App-Symbol und Knöpfe von Widget und Benachrichtigung der Android-Fassung: Kennung je Ort fürs Kommen; dazu „gehen“, „pause“ und „weiter“
+// (Liste der Hülle: KURZBEFEHLE in MainActivity.java).
 const KURZBEFEHL_ORT = new Map([["kommen_ho", "ho"], ["kommen_dst", "dst"]]);
+const KURZBEFEHL_AKTIONEN = ["gehen", "pause", "weiter"];
 const STEMPEL_AUS = "Die Stempeluhr ist ausgeschaltet. Einschalten: ";
-// Die Android-Hülle ruft kurzbefehl("<Kennung>") gleich nach dem Laden der Seite auf, mit einer der drei festen Kennungen; jede andere bleibt ohne Wirkung.
-// Gebucht wird auf denselben Wegen wie mit der mittleren Taste. Regeln und Stand der Uhr erst holen: Der Aufruf kann vor dem ersten Laden kommen.
-// Passt die Lage nicht (Gehen ohne laufende Uhr, Kommen bei laufender Uhr, Ort, den das Profil nicht kennt), bucht er nichts und öffnet das Blatt der Stempeluhr.
+// Die Android-Hülle ruft kurzbefehl("<Kennung>") gleich nach dem Laden der Seite auf, mit einer der festen Kennungen; jede andere bleibt ohne Wirkung.
+// Gebucht wird auf denselben Wegen wie mit der mittleren Taste und der Karte Heute. Regeln und Stand der Uhr erst holen: Der Aufruf kann vor dem ersten Laden kommen.
+// Passt die Lage nicht (Gehen oder Pause ohne laufende Uhr, Weiter ohne Pause von heute, Kommen bei laufender Uhr, Ort, den das Profil nicht kennt), bucht er
+// nichts und öffnet das Blatt der Stempeluhr. Das Widget zeigt einen alten Stand, wenn auf einem anderen Gerät gebucht wurde; darum entscheidet erst dieser Stand.
 async function kurzbefehl(kennung) {
-  if (kennung !== "gehen" && !KURZBEFEHL_ORT.has(kennung)) return;
+  if (!KURZBEFEHL_AKTIONEN.includes(kennung) && !KURZBEFEHL_ORT.has(kennung)) return;
   try { KONFIG = (await api("GET", "/konfig")).werte; } catch (e) { /* ohne Verbindung gelten die zuletzt geladenen Regeln */ }
   if (!modulAn("stempel")) return meldungOben(STEMPEL_AUS + weg("einstellungen", "module") + ".");
   await stempelLaden();
   const laeuft = !!(stempelDaten && stempelDaten.laeuft), ort = KURZBEFEHL_ORT.get(kennung);
   if (kennung === "gehen") return laeuft ? schnellGehen() : stempelBlatt();
+  if (kennung === "pause") return laeuft && !gehenNachtragen() ? pauseMachen() : stempelBlatt();
+  if (kennung === "weiter") return pauseHeute() ? weiterMachen() : stempelBlatt();
   if (laeuft || (einOrt() && einOrt() !== ort)) return stempelBlatt();
   return kommenMit(ort);
 }
-// Meldet der Android-Hülle den Stand der Uhr fürs Widget am Startbildschirm: Beginn (ms seit 1970, 0 ohne laufende Uhr) und Ort („ho“, „dst“).
-// Die Hülle rundet auf die Minute und schreibt nur bei Änderung; ohne Hülle (alle anderen Fassungen) passiert nichts.
+// Schalter „Benachrichtigung, solange die Uhr läuft“ der Android-Fassung, nur auf diesem Gerät (Einstellungen › Aussehen); ab Werk an.
+const UHR_MELDUNG = "ho_uhr_meldung", UHR_MELDUNG_AN = "an", UHR_MELDUNG_AUS = "aus";
+const uhrMeldungAn = () => speicher.l(UHR_MELDUNG, UHR_MELDUNG_AN) !== UHR_MELDUNG_AUS;
+// Meldet der Android-Hülle den Stand der Uhr für Widget und Benachrichtigung, nur als Zahlen (ms seit 1970, 0 = keiner): Beginn und Ort („ho“, „dst“) der laufenden
+// Uhr, Beginn der Pause von heute (ohne laufende Uhr), Zeitpunkt „Soll erreicht“ (soll_erreicht_um von GET /api/stempel, Ortszeit) und den Schalter.
+// Gerechnet wird nur hier und im Dienst; die Hülle prüft die Grenzen und schreibt nur bei Änderung. Ohne Hülle (alle anderen Fassungen) passiert nichts.
 function widgetMelden(l) {
-  try { window.ZeiterfassungHuelle?.uhrMelden?.(l ? Math.round(Date.now() - stempelSekunden() * 1000) : 0, l ? stempelDaten.art : ""); } catch (e) { /* Hülle ohne Widget */ }
+  const p = !l && pauseHeute() ? pauseGemerkt() : null, soll = l ? Date.parse(stempelDaten.soll_erreicht_um || "") : 0;
+  try {
+    window.ZeiterfassungHuelle?.uhrMelden?.(l ? Math.round(Date.now() - stempelSekunden() * 1000) : 0, l ? stempelDaten.art : "",
+      p ? Date.parse(p.datum + "T" + p.seit) || 0 : 0, soll || 0, uhrMeldungAn());
+  } catch (e) { /* Hülle ohne Widget */ }
 }
+// Uhr von einem anderen Gerät (Entscheidung des Entwicklers 16.12.2026): GET /api/stempel nennt sie als fremd {kennung, name}, solange sie läuft.
+// Gemeldet wird einmal je Uhr-Kennung (gemerkt auf diesem Gerät): Toast, in der Android-Hülle dazu eine Benachrichtigung (uhrFremdMelden).
+const FREMDE_UHR_MERKER = "ho_fremde_uhr", FREMDES_GERAET = "einem anderen Gerät";
+const fremdeUhrText = (seit, name) => "Uhr läuft seit " + seit + " (von " + (name || FREMDES_GERAET) + ")";   // Text für toast (textContent), kein HTML
+// Meldet die fremde Uhr der Antwort d von GET /api/stempel, wenn ihre Kennung noch nicht gemeldet ist.
+function fremdeUhrMelden(d) { const f = d?.laeuft && d.fremd; if (!f || speicher.l(FREMDE_UHR_MERKER, "") === f.kennung) return; speicher.s(FREMDE_UHR_MERKER, f.kennung); toast(fremdeUhrText(d.start_text, f.name)); try { window.ZeiterfassungHuelle?.uhrFremdMelden?.(d.start_text, f.name || ""); } catch (e) { /* Hülle ohne Meldung */ } }
 // Zeichnet das Banner der laufenden Stempeluhr und stellt die mittlere Taste um (Symbol und Beschriftung: Kommen oder Gehen).
 function stempelAnzeige() {
   const l = !!(stempelDaten && stempelDaten.laeuft), fab = $("#fab");
   widgetMelden(l);
+  fremdeUhrMelden(stempelDaten);
   erinnerungMelden();
   if (fab) {
     fab.classList.toggle("laeuft", l); fab.innerHTML = !modulAn("stempel") ? FAB_PLUS : l ? FAB_GEHEN : FAB_KOMMEN;
-    fab.setAttribute("aria-label", l ? gehenSofortName() : !modulAn("stempel") ? "Heute eintragen" : pauseHeute() ? STEMPEL_WEITER_NAME : "Kommen buchen");
+    fab.setAttribute("aria-label", stempelTasteName());
   }
   gleitzeitLaufend();                                              // Kacheln des Live-Stands gleich mit der Uhr, nicht erst im nächsten Sekundentakt
   let b = $("#stempel-banner");
@@ -346,16 +388,19 @@ function stempelAnzeige() {
   $("#b-korrektur").onclick = korrektur ? beginnKorrigieren : stempelBlatt;
   $("#b-gehen").onclick = stempelBlatt;
 }
+// Ort, der beim Kommen vorbelegt ist: der zuletzt gebuchte (letzter_ort von GET /api/stempel, Bedienung 16.12.2026), sonst Homeoffice.
+const kommenOrt = d => ["ho", "dst"].includes(d?.letzter_ort) ? d.letzter_ort : "ho";
 // Blatt der Stempeluhr: „Kommen“ mit Beginn und Ort, bei laufender Uhr „Gehen“ mit Ende, Pause und Freigabe oder „Verwerfen“.
 async function stempelBlatt() {
   if (vorschauMeldet()) return;
   const d = stempelDaten || {laeuft: false, heute: {}};
   const heuteText = `Heute schon: ${orteText(d.heute.ho, d.heute.dst)}`;
+  const jetzt = jetztZeit();                                  // ein Wert für value und data-jetzt, sonst fallen sie über eine Minutengrenze auseinander
   if (!d.laeuft && pauseHeute()) return weiterMachen();
   if (!d.laeuft) {
     blatt(`<h3>Stempeluhr</h3><p class="hinweis mitte">${heuteText}</p>
-      ${artWahl("s-art", "ho", "Wo arbeitest du?")}
-      <label for="s-beginn">Beginn <small>(jetzt vorbelegt, lässt sich ändern)</small></label><input id="s-beginn" data-zeit="uhr" inputmode="numeric" placeholder="hh:mm, zum Beispiel 07:45" value="${jetztZeit()}">
+      ${artWahl("s-art", kommenOrt(d), "Wo arbeitest du?")}
+      <label for="s-beginn">Beginn <small>(jetzt vorbelegt, lässt sich ändern)</small></label><input id="s-beginn" data-zeit="uhr" inputmode="numeric" placeholder="hh:mm, zum Beispiel 07:45" value="${esc(jetzt)}" data-jetzt="${esc(jetzt)}">
       <div id="s-fehler"></div>
       <div class="knoepfe"><button class="prim" id="s-start">${STEMPEL_KOMMEN}</button><button id="s-hand">Heute von Hand eintragen</button></div>
       <p class="hinweis">Ganzen Tag oder einen früheren Tag nachtragen: im Monat den Tag öffnen und „Kommen – Gehen – Pause“ nutzen. Dort kannst du Zeiten auch direkt eintippen.</p>`);
@@ -363,7 +408,7 @@ async function stempelBlatt() {
     $("#s-hand").onclick = () => { blattZuOhneFrage(); heuteEintragen(); };
     $("#s-start").onclick = gesperrt(async () => {
       try {
-        const r = await api("POST", "/stempel", {aktion: "start", art: artWert("s-art"), beginn: zeitNorm($("#s-beginn").value)});
+        const r = await api("POST", "/stempel", {aktion: "start", art: artWert("s-art"), beginn: jetztOderFeld($("#s-beginn"))});
         stempelUebernehmen(r, false);
         rueckgaengigZeigen(r) || toast("Gestartet. Gute Arbeit!");
       } catch (e) { formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}); }
@@ -374,7 +419,7 @@ async function stempelBlatt() {
       <p class="hinweis mitte">Kommen ${esc(stempelSeit())}\u00a0Uhr · ${d.art === "ho" ? "Homeoffice" : "Büro"}<br>${heuteText}${pflichtHinweisHtml("<br>")}</p>
       ${vergessen ? `<p class="hinweis" role="status"><b>„Gehen“ vergessen?</b> Die Zeit läuft seit dem ${esc(stempelTag())}. Trage ein, wann du aufgehört hast. Gebucht wird auf den ${esc(stempelTag())}.</p>` : ""}
       ${artWahl("s-art", d.art, "Wo hast du gearbeitet?")}
-      <div class="reihe"><div><label for="s-ende">${vergessen ? "Ende <small>(Uhrzeit)</small>" : "Ende <small>(jetzt vorbelegt)</small>"}</label><input id="s-ende" data-zeit="uhr" inputmode="numeric" placeholder="hh:mm" value="${vergessen ? "" : jetztZeit()}"></div>
+      <div class="reihe"><div><label for="s-ende">${vergessen ? "Ende <small>(Uhrzeit)</small>" : "Ende <small>(jetzt vorbelegt)</small>"}</label><input id="s-ende" data-zeit="uhr" inputmode="numeric" placeholder="hh:mm" value="${esc(vergessen ? "" : jetzt)}" data-jetzt="${esc(vergessen ? "" : jetzt)}"></div>
       <div><label for="s-pause">Pause von Hand <small>(leer: nur Pflichtpause)</small></label><input id="s-pause" data-zeit="dauer" inputmode="numeric" placeholder="hh:mm"></div></div>
       <div class="zeile"><span>${esc(freigabeText(d.start_datum))}</span><input type="checkbox" id="s-frei" aria-label="${esc(freigabeText(d.start_datum))}"></div>
       <div id="s-fehler"></div>
@@ -383,7 +428,7 @@ async function stempelBlatt() {
       <button type="button" class="leise gef knopf-weg" id="s-weg">${STEMPEL_VERWERFEN}</button>`);
     artBinden("s-art"); blattWachen(eingabenVerwerfenFrage);   // Schließen, Esc, Tipp daneben und Zurück fragen nach der ersten Eingabe erst
     if ($("#s-pausieren")) $("#s-pausieren").onclick = gesperrt(pauseMachen);
-    $("#s-stop").onclick = gesperrt(() => gehenSenden({art: artWert("s-art"), ende: zeitNorm($("#s-ende").value), pause: $("#s-pause").value ? minuten(dauerNorm($("#s-pause").value)) : null, freigabe: $("#s-frei").checked}));
+    $("#s-stop").onclick = gesperrt(() => gehenSenden({art: artWert("s-art"), ende: jetztOderFeld($("#s-ende")), pause: $("#s-pause").value ? minuten(dauerNorm($("#s-pause").value)) : null, freigabe: $("#s-frei").checked}));
     $("#s-weg").onclick = gesperrt(async () => {
       if (!(await frage(STEMPEL_VERWERFEN_FRAGE, STEMPEL_VERWERFEN, true, null, FRAGE_ZURUECK))) return;
       // Das Rückgängig des Einbuchens ist danach überholt: Die Leiste verschwindet sofort (blattZu() zeigte sie sonst, solange die Anfrage läuft);
@@ -621,5 +666,12 @@ function kuerzelUebersicht() {
     <div class="knoepfe"><button class="prim" id="ku-zu" ${kl("blattZu")}>Schließen</button></div>`);
 }
 // Die aktuelle Uhrzeit als hh:mm.
-function jetztZeit() { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function jetztZeit() { return uhrzeitVon(new Date()); }
+// Uhrzeit aus einem mit „jetzt“ vorbelegten Feld (data-jetzt = Wert beim Öffnen): unverändert gilt die Minute des Tipps, denn die Minute des Ein- oder
+// Ausbuchens zählt, nicht die beim Öffnen des Blatts (Abnahme 16.12.2026); von Hand geänderte Zeit bleibt. Ohne Vorbelegung (leer) der Feldwert.
+function jetztOderFeld(feld) {
+  return feld.dataset.jetzt && feld.value === feld.dataset.jetzt ? jetztZeit() : zeitNorm(feld.value);
+}
+// Uhrzeit hh:mm des Zeitpunkts d (Ortszeit).
+const uhrzeitVon = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
