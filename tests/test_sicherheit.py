@@ -1879,16 +1879,42 @@ class HealthAusfuehrlich(unittest.TestCase):
         self.assertIsInstance(d["platz_frei_prozent"], (int, float))
         self.assertTrue(0 <= d["platz_frei_prozent"] <= 100)
 
-    def test_alter_der_juengsten_sicherung_in_ganzen_stunden(self):
+    def _sicherungen(self, *stunden_je_tag):
+        """Legt leere Tagessicherungen an, jede so viele Stunden alt wie angegeben."""
         ordner = os.path.join(self.ordner, "sicherung")
         os.makedirs(ordner, exist_ok=True)
-        for tag, stunden in (("2030-01-01", 50), ("2030-01-02", 5.5)):
+        for tag, stunden in stunden_je_tag:
             pfad = os.path.join(ordner, f"zeiterfassung-{tag}.db")
             open(pfad, "wb").close()
             alt = time.time() - stunden * 3600
             os.utime(pfad, (alt, alt))
+
+    def test_alter_der_juengsten_sicherung_in_ganzen_stunden(self):
+        self.db.tag_setzen(date(2030, 1, 2), 0, 480, "", "")
+        self._sicherungen(("2030-01-01", 50), ("2030-01-02", 5.5))
         d = json.loads(self._anfrage()[1])
         self.assertEqual(d["alter_nachtsicherung_stunden"], 5)
+
+    def test_ohne_tage_zaehlt_alte_sicherung_nicht(self):
+        """Live-Fund 17.12.2026: Ohne Tage schreibt die Nachtsicherung nichts (sichern_wenn_tage), die alte veraltete und der Container blieb unhealthy."""
+        self._sicherungen(("2030-01-01", 385))
+        d = json.loads(self._anfrage()[1])
+        self.assertIsNone(d["alter_nachtsicherung_stunden"])
+        self.assertTrue(anmeldedienst.gesund_urteil(d))
+
+    def test_mit_tagen_und_alter_sicherung_ungesund(self):
+        """Gegenprobe: Mit Tagen meldet eine Sicherung älter als 36 h weiter Alarm."""
+        self.db.tag_setzen(date(2030, 1, 2), 0, 480, "", "")
+        self._sicherungen(("2030-01-01", 40))
+        d = json.loads(self._anfrage()[1])
+        self.assertEqual(d["alter_nachtsicherung_stunden"], 40)
+        self.assertFalse(anmeldedienst.gesund_urteil(d))
+
+    def test_ohne_tage_und_leerer_ordner_gesund(self):
+        os.makedirs(os.path.join(self.ordner, "sicherung"), exist_ok=True)
+        d = json.loads(self._anfrage()[1])
+        self.assertIsNone(d["alter_nachtsicherung_stunden"])
+        self.assertTrue(anmeldedienst.gesund_urteil(d))
 
     def test_keine_pfade_und_dateinamen(self):
         ordner = os.path.join(self.ordner, "sicherung")

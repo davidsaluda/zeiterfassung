@@ -29,10 +29,11 @@ SELBSTTEST_BESETZT = 429
 STUNDE = 3600
 
 
-def alter_nachtsicherung(daten: str):
-    """Ganze Stunden seit der jüngsten Tagessicherung im Ordner „sicherung“ der Daten; None ohne Datenordner oder ohne Sicherung.
-    Nur die Zahl: /health ist ohne Anmeldung lesbar, Dateinamen und Pfade bleiben drinnen."""
-    stand = sicherung_stand(os.path.join(daten, "sicherung")) if daten else None
+def alter_nachtsicherung(daten: str, db):
+    """Ganze Stunden seit der jüngsten Tagessicherung im Ordner „sicherung“ der Daten; None ohne Datenordner, ohne Sicherung oder ohne Tage
+    in db: Ohne Tage schreibt die Nachtsicherung nichts (server.sichern_wenn_tage), eine alte Sicherung veraltete sonst und der Healthcheck
+    bliebe rot. Nur die Zahl: /health ist ohne Anmeldung lesbar, Dateinamen und Pfade bleiben drinnen."""
+    stand = sicherung_stand(os.path.join(daten, "sicherung")) if daten and db.hat_tage() else None
     if not stand:
         return None
     return max(0, int((datetime.now() - datetime.fromisoformat(stand["zeit"])).total_seconds() // STUNDE))
@@ -54,7 +55,7 @@ class OberflaecheRouten:
         """Bedient Methode „m“ und Pfad „p“, wenn er zu diesem Bereich gehört; sonst NICHT_ZUSTAENDIG."""
         if m == "GET" and p == "/health":
             self.db.pruefen()                                 # eine unlesbare Datenbank macht die Prüfung rot (503), nicht erst die nächste Eingabe
-            return {"ok": True, "version": VERSION, "alter_nachtsicherung_stunden": alter_nachtsicherung(self.daten_ordner),
+            return {"ok": True, "version": VERSION, "alter_nachtsicherung_stunden": alter_nachtsicherung(self.daten_ordner, self.db),
                     "platz_frei_prozent": platz_frei(self.daten_ordner)}
         if m == "POST" and p == "/api/selbsttest":            # POST: Herkunftsprüfung wie jeder Schreibzugriff, eine fremde Seite löst ihn nicht aus
             return self._selbsttest()

@@ -822,7 +822,7 @@ def sichern_wenn_tage(db: Db, ordner: str, nur_wenn_fehlt: bool = False) -> bool
     """Die eine Bedingung für Nachtschleife und Start: sichert die Datenbank nach ordner, wenn sie Tage hat (eine leere verdrängte sonst nach
     sieben Nächten jede Sicherung mit Daten); nur_wenn_fehlt (Start): nur, wenn die Sicherung von heute fehlt. Ein Erfolg kommt mit Datei,
     Größe und Dauer ins Protokoll (SICHERUNG_ZEILE). -> True, wenn gesichert. Fehler von db.sicherung gehen weiter (_sicherung_versuchen)."""
-    if not db.tage_alle():
+    if not db.hat_tage():
         return False
     if nur_wenn_fehlt and (sicherung_stand(ordner) or {}).get("datei") == f"zeiterfassung-{date.today().isoformat()}.db":
         return False

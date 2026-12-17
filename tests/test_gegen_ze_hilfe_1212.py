@@ -241,9 +241,10 @@ class WikiGleich(unittest.TestCase):
         self.assertIn("die Web-App hat keine Nachtsicherung", text)
 
     def test_exporte_csv_des_monats(self):
-        """Bedienung-Exporte: Kappzeit in der Monatsdatei als CSV und in der CSV „Alle Tage“."""
+        """Bedienung-Exporte: Kappzeit in der Monatsdatei, in der CSV „Alle Tage“ und in der CSV des Monats (seit 16.12.2026 feste Spalten: immer)."""
         zeile = next(z for z in wiki("Bedienung-Exporte").splitlines() if z.startswith("- **Kappzeit:**"))
-        self.assertRegex(zeile, r"Monatsdatei \([^)]*CSV")
+        self.assertIn("Monatsdatei (", zeile)
+        self.assertIn("CSV des Monats hat sie immer", zeile)
         self.assertIn("CSV „Alle Tage“", zeile)
 
     def test_urlaub_alle_vorschlaege_mit_zahl(self):

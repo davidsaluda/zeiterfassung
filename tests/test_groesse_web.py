@@ -380,7 +380,9 @@ PY_PYODIDE = web_bauen.python_fuer_pyodide()
 # Schlüssel = Anfang des Pfads, damit eine neue Fassung von pycryptodome den Test nicht bricht.
 # 15.12.2026 angehoben (Grenzen folgen der Funktion): Auftrag 14.12. (Live-Stand, Geräte, Passwort-Regeln, Härtungen) bringt gzip rund
 # 19 KB mehr App-Code, gemessen 9 402 477 Bytes gesamt; neue Grenze rund 1 % Luft.
-GRENZE_GESAMT = 9_500_000
+# 17.12.2026 angehoben (Grenzen folgen der Funktion): Release 20261217.0352 (Uhr-Sync, Sofort-Sync, Stand der Geräte, Ansichten vor dem
+# Erfassungsbeginn, Prognose ohne Tempo, Hell-Kontraste) bringt rund 142 KB gzip mehr, gemessen 9 544 045 Bytes gesamt; neue Grenze rund 1 % Luft.
+GRENZE_GESAMT = 9_650_000
 # app.zip 1 050 000 -> 1 100 000 (Entscheidung des Entwicklers 01.12.2026): gemessen 964 270 (29.11.) -> 1 063 928 gzip durch echte neue Funktionen
 # (Liste der Geräte, Schutz des Speicherorts und der Anmeldung); Inhalt geprüft, nur Quellen und Bytecode der App.
 # app.zip 1 100 000 -> 1 150 000 und buendel.js 250 000 -> 280 000 (eigenständige Entscheidung der Leitung im Release 06.12.2026, Vollmacht
@@ -406,7 +408,11 @@ GRENZE_GESAMT = 9_500_000
 # des Entwicklers, Grenzen folgen der Funktion): gemessen 1 246 297 und 220 017 gzip nach dem Auftrag 14.12.2026 (Live-Stand, Monat und Jahr
 # live, Angemeldete Geräte, Passwort-Regeln, Anmeldesperren, Web-Start, Härtungen); Inhalt nur Quellen/Bytecode der App bzw. eigene
 # Oberfläche, Abstand rund 5 %. Bis dahin lief der Test in der Merge-Kopie ohne Pyodide-Lager übersprungen.
-GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_310_000, "buendel.js": 232_000, "buendel.css": 29_500,
+# app.zip 1 310 000 -> 1 440 000, buendel.js 232 000 -> 246 000, buendel.css 29 500 -> 31 000 (eigenständige Entscheidung der Leitung im
+# Release 17.12.2026, Grenzen folgen der Funktion): gemessen 1 371 569, 234 703 und 29 621 gzip nach dem Auftrag 16.12.2026 (Uhr-Sync,
+# Sofort-Sync, Stand der Geräte, Ansichten vor dem Erfassungsbeginn, Prognose ohne Tempo, Hell-Kontraste, Fehlerseite); Inhalt geprüft:
+# nur Quellen/Bytecode der App bzw. eigene Oberfläche, Abstand rund 5 %. Auch hier lief der Test in den Arbeitskopien ohne Bau übersprungen.
+GRENZEN = {"pyodide/python_stdlib.zip": 3_650_000, "app.zip": 1_440_000, "buendel.js": 246_000, "buendel.css": 31_000,
            "pyodide/pycryptodome-": 380_000}
 SPERRE_QUELLE = "raise RuntimeError('Quelle statt Bytecode gelesen')\n"
 # Läuft in Pyodide: ersetzt jede Quelle der App durch eine, die abbricht, und startet dann den Rechenkern. Gelingt der Selbsttest, kam alles aus dem Bytecode.

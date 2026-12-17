@@ -223,6 +223,9 @@ class FesteUhr(datetime):
         return cls.JETZT
 
 
+MIT_TAGEN = mock.Mock(hat_tage=mock.Mock(return_value=True))      # eine Datenbank mit Tagen: nur dann zählt das Alter
+
+
 class GegenAlterNachtsicherung(unittest.TestCase):
     """Ganze Stunden, abgeschnitten: Jahreswechsel, Schaltjahr, 0 Minuten, Uhr der Datei in der Zukunft, kein Ordner."""
 
@@ -241,7 +244,7 @@ class GegenAlterNachtsicherung(unittest.TestCase):
     def _alter(self, jetzt: datetime):
         """alter_nachtsicherung bei fester Uhr."""
         with mock.patch.object(FesteUhr, "JETZT", jetzt), mock.patch.object(routen_oberflaeche, "datetime", FesteUhr):
-            return routen_oberflaeche.alter_nachtsicherung(self.daten)
+            return routen_oberflaeche.alter_nachtsicherung(self.daten, MIT_TAGEN)
 
     def test_jahreswechsel_abgeschnitten(self):
         self._sicherung("2026-12-31", datetime(2026, 12, 31, 23, 30))
@@ -260,9 +263,9 @@ class GegenAlterNachtsicherung(unittest.TestCase):
         self.assertEqual(self._alter(datetime(2026, 11, 29, 3, 0)), 0)
 
     def test_ohne_ordner_und_ohne_sicherung(self):
-        self.assertIsNone(routen_oberflaeche.alter_nachtsicherung(""))
-        self.assertIsNone(routen_oberflaeche.alter_nachtsicherung(self.daten))
-        self.assertIsNone(routen_oberflaeche.alter_nachtsicherung(os.path.join(self.daten, "fehlt")))
+        self.assertIsNone(routen_oberflaeche.alter_nachtsicherung("", MIT_TAGEN))
+        self.assertIsNone(routen_oberflaeche.alter_nachtsicherung(self.daten, MIT_TAGEN))
+        self.assertIsNone(routen_oberflaeche.alter_nachtsicherung(os.path.join(self.daten, "fehlt"), MIT_TAGEN))
 
 
 class GegenPlatzFrei(unittest.TestCase):

@@ -198,6 +198,11 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
                 return [self._tag(r) for r in c.execute("SELECT * FROM tag ORDER BY datum")]
         return list(self._merken("tage_alle", laden))
 
+    def hat_tage(self) -> bool:
+        """True, wenn die Datenbank mindestens einen Tag hat: die eine Bedingung für Nachtsicherung (server.sichern_wenn_tage) und ihr Alter in /health."""
+        with self._c() as c:                                  # eine Zeile genügt: /health fragt oft, alle Tage zu laden wäre unnötig teuer
+            return c.execute("SELECT 1 FROM tag LIMIT 1").fetchone() is not None
+
     # Jahre
     def _jahr_lesen(self, jahr: int) -> dict:
         """Zeile des Jahres (gemerkt): anspruch (None = Regel), frei [{datum: date, name}] nach Datum, uebertrag. Ohne Zeile: nichts davon."""
