@@ -22,6 +22,7 @@ VORSCHLAG = os.path.join(WURZEL, "anmeldedienst", "compose-vorschlag.yaml")
 OHNE_ROOT = re.compile(r'^    (?:# )?user: "\$\{PUID:\?[^}"\n]+\}:\$\{PGID:\?[^}"\n]+\}"$', re.M)
 HAERTUNG = ("    read_only: true\n", "    cap_drop:\n      - ALL\n", "    security_opt:\n      - no-new-privileges:true\n")
 FREMDE_SEITE = "https://fremd.example"
+HEALTHCHECK_ANLAUF = re.compile(r"^    healthcheck:\n(?:      .*\n)*?      start_period: 120s$", re.M)   # Anlaufzeit im selben Healthcheck-Block
 GROSSE_ZEILE = 70 * 1024                                   # über der Grenze von http.server (65536) für Anfragezeile und Kopfzeile
 VIELE_KOEPFE = 150                                         # über der Grenze von http.client (100 Kopfzeilen)
 
@@ -230,6 +231,13 @@ class ContainerRechteTest(unittest.TestCase):
         for name, text in {**self.VORLAGEN, "compose.yaml": lesen(EIGENE_COMPOSE)}.items():
             for zeile in re.findall(r"^      - (\S+:/(?:app|anmeldedienst)\S*)$", text, re.M):
                 self.assertTrue(zeile.endswith(":ro"), f"{name}: {zeile}")
+
+    def test_healthcheck_mit_anlaufzeit(self):
+        """Fund 17.12.2026: Ohne start_period brach der erste Healthcheck nach dem Start ab (rc 137, Dienste noch nicht bereit).
+        Jede Compose-Vorlage, auch die compose.yaml im Server-Paket (nas_compose), gibt dem Container eine Anlaufzeit
+        länger als interval + timeout (Docker vor 25 prüft erstmals nach interval)."""
+        for name, text in {**self.VORLAGEN, "Server-Paket compose.yaml": weitergabe_bauen.nas_compose()}.items():
+            self.assertRegex(text, HEALTHCHECK_ANLAUF, name)
 
 
 if __name__ == "__main__":

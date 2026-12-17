@@ -127,18 +127,18 @@ class ZutunEintraege(unittest.TestCase):
         self.assertIn("Einstellung öffnen", teil("android", "zutun"))
 
     def test_kappung_die_karte_warnt(self):
-        """Wer warnt, ist die Karte, nicht die Kappung (Befund Prüfrunde 1)."""
-        self.assertIn("Ist die Kappung der Gleitzeit an und verfällt am Stichtag ein Plus, warnt die Karte vier Wochen vorher, "
-                      f"ab {zutun.KAPPUNG_ROT_TAGE} Tagen rot („Übernahme eintragen“).", teil("server", "zutun"))
+        """Wer warnt, ist die Kachel, nicht die Kappung (Befund Prüfrunde 1; Kachel statt Karte seit 17.12.2026)."""
+        self.assertIn("Ist die Kappung der Gleitzeit an und verfällt am Stichtag ein Plus, warnt die Kachel vier Wochen vorher.. "
+                      f"Ab {zutun.KAPPUNG_ROT_TAGE} Tagen vorher ist die Warnung rot („Übernahme eintragen“).", teil("server", "zutun"))
 
     def test_geraetedatei_mit_subjekt(self):
-        """Die Zeile zur Gerätedatei nennt, wer meldet: die Karte (Befund Prüfrunde 3)."""
-        self.assertIn(f"War die Gerätedatei beschädigt, meldet die Karte {zutun.GERAET_KAPUTT_TAGE} Tage lang rot, dass die App sie neu angelegt hat;",
+        """Die Zeile zur Gerätedatei nennt, wer meldet: die Kachel (Befund Prüfrunde 3)."""
+        self.assertIn(f"War die Gerätedatei beschädigt, meldet die Kachel {zutun.GERAET_KAPUTT_TAGE} Tage lang rot, dass die App sie neu angelegt hat.",
                       teil("desktop", "zutun"))
 
     def test_heimnetz_ein_satz_ohne_einschub(self):
         """Heimnetz ohne verschachtelten Satz: erst die Frage, dann was bis zur Antwort gilt (Befund Prüfrunde 1)."""
-        self.assertIn("Fragt die App „Ist das dein Heimnetz?“, bleibt die Freigabe für andere Geräte bis zu deiner Antwort zu; „Bestätigen“ führt zur Frage.",
+        self.assertIn("Fragt die App „Ist das dein Heimnetz?“, bleibt die Freigabe für andere Geräte bis zu deiner Antwort zu.. „Bestätigen“ führt zur Frage.",
                       teil("desktop", "zutun"))
 
 

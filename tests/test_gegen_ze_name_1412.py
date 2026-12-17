@@ -286,7 +286,7 @@ class WaechterAlterName(unittest.TestCase):
 
     def test_einstellungen_kacheln_nennen_live_stand(self):
         js = normal(webtext.lesen("seiten/einstellungen_aussehen.js"))
-        hinweis = re.search(r"<p class=\"hinweis\">Welche Karten[^<]*", js)
+        hinweis = re.search(r"<p class=\"hinweis\">Welche Kacheln[^<]*", js)
         self.assertIsNotNone(hinweis, "Hinweis der Karte „Kacheln anpassen“ nicht gefunden")
         self.assertRegex(hinweis.group(0), r"Live-Stand|\$\{")
 

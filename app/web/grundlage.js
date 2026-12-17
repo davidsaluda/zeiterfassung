@@ -153,6 +153,10 @@ function teilenMoeglich() {
 }
 // Erkennt iPhone, iPad und Android (ein iPad meldet sich als Macintosh mit Touch).
 const amHandy = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+// Den Browser nennt die Meldung nur mit Server: Dort liegen die Daten nach der Anmeldung auch im Browser vor.
+// Die Web-App ohne Server (PLATTFORM "browser") hat vom Home-Bildschirm einen eigenen Speicher, im Browser fehlten die Daten.
+const MELDUNG_APP_OHNE_TEILEN = "Dieses Gerät kann aus dieser Ansicht keine Dateien weitergeben. Speichern geht hier deshalb nicht.";
+const MELDUNG_IM_BROWSER = " Öffne die Zeiterfassung dazu im Browser.";
 // Am Handy als App vom Home-Bildschirm gestartet (ohne Browserleiste): eine geöffnete Datei hätte dort kein „Zurück“, deshalb gilt immer das Teilen-Menü.
 // Am Rechner (Desktop-App im Edge-Fenster, installierte Web-App) gibt es Downloads, dort bleibt der Schalter frei.
 function alsApp() { try { return amHandy() && (navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches); } catch (e) { return false; } }

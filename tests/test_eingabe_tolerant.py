@@ -129,7 +129,7 @@ class EinNormalisierer(unittest.TestCase):
 @MIT_NODE
 class StundenImTagesblatt(unittest.TestCase):
     """Nacharbeit Runde 1: „Stunden HO“, „Stunden Büro“ und „Stunden ohne Uhrzeit“ sind Stunden wie die Tagesgrenze („8“ → 08:00, „7,5“ → 07:30),
-    keine Dauer („8“ wäre 00:08 und würde stumm gespeichert). Nacharbeit Runde 2: auch die Dienstbefreiung („Arzttermin 2“ ist 02:00,
+    keine Dauer („8“ wäre 00:08 und würde stumm gespeichert). Nacharbeit Runde 2: auch die Dienstbefreiung („Feuerwehreinsatz 2“ ist 02:00,
     nicht 00:02); nur die Pause bleibt Dauer."""
 
     def test_stunden_ho_8_wird_08_00(self):

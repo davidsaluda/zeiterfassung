@@ -76,7 +76,8 @@ class TagBlattKnopfleiste(unittest.TestCase):
         self.assertIn("padding:010px", regel(alle_stile(), WEB + "#tag-daneben>.card>.knoepfe>button"))
 
     def test_meldung_frei_auch_ueber_zweizeiliger_leiste(self):
-        self.assertIn("scroll-padding-bottom:calc(2*var(--h)+48px)", regel(alle_stile(), WEB + "#tag-daneben:not([hidden])>.card"))
+        """Platz für zwei Knopfzeilen samt Leiste; seit 17.12.2026 mit 12 px Abstand über der Leiste (test_design_bfb.FehlerkastenAbstand)."""
+        self.assertIn("scroll-padding-bottom:calc(2*var(--h)+39px+var(--a-3))", regel(alle_stile(), WEB + "#tag-daneben:not([hidden])>.card"))
 
 
 class SicherungAbstaende(unittest.TestCase):
@@ -90,7 +91,8 @@ class SicherungAbstaende(unittest.TestCase):
         self.assertNotIn("#app-pruefen-karte{margin-top", self.css)
 
     def test_ergebnis_mit_luft_unter_dem_knopf(self):
-        self.assertIn("margin-top:16px", regel(self.css, WEB + ".knoepfe+#app-pruefen-ergebnis>.fehler"))
+        """Seit 17.12.2026 über die gemeinsame Regel aus grundlage.css (test_design_bfb.FehlerkastenAbstand)."""
+        self.assertNotIn(".knoepfe+#app-pruefen-ergebnis>.fehler", self.css)
 
 
 class FussTrennerBeimUmbruch(unittest.TestCase):

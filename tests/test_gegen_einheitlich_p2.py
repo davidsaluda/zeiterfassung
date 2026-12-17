@@ -346,7 +346,7 @@ class HilfeSucheNachP2(unittest.TestCase):
 
     def test_hilfe_nennt_zeit_und_monate(self):
         text = re.search(r"suche_tage: \{.*", lesen("seiten/hilfe.js")).group(0)
-        self.assertIn("Je Tag steht eine Zeile mit Datum, Art oder Ort, Zeit und Anmerkung, nach Monaten gruppiert; ein Tipp darauf öffnet den Tag", text)
+        self.assertIn("Je Tag steht eine Zeile mit Datum, Art oder Ort, Zeit und Notiz, nach Monaten gruppiert.</li><li>Ein Tipp darauf öffnet den Tag", text)
 
 
 if __name__ == "__main__":

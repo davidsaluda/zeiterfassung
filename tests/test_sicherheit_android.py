@@ -266,7 +266,27 @@ class AndroidStartTempo(unittest.TestCase):
         self.assertIn("LADESEITE", zeile)
         self.assertIn("getString(R.string.startet)", self.oncreate)
         self.assertLess(self.oncreate.index("loadDataWithBaseURL("), self.oncreate.index("new Thread("))
-        self.assertIn("v.clearHistory();", _rumpf(self.java, "public void onPageFinished(WebView v, String adresse) {"))
+        self.assertIn("startsWith(eigeneAdresse)", _rumpf(self.java, "private boolean kannZurueck() {"))
+
+    def test_zurueck_bei_offenem_menue_vor_ende_des_ladens(self):
+        """Fund 17.12.2026 (Emulator): Zurück bei offenem Menü schloss einmal die App. Das Menü (ein Blatt) legt per pushState einen Eintrag an;
+        öffnete es vor onPageFinished, strich clearHistory dort den Eintrag der Seite darunter. canGoBack war danach falsch, die Geste gehörte
+        Android, und weil blatt() den Eintrag eines per X geschlossenen Blatts wiederverwendet, blieb das bis zum nächsten Seitenwechsel so.
+        Die Ladeseite fällt jetzt schon beim ersten Eintrag der eigenen Seite aus dem Verlauf (doUpdateVisitedHistory, bevor ein Skript der Seite
+        pushState aufrufen kann), nicht mehr nach dem Laden. Sie muss weg sein, sonst führte das history.back() in blattVerlauf (Menü per X
+        geschlossen, dann Zurück) auf sie. kannZurueck() sichert die Taste zusätzlich: zurück nur, wenn davor eine eigene Seite liegt."""
+        self.assertNotIn("clearHistory", _block(self.java, "public void onPageFinished(WebView v, String adresse) {"))
+        eintrag = _block(self.java, "public void doUpdateVisitedHistory(WebView v, String adresse, boolean neuLaden) {")
+        self.assertIn("v.clearHistory();", eintrag)
+        self.assertIn("adresse.startsWith(eigeneAdresse)", eintrag)
+        self.assertLess(eintrag.index("v.clearHistory();"), eintrag.index("zurueckAktualisieren();"))
+        self.assertEqual(self.java.count("clearHistory"), 1)
+        rumpf = _rumpf(self.java, "private boolean kannZurueck() {")
+        self.assertIn("copyBackForwardList()", rumpf)
+        self.assertIn("getCurrentIndex() - 1", rumpf)
+        self.assertNotIn("canGoBack", self.java)          # eine Entscheidung für Zurück-Taste (bis 12) und Geste (ab 13)
+        self.assertIn("kannZurueck()", _rumpf(self.java, "public void onBackPressed() {"))
+        self.assertIn("kannZurueck()", _rumpf(self.java, "private void zurueckAktualisieren() {"))
 
     def test_vor_der_eigenen_seite_keine_navigation_und_kein_download(self):
         """Nachprüfung 22.11.2026: Solange eigeneAdresse leer ist (Ladeseite), war startsWith("") immer wahr: Jede Navigation und jeder Download

@@ -202,7 +202,7 @@ class DatenschutzStimmt(unittest.TestCase):
         """Nach Ablauf oder Nutzung des Codes lädt der QR-Takt die Karte neu: Sie sagt, dass sie dann von selbst einen neuen zeigt."""
         karte = self.lesen("darstellung.js")
         self.assertNotIn("Danach die Seite neu öffnen", karte)
-        self.assertIn("Minuten und nur für ein Handy. Danach zeigt die Karte von selbst einen neuen.", karte)
+        self.assertIn("Minuten und nur für ein Handy. Danach zeigt die Kachel von selbst einen neuen.", karte)
 
     def test_js_konstanten_wie_python(self):
         grundlage = self.lesen("grundlage.js")

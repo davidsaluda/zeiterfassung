@@ -49,8 +49,79 @@ class SyncAbstaende(unittest.TestCase):
         self.assertIn("margin:var(--a-3)0var(--a-1)", regel(self.css, "#sync-schritt-titel"))
 
     def test_fehler_mit_luft_unter_dem_knopf(self):
-        self.assertIn("margin-top:16px", regel(self.css, WEB + ".knoepfe+#sync-meldung>.fehler"))
+        """Seit 17.12.2026 gilt die gemeinsame Regel aus grundlage.css (FehlerkastenAbstand), keine eigene Regel je Kasten."""
+        self.assertNotIn(".knoepfe+#sync-meldung>.fehler", self.css)
 
+
+# Fehlerkasten hinter irgendeinem Element, oder als erstes in seinem Meldungs-Kasten dahinter (formFehler, innerHTML = meldung(...));
+# nicht in einer .zeile (Flex mit gap, sonst doppelter Abstand wie beim Gerätenamen in Sync), nicht als erstes in einer Karte
+# (eigener Innenrand, Suche) und nicht hinter einer Überschrift nur für Bildschirmleser (.sr, Fehlerseite)
+FEHLER_NACH_ELEMENT = (":not(.zeile)>:not(.sr)+.fehler,"
+                       ":not(.zeile)>:not(.sr)+div:not(.card)>.fehler:first-child")
+# Abstand zwischen Feldern: oberer Rand von label (grundlage.css), gleich dem unteren Rand von .fehler
+FELD_ABSTAND = "12px"
+# Kasten im Tag (#e-fehler) vor „Tag leeren“ (Blatt) oder der Knopfzeile (Spalte am Rechner)
+FEHLER_VOR_TAG_FUSS = ":is(#blatt,#tag-daneben)#e-fehler:has(>.fehler)+:is(.knopf-weg,.knoepfe)"
+# Höhe der festen Knopfleiste der Spalte ohne ihre zwei Knöpfe: Linie 1 + Polster 14 und 16 + Lücke 8 (grundlage.css)
+LEISTE_OHNE_KNOEPFE = "39px"
+# Höhe von „Tag leeren“ (.knopf-weg, grundlage.css)
+KNOPF_WEG_HOEHE = "44px"
+
+
+class FehlerkastenAbstand(unittest.TestCase):
+    """Bildprüfung 17.12.2026: Der rote Kasten klebte am Passwortfeld (Sync, Eigener Server: Anmeldung und Adresse) und am Web
+    am Knopf Wiederherstellen; .fehler hat nur einen unteren Rand. Zweite Bildprüfung 17.12.2026 13:18: auch unter einem
+    aufgeklappten summary (E-Mail-Versand), unter Trennlinien (Sync-Status) und unter dem Notizfeld im Tag-Blatt. Eine Regel
+    für jeden Vorgänger, beide Designs, ganzer Pixel."""
+
+    def test_eine_regel_fuer_jeden_vorgaenger(self):
+        """Gilt hinter jedem Element, nicht nur hinter Feld, Passwort-Formular und Knopfzeile; ohne Design-Schalter."""
+        self.assertIn("margin-top:" + FELD_ABSTAND, regel(alle_stile(), FEHLER_NACH_ELEMENT))
+
+    def test_oben_wie_unten(self):
+        """Ausgewogen: oben derselbe Abstand wie unten am Kasten und wie zwischen Feldern (label oben)."""
+        stile = alle_stile()
+        self.assertIn("margin-bottom:" + FELD_ABSTAND, regel(stile, ".fehler"))
+        self.assertIn("margin:" + FELD_ABSTAND + "04px", regel(stile, "label"))
+
+    def test_alte_aufzaehlung_der_vorgaenger_weg(self):
+        """Die Liste input, select, .pw-form, .knoepfe ließ summary, Trennlinien und das Tag-Blatt aus."""
+        self.assertNotIn(":is(input,select,.pw-form,.knoepfe)+.fehler", alle_stile())
+
+    def test_keine_eigenen_regeln_je_kasten(self):
+        """Die früheren Regeln nur für #sync-meldung und #app-pruefen-ergebnis am Web sind in der gemeinsamen aufgegangen."""
+        stile = alle_stile()
+        for alt in (WEB + ".knoepfe+#sync-meldung>.fehler", WEB + ".knoepfe+#app-pruefen-ergebnis>.fehler"):
+            with self.subTest(alt=alt):
+                self.assertNotIn(alt, stile)
+
+    def test_im_tag_unten_wie_oben(self):
+        """Runde 2: Unter dem Kasten im Tag klebte „Tag leeren“ mit 20 px (Blatt) bzw. die Knopfzeile mit 14 px (Spalte, eine Spalte)
+        am Kasten; dahinter gilt derselbe Abstand wie oben (--a-3)."""
+        stile = alle_stile()
+        self.assertIn("--a-3:" + FELD_ABSTAND, stile)
+        self.assertIn("margin-top:var(--a-3)", regel(stile, FEHLER_VOR_TAG_FUSS))
+
+    def test_blatt_rollt_tag_leeren_ganz_ins_bild(self):
+        """Runde 2: Am Handy lag die Linie über „Tag leeren“ nach dem Rollen 3 px über der Linie des festen Fußes (zwei Linien).
+        formFehler rollt den Kasten so, dass „Tag leeren“ (44 px) samt Abstand darüber ganz über dem Fuß steht."""
+        self.assertIn("scroll-margin-bottom:calc(var(--a-3)+" + KNOPF_WEG_HOEHE + ")", regel(alle_stile(), "#blatt#e-fehler"))
+        self.assertIn("min-height:" + KNOPF_WEG_HOEHE, regel(alle_stile(), "#blatt.knopf-weg,#tag-daneben.knopf-weg"))
+
+    def test_spalte_rollt_kasten_mit_abstand_ueber_die_leiste(self):
+        """Runde 2: Am Web (feste Knopfleiste der Spalte) rollte formFehler den Kasten nur 9 px über die Leiste: scroll-padding-bottom
+        war 2 Knöpfe + 48 px, die Leiste ist 2 Knöpfe + 39 px (Linie 1, Polster 14 und 16, Lücke 8) hoch; dazu kommt der Abstand --a-3."""
+        spalte = regel(alle_stile(), WEB + "#tag-daneben:not([hidden])>.card")
+        self.assertIn("scroll-padding-bottom:calc(2*var(--h)+" + LEISTE_OHNE_KNOEPFE + "+var(--a-3))", spalte)
+
+
+    def test_kommentar_nennt_grenze_der_festen_hoehe(self):
+        """Runde 4: Der Kommentar versprach Platz auch bei „zweizeiliger“ Leiste (große Schrift); --h ist fest 44 px, bricht ein Knopf
+        um (ab rund 200 %), fehlen der festen Rechnung 36 px. Der Kommentar nennt diese Grenze."""
+        zeile = next(z for z in open(os.path.join(HIER, "..", "app", "web", "grundlage.css"), encoding="utf-8")
+                     if z.startswith(WEB + " #tag-daneben:not([hidden])>.card{"))
+        self.assertNotIn("zweizeilig ist (große Schrift)", zeile)
+        self.assertIn("Gilt bis Schrift 130 %", zeile)
 
 class KrankLeertext(unittest.TestCase):
     """Fund 6: Der Leertext im Raster .phasen belegte am Web nur die erste Spalte."""

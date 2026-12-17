@@ -284,7 +284,7 @@ class RegelnRueckfrageU15(unittest.TestCase):
                   ' const gruppe = {setAttribute(k) { OFFEN.push(k); }, set open(v) { if (v) OFFEN.push("open"); }};'
                   ' TEST_FELDER["#r-ws"] = new Proxy({value: "99", closest: s => s === "details" ? gruppe : null, setAttribute() {}, addEventListener() {},'
                   ' focus() {}, scrollIntoView() {}}, {get(t, k) { return k in t ? t[k] : attrappe; }});'
-                  ' TEST_FELDER["#r-fehler"] = {id: "r-fehler", innerHTML: "", scrollIntoView() {}, querySelectorAll: () => []};'
+                  ' TEST_FELDER["#r-fehler"] = {id: "r-fehler", innerHTML: "", closest: () => null, scrollIntoView() {}, querySelectorAll: () => []};'
                   ' api = async () => { throw new Error("Wochenstunden: zwischen 1 und 60"); };')
         r = _node("regelnSpeichern().then(() => OFFEN)", werte, vorher)
         self.assertIn("open", r["wert"])

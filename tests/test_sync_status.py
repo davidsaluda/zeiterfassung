@@ -176,7 +176,7 @@ class KopfFolgtStandDerGeraete(unittest.TestCase):
         text = next(z for z in lesen("seiten/hilfe.js").splitlines() if z.strip().startswith("stand_geraete: {titel"))
         self.assertIn("welches Gerät eine ältere Version der App benutzt", text)   # „ältere App“ sperrt KeineAltlast (test_hilfe)
         self.assertNotIn("niedrigeren Versionsnummer", text)
-        self.assertIn(f"gelb „{self.GELB.split('|')[1]}“", text)
+        self.assertIn(f"gelb eine Warnung.</li><li>Sie lautet „{self.GELB.split('|')[1]}“", text)
 
 
 def tage_seit(zeit: str, jetzt: str) -> float:

@@ -470,22 +470,23 @@ class HilfeNacharbeit(unittest.TestCase):
 
     def test_zeit_kurz(self):
         t = self.eintrag("zeit_kurz")
-        for teil in ("in Feldern für eine Pause wird „30“ zu 00:30, „1,5“ oder „130“ zu 01:30 (drei Ziffern sind Stunden und Minuten: „120“ ist 01:20, nicht 120 Minuten)",
-                     "bei Stunden und Dienstbefreiung wird „8“ zu 08:00 und „7,5“ zu 07:30",
-                     "Im Blatt eines Tages springt <b>Enter</b> zum nächsten Feld und speichert im letzten; in den anderen Blättern speichert Enter gleich, <b>Strg+Enter</b> speichert immer."):
+        for teil in ("In Feldern für eine Pause wird „30“ zu 00:30, „1,5“ oder „130“ zu 01:30.", "Drei Ziffern sind Stunden und Minuten: „120“ ist 01:20, nicht 120 Minuten.",
+                     "Bei Stunden und Dienstbefreiung wird „8“ zu 08:00 und „7,5“ zu 07:30",
+                     "Im Blatt eines Tages springt <b>Enter</b> zum nächsten Feld und speichert im letzten.",
+                     "In den anderen Blättern speichert Enter gleich. <b>Strg+Enter</b> speichert immer."):
             with self.subTest(teil=teil):
                 self.assertIn(teil, t)
         self.assertNotIn("nur ein Feld", t)
 
     def test_attest_nachtragen(self):
         t = self.eintrag("attest_nachtragen")
-        self.assertTrue(t.split("text: `")[1].startswith("Fehlt einer Krankheitsphase das Attest („Attest fehlt“ oder „ohne Attest“), steht unten in ihrer Karte der Knopf "
+        self.assertTrue(t.split("text: `")[1].startswith("<p>Fehlt einer Krankheitsphase das Attest („Attest fehlt“ oder „ohne Attest“), steht unten in ihrer Kachel der Knopf "
                                                           "<b>Attest-Datum eintragen</b>."))    # Nacharbeit Runde 3: „Krank mit Attest“ ohne Datum hat keinen Knopf
-        self.assertIn("Im kleinen Blatt wählst du das Datum; es gilt für alle Tage der Phase, die dann als „Krank mit Attest“ zählen.", t)
-        self.assertIn("Der Knopf „Zur Phase …“ in der Warnkarte führt zur ersten Phase, der das Datum fehlt.", t)
+        self.assertIn("<li>Im kleinen Blatt wählst du das Datum.</li><li>Es gilt für alle Tage der Phase. Sie zählen dann als „Krank mit Attest“.</li>", t)
+        self.assertIn("Der Knopf „Zur Phase …“ in der Kachel „Attest fehlt“ führt zur ersten Phase, der das Datum fehlt.", t)
         self.assertNotIn("ohne Datum zählt diese Art weiter", t)       # Nacharbeit Runde 2: unklar, das Blatt speichert ohne Datum nicht
         self.assertNotIn("Die Warnkarte öffnet", t)
-        self.assertIn("Das gilt auch über ein Monatsende hinweg; Tage mit „Krank im Dienst“ in der Phase bleiben, wie sie sind.", t)   # Runde 4
+        self.assertIn("<li>Das gilt auch über ein Monatsende hinweg.</li><li>Tage mit „Krank im Dienst“ in der Phase bleiben, wie sie sind.</li>", t)   # Runde 4
 
 
 

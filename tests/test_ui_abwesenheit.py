@@ -237,7 +237,7 @@ class Krank(unittest.TestCase):
         krank = webtext.lesen("seiten/hilfe.js").split("krank: {titel:", 1)[1].split(chr(10), 1)[0]
         self.assertIn(f"bis {planung.KRANK_VORAUS} Tage im Voraus", krank)
         self.assertNotIn("nicht still", krank)
-        self.assertIn("mit „Rückgängig“ in der Leiste nimmst du danach alles zurück", krank)   # der Knopf heißt so, „Hinweis“ war unklar
+        self.assertIn("Mit „Rückgängig“ in der Leiste nimmst du danach alles zurück", krank)   # der Knopf heißt so, „Hinweis“ war unklar
         self.assertIn("Kranktage zählen nur an Arbeitstagen", krank)                           # gilt auch für einzelne Tage, nicht nur fürs Blatt
         self.assertNotIn("über den Hinweis danach", krank)
 

@@ -349,6 +349,22 @@ class SchrittDreiMitDateienAmSpeicherort(unittest.TestCase):
         titel = node(aufruf + " SYNC_SCHRITT = 2; " + self.weiter({"plattform": "desktop"}).replace("return ", "return [erst, ", 1).rstrip(";") + "];")
         self.assertEqual(titel, ["Sync-Passwort eingeben", "Sync-Passwort festlegen"])
 
+    def test_festlegen_mit_wiederholung(self):
+        self.assertIn('id="sync-pw2"', node(self.SCHRITT_3 + "return syncSchrittInhalt({plattform: 'desktop'})[1];"))
+
+    def test_eingeben_ohne_wiederholung(self):
+        """Fund 17.12.2026: Ein vorhandenes Passwort wird nur eingegeben; die Wiederholung gehört nur zum Festlegen."""
+        html = node(self.SCHRITT_3 + "return syncSchrittInhalt({plattform: 'desktop', dateien_da: true})[1];")
+        self.assertIn('id="sync-pw1"', html)
+        self.assertNotIn("sync-pw2", html)
+        self.assertNotIn("wiederholen", html)
+
+    def test_eingeben_weiter_ohne_wiederholungsfeld(self):
+        ergebnis = node(self.SCHRITT_3 + f"SYNC_WEG = 'ordner'; SYNC_DATEIEN_DA = true; DOM['#sync-pw1'] = feld({json.dumps(PW)}); DOM['#sync-meldung'] = feld();"
+                        " await syncWeiter(); return [SYNC_SCHRITT === SYNC_ERSTER_LAUF, GESENDET.at(-1)[1], DOM['#sync-meldung'].innerHTML];",
+                        {"POST /abgleich/passwort": {}})
+        self.assertEqual(ergebnis, [True, "/abgleich/passwort", ""])
+
 
 class EinleitungNenntAlleSpeicherorte(unittest.TestCase):
     """Abnahme 16.12.2026: Die Einleitung der Sync-Karte (lokale Fassungen) nennt Cloud-Ordner, eigenen Server und GitHub, nicht „keinen eigenen Server“."""

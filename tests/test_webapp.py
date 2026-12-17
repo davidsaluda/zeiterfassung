@@ -1435,7 +1435,8 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
 
     def test_hilfe_spielraum_passt_zu_automatisch(self):
         """Fund Runde 0c: Die Hilfe nennt 0 bis 5 Tage und „Automatisch“ (auch 2,5) und sagt, was im Monat eingeklappt steht."""
-        self.assertIn("nimmt eine feste Zahl Büro-Tage pro Woche an (0 bis 5 oder „Automatisch“ nach dem Schnitt deiner gebuchten Wochen)", lesen("app.js"))   # Kurzfassung seit 23.11.2026
+        self.assertIn("nimmst du eine feste Zahl Büro-Tage pro Woche an und siehst die Quote zum Jahresende.", lesen("app.js"))
+        self.assertIn("Die Zahl ist 0 bis 5 oder „Automatisch“ nach dem Schnitt deiner gebuchten Wochen.", lesen("app.js"))   # Kurzfassung seit 23.11.2026
         self.assertNotIn("wählbaren Zahl ganzer Tage", lesen("app.js"))
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -2297,7 +2298,7 @@ class HilfeFolgtDemDesign(unittest.TestCase):
     def test_wege_je_design(self):
         js = lesen("app.js")
         self.assertNotIn("ort = (gruppe, seite)", js)                           # Wege der Hilfe stehen über weg(seite, unterseite) (Runde 2.7)
-        self.assertIn("am Handy mit der Stempel-Taste unten", js)
+        self.assertIn("Am Handy stempelst du mit der Stempel-Taste unten", js)
         self.assertNotIn("Plus-Taste", js)                                     # die Taste zeigt Start- und Stopp-Zeichen, kein Plus (22.11.2026)
         self.assertNotIn("auch über Monat → „Export“", js)                     # der Knopf im Monat ist seit 17.11.2026 in beiden Designs gestrichen
         for alt in ("<b>System → ", "<b>Berichte → ", "<b>Abwesenheit → ", "am Handy im Menü", "„Heute eintragen“ übernimmt das Tagessoll"):

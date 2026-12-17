@@ -744,6 +744,7 @@ class Teile(unittest.TestCase):
 # 10.12.2026 (Entscheidung des Entwicklers: nur Dunkel, Standard-Hintergrund und Standard-Akzent): Zwillinge „/akzente“, „/hintergruende“ und
 #   start/hintergrund-*, monat/hintergrund-* entfallen; neu je Vertreter der Kanten-Zwilling „<Zustand>/kanten“
 # 12.12.2026 (Hilfe-Lücken N3): hilfe/zutun-liste (Abschnitt „Zu tun“ offen, Einträge als Liste)
+# 17.12.2026 (Fix-Release, Hilfe nach Stilblatt): hilfe/notiz (Abschnitt „Wozu dient die Notiz?“ offen, Orte als Liste)
 # 13.12.2026 (Funde G1, G4): start/gleitzeit-skala-gross, start/gleitzeit-ohne-grenzen-*, woche/gleitzeit-verlauf-ohne-grenzen
 # 14.12.2026 (Quote, Monat und Jahr live): start/stempel-laeuft-quote, monat/stempel-laeuft-liste
 # 13.12.2026 (N15c E-Mail-Versand in der App einrichten): leer/einstellungen-admin-mail-gespeichert, -kaputt, -einrichten-fehler, -test
@@ -871,7 +872,7 @@ sicherung/pruefen-funde sicherung/pruefen-ignoriert sicherung/pruefen-ignorierte
 sicherung/pruefen-laufende-uhr sicherung/wiederherstellen-laedt sicherung/handy-passwort-laedt sicherung/handy-laedt sicherung/handy-passwort-gespeichert sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel
 start/jahreswechsel-teilweise start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu
 hilfe/suche hilfe/suche-leer hilfe/aus-seite hilfe/kind-krank hilfe/rundgang hilfe/erste-schritte-knopf hilfe/lizenzen hilfe/lizenztext hilfe/was-ist-neu
-hilfe/widget-android hilfe/wiederherstellen hilfe/zutun-liste suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/zeitraum
+hilfe/widget-android hilfe/wiederherstellen hilfe/zutun-liste hilfe/notiz suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/zeitraum
 suche/keine-treffer-zeitraum suche/tippen suche/fehler start/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi
 urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi start/kanten tag/kanten monat/kanten
 einstellungen/kanten tag/blatt/kanten tag/daneben/kanten start/hintergrund-erkennbar einstellungen/hintergrund-erkennbar
@@ -1227,7 +1228,7 @@ class Aufnahme(unittest.TestCase):
         self.assertIn("zweitesBild.push(name)", p)
         self.assertIn('"flackert"', p)
         self.assertIn("abweichungAblegen(", p)
-        aufruf = "if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt))) textBild = await textLesen();"
+        aufruf = "if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt, maske))) textBild = await textLesen(maske);"
         self.assertEqual(self.quelle.count(aufruf), 1)
         self.assertLess(self.quelle.index(aufruf), self.quelle.index("if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, name))"))   # auch vor dem Ablegen einer neuen Referenz
 
@@ -1363,7 +1364,7 @@ class Aufnahme(unittest.TestCase):
         vor, nach = self.funktion("window.__vorBild"), self.funktion("window.__nachBild")
         self.assertNotIn("festStrecken", self.quelle)
         self.assertIn("ganz ? hoeheFestschreiben() : []", vor)
-        self.assertIn("__vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht})", self.funktion("async function aufnehmen("))
+        self.assertIn("__vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht}, ${maske})", self.funktion("async function aufnehmen("))
         self.assertLess(vor.index("hoeheFestschreiben()"), vor.index("requestAnimationFrame"))
         self.assertIn("__hoeheAlt", nach)
 
@@ -1382,7 +1383,7 @@ class Aufnahme(unittest.TestCase):
         self.assertLess(teil.index('melden(k, zustand, "referenz"'), teil.index("referenzSchreiben("))
         r = self.funktion("async function ruhigAufnehmen(")
         self.assertIn("ERNEUERN_VERSUCHE", r)
-        self.assertLess(r.index("await aufnehmen("), r.index("await abweichung(bild, nochmal"))   # dritter Wert: Bildname für die Schwelle (W4)
+        self.assertLess(r.index("await vergleichsBild("), r.index("await abweichung(bild, nochmal"))   # dritter Wert: Bildname für die Schwelle (W4)
 
     def test_port_fehler_eigener_ausgang(self):
         """Startet der Prüf-Dienst nicht, endet der Teil mit PORT_FEHLER (wie in pruef_design.py), damit pruefen() ihn einmal wiederholen kann."""
@@ -1513,8 +1514,8 @@ class TextAbdruck(unittest.TestCase):
         """Der Text zum Bild wird direkt nach jeder Aufnahme neu gelesen, auch nach dem zweiten Versuch: Sonst stammt er unter Last aus einem
         früheren Moment (Flackern ohne Wiederholung; mit --texte-anlegen ein alter Text neben einem pixelgleichen Bild)."""
         m = self.funktion("async function messen(")
-        self.assertEqual(len(re.findall(r"neu = await aufnehmen\(BILD_QUALITAET, ausschnitt, (?:name|dateiName\(k, zustand\))\)[,;] textBild = await textLesen\(\)", m)), 2)
-        self.assertEqual(m.count("aufnehmen(BILD_QUALITAET"), 2)          # keine Aufnahme ohne Text danach
+        self.assertEqual(len(re.findall(r"neu = await vergleichsBild\(ausschnitt, (?:name|dateiName\(k, zustand\)), maske\)[,;] textBild = await textLesen\(maske\)", m)), 2)
+        self.assertEqual(m.count("vergleichsBild("), 2)                   # keine Aufnahme ohne Text danach
 
     def test_referenz_nie_still_angelegt(self):
         """Eine Bild-Referenz entsteht nur mit passendem --erneuern. Fehlt sie sonst, ist das ein Befund „Referenz fehlt“ (mit Bild in
@@ -1542,7 +1543,7 @@ class TextAbdruck(unittest.TestCase):
     def test_bezug_fehlt_ist_befund(self):
         """Fehlt im Bezug das Bild oder nur der Text, ist das ein Befund bild-runde bzw. text-runde „fehlt im Bezug“ (Bild in doku/design/abweichung),
         nicht nur eine Infozeile: Sonst rutscht ein neuer Zustand am Gate vorbei."""
-        self.assertIn("if (BEZUG) rundeVergleichen(k, zustand, name, neu, textBild, ", self.funktion("async function messen("))
+        self.assertIn("if (bezug) rundeVergleichen(k, zustand, name, neu, textBild, ", self.funktion("async function messen("))
         r = self.funktion("function rundeVergleichen(")
         self.assertRegex(r, r'"bild-runde", [^\n]*IM_BEZUG_FEHLT')
         self.assertRegex(r, r'"text-runde", IM_BEZUG_FEHLT')
@@ -1827,7 +1828,7 @@ const vergleich = (a, b) => feldVergleich(a, b, B, H).felder;
         self.assertIn("await abweichung(zweites, drittes, name)", p)
         self.assertIn("return drittes", p)                         # Bild 3 geht in den Vergleich mit der Referenz
         m = self.funktion("async function messen(")
-        self.assertIn("neu = await stabilPruefen(k, zustand, name, neu, ausschnitt)", m)
+        self.assertIn("neu = await stabilPruefen(k, zustand, name, neu, ausschnitt, maske)", m)
 
     def test_nachaufnahme_im_ablauf(self):
         """Die Nachaufnahme stellt den Zustand frisch her (zustand()), nie bei --erneuern; verworfene Versuche lassen nichts in doku/design/abweichung
@@ -3468,3 +3469,142 @@ class MusterWahl(unittest.TestCase):
                 aus = subprocess.run([shutil.which("node"), os.path.join(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs"), "--liste", "--nur", muster],
                                      capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
                 self.assertTrue(any(k["gewaehlt"] for k in json.loads(aus.stdout)["kombis"]))
+
+
+@unittest.skipIf(pruef_design is None or not shutil.which("node"), "nur im Quellprojekt mit Node")
+class TextMaske(unittest.TestCase):
+    """Text getrennt vom Bild (Entscheidung des Entwicklers 16.12.2026): Der Bildvergleich sieht nur Layout, Farbe und Rahmen, der Text kommt als
+    Text-Befund. Ein geänderter Satz gleicher Länge macht so genau einen Text-Befund statt eines Bild-Befunds je Kombination. Was das maskierte Bild
+    nicht mehr zeigt (Farbe, Stärke und Schnitt der Schrift), steht im Schrift-Abdruck unter dem Text."""
+
+    ANFANG, ENDE = "// ---- Text-Maske", "// ---- Ende Text-Maske"
+
+    def setUp(self):
+        """Liest den Quelltext von pruef_design.mjs."""
+        with open(os.path.join(pruef_design.HIER, "werkzeuge/pruefen/pruef_design.mjs"), encoding="utf-8") as f:
+            self.quelle = f.read()
+
+    def rechnen(self, ausdruck):
+        """Wertet ausdruck (JavaScript) mit dem Block Text-Maske aus pruef_design.mjs aus (der Block braucht nichts anderes aus der Datei)."""
+        block = self.quelle[self.quelle.index(self.ANFANG):self.quelle.index(self.ENDE)]
+        aus = subprocess.run([shutil.which("node"), "-e", f"{block}\nconsole.log(JSON.stringify({ausdruck}));"],
+                             capture_output=True, text=True, encoding="utf-8", timeout=60, check=True)
+        return json.loads(aus.stdout)
+
+    def test_maske_nur_fuer_die_glyphen(self):
+        """Nur die Füllung der Schrift wird durchsichtig (-webkit-text-fill-color): Rahmen, Symbole und Unterstreichungen über currentColor, Hintergründe,
+        Lage und Größe bleiben im Bild. Werte in Feldern, Platzhalter und Inhalte von ::before/::after/::marker stehen nicht in innerText und bleiben darum sichtbar."""
+        css = self.rechnen("TEXT_MASKE_CSS")
+        self.assertIn("-webkit-text-fill-color: transparent", css)
+        for verboten in ("visibility", "opacity", "display", "font-size", "width", "height", "border", "background", "margin", "padding"):
+            self.assertNotIn(verboten, css)
+        self.assertNotRegex(css, r"(?<![-\w])color\s*:")                   # color träfe currentColor (Rahmen, Symbole)
+        frei = css[css.index("}") + 1:]
+        for wahl in ("input", "textarea", "select", "option", "::placeholder", "::before", "::after", "::marker"):
+            self.assertIn(wahl, frei)
+        self.assertIn("-webkit-text-fill-color: currentColor", frei)
+
+    def test_text_mit_schrift(self):
+        """Der Schrift-Abdruck steht unter einer eigenen Kopfzeile nach dem Text, ein Knoten je Zeile in Seitenfolge (Lage, Größe, Farbe, Stärke,
+        Schnitt). Eine um 1 px verschobene Zeile oder eine Schrift in falscher Farbe (auch mit genug Kontrast) ändert ihn: Text-Befund statt unsichtbar
+        (Gegenprobe 16.12.2026: die verschobene Zeile sah das maskierte Bild nicht)."""
+        knoten = ["40 560 16px rgb(1, 2, 3) 700 normal", "40 590 11px rgb(9, 9, 9) 400 normal"]
+        richtig = self.rechnen(f"textMitSchrift('Saldo\\n2:00', {json.dumps(knoten)})")
+        self.assertEqual(richtig, "Saldo\n2:00\n‹Schrift› 3\n" + "\n".join(knoten))          # Format 3: Deckkraft, Zeichen- und Wortabstand, Filter am Zeilenende
+        self.assertEqual(self.rechnen(f"schriftTeilen({json.dumps(richtig)})"), ["Saldo\n2:00", "\n".join(knoten), "3"])
+        self.assertEqual(self.rechnen("schriftTeilen('Saldo\\n‹Schrift›\\nx')"), ["Saldo", "x", ""])           # alte Referenz ohne Format
+        for falsch in (["40 561 16px rgb(1, 2, 3) 700 normal", knoten[1]], ["40 560 16px rgb(200, 0, 0) 700 normal", knoten[1]], [knoten[0], "40 590 11px rgb(9, 9, 9) 700 normal"]):
+            self.assertNotEqual(self.rechnen(f"textMitSchrift('Saldo\\n2:00', {json.dumps(falsch)})"), richtig, falsch)
+
+    def test_schrift_zusatz_deckkraft_und_abstand(self):
+        """Der Schrift-Abdruck nennt die wirksame Deckkraft (Produkt der opacity des Elements und aller Vorfahren, zwei Stellen), den Zeichen- und den
+        Wortabstand und die Filter des Elements und aller Vorfahren: Im maskierten Bild ist die Schrift durchsichtig, eine halb durchsichtige Zeile,
+        ein Zeichen- oder Wortabstand an links stehendem Text oder ein Filter an reinem Text sah die Prüfung sonst nicht (Gegenproben 17.12.2026,
+        .kw-zeit mit opacity .5, word-spacing 4px, filter: brightness(.5): 0 Befunde). Leerzeichen fallen aus dem Filter, ein Feld bleibt ein Wort."""
+        self.assertEqual(self.rechnen("schriftZusatz([1, 0.5, 1], 'normal', '0px', ['none', 'none'])"), "0.5 normal 0px none")
+        self.assertEqual(self.rechnen("schriftZusatz([0.7, 0.7], '1px', '4px', [])"), "0.49 1px 4px none")
+        self.assertEqual(self.rechnen("schriftZusatz([], 'normal', '0px', ['brightness(0.5) blur(2px)', 'none', 'drop-shadow(rgb(0, 0, 0) 1px 1px 2px)'])"),
+                         "1 normal 0px brightness(0.5)blur(2px)+drop-shadow(rgb(0,0,0)1px1px2px)")
+        seite = self.quelle[self.quelle.index("window.__schriftEintraege"):self.quelle.index("window.__text =")]
+        for wort in ("schriftZusatz(", "letterSpacing", "wordSpacing", "opacity", ".filter"):
+            self.assertIn(wort, seite)
+        self.assertIn("${schriftZusatz}", self.quelle)                     # dieselbe Funktion in der Seite wie im Test
+
+    def test_alte_referenz_ohne_zusatz(self):
+        """Referenzen eines älteren Formats flackern nicht: Der neue Abdruck wird für den Vergleich um die Felder gekürzt, die das Format der Referenz
+        nicht kennt (ohne Zahl im Kopf: Deckkraft, Zeichenabstand, Wortabstand, Filter; Format 2: Wortabstand, Filter), der Kopf steht wie in der
+        Referenz. Eine Referenz im aktuellen Format vergleicht alles, ein Filter ist dann ein Unterschied."""
+        zeile = "span.kw-zeit 40 560 16px Inter rgb(1, 2, 3) 700 normal"
+        neu = f"Saldo\n‹Schrift› 3\n{zeile} 0.5 normal 4px brightness(0.5)blur(2px)"
+        alt = f"Saldo\n‹Schrift›\n{zeile}"
+        self.assertEqual(self.rechnen(f"textWieReferenz({json.dumps(alt)}, {json.dumps(neu)})"), alt)
+        ref2 = f"Saldo\n‹Schrift› 2\n{zeile} 0.5 normal"
+        self.assertEqual(self.rechnen(f"textWieReferenz({json.dumps(ref2)}, {json.dumps(neu)})"), ref2)
+        ref3 = f"Saldo\n‹Schrift› 3\n{zeile} 0.5 normal 4px none"
+        self.assertEqual(self.rechnen(f"textWieReferenz({json.dumps(ref3)}, {json.dumps(neu)})"), neu)
+        self.assertNotEqual(neu, ref3)
+        unbekannt = f"Saldo\n‹Schrift› 9\n{zeile}"                       # unbekanntes Format: nichts kürzen, der Unterschied bleibt sichtbar
+        self.assertEqual(self.rechnen(f"textWieReferenz({json.dumps(unbekannt)}, {json.dumps(neu)})"), neu)
+        self.assertEqual(self.rechnen("textWieReferenz('a\\nb', 'a\\nb')"), "a\nb")          # unmaskiert: unverändert
+        self.assertEqual(self.rechnen(f"textWieReferenz('Saldo\\n‹Schrift›', 'Saldo\\n‹Schrift› 3')"), "Saldo\n‹Schrift›")   # ohne Textknoten
+        self.assertEqual(self.rechnen(f"textWieReferenz('Saldo\\n‹Schrift› 2', 'Saldo\\n‹Schrift› 3')"), "Saldo\n‹Schrift› 2")
+        for stelle in ("function textGegen(", "if (OHNE_BILDBEFUND) { if (textAus(ref) !== "):
+            rumpf = self.quelle[self.quelle.index(stelle):]
+            self.assertIn("textWieReferenz(", rumpf[:rumpf.index("\n")] if stelle.startswith("if") else rumpf[:rumpf.index("\n}\n")], stelle)
+
+    def test_maskiert_je_referenz(self):
+        """Ob ein Bild maskiert verglichen wird, steht in seiner Text-Referenz (Kopf ‹Schrift›). Alte Referenzen bleiben gültig und werden wie bisher
+        verglichen, bis --erneuern oder --erneuern-alles-maskiert sie umstellt; ein neues Bild ohne Referenz wird maskiert."""
+        self.assertTrue(self.rechnen("maskiertNach('a\\n‹Schrift›\\nrgb(1, 2, 3) 400 normal ×1', true)"))
+        self.assertFalse(self.rechnen("maskiertNach('a\\nb', true)"))
+        self.assertFalse(self.rechnen("maskiertNach(null, true)"))         # Bild-Referenz ohne Text (alt): unmaskiert, --texte-anlegen bleibt gültig
+        self.assertTrue(self.rechnen("maskiertNach(null, false)"))
+
+    def test_maske_nur_im_referenz_vergleich(self):
+        """aufnehmen() setzt die Maske nur auf Wunsch (zwischen __vorBild und __nachBild, auch nach einem Fehler wieder weg). Wiki-Ausschnitte (gehen
+        unverändert ins Wiki), das Bild eines Befunds ohne Referenz und die Erkennbarkeits-Aufnahme bleiben unmaskiert."""
+        kopf = self.quelle[self.quelle.index("async function aufnehmen("):]
+        self.assertTrue(kopf.startswith("async function aufnehmen(qualitaet = BILD_QUALITAET, ausschnitt = null, name = \"\", sicht = false, maske = false)"))
+        vor = self.quelle[self.quelle.index("window.__vorBild"):self.quelle.index("window.__ausschnitt =")]
+        self.assertIn("maske", vor)
+        self.assertIn("adoptedStyleSheets", vor)                          # ein style-Knoten verstößt gegen die CSP der App (Befund „konsole“, Probelauf 16.12.2026)
+        self.assertNotIn('createElement("style")', vor)
+        a = kopf[:kopf.index("\n}); }\n")]
+        self.assertLess(a.index("__schriftEintraege"), a.index("await aufnahme(clip)"))   # Lage der Schrift im Moment des Bildes, nicht danach
+        nach = self.quelle[self.quelle.index("window.__nachBild"):]
+        self.assertIn("__maskeAus()", nach[:nach.index("\n  };")])
+        wiki = self.quelle[self.quelle.index("async function wikiAusschnitt("):self.quelle.index("async function abweichung(")]
+        self.assertNotIn("vergleichsBild(", wiki)
+        self.assertEqual(len(re.findall(r"aufnehmen\(BILD_QUALITAET", self.quelle)), 1)   # nur in vergleichsBild: jedes Vergleichsbild mit der Maske des Bildes
+        for teil in ("async function stabilPruefen(", "async function kachelMessen(", "async function ruhigAufnehmen("):
+            rumpf = self.quelle[self.quelle.index(teil):]
+            self.assertIn("vergleichsBild(", rumpf[:rumpf.index("\n}\n")], teil)
+
+    def test_umstellen_nur_bei_gleichem_alten_bild(self):
+        """--erneuern-alles-maskiert legt die maskierte Referenz nur ab, wenn das unmaskierte Bild und der Text der alten Referenz gleichen: Eine echte
+        Abweichung bleibt ein Befund und wird nie still Referenz."""
+        k = self.quelle[self.quelle.index("async function kachelMessen("):]
+        k = k[:k.index("\n}\n")]
+        self.assertIn("UMSTELLEN && alte[0] && !maske && !v && textAus(textRef(name)) === textBild", k.replace("existsSync(textRef(name)) && ", ""))
+
+    def test_schalter_in_python(self):
+        """--erneuern-alles-maskiert ist ein bekannter Schalter ohne Wert, geht mit --nur, nicht mit --ohne-bildbefund oder dem Gate, und ein Lauf damit
+        wird nicht als geprüfter Stand gemerkt (er legt Referenzen ab wie --erneuern)."""
+        self.assertEqual(pruef_design.optionen_fehler(["--erneuern-alles-maskiert"]), "")
+        self.assertEqual(pruef_design.optionen_fehler(["--erneuern-alles-maskiert", "--nur", "start"]), "")
+        self.assertIn("nur eines davon", pruef_design.auswahl_fehler(["--erneuern-alles-maskiert", "--ohne-bildbefund"]))
+        self.assertIn("wählt selbst aus", pruef_design.auswahl_fehler(["--erneuern-alles-maskiert", pruef_design.GATE]))
+        self.assertIn("--erneuern-alles-maskiert", pruef_design.NICHT_MERKEN)
+        self.assertIn('hat("--erneuern-alles-maskiert")', self.quelle)
+        self.assertIn("--erneuern-alles-maskiert", pruef_design.__doc__)
+
+    def test_schrift_eigener_befund(self):
+        """Text und Schrift-Abdruck werden getrennt verglichen (eigene Befundart „schrift“ bzw. „schrift-runde“): Ändern sich Satz und Schriftfarbe
+        zugleich, nennt die Prüfung beides; ein reiner Textwechsel bleibt genau ein Befund „text“."""
+        self.assertEqual(self.rechnen("schriftTeilen('a\\nb\\n‹Schrift›\\nx 1 2\\ny 3 4')"), ["a\nb", "x 1 2\ny 3 4", ""])
+        self.assertEqual(self.rechnen("schriftTeilen('a\\nb')"), ["a\nb", "", ""])
+        self.assertEqual(self.rechnen("schriftTeilen(textMitSchrift('a', []))"), ["a", "", "3"])
+        g = self.quelle[self.quelle.index("function textGegen("):]
+        g = g[:g.index("\n}\n")]
+        self.assertIn("schriftTeilen(alt)", g)
+        self.assertIn('art.replace("text", "schrift")', g)

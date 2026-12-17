@@ -243,6 +243,7 @@ td.rot{color:var(--rot-t,var(--rot));font-weight:700}
 .gross.rot{color:var(--rot-t,var(--rot))}
 .hinweis{font-size:var(--schrift-3);color:var(--mut);margin:10px 0 0}
 .fehler{background:var(--rotbg);color:var(--rot-t,var(--rot));padding:10px 12px;border-radius:var(--rr);margin-bottom:12px;overflow-wrap:break-word}   /* festText hält Angaben zusammen; breiter als der Kasten (200 %: 98 px) bricht es doch */
+:not(.zeile)>:not(.sr)+.fehler,:not(.zeile)>:not(.sr)+div:not(.card)>.fehler:first-child{margin-top:12px}   /* nie am Element darüber kleben (Feld, summary, Trennlinie, Hinweis), auch als erstes im Meldungs-Kasten (formFehler); 12 px wie zwischen Feldern (label) und unter dem Kasten; in einer .zeile sorgt deren gap für den Abstand, eine Karte hat ihren Innenrand, eine Überschrift nur für Bildschirmleser (.sr) steht nicht sichtbar darüber */
 .leer:not(.card){color:var(--mut);padding:8px 0}
 .hinweis+.leer:not(.card){font-size:var(--schrift-3)}   /* Leer-Text direkt unter einem Hinweis (z. B. „Angemeldete Geräte“) so groß wie der Satz darüber */
 .liste a{display:flex;justify-content:space-between;align-items:center;padding:15px 4px;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none;font-weight:500}
@@ -353,6 +354,8 @@ body[data-design=handy] .frage-knoepfe{flex-direction:column}   /* Rückfrage: z
 body[data-design=handy] .frage-knoepfe>button{width:100%}
 #blatt .knopf-weg,#tag-daneben .knopf-weg{min-height:44px;display:block;margin:12px auto 0;padding:0 16px;color:var(--rot-t)}   /* zerstörende Textknöpfe („Laufende Zeit verwerfen“, „Tag leeren“, „Abschnitt löschen“) abgesetzt von der Reihe der Hauptknöpfe */
 #blatt .knopf-weg.ueber{margin:var(--a-5) 0 0;padding:0;border-top:1px solid var(--line);border-radius:unset;width:100%;text-align:left}   /* „Tag leeren“ im Blatt über dem Fuß, abgesetzt durch Abstand und Linie: der Knopf zum Schließen bleibt ganz unten; ohne Knopf-Radius (unset: Grundwert, kein Design-Radius), sonst hat die Linie runde Enden wie ein Kasten (D13) */
+:is(#blatt,#tag-daneben) #e-fehler:has(>.fehler)+:is(.knopf-weg,.knoepfe){margin-top:var(--a-3)}   /* unter dem Kasten im Tag derselbe Abstand wie darüber (12 px), nicht 20 px bis „Tag leeren“ oder 14 px bis zur Knopfzeile */
+#blatt #e-fehler{scroll-margin-bottom:calc(var(--a-3) + 44px)}   /* formFehler rollt „Tag leeren“ (44 px hoch) samt Abstand ganz über den festen Fuß: sonst lag seine Linie 3 px über der des Fußes */
 
 /* ===== Web-Design: ruhiger, größer, mehr Luft ===== */
 /* ===== Layout-Token (Plan 09.12.2026, D12, D15, D21; Skizzen Handy, Main, Breit): Ein Designwechsel ändert nur diesen Block.
@@ -938,7 +941,7 @@ body[data-design=web][data-seite=tag] #huelle > :is(header,main){margin-inline:0
 /* Die Spalte beginnt am Kopfende (--kopf-unten, anlauf.js): ein- oder zweizeilig je nach Breite; mit fest 120 px (Kopf 104 px) lag ihr Ende bei zweizeiligem Kopf unter dem Fensterrand */
 body[data-design=web] #tag-daneben:not([hidden]){position:sticky;top:16px;padding:8px 32px 24px 0;max-height:calc(100vh - var(--kopf-unten,104px) - 16px);display:flex;flex-direction:column}
 /* Die Karte rollt, nicht die Spalte: sonst schnitt der Spaltenrand die Karte ohne Rundung ab und Speichern lag bei 900 px Höhe unsichtbar darunter (Runde 2.8 D4c) */
-body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(2 * var(--h) + 48px)}   /* Meldung frei über der Knopfleiste, auch wenn sie zweizeilig ist (große Schrift) */
+body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(2 * var(--h) + 39px + var(--a-3))}   /* Meldung frei über der Knopfleiste: Leiste = 2 einzeilige Knöpfe + 39 px (Linie 1, Polster 14 und 16, Lücke 8), dazu derselbe Abstand wie über dem Kasten. Gilt bis Schrift 130 %; bricht ein Knopf um (ab rund 200 %), reicht der Abstand nicht */
 body[data-design=web] #tag-daneben>.card>.knoepfe{position:sticky;bottom:0;background:var(--card-fest);border-top:1px solid var(--line);margin-top:14px;padding:14px 0 16px}   /* Speichern und Änderungen verwerfen immer sichtbar, die Linie zeigt: darüber geht es weiter; deckend, die Glas-Farbe --card ließ den Inhalt darunter durchscheinen */
 /* Die deckende Zeile reicht bis an den Kartenrand (eingerückt endete sie wie abgeschnitten an der Rundung). Solange unter ihr noch etwas kommt (Anmerkung),
    verläuft der Inhalt darüber in ihre Farbe; der Verlauf läuft mit dem Rollen der Karte aus, ohne Rollbereich gibt es keine Zeitleiste

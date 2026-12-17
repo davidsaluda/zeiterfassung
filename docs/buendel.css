@@ -199,6 +199,7 @@ td.rot{color:var(--rot-t,var(--rot));font-weight:700}
 .gross.rot{color:var(--rot-t,var(--rot))}
 .hinweis{font-size:var(--schrift-3);color:var(--mut);margin:10px 0 0}
 .fehler{background:var(--rotbg);color:var(--rot-t,var(--rot));padding:10px 12px;border-radius:var(--rr);margin-bottom:12px;overflow-wrap:break-word}    
+:not(.zeile)>:not(.sr)+.fehler,:not(.zeile)>:not(.sr)+div:not(.card)>.fehler:first-child{margin-top:12px}    
 .leer:not(.card){color:var(--mut);padding:8px 0}
 .hinweis+.leer:not(.card){font-size:var(--schrift-3)}    
 .liste a{display:flex;justify-content:space-between;align-items:center;padding:15px 4px;border-bottom:1px solid var(--line);color:var(--tx);text-decoration:none;font-weight:500}
@@ -301,6 +302,8 @@ body[data-design=handy] .frage-knoepfe{flex-direction:column}
 body[data-design=handy] .frage-knoepfe>button{width:100%}
 #blatt .knopf-weg,#tag-daneben .knopf-weg{min-height:44px;display:block;margin:12px auto 0;padding:0 16px;color:var(--rot-t)}    
 #blatt .knopf-weg.ueber{margin:var(--a-5) 0 0;padding:0;border-top:1px solid var(--line);border-radius:unset;width:100%;text-align:left}    
+:is(#blatt,#tag-daneben) #e-fehler:has(>.fehler)+:is(.knopf-weg,.knoepfe){margin-top:var(--a-3)}    
+#blatt #e-fehler{scroll-margin-bottom:calc(var(--a-3) + 44px)}    
 
 :root{--leiste-innen:16px;--kopf-hilfe:none;--kopf-farbe:none;--kopf-heute:none;--kopf-abmelden:none}
 body[data-design=web]{--leiste-breite:248px;--kopf-farbe:inline-flex;--kopf-heute:inline-flex;padding-left:var(--leiste-breite)}
@@ -745,7 +748,7 @@ body[data-design=web][data-seite=tag] #huelle > main{grid-column:1}
 body[data-design=web][data-seite=tag] #tag-daneben{grid-column:2;grid-row:2/span 2}    
 body[data-design=web][data-seite=tag] #huelle > :is(header,main){margin-inline:0;max-width:none}    
 body[data-design=web] #tag-daneben:not([hidden]){position:sticky;top:16px;padding:8px 32px 24px 0;max-height:calc(100vh - var(--kopf-unten,104px) - 16px);display:flex;flex-direction:column}
-body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(2 * var(--h) + 48px)}    
+body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(2 * var(--h) + 39px + var(--a-3))}    
 body[data-design=web] #tag-daneben>.card>.knoepfe{position:sticky;bottom:0;background:var(--card-fest);border-top:1px solid var(--line);margin-top:14px;padding:14px 0 16px}    
 body[data-design=web] #tag-daneben>.card>.knoepfe{margin-inline:calc(-1 * var(--karte-innen));padding-inline:var(--karte-innen);flex-direction:column}    
 body[data-design=web] #tag-daneben>.card>.knoepfe>button{padding:0 10px}    
@@ -1340,7 +1343,6 @@ body[data-design=handy] .card>.nachweis-unterschrift:last-child{margin-bottom:16
 .knoepfe.dateiwahl button{flex:none}
 .knoepfe.dateiwahl span{flex:1 0 auto;max-width:100%;font-size:var(--schrift-4);color:var(--mut,inherit);opacity:.85;overflow-wrap:break-word}
 .wh-pw[hidden],#wh-zsich[hidden]{display:none}
-body[data-design=web] .knoepfe+#app-pruefen-ergebnis>.fehler{margin-top:16px}    
 .pruef-liste{list-style:none;margin:12px 0 0;padding:0}
 .pruef-liste li{display:flex;align-items:center;gap:0 10px;min-height:44px;border-top:1px solid var(--line)}
 .pruef-liste a,.pruef-liste li>span:not(.pf-zeichen){color:inherit;flex:1;padding:10px 0}
@@ -1367,7 +1369,6 @@ body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;heig
 #sync-schritt-titel:focus{outline:none}
 #sync-schritt-titel:focus-visible{outline:var(--fokus-ring);outline-offset:4px;border-radius:var(--r-klein)}
 body[data-design=handy] #sync-schritt-titel{padding:0;margin:14px 16px 4px}
-body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
 .sync-eigenes{overflow-wrap:anywhere}
 #sync-dieses-geraet.markiert{background:var(--acc-bg);box-shadow:inset 3px 0 0 var(--acc-ui);border-radius:var(--r-klein);padding:var(--a-2) var(--a-3)}
 #sync-dieses-geraet:focus{outline:none}

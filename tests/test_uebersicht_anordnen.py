@@ -562,7 +562,7 @@ class Dichte(unittest.TestCase):
     def test_hilfe_erklaert_pfeile_und_ziehen(self):
         """Die Hilfe „Kann ich die Kacheln anpassen?“ sagt, wie man die Folge ändert: Pfeile, am Rechner auch Ziehen am Griff (höchstens 4 Sätze, test_hilfe)."""
         text = block(lesen("seiten/hilfe.js"), "  uebersicht_anordnen: {")
-        self.assertIn("in welcher Folge: mit den Pfeilen, am Rechner auch durch Ziehen am Griff links; das gilt nur auf diesem Gerät", text)
+        self.assertIn("<li>Die Folge änderst du mit den Pfeilen, am Rechner auch durch Ziehen am Griff links.</li><li>Das gilt nur auf diesem Gerät.</li>", text)
 
     def test_griff_nur_am_rechner(self):
         css = re.sub(r"\s+", "", lesen("seiten/einstellungen.css"))

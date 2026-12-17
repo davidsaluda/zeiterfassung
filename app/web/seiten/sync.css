@@ -17,7 +17,6 @@ body .konflikt .knoepfe button{display:block;flex:1 1 220px;text-align:left;heig
 #sync-schritt-titel:focus{outline:none}
 #sync-schritt-titel:focus-visible{outline:var(--fokus-ring);outline-offset:4px;border-radius:var(--r-klein)}
 body[data-design=handy] #sync-schritt-titel{padding:0;margin:14px 16px 4px}
-body[data-design=web] .knoepfe+#sync-meldung>.fehler{margin-top:16px}
 /* Eintrag dieses Geräts (Auftrag 29.11.2026): nach dem Sprung aus Einstellungen › Geräte und Anmeldung hinterlegt, dazu ein Rand links (nicht nur Farbe) */
 .sync-eigenes{overflow-wrap:anywhere}
 #sync-dieses-geraet.markiert{background:var(--acc-bg);box-shadow:inset 3px 0 0 var(--acc-ui);border-radius:var(--r-klein);padding:var(--a-2) var(--a-3)}

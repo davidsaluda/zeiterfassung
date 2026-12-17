@@ -88,8 +88,8 @@ class Aufbau(unittest.TestCase):
         zeilen = [z for z in lesen("seiten/hilfe.js").splitlines() if "„zählt live mit“" in z]
         self.assertEqual(len(zeilen), 1, "Punkt mehrfach oder gar nicht in der Hilfe beschrieben")
         self.assertIn("uebersicht_karten:", zeilen[0])
-        self.assertIn("läuft die Uhr seit heute, steht beim Titel ein kleiner pulsierender Punkt „zählt live mit“", zeilen[0])
-        self.assertIn("Die Zahlen der Seite zählen dann mit der Uhr mit, ebenso auf den Seiten Woche, Monat und Jahr[[/]]", zeilen[0])
+        self.assertIn("Läuft die Uhr seit heute, steht beim Titel ein kleiner pulsierender Punkt „zählt live mit“", zeilen[0])
+        self.assertIn("Die Zahlen der Seite zählen dann mit der Uhr mit, ebenso auf den Seiten Woche, Monat und Jahr.</li>[[/]]", zeilen[0])
         self.assertNotIn("bei laufender Uhr steht beim Titel", zeilen[0], "Punkt fehlt bei Uhr über Mitternacht")
 
     def test_zustaende_der_design_pruefung(self):

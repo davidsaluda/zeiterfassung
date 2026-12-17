@@ -53,6 +53,8 @@ const vollOderStichprobe = (k, seite) => !VOLL || VOLL.includes(seite) || STICHP
 // --umgekehrt: Zustände jeder Phase rückwärts (ein Zustand, der vom vorigen abhängt, fällt auf); --ohne-ausnahme <Muster>: passende ERLAUBT-Einträge abschalten
 // --texte-anlegen: fehlende Text-Referenzen neben vorhandenen Bild-Referenzen anlegen (nur bei pixelgleichem Bild, sonst gehörte der Text nicht zum Bild)
 const TEXTE_ANLEGEN = hat("--texte-anlegen");
+// --erneuern-alles-maskiert: alte (unmaskierte) Referenzen einmalig auf das maskierte Bild umstellen, nur wo unmaskiertes Bild und Text noch gleichen (kachelMessen)
+const UMSTELLEN = hat("--erneuern-alles-maskiert");
 // --ohne-bildbefund: Abweichungen gegen doku/design/referenz (Bild und Text) und fehlende Referenzen nur zählen, kein Befund, nichts anlegen
 const OHNE_BILDBEFUND = hat("--ohne-bildbefund");
 // --vorlesen <Ordner> (pruef_vorlesen.mjs, Screenreader-Durchgang 05.12.2026): je Zustand statt Messung und Bild den Barrierebaum von Chrome
@@ -82,7 +84,7 @@ for (const [variable, gelesen, erlaubt] of [["PRUEF_FARBE", FARBE, FARBEN], ["PR
 // Außerhalb der Vorgaben nur Messbefunde in eigener Ablage: In Dunkel heißen die Kombinationen wie die Standard-Kombinationen, ein Lauf mit Bildbefund
 // (oder --erneuern, das Gate) überschriebe sonst Referenzen, und die Ablage „letzter“ ist der Bezug des nächsten Standardlaufs.
 if (!AUSSEHEN_WERK && (!OHNE_BILDBEFUND || RUNDE_NAME === RUNDE_STANDARD)) { konfigFehler("PRUEF_FARBE, PRUEF_AKZENT, PRUEF_HINTERGRUND außerhalb der Vorgaben nur mit --ohne-bildbefund und eigener --runde"); }
-if (OHNE_BILDBEFUND && (ERNEUERN || TEXTE_ANLEGEN)) { konfigFehler("--erneuern und --texte-anlegen legen Referenzen an, --ohne-bildbefund übergeht sie: nur eines davon"); }
+if (OHNE_BILDBEFUND && (ERNEUERN || TEXTE_ANLEGEN || UMSTELLEN)) { konfigFehler("--erneuern, --erneuern-alles-maskiert und --texte-anlegen legen Referenzen an, --ohne-bildbefund übergeht sie: nur eines davon"); }
 const RUNDE = pfad(`build/design-runde/${RUNDE_NAME}/`), BEZUG = wert("--bezug") ? pathToFileURL(resolve(wert("--bezug")) + sep) : null;
 const BEZUG_NAME = wert("--bezug") ? basename(resolve(wert("--bezug"))) : null;   // Ordnername in kaesten-<Teil>.json: bildpakete.py verwirft Kästen gegen einen anderen Bezug
 // Ausgabe der Prüf-Dienste (stdout und stderr) in ein Protokoll je Lauf unter build/, nicht in den stderr des Teils: Jeder Dienst meldet beim Start
@@ -357,6 +359,43 @@ function doppelteSatzzeichen(text) {
   return [...text.matchAll(SATZZEICHEN)].map(m => text.slice(Math.max(0, m.index - 20), m.index + m[0].length + 20).replace(/\s+/g, " ").trim());
 }
 // ---- Ende Text-Abdruck
+// ---- Text-Maske (Entscheidung des Entwicklers 16.12.2026): Im Vergleichsbild ist die Schrift durchsichtig, Lage, Größe, Rahmen und Flächen bleiben.
+// Ein geänderter Satz ist dann genau ein Text-Befund statt eines Bild-Befunds je Kombination; ändert er das Layout, bleibt das ein Bild-Befund.
+// Nur die Füllung der Glyphen (nicht color: das träfe Rahmen und Symbole über currentColor). Sichtbar bleibt, was innerText nicht enthält:
+// Werte in Feldern, Platzhalter, Inhalte von ::before/::after/::marker. Lage, Größe, Farbe, Stärke und Schnitt der Schrift stehen dafür im
+// Schrift-Abdruck (sonst fiele etwa eine um 1 px verschobene Textzeile durch, Gegenprobe 16.12.2026), seit Format 2 auch Deckkraft und Zeichenabstand,
+// seit Format 3 Wortabstand und Filter (sonst fiel eine halb durchsichtige oder gefilterte Zeile oder ein Zeichen- oder Wortabstand an links stehendem
+// Text durch, Gegenproben 17.12.2026).
+// Nur reine Werte und Funktionen: tests/test_pruef_design.py führt den Block allein aus.
+const TEXT_MASKE_CSS = `* { -webkit-text-fill-color: transparent !important; }
+input, textarea, select, option, ::placeholder, ::before, ::after, ::marker { -webkit-text-fill-color: currentColor !important; }`;
+const SCHRIFT_KOPF = "‹Schrift›";                           // Kopfzeile des Schrift-Abdrucks im Text; markiert zugleich eine maskierte Referenz
+// Format des Abdrucks hinter SCHRIFT_KOPF und je Format die Zahl der Felder von schriftZusatz am Zeilenende (ohne Zahl: Referenzen bis 17.12.2026).
+const SCHRIFT_FORMAT = "3", SCHRIFT_ZUSATZ_FELDER = {"": 0, "2": 2, "3": 4};
+// Text eines maskierten Bildes: sichtbarer Text, darunter SCHRIFT_KOPF mit SCHRIFT_FORMAT und der Schrift-Abdruck (eintraege: je sichtbarem Textknoten
+// in Seitenfolge „Selektor x y Größe Schriftart Farbe Stärke Schnitt“ und schriftZusatz, __schriftEintraege), eine Zeile je Knoten.
+const textMitSchrift = (text, eintraege) => [text, `${SCHRIFT_KOPF} ${SCHRIFT_FORMAT}`, ...eintraege].join("\n");
+// Ende einer Abdruck-Zeile: wirksame Deckkraft (Produkt der opacity des Elements und aller Vorfahren, deckkraefte; zwei Stellen), Zeichenabstand
+// (letter-spacing), Wortabstand (word-spacing) und Filter (filter des Elements und aller Vorfahren, filter; ohne „none“ mit „+“ verbunden, ohne
+// Leerzeichen, damit textWieReferenz Felder an Leerzeichen zählen kann; keiner: „none“). Läuft auch in der Seite (__schriftEintraege), darum ohne Bezug auf anderes.
+function schriftZusatz(deckkraefte, zeichenabstand, wortabstand, filter) {
+  const wirksam = filter.filter(f => f !== "none").map(f => f.replace(/\s+/g, "")).join("+") || "none";
+  return [Math.round(deckkraefte.reduce((a, b) => a * b, 1) * 100) / 100, zeichenabstand, wortabstand, wirksam].join(" "); }
+// Text (Inhalt einer Text-Referenz oder textLesen) geteilt in [sichtbarer Text, Schrift-Abdruck, Format]; ohne SCHRIFT_KOPF ist der Abdruck leer,
+// ohne Zahl im Kopf das Format "".
+const schriftTeilen = text => { const i = text.indexOf(`\n${SCHRIFT_KOPF}`); if (i < 0) return [text, "", ""];
+  const ende = text.indexOf("\n", i + 1), kopf = ende < 0 ? text.slice(i + 1) : text.slice(i + 1, ende);
+  return [text.slice(0, i), ende < 0 ? "" : text.slice(ende + 1), kopf.slice(SCHRIFT_KOPF.length).trim()]; };
+// Text text so, wie ihn die Referenz ref kennt: Ist ref maskiert in einem älteren bekannten Format, ohne die Felder je Zeile, die dieses Format
+// nicht kennt, und mit dessen Kopf, damit alte Referenzen nicht flackern, bis --erneuern sie ablegt; sonst (auch unbekanntes Format) unverändert.
+const textWieReferenz = (ref, text) => { const [, , format] = schriftTeilen(ref), [t, abdruck] = schriftTeilen(text);
+  const weg = SCHRIFT_ZUSATZ_FELDER[SCHRIFT_FORMAT] - SCHRIFT_ZUSATZ_FELDER[format];
+  if (!(weg > 0) || !ref.includes(`\n${SCHRIFT_KOPF}`) || !text.includes(`\n${SCHRIFT_KOPF}`)) return text;
+  return [t, format ? `${SCHRIFT_KOPF} ${format}` : SCHRIFT_KOPF, ...(abdruck ? abdruck.split("\n").map(z => z.split(" ").slice(0, -weg).join(" ")) : [])].join("\n"); };
+// Ob ein Bild maskiert verglichen wird: nach seiner Text-Referenz (textRef: Inhalt oder null; mit SCHRIFT_KOPF ist sie maskiert). Ohne Text-Referenz
+// ist ein vorhandenes Bild (bildDa) alt und unmaskiert, ein neues wird maskiert.
+const maskiertNach = (textRef, bildDa) => textRef !== null ? textRef.includes(SCHRIFT_KOPF) : !bildDa;
+// ---- Ende Text-Maske
 
 // ---- Quetsch-Messung
 // Text auf wenige Zeichen je Zeile gequetscht (22.11.2026: Entwurf der Sync-Karte bei 375 px, ein langer Knopf in der Zeile drückte die Textspalte auf
@@ -661,7 +700,11 @@ const IN_DER_SEITE = `(() => {
       e.style.setProperty("margin-top", "0", "important"); e.style.setProperty("margin-bottom", "0", "important"); });
     return alt;
   };
-  window.__vorBild = async (fussZeigen = false, ganz = false) => {
+  // Text-Maske (TEXT_MASKE_CSS) als eigenes Stylesheet (adoptedStyleSheets: ein style-Knoten verstößt gegen die CSP der App, Befund „konsole“);
+  // __maskeAus nimmt es wieder weg (__nachBild)
+  window.__maskeAus = () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(b => b !== window.__maske); window.__maske = null; };
+  window.__vorBild = async (fussZeigen = false, ganz = false, maske = false) => {
+    if (maske) { window.__maske = new CSSStyleSheet(); __maske.replaceSync(${JSON.stringify(TEXT_MASKE_CSS)}); document.adoptedStyleSheets = [...document.adoptedStyleSheets, __maske]; }
     window.__fussAlt = fussZeigen ? [] : [...document.querySelectorAll(${JSON.stringify(FUSSZEILE)})].map(n => [n, n.style.visibility]);
     __fussAlt.forEach(([n]) => sichtbarkeit(n, "hidden"));
     const gr =[...document.querySelectorAll("*")].map(e => [e, e.style.fontSize, getComputedStyle(e).fontSize]);   // erst alle lesen, dann setzen: sonst rechnet Chrome nach jedem Setzen neu
@@ -743,6 +786,7 @@ const IN_DER_SEITE = `(() => {
   };
   // Nach dem Bild: festgeschriebene vh-Werte, Polster fester Elemente, resize-Sperre, Fußzeile, Schriftgrößen und Werte der Breiten-Regeln wieder wie vorher (der Rundgang klickt auf derselben Seite weiter).
   window.__nachBild = () => {
+    __maskeAus();
     (window.__polsterAlt || []).forEach(([e, p, alt, altVorrang]) => e.style.setProperty(p, alt, altVorrang));
     window.__polsterAlt = null;
     (window.__hoeheAlt || []).reverse().forEach(([e, p, alt, altVorrang]) => e.style.setProperty(p, alt, altVorrang));   // zuerst: setzt auch font-size
@@ -756,6 +800,16 @@ const IN_DER_SEITE = `(() => {
     window.__festAlt = null;
     if (typeof weitMq === "object") weitMq.addEventListener("change", darstellung);
   };
+  // Je sichtbarem Textknoten „Selektor x y Größe Schriftart Farbe Stärke Schnitt“ und schriftZusatz (Lage der ersten Zeile in ganzen px zur Seite; nur die erste Schriftart der Liste) für textMitSchrift: das maskierte Bild
+  // zeigt die Schrift nicht. Gelesen im Moment des Bildes (aufnehmen), danach gibt __nachBild Höhen und Schriftgrößen wieder frei.
+  window.__schriftEintraege = () => { const aus = [], lauf = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = lauf.nextNode(); n; n = lauf.nextNode()) { const e = n.parentElement;
+      if (!n.textContent.trim() || !e.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+      const b = document.createRange(); b.selectNodeContents(n); const r = [...b.getClientRects()].find(q => q.width > 0 && q.height > 0); if (!r) continue;
+      const s = getComputedStyle(e), deckkraefte = [], filter = []; for (let v = e; v; v = v.parentElement) { const sv = getComputedStyle(v); deckkraefte.push(parseFloat(sv.opacity)); filter.push(sv.filter); }
+      aus.push(\`\${wer(e)} \${Math.round(r.left + scrollX)} \${Math.round(r.top + scrollY)} \${s.fontSize} \${s.fontFamily.split(",")[0]} \${s.color} \${s.fontWeight} \${s.fontStyle} \${schriftZusatz(deckkraefte, s.letterSpacing, s.wordSpacing, filter)}\`); }
+    return aus; };
+  ${schriftZusatz}
   // Sichtbarer Text der Seite. Die ausgeblendete Meldung unten ist nur durchsichtig (opacity 0), ihr Text zählt nicht.
   // Grenze: Werte in Eingabefeldern (input, textarea) stehen nicht in innerText, eine geänderte Zahl dort sieht nur das Bild.
   window.__text = () => {
@@ -1022,6 +1076,7 @@ function ordnerLoeschen(ordner) {
 // ---- Ablauf
 const befunde = [], hinweise = [];   // Befund: {kombi, zustand, art, text}
 const erkennbarWerte = [];   // [„<Kombination> <Zustand> <Hintergrund> <Akzent>“, ΔE], als Liste in ergebnisListen; der letzte Eintrag je Schlüssel gilt (Absicherung, standZurueck kürzt schon)
+let bezugAnders = 0;                                                          // Bilder, deren Bezug anders maskiert ist (nur gegen die Referenz verglichen)
 const zweitesBild = [];                                                       // Bilder, die erst im zweiten Versuch gleich sind (Restflackern)
 const unterSchwelle = [], textFehlt = [];                                     // Bilder unter der Schwelle, aber nicht pixelgleich; Bilder ohne Text-Referenz
 const ohneBefund = {bilder: [], texte: [], fehlt: []};                       // --ohne-bildbefund: gegen die Referenz abweichend oder ohne sie
@@ -1037,8 +1092,11 @@ const RECHNER = hostname();                                                   //
 let gemessen = 0, bilder = 0;
 // Zählung der Zustände: geplant, gemessen (erledigt), ohne Messung mit Grund (entfallen: passt nicht; gescheitert: Befund skript)
 let geplant = 0, erledigt = 0, entfallen = 0, gescheitert = 0;
-// Sichtbarer Text der Seite, wie er verglichen und abgelegt wird (textNormal).
-const textLesen = async () => textNormal(await js(`return __text();`), RECHNER);
+// Sichtbarer Text der Seite, wie er verglichen und abgelegt wird (textNormal); zu einem maskierten Bild (maske) mit dem Schrift-Abdruck, den
+// aufnehmen() beim letzten maskierten Bild gelesen hat (schriftBeimBild, textMitSchrift).
+let schriftBeimBild = [];
+const textLesen = async (maske = false) => { const text = textNormal(await js(`return __text();`), RECHNER);
+  return maske ? textMitSchrift(text, schriftBeimBild) : text; };
 // Name des Bildes einer Kombination und eines Zustands. DAUERN: Sekunden je Kombination (für die Verteilung im nächsten Lauf).
 const dateiName = (k, z) => `${k.name}--${bildTeil(z)}.jpg`, DAUERN = {};
 // ---- Pufferfehler
@@ -1079,13 +1137,13 @@ const stabilUrteil = (weichtVomErsten, weichtVomZweiten) => !weichtVomZweiten ? 
 // vergleicht (abweichung(): pixelgleich oder unter der Schwelle, dann nur gezählt wie bei der Referenz). Weicht es ab, entscheidet ein drittes Bild
 // (stabilUrteil): erst spät ruhig gibt das dritte Bild zurück (es geht in den Vergleich mit der Referenz, Hinweis in zweitesBild); Fehlgriff: Hinweis in
 // zweitesBild, Restflackern bleibt sichtbar; flackert: Befund mit dem dritten Bild in doku/design/abweichung. Rückgabe: das Bild, das weiter zählt.
-async function stabilPruefen(k, zustand, name, neu, ausschnitt = null) {
+async function stabilPruefen(k, zustand, name, neu, ausschnitt = null, maske = false) {
   await warte(NOCHMAL_MS);
-  const zweites = await aufnehmen(BILD_QUALITAET, ausschnitt, name);
+  const zweites = await vergleichsBild(ausschnitt, name, maske);
   if (zweites === neu) return neu;
   if (!await abweichung(neu, zweites, name)) { unterSchwelle.push(name); return neu; }
   await warte(NOCHMAL_MS);
-  const drittes = await aufnehmen(BILD_QUALITAET, ausschnitt, name);
+  const drittes = await vergleichsBild(ausschnitt, name, maske);
   const urteil = stabilUrteil(!!await abweichung(neu, drittes, name), !!await abweichung(zweites, drittes, name));
   if (urteil === STABIL_SPAET) { zweitesBild.push(name); return drittes; }
   if (urteil === STABIL_FEHLGRIFF) { zweitesBild.push(name); return neu; }
@@ -1130,40 +1188,61 @@ async function messen(k, zustand, bild = k.bilder, ausschnitt = null) {
   finally { kachel = 0; }
 }
 // Bild der Kachel kachel (eine bei Seiten bis BILD_HOEHE_MAX und Ausschnitten) zum Zustand: mit Referenz und Bezug vergleichen (Teil von messen()).
+// Maskiert (Text-Maske) nach der Referenz des Bildes (maskiertFuer); --erneuern legt immer maskiert ab, --erneuern-alles-maskiert stellt alte um.
 async function kachelMessen(k, zustand, ausschnitt) {
+  const maske = maskiertFuer(dateiName(k, zustand));        // --erneuern nimmt danach ohnehin maskierte Bilder (ruhigAufnehmen)
   // Text zum Bild direkt nach jeder Aufnahme: Unter Last ändert sich die Seite noch bis zum Bild (sonst Text aus einem früheren Moment).
-  let neu = await aufnehmen(BILD_QUALITAET, ausschnitt, dateiName(k, zustand)), textBild = await textLesen();
+  let neu = await vergleichsBild(ausschnitt, dateiName(k, zustand), maske), textBild = await textLesen(maske);
   const name = kachelName(dateiName(k, zustand), kachel, kacheln), ref = new URL(name, REFERENZ), teil = kacheln > 1 ? ` (Teil ${kachel + 1} von ${kacheln})` : "";   // Name erst nach dem Bild: dann steht kacheln fest
   bilder++;
-  if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt))) textBild = await textLesen();   // erst spät ruhig: Text zum dritten Bild
+  if (STABIL && neu !== (neu = await stabilPruefen(k, zustand, name, neu, ausschnitt, maske))) textBild = await textLesen(maske);   // erst spät ruhig: Text zum dritten Bild
   if (ERNEUERN && musterPasst(ERNEUERN, k.name, zustand, name)) {                    // Bild und Text immer zusammen
     // Erst ablegen, wenn die Seite ruhig ist: zwei Bilder nacheinander ohne Abweichung (23.11.2026 lag eine Referenz mit verschobener Seite
     // hinter einem Popup ab und machte das nächste Gate rot). Bleibt sie unruhig, ist das ein Befund und die alte Referenz bleibt.
     let ruhig;
-    [ruhig, neu, textBild] = await ruhigAufnehmen(neu, textBild, ausschnitt, name);
+    [ruhig, neu, textBild] = await ruhigAufnehmen(neu, textBild, ausschnitt, name, true);
     if (!ruhig) { abweichungAblegen(name, neu); melden(k, zustand, "referenz", `Seite kommt beim Erneuern nicht zur Ruhe (${ERNEUERN_VERSUCHE} Bilder), Referenz nicht abgelegt${teil}`); return; }
     hinweise.push(`Referenz ${existsSync(ref) ? "abgelegt" : "neu"}: ${name}`);
     referenzSchreiben(name, neu, textBild);
     rundeAblegen(name, neu, textBild);
     return;
   }
-  const bezug = BEZUG && new URL(name, BEZUG), alte = [ref, bezug].map(b => b && existsSync(b) ? readFileSync(b).toString("base64") : null);
+  const bezug = BEZUG && bezugPasst(name, maske) && new URL(name, BEZUG), alte = [ref, bezug].map(b => b && existsSync(b) ? readFileSync(b).toString("base64") : null);
   let [v, vRunde] = await abweichungen(alte, neu, name);
   // Unter Last nimmt Chrome selten ein Bild mitten im Umbau des Layouts auf (Seitenleiste 64 px schmal, Text abgeschnitten; 18.11.2026 mit 8 Teilen
   // gesehen, einzeln nie). Ein zweites Bild kurz danach entscheidet: Bleibt die Abweichung, ist sie ein Befund.
   const befund = () => (v && !OHNE_BILDBEFUND) || vRunde;
-  if (befund()) { await warte(NOCHMAL_MS); neu = await aufnehmen(BILD_QUALITAET, ausschnitt, name); textBild = await textLesen(); [v, vRunde] = await abweichungen(alte, neu, name); if (!befund()) zweitesBild.push(name); }
+  if (befund()) { await warte(NOCHMAL_MS); neu = await vergleichsBild(ausschnitt, name, maske); textBild = await textLesen(maske); [v, vRunde] = await abweichungen(alte, neu, name); if (!befund()) zweitesBild.push(name); }
+  if (UMSTELLEN && alte[0] && !maske && !v && existsSync(textRef(name)) && textAus(textRef(name)) === textBild) { await umstellen(k, zustand, name, neu, textBild, ausschnitt, teil); return; }
   rundeAblegen(name, neu, textBild);
   if (!alte[0] || v) geaendert.push(name);
   if (v || vRunde) kaesten.push([name, {referenz: kastenVon(v), bezug: kastenVon(vRunde)}]);
-  if (!alte[0]) await referenzFehlt(k, zustand, name, neu, textBild, ausschnitt);
+  if (!alte[0]) await referenzFehlt(k, zustand, name, neu, textBild, ausschnitt, maske);
   else if (v && OHNE_BILDBEFUND) ohneBefund.bilder.push(name);
   else if (v) {
     abweichungAblegen(name, neu);
     melden(k, zustand, "bild", `${REFERENZ_WEICHT}: ${flaeche(v)}${teil}`);
   } else if (alte[0] !== neu) unterSchwelle.push(name);
   if (alte[0]) textVergleichen(k, zustand, name, textBild, alte[0] === neu);
-  if (BEZUG) rundeVergleichen(k, zustand, name, neu, textBild, alte[1], vRunde);
+  if (bezug) rundeVergleichen(k, zustand, name, neu, textBild, alte[1], vRunde);
+}
+// Ob der Bezug zum Bild name so maskiert ist wie dieses Bild (maske; sein Text mit oder ohne SCHRIFT_KOPF). Ohne Text dort: ja (rundeVergleichen meldet
+// das Fehlen). Sonst wäre nach dem Umstellen jedes Bild ein Befund bild-runde; gezählt in bezugAnders.
+function bezugPasst(name, maske) {
+  const text = new URL(textName(name), BEZUG);
+  if (!existsSync(text) || textAus(text).includes(SCHRIFT_KOPF) === maske) return true;
+  bezugAnders++;
+  return false;
+}
+// --erneuern-alles-maskiert: Die alte Referenz zu name gleicht im unmaskierten Bild (neu) und im Text (text); erst dann gilt das maskierte Bild als
+// neue Referenz, aus zwei gleichen Bildern wie --erneuern (ruhigAufnehmen), mit Schrift-Abdruck. Bleibt die Seite unruhig: Befund, alte Referenz bleibt.
+async function umstellen(k, zustand, name, neu, text, ausschnitt, teil) {
+  const maskiert = await vergleichsBild(ausschnitt, name, true);
+  const [ruhig, bild, textBild] = await ruhigAufnehmen(maskiert, await textLesen(true), ausschnitt, name, true);
+  rundeAblegen(name, ruhig ? bild : neu, ruhig ? textBild : text);
+  if (!ruhig) { abweichungAblegen(name, bild); melden(k, zustand, "referenz", `Seite kommt beim Umstellen auf die Text-Maske nicht zur Ruhe (${ERNEUERN_VERSUCHE} Bilder), Referenz nicht umgestellt${teil}`); return; }
+  referenzSchreiben(name, bild, textBild);
+  hinweise.push(`Referenz maskiert: ${name}`);
 }
 // Barrierefreiheit (barriereBefunde, Befundart „barriere“): Aufbau der Seite, ändert nichts an ihr.
 async function barrierePruefen(k, zustand) {
@@ -1179,11 +1258,11 @@ async function fokusPruefen(k, zustand) {
   finally { await fokusEmulieren(vorher); }
 }
 // --erneuern: weitere Bilder (je NOCHMAL_MS später, bis ERNEUERN_VERSUCHE), bis zwei nacheinander ohne Abweichung sind (abweichung()).
-// name: Bildname (für aufnehmen). -> [ruhig, letztes Bild, sein Text]; der Text wird wie in messen() direkt nach jedem Bild gelesen.
-async function ruhigAufnehmen(bild, text, ausschnitt = null, name = "") {
+// name: Bildname (für aufnehmen), maske: wie vergleichsBild. -> [ruhig, letztes Bild, sein Text]; der Text wird wie in messen() direkt nach jedem Bild gelesen.
+async function ruhigAufnehmen(bild, text, ausschnitt = null, name = "", maske = false) {
   for (let i = 0; i < ERNEUERN_VERSUCHE; i++) {
     await warte(NOCHMAL_MS);
-    const nochmal = await aufnehmen(BILD_QUALITAET, ausschnitt, name), textNochmal = await textLesen();
+    const nochmal = await vergleichsBild(ausschnitt, name, maske), textNochmal = await textLesen(maske);
     if (!await abweichung(bild, nochmal, name)) return [true, nochmal, textNochmal];
     [bild, text] = [nochmal, textNochmal];
   }
@@ -1216,10 +1295,10 @@ function rundeAblegen(name, bild, text) {
 // Bild ohne Referenz: Befund „Referenz fehlt“ mit dem Bild zum Ansehen (angelegt wird sie nur mit --erneuern); mit --ohne-bildbefund nur gezählt.
 // Bei einer Gate-Breite (gateBild) legt der Lauf Bild- und Text-Referenz (text) an und nennt sie unter den Hinweisen, aber wie --erneuern erst aus
 // zwei gleichen Bildern (ruhigAufnehmen, ausschnitt wie in messen()): Ein flackerndes Bild würde sonst still Referenz, und das Gate wäre im selben Lauf grün.
-async function referenzFehlt(k, zustand, name, neu, text, ausschnitt = null) {
+async function referenzFehlt(k, zustand, name, neu, text, ausschnitt = null, maske = false) {
   if (OHNE_BILDBEFUND) { ohneBefund.fehlt.push(name); return; }
   if (gateBild(name)) {
-    const [ruhig, bild, textBild] = await ruhigAufnehmen(neu, text, ausschnitt, name);
+    const [ruhig, bild, textBild] = await ruhigAufnehmen(neu, text, ausschnitt, name, maske);
     if (!ruhig) { abweichungAblegen(name, bild); melden(k, zustand, "referenz", `Seite kommt nicht zur Ruhe (${ERNEUERN_VERSUCHE} Bilder), Gate-Referenz nicht angelegt`); return; }
     referenzSchreiben(name, bild, textBild); hinweise.push(`Referenz neu (Gate-Breite): ${name}`); return;
   }
@@ -1264,28 +1343,36 @@ function textVergleichen(k, zustand, name, text, bildGleich) {
     else textFehlt.push(name);
     return;
   }
-  if (OHNE_BILDBEFUND) { if (textAus(ref) !== text) ohneBefund.texte.push(name); return; }
+  if (OHNE_BILDBEFUND) { if (textAus(ref) !== textWieReferenz(textAus(ref), text)) ohneBefund.texte.push(name); return; }
   textGegen(k, zustand, textAus(ref), text, "text", "von der Referenz");
 }
-// Anders als der abgelegte Text alt ist ein Befund der Art art mit der ersten abweichenden Stelle (wovon: „von der Referenz“, „vom Bezug“).
+// Anders als der abgelegte Text alt ist ein Befund der Art art mit der ersten abweichenden Stelle (wovon: „von der Referenz“, „vom Bezug“). Der
+// Schrift-Abdruck (Text-Maske) zählt getrennt als Befund „schrift“ bzw. „schrift-runde“: Sonst verdeckte ein geänderter Satz eine falsche Farbe.
 function textGegen(k, zustand, alt, text, art, wovon) {
-  if (alt === text) return;
-  const [a, b] = ersteAbweichung(alt, text);
+  const [altText, altSchrift] = schriftTeilen(alt), [neuText, neuSchrift] = schriftTeilen(textWieReferenz(alt, text));
+  ersteMelden(k, zustand, altText, neuText, art, wovon);
+  ersteMelden(k, zustand, altSchrift, neuSchrift, art.replace("text", "schrift"), wovon);
+}
+// Befund der Art art mit der ersten Stelle, an der sich alt und neu unterscheiden (nichts, wenn gleich).
+function ersteMelden(k, zustand, alt, neu, art, wovon) {
+  if (alt === neu) return;
+  const [a, b] = ersteAbweichung(alt, neu);
   melden(k, zustand, art, `weicht ${wovon} ab: „${a}“ → „${b}“`);
 }
 const BILD_QUALITAET = 55, BEFUND_QUALITAET = 70;            // JPEG: Referenz und Vergleich; Bild eines Befunds ohne Referenz (nur zum Ansehen)
 // Ganzseitenbild als JPEG (Base64), aufgenommen im fertigen Zustand (__vorBild, danach __nachBild); mit ausschnitt ({element, rand, markieren, leiste,
 // breite}: Wiki-Ausschnitt oder Schalter ausschnitt) nur das Rechteck darum (__ausschnitt). name: Bildname für die Warnung von bisGleich.
 // sicht: nur der sichtbare Teil (erster Bildschirm). Ganzseitenbilder entstehen ohne captureBeyondViewport (ganzeSeite), nur Ausschnitte nutzen es.
-async function aufnehmen(qualitaet = BILD_QUALITAET, ausschnitt = null, name = "", sicht = false) { return gestoppt("aufnahme", async () => {
+// maske: Schrift durchsichtig (TEXT_MASKE_CSS), nur für Vergleichsbilder (vergleichsBild).
+async function aufnehmen(qualitaet = BILD_QUALITAET, ausschnitt = null, name = "", sicht = false, maske = false) { return gestoppt("aufnahme", async () => {
   const bilder = [];                                   // alle Aufnahmen dieses Bildes, für unruheBelegen
   try {   // schon um __vorBild: es hängt weitMq ab, das Zurücksetzen unten hängt es auch nach einem Fehler wieder an
-    await js(`await __vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht});`);
+    await js(`await __vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht}, ${maske});`);
     if (rasterWarten) await warte(rasterWarten);
     // Zwei Frames nach __ausschnitt (Leisten, Nachbarn, Fokus, Marken geändert), vorsorglich: vermutete Ursache unruhiger Wiki-Ränder unter Last (25.11.2026, wie Befund 19.11.)
     const clip = ausschnitt ? await js(`const c = __ausschnitt(${JSON.stringify(ausschnitt)}); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return c;`) : undefined;
     const aufnahme = async bereich => (await cdp("Page.captureScreenshot", {format: "jpeg", quality: qualitaet, captureBeyondViewport: !!clip, ...(bereich && {clip: bereich})})).data;
-    const bild = async () => { const b = await aufnahme(clip); bilder.push(b); return b; };
+    const bild = async () => { if (maske) schriftBeimBild = await js(`return __schriftEintraege();`); const b = await aufnahme(clip); bilder.push(b); return b; };
     if (sicht) return await bild();
     return clip ? await bisGleich(bild, RASTER_VERSUCHE, name) : await ganzeSeite(bild, name);   // Ganzseitenbild nur einmal: weitere Bilder verschoben hohe Seiten (monat/aufgeklappt, 1280 px)
   } finally {
@@ -1343,6 +1430,14 @@ async function ganzeSeite(nehmen, name = "") {
     if (lage) await js(`scrollTo(0, 0); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); removeEventListener("scroll", __scrollFern, true);`);
     await cdp("Emulation.setDeviceMetricsOverride", fenster);
   }
+}
+// Bild für den Vergleich mit Referenz und Bezug (aufnehmen mit BILD_QUALITAET), maskiert nach maske (maskiertFuer).
+const vergleichsBild = (ausschnitt, name, maske) => aufnehmen(BILD_QUALITAET, ausschnitt, name, false, maske);
+// Ob das Bild name maskiert verglichen wird (maskiertNach über seine Referenzen); bei der ersten Kachel steht die Zahl der Kacheln noch nicht fest,
+// dann gilt die Referenz des Einzelbilds oder der ersten Kachel, die es gibt.
+function maskiertFuer(datei) {
+  const name = [kachelName(datei, kachel, 2), ...(kachel ? [] : [datei])].find(n => existsSync(new URL(n, REFERENZ))) ?? datei;
+  return maskiertNach(existsSync(textRef(name)) ? textAus(textRef(name)) : null, existsSync(new URL(name, REFERENZ)));
 }
 const RASTER_VERSUCHE = 8;
 // Nimmt Bilder (nehmen: -> Base64), bis zwei nacheinander byte-gleich sind, höchstens versuche; -> das letzte (dann Warnung mit name). Nur für Ausschnitte (Wiki, Schalter ausschnitt). Warum (Beleg
@@ -1797,6 +1892,7 @@ ${MESS}`});
   for (const b of befunde) { const s = `${b.zustand} | ${b.art}: ${b.text}`; (gruppen.get(s) || gruppen.set(s, []).get(s)).push(b.kombi); }
   for (const h of hinweise.slice(0, 12)) console.log("  " + h);
   if (hinweise.length > 12) console.log(`  … und ${hinweise.length - 12} weitere Hinweise`);
+  if (bezugAnders) console.log(`Bezug anders maskiert (Text-Maske), nur gegen die Referenz verglichen: ${bezugAnders} Bilder`);
   if (zweitesBild.length) console.log(`Bild erst im zweiten Versuch gleich (${zweitesBild.length}): ${zweitesBild.join(", ")}`);
   if (erledigt + entfallen + gescheitert < geplant) melden({name: "Lauf"}, "Zählung", "zaehlung", `${geplant - erledigt - entfallen - gescheitert} Zustände ohne Messung und ohne Grund`);
   console.log(`Zeit je Schritt (Teil ${TEIL}/${TEILE}, ${Math.round(performance.now() / 1000)} s): ` + Object.entries(ZEITEN).map(([s, [ms, n]]) => `${s} ${Math.round(ms / 1000)} s/${n}×`).join(", "));

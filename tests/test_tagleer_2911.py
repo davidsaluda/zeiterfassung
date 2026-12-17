@@ -209,7 +209,7 @@ class HilfeNennt(unittest.TestCase):
     def test_tag_blatt_stempeluhr_nur_heute_mit_modul(self):
         """Den Knopf „Stempeluhr“ gibt es am leeren Tag nur heute und nur mit dem Modul: die Hilfe nennt ihn nur in [[stempel]] beim heutigen Tag."""
         text = self.eintrag("tag_blatt")
-        self.assertIn("(heute „Heute eintragen“[[stempel]], daneben „Stempeluhr“[[/]])", text)
+        self.assertIn("Heute heißt er „Heute eintragen“[[stempel]], daneben steht „Stempeluhr“[[/]].", text)
         self.assertNotIn("dazu die Stempeluhr", text)
 
     def test_buchen_nennt_den_knopf_des_leeren_tages(self):

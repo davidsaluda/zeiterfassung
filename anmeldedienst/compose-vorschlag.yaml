@@ -89,3 +89,5 @@ services:
       interval: 60s
       timeout: 15s
       retries: 3
+      # Anlaufzeit länger als interval + timeout: Docker vor 25 prüft erstmals nach interval, sonst zählt der erste Fehlschlag
+      start_period: 120s

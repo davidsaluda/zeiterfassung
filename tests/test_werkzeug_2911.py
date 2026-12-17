@@ -166,8 +166,8 @@ bisGleich(async () => folge[Math.min(n++, folge.length - 1)], 4, "sicherung/app"
     def test_erneuern_kennt_den_namen(self):
         """ruhigAufnehmen ist eine eigene Funktion: name muss Parameter sein, sonst bricht --erneuern mit ReferenceError ab."""
         kopf = mjs_funktion("async function ruhigAufnehmen(").splitlines()[0]
-        self.assertRegex(kopf, r"\(bild, text, ausschnitt = null, name = \"\"\)")
-        self.assertIn("ruhigAufnehmen(neu, textBild, ausschnitt, name)", mjs_funktion("async function kachelMessen("))
+        self.assertRegex(kopf, r"\(bild, text, ausschnitt = null, name = \"\", maske = false\)")
+        self.assertIn("ruhigAufnehmen(neu, textBild, ausschnitt, name, true)", mjs_funktion("async function kachelMessen("))
 
     def test_ruhig_ohne_warnung(self):
         self.assertEqual(self.warnungen(["a", "b", "b"]), [])

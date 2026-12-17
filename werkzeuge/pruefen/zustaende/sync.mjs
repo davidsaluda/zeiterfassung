@@ -237,14 +237,16 @@ export const LEER_FUEHRUNG = [
     api = async (m, p, b) => m === "PUT" && p === "/abgleich" ? {...await vorServer("GET", "/abgleich"), hinweis: ${JSON.stringify(SERVER_OHNE_SYNC_PASSWORT)}} : vorServer(m, p, b);
     __k("Weiter"); await __ruhig(); api = vorServer;
     if (!document.querySelector("#sync-pw1")) throw new Error("Schritt Sync-Passwort fehlt");
-    if (!document.querySelector("#sync-meldung")?.textContent.includes("noch kein Sync-Passwort")) throw new Error("Hinweis Server ohne Sync-Passwort fehlt in Schritt 3");`, {fokus: true}],
+    if (!document.querySelector("#sync-meldung")?.textContent.includes("noch kein Sync-Passwort")) throw new Error("Hinweis Server ohne Sync-Passwort fehlt in Schritt 3");
+    if (!document.querySelector("#sync-pw2")) throw new Error("Festlegen ohne „Sync-Passwort wiederholen“");`, {fokus: true}],
   // Sichtung 17.12.2026: Liegen am Speicherort schon Sync-Dateien eines anderen Geräts (Antwort dateien_da), heißt Schritt 3 „Sync-Passwort eingeben“
   ["leer/sync-einrichten-3-dateien-da", "sync", `${SYNC_ALS(NICHTS)} await __ruhig(); ${FUEHRUNG(2)}
     __f("#sync-server", "http://192.0.2.10:8099"); const vorDateien = api;
     api = async (m, p, b) => m === "PUT" && p === "/abgleich" ? {...await vorDateien("GET", "/abgleich"), dateien_da: true} : vorDateien(m, p, b);
     __k("Weiter"); await __ruhig(); api = vorDateien;
     if (!document.querySelector("#sync-pw1")) throw new Error("Schritt Sync-Passwort fehlt");
-    if (document.querySelector("#sync-schritt-titel")?.textContent !== "Sync-Passwort eingeben") throw new Error("Überschrift „Sync-Passwort eingeben“ fehlt");`, {fokus: true}],
+    if (document.querySelector("#sync-schritt-titel")?.textContent !== "Sync-Passwort eingeben") throw new Error("Überschrift „Sync-Passwort eingeben“ fehlt");
+    if (document.querySelector("#sync-pw2")) throw new Error("Eingeben mit „Sync-Passwort wiederholen“ (gehört nur zum Festlegen)");`, {fokus: true}],
   // Android: Schritt 2 mit dem Weg „Per Code“, mit „QR-Code scannen“ (Bild im Wiki; nichts gekoppelt)
   ["leer/sync-einrichten-koppeln-android", "sync", `${SYNC_ALS({...NICHTS, plattform: "android"})} await __ruhig(); ${FUEHRUNG(1)}
     document.querySelector('[data-klick=syncWegWaehlen][data-arg*="koppeln"]').click(); await __ruhig();

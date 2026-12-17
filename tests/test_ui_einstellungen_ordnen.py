@@ -276,10 +276,11 @@ class HilfeEinstellungen(unittest.TestCase):
 
     def test_gueltigkeit_nennt_bedienung_und_zahlen(self):
         g = self.eintrag["gueltigkeit"]
-        self.assertIn("vorher fragt die App nach und zeigt, an wie vielen Tagen sich die Gleitzeit ändert und um wie viel sich das Gleitzeit-Konto ändert.", g)
-        # Ein Satz mit der Liste, weil test_hilfe höchstens vier Sätze je Abschnitt erlaubt
-        self.assertIn("Die Liste „Gültigkeit der Regeln“ zeigt, ab wann was gilt, je Eintrag nur die geänderten Werte; die Regeln selbst stehen in eingeklappten"
-                      " Gruppen mit den Kurzwerten in der Kopfzeile, „Regeln speichern“ erscheint erst nach einer Änderung.", g)
+        self.assertIn("Vorher fragt die App nach. Sie zeigt, an wie vielen Tagen und um wie viel sich die Gleitzeit ändert.", g)
+        # Als Liste, weil test_hilfe höchstens vier Sätze Fließtext je Abschnitt erlaubt (Listen zählen nicht)
+        for satz in ("Die Liste „Gültigkeit der Regeln“ zeigt, ab wann was gilt, je Eintrag nur die geänderten Werte.",
+                     "Die Regeln selbst stehen in eingeklappten Gruppen mit den Kurzwerten in der Kopfzeile.", "„Regeln speichern“ erscheint erst nach einer Änderung."):
+            self.assertIn(satz, g)
 
 if __name__ == "__main__":
     unittest.main()

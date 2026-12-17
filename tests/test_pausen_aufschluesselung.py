@@ -379,12 +379,13 @@ class HilfeZurLeiste(unittest.TestCase):
     def test_alte_tage_ohne_leiste(self):
         with open(os.path.join(HIER, "..", "app", "web", "seiten", "hilfe.js"), encoding="utf-8") as f:
             zeile = next(z for z in f if z.lstrip().startswith("pausenleiste: {titel"))
-        self.assertIn("Keine Leiste haben Tage nur mit Stunden ohne Uhrzeiten, Tage vor dem 26.11.2026 und Tage, die mit anderen Regeln gespeichert wurden.", zeile)
+        self.assertIn("Keine Leiste haben Tage nur mit Stunden ohne Uhrzeiten und Tage vor dem 26.11.2026.", zeile)
+        self.assertIn("Auch Tage, die mit anderen Regeln gespeichert wurden, haben keine Leiste.", zeile)
 
     def test_homeoffice_wie_die_legende(self):
         with open(os.path.join(HIER, "..", "app", "web", "seiten", "hilfe.js"), encoding="utf-8") as f:
             zeile = next(z for z in f if z.lstrip().startswith("pausenleiste: {titel"))
-        self.assertIn("eine Leiste den Tag über die Regelarbeitszeit: Homeoffice und Büro in ihren Farben,", zeile)
+        self.assertIn("eine Leiste den Tag über die Regelarbeitszeit:</p><ul><li>Homeoffice und Büro in ihren Farben</li>", zeile)
 
 
 if __name__ == "__main__":

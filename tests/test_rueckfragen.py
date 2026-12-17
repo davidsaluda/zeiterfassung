@@ -286,15 +286,16 @@ class HilfeWieIstStand(unittest.TestCase):
     """Die Hilfe nennt das Rückgängig nach dem Verwerfen und den Knopf mit seinem neuen Namen."""
 
     def test_rueckgaengig_auch_nach_dem_verwerfen(self):
-        self.assertIn("[[stempel]], auch für Kommen mit der Stempel-Taste, Gehen, Beginn korrigieren und <b>Laufende Zeit verwerfen</b>[[/]].", lesen("seiten/hilfe.js"))
+        self.assertIn("[[stempel]]<li>Es gilt auch für Kommen mit der Stempel-Taste, Gehen, Beginn korrigieren und <b>Laufende Zeit verwerfen</b>.</li>[[/]]", lesen("seiten/hilfe.js"))
 
     def test_tag_blatt_nennt_die_rueckfrage_beim_schliessen(self):
-        self.assertIn("Am Rechner steht der Tag rechts daneben, Enter springt zum nächsten Feld und speichert im letzten (Strg+Enter immer); sind Eingaben noch nicht gespeichert, fragen <b>Schließen</b>, Esc, Tipp daneben"
-                      " und Zurück erst nach (am Rechner der Knopf <b>Änderungen verwerfen</b>).", lesen("seiten/hilfe.js"))
+        self.assertIn("<p>Am Rechner steht der Tag rechts daneben.</p><ul><li>Enter springt zum nächsten Feld und speichert im letzten. Strg+Enter speichert immer.</li>"
+                      "<li>Sind Eingaben noch nicht gespeichert, fragen <b>Schließen</b>, Esc, Tipp daneben und Zurück erst nach.</li>"
+                      "<li>Am Rechner heißt der Knopf dafür <b>Änderungen verwerfen</b>.</li>", lesen("seiten/hilfe.js"))
 
     def test_kein_werktag_nennt_tag_leeren(self):
         h = lesen("seiten/hilfe.js")
-        self.assertIn("wähle eine andere Art (zum Beispiel Krank) oder <b>Tag leeren</b>.", h)
+        self.assertIn("Wähle eine andere Art (zum Beispiel Krank) oder <b>Tag leeren</b>.", h)
         self.assertNotIn("<b>Leeren</b>", h)
 
 

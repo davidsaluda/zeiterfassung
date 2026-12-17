@@ -118,7 +118,7 @@ class HintergrundErkennbar(unittest.TestCase):
 
     def test_erster_bildschirm_ohne_strecken(self):
         """aufnehmen mit sicht streckt die festen Elemente nicht bis zum Seitenende (nur der erste Bildschirm wird aufgenommen)."""
-        self.assertIn("__vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht});", self.rumpf("async function aufnehmen("))
+        self.assertIn("__vorBild(${!!ausschnitt?.leiste}, ${!ausschnitt && !sicht}, ${maske});", self.rumpf("async function aufnehmen("))
 
 
 @unittest.skipUnless(os.path.exists(os.path.join(HIER, "doku", "design")), "nur im Quellprojekt")

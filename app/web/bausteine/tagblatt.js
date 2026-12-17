@@ -247,7 +247,7 @@ function tagFormularHtml(z, datum, ziel, nachtrag) {
       <div id="e-kg" class="hinweis">Die Pause wird nach der Pausenregel vorbelegt (${pausenText()}, unter ${esc(weg("einstellungen", "arbeitszeit"))} einstellbar) und lässt sich ändern.</div></details>
     ${befreitZeileHtml(z)}
     <div id="frei-zeile"${freigabeNoetig(datum, z.ist_min || 0, z.freigabe) ? "" : " hidden"}><div class="zeile"><span>${freigabeText(datum)}<br><small>sonst verfällt Arbeitszeit über der Tagesgrenze als Kappzeit</small></span><input type="checkbox" id="e-frei" ${z.freigabe ? "checked" : ""} aria-label="${freigabeText(datum)}"></div></div>
-    <label for="e-notiz">Anmerkung</label><input id="e-notiz" value="${esc(z.notiz)}" maxlength="${NOTIZ_MAX}"></section>
+    <label for="e-notiz">Notiz</label><input id="e-notiz" value="${esc(z.notiz)}" maxlength="${NOTIZ_MAX}"></section>
     <div id="e-fehler"></div>
     ${ziel ? "" : leeren}<div class="knoepfe"><button class="prim" id="e-ok">Speichern</button>${nachtragKnopf(nachtrag)}<button id="e-zu">${ziel ? ZEIT_VERWERFEN_JA : TAG_SCHLIESSEN}</button></div>${ziel ? leeren : ""}`;
 }

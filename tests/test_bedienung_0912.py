@@ -61,7 +61,7 @@ class Tastenkuerzel(unittest.TestCase):
 
     def test_hilfe_nennt_nur_knoepfe_mit_kuerzel(self):
         """Nur „Heute“ und „Heute eintragen“ tragen ein Kürzel im Hinweistext; die Hilfe sagt genau das."""
-        self.assertIn("bei „Heute“ und „Heute eintragen“ steht das Kürzel im Hinweis an der Schaltfläche", lesen("seiten/hilfe.js"))
+        self.assertIn("bei „Heute“ und „Heute eintragen“ steht das Kürzel im Hinweis am Knopf", lesen("seiten/hilfe.js"))
 
     def test_name_bleibt_kurz(self):
         self.assertIn('aria-keyshortcuts="N">Heute eintragen</button>', lesen("seiten/start.js"))
@@ -210,9 +210,10 @@ class SicherungUndPauseBeschrieben(unittest.TestCase):
     def test_pause_nur_desselben_dienstes(self):
         self.assertNotIn("sobald es die Pause kennt", self.hilfe("pause"))
         self.assertNotIn("etwa die Web-App vom Server", self.hilfe("pause"))     # Nacharbeit R3: die hat eine eigene Datenbank, die Pause kommt seit 16.12.2026 per Sync mit (Format 13)
-        self.assertIn("„Weiter“ zeigt jede Oberfläche, die mit denselben Daten arbeitet (die Seite des Servers in einem anderen Browser oder die freigegebene "
-                      "Oberfläche der Windows-App) und jedes Gerät, das mit dir synchronisiert; „Pause nicht beendet“ meldet die App nur, wenn danach "
-                      "an diesem Tag noch nichts gebucht ist.", self.hilfe("pause"))
+        for satz in ("„Weiter“ zeigt jede Oberfläche, die mit denselben Daten arbeitet. Das gilt auch für jedes Gerät, das mit dir synchronisiert.",
+                     "Solche Oberflächen sind die Seite des Servers in einem anderen Browser oder die freigegebene Oberfläche der Windows-App.",
+                     "„Pause nicht beendet“ meldet die App nur, wenn danach an diesem Tag noch nichts gebucht ist."):
+            self.assertIn(satz, self.hilfe("pause"))
         zeile = self.readme("- **Pause und Weiter")
         self.assertIn("Meta `stempel_pause`, seit 16.12.2026 im Sync", zeile)
         self.assertIn("hält je Gerät nur noch „Nicht mehr zeigen“", zeile)

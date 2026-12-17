@@ -131,13 +131,14 @@ class VorschauVerdrahtet(unittest.TestCase):
         web_ohne_server bleibt wie vor der Vorschau (kein Kettensatz)."""
         h = lesen(os.path.join("seiten", "hilfe.js"))
         self.assertNotIn("meist eine Sekunde", h)
-        self.assertIn('  vorschau_start: {titel: "Was heißt „Wird aktualisiert …“?", weg: "", text: `Beim Start zeigt die Web-App sofort die geöffnete Seite '
-                      'so, wie du sie heute zuletzt gesehen hast, mit dem Band <b>Wird aktualisiert …</b> und der Uhrzeit dieses Stands. Hast du die '
-                      'Seite heute noch nicht gesehen, erscheint sie erst, wenn der Rechenkern bereit ist. Bis das Band verschwindet (meist nach wenigen '
-                      'Sekunden), siehst du die Werte von damals; Eingaben gehen erst, wenn der Rechenkern bereit ist.`},', h)
+        self.assertIn('  vorschau_start: {titel: "Was heißt „Wird aktualisiert …“?", weg: "", text: `<p>Beim Start zeigt die Web-App sofort die geöffnete Seite '
+                      'so, wie du sie heute zuletzt gesehen hast. Darüber steht das Band <b>Wird aktualisiert …</b> mit der Uhrzeit dieses Stands.</p>'
+                      '<ul><li>Hast du die Seite heute noch nicht gesehen, erscheint sie erst, wenn der Rechenkern bereit ist.</li><li>Bis das Band '
+                      'verschwindet, siehst du die Werte von damals. Meist dauert das wenige Sekunden.</li><li>Eingaben gehen erst, wenn der Rechenkern '
+                      'bereit ist.</li></ul>`},', h)
         ohne_server = next(z for z in h.splitlines() if z.startswith("  web_ohne_server: {"))
         self.assertNotIn("Beim Start zeigt", ohne_server)
-        self.assertIn("Hängt der Start, erscheint nach kurzer Zeit „Neu laden“;", ohne_server)
+        self.assertIn("Hängt der Start, erscheint nach kurzer Zeit „Neu laden“.", ohne_server)
 
     def test_anlauf_zeigt_vorschau_nach_person_und_version(self):
         a = lesen("anlauf.js")

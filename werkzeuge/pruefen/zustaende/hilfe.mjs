@@ -114,6 +114,9 @@ export const DEMO = [
   // Hilfe-Lücken 12.12. (N3): „Was zeigt die Karte „Zu tun“?“ offen, Einträge als Liste (Nachtsicherung, Gerätedatei, Kappung …)
   ["hilfe/zutun-liste", "hilfe", `${OFFEN("zutun")}
     if (d.querySelectorAll("ul > li").length < 5) throw new Error("Einträge nicht als Liste"); d.scrollIntoView({block: "start"});`],
+  // Fix-Release 17.12.: „Wozu dient die Notiz?“ offen (wo schreiben, wo sie steht, als Listen)
+  ["hilfe/notiz", "hilfe", `${OFFEN("notiz")}
+    if (d.querySelectorAll("ul > li").length < 8) throw new Error("Orte der Notiz nicht als Liste"); d.scrollIntoView({block: "start"});`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("hilfe")];

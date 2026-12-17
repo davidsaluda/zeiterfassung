@@ -97,7 +97,7 @@ async function seiteSuche() {
     if (neu) { suchAdresse = adresse; sucheStarten(); }       // erst hier merken: Eine überholte Seite (zeigen) kommt nie bis nachher
   };
   return `<div class="card suche"><h2>Tage suchen</h2>
-    <label for="s-text">Text in der Anmerkung</label><input id="s-text" type="search" maxlength="${SUCHE_TEXT_MAX}" value="${esc(w.text)}" autocomplete="off">
+    <label for="s-text">Text in der Notiz</label><input id="s-text" type="search" maxlength="${SUCHE_TEXT_MAX}" value="${esc(w.text)}" autocomplete="off">
     <label for="s-art">Art</label>${sucheAuswahl("s-art", sucheArten(), w.art)}
     ${einOrt() ? "" : `<label id="s-ort-titel">Ort</label>${segHtml(SUCHE_ORTE, w.ort, {id: "s-ort", beschriftet: "s-ort-titel"})}`}
     <label id="s-zeitraum-titel">Zeitraum</label>${segHtml(SUCHE_ZEITRAEUME, w.zeitraum, {id: "s-zeitraum", beschriftet: "s-zeitraum-titel"})}

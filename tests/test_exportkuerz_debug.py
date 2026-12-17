@@ -113,7 +113,7 @@ class Kern(Basis):
     def test_hilfe_nennt_den_gekuerzten_anspruch(self):
         """Die Hilfe sagt die Entscheidung genau so (Abschnitt elternzeit_kuerzen)."""
         from tests.webtext import lesen
-        self.assertIn("die Grenze fürs Ansparen rechnet mit dem gekürzten Erholungsurlaub", lesen("seiten/hilfe.js"))
+        self.assertIn("Die Grenze fürs Ansparen rechnet mit dem gekürzten Erholungsurlaub", lesen("seiten/hilfe.js"))
 
 
 class Monatsnachweis(Basis):

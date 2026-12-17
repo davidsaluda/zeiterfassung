@@ -264,10 +264,10 @@ async function syncKoppelnAnnehmen() {
   if (SYNC_SCHRITT) SYNC_SCHRITT = SYNC_ERSTER_LAUF;                    // geführt: Gekoppelt bringt Speicherort und Passwort mit
   await syncKarte(null, antwort?.hinweis || SYNC_GEKOPPELT); seitenCacheLeeren();   // GitHub nicht mitgenommen: der Grund statt „gekoppelt“
 }
-// Legt das Passwort für Sync und Sicherung fest (beide Eingaben gleich). Unter SYNC_PASSWORT_ALT_MIN Zeichen weist die Seite selbst ab; ob ein kürzeres
+// Legt das Passwort für Sync und Sicherung fest (beide Eingaben gleich; ohne Feld zum Wiederholen, wenn ein vorhandenes eingegeben wird). Unter SYNC_PASSWORT_ALT_MIN Zeichen weist die Seite selbst ab; ob ein kürzeres
 // als SYNC_PASSWORT_MIN gilt (passt es zu vorhandenen Sync-Dateien?), entscheidet der Kern.
 async function syncPasswort() {
-  const a = $("#sync-pw1").value, b = $("#sync-pw2").value;
+  const a = $("#sync-pw1").value, b = $("#sync-pw2")?.value ?? a;
   if (a.length < SYNC_PASSWORT_ALT_MIN) { formFehler($("#sync-meldung"), `Das Passwort braucht mindestens ${SYNC_PASSWORT_MIN} Zeichen.`, {feld: $("#sync-pw1")}); return; }
   if (a !== b) { formFehler($("#sync-meldung"), "Die beiden Eingaben sind verschieden.", {feld: $("#sync-pw2")}); return; }
   return syncSenden("POST", "/abgleich/passwort", {passwort: a, belege: await netzBelege(a)}, "Passwort festgelegt. Notiere es jetzt an einem sicheren Ort.");
@@ -322,7 +322,7 @@ function syncAngabenHtml(s) {
     <label for="sync-code">Code vom anderen Gerät</label><input type="text" id="sync-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="24">${s.plattform === "android" ? `<video id="sync-video" class="koppel-video" playsinline muted hidden></video>` : ""}`;
   return `<p class="hinweis">Die anderen Geräte tragen danach die Adresse dieses Geräts als eigenen Server ein. Erreichbar sind nur die verschlüsselten Sync-Dateien, nicht die App. ${SYNC_IM_NETZ}</p>`;
 }
-// Inhalt eines Schritts: [Überschrift, Felder, Knopf „Weiter“ oder die Aktion des Schritts]. Schritt 3 heißt „eingeben“, sobald eine Antwort
+// Inhalt eines Schritts: [Überschrift, Felder, Knopf „Weiter“ oder die Aktion des Schritts]. Schritt 3 heißt „eingeben“ (ohne Wiederholung), sobald eine Antwort
 // Sync-Dateien am Speicherort meldete; das Merkmal bleibt, weil ein späterer Stand (GET) es für Server und GitHub nicht mehr nennt.
 function syncSchrittInhalt(s) {
   if (s.dateien_da === true) SYNC_DATEIEN_DA = true;
@@ -331,7 +331,7 @@ function syncSchrittInhalt(s) {
   if (SYNC_SCHRITT === 2) return [SYNC_WEGE.find(([k]) => k === SYNC_WEG)[1], syncAngabenHtml(s),
     SYNC_WEG === "koppeln" ? `<button class="prim" ${kl("syncKoppelnAnnehmen")}>Koppeln</button>${s.plattform === "android" ? `<button type="button" ${kl("syncScannen")}>QR-Code scannen</button>` : ""}` : `<button class="prim" ${kl("syncWeiter")}>Weiter</button>`];
   if (SYNC_SCHRITT === SYNC_PASSWORT_SCHRITT) return [SYNC_DATEIEN_DA ? SYNC_PW_EINGEBEN : SYNC_PW_FESTLEGEN, `${pwForm(`<label for="sync-pw1">Sync-Passwort (mindestens ${SYNC_PASSWORT_MIN} Zeichen, auf allen Geräten dasselbe)</label><input type="password" id="sync-pw1" autocomplete="current-password">`)}
-    ${pwForm(`<label for="sync-pw2">Sync-Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
+    ${SYNC_DATEIEN_DA ? "" : pwForm(`<label for="sync-pw2">Sync-Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
     <p class="hinweis"><b>Ohne dieses Passwort sind die Sync-Dateien nicht lesbar.</b> Es wird nirgends gespeichert. Bewahre es getrennt vom Gerät auf.</p>`, `<button class="prim" ${kl("syncWeiter")}>Weiter</button>`];
   const l = s.letzter;
   return ["Zum ersten Mal synchronisieren", `<p class="hinweis">Einträge, die nur auf einem Gerät stehen, kommen ohne Rückfrage auf alle anderen. Gefragt wirst du nur, wenn derselbe Tag auf zwei Geräten verschieden ist.</p>

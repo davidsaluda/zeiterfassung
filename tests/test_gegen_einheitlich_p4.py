@@ -207,7 +207,7 @@ class TagBlattBeschriftung(unittest.TestCase):
     def test_namen_der_zeitfelder(self):
         namen = {f["id"]: f["name"] for f in bild("tag-frisch")["felder"]}
         for feld, text in (("e-ho", "Stunden HO"), ("e-dst", "Stunden Büro"), ("e-kommen", "Kommen"), ("e-gehen", "Gehen"), ("e-pause", "Pause"),
-                           ("e-hv", "Homeoffice von"), ("e-db", "Büro bis"), ("e-notiz", "Anmerkung")):
+                           ("e-hv", "Homeoffice von"), ("e-db", "Büro bis"), ("e-notiz", "Notiz")):
             self.assertEqual(namen.get(feld), text, feld)
 
     def test_ortswahl_ist_beschriftete_gruppe(self):

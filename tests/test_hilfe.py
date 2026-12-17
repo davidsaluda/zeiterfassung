@@ -226,8 +226,8 @@ class Wege(unittest.TestCase):
         """Dienstbefreiung nennt Feuerwehr, Ehrenamt und Behördengang, das Einsatz-Beispiel (Plan 09.12.2026, U16/U20) und dass frei frei bleibt."""
         html = hilfe(plattform="browser")["html"]
         text = klartext(abschnitt(html, "dienstbefreiung") + abschnitt(html, "dienstbefreiung_einsatz"))
-        for teil in ("bezahlte Freistellung vom Dienst", "Feuerwehr", "Ehrenamt", "Behördengang", "die Lücke von 3:00 zählt als Pause", "nur 2:00 bis zum Tagessoll",
-                     "frei bleibt frei", "den Einsatz kannst du in der Anmerkung des Tages festhalten"):
+        for teil in ("bezahlte Freistellung vom Dienst", "Feuerwehr", "Ehrenamt", "Behördengang", "Die Lücke von 3:00 Std. zählt als Pause", "nur 2:00 Std. bis zum Tagessoll",
+                     "Frei bleibt frei", "Den Einsatz kannst du in der Notiz des Tages festhalten"):
             self.assertIn(teil, text)
 
     def test_absaetze_mit_abstand(self):
@@ -269,7 +269,7 @@ class Inhalt(unittest.TestCase):
         self.assertIn("die laufende Stempeluhr schneiden (nach dem Synchronisieren)", abschnitt(hilfe()["html"], "daten_pruefen"))
         ohne = abschnitt(hilfe(konfig={"module_aus": ["stempel"]})["html"], "daten_pruefen")
         self.assertNotIn("laufende Stempeluhr", ohne)                     # wie der Eintrag laufende_uhr nur mit Modul Stempeluhr
-        self.assertIn("doppelt belegte Tage, Arbeit an Feiertagen", ohne)
+        self.assertIn("doppelt belegte Tage. Arbeit an Feiertagen", ohne)
 
     def test_datenschutz_update(self):
         """Die Datenschutz-Aussage nennt die Update-Prüfung: alle 30 Tage, nur die Nummer, GitHub, abschaltbar unter Über die App (seit 09.12.2026, U11)."""
@@ -322,7 +322,7 @@ class Inhalt(unittest.TestCase):
     def test_fehlerprotokoll_des_servers_eindeutig(self):
         """Der Datenschutz nennt, was das Protokoll des Servers von einem Fehler enthält, ohne das mehrdeutige „Ablauf“ (Frist oder Programmweg)."""
         text = klartext(hilfe()["html"])
-        self.assertIn("nennt bei einem Fehler nur seine Art, den Bereich der App (ohne Datum) und die Stelle im Programm", text)
+        self.assertIn("nennt bei einem Fehler nur Art, Bereich der App (ohne Datum) und Stelle im Programm", text)
         self.assertNotIn("Adresse ohne Datum und Ablauf", text)
 
     def test_knopf_rundgang_in_der_hilfe(self):
@@ -962,13 +962,13 @@ class Endpruefung(unittest.TestCase):
     def test_uebersicht_karten(self):
         """Eigener Abschnitt zu den Karten der Übersicht; das „?“ der Übersicht springt dorthin."""
         t = self.a("uebersicht_karten")
-        for wort in ("Heute", "Diese Woche", "Spitze für deine Grenze", "Prognose", "Kachel", "Heute eintragen", "am Handy Heute und Woche nebeneinander"):
+        for wort in ("Heute", "Diese Woche", "Spitze für deine Grenze", "Prognose", "Kachel", "Heute eintragen", "Am Handy stehen Heute und Woche nebeneinander"):
             self.assertIn(wort, t)
         self.assertNotIn("am Handy untereinander", t)   # schmal stehen Heute und Woche zu zweit (--start-kennzahlen:2)
         ohne_uhr = abschnitt(hilfe(konfig={"module_aus": ["stempel", "freizeit"]})["html"], "uebersicht_karten")
-        self.assertIn("Hauptknopf (Heute eintragen)", ohne_uhr)
-        self.assertIn("Urlaub und Krank bilden eine Karte", ohne_uhr)   # die Kontenkarte gibt es auch ohne Freizeitkonto
-        self.assertIn("Gleitzeit-Verlauf; Folge und Auswahl", t)   # Skala und Mitzählen stehen unter uebersicht_heute (höchstens 4 Sätze, keine Strichpunkt-Kette)
+        self.assertIn("Ihr Hauptknopf heißt Heute eintragen.", ohne_uhr)
+        self.assertIn("Urlaub und Krank bilden eine Kachel", ohne_uhr)   # die Kontenkachel gibt es auch ohne Freizeitkonto
+        self.assertIn("Gleitzeit-Verlauf.. Folge und Auswahl", t)   # Skala und Mitzählen stehen unter uebersicht_heute (höchstens 4 Sätze, keine Strichpunkt-Kette)
         self.assertNotIn("laufender Uhr läuft sie", t)
         self.assertNotIn("laufender Uhr", ohne_uhr)   # ohne Stempeluhr läuft die Gleitzeit-Kachel nicht mit
         self.assertNotIn("außen am Ring ist die Grenze", self.a("quote_ampel"))   # nicht dasselbe Wort wie das Dreieck der gelben Stufe
@@ -988,16 +988,16 @@ class Endpruefung(unittest.TestCase):
         """Die Stempel-Taste gibt es nur am Handy; läuft die Uhr seit einem früheren Tag, öffnet sie das Blatt."""
         t = self.a("plus_taste")
         self.assertIn("Am Handy", t)
-        self.assertIn("Kommen und Gehen in der Karte Heute", t)
+        self.assertIn("Kommen und Gehen in der Hauptkachel", t)
         self.assertIn("früheren Tag", t)
 
     def test_stempel_taste_karte_heute_klar(self):
-        """Der Satz zur Karte Heute nennt sie ausdrücklich (kein „die hat …, ihr Knopf …“); „Pause“ nur bei laufender Uhr."""
+        """Der Satz zur Hauptkachel nennt sie ausdrücklich (kein „die hat …, ihr Knopf …“); „Pause“ nur bei laufender Uhr."""
         t = self.a("plus_taste")
         self.assertNotIn("die hat", t)
         self.assertNotIn("ihr Knopf", t)
-        self.assertIn("macht die Taste Weiter wie die Karte Heute. In der Karte Heute öffnet „Gehen“ das Blatt der Stempeluhr, die Stempel-Taste bucht sofort aus; "
-                      "bei laufender Uhr hat die Karte dazu einen Knopf Pause", t)
+        self.assertIn("macht die Taste Weiter wie die Hauptkachel.. In der Hauptkachel öffnet „Gehen“ das Blatt der Stempeluhr. Die Stempel-Taste bucht sofort aus.. "
+                      "Bei laufender Uhr hat die Hauptkachel dazu einen Knopf Pause", t)
         self.assertNotIn("; dort öffnet", t)
 
     def test_tag_blatt_neuer_eintrag_auch_bei_laufender_uhr(self):
@@ -1024,14 +1024,14 @@ class Endpruefung(unittest.TestCase):
         nur_minus = hilfe(konfig={"zutun_saldo_grenze": 0, "zutun_saldo_minus": 10})["html"]
         self.assertIn("über 10 Std. im Minus, meldet", abschnitt(nur_minus, "zutun"))
         self.assertNotIn("im Plus", abschnitt(nur_minus, "zutun"))
-        self.assertIn("Grenzlinien bei 10 Std. im Minus.", abschnitt(nur_minus, "gleitzeit_verlauf"))
+        self.assertIn("Grenzlinien stehen bei 10 Std. im Minus.", abschnitt(nur_minus, "gleitzeit_verlauf"))
         aus = hilfe(konfig={"zutun_saldo_grenze": 0, "zutun_saldo_minus": 0})["html"]
         self.assertNotIn("meldet sie das", abschnitt(aus, "zutun"))
         self.assertNotIn("Grenzlinien", abschnitt(aus, "gleitzeit_verlauf"))
         self.assertNotIn("Liegt das Konto darüber", abschnitt(aus, "gleitzeit_verlauf"))
         self.assertIn("0 heißt kein Hinweis", abschnitt(aus, "gleitzeit_verlauf"))
         self.assertIn("über 40 Std. im Plus oder 40 Std. im Minus, meldet", self.a("zutun"))
-        self.assertIn("Grenzlinien bei 40 Std. im Plus und 40 Std. im Minus.", self.a("gleitzeit_verlauf"))   # beide Linien zugleich: „und“, nicht „oder“
+        self.assertIn("Grenzlinien stehen bei 40 Std. im Plus und 40 Std. im Minus.", self.a("gleitzeit_verlauf"))   # beide Linien zugleich: „und“, nicht „oder“
 
     def test_gleitzeit_grenzen_nur_mit_zutun(self):
         """Die Felder der Grenzen gibt es nur mit dem Modul Zu tun."""
@@ -1203,8 +1203,9 @@ class Dienstbefreiung0912(unittest.TestCase):
 
     def test_anlaesse(self):
         text = abschnitt(hilfe()["html"], "dienstbefreiung")
-        for wort in ("Arzttermin", "Feuerwehr", "Ehrenamt", "Behördengang"):
+        for wort in ("Feuerwehreinsatz", "Ehrenamt", "Schöffe", "Behördengang"):   # Stilblatt 17.12.2026: Beispiel Feuerwehreinsatz, kein Arzttermin
             self.assertIn(wort, text)
+        self.assertNotIn("Arzttermin", text)
 
     def test_beispiel_einsatz_mitten_am_tag(self):
         text = abschnitt(hilfe()["html"], "dienstbefreiung")
@@ -1213,7 +1214,8 @@ class Dienstbefreiung0912(unittest.TestCase):
 
     def test_sondertage_karte_nennt_anlaesse(self):
         quelle = webtext.lesen("seiten/sondertage.js")
-        self.assertIn("Arzttermin, Feuerwehr, Ehrenamt", quelle)
+        self.assertIn("Feuerwehreinsatz, Ehrenamt", quelle)   # Stilblatt 17.12.2026: kein Arzttermin
+        self.assertNotIn("Arzttermin", quelle)
 
 
 class HilfeAngleichen1212(unittest.TestCase):
@@ -1239,7 +1241,7 @@ class HilfeAngleichen1212(unittest.TestCase):
         self.assertIn("mit Benutzername oder E-Mail-Adresse und Passwort", abschnitt(hilfe()["html"], "datenschutz"))
 
     def test_h29_wiederherstellen_grenze(self):
-        self.assertIn("höchstens 5 MB", abschnitt(hilfe()["html"], "wiederherstellen"))
+        self.assertIn("höchstens 5&nbsp;MB", abschnitt(hilfe()["html"], "wiederherstellen"))
 
     def test_h30_sync_gefuehrte_einrichtung(self):
         for plattform in ("desktop", "android"):
@@ -1247,6 +1249,62 @@ class HilfeAngleichen1212(unittest.TestCase):
             self.assertIn("Alle Einstellungen zeigen", text)
             self.assertIn("Einrichten", text)
         self.assertNotIn("Alle Einstellungen zeigen", abschnitt(hilfe(plattform="server")["html"], "sync"))
+
+class Endstand1712(unittest.TestCase):
+    """Doku-Abgleich 17.12.2026 (Endstand Hilfe, beide Hälften): Sätze passen zur App und zum Stilblatt (Datum TT.MM., Dauer „Std.“)."""
+
+    def setUp(self):
+        """Quelltext der Hilfe einmal je Test lesen."""
+        self.js = webtext.lesen("seiten/hilfe.js")
+
+    def test_neue_saetze(self):
+        for satz in ("Ein Tipp auf einen Tag öffnet ihn auf der Seite Tag. Im breiten Fenster steht er dort gleich zum Eintragen rechts daneben.",
+                     "Die App braucht kein Konto beim Hersteller der App und keine fremde Cloud.",
+                     "Fehlen weitere Arbeitstage ohne Eintrag, speichert <b>Speichern und weiter (noch 3)</b> und öffnet den nächsten.",
+                     "Bei „Eigene Frist“ ist die Kappung der Gleitzeit ab Werk aus.",
+                     "Es gilt ab 01.01. des Jahres.", "Der 15.08. (Mariä Himmelfahrt)",
+                     "Ein solcher Tag gilt als erfüllt wie Urlaub. Vom Erholungsurlaub geht nichts ab.",
+                     "</ul><p>Der Haken für die Freigabe heißt wie die Grenze",
+                     "zum Beispiel in Bayern. Du tauschst 10 %",
+                     "steht im Menü, im breiten Fenster in der Seitenleiste und unter <b>{weg_einstellungen_geraete}</b>.",
+                     "nimmt die App es nicht an und nennt den Höchstwert.",
+                     "Die Kamera nutzt die App nur zum Scannen des QR-Codes beim Koppeln.",
+                     "Unter <b>Büro pro Woche</b> nimmst du",
+                     "(beim Start[[am_server]] und nachts[[/]])",
+                     "[[zutun]]<li>Klappt das Installieren nicht",
+                     "Dienstbefreiung 3:00 Std.", "Mit 5:00 Std. Arbeit und 3:00 Std. Dienstbefreiung",
+                     "An einem freien Tag nimmt die App keine Stunden Dienstbefreiung an.",
+                     "<b>Öffentliche Adresse dieses Servers</b>",
+                     'pausenleiste: "Bedienung-Zeiten-und-Stempeluhr#pausen-auf-einen-blick"',
+                     'stand_geraete: "Synchronisieren#stand-der-geräte"', 'sync_symbol: "Synchronisieren#wann-synchronisiert-wird"'):
+            self.assertIn(satz, self.js)
+
+    def test_alte_saetze_weg(self):
+        for alt in ("ohne Benutzerkonto", "Öffnest du den Tag über „Zu tun“", "ist dabei ab Werk aus", "ab 1.1.", "15.8.",
+                    "Er gilt als erfüllt wie Urlaub", "unter 700 px", "<b>Jahres-Prognose</b>", "ist ein PDF[[ex_office]]", "Ab 1.11.",
+                    "erfasst die App keinen Einsatz", "Mail-Anbieter"):
+            self.assertNotIn(alt, self.js)
+
+
+class NachPruefung1712(unittest.TestCase):
+    """Nachprüfung der Hilfe 17.12.2026: Woche und Monat springen zur Seite Tag (zeitTagSprung), die Lupe steht immer im Kopf, klare Sätze."""
+
+    def setUp(self):
+        """Quelltext der Hilfe einmal je Test lesen."""
+        self.js = webtext.lesen("seiten/hilfe.js")
+
+    def test_neue_saetze(self):
+        for satz in ("<p>Ein Tipp auf einen Tag in Woche oder Monat öffnet die Seite Tag. Am Rechner steht der Tag dort rechts daneben, am Handy öffnet ein Tipp auf den Tag das Blatt.</p>",
+                     "<p>Tippe oben auf die <b>Lupe</b> oder wähle {weg_suche}.</p>",
+                     "Die CSV des Monats hat feste Spalten. Kappzeit und Hinweis stehen hinten, leer, wenn nichts. So passen mehrere Monate untereinander.",
+                     "ist eine Datei[[ex_pdf]] als PDF[[/]][[ex_pdf+ex_office]] oder[[/]][[ex_office]] für Word[[/]]."):
+            self.assertIn(satz, self.js)
+
+    def test_alte_saetze_weg(self):
+        for alt in ("öffnet ihn zum Eintragen: am Handy als Blatt", "in Woche oder Monat öffnet ihn.", "fehlt die Lupe", "kein Konto beim Anbieter",
+                    "immer dieselben Spalten", "als Word-Datei"):
+            self.assertNotIn(alt, self.js)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -1264,11 +1322,12 @@ class Endpruefung2611(unittest.TestCase):
         self.assertIn("Pause und Tagesgrenze", abschnitt(self.voll, "pause"))
 
     def test_grenze_folgt_der_einstellung(self):
-        self.assertIn("Pause eingerechnet, höchstens bis zur 10-Stunden-Grenze)", abschnitt(self.voll, "wochenziel"))
+        self.assertIn("Die Pause ist eingerechnet, höchstens bis zur 10-Stunden-Grenze.", abschnitt(self.voll, "wochenziel"))
 
     def test_spalte_kappzeit_in_den_dateien(self):
-        self.assertIn("mit dem Grund; die Monatsdatei (PDF, Excel), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit, die CSV des Monats hat sie immer (leer an Tagen ohne).",
-                      abschnitt(self.voll, "kappzeit"))
+        for satz in ("mit dem Grund.. Die Monatsdatei (PDF, Excel), der Monatsnachweis mit Zeiten und die CSV „Alle Tage“ haben dann eine Spalte Kappzeit.",
+                     "Die CSV des Monats hat die Spalte immer, leer an Tagen ohne."):
+            self.assertIn(satz, abschnitt(self.voll, "kappzeit"))
 
 
 class GrenzeNameNachEinstellung(unittest.TestCase):
@@ -1281,7 +1340,7 @@ class GrenzeNameNachEinstellung(unittest.TestCase):
 
     def test_ab_werk(self):
         text = self.kachel()
-        self.assertIn("bei laufender Uhr auch die 10-Stunden-Grenze (Pause und gebuchte Zeit eingerechnet;", text)
+        self.assertIn("Bei laufender Uhr steht dort auch die 10-Stunden-Grenze . Pause und gebuchte Zeit sind eingerechnet.", text)
         self.assertIn("„Soll erreicht um 16:30 · 10-Stunden-Grenze um 18:30“", text)
 
     def test_ganze_und_halbe_stunden(self):
@@ -1298,12 +1357,12 @@ class GrenzeNameNachEinstellung(unittest.TestCase):
     def test_gleitzeit_kachel_zaehlt_mit(self):
         """Die Kachel Gleitzeit hat eine eigene Skala und zählt bei laufender Uhr mit (nur mit Stempeluhr); „wie auf der Seite Woche“ stimmt nicht mehr."""
         text = self.kachel()
-        self.assertIn("Gleitzeit-Verlauf der letzten 3 Wochen mit Stunden links (Nulllinie, oberste und unterste Stufe, wo Platz ist) und dem Zeitraum unten; "
-                      "läuft die Uhr, zählt sie mit.", text)
+        self.assertIn("Gleitzeit-Verlauf der letzten 3 Wochen.. Links stehen Stunden: Nulllinie, oberste und unterste Stufe, wo Platz ist.. "
+                      "Unten steht der Zeitraum.. Läuft die Uhr, zählt die Kachel mit.", text)
         self.assertNotIn("wie auf der Seite Woche", text)
         ohne_uhr = self.kachel(module_aus=["stempel"])
-        self.assertIn("und dem Zeitraum unten.", ohne_uhr)
-        self.assertNotIn("zählt sie mit", ohne_uhr)
+        self.assertIn("Unten steht der Zeitraum.", ohne_uhr)
+        self.assertNotIn("zählt die Kachel mit", ohne_uhr)
 
     def test_abgeschaltet_ohne_teil_zur_uhr(self):
         text = self.kachel(tagesgrenze_an=False)
@@ -1315,17 +1374,17 @@ class GrenzeNameNachEinstellung(unittest.TestCase):
         return abschnitt(hilfe(konfig=konfig, HEUTE=self.HEUTE)["html"], "wochenziel")
 
     def test_wochenziel_nennt_die_grenze_der_einstellung(self):
-        self.assertIn("(„Bis 16:12 für dein Tagessoll“, Pause eingerechnet, höchstens bis zur Tagesgrenze 9:30 h)",
+        self.assertIn("Die Pause ist eingerechnet, höchstens bis zur Tagesgrenze 9:30 h.",
                       self.wochenziel(tagesgrenze_min=570))
 
     def test_wochenziel_abgeschaltet_ohne_grenze(self):
         text = self.wochenziel(tagesgrenze_an=False)
-        self.assertIn("(„Bis 16:12 für dein Tagessoll“, Pause eingerechnet)", text)
+        self.assertIn("„Bis 16:12 für dein Tagessoll“.. Die Pause ist eingerechnet.", text)
         self.assertNotIn("höchstens", text)
 
     def test_tag_blatt_haken_wie_in_kappzeit(self):
         """Der Haken heißt in „tag_blatt“ wie in „kappzeit“ nach der Tagesgrenze, mit dem Namen ab Werk als Beispiel."""
-        self.assertIn("der Haken „Über … Stunden freigegeben“ erscheint erst an der Tagesgrenze und heißt wie sie (ab Werk „Über 10 Stunden freigegeben“).",
+        self.assertIn("Der Haken „Über … Stunden freigegeben“ erscheint erst an der Tagesgrenze und heißt wie sie. Ab Werk heißt er „Über 10 Stunden freigegeben“.",
                       abschnitt(hilfe(HEUTE=self.HEUTE)["html"], "tag_blatt"))
 
 
@@ -1378,8 +1437,8 @@ class LizenzBlattKopf(unittest.TestCase):
 class SyncSaetze1612(unittest.TestCase):
     """Sätze aus der Prüfung des Synchronisierens (16.12.2026): N2 „Zu tun“ blendet seit dem Sync der Merker auf allen Geräten aus, N3 die Web-App vom eigenen Server
     synchronisiert nur mit dem Server (Bedingung vom_server: PLATTFORM browser mit NETZ)."""
-    N2 = "beides gilt auch auf deinen anderen Geräten, sobald sie synchronisieren"
-    N3 = "Die Web-App vom eigenen Server synchronisiert nur mit dem Server; GitHub erreicht sie über den Server."
+    N2 = "Beides gilt auch auf deinen anderen Geräten, sobald sie synchronisieren"
+    N3 = "Die Web-App vom eigenen Server synchronisiert nur mit dem Server. GitHub erreicht sie über den Server."
 
     def test_zutun_ausblenden_auf_allen_geraeten(self):
         for plattform in ("server", "browser", "desktop", "android"):
@@ -1391,7 +1450,7 @@ class SyncSaetze1612(unittest.TestCase):
 
     def test_github_abschnitt_passt_zu_n3(self):
         github = abschnitt(hilfe(plattform="browser", NETZ=True)["html"], "github")
-        self.assertIn("synchronisiert nur mit diesem Server; GitHub erreicht sie über den Server.", github)
+        self.assertIn("synchronisiert nur mit diesem Server. GitHub erreicht sie über den Server.", github)
         self.assertNotIn("nicht über GitHub", github)
 
     def test_satz_vom_server_nur_dort(self):
@@ -1443,8 +1502,10 @@ class KurzeSaetze1612(unittest.TestCase):
         """Freie Tage, „Zählt nicht“ und die Spalten der Monats-CSV stehen als Liste in kurzen Sätzen."""
         t = abschnitt(hilfe()["html"], "export")
         for satz in ("Freie Tage und Abwesenheiten stehen in den Dateien nur, wenn es sie im Zeitraum gibt.",
-                     "Ein älterer Eintrag, der nicht zählt, steht mit „Zählt nicht“ darin (in der CSV in der Spalte „hinweis“), im Kalender gar nicht.",
-                     "Die CSV des Monats hat immer dieselben Spalten (Kappzeit und Hinweis hinten, leer, wenn nichts). So passen mehrere Monate untereinander."):
+                     "Ein älterer Eintrag, der nicht zählt, steht mit „Zählt nicht“ darin. In der CSV steht das in der Spalte „hinweis“.",
+                     "Im Kalender steht so ein Eintrag gar nicht.",
+                     "Die CSV des Monats hat feste Spalten. Kappzeit und Hinweis stehen hinten, leer, wenn nichts. So passen mehrere Monate untereinander.",
+                     "Hat ein Tag stundenweise Dienstbefreiung, kommen dahinter zwei Spalten dazu."):
             self.assertIn(satz, t)
 
     def test_konto_beginn_ohne_startwerte(self):

@@ -1725,4 +1725,4 @@ class FormatInDerDoku(unittest.TestCase):
     def test_weitergabe_nennt_dienstbefreiung(self):
         """Die Weitergabe-Doku erklärt die Art Dienstbefreiung (ganzer Tag und stundenweise)."""
         with open(os.path.join(self.WURZEL, self.WEITERGABE), encoding="utf-8") as f:
-            self.assertIn("Dienstbefreiung: ganzer Tag", f.read())
+            self.assertIn("Dienstbefreiung gibt es als ganzen Tag", f.read())

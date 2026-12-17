@@ -242,7 +242,7 @@ class Schnellwahl(unittest.TestCase):
         tb = tagformular()
         for teil in ('<h4 id="e-art-titel">Art des Tages</h4>', '<h4 id="e-zeiten-titel">Zeiten</h4>', '<details class="auf e-tages" open><summary>Tageserfassung</summary>',
                      "<summary>Einzelerfassung</summary>", '<div id="e-mehr"', '<label for="e-art">Weitere Arten</label><select id="e-art">',
-                     '<label for="e-notiz">Anmerkung</label><input id="e-notiz"', 'id="frei-zeile"'):
+                     '<label for="e-notiz">Notiz</label><input id="e-notiz"', 'id="frei-zeile"'):
             self.assertIn(teil, tb)
         self.assertNotIn("Einzelheiten", lesen(TAGBLATT))
         zeiten = tb.index('id="e-zeiten-titel"')

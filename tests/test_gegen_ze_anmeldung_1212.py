@@ -358,8 +358,8 @@ class AppBeschriftung(unittest.TestCase):
         „›“ von Hand verbietet test_hilfe.Wege), höchstens vier Sätze (test_hilfe.Gruppen.test_kurz)."""
         with open(os.path.join(WURZEL, "app", "web", "seiten", "hilfe.js"), encoding="utf-8") as f:
             zeile = next(z for z in f.read().splitlines() if z.lstrip().startswith("anmeldedienst: {titel"))
-        self.assertIn("mit Benutzername oder E-Mail-Adresse und Passwort;", zeile)
-        self.assertIn("Die E-Mail-Adresse legst du im Browser am Server unter <b>{weg_einstellungen_geraete}</b> in der Karte „Person“ fest", zeile)
+        self.assertIn("Benutzername oder E-Mail-Adresse und Passwort.", zeile)
+        self.assertIn("Die E-Mail-Adresse legst du im Browser am Server unter <b>{weg_einstellungen_geraete}</b> in der Kachel „Person“ fest", zeile)
 
     def test_karte_person_abmelden_nach_der_mail_und_hinweis_am_feld(self):
         """Karte „Person“: „Abmelden“ in eigener Knopfzeile nach „E-Mail speichern“ (nicht zwischen den beiden Feldern), Hinweis per aria-describedby am Feld."""

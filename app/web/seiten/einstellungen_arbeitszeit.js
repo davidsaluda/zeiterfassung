@@ -303,7 +303,7 @@ function kappungTeil(k) {
       <div class="reihe"><div><label for="r-ks">Stichtag (TT.MM.)</label><input id="r-ks" inputmode="decimal" placeholder="30.09." value="${kappungTag(k.kappung_stichtag)}"></div>
         <div><label for="r-kg">Grenze (Stunden)</label>${stepper("r-kg", Math.round(k.kappung_grenze_min / 60), 1, 0, "Kappung der Gleitzeit, Grenze (Stunden)")}</div></div>
       <label for="r-ka">Erste Kappung im Jahr</label>${stepper("r-ka", k.kappung_ab_jahr, 1, 1970)}
-      <p class="hinweis">Mit Ablauf des Stichtags verfällt das Plus über der Grenze, ein Minus nie. Das Freizeitkonto bleibt. „Dienstverhältnis“ heißt: an bei „Beamte Bayern“ (Karte Dienstverhältnis), sonst aus. Ab Werk zum ersten Mal 2027, nicht rückwirkend.</p></div>`;
+      <p class="hinweis">Mit Ablauf des Stichtags verfällt das Plus über der Grenze, ein Minus nie. Das Freizeitkonto bleibt. „Dienstverhältnis“ heißt: an bei „Beamte Bayern“ (Kachel Dienstverhältnis), sonst aus. Ab Werk zum ersten Mal 2027, nicht rückwirkend.</p></div>`;
 }
 // Karte „Übernahme der Gleitzeit“ des gewählten Jahres (genehmigte Stunden, die die Kappung stehen lässt), eigener Knopf; kj: GET /api/kappung/<J>.
 // kp-ue ohne data-zeit: der Wert kann ein Vorzeichen haben, das die Normalisierer nicht kennen; der Dienst liest ihn selbst.

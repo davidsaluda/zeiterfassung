@@ -27,7 +27,7 @@ class Datenschutz(unittest.TestCase):
 
     def test_token_geht_verschluesselt_mit_dem_koppel_paket(self):
         self.assertNotIn("Das Token bleibt auf deinem Gerät.", self.text)
-        self.assertIn("Das Token bleibt auf deinen Geräten; beim Koppeln geht es nur verschlüsselt im Koppel-Paket an dein anderes Gerät.", self.text)
+        self.assertIn("Das Token bleibt auf deinen Geräten. Beim Koppeln geht es nur verschlüsselt im Koppel-Paket an dein anderes Gerät.", self.text)
 
     def test_web_app_spricht_auch_mit_github(self):
         self.assertIn("Sie spricht nur mit dem Server, der sie ausliefert, und, wenn du es einrichtest, mit GitHub (siehe oben).", self.text)
@@ -38,10 +38,10 @@ class Datenschutz(unittest.TestCase):
         self.assertNotIn("wenn du sie einrichtest", self.text)
 
     def test_anmeldungen_mit_geraetename_der_apps(self):
-        self.assertIn("nur grob die Art (zum Beispiel „Browser · Chrome · Windows“ oder „Android-App“), bei Apps dazu den Gerätenamen, seit wann", self.text)
+        self.assertIn("nur grob die Art. Beispiele sind „Browser · Chrome · Windows“ oder „Android-App“. Bei Apps merkt er sich dazu den Gerätenamen.", self.text)
 
     def test_adressen_gegen_raten(self):
-        for satz in ("zählt der Anmeldedienst je Adresse falsche Passwörter und Links, Anfragen bei „Passwort vergessen“ und neue Konten (bei IPv6 nur den Netzanteil",
+        for satz in ("zählt der Anmeldedienst je Adresse falsche Passwörter und Links, Anfragen bei „Passwort vergessen“ und neue Konten. Bei IPv6 zählt er nur den Netzanteil",
                      "Nach einer Anmeldung merkt er sich 30 Tage lang, von welcher Adresse du dich angemeldet hast.",
                      "nur im Arbeitsspeicher",
                      "höchstens eine Stunde"):
@@ -59,7 +59,7 @@ class Hilfe(unittest.TestCase):
         self.assertIn("Ist die Nachtsicherung oder ihre Probe fehlgeschlagen, steht das sofort rot da", hilfe_abschnitt("zutun"))
 
     def test_quote_karten_ausblendbar_nur_auf_dem_live_stand(self):
-        self.assertIn("stehen auf dem Live-Stand (dort ausblendbar unter „Kacheln anpassen“) und auf den Seiten Monat und Jahr:",
+        self.assertIn("stehen auf dem Live-Stand und auf den Seiten Monat und Jahr. Auf dem Live-Stand blendest du sie unter „Kacheln anpassen“ aus.",
                       hilfe_abschnitt("quote_ampel"))
 
 

@@ -162,6 +162,34 @@ class ThemaDerSeiteFuerDieLeisten(unittest.TestCase):
         self.assertIn("leistenNachThema(", rumpf)
 
 
+class LadeseiteNachGemerkterWahl(unittest.TestCase):
+    """Fund 17.12.2026: Die Ladeseite „Zeiterfassung startet …“ folgte dem Gerät; bei App dunkel und Gerät hell blitzte sie hell auf.
+    Die Hülle merkt sich das zuletzt gemeldete Thema und nimmt es beim Start für Ladeseite und Fenstergrund."""
+
+    def test_gemeldetes_thema_wird_gemerkt(self):
+        java = lesen(JAVA)
+        rumpf = java[java.index("public void themaMelden(String thema)"):]
+        rumpf = rumpf[:rumpf.index("\n            }\n")]
+        self.assertIn("putBoolean(THEMA_DUNKEL, dunkel)", rumpf)
+
+    def test_ladeseite_ohne_festes_farbschema(self):
+        java = lesen(JAVA)
+        ladeseite = java[java.index("String LADESEITE ="):]
+        ladeseite = ladeseite[:ladeseite.index(";\n")]
+        self.assertNotIn('content=\\"light dark\\"', ladeseite)
+        self.assertIn('content=\\"%s\\"', ladeseite)
+
+    def test_start_nimmt_gemerkte_wahl_vor_der_ladeseite(self):
+        java = lesen(JAVA)
+        start = java[java.index("protected void onCreate(Bundle zustand)"):]
+        stelle = start.index("loadDataWithBaseURL(")
+        self.assertIn("gemerktesThema()", start[:stelle])
+        self.assertIn("leistenNachThema(", start[:stelle])
+        rumpf = methode(java, "gemerktesThema")
+        self.assertIn("contains(THEMA_DUNKEL)", rumpf)          # erster Start ohne Meldung: wie das Gerät
+        self.assertIn('"light dark"', java[java.index("private String farbschema("):])
+
+
 class MeldungsseiteMitAbstand(unittest.TestCase):
     """Die native Meldungsseite (WebView zu alt) bekommt ab Android 15 Padding auf allen Seiten, sie kennt keine CSS-Variablen."""
 

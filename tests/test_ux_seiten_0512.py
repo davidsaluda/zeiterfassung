@@ -178,16 +178,17 @@ class HilfeKenntDieNeueBedienung(unittest.TestCase):
     """Punkte 7 und 8: Die Hilfe beschreibt den ruhigen ersten Start und die Knöpfe je Eintrag in „Zu tun“."""
 
     def test_anfang_nennt_die_ruhige_uebersicht(self):
-        """Bis die Einrichtung fertig ist, zeigt der Live-Stand nur sie, das Angebot der Demo und die Karte Heute (höchstens vier Sätze je Abschnitt, test_hilfe)."""
+        """Bis die Einrichtung fertig ist, zeigt der Live-Stand nur sie, das Angebot der Demo und die Hauptkachel (höchstens vier Sätze je Abschnitt, test_hilfe)."""
         hilfe = lesen("seiten/hilfe.js")
-        self.assertIn("Bis die Einrichtung fertig ist, zeigt der Live-Stand nur sie, das Angebot der Demo und die Karte Heute", hilfe)
+        self.assertIn("Bis die Einrichtung fertig ist, zeigt der Live-Stand nur sie, das Angebot der Demo und die Hauptkachel", hilfe)
         self.assertNotIn("Sicherung; bis die Einrichtung", hilfe)                     # nicht mitten im Fall „anderes Gerät“
 
     def test_zutun_nennt_knopf_und_ausblenden(self):
         """Je Eintrag ein Knopf zum Ziel; „Später“ und „Nicht mehr zeigen“ liegen unter „Ausblenden“; die Quote-Warnung steht nur einmal."""
         hilfe = lesen("seiten/hilfe.js")
         self.assertIn("Je Eintrag führt ein Knopf zum Ziel", hilfe)                 # T12: dazwischen Monatsnachweis und Startwerte
-        self.assertIn("unter „Ausblenden“ blendet „Später“ einen Eintrag 7 Tage aus, „Nicht mehr zeigen“ für immer", hilfe)
+        self.assertIn("Unter „Ausblenden“ blendet „Später“ einen Eintrag 7 Tage aus.", hilfe)
+        self.assertIn("„Nicht mehr zeigen“ blendet ihn für immer aus", hilfe)
         self.assertIn("fehlt derselbe Hinweis hier", hilfe)
 
 
@@ -195,11 +196,12 @@ class WocheUndKontoErklaert(unittest.TestCase):
     """Wochensaldo vor dem Beginn des Gleitzeit-Kontos (Entscheidung des Entwicklers 15.12.2026, Variante A statt B vom 06.12.2026): die Woche
     zählt wie das Konto erst ab seinem Beginn; Hilfe und Doku sagen es (Rechnung: test_wochensaldo_beginn)."""
     SATZ = "Die Woche zählt Soll und Saldo wie das Gleitzeit-Konto erst ab seinem Beginn (Startwerte, sonst erster Eintrag, spätestens heute); Tage davor zählen nicht"
+    HILFE = "Die Woche zählt Soll und Saldo wie das Gleitzeit-Konto erst ab seinem Beginn. Tage davor zählen nicht"   # Hilfe als Liste in kurzen Sätzen (Stilblatt 17.12.2026)
 
     def test_hilfe_beim_wochenziel(self):
         """Im Abschnitt Wochenziel, nur mit Gleitzeit-Konto; ein Satz, weil der Abschnitt höchstens vier Sätze hat (test_hilfe)."""
         wochenziel = next(z for z in lesen("seiten/hilfe.js").splitlines() if z.lstrip().startswith("wochenziel: {"))
-        self.assertIn("[[gleitzeit]] " + self.SATZ + ".[[/]]", wochenziel)
+        self.assertIn("[[gleitzeit]]<li>" + self.HILFE + ".</li><li>Der Beginn sind die Startwerte, sonst der erste Eintrag, spätestens heute.</li>[[/]]", wochenziel)
 
     def test_readme_und_weitergabe(self):
         for name in ("README.md", "WEITERGABE.md"):

@@ -274,8 +274,8 @@ class FreizeitLiveTexte(unittest.TestCase):
     def test_hilfe_satz_nur_mit_stempeluhr(self):
         """Der Satz zur laufenden Uhr steht in [[stempel]]…[[/]], sonst ist er bei abgeschalteter Stempeluhr falsch."""
         satz = next(z for z in lesen("seiten/hilfe.js").splitlines() if z.startswith("  freizeitkonto: {titel:"))
-        self.assertIn("[[stempel]]Läuft die Stempeluhr an so einem freien Tag", satz)
-        self.assertIn("die Gleitzeit bleibt dabei stehen. [[/]]", satz)
+        self.assertIn("[[stempel]]<li>Läuft die Stempeluhr an so einem freien Tag", satz)
+        self.assertIn("Die Gleitzeit bleibt stehen.</li>[[/]]", satz)
 
     @NUR_QUELLPROJEKT
     def test_readme_nennt_verfuegbar_heute(self):

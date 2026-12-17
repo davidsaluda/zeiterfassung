@@ -38,9 +38,9 @@ JAHR_ZEILE = re.compile(r"^\s*(?:if \(.*\) )?jahr = .*$", re.M)                 
 ALTER_HILFESATZ = "Ab 1.11. starten Urlaub und Sondertage im Folgejahr"
 ALTER_DESIGNFEHLER = "Urlaub startet nicht im Folgejahr"
 GESPERRT_KLINGT = "ab 1.11. erreichst du das Folgejahr mit ›"
-HILFE_PFEIL = ("Urlaub und Sondertage springen nicht von selbst ins Folgejahr, sie zeigen das laufende oder das zuletzt gewählte Jahr; "
-               "ins Folgejahr blätterst du mit „›“")
-WEITERGABE_PFEIL = "Urlaub und Sondertage springen nicht von selbst ins Folgejahr, das Folgejahr erreichst du mit ›; ab 1.11. reicht auch die Jahr-Leiste der Einstellungen bis dorthin"
+HILFE_PFEIL = ("Urlaub und Sondertage springen nicht von selbst ins Folgejahr. Sie zeigen das laufende oder das zuletzt gewählte Jahr.",
+               "Ins Folgejahr blätterst du mit „›“")   # Stilblatt 17.12.2026: kurze Sätze
+WEITERGABE_PFEIL = "Urlaub und Sondertage springen nicht von selbst ins Folgejahr. Das Folgejahr erreichst du mit ›; ab 1.11. reicht auch die Jahr-Leiste der Einstellungen bis dorthin"
 
 
 def js_teil(js: str, name: str) -> str | None:
@@ -191,12 +191,13 @@ class TexteOhneFolgejahrStart(unittest.TestCase):
         js = lesen("app.js")
         self.assertFalse(ALTER_HILFESATZ in js, "Hilfe nennt noch den Start im Folgejahr")
         self.assertNotIn("ab 1.11. je eine Karte", js)                                     # Brückentage nur fürs gezeigte Jahr (05.12.2026)
-        self.assertIn("Ab 1.11. wählst du oben auf der Seite auch das Folgejahr", js)          # Einstellungen › Arbeitszeit bleibt
+        self.assertIn("Ab 01.11. wählst du oben auf der Seite auch das Folgejahr", js)          # Einstellungen › Arbeitszeit bleibt
 
     def test_folgejahr_mit_pfeil_ohne_sperre(self):
         """› ist auf den Jahresseiten das ganze Jahr frei; nur die Jahr-Leiste der Einstellungen wartet auf den 1.11."""
         self.assertFalse(GESPERRT_KLINGT in lesen("app.js"), "Hilfe klingt, als sei › vor dem 1.11. gesperrt")
-        self.assertIn(HILFE_PFEIL, lesen("app.js"))
+        for satz in HILFE_PFEIL:
+            self.assertIn(satz, lesen("app.js"))
 
     @unittest.skipUnless(os.path.isfile(os.path.join(WURZEL, "WEITERGABE.md")), "nur im Quellprojekt")
     def test_weitergabe_folgejahr_mit_pfeil(self):

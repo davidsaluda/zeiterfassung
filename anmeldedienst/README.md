@@ -18,7 +18,7 @@ Stand 16.12.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   - ID (`kennung`): eine UUID4 (36 Zeichen), vom Anmeldedienst erzeugt, nie geändert, nie wiederverwendet. Ältere Einträge mit `p` und 8 Hex-Zeichen gelten weiter.
   - Benutzername (`benutzer`): 3 bis 80 Zeichen, nur `a-z 0-9 . _ -` oder eine E-Mail-Adresse, klein geschrieben, eindeutig, nie in der Form einer ID (sonst träfen `admin-setzen` und die Geräte-Anmeldung die falsche Person). E-Mails gehen nur hinaus, wenn der Admin einen SMTP-Server einträgt (Abschnitt „E-Mail“).
   - E-Mail-Adresse (`mail`, freiwillig, seit 12.12.2026): zweiter Name zum Anmelden, klein und in Normalform NFKC gespeichert (Vollbreite und Groß/klein zählen gleich),
-    höchstens 80 Zeichen, eindeutig über alle Benutzernamen und Adressen aller Personen. Setzen beim Neu anlegen, in der App (Karte „Person“) oder durch Admins.
+    höchstens 80 Zeichen, eindeutig über alle Benutzernamen und Adressen aller Personen. Setzen beim Neu anlegen, in der App (Kachel „Person“) oder durch Admins.
     Ältere Listen ohne das Feld bleiben gültig (keine Umstellung). Ist der Benutzername selbst eine E-Mail-Adresse, gilt er auch als Adresse.
   - Anzeigename: bis 80 Zeichen, ohne Steuerzeichen und ohne `< > & " '`, nie doppelt (auch nicht in anderer Schreibweise: Groß/klein, Vollbreite, ß/ss,
     zusammengesetzte Umlaute), weil die Verwaltung und „Abmelden“ ihn zeigen. Ohne Angabe ist es der ganze Benutzername bzw. die ganze E-Mail-Adresse.
@@ -110,7 +110,7 @@ Stand 16.12.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   - `X-Zeiterfassung-Benutzer`: Benutzername, URL-codiert,
   - `X-Zeiterfassung-Mail`: E-Mail-Adresse zum Anmelden, URL-codiert, nur wenn gesetzt,
   - `X-Zeiterfassung-Admin: 1`, nur wenn die Person Admin ist.
-- Ohne Sitzung gibt es nur `/`, `/anmelden`, `/neu`, `/abmelden`, `/anmeldedienst.css`, `/health` und `POST /anmeldedienst/geraet`. API-Aufrufe bekommen 401, Seiten eine Umleitung auf `/anmelden`.
+- Ohne Sitzung gibt es nur `/`, `/anmelden`, `/neu`, `/abmelden`, `/anmeldedienst.css`, `/health` und `POST /anmeldedienst/geraet`, mit E-Mail-Versand dazu `/passwort-vergessen`, `/zuruecksetzen` und `/bestaetigen` (siehe E-Mail). API-Aufrufe bekommen 401, Seiten eine Umleitung auf `/anmelden`.
   Ausnahme: die Ablage des Abgleichs mit einem Geräte-Schlüssel (siehe Geräte).
 - Jede 401 des Anmeldedienstes trägt `X-Zeiterfassung-Anmeldedienst` mit dem Wert `anmeldung` (keine oder ungültige Sitzung)
   bzw. `geraet-ungueltig` (Geräte-Schlüssel auf der Ablage ungültig).
@@ -167,7 +167,7 @@ Ein Gerät meldet sich einmal mit Benutzername oder E-Mail-Adresse und Passwort 
   Herkunft wie beim Anmelden (Anfragen ohne `Origin`/`Sec-Fetch-Site` gehen, fremde Seiten nicht).
 - In der Personenliste steht je Person unter `geraete` nur `id`, `name`, sha256 des Schlüssels, das Salz der Person bei der Ausgabe und das Datum (`seit`).
   Höchstens 10 je Person, das älteste fällt weg.
-- `Authorization: Bearer <schluessel>` gilt nur für `GET /api/ablage`, `GET /api/ablage/abgleich-<16 hex>.zsich` und `PUT` auf denselben Namen
+- `Authorization: Bearer <schluessel>` gilt nur für `GET /api/ablage`, `GET /api/ablage/abgleich-<16 hex>.zsich` sowie `PUT` und `DELETE` auf denselben Namen (`DELETE` seit 22.11.2026: ein Gerät entfernen)
   (Pfad genau so, ohne Umwege). Alles andere mit nur einem Schlüssel: 401. Eine gültige Sitzung geht vor, der Schlüssel zählt dann nicht.
   Mit gültigem Schlüssel gilt die Grenze von 8 MB, sonst die Grenze ohne Sitzung (64 KB); darüber 413. Nach dem Lesen des Körpers prüft der Anmeldedienst den Schlüssel noch einmal.
 - Weitergeleitet wird an den Dienst der Person ohne `Authorization` und ohne Cookies, ohne die Personen-Köpfe. `Authorization` geht auch sonst nie an einen Dienst.
@@ -183,6 +183,7 @@ Ein Gerät meldet sich einmal mit Benutzername oder E-Mail-Adresse und Passwort 
 
 Jede angemeldete Person sieht ihre aktiven Sitzungen: Browser-Sitzungen (Cookie) und Geräte-Schlüssel (siehe Geräte). Je Eintrag: grobe Art (Browser mit Browser und System aus dem User-Agent, z. B. „Browser · Chrome · Windows“; Apps als Android-App oder Windows-App nach der Fassung, die die App bei der Anmeldung mitschickt; kein Fingerprinting), angemeldet seit, zuletzt aktiv (Datum, Uhrzeit), „Dieses Gerät“ markiert.
 
+- Wege: `GET /anmeldedienst/sitzungen` (die Liste), `POST /anmeldedienst/sitzung-beenden` `{"id"}` (einen Eintrag abmelden) und `POST /anmeldedienst/sitzungen-beenden` `{}` („Alle anderen Geräte abmelden“).
 - Aktionen: einzelne Sitzung abmelden, „Alle anderen Geräte abmelden“ (alle außer der aktuellen), beides mit Rückfrage. Ein abgemeldeter Geräte-Schlüssel ist ungültig; das Gerät meldet sich neu an (mit Passwort).
 - Admin: kann für eine Person alle Browser-Sitzungen und Geräte beenden (`POST /anmeldedienst/admin/sitzungen-beenden` `{"id"}`); wählt er sich selbst, bleibt seine gerade benutzte Sitzung.
 - Neues Passwort und „Passwort vergessen“ beenden schon immer alle Sitzungen und Geräte-Schlüssel der Person (neues Salz, siehe oben); dafür ist nichts Neues nötig.
@@ -218,7 +219,7 @@ docker exec zeiterfassung python /anmeldedienst/anmeldedienst.py gesund
 - Ein Datenordner und ein Anschluss gehören nur einer Person. Neues Passwort gilt sofort und beendet die offenen Sitzungen dieser Person.
 - Per Befehl Angelegte und Gelöschte wirken nach einem Neustart des Containers (auf der Seite Angelegte sofort). `person-loeschen` entfernt nur den Eintrag, nie die Daten.
   Läuft der Dienst einer so gelöschten Person noch, bekommt keine neue Person seinen Anschluss.
-- `gesund` (seit 16.12.2026) ist der Healthcheck des Containers (siehe `/health` oben): Rückgabe 0 gesund, 1 unhealthy, keine Ausgabe (Docker speichert sie sonst im Status des Containers).
+- `gesund` (seit 16.12.2026) ist der Healthcheck des Containers (siehe `/health` oben; `interval: 60s`, `timeout: 15s`, `retries: 3`, `start_period: 120s`: Fehlschläge in den ersten zwei Minuten zählen nicht): Rückgabe 0 gesund, 1 unhealthy, keine Ausgabe (Docker speichert sie sonst im Status des Containers).
 - `admin-setzen` ist der Notausgang, wenn kein nicht gesperrter Admin mehr übrig ist: Die Person wird Admin, ihre Sperre fällt weg (wirksam nach Neustart).
 - `umziehen <neuer datenordner> [--probe]` (nur bei gestopptem Container, also mit `docker compose run --rm`, nicht `docker exec`): kopiert jeden Ordner außerhalb von `ANMELDEDIENST_PERSONEN` nach `ANMELDEDIENST_PERSONEN/<id>`,
   vergleicht jede Datei Byte für Byte und prüft jede Datenbank mit `integrity_check`, dann schreibt es die Liste mit den neuen Ordnern als `anmeldedienst.json` in den neuen Datenordner (dazu `sitzungen.json`, bei eingerichtetem E-Mail-Versand `smtp.json` und `.smtp_schluessel`, Rechte 0600, nie in den Ausgaben).
@@ -327,7 +328,7 @@ bekommt 413; den ungelesenen Rest liest der Anmeldedienst danach höchstens 1 s 
    Der interne Anschluss bleibt auf 127.0.0.1:8099. Eine Person bekommt ihn nur, wenn ein Admin sie mit `person-anlegen <name> … --intern 8099` einträgt
    (siehe Befehle); wer sich über „Neu anlegen“ anlegt, hat keinen. Nicht gebraucht: die Zeile `127.0.0.1:8099:8099` löschen. `ANMELDEDIENST_PROXY` auf die Adresse setzen, von der der Proxy den Anmeldedienst erreicht.
    Wer den internen Port nutzt: in der `.env` `ANMELDEDIENST_INTERN_TOKEN=<langer Zufallswert>` eintragen und denselben Wert in der Hausautomation als Kopf `Authorization: Bearer <Token>` senden. Ohne Token bleibt der Port zu (401).
-5. Geräte, die diesen Server als Server-Adresse für den Abgleich eintragen: in der App unter Synchronisieren in der Karte „Eigener Server als Speicherort“ Benutzername oder E-Mail und
+5. Geräte, die diesen Server als Server-Adresse für den Abgleich eintragen: in der App unter Synchronisieren in der Kachel „Eigener Server als Speicherort“ Benutzername oder E-Mail und
    Passwort eintragen. Das Gerät meldet sich damit einmal an und gleicht danach mit seinem Geräte-Schlüssel ab (siehe Geräte). Ohne Anmeldung
    bekommt `/api/ablage` 401 und die App zeigt „Der Server verlangt eine Anmeldung“.
 6. Im Browser „Abmelden“ im Menü der App und „Neu anlegen“ ausprobieren.

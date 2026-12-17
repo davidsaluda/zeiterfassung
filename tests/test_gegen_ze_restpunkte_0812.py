@@ -177,7 +177,8 @@ class GegenTexteOhneFesteZehn(unittest.TestCase):
         """Die Hilfe „kappzeit“ nennt die Tagesgrenze als Einstellung, den Haken nur als Beispiel nach ihr (A2)."""
         hilfe = lesen("seiten/hilfe.js")
         self.assertNotIn("ohne die Freigabe „Über 10 Stunden“", hilfe)
-        self.assertIn("ohne Freigabe am Tag, alles über der Tagesgrenze (ab Werk 10 Stunden nach der Pause; der Haken heißt wie sie, etwa „Über 9 Stunden freigegeben“)", hilfe)
+        self.assertIn("ohne Freigabe am Tag alles über der Tagesgrenze (ab Werk 10 Stunden nach der Pause)", hilfe)
+        self.assertIn("Der Haken für die Freigabe heißt wie die Grenze, etwa „Über 9 Stunden freigegeben“.", hilfe)
 
     def test_einstellung_ohne_festen_haken_namen(self):
         """Unter dem Schalter Tagesgrenze steht kein fester Haken-Name (bei 9 oder 9:30 Stunden hieße er anders)."""

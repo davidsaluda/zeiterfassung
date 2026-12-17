@@ -370,10 +370,10 @@ class NacharbeitTexte(unittest.TestCase):
 
     def test_tag_blatt_kopf_und_abschnitte(self):
         t = hilfe("tag_blatt")
-        self.assertIn("oben stehen das Datum, darunter Soll, Ist und Saldo des Tages", t)
-        self.assertIn("Am Tag steht jeder Eintrag für sich: Antippen ändert oder löscht nur diesen", t)
+        self.assertIn("Oben steht das Datum, darunter Soll, Ist und Saldo des Tages", t)
+        self.assertIn("Jeder Eintrag steht für sich. Antippen ändert oder löscht nur diesen", t)
         self.assertIn("Im Abschnitt <b>Art des Tages</b>", t)
-        self.assertIn("der Abschnitt <b>Zeiten</b>", t)
+        self.assertIn("Der Abschnitt <b>Zeiten</b>", t)
         self.assertNotIn("Karte <b>Art des Tages", t)
         self.assertNotIn("Karte <b>Zeiten", t)
 
@@ -382,14 +382,14 @@ class NacharbeitTexte(unittest.TestCase):
 
     def test_verlauf_achse_folgt_den_werten(self):
         t = hilfe("gleitzeit_verlauf")
-        self.assertIn("die Achse folgt deinen Werten, und eine Grenze weit davon steht als Pfeil mit ihrem Wert am Rand", t)
+        self.assertIn("Die Achse folgt deinen Werten. Eine Grenze weit davon steht als Pfeil mit ihrem Wert am Rand", t)
         self.assertNotIn("passt sich die Achse an", t)
 
     def test_monat_karten(self):
         t = hilfe("monat_raster")
         self.assertIn("<b>Prognose</b>", t)
         self.assertIn("<b>Im Monat</b>", t)
-        self.assertIn("der Textknopf <b>Monatsübersicht als PDF</b> im Kopf der Karte <b>Im Monat</b> lädt den Monat als PDF", t)
+        self.assertIn("Im Kopf der Kachel <b>Im Monat</b> speichert der Textknopf <b>Monatsübersicht als PDF</b> den Monat als PDF", t)
         self.assertNotIn("Monats-PDF", t)
 
     def test_woche_wochenende_und_erklaerung(self):
@@ -405,7 +405,7 @@ class NacharbeitTexte(unittest.TestCase):
     def test_readme_monat(self):
         with open(os.path.join(HIER, "..", "README.md"), encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn("der Textknopf „Monatsübersicht als PDF“ steht im Kopf der Karte „Im Monat“", readme)
+        self.assertIn("der Textknopf „Monatsübersicht als PDF“ steht im Kopf der Kachel „Im Monat“", readme)
         self.assertNotIn("unter der Monatsübersicht neben „Monats-PDF“", readme)
 
     @NUR_QUELLPROJEKT
@@ -563,13 +563,13 @@ class NacharbeitRunde2(unittest.TestCase):
 
     def test_hilfe_monatsnachweis_karte(self):
         t = hilfe("monatsnachweis")
-        self.assertIn("öffnet ihn der Knopf „Monatsnachweis“ in der Karte „Im Monat“ für den gezeigten Monat", t)
+        self.assertIn("öffnet ihn der Knopf „Monatsnachweis“ in der Kachel „Im Monat“ für den gezeigten Monat", t)
         self.assertNotIn("unter der Monatsübersicht", t)
         self.assertIn("ohne Monat öffnet er bis zum zehnten Tag den Vormonat, solange „Zu tun“ an dessen Nachweis erinnert", t)
 
     def test_hilfe_monat_raster_satzbau(self):
         t = hilfe("monat_raster")
-        self.assertIn("kommende Tage ohne Eintrag sind ohne Farbe. Die Legende darunter nennt alles als kleine Chips: rot umrandet", t)
+        self.assertIn("Kommende Tage ohne Eintrag sind ohne Farbe.</li><li>Die Legende darunter nennt alles als kleine Chips.</li><li>Rot umrandet", t)
         self.assertNotIn("keine Tönung:", t)
 
     def test_hilfe_gleittag_abschnitt(self):

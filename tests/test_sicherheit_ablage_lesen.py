@@ -352,7 +352,8 @@ class SyncPasswortZwoelfZeichen(unittest.TestCase):
         """Ein älteres, kürzeres Passwort nimmt die App nur an, wenn es zu vorhandenen Sync-Dateien passt (Entscheidung der Leitung 10.12.2026)."""
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "web", "seiten", "hilfe.js"), encoding="utf-8") as f:
             hilfe = f.read()
-        self.assertIn("ein neues braucht mindestens {sync_passwort_min} Zeichen, ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt", hilfe)
+        self.assertIn("<li>Ein neues Passwort braucht mindestens {sync_passwort_min} Zeichen.</li>"
+                      "<li>Ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt.</li>", hilfe)
         self.assertNotIn("nur per Code dazu", hilfe)
 
     def test_altes_kurzes_passwort_oeffnet_weiter(self):

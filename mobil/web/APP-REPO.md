@@ -6,12 +6,13 @@ Kleine, private Zeiterfassung für Büro und Homeoffice. Ohne Benutzerkonto, ohn
 
 - Stempeluhr (Kommen, Gehen, Pause nach einstellbarer Pausenregel) oder Zeiten von Hand eintragen; je Tag mit Uhrzeiten zeigt eine Leiste, woraus die Pause besteht
 - Monat, Woche und Jahr im Überblick, mit Soll, Ist und Saldo
-- Gleitzeit-Konto und Freizeitkonto (Arbeit an Wochenenden und Feiertagen)
+- Gleitzeit-Konto und Freizeitkonto (für Arbeit an Wochenenden und Feiertagen)
 - Kappung der Gleitzeit mit Stichtag und Grenze (einstellbar, für Beamte in Bayern ab Werk an)
-- Urlaub mit Übertrag, Frist für den Resturlaub (je Dienstverhältnis) und Zusatzurlaub, Angesparter Urlaub, Gleittage, Familientage, Urlaubsplanung und Vorschläge für Brückentage
+- Urlaub mit Übertrag, Frist für den Resturlaub (je Dienstverhältnis) und Zusatzurlaub
+- Angesparter Urlaub, Gleittage, Familientage, Urlaubsplanung und Vorschläge für Brückentage
 - Krank und Attest, auch mehrere Tage am Stück (die App erinnert, wenn ein Attest fehlt)
 - Homeoffice-Quote mit einstellbarer Grenze, oder ohne Grenze, ohne Homeoffice oder nur Homeoffice
-- Module: Was du nicht brauchst, schaltest du unter „Einstellungen → Module und Profile“ ab (jede Seite des Menüs außer „Live-Stand“, „Tag“ und „Einstellungen“, dazu zum Beispiel Gleittage, Familientage, Stempeluhr, einzelne Export-Formate). Es erscheint dann nirgends mehr
+- Module: Was du nicht brauchst, schaltest du unter „Einstellungen → Module und Profile“ ab. Dann erscheint es nirgends mehr. Abschaltbar ist jede Seite des Menüs außer „Live-Stand“, „Tag“ und „Einstellungen“, dazu zum Beispiel Gleittage, Familientage, Stempeluhr und einzelne Export-Formate
 - Teilzeit, Elternzeit, Altersteilzeit und andere Arbeitszeiten als Abschnitte
 - Homeoffice-Übersicht und Export als PDF, Excel und CSV, dazu Kalender (.ics); Word beim Monatsnachweis
 - Feiertage aller 16 Bundesländer
@@ -28,9 +29,9 @@ Kleine, private Zeiterfassung für Büro und Homeoffice. Ohne Benutzerkonto, ohn
 | **Server (Docker)** | `Zeiterfassung-Server-Docker.zip` in den [Releases](https://github.com/davidsaluda/zeiterfassung-app/releases/latest) | eigener Server mit Docker (z. B. eine NAS), für eine oder mehrere Personen |
 | **Wiki: Anleitung Schritt für Schritt** | **[https://github.com/davidsaluda/zeiterfassung-app/wiki](https://github.com/davidsaluda/zeiterfassung-app/wiki)** | alle |
 
-Wichtig: Alle GitHub-Pages-Seiten eines Kontos teilen sich im Browser einen Speicher (`<Konto>.github.io`). Eine andere Seite desselben Kontos könnte deine Zeiten und Zugangsdaten lesen. Betreibe auf diesem Konto keine weitere Pages-Seite, oder gib der App eine eigene Domain oder ein eigenes Konto.
+Wichtig: Alle GitHub-Pages-Seiten eines Kontos teilen sich im Browser einen Speicher (`<Konto>.github.io`). Eine andere Seite desselben Kontos könnte deine Zeiten und Zugangsdaten lesen. Betreibe auf diesem Konto deshalb keine weitere Pages-Seite. Oder gib der App eine eigene Domain oder ein eigenes Konto.
 
-Alle Fassungen sind dieselbe App mit derselben Oberfläche. Den Link zu den Apps gibt es auch in der App unter *Hilfe → Über diese App*, die Hilfe zu allen Funktionen unter **Hilfe**.
+Alle Fassungen sind dieselbe App mit derselben Oberfläche. Den Link zu den Apps findest du auch in der App unter *Hilfe → Über diese App*. Die Hilfe zu allen Funktionen steht unter **Hilfe**.
 
 ## Anleitung je Gerät
 
@@ -49,14 +50,18 @@ Alle Fassungen sind dieselbe App mit derselben Oberfläche. Den Link zu den Apps
 | Synchronisieren über ein eigenes privates GitHub-Repo (alle Geräte) | [Synchronisieren über GitHub](https://github.com/davidsaluda/zeiterfassung-app/wiki/GitHub-Synchronisieren) |
 | Synchronisieren mit dem eigenen Server | [Server (Docker): Geräte synchronisieren](https://github.com/davidsaluda/zeiterfassung-app/wiki/Server-Docker-Synchronisieren) |
 
-Fragen und Fehler: [Wiki → Fragen und Fehler](https://github.com/davidsaluda/zeiterfassung-app/wiki/Fragen-und-Fehler). Was die App sendet und wo die Daten liegen: [Wiki → Datenschutz](https://github.com/davidsaluda/zeiterfassung-app/wiki/Datenschutz). Datenschutzerklärung der Web-App bei GitHub Pages: [Datenschutz]({{PAGES-ADRESSE}}datenschutz.html). In dieses öffentliche Repo schreibt die App nie etwas, es gibt hier keine Zeiten und keine Namen.
+Fragen und Fehler: [Wiki → Fragen und Fehler](https://github.com/davidsaluda/zeiterfassung-app/wiki/Fragen-und-Fehler).
+Was die App sendet und wo die Daten liegen: [Wiki → Datenschutz](https://github.com/davidsaluda/zeiterfassung-app/wiki/Datenschutz).
+Datenschutzerklärung der Web-App bei GitHub Pages: [Datenschutz]({{PAGES-ADRESSE}}datenschutz.html).
+In dieses öffentliche Repo schreibt die App nie etwas. Es gibt hier keine Zeiten und keine Namen.
 
 ## Lizenz
 
-Die Zeiterfassung steht unter der PolyForm Noncommercial License 1.0.0 ([LICENSE](LICENSE)): „Source Available“, nicht Open Source nach OSI. Nutzung, Änderung und Weitergabe sind nur für nicht-gewerbliche Zwecke erlaubt. Den Quelltext findest du auf GitHub: [github.com/davidsaluda/zeiterfassung](https://github.com/davidsaluda/zeiterfassung).
+Die Zeiterfassung steht unter der PolyForm Noncommercial License 1.0.0 ([LICENSE](LICENSE)): „Source Available“, nicht Open Source nach OSI. Nutzung, Änderung und Weitergabe sind nur für nicht-gewerbliche Zwecke erlaubt.
+Den Quelltext findest du auf GitHub: [github.com/davidsaluda/zeiterfassung](https://github.com/davidsaluda/zeiterfassung).
 
 ## Für die Person, die dieses Repo betreibt
 
-- GitHub Pages einmal einschalten: *Settings → Pages*, Source **Deploy from a branch**, Branch **main**, Ordner **/docs**. Nach ein bis zwei Minuten steht die Adresse oben auf der Seite.
-- Auf demselben Konto keine zweite Pages-Seite betreiben: Alle Seiten eines Kontos teilen sich im Browser einen Speicher.
-- Die fertigen Apps kommen je Version als Release mit Prüfsummen dazu, nicht in die Git-Geschichte.
+- Schalte GitHub Pages einmal ein: *Settings → Pages*, Source **Deploy from a branch**, Branch **main**, Ordner **/docs**. Nach ein bis zwei Minuten steht die Adresse oben auf der Seite.
+- Betreibe auf demselben Konto keine zweite Pages-Seite. Alle Seiten eines Kontos teilen sich im Browser einen Speicher.
+- Die fertigen Apps kommen je Version als Release mit Prüfsummen dazu. Sie kommen nicht in die Git-Geschichte.

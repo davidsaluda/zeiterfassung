@@ -383,7 +383,7 @@ function einrichtungStartwerteTeile() {
 // Kein Link dorthin: Er verließe die Einrichtung vor dem Speichern, nach dem ersten Eintrag käme sie nicht wieder und die Eingaben wären weg.
 function einrichtungSeitHtml(wahl) {
   return `<div class="tage-wahl" id="ei-seit" role="radiogroup" aria-labelledby="ei-titel">${EI_SEIT.map(([v, t]) => `<label><input type="radio" name="ei-seit" value="${v}"${v === wahl ? " checked" : ""}>${t}</label>`).join("")}</div>
-    <p class="hinweis">Ab heute: Deinen Stand dieses Jahres bis gestern (${einrichtungStartwerteTeile()}) trägst du als Startwerte ein (${esc(weg("einstellungen", "person"))}). Seit Jahresbeginn: Du trägst die Tage seit dem 1.1. selbst nach.</p>
+    <p class="hinweis">Ab heute: Deinen Stand dieses Jahres bis gestern (${einrichtungStartwerteTeile()}) trägst du als Startwerte ein (${esc(weg("einstellungen", "person"))}). Seit Jahresbeginn: Du trägst die Tage seit dem 01.01. selbst nach.</p>
     <div class="knoepfe"><button type="button" ${kl("einrichtungFertig", EI_ZU_STARTWERTEN)}>Fertig, dann zu den Startwerten</button></div>`;
 }
 // Karte „Erster Start“ für den aktuellen Schritt: Titel, Zähler „Schritt 2 von 5“ (ohne Schritt 0) als Hinweis, die Frage des Schritts (Fokus beim Wechsel),

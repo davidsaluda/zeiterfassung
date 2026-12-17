@@ -793,8 +793,8 @@ class OberflaecheZeichnetDieUhrNeu(unittest.TestCase):
     def test_hilfe_nennt_die_bedingung_der_automatik(self):
         """Sofort beim Öffnen oder Zurückkehren nur mit „Automatisch synchronisieren“; ohne erst nach „Jetzt synchronisieren“."""
         hilfe = lesen(os.path.join("seiten", "hilfe.js"))
-        self.assertIn("mit „Automatisch synchronisieren“ sofort beim Öffnen oder Zurückkehren, sonst spätestens nach 15 Minuten", hilfe)
-        self.assertIn("; ohne die Automatik erst nach „Jetzt synchronisieren“", hilfe)
+        self.assertIn("Mit „Automatisch synchronisieren“ wandert sie sofort beim Öffnen oder Zurückkehren, sonst spätestens nach 15 Minuten.", hilfe)
+        self.assertIn("<li>Ohne die Automatik wandert sie erst nach „Jetzt synchronisieren“.</li>", hilfe)
 
     def test_jeder_sync_weg_nutzt_den_helfer(self):
         js = lesen("grundlage.js")

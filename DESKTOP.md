@@ -1,25 +1,56 @@
 # Zeiterfassung als Windows-App (portabel) mit Synchronisieren zum Handy
 
-Version 20261217.0446 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
+Version 20261217.1629 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
 (`app/daten/sync.py`, `tests/test_sync.py`). Die portable Fassung für Windows ist gebaut und geprüft, siehe „Bauen und Stand“ unten.
 
 ## Ziel
 - Dieselbe App wie im Browser, aber lokal: Doppelklick, kein Admin-Recht, keine Anmeldung, keine Installation.
-- Ein Ordner `Zeiterfassung\` mit `Zeiterfassung.exe` und `_internal`, ausgeliefert als Zip. Update: Seit dem Auftrag 08.12.2026 aktualisiert sich die App selbst (siehe „Update“ unten); von Hand: App beenden, das Zip in einen neuen eigenen Ordner entpacken (nicht auf einen USB-Stick oder einen fremd beschreibbaren Ordner), den alten Ordner löschen. Daten und Zugangsdaten liegen versteckt im Benutzerprofil (`%LOCALAPPDATA%\Zeiterfassung`) und bleiben erhalten, im Ordner der App entsteht nichts (seit 17.11.2026 nachmittags, Wunsch).
+- Ein Ordner `Zeiterfassung\` mit `Zeiterfassung.exe` und `_internal`, ausgeliefert als Zip.
+- Update: Seit dem Auftrag 08.12.2026 aktualisiert sich die App selbst (siehe „Update“ unten). Von Hand geht es so:
+  1. App beenden.
+  2. Das Zip in einen neuen eigenen Ordner entpacken (nicht auf einen USB-Stick oder einen fremd beschreibbaren Ordner).
+  3. Den alten Ordner löschen.
+- Daten und Zugangsdaten liegen versteckt im Benutzerprofil (`%LOCALAPPDATA%\Zeiterfassung`) und bleiben erhalten. Im Ordner der App entsteht nichts (seit 17.11.2026 nachmittags, Wunsch).
 - Synchronisieren mit dem Handy ohne eigenen Server und ohne fremde Dienste.
 
-**Stand 17.11.2026 (Entscheidung):** Die Windows-App zeigt die Oberfläche im **eigenen App-Fenster** (pywebview 6.2.1 mit WebView2; `desktop.app_fenster`). Das ist die einzige Zusatzbibliothek und steckt nur in `Zeiterfassung.exe`. Lässt sich das Fenster nicht öffnen, gilt der Weg unten (Browserfenster) als Rückfall. Seitdem ist auch `ssl` im Paket: Ohne ssl konnte die gebaute Datei nicht mit GitHub synchronisieren (https). Speicher des Fensters: `fenster-app` im Datenordner. Ein zweiter Start legt die Datei `zeigen` an, das laufende Fenster kommt nach vorn.
+**Stand 17.11.2026 (Entscheidung):** Die Windows-App zeigt die Oberfläche im **eigenen App-Fenster** (pywebview 6.2.1 mit WebView2; `desktop.app_fenster`).
+- Das ist die einzige Zusatzbibliothek. Sie steckt nur in `Zeiterfassung.exe`.
+- Lässt sich das Fenster nicht öffnen, gilt der Weg unten (Browserfenster) als Rückfall.
+- Seitdem ist auch `ssl` im Paket. Ohne ssl konnte die gebaute Datei nicht mit GitHub synchronisieren (https).
+- Der Speicher des Fensters heißt `fenster-app` und liegt im Datenordner.
+- Ein zweiter Start legt die Datei `zeigen` an. Das laufende Fenster kommt dann nach vorn.
 
 **Nur Windows (seit 19.11.2026, Auftrag):** Das Programm für den Rechner gibt es nur für Windows (Windows-App). Auf anderen Systemen endet `app/desktop.py` mit einer Meldung (`NUR_WINDOWS`); dort gilt die Web-App im Browser. Die Windows-App ist unter Windows 11 geprüft; unter Windows 10 ist sie ungeprüft.
 
 ## Rückfall (früher Empfehlung): lokaler Dienst und Fenster des vorhandenen Browsers
 Die App bleibt der Python-Dienst aus `app/server.py` mit der Oberfläche in `app/web/`. Dazu kommt ein kleiner Starter (`app/desktop.py`):
 
-1. Datenordner festlegen: `HO_DATEN`, sonst bei der gebauten Datei `%LOCALAPPDATA%\Zeiterfassung` (ist `LOCALAPPDATA` nicht gesetzt: `AppData\Local\Zeiterfassung` im Benutzerordner). Ein Ordner `daten` einer älteren Fassung neben der Datei zieht beim ersten Start dorthin um, aber nur, wenn darin die Datenbank und sonst nur Dateien der App liegen. Sonst bleibt er liegen und gilt nur, wenn in ihm die Datenbank liegt und im Profil noch keine. Aus dem Quelltext gestartet: `daten/` im Projektordner. `HO_PLATTFORM=desktop`.
-2. Dienst nur auf `127.0.0.1` starten, auf einem festen Port je Datenordner (seit 12.12.2026): zuerst der gemerkte (Datei `anschluss` im Datenordner), sonst 8796 (nie 8793/8794 der Freigaben). Gemerkt wird der Port des ersten Starts; ist er später belegt, läuft die App nur dieses Mal auf einem freien und kehrt beim nächsten Start zurück. Grund: Der Speicher des Fensters (etwa „Zu tun“ › „Ausblenden“ › „Nicht mehr zeigen“) gilt je Adresse samt Port und war mit einem neuen Port je Start nach jedem Neustart leer. Er startet seit 30.11.2026 gleich nach dem Anlegen des Fensters, parallel zum Hochfahren von WebView2 (aus dem Quelltext gemessen: `laeuft.json` nach 0,40 s statt 1,25 s im Median, das Fenster erscheint unverändert nach etwa 1,5 s; die gebaute exe ist nicht gemessen). `HO_HOSTS` lässt nur diese Adresse zu (Schutz vor fremden Webseiten, die auf den eigenen Rechner zeigen).
-3. Das eigene App-Fenster (pywebview) öffnet seit 12.12.2026 so groß, dass der Live-Stand alle drei Kacheln (Heute, Woche, Gleitzeit) nebeneinander zeigt: 1229 × 860 logische Pixel (Stufe 860 px aus `seiten/start.css` plus Seitenleiste, Ränder, Rinne des Scrollbalkens, Fensterrahmen und 8 px Reserve für das Runden bei 125 % und 150 %), nie größer als die Arbeitsfläche des Bildschirms ohne Taskleiste, in deren Mitte (`desktop.startgroesse`). Zieht die Person das Fenster auf eine andere Größe, merkt die App sie beim Schließen (`fenster.json` im Datenordner; die unveränderte Startgröße wird nicht gemerkt) und öffnet beim nächsten Start so, außer sie ist kleiner als die frühere Vorgabe 1180 × 860. Gemessen am Hauptbildschirm: Startlage, Mitte und Arbeitsfläche beziehen sich nur auf ihn; ein Fenster, das auf einem größeren zweiten Bildschirm größer gezogen wird als dessen Arbeitsfläche, gilt als maximiert und wird nicht gemerkt. Gibt es kein eigenes App-Fenster, öffnet die App die Oberfläche im vorhandenen Browser, wenn möglich als eigenes Fenster ohne Adresszeile (Edge oder Chrome mit `--app=`), mit Firefox als gewöhnliches Fenster im eigenen Profil, sonst als Tab. Sind mehrere Browser da, fragt die App einmal nach dem bevorzugten (änderbar unter Einstellungen → Aussehen, „Browser für das Fenster der App“).
+1. Datenordner festlegen:
+   - Es gilt `HO_DATEN`. Sonst gilt bei der gebauten Datei `%LOCALAPPDATA%\Zeiterfassung`. Ist `LOCALAPPDATA` nicht gesetzt, gilt `AppData\Local\Zeiterfassung` im Benutzerordner. Aus dem Quelltext gestartet gilt `daten/` im Projektordner.
+   - Ein Ordner `daten` einer älteren Fassung neben der Datei zieht beim ersten Start dorthin um, aber nur, wenn darin die Datenbank und sonst nur Dateien der App liegen.
+   - Sonst bleibt er liegen. Er gilt nur, wenn in ihm die Datenbank liegt und im Profil noch keine.
+   - `HO_PLATTFORM=desktop`.
+2. Dienst nur auf `127.0.0.1` starten, auf einem festen Port je Datenordner (seit 12.12.2026):
+   - Zuerst gilt der gemerkte Port (Datei `anschluss` im Datenordner), sonst 8796. Nie gilt 8793 oder 8794, die Ports der Freigaben.
+   - Gemerkt wird der Port des ersten Starts. Ist er später belegt, läuft die App nur dieses Mal auf einem freien Port. Beim nächsten Start kehrt sie zurück.
+   - Grund: Der Speicher des Fensters (etwa „Zu tun“ › „Ausblenden“ › „Nicht mehr zeigen“) gilt je Adresse samt Port. Mit einem neuen Port je Start war er nach jedem Neustart leer.
+   - Der Dienst startet seit 30.11.2026 gleich nach dem Anlegen des Fensters, parallel zum Hochfahren von WebView2. Aus dem Quelltext gemessen: `laeuft.json` nach 0,40 s statt 1,25 s im Median. Das Fenster erscheint unverändert nach etwa 1,5 s. Die gebaute exe ist nicht gemessen.
+   - `HO_HOSTS` lässt nur diese Adresse zu (Schutz vor fremden Webseiten, die auf den eigenen Rechner zeigen).
+3. Das eigene App-Fenster (pywebview) öffnet seit 12.12.2026 so groß, dass der Live-Stand alle drei Kacheln (Heute, Woche, Gleitzeit) nebeneinander zeigt: 1229 × 860 logische Pixel.
+   - Die Breite setzt sich zusammen aus: Stufe 860 px aus `seiten/start.css`, Seitenleiste und Ränder, Rinne des Scrollbalkens, Fensterrahmen und 8 px Reserve für das Runden bei 125 % und 150 %.
+   - Das Fenster ist nie größer als die Arbeitsfläche des Bildschirms ohne Taskleiste und steht in deren Mitte (`desktop.startgroesse`).
+   - Zieht die Person das Fenster auf eine andere Größe, merkt die App sie beim Schließen (`fenster.json` im Datenordner). Die unveränderte Startgröße wird nicht gemerkt. Beim nächsten Start öffnet das Fenster so, außer die Größe ist kleiner als die frühere Vorgabe 1180 × 860.
+   - Gemessen wird am Hauptbildschirm. Startlage, Mitte und Arbeitsfläche beziehen sich nur auf ihn. Ein Fenster, das auf einem größeren zweiten Bildschirm größer gezogen wird als dessen Arbeitsfläche, gilt als maximiert und wird nicht gemerkt.
+   - Gibt es kein eigenes App-Fenster, öffnet die App die Oberfläche im vorhandenen Browser:
+     - wenn möglich als eigenes Fenster ohne Adresszeile (Edge oder Chrome mit `--app=`),
+     - mit Firefox als gewöhnliches Fenster im eigenen Profil,
+     - sonst als Tab.
+   - Sind mehrere Browser da, fragt die App einmal nach dem bevorzugten. Du änderst ihn unter *Einstellungen → Aussehen*, „Browser für das Fenster der App“.
 4. Läuft die App schon (Datei `laeuft.json` im Datenordner mit Port und Prozess), öffnet der zweite Doppelklick nur das Fenster.
-5. Beenden: Das Fenster hat ein eigenes Browser-Profil im Datenordner (`fenster`). Schließt die Person das letzte Fenster, endet dieser Browser-Prozess und mit ihm der Dienst. Zusätzlich gibt es „App beenden“ in der Fußzeile (nötig, wenn nur ein gewöhnlicher Tab geöffnet werden konnte). Davor fragt die App nach („Die Zeiterfassung beenden?“). Mit „Nicht mehr fragen“ oder dem Schalter unter Einstellungen → Aussehen entfällt die Frage; sie gilt je Gerät und auch fürs Abmelden.
+5. Beenden:
+   - Das Fenster hat ein eigenes Browser-Profil im Datenordner (`fenster`). Schließt die Person das letzte Fenster, endet dieser Browser-Prozess und mit ihm der Dienst.
+   - Zusätzlich gibt es „App beenden“ in der Fußzeile. Das ist nötig, wenn nur ein gewöhnlicher Tab geöffnet werden konnte.
+   - Davor fragt die App nach („Die Zeiterfassung beenden?“). Mit „Nicht mehr fragen“ oder dem Schalter unter *Einstellungen → Aussehen* entfällt die Frage. Sie gilt je Gerät und auch fürs Abmelden.
 
 Verpackt wird das mit PyInstaller als Ordner `Zeiterfassung\` mit `Zeiterfassung.exe` und `_internal\` darin (onedir, seit 22.11.2026), weitergegeben als `Zeiterfassung-Windows.zip`.
 Von 20261116.1550 bis 22.11.2026 war es eine einzige Datei (onefile). Sie packte sich bei jedem Start 22,7 MB in einen neuen Temp-Ordner aus: 0,7 bis 1,1 s, unter Last bis 6 s (Messung vom 22.11.2026).
@@ -43,10 +74,23 @@ Zeiterfassung\Zeiterfassung.exe   Starter; im selben Ordner liegt _internal\ (Py
 ```
 - Nicht mehr tragbar: Ein Ordner `daten` neben der Datei (Fassungen 20261117.1201 bis .1422) wird beim ersten Start ins Profil verschoben; ein älterer Stand dort bleibt als `Zeiterfassung-vor-umzug-<Zeit>` liegen. Grund: Startet die Datei jedes Mal aus einem anderen Ordner (Download, entpacktes Zip), begann sie mit leerem Ordner und vergaß Passwort und GitHub-Zugang.
 - Bis 20261116.1200 war es ein Ordner mit `_internal/` und `daten/` neben dem Programm. Seit 22.11.2026 wieder ein Ordner, die Daten bleiben aber im Profil.
-- **Update:** Die App lädt eine neuere Version selbst und tauscht den Ordner beim nächsten Start (ab Werk an, abschaltbar unter Einstellungen → Über die App → Neue Version; Ablauf unter „Keine Telemetrie“ unten). Dort fragt „Jetzt auf Update prüfen“ sofort nach, höchstens einmal je Minute, nicht über die Freigabe auf Port 8794. Die Fassungen 20261206.2055 und älter haben das noch nicht: Das erste Update darauf und jedes Update mit ausgeschaltetem Selbst-Update geht von Hand: App beenden, `Zeiterfassung-Windows.zip` in einen **neuen** Ordner entpacken und dort `Zeiterfassung.exe` starten; den alten Ordner danach löschen.
-  Nicht über den alten Ordner entpacken: Dateien, die es in der neuen Fassung nicht mehr gibt, blieben in `_internal\` liegen (die App läuft trotzdem, aber mit Resten). Zur Sicherheit liefert der Dienst nur Dateien aus `_internal\web-dateien.txt` (die Liste des Baus) und antwortet auf alles andere mit 404; Reste eines alten Ordners erreicht so niemand.
-  Die Daten liegen nicht im Ordner der App, sie bleiben bei jedem Update erhalten. Wer von der Einzeldatei kommt: die alte `Zeiterfassung.exe` löschen, Verknüpfungen auf die neue zeigen lassen.
-- **Zip aus dem Internet (Mark of the Web):** Windows markiert entpackte Dateien mit dem Stream `Zone.Identifier`; .NET (pythonnet für das App-Fenster) lädt solche DLLs nicht, dann käme statt des App-Fensters der Browser. Die gebaute App entfernt die Markierung ihrer eigenen Dateien unter `_internal` bei jedem Start vor dem Laden der Anzeige (`desktop.eigene_markierung_entfernen`, rund 0,1 s, nur innerhalb von `sys._MEIPASS`). Klappt das nicht (schreibgeschützter Ordner), steht es im `protokoll.txt`. Notweg: **Rechtsklick auf die Zip > Eigenschaften > Zulassen** vor dem Entpacken. Das App-Fenster braucht diese Entfernung; ohne sie öffnet sich der Browser.
+- **Update:** Die App lädt eine neuere Version selbst und tauscht den Ordner beim nächsten Start.
+  - Ab Werk ist das an. Abschalten kannst du es unter *Einstellungen → Über die App → Neue Version*. Den Ablauf beschreibt „Keine Telemetrie“ unten.
+  - Dort fragt „Jetzt auf Update prüfen“ sofort nach, höchstens einmal je Minute. Es geht nicht über die Freigabe auf Port 8794.
+  - Die Fassungen 20261206.2055 und älter haben das noch nicht. Das erste Update darauf und jedes Update mit ausgeschaltetem Selbst-Update geht von Hand:
+    1. App beenden.
+    2. `Zeiterfassung-Windows.zip` in einen **neuen** Ordner entpacken und dort `Zeiterfassung.exe` starten.
+    3. Den alten Ordner danach löschen.
+  - Entpacke nicht über den alten Ordner. Dateien, die es in der neuen Fassung nicht mehr gibt, blieben sonst in `_internal\` liegen. Die App läuft trotzdem, aber mit Resten.
+  - Zur Sicherheit liefert der Dienst nur Dateien aus `_internal\web-dateien.txt` (die Liste des Baus) und antwortet auf alles andere mit 404. Reste eines alten Ordners erreicht so niemand.
+  - Die Daten liegen nicht im Ordner der App. Sie bleiben bei jedem Update erhalten.
+  - Wer von der Einzeldatei kommt: Lösche die alte `Zeiterfassung.exe` und lass Verknüpfungen auf die neue zeigen.
+- **Zip aus dem Internet (Mark of the Web):** Windows markiert entpackte Dateien mit dem Stream `Zone.Identifier`.
+  - .NET (pythonnet für das App-Fenster) lädt solche DLLs nicht. Dann käme statt des App-Fensters der Browser.
+  - Die gebaute App entfernt die Markierung ihrer eigenen Dateien unter `_internal` bei jedem Start vor dem Laden der Anzeige (`desktop.eigene_markierung_entfernen`, rund 0,1 s, nur innerhalb von `sys._MEIPASS`).
+  - Klappt das nicht (schreibgeschützter Ordner), steht es im `protokoll.txt`.
+  - Notweg: **Rechtsklick auf die Zip > Eigenschaften > Zulassen** vor dem Entpacken.
+  - Das App-Fenster braucht diese Entfernung. Ohne sie öffnet sich der Browser.
 - `fenster` ist das Browser-Profil des App-Fensters (rund 30 MB, merkt sich Design und Farbe). Es darf jederzeit gelöscht werden.
 - Sicherung im Datenordner (`sicherung/`): Beim Start und nach jeder Nachtsicherung spielt die App die jüngste Sicherung zur Probe in eine Wegwerf-Datenbank ein; das Ergebnis steht unter *Sicherung* als „Letzte Probe der Sicherung“, eine gescheiterte Probe auch in „Zu tun“.
 - Umzug auf einen anderen Rechner: in der App „Sicherung herunterladen“ und auf dem neuen Rechner „Wiederherstellen“ (oder den Datenordner kopieren).
@@ -56,11 +100,36 @@ Zeiterfassung\Zeiterfassung.exe   Starter; im selben Ordner liegt _internal\ (Py
 
 Ältere Fassungen (bis Version 20261118.1825) können nicht mehr in die Ablage schreiben: alle Geräte aktualisieren.
 
-Übersicht über alle Fassungen und die Schritte zum Einrichten: `WEITERGABE.md` (in der GitHub-Kopie die `README.md`), Abschnitt „Synchronisieren zwischen Geräten“. Seit 20261116.2300 nimmt auch die Web-App ohne Server (iPhone) teil, dort von Hand über Dateien. Seit 20261116.2400 kann der eigene Server der Speicherort sein: In der Sync-Karte der Windows-App die Adresse des Servers eintragen (`sicherung.NetzZiel`, Ablage `/api/ablage`). Ordner und Server lassen sich zugleich nutzen; ist der Server gerade nicht erreichbar, ist das kein Fehler. Steht vor dem Server eine Anmeldung (Fassung Server (Docker) mit Anmeldedienst seit 18.11.2026), ist die Ablage ohne Anmeldung gesperrt (Antwort 401): Dann meldet sich die Windows-App in der Karte „Synchronisieren“ bei „Eigener Server als Speicherort“ einmal mit Benutzername und Passwort an und gleicht danach mit ihrem Geräte-Schlüssel ab (`/anmeldedienst/geraet`, Einzelheiten `anmeldedienst/README.md`, Abschnitt „Geräte“).
+Übersicht über alle Fassungen und die Schritte zum Einrichten: `WEITERGABE.md` (in der GitHub-Kopie die `README.md`), Abschnitt „Synchronisieren zwischen Geräten“.
+- Seit 20261116.2300 nimmt auch die Web-App ohne Server (iPhone) teil, dort von Hand über Dateien.
+- Seit 20261116.2400 kann der eigene Server der Speicherort sein. Trage in der Sync-Kachel der Windows-App die Adresse des Servers ein (`sicherung.NetzZiel`, Ablage `/api/ablage`).
+- Ordner und Server lassen sich zugleich nutzen. Ist der Server gerade nicht erreichbar, ist das kein Fehler.
+- Steht vor dem Server eine Anmeldung (Fassung Server (Docker) mit Anmeldedienst seit 18.11.2026), ist die Ablage ohne Anmeldung gesperrt (Antwort 401). Die Windows-App meldet sich dann in der Kachel „Synchronisieren“ bei „Eigener Server als Speicherort“ einmal mit Benutzername und Passwort an. Danach gleicht sie mit ihrem Geräte-Schlüssel ab (`/anmeldedienst/geraet`, Einzelheiten `anmeldedienst/README.md`, Abschnitt „Geräte“).
 
-Koppeln per Code: „Synchronisieren → Geräte koppeln“. Am einfachsten per Code: auf einem Gerät (Windows oder Android) unter „Synchronisieren“ bei „Geräte koppeln“ auf „Code anzeigen“ tippen, auf dem anderen den Code (16 Zeichen) eingeben und „Koppeln“. Adresse und Passwort muss niemand tippen. Beide Geräte müssen im selben WLAN oder VPN sein; der Code gilt fünf Minuten und für ein Gerät. Gleich danach haben beide Geräte die Daten des anderen. Bevor ein Gerät Einträge anderer Geräte übernimmt, sichert es seinen eigenen Stand. „App beenden“ steht in der Fußzeile und ganz unten im Menü.
+Koppeln per Code: „Synchronisieren → Geräte koppeln“. Am einfachsten geht es so:
+1. Tippe auf einem Gerät (Windows oder Android) unter „Synchronisieren“ bei „Geräte koppeln“ auf „Code anzeigen“.
+2. Gib auf dem anderen Gerät den Code (16 Zeichen) ein und tippe „Koppeln“.
 
-Oberfläche fürs iPhone freigeben (seit 16.11.2026): Schalter „Diese Zeiterfassung am iPhone oder iPad bedienen“ in der Sync-Karte. `anschluesse.oberflaeche_schalten` öffnet einen dritten Port (`OBERFLAECHE_PORT = 8794`, alle Netzkarten) mit derselben Oberfläche und denselben Daten. Zugang nur mit einem Geheimnis (128 Bit, `geraet.json`: `oberflaeche_zugang`), das im QR-Code steckt (`http://<IP>:8794/?z=…`; nur genau `GET /?z=<Geheimnis>` meldet an und antwortet mit 303 und Cookie, andere Pfade oder Parameter wie `?zugang=` geben 403). Das Geheimnis gilt einmal und 10 Minuten (`HANDY_CODE_DAUER`); das Handy tauscht es gegen ein eigenes Geräte-Cookie, in `geraet.json` steht nur dessen SHA-256 (`oberflaeche_handys`), dazu Adresse und Port des Einlösens: Nur dort gilt es. Das Cookie gilt 7 Tage nach der letzten Nutzung (gleitend, höchstens einmal am Tag neu gesetzt), spätestens aber 30 Tage nach dem Scannen (`HANDY_HOECHSTDAUER`), danach neu koppeln. Die Sync-Karte zeigt „Verbundene Handys“ und meldet jedes einzeln ab. Der Port nimmt nur IP-Adressen an. Seit 16.12.2026 nimmt er höchstens 32 Verbindungen an, 8 je Adresse, und die erste Anfrage muss ihren Kopf binnen 10 Sekunden schicken (README, „Sicherheit Welle 2“). Jedes Aus- und Einschalten erzeugt ein neues Geheimnis. Auf diesem Port (`Handler.fern`) gibt es kein „App beenden“, keine Browserwahl und keine Einrichtung des Synchronisierens. Die Verbindung ist nicht verschlüsselt: nur im eigenen WLAN oder VPN. Nach einem Neustart der App ist die Freigabe wieder an, wenn sie es vorher war. Test: `tests/test_ablage.py`, `test_7_oberflaeche_fuers_handy`. Nicht geprüft: echtes iPhone (Kamera, Safari, „Zum Home-Bildschirm“), Windows-Firewall-Abfrage. Seit 20261119.0650 (Entscheidung) gehen „Wiederherstellen“ und „Werkseinstellungen“ über diesen Port nicht mehr (403, Karten ausgeblendet): Alles ersetzen oder löschen geht nur am Rechner. Seit 16.12.2026 gibt es über diesen Port auch keinen Download der Datenbank mehr (`GET /api/sicherung` und `/api/sicherung/davor/*` ergeben 403, statt des Knopfs steht ein Hinweis): Sicherungsdateien lädst du am Rechner.
+Adresse und Passwort muss niemand tippen. Beide Geräte müssen im selben WLAN oder VPN sein. Der Code gilt fünf Minuten und für ein Gerät. Gleich danach haben beide Geräte die Daten des anderen. Bevor ein Gerät Einträge anderer Geräte übernimmt, sichert es seinen eigenen Stand. „App beenden“ steht in der Fußzeile und ganz unten im Menü.
+
+Oberfläche fürs iPhone freigeben (seit 16.11.2026): Schalter „Diese Zeiterfassung am iPhone oder iPad bedienen“ in der Sync-Kachel.
+- `anschluesse.oberflaeche_schalten` öffnet einen dritten Port (`OBERFLAECHE_PORT = 8794`, alle Netzkarten) mit derselben Oberfläche und denselben Daten.
+- Zugang nur mit einem Geheimnis (128 Bit, `geraet.json`: `oberflaeche_zugang`). Es steckt im QR-Code (`http://<IP>:8794/?z=…`).
+  - Nur genau `GET /?z=<Geheimnis>` meldet an und antwortet mit 303 und Cookie.
+  - Andere Pfade oder Parameter wie `?zugang=` geben 403.
+- Das Geheimnis gilt einmal und 10 Minuten (`HANDY_CODE_DAUER`). Das Handy tauscht es gegen ein eigenes Geräte-Cookie. In `geraet.json` steht nur dessen SHA-256 (`oberflaeche_handys`), dazu Adresse und Port des Einlösens. Nur dort gilt es.
+- Das Cookie gilt 7 Tage nach der letzten Nutzung (gleitend, höchstens einmal am Tag neu gesetzt). Spätestens 30 Tage nach dem Scannen läuft es ab (`HANDY_HOECHSTDAUER`). Danach koppelst du neu. Es sind höchstens 10 Handys möglich (`HANDYS_MAX`), das am längsten unbenutzte fällt weg.
+- Die Sync-Kachel zeigt „Verbundene Handys“ und meldet jedes einzeln ab.
+- Der Port nimmt nur IP-Adressen an.
+- Seit 16.12.2026 nimmt er höchstens 32 Verbindungen an, 8 je Adresse. Die erste Anfrage muss ihren Kopf binnen 10 Sekunden schicken (README, „Sicherheit Welle 2“).
+- Jedes Aus- und Einschalten erzeugt ein neues Geheimnis.
+- Auf diesem Port (`Handler.fern`) gibt es kein „App beenden“, keine Browserwahl und keine Einrichtung des Synchronisierens.
+- Die Verbindung ist nicht verschlüsselt. Nutze sie nur im eigenen WLAN oder VPN.
+- Nach einem Neustart der App ist die Freigabe wieder an, wenn sie es vorher war.
+- Seit 20261119.0650 (Entscheidung) gehen „Wiederherstellen“ und „Werkseinstellungen“ über diesen Port nicht mehr (403, Kacheln ausgeblendet). Alles ersetzen oder löschen geht nur am Rechner.
+- Seit 16.12.2026 gibt es über diesen Port auch keinen Download der Datenbank mehr. `GET /api/sicherung` und `/api/sicherung/davor/*` ergeben 403. Statt des Knopfs steht ein Hinweis. Sicherungsdateien lädst du am Rechner.
+- Test: `tests/test_ablage.py`, `test_7_oberflaeche_fuers_handy`.
+- Nicht geprüft: echtes iPhone (Kamera, Safari, „Zum Home-Bildschirm“), Windows-Firewall-Abfrage.
 - Grenze des Vertrauens: Wer Passwort und Ordner hat, kann mit eigenen Dateien Einträge auf allen Geräten ändern oder löschen. Die Tagessicherung jedes Geräts fängt das ab.
 ### (a) Standard: verschlüsselte Dateien im eigenen Cloud-Ordner
 Jedes Gerät legt seinen ganzen Stand als **eine** verschlüsselte Datei `abgleich-<Gerätekennung>.zsich` in denselben Ordner (iCloud Drive, Google Drive oder ein anderer Ordner, den die Person selbst synchronisiert) und liest die Dateien der anderen Geräte. Im verschlüsselten Inhalt steht seit 01.12.2026 auch das Feld `angaben` (Name des Geräts, Fassung, grob das Gerät), aus dem die Liste der Geräte entsteht; im Dateinamen steht davon nichts, eine Seriennummer oder IP-Adresse nie.
@@ -83,11 +152,28 @@ Seit 19.11.2026 gilt diese Freigabe nur in dem Netz, in dem die Person sie einsc
 - Koppeln ersetzt einen eigenen Server nicht: Gleicht das Gerät schon mit einem eigenen Server ab, lehnt die App den Code ab. Erst die Adresse des Servers leeren; „Abmelden“ allein reicht nicht, die Adresse bleibt stehen.
 - Vorher meldet sich das Gerät an jedem eingerichteten Ziel mit einem letzten Synchronisieren ab (höchstens 15 Sekunden); eine laufende Stempeluhr läuft auf den anderen Geräten weiter. „Werkseinstellungen“ löschen auch Passwort-Schlüssel, gemerkte Schlüssel, GitHub-Token, Server-Adresse samt Anmeldung und die Merklisten des Synchronisierens. Sie beenden eine laufende Kopplung und schließen die Ports 8793 und 8794. Nur die Gerätekennung bleibt.
 
-Eigener Server hinter dem Anmeldedienst (seit 18.11.2026): Adresse, Benutzername oder E-Mail-Adresse und Passwort einmal eintragen. Die App holt einen Geräte-Schlüssel (`POST /anmeldedienst/geraet`) und speichert nur ihn (`geraet.json`, nie in Export, Sicherung oder Koppel-Code); das Passwort wird verworfen. Das geht nur über https (ohne Schema nimmt die App https, http nur für 127.x). Der Schlüssel gilt nur für die Ablage; höchstens 10 Geräte je Person. „Abmelden“ löscht ihn am Gerät, „Angemeldete Geräte“ am Server meldet Geräte ab, ein neues Passwort meldet alle ab, eine Sperre löscht sie. Bei Anmelde-Fehlern wird die Wolke rot, die Automatik ruht bis zur neuen Anmeldung. Auch die Windows-App zeigt die Wolke. Reihenfolge: erst am Server ein Sync-Passwort festlegen (sonst nimmt er keine Sync-Dateien an, `sicherung.ABLAGE_OHNE_PASSWORT`), dann am Gerät dasselbe.
+Eigener Server hinter dem Anmeldedienst (seit 18.11.2026): Trage Adresse, Benutzername oder E-Mail-Adresse und Passwort einmal ein.
+- Die App holt einen Geräte-Schlüssel (`POST /anmeldedienst/geraet`) und speichert nur ihn. Er liegt in `geraet.json`, nie in Export, Sicherung oder Koppel-Code. Das Passwort wird verworfen.
+- Das geht nur über https. Ohne Schema nimmt die App https, http nur für 127.x.
+- Der Schlüssel gilt nur für die Ablage. Es gibt höchstens 10 Geräte je Person.
+- „Abmelden“ löscht den Schlüssel am Gerät. „Angemeldete Geräte“ am Server meldet Geräte ab. Ein neues Passwort meldet alle ab. Eine Sperre löscht sie.
+- Bei Anmelde-Fehlern wird die Wolke rot. Die Automatik ruht bis zur neuen Anmeldung. Auch die Windows-App zeigt die Wolke.
+- Reihenfolge: Lege erst am Server ein Sync-Passwort fest (sonst nimmt er keine Sync-Dateien an, `sicherung.ABLAGE_OHNE_PASSWORT`). Dann setze am Gerät dasselbe.
 
 ### Regeln des Zusammenführens
 Synchronisiert wird je Tag und je Einstellung (Jahr mit Anspruch, Übertrag und eigenen freien Tagen; Konto für Angesparten Urlaub; Regeln; Startstände; Familientage; Büro-Tage; die Abschnitte als Ganzes).
-Mit synchronisiert werden auch die eigenen Profile (seit 18.11.2026, Sync-Format 3, je Profil ein Satz: ein Gerät mit älterer Version bittet ums Aktualisieren). Seit 23.11.2026 wandern auch die Angaben der Unterschrift des Monatsnachweises (`nachweis_*`) und die Notiz-Vorlagen mit (Sync-Format 6; die Notiz-Vorlagen gibt es seit 26.11.2026 nicht mehr), dazu „Resturlaub behalten“ je Jahr, die Kappung der Gleitzeit mit der genehmigten Übernahme je Jahr, die Regel Zusatzurlaub (`zusatzurlaub_art`/`zusatzurlaub_tage`) und das Dienstverhältnis samt Eigener Frist (`dienstverhaeltnis`, `resturlaub_frist`, `resturlaub_ansparen`) (Sync-Format 7); seit 25.11.2026 auch die einzelnen Einträge je Tag (Sync-Format 8), seit 29.11.2026 die Regel „Urlaub bei Elternzeit kürzen“ (Sync-Format 9), seit 01.12.2026 die ignorierten Befunde von „Daten prüfen“ (Sync-Format 10), seit 02.12.2026 „Pause von Hand ausdrücklich 0“ je Eintrag (Sync-Format 11), seit 09.12.2026 die Dienstbefreiung als ganzer Tag und in Stunden (Sync-Format 12; Dateien bis Format 11 ohne das Feld gelten weiter, befreit 0), seit 16.12.2026 die laufende Stempeluhr samt „Weiter“ nach einer Pause (Sync-Format 13; liefen auf zwei Geräten Uhren, gilt das frühere Kommen, die andere nennen Daten prüfen und Zu tun), im selben Format auch „Später“ und „Nicht mehr zeigen“ der Karte „Zu tun“ (vorher nur je Gerät). Ein Gerät mit älterer Version meldet „bitte aktualisieren“. Nicht synchronisiert werden die Anordnung des Live-Stands, das Aussehen (Design, Farbe) und das Ausblenden von Profilen. Sie gelten je Gerät.
+Mit synchronisiert werden auch die eigenen Profile und weitere Einstellungen. Das Format ist im Lauf der Zeit gewachsen:
+- seit 18.11.2026 Sync-Format 3: die eigenen Profile, je Profil ein Satz,
+- seit 23.11.2026 Sync-Format 6: die Angaben der Unterschrift des Monatsnachweises (`nachweis_*`) und die Notiz-Vorlagen (die gibt es seit 26.11.2026 nicht mehr),
+- Sync-Format 7: „Resturlaub behalten“ je Jahr, die Kappung der Gleitzeit mit der genehmigten Übernahme je Jahr, die Regel Zusatzurlaub (`zusatzurlaub_art`/`zusatzurlaub_tage`) und das Dienstverhältnis samt Eigener Frist (`dienstverhaeltnis`, `resturlaub_frist`, `resturlaub_ansparen`),
+- seit 25.11.2026 Sync-Format 8: die einzelnen Einträge je Tag,
+- seit 29.11.2026 Sync-Format 9: die Regel „Urlaub bei Elternzeit kürzen“,
+- seit 01.12.2026 Sync-Format 10: die ignorierten Befunde von „Daten prüfen“,
+- seit 02.12.2026 Sync-Format 11: „Pause von Hand ausdrücklich 0“ je Eintrag,
+- seit 09.12.2026 Sync-Format 12: die Dienstbefreiung als ganzer Tag und in Stunden (Dateien bis Format 11 ohne das Feld gelten weiter, befreit 0),
+- seit 16.12.2026 Sync-Format 13: die laufende Stempeluhr samt „Weiter“ nach einer Pause. Liefen auf zwei Geräten Uhren, gilt das frühere Kommen. Die andere nennen „Daten prüfen“ und „Zu tun“. Im selben Format wandern auch „Später“ und „Nicht mehr zeigen“ der Kachel „Zu tun“ mit (vorher nur je Gerät).
+
+Ein Gerät mit älterer Version meldet „bitte aktualisieren“. Nicht synchronisiert werden die Anordnung des Live-Stands, das Aussehen (Design, Farbe) und das Ausblenden von Profilen. Sie gelten je Gerät.
 
 1. Jeder Eintrag trägt die Zeit der letzten Änderung (Weltzeit), das Gerät und eine **Fassung**: je Gerät ein Zähler, der bei jeder Änderung auf diesem Gerät um eins steigt (Tabelle `stand` in der Datenbank).
 2. Kennt ein Eintrag alle Änderungen des anderen (seine Zähler sind überall mindestens so hoch), ist er die spätere Änderung und **gewinnt**. Das gilt auch, wenn die Uhr eines Geräts falsch geht.
@@ -109,20 +195,51 @@ Mit synchronisiert werden auch die eigenen Profile (seit 18.11.2026, Sync-Format
 
 ## Oberfläche (Stand 20.11.2026, Nachträge bis 30.11.2026)
 
-Die Windows-App zeigt dieselbe Oberfläche wie die Web-Fassung, im Stil Glas, Farbmodus ab Werk Automatisch (folgt dem System, seit 05.12.2026), wählbar Hell, Dunkel oder Automatisch, 6 Akzentfarben, dazu Glaseffekt (An ab Werk, Aus) und Hintergrund (Aurora ab Werk, Verlauf, Uni), beides nur auf dem Gerät: acht Bereiche mit Reitern (Seitenleiste; im schmalen Fenster die Tableiste unten, die übrigen Bereiche hinter „Menü“ oben). Seit 23.11.2026 steht das „?“ zur Hilfe der offenen Seite als rundes Symbol oben; seit 29.11.2026 stehen dort Hilfe, Suche, Synchronisieren, Hell/Dunkel und Heute in dieser Folge, und die aktive Seite trägt in Seitenleiste und Tableiste eine in der Akzentfarbe getönte Pille (Stand 30.11.2026). Auf dem Live-Stand stehen unter der Karte „Heute“ ab Werk die Kacheln „Heute“ und „Diese Woche“, dann Gleitzeit, Zu tun und die Quoten (Stand 30.11.2026, `UEBERSICHT_KACHELN`); kleine Kacheln stehen zu zweit nebeneinander, und das Band der laufenden Stempeluhr fehlt dort. Seit 16.12.2026 stehen rote und gelbe Einträge von „Zu tun“ direkt unter der Karte Heute, die übrigen als Karte „Hinweise“; die Karte Heute zeigt die Notiz zum Tag. „App prüfen“ rechnet auch hier den Prüfdatensatz. Neu sind unter anderem das Raster im Monat, das Blatt zum Bearbeiten des Tages, die Leiste „Rückgängig“, der Monatsnachweis, „Daten prüfen“ und „App prüfen“ (Seite Sicherung) und die geführte Einrichtung des Synchronisierens. Seit 16.12.2026 ist der Monatsnachweis ab Werk nur im Profil „Nur Büro“ an; sonst unter Einstellungen → Module und Profile einschalten. Beim Update schaltet die App ihn einmal aus, außer bei „Nur Büro“ oder „kein Homeoffice“. Seit 26.11.2026 hat die Stempeluhr die Knöpfe „Pause“ und „Weiter“, und Zeit außerhalb der Regelarbeitszeit oder über der Tagesgrenze zählt als Kappzeit (Seite Tag, Monatsnachweis, CSV; einstellbar unter Einstellungen → Arbeitszeit und Regeln). Beschreibung: README, Abschnitt „Bedienung“. Am Rechner: K = Kommen, G = Gehen, P = Pause/Weiter, ? = Liste der Kürzel; abschaltbar unter Einstellungen → Aussehen → Tastenkürzel.
+Die Windows-App zeigt dieselbe Oberfläche wie die Web-Fassung, im Stil Glas.
+- Farbmodus: ab Werk Automatisch (folgt dem System, seit 05.12.2026). Wählbar sind Hell, Dunkel oder Automatisch.
+- Dazu kommen 6 Akzentfarben, der Glaseffekt (An ab Werk, Aus) und der Hintergrund (Aurora ab Werk, Verlauf, Uni). Beides gilt nur auf dem Gerät.
+- Es gibt acht Bereiche mit Reitern: in der Seitenleiste, im schmalen Fenster in der Tableiste unten. Die übrigen Bereiche stehen hinter „Menü“ oben.
+- Seit 23.11.2026 steht das „?“ zur Hilfe der offenen Seite als rundes Symbol oben. Seit 29.11.2026 stehen dort Hilfe, Suche, Synchronisieren, Hell/Dunkel und Heute in dieser Folge. Die aktive Seite trägt in Seitenleiste und Tableiste eine in der Akzentfarbe getönte Pille (Stand 30.11.2026).
+- Auf dem Live-Stand stehen unter der Hauptkachel ab Werk die Kacheln „Heute“ und „Diese Woche“, dann Gleitzeit, Zu tun und die Quoten (Stand 30.11.2026, `UEBERSICHT_KACHELN`). Kleine Kacheln stehen zu zweit nebeneinander. Das Band der laufenden Stempeluhr fehlt dort.
+- Seit 16.12.2026 stehen rote und gelbe Einträge von „Zu tun“ direkt unter der Hauptkachel, die übrigen als Kachel „Hinweise“. Die Hauptkachel zeigt mit dem Knopf „Notiz“ die Notiz von heute.
+- „App prüfen“ rechnet auch hier den Prüfdatensatz.
+- Neu sind unter anderem das Raster im Monat, das Blatt zum Bearbeiten des Tages, die Leiste „Rückgängig“, der Monatsnachweis, „Daten prüfen“ und „App prüfen“ (Seite Sicherung) und die geführte Einrichtung des Synchronisierens.
+- Seit 16.12.2026 ist der Monatsnachweis ab Werk nur im Profil „Nur Büro“ an. Sonst schaltest du ihn unter *Einstellungen → Module und Profile* ein. Beim Update schaltet die App ihn einmal aus, außer bei „Nur Büro“ oder „kein Homeoffice“.
+- Seit 26.11.2026 hat die Stempeluhr die Knöpfe „Pause“ und „Weiter“. Zeit außerhalb der Regelarbeitszeit oder über der Tagesgrenze zählt als Kappzeit (Seite Tag, Monatsnachweis, CSV). Du stellst das unter *Einstellungen → Arbeitszeit und Regeln* ein.
+- Beschreibung: README, Abschnitt „Bedienung“.
+- Am Rechner: K = Kommen, G = Gehen, P = Pause/Weiter, ? = Liste der Kürzel. Abschaltbar unter *Einstellungen → Aussehen → Tastenkürzel*.
 
-Seit 05.12.2026: Die Symbole oben stehen an festen Plätzen (Hilfe, Suche, Synchronisieren, Hell/Dunkel, Heute, Menü), je Seite fällt keines weg. Die Karte Heute hat bei laufender Uhr einen Knopf „Pause“. Die Seite Tag zeigt an Tagen mit Uhrzeiten eine Leiste über die Regelarbeitszeit und darunter, woraus die Pause besteht. Mehrere Kranktage am Stück trägt „Krank eintragen“ ein (Seite Krankmeldungen), „Urlaub planen“ steht in der Karte Erholungsurlaub, und die Karte „Brückentage“ zeigt für das gewählte Jahr die 3 besten Vorschläge, die übrigen unter „Alle Vorschläge“. Urlaub und Sondertage öffnen im laufenden Jahr. Rückfragen nennen auf beiden Knöpfen, was passiert („Änderungen verwerfen“, „Weiter bearbeiten“); Schließen verwirft nie ungefragt. Schalter haben eine Trefferfläche von mindestens 44 px, und eine abgelehnte Eingabe zeigt den Fehler am Feld.
+Seit 05.12.2026: Die Symbole oben stehen an festen Plätzen (Hilfe, Suche, Synchronisieren, Hell/Dunkel, Heute, Menü), je Seite fällt keines weg. Die Hauptkachel hat bei laufender Uhr einen Knopf „Pause“. Die Seite Tag zeigt an Tagen mit Uhrzeiten eine Leiste über die Regelarbeitszeit und darunter, woraus die Pause besteht. Mehrere Kranktage am Stück trägt „Krank eintragen“ ein (Seite Krankmeldungen), „Urlaub planen“ steht in der Kachel Erholungsurlaub, und die Kachel „Brückentage“ zeigt für das gewählte Jahr die 3 besten Vorschläge, die übrigen unter „Alle Vorschläge“. Urlaub und Sondertage öffnen im laufenden Jahr. Rückfragen nennen auf beiden Knöpfen, was passiert („Änderungen verwerfen“, „Weiter bearbeiten“); Schließen verwirft nie ungefragt. Schalter haben eine Trefferfläche von mindestens 44 px, und eine abgelehnte Eingabe zeigt den Fehler am Feld.
 
 Seit 09.12.2026 (D12) fehlt das „?“ oben, und die Folgen der Symbole vom 29.11. und 05.12.2026 gelten nicht mehr. Am Handy stehen oben rechts Suche, Synchronisieren und Menü; die Hilfe zur Seite steht im Menü unter „Hilfe zu …“. Am Rechner stehen oben rechts Suche, Synchronisieren, Hell/Dunkel und Heute; Hilfe und Abmelden stehen in der Seitenleiste, die Hilfe öffnet den Abschnitt zur gezeigten Seite.
 
-Seit 29.11.2026 (Debugging): **Erholungsurlaub** und **Angesparter Urlaub** sind getrennte Konten; bei „Urlaub planen“ teilt das Feld „Davon Angesparter Urlaub“ einen Antrag auf beide (nur mit dem Modul und einem freien Konto). In einem Elternzeit-Abschnitt (0 Std.) lässt sich kein Urlaub mehr eintragen; ältere solche Einträge und alte Urlaubstage an Nicht-Werktagen zählen nicht mehr, bleiben stehen und zeigen einen Hinweis („Zählt nicht: …. Bitte ändern oder leeren.“). Der Schalter „Urlaub bei Elternzeit kürzen (§ 17 BEEG)“ (Einstellungen → Arbeitszeit und Regeln, ab Werk aus) kürzt nur den Erholungsurlaub, je vollem Monat um 1/12, auf ganze Tage aufgerundet. Das Fehlerprotokoll (Einstellungen → Über die App) zeigt die letzten 50 Fehler nur dieses Geräts, ohne Zeiten, Daten, Pfade und Adressen; die App sendet nichts. Der Papierkorb nennt je Eintrag „wird am … entfernt“, nach der Nachtsicherung verdichtet die App die Datenbank. Die Hilfe beginnt mit „Häufige Fragen“ und hat ein Suchfeld. Am Rechner öffnen K, G und P die Stempeluhr für Kommen, Gehen und Pause (nach einer Pause: Weiter, gebucht wird mit Enter), ? zeigt die Kürzel (abschaltbar unter Einstellungen → Aussehen); die Stempel-Taste macht in einer Pause von heute „Weiter“.
+Seit 29.11.2026 (Debugging):
+- **Erholungsurlaub** und **Angesparter Urlaub** sind getrennte Konten. Bei „Urlaub planen“ teilt das Feld „Davon Angesparter Urlaub“ einen Antrag auf beide (nur mit dem Modul und einem freien Konto).
+- In einem Elternzeit-Abschnitt (0 Std.) lässt sich kein Urlaub mehr eintragen. Ältere solche Einträge und alte Urlaubstage an Nicht-Werktagen zählen nicht mehr. Sie bleiben stehen und zeigen einen Hinweis („Zählt nicht: …. Bitte ändern oder leeren.“).
+- Der Schalter „Urlaub bei Elternzeit kürzen (§ 17 BEEG)“ (*Einstellungen → Arbeitszeit und Regeln*, ab Werk aus) kürzt nur den Erholungsurlaub, je vollem Monat um 1/12, auf ganze Tage aufgerundet.
+- Das Fehlerprotokoll (*Einstellungen → Über die App*) zeigt die letzten 50 Fehler nur dieses Geräts, ohne Zeiten, Daten, Pfade und Adressen. Die App sendet nichts.
+- Der Papierkorb nennt je Eintrag „wird am … entfernt“. Nach der Nachtsicherung verdichtet die App die Datenbank.
+- Die Hilfe beginnt mit „Häufige Fragen“ und hat ein Suchfeld.
+- Am Rechner öffnen K, G und P die Stempeluhr für Kommen, Gehen und Pause. Nach einer Pause heißt es Weiter, gebucht wird mit Enter. ? zeigt die Kürzel (abschaltbar unter *Einstellungen → Aussehen*). Die Stempel-Taste macht in einer Pause von heute „Weiter“.
 
 ## Sicherheit der lokalen Fassungen
 - Dienst nur auf `127.0.0.1`, Host-Prüfung über `HO_HOSTS`, Schreibzugriffe nur mit JSON-Kopf und von der eigenen Seite, strenge Content-Security-Policy: alles wie in der Web-App.
-- **Zugangsgeheimnis je Start (seit 20261116.0120):** Im eigenen Gerät erreicht jedes Programm den Port. Deshalb erzeugt der Starter bei jedem Start ein zufälliges Geheimnis (256 Bit). Das eigene Fenster bekommt über die Einstiegsadresse `/?z=…` nur einen Einmal-Token (HMAC mit dem Geheimnis, gilt 120 Sekunden und einmal, seit 16.12.2026; `app/daten/einmal.py`), nie das Geheimnis selbst; so steht es nicht in der Befehlszeile des Browsers. Der Dienst setzt daraufhin ein Cookie (`HttpOnly`, `SameSite=Strict`) und leitet auf `/` um. Ohne das Cookie antwortet der Dienst auf alles mit 403, auch auf die Oberfläche. Für den zweiten Start steht das Geheimnis in `laeuft.json` im Datenordner. Wer diese Datei lesen darf, darf auch die Datenbank daneben lesen. Unter Android setzt die Hülle das Cookie direkt im WebView.
+- **Zugangsgeheimnis je Start (seit 20261116.0120):** Im eigenen Gerät erreicht jedes Programm den Port. Deshalb erzeugt der Starter bei jedem Start ein zufälliges Geheimnis (256 Bit).
+  - Das eigene Fenster bekommt über die Einstiegsadresse `/?z=…` nur einen Einmal-Token, nie das Geheimnis selbst. Der Token ist ein HMAC mit dem Geheimnis, gilt 120 Sekunden und einmal (seit 16.12.2026; `app/daten/einmal.py`). So steht das Geheimnis nicht in der Befehlszeile des Browsers.
+  - Der Dienst setzt daraufhin ein Cookie (`HttpOnly`, `SameSite=Strict`) und leitet auf `/` um.
+  - Ohne das Cookie antwortet der Dienst auf alles mit 403, auch auf die Oberfläche.
+  - Für den zweiten Start steht das Geheimnis in `laeuft.json` im Datenordner. Wer diese Datei lesen darf, darf auch die Datenbank daneben lesen.
+  - Unter Android setzt die Hülle das Cookie direkt im WebView.
 - Unter Windows teilt sich der Dienst seinen Port nicht mit anderen Programmen (seit 20261116.0081).
 - Der Ordner für das Synchronisieren lässt sich nur in der Windows-App über die Oberfläche setzen und muss ein vorhandener Ordner mit ganzem Pfad sein.
-- Keine Telemetrie, keine Verbindung nach außen außer den Sync-Wegen, die die Person selbst einrichtet (eigener Server, eigenes GitHub-Repo, Freigabe im eigenen Netz) und dem Update: alle 30 Tage (mit „Updates automatisch installieren“ täglich; nach einer Fehlantwort am nächsten Tag erneut) eine Abfrage der Release-Schnittstelle von GitHub (nur `GET`). Ist eine neuere Version da, lädt die App die Datei `Zeiterfassung-Windows.zip` samt Signatur still nach `<Datenordner>\update` (nur von `github.com` und GitHubs Datei-Servern, höchstens 64 MB), prüft Größe, SHA-256 und Ed25519-Signatur (fest eingebauter Release-Schlüssel oder Notfall-Schlüssel, siehe ENTWICKLER „Schlüsselwechsel des Selbst-Updates“) und tauscht den App-Ordner beim nächsten Start (`Zeiterfassung.exe --tauschen`; die alte Fassung bleibt als `Zeiterfassung.alt`, startet die neue nicht, kehrt die App zurück). Ist der App-Ordner nicht beschreibbar, bleibt es beim Link „Jetzt aktualisieren“. Die Datenbank liegt außerhalb des App-Ordners und bleibt unberührt. Ab Werk an, abschaltbar unter Einstellungen → Über die App (`app/daten/update.py`).
+- Keine Telemetrie, keine Verbindung nach außen außer den Sync-Wegen, die die Person selbst einrichtet (eigener Server, eigenes GitHub-Repo, Freigabe im eigenen Netz) und dem Update.
+  - Update-Abfrage: alle 30 Tage (mit „Updates automatisch installieren“ täglich; nach einer Fehlantwort am nächsten Tag erneut) eine Abfrage der Release-Schnittstelle von GitHub (nur `GET`).
+  - Ist eine neuere Version da, lädt die App die Datei `Zeiterfassung-Windows.zip` samt Signatur still nach `<Datenordner>\update`. Sie lädt nur von `github.com` und GitHubs Datei-Servern, höchstens 64 MB.
+  - Sie prüft Größe, SHA-256 und Ed25519-Signatur (fest eingebauter Release-Schlüssel oder Notfall-Schlüssel, siehe ENTWICKLER „Schlüsselwechsel des Selbst-Updates“).
+  - Sie tauscht den App-Ordner beim nächsten Start (`Zeiterfassung.exe --tauschen`). Die alte Fassung bleibt als `Zeiterfassung.alt`. Startet die neue nicht, kehrt die App zurück.
+  - Ist der App-Ordner nicht beschreibbar, bleibt es beim Link „Jetzt aktualisieren“.
+  - Die Datenbank liegt außerhalb des App-Ordners und bleibt unberührt.
+  - Ab Werk an, abschaltbar unter *Einstellungen → Über die App* (`app/daten/update.py`).
 
 ## Bauen und Stand
 
@@ -140,7 +257,7 @@ Geprüft am 16.11.2026 unter Windows 11 mit der gebauten Fassung aus einem kopie
 
 - Start per Programmdatei (Dienst bereit nach 3,4 s beim ersten Start), eigenes Edge-Fenster.
 - Alle Hauptseiten, Speichern eines Tages, PDF.
-- Seite „Synchronisieren“ sichtbar und die verschlüsselte Sicherung (Karte „Sichern“, `.zsich`) nicht.
+- Seite „Synchronisieren“ sichtbar und die verschlüsselte Sicherung (Kachel „Sichern“, `.zsich`) nicht.
 - Fremde Host-Angabe abgelehnt (421).
 - Zweiter Start öffnet nur ein weiteres Fenster (kein zweiter Dienst).
 - Nach dem Schließen des letzten Fensters endet der Dienst und `laeuft.json` ist weg.

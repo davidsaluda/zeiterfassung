@@ -238,9 +238,9 @@ class HilfeUndDoku(unittest.TestCase):
 
     @NUR_QUELLPROJEKT
     def test_readme(self):
-        """README nennt die Notiz in der Karte Heute."""
+        """README nennt die Notiz in der Hauptkachel."""
         with open(os.path.join(HIER, "..", "README.md"), encoding="utf-8") as f:
-            self.assertRegex(f.read(), r"Notiz[^\n]*Karte „?Heute")
+            self.assertRegex(f.read(), r"Notiz[^\n]*Hauptkachel")
 
 
 if __name__ == "__main__":

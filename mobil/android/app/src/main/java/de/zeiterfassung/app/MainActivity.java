@@ -24,6 +24,7 @@ import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -84,6 +85,8 @@ public class MainActivity extends Activity {
     static final int LOKALES_NETZ_AB = 37;
     private PermissionRequest kameraAnfrage;
     static final String EINSTELLUNGEN = "huelle", ORDNER = "ordner";
+    /** Zuletzt von der Seite gemeldetes Thema (true = dunkel), damit Ladeseite und Fenstergrund beim nächsten Start nicht nach dem Gerät aufblitzen. */
+    static final String THEMA_DUNKEL = "thema_dunkel";
     /** Merker: eine erste Ordnerwahl, die Python noch nicht bekommen hat. Übersteht ein Prozess-Ende während der Auswahl; dann bekäme starten
      *  den Ordner direkt, und ziel_setzen sähe keine neue Wahl (die Automatik bliebe aus). */
     static final String ORDNER_NEU = "ordner_neu";
@@ -111,7 +114,8 @@ public class MainActivity extends Activity {
     private volatile PyObject start;                    // erst gesetzt, wenn der Dienst läuft; bis dahin übernimmt der Start-Faden die Ordnerwahl
     private String kurzbefehlOffen;                     // wartet auf die geladene Seite; immer eine Konstante aus KURZBEFEHLE
     private boolean seiteGeladen;
-    private boolean verlaufGeleert;                    // die Ladeseite fällt einmal aus dem Verlauf, sobald die eigene Seite steht
+    private boolean seiteGemeldet;                     // „Seite geladen“ steht nur einmal im Log
+    private boolean verlaufGeleert;                    // die Ladeseite fällt einmal aus dem Verlauf, beim ersten Eintrag der eigenen Seite
     /** Zwei Abstürze des Renderers binnen dieser Zeit gelten als Schleife: dann Meldung statt erneutem Neuaufbau (ms). */
     static final long RENDERER_SCHLEIFE_MS = 60_000;
     private static long letzterRendererAbsturz = -RENDERER_SCHLEIFE_MS;   // statisch: recreate() baut eine neue Activity
@@ -122,8 +126,8 @@ public class MainActivity extends Activity {
     private volatile int randOben, randUnten;          // Ränder der Leisten in CSS-Pixeln (ab Android 15), für jede neu geladene Seite; die Brücke liest sie in ihrem Faden
     private int fensterNacht;                          // Nachtmaske (uiMode), für die die Fensterwerte zuletzt galten
     private Object zurueck;                            // ab Android 13: OnBackInvokedCallback, nur angemeldet, solange der WebView zurück kann (sonst null)
-    /** Feste Ladeseite bis zur Bereitschaft des Dienstes; %s ist nur der Text aus strings.xml. Hell oder dunkel wie das Gerät. */
-    private static final String LADESEITE = "<!doctype html><meta name=\"color-scheme\" content=\"light dark\">"
+    /** Feste Ladeseite bis zur Bereitschaft des Dienstes; das erste %s ist das Farbschema (farbschema), das zweite nur der Text aus strings.xml. */
+    private static final String LADESEITE = "<!doctype html><meta name=\"color-scheme\" content=\"%s\">"
             + "<meta name=\"viewport\" content=\"width=device-width\"><body style=\"font:16px sans-serif;display:grid;place-items:center;height:90vh\">%s";
 
     /** Baut den WebView und zeigt sofort die Ladeseite. Der Start-Faden packt die Oberfläche aus (nur nach einer Installation), startet Python
@@ -146,7 +150,12 @@ public class MainActivity extends Activity {
         setContentView(mitRand(web));
         einrichten();
         Update.anzeigen(this);
-        web.loadDataWithBaseURL(null, String.format(LADESEITE, getString(R.string.startet)), "text/html", "UTF-8", null);
+        Boolean gemerkt = gemerktesThema();
+        if (gemerkt != null) {                             // die Wahl in der App gilt schon vor der ersten Meldung der Seite
+            seitenDunkel = gemerkt;
+            leistenNachThema(gemerkt);
+        }
+        web.loadDataWithBaseURL(null, String.format(LADESEITE, farbschema(gemerkt), getString(R.string.startet)), "text/html", "UTF-8", null);
         if (zustand == null) {
             kurzbefehlMerken(getIntent());
         }
@@ -346,19 +355,23 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String adresse) {
                 seiteGeladen = !eigeneAdresse.isEmpty() && adresse.startsWith(eigeneAdresse);
-                if (seiteGeladen && !verlaufGeleert) {
+                if (seiteGeladen && !seiteGemeldet) {
                     Log.i(TAG, "Seite geladen");
-                    v.clearHistory();
-                    verlaufGeleert = true;
-                    zurueckAktualisieren();
+                    seiteGemeldet = true;
                 }
                 randAnSeite();                          // jede geladene Seite beginnt ohne die Variablen
                 kurzbefehlAusfuehren();
             }
 
-            /** Jeder neue Eintrag im Verlauf (auch Wechsel der Ansicht in der Seite) entscheidet neu, wer die Zurück-Geste bekommt. */
+            /** Jeder neue Eintrag im Verlauf (auch Wechsel der Ansicht in der Seite) entscheidet neu, wer die Zurück-Geste bekommt.
+             *  Der erste Eintrag der eigenen Seite löscht die Ladeseite davor, bevor ein Skript der Seite pushState aufrufen kann. Früher geschah das
+             *  in onPageFinished, also erst nach dem Laden: Ein schon geöffnetes Menü verlor dabei die Seite darunter, Zurück schloss die App (Fund 17.12.2026). */
             @Override
             public void doUpdateVisitedHistory(WebView v, String adresse, boolean neuLaden) {
+                if (!verlaufGeleert && !eigeneAdresse.isEmpty() && adresse.startsWith(eigeneAdresse)) {
+                    v.clearHistory();
+                    verlaufGeleert = true;
+                }
                 zurueckAktualisieren();
             }
 
@@ -518,6 +531,7 @@ public class MainActivity extends Activity {
                     }
                     seitenDunkel = dunkel;
                     leistenNachThema(dunkel);
+                    getSharedPreferences(EINSTELLUNGEN, MODE_PRIVATE).edit().putBoolean(THEMA_DUNKEL, dunkel).apply();
                 });
             }
 
@@ -723,6 +737,20 @@ public class MainActivity extends Activity {
         }
         web.evaluateJavascript("var d=document.documentElement;if(d){d.style.setProperty(\"--rand-oben\",\"" + randOben + "px\");"   // vor dem Laden (about:blank) gibt es kein documentElement
                 + "d.style.setProperty(\"--rand-unten\",\"" + randUnten + "px\")}", null);
+    }
+
+    /** Zuletzt von der Seite gemeldetes Thema aus den Einstellungen der Hülle.
+     *  @return true für dunkel, false für hell, null vor der ersten Meldung (dann gilt das Gerät) */
+    private Boolean gemerktesThema() {
+        SharedPreferences e = getSharedPreferences(EINSTELLUNGEN, MODE_PRIVATE);
+        return e.contains(THEMA_DUNKEL) ? e.getBoolean(THEMA_DUNKEL, false) : null;
+    }
+
+    /** Farbschema der Ladeseite nach der gemerkten Wahl.
+     *  @param dunkel gemerktes Thema oder null
+     *  @return „dark“, „light“ oder ohne Wahl „light dark“ (wie das Gerät) */
+    private String farbschema(Boolean dunkel) {
+        return dunkel == null ? "light dark" : dunkel ? "dark" : "light";
     }
 
     /** Ab Android 15: Symbole von Status- und Navigationsleiste und Fenstergrund (Seitenstreifen im Querformat, Neuaufbau) nach dem Thema der Seite,
@@ -1093,10 +1121,10 @@ public class MainActivity extends Activity {
             return;                                       // bis Android 12 gilt onBackPressed
         }
         android.window.OnBackInvokedDispatcher verteiler = getOnBackInvokedDispatcher();
-        boolean kann = web != null && web.canGoBack();   // ohne WebView (Renderer-Schleife, Meldung) gehört die Geste wieder Android
+        boolean kann = kannZurueck();
         if (kann && zurueck == null) {
             android.window.OnBackInvokedCallback schritt = () -> {
-                if (web != null && web.canGoBack()) {
+                if (kannZurueck()) {
                     web.goBack();
                 }
                 zurueckAktualisieren();
@@ -1109,10 +1137,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Kann der WebView auf eine eigene Seite zurück? Die Ladeseite zählt nie, auch wenn sie noch im Verlauf stünde (doUpdateVisitedHistory
+     *  löscht sie): Zurück verlässt dort die App, statt auf „Zeiterfassung startet …“ zu führen. Ohne WebView (Renderer-Schleife, Meldung) oder vor dem Start des Dienstes gehört Zurück Android. */
+    private boolean kannZurueck() {
+        if (web == null || eigeneAdresse.isEmpty()) {
+            return false;
+        }
+        WebBackForwardList verlauf = web.copyBackForwardList();
+        int vorher = verlauf.getCurrentIndex() - 1;
+        return vorher >= 0 && String.valueOf(verlauf.getItemAtIndex(vorher).getUrl()).startsWith(eigeneAdresse);
+    }
+
     /** Zurück-Taste bis Android 12: erst im WebView zurück, sonst die App verlassen. */
     @Override
     public void onBackPressed() {
-        if (web != null && web.canGoBack()) {             // ohne WebView (zu alt) steht nur die Meldung
+        if (kannZurueck()) {
             web.goBack();
         } else {
             super.onBackPressed();

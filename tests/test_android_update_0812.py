@@ -390,9 +390,9 @@ class FundLebenszyklus(unittest.TestCase):
         startFehlerZeigen meldet sie ab, zurueckAktualisieren und die Geste prüfen auf null."""
         self.assertIn("zurueckAktualisieren()", _rumpf(self.haupt, "private void startFehlerZeigen() {"))
         rumpf = _rumpf(self.haupt, "private void zurueckAktualisieren() {")
-        self.assertIn("boolean kann = web != null && web.canGoBack();", rumpf)
-        self.assertIn("if (web != null && web.canGoBack())", rumpf)
-        self.assertEqual(rumpf.count("canGoBack()"), 2)
+        self.assertIn("boolean kann = kannZurueck();", rumpf)
+        self.assertIn("if (kannZurueck())", rumpf)
+        self.assertIn("if (web == null || eigeneAdresse.isEmpty()) {", _rumpf(self.haupt, "private boolean kannZurueck() {"))
 
     def test_renderer_ende(self):
         rumpf = _block(self.haupt, "public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail grund) {")

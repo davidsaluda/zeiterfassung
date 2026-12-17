@@ -193,10 +193,12 @@ class U16TexteDienstbefreiung(unittest.TestCase):
         return next(z for z in web("seiten", "hilfe.js").splitlines() if z.lstrip().startswith("dienstbefreiung: {"))
 
     def test_hilfe(self):
+        """Die Hilfe nennt Feuerwehr, Ehrenamt und Behördengang; seit 17.12.2026 (Stilblatt) keinen Arzttermin mehr."""
         text = self._hilfe_eintrag()
-        for b in self.BEISPIELE + ("Arzttermin",):
+        for b in self.BEISPIELE:
             with self.subTest(b=b):
                 self.assertIn(b, text)
+        self.assertNotIn("Arzttermin", text)
 
     def test_hilfe_regel_unveraendert_genannt(self):
         """Der Hinweis auf die Grenze bleibt (Zählregel unverändert)."""
@@ -206,9 +208,10 @@ class U16TexteDienstbefreiung(unittest.TestCase):
     def test_sondertage_karte(self):
         js = web("seiten", "sondertage.js")
         zeile = next(z for z in js.splitlines() if "BEFREIT_NAME" in z and "Stunden" in z and "hinweis" in z)
-        for b in ("Arzttermin", "Feuerwehr", "Ehrenamt"):
+        for b in ("Feuerwehreinsatz", "Ehrenamt"):          # Stilblatt 17.12.2026: Feuerwehreinsatz statt Arzttermin
             with self.subTest(b=b):
                 self.assertIn(b, zeile)
+        self.assertNotIn("Arzttermin", zeile)
 
     @NUR_QUELLPROJEKT
     def test_readme(self):
@@ -440,11 +443,11 @@ class NacharbeitR3Texte(unittest.TestCase):
         self.assertNotIn("Papierkorb des Servers", web("seiten", "hilfe.js"))   # Hilfe „Personen verwalten“ nennt denselben Namen
 
     def test_hilfe_link_auch_nach_loeschen(self):
-        self.assertIn("nach dem Leeren oder Löschen bringt dich „Papierkorb öffnen“ in der Leiste unten direkt dorthin", web("seiten", "hilfe.js"))
+        self.assertIn("Nach dem Leeren oder Löschen bringt dich „Papierkorb öffnen“ in der Leiste unten direkt dorthin", web("seiten", "hilfe.js"))
 
     def test_hilfe_einsatz_arbeitsende_eindeutig(self):
         js = web("seiten", "hilfe.js")
-        self.assertIn("Gehst du erst um 17:00, hast du 6:00 gearbeitet; von der Dienstbefreiung zählen dann nur 2:00 bis zum Tagessoll, die dritte Stunde des Einsatzes nicht.", js)
+        self.assertIn("Gehst du erst um 17:00, hast du 6:00 Std. gearbeitet.</li><li>Von der Dienstbefreiung zählen dann nur 2:00 Std. bis zum Tagessoll, die dritte Stunde des Einsatzes nicht.", js)
         self.assertNotIn("Arbeitest du nach dem Einsatz", js)
 
     def test_kappung_kachel_passt_auch_bei_null(self):
@@ -457,7 +460,7 @@ class NacharbeitR3Texte(unittest.TestCase):
         self.assertIn("auch keine Vorschau, keine Demo und kein Fork mit Pages. Grund: Alle Pages-Seiten eines Kontos laufen unter derselben Adresse "
                       "`<Konto>.github.io` (gleicher Ursprung) und teilen sich den Speicher im Browser (IndexedDB). Dort liegen Datenbank, Sync-Schlüssel und GitHub-Token.", md)
         self.assertNotIn("<konto>", md)
-        self.assertIn("; bei „Heute“ und „Heute eintragen“ steht das Kürzel im Hinweis an der Schaltfläche", md)
+        self.assertIn("; bei „Heute“ und „Heute eintragen“ steht das Kürzel im Hinweis am Knopf", md)
         self.assertNotIn("die Knöpfe nennen sie im Hinweistext", md)
 
     @NUR_QUELLPROJEKT

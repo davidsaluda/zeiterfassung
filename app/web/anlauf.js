@@ -52,17 +52,17 @@ try { const m = sessionStorage.getItem(EIGEN + "ho_meldung"); if (m) { sessionSt
 
 
 document.addEventListener("click", async ev => {
-  const a = ev.target.closest && ev.target.closest("a.btn[href^='api/']"), ziel = a ? a.getAttribute("href").split("?")[0] : "";   // ohne Abfrage (Monatsnachweis ?name=…)
+  const a = ev.target.closest && ev.target.closest("a[href^='api/']"), ziel = a ? a.getAttribute("href").split("?")[0] : "";   // ohne Abfrage (Monatsnachweis ?name=…); auch Textlinks (Monatsübersicht als PDF), sonst öffnet die App am iPhone die Datei ohne Weg zurück
   if (a && (a.id === "sich-dl" || a.id === "hs-dl")) handGesichert();   // Sicherung von Hand (Herunterladen oder Teilen): Zeitpunkt merken
-  if (a && /\.pdf$/i.test(ziel) && !(teilenAn() && teilenMoeglich())) {
+  if (!a || /[?&]ansehen=1/.test(a.getAttribute("href")) || !/(\.(pdf|docx|xlsx|csv|json|ics|db|zsich)|api\/sicherung|api\/abgleich\/datei)$/i.test(ziel)) return;   // „ansehen“: Kalender öffnen statt laden (wie bisher)
+  if (alsApp() && !teilenMoeglich()) {                               // App-Ansicht ohne Teilen-Menü: nicht in die Datei hineinlaufen (auch PDF: pdfSpeichern fiele auf location.href zurück)
     ev.preventDefault();
-    await pdfKlick(a.getAttribute("href"));
+    toast(MELDUNG_APP_OHNE_TEILEN + (PLATTFORM === "browser" ? "" : MELDUNG_IM_BROWSER));
     return;
   }
-  if (!a || /[?&]ansehen=1/.test(a.getAttribute("href")) || !/(\.(pdf|docx|xlsx|csv|json|ics|db|zsich)|api\/sicherung|api\/abgleich\/datei)$/i.test(ziel)) return;   // „ansehen“: Kalender öffnen statt laden (wie bisher)
-  if (alsApp() && !teilenMoeglich()) {                               // App-Ansicht ohne Teilen-Menü: nicht in die Datei hineinlaufen
+  if (/\.pdf$/i.test(ziel) && !(teilenAn() && teilenMoeglich())) {
     ev.preventDefault();
-    toast("Herunterladen geht in der App-Ansicht nicht. Bitte die Seite in Safari öffnen.");
+    await pdfKlick(a.getAttribute("href"));
     return;
   }
   if (!teilenAn() || !teilenMoeglich()) return;

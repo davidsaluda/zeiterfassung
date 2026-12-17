@@ -266,8 +266,10 @@ class HilfeQuoteOhneGrenzeLive(unittest.TestCase):
         höchstens vier Sätze je Abschnitt, test_hilfe.Gruppen.test_kurz)."""
         from tests.test_hilfe import abschnitt, hilfe
         text = abschnitt(hilfe()["html"], "quote_ampel")
-        for satz in ("Läuft die Stempeluhr seit heute, rechnet die App Ring, Prozent, Zahlen und Ampel des laufenden Monats und Jahres jede Minute neu",
-                     "auf den Seiten Monat und Jahr auch die Summen und die Zeile von heute bzw. des laufenden Monats."):
+        for satz in ("Läuft die Stempeluhr seit heute, rechnet die App jede Minute neu, nach Kommen oder Gehen sofort.",   # Stilblatt 17.12.2026
+                     "Das gilt für Ring, Prozent, Zahlen und Ampel des laufenden Monats und Jahres.",
+                     "Auf den Seiten Monat und Jahr gilt es auch für die Summen.",
+                     "Dort gilt es auch für die Zeile von heute bzw. des laufenden Monats."):
             self.assertIn(satz, text)
 
     def test_ohne_stempeluhr_kein_takt(self):

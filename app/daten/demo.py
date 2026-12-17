@@ -29,7 +29,7 @@ GEMISCHT_ANTEIL = 0.1                    # Tag mit Homeoffice und Büro
 GRENZE_ABSTAND = 5                       # mit Grenze: die Monatsquote bleibt mindestens 5 Prozentpunkte darunter
 WOCHENENDE_MIN = (240, 300, 360)
 SELTEN_ANTEIL = 0.5                      # Wahrscheinlichkeit für je einen Tag Sonderurlaub, Kind krank und Krank im Dienst (R3, R5)
-BEFREIT_DEMO_MIN = (60, 90, 120, 180)    # stundenweise Dienstbefreiung (z. B. Arzttermin), statt Arbeitszeit desselben Tages
+BEFREIT_DEMO_MIN = (60, 90, 120, 180)    # stundenweise Dienstbefreiung (z. B. Feuerwehreinsatz), statt Arbeitszeit desselben Tages
 KRANK_IM_DIENST_PROZENT = (50, 75)       # gearbeitet an einem Tag „Krank im Dienst“: Anteil am Tagessoll, abgerundet auf 6 Minuten
 # Bis 26.11.2026 zog die Demo hier einen Vermerk (Anteil, zwei Arten). Die Züge bleiben ohne Wirkung, damit derselbe Samen dieselben Tage baut
 # (Referenzbilder der Design-Prüfung und Exportbilder bleiben gleich)

@@ -89,7 +89,7 @@ function uebersichtKarte() {
     <button type="button" id="ua-${k.id}-runter" ${kl("uebersichtRunter", k.id)} aria-label="${k.name} nach unten"${i < liste.length - 1 ? "" : " disabled"}>${PFEIL_RUNTER}</button></span>
     <input type="checkbox" ${aus.includes(k.id) ? "" : "checked"} data-wechsel="uebersichtZeigen" data-nur-geraet data-kachel="${k.id}" aria-label="${k.name} zeigen"></li>`;
   return `<div class="card" id="uebersicht-anordnen"><h2>Kacheln anpassen</h2>
-    <p class="hinweis">Welche Karten der Live-Stand zeigt und in welcher Folge. Gilt nur auf diesem Gerät. „Heute“ mit der Stempeluhr steht immer oben. Ist „Zu tun“ aus, zeigt der Live-Stand nichts daraus.</p>
+    <p class="hinweis">Welche Kacheln der Live-Stand zeigt und in welcher Folge. Gilt nur auf diesem Gerät. Die Hauptkachel steht immer oben. Ist „Zu tun“ aus, zeigt der Live-Stand nichts daraus.</p>
     <ol class="anordnen">${liste.map(zeile).join("")}</ol>
     <div class="knoepfe"><button type="button" id="ua-standard" ${kl("uebersichtStandard")}>Standard</button></div></div>`;
 }

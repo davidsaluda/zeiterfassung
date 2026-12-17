@@ -38,18 +38,19 @@ class HilfeUndDoku(unittest.TestCase):
         """Nicht „Seit Jahresbeginn“ springt zu den Startwerten, sondern der Knopf „Fertig, dann zu den Startwerten“."""
         text = hilfe_text("anfang")
         self.assertNotIn("„Seit Jahresbeginn“ springt", text)
-        self.assertIn("die Zeit davor trägst du als Startwerte ein; „Fertig, dann zu den Startwerten“ speichert und öffnet sie", text)
+        self.assertIn("Wählst du „Ab heute“, trägst du die Zeit davor als Startwerte ein. „Fertig, dann zu den Startwerten“ speichert und öffnet sie", text)
+        self.assertIn("Bei „Seit Jahresbeginn“ trägst du die Tage seit dem 01.01. selbst nach", text)
         self.assertIn(">Fertig, dann zu den Startwerten</button>", webtext.lesen("seiten/start.js"))   # passt zu beiden Wahlen (Prüfrunde 2)
 
     def test_readme_einrichtung(self):
         """README nennt den Knopf als Weg zu den Startwerten."""
         readme = doku("README.md")
         self.assertNotIn("„Seit Jahresbeginn“ springt", readme)
-        self.assertIn("„Fertig, dann zu den Startwerten“ speichert und springt zu Einstellungen › Person, Karte Startwerte", readme)
+        self.assertIn("„Fertig, dann zu den Startwerten“ speichert und springt zu Einstellungen › Person, Kachel Startwerte", readme)
 
     def test_zutun_monatsnachweis_je_monat_abhaken(self):
         """„Nicht mehr zeigen“ hakt beim Monatsnachweis nur den einen Monat ab; Hilfe, README und WEITERGABE sagen das."""
-        self.assertIn("beim Monatsnachweis hakt es nur den einen Monat ab", hilfe_text("zutun"))
+        self.assertIn("Beim Monatsnachweis hakt es nur den einen Monat ab", hilfe_text("zutun"))
         for name in ("README.md", "WEITERGABE.md"):
             with self.subTest(name):
                 self.assertIn("der Monatsnachweis lässt sich je Monat abhaken, der Startwerte-Hinweis abschalten", doku(name))
@@ -58,36 +59,36 @@ class HilfeUndDoku(unittest.TestCase):
     def test_zutun_startwerte_nur_nach_ab_heute(self):
         """Der Startwerte-Hinweis kommt nur nach „Ab heute“; der Satz liest sich auch ohne Modul Monatsnachweis."""
         text = hilfe_text("zutun")
-        self.assertIn("Je Eintrag führt ein Knopf zum Ziel;", text)
+        self.assertIn("Je Eintrag führt ein Knopf zum Ziel.", text)
         self.assertIn("<li>Hast du bei der Einrichtung „Ab heute“ gewählt, erinnert sie dich im selben Jahr einmal an die Startwerte.</li>", text)
         self.assertNotIn("im Einrichtungsjahr einmal zu den Startwerten", text)
 
     def test_monat_knopf_unter_der_monatsuebersicht(self):
         """Der Knopf steht unter der Monatsübersicht (seit D5 in der Karte „Im Monat“ unter dem Monats-PDF im Kartenkopf), nicht im Kopf."""
-        self.assertIn("Auf der Seite Monat öffnet ihn der Knopf „Monatsnachweis“ in der Karte „Im Monat“ für den gezeigten Monat;",
+        self.assertIn("Auf der Seite Monat öffnet ihn der Knopf „Monatsnachweis“ in der Kachel „Im Monat“ für den gezeigten Monat.",
                       hilfe_text("monatsnachweis"))   # Wortstellung (Prüfrunde 3); seit 16.12.2026 folgt der Vormonat über das Menü
         readme = doku("README.md")
-        self.assertIn("im Kopf der Karte „Im Monat“, darunter der Knopf „Monatsnachweis“", readme)
+        self.assertRegex(readme, r"im Kopf der Kachel „Im Monat“ \([^)]*\), darunter der Knopf „Monatsnachweis“")
         self.assertNotIn("Knopf „Monatsnachweis“ im Kopf", readme)
 
     def test_aufbau_oft_soweit_eingeschaltet(self):
         """„Oft“ zeigt nur eingeschaltete Wege; der Sicherungs-Hinweis nur in Web-App und am Handy."""
-        self.assertIn("über das Menü oben. Es zeigt zuerst „Oft“ (Monatsnachweis, Sicherung, Synchronisieren, soweit eingeschaltet; "
-                      "in der Web-App und in der Android-App steht bei Sicherung, wann du zuletzt gesichert hast), danach „Mehr“. "
-                      "Oben rechts stehen am Handy Suche, Synchronisieren und das Menü (darin auch Hell/Dunkel, „Zum heutigen Tag“ und "
-                      "die Hilfe zur gezeigten Seite), am Rechner Suche, Synchronisieren, Hell/Dunkel und Heute; dort stehen die Bereiche in der "
-                      "Seitenleiste, die Hilfe einmal, abgesetzt mit Daten und Einstellungen, und sie öffnet den Abschnitt zur gezeigten Seite.",
-                      hilfe_text("aufbau"))
+        for satz in ("über das Menü oben. Es zeigt zuerst „Oft“, danach „Mehr“.", "„Oft“ enthält Monatsnachweis, Sicherung und Synchronisieren, soweit eingeschaltet.",
+                     "In der Web-App und in der Android-App steht bei Sicherung, wann du zuletzt gesichert hast.",
+                     "Im Menü stehen auch Hell/Dunkel, „Zum heutigen Tag“ und die Hilfe zur gezeigten Seite.",
+                     "Oben rechts stehen Suche, Synchronisieren, Hell/Dunkel und Heute.", "Die Bereiche stehen in der Seitenleiste.",
+                     "Die Hilfe steht dort einmal, abgesetzt mit Daten und Einstellungen. Sie öffnet den Abschnitt zur gezeigten Seite."):
+            self.assertIn(satz, hilfe_text("aufbau"))
 
     def test_suche_tage_bezug_auf_die_suche(self):
         """„sie“ zeigt nicht auf die Schnellwahl: Die Suche startet von selbst (Prüfrunde 2)."""
-        self.assertIn("(Schnellwahl „Dieses Jahr“, „Letzte 12 Monate“ ab Werk oder „Alle Jahre“). Die Suche startet nach kurzer Tipp-Pause "
-                      "von selbst; findet sie nichts, nennt die Meldung den Zeitraum mit dem Knopf „In allen Jahren suchen“.", hilfe_text("suche_tage"))
+        self.assertIn("„Dieses Jahr“, „Letzte 12 Monate“ (ab Werk) oder „Alle Jahre“.</li><li>Die Suche startet nach kurzer Tipp-Pause "
+                      "von selbst.</li><li>Findet sie nichts, nennt die Meldung den Zeitraum mit dem Knopf „In allen Jahren suchen“.", hilfe_text("suche_tage"))
 
     def test_zutun_monatsnachweis_nur_mit_eintraegen_im_vormonat(self):
         """Wie zutun.py: Monatsnachweis nur, wenn der Vormonat Einträge hat; Hilfe, README und WEITERGABE nennen das (Prüfrunde 2)."""
-        self.assertIn("Ab dem ersten Arbeitstag erinnert sie an den Monatsnachweis für den Vormonat, wenn der Vormonat Einträge hat und Name oder "
-                      "Arbeitgeber in den Einstellungen stehen.",
+        self.assertIn("Ab dem ersten Arbeitstag erinnert sie an den Monatsnachweis für den Vormonat.</li><li>Das gilt, wenn der Vormonat Einträge hat "
+                      "und Name oder Arbeitgeber in den Einstellungen stehen.",
                       hilfe_text("zutun"))
         for name in ("README.md", "WEITERGABE.md"):
             with self.subTest(name):
@@ -133,7 +134,7 @@ class EinrichtungStartwerteHinweis(unittest.TestCase):
     def test_alle_module(self):
         """Mit Urlaub und Krank: Zeiten, Urlaub, Kranktage."""
         self.assertIn("Ab heute: Deinen Stand dieses Jahres bis gestern (Zeiten, Urlaub, Kranktage) trägst du als Startwerte ein "
-                      "(Einstellungen › Person). Seit Jahresbeginn: Du trägst die Tage seit dem 1.1. selbst nach.", startwerte_hinweis(["urlaub", "krank"]))
+                      "(Einstellungen › Person). Seit Jahresbeginn: Du trägst die Tage seit dem 01.01. selbst nach.", startwerte_hinweis(["urlaub", "krank"]))
 
     def test_ohne_krank_und_urlaub(self):
         """Abgeschaltete Module fehlen in der Aufzählung."""

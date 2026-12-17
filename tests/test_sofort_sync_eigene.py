@@ -86,7 +86,7 @@ class HilfeRueckgaengig(unittest.TestCase):
     """Hilfe und Sync-Hinweis versprechen „nach wenigen Sekunden“ nicht für Kommen, Pause und Gehen (Rückgängig hält bis zu 60 s zurück)."""
 
     def test_hilfe_sync_symbol(self):
-        self.assertIn("nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist, höchstens nach 1 Minute", lesen("seiten/hilfe.js"))
+        self.assertIn("Nach Kommen, Pause oder Gehen kommt es erst, wenn Rückgängig vorbei ist, höchstens nach 1 Minute", lesen("seiten/hilfe.js"))
 
     def test_hinweis_web_app(self):
         self.assertIn("nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist", lesen("darstellung.js"))

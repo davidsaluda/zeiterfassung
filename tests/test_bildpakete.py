@@ -193,6 +193,15 @@ class Gruppen(unittest.TestCase):
         self.assertEqual(sorted(len(g["mitglieder"]) for g in gruppen), [1, 2])
         self.assertEqual({g["grund"] for g in gruppen}, {"text"})
 
+    def test_schrift_abdruck_zaehlt_nicht_als_textaenderung(self):
+        """Der Abschnitt ‹Schrift› (Text-Maske, Lage je Textknoten) unterscheidet sich je Seite; nur der Text davor gruppiert, sonst fiele dieselbe
+        Textänderung auf zwei Seiten in zwei Gruppen."""
+        namen = [self.bild(f"handy-375-hell--{z}.jpg", f"Bis 31.03.\n‹Schrift›\n{n} 10 16px", f"Bis 31.03..\n‹Schrift›\n{n} 11 16px")
+                 for z, n in (("tag", 1), ("monat", 2))]
+        gruppen = self.gruppen(namen)
+        self.assertEqual([len(g["mitglieder"]) for g in gruppen], [2])
+        self.assertEqual(bildpakete.textaenderung(self.neu, self.alt, namen[0]), ("-Bis 31.03.", "+Bis 31.03.."))
+
     def test_gleiche_stelle_relativ_zur_seite(self):
         """Gleiche Stelle bei anderer Breite (relativ) und anderem Zustand: eine Gruppe; andere Stelle oder geänderte Höhe: eigene Gruppe."""
         oben = [self.bild("handy-375-hell--tag.jpg", kasten=OBEN_375), self.bild("handy-768-hell--monat.jpg", kasten=[0, 0, 768, 40, 768, 800, 768, 800])]
