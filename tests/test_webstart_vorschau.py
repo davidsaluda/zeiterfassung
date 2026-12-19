@@ -187,7 +187,7 @@ class StarttafelWeicht(unittest.TestCase):
 
     def test_waechter_beim_ersten_start_zeigt_tafel(self):
         """Hängt der erste Start über einer gemerkten Seite, muss „Neu laden“ sichtbar werden (sonst gesperrte Vorschau ohne Ausweg)."""
-        w = self.s[self.s.index("waechter = setTimeout("):self.s.index("}, START_WAECHTER_MS);")]
+        w = self.s[self.s.index("waechter = setTimeout("):self.s.index("}, frist);")]
         self.assertIn("tafel.classList.remove(TAFEL_AUS)", w)
 
     def test_merker_weg_wenn_bereit(self):

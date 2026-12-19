@@ -152,7 +152,8 @@ except ImportError:
 @unittest.skipUnless(test_starthaenger is not None and NODE, "test_starthaenger oder node fehlt")
 class ScheinUhrSchwaechtNichts(unittest.TestCase):
     """W2: Die Schein-Uhr in test_starthaenger darf die Aussage nicht schwächen. Gegenprobe: Vergisst start.js, den Wächter vor dem Entfernen der
-    Tafel zu löschen, muss der Folgestart-Test rot werden (fehler True); die Schein-Uhr stellt genau den Wächter mit START_WAECHTER_MS."""
+    Tafel zu löschen, muss der Folgestart-Test rot werden (der Wächter lädt neu, seit 19.12.2026 einmal selbst statt gleich zu melden);
+    die Schein-Uhr stellt genau den Wächter (ab Werk START_WAECHTER_MS, nach dem Einrichten ERSTSTART_MS)."""
 
     def setUp(self):
         """Bereitet den Fall test_folgestart_wartet_nicht_auf_register aus test_starthaenger vor."""
@@ -161,14 +162,15 @@ class ScheinUhrSchwaechtNichts(unittest.TestCase):
 
     def test_ersetzter_aufruf_ist_der_start_waechter(self):
         teil = self.fall.start[self.fall.start.index("waechter = setTimeout("):]
-        self.assertRegex(teil[:teil.index("\n    if (erst) await dienstAnmelden();")], r"\}, START_WAECHTER_MS\);\s*$")
+        self.assertRegex(teil[:teil.index("\n  }\n")], r"\}, frist\);\s*$")
+        self.assertIn("function waechterStellen(netzphase, frist = START_WAECHTER_MS)", self.fall.start)   # ab Werk die Frist des Folgestarts
 
     def test_vergessenes_loeschen_wird_rot(self):
         ende = "    await (frueh || oberflaecheLaden());\n    clearTimeout(waechter);\n    tafel.remove();"
         self.assertIn(ende, self.fall.start)
         self.fall.start = self.fall.start.replace(ende, ende.replace("    clearTimeout(waechter);\n", ""))
         p = self.fall.lauf(fertig="p.entfernt")
-        self.assertEqual((p["gestellt"], p["entfernt"], p["fehler"]), (True, True, True))
+        self.assertEqual((p["gestellt"], p["entfernt"], p["reload"]), (True, True, 1))
 
     def test_unveraendert_bleibt_still(self):
         p = self.fall.lauf(fertig="p.entfernt")

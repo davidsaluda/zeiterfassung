@@ -23,8 +23,15 @@
   // Ein Folgestart dauert sonst wenige Sekunden. Hängt er (Netz ohne Antwort), stünde die Person ohne Ausweg vor der Starttafel.
   const START_WAECHTER_MS = 25000;
   const START_ZU_LANG = "Der Start dauert zu lange. Bitte neu laden.";
+  // Erster Start nach dem Einrichten des Dienst-Skripts: Pyodide ohne Code-Cache, app.zip und Import. Am PC rund 18 s, auf schwachen Handys
+  // deutlich länger; mit der Frist des Folgestarts liefe dort ein gesunder Start ins Neuladen und in die rote Meldung.
+  const ERSTSTART_MS = 120000;
   // Der erste Start lädt rund 9 MB, bei langsamem Mobilfunk auch länger als der Wächter: kein Fehler, nur der Ausweg „Neu laden“.
   const ERSTER_START_LANG = "Das Laden dauert länger als üblich. Bei sehr langsamer Verbindung weiter warten, sonst neu laden.";
+  // Ein einmaliger Hänger (Fehler 19.12.2026: Web-App 180 s ohne Übersicht, einzeln wiederholt grün) löst sich mit einem neuen Laden. Der Start lädt
+  // deshalb einmal selbst neu (auch ohne Person am Gerät); der Merker in der Sitzung verhindert eine Schleife, beim zweiten Hänger kommt die Meldung.
+  const MERKER_NEU_GELADEN = "ho_start_neu";
+  const REGISTER_MS = 15000;                 // register() lädt beim ersten Start nur sw.js (wenige KB): Antwortet das Netz nicht, melden statt warten
   let waechter = 0;
   const tafel = document.createElement("div");
   tafel.id = "start";
@@ -141,12 +148,13 @@
     // Folgestart: Das eigene Dienst-Skript steuert die Seite schon. register() prüft dabei auf ein Update und hängt bei schlechtem Netz;
     // deshalb nur anstoßen, nicht darauf warten.
     if (hatte) { navigator.serviceWorker.register("sw.js").then(updateBeobachten, () => {}); return; }
-    const neu = (await navigator.serviceWorker.register("sw.js")).installing;
+    const neu = (await Promise.race([navigator.serviceWorker.register("sw.js"), new Promise((_, fehler) =>
+      setTimeout(() => fehler(new Error("Das Dienst-Skript antwortet nicht.")), REGISTER_MS))])).installing;
     // Scheitert das erste Einrichten (Netz weg, Datei beschädigt), verwirft der Browser das Dienst-Skript, und „ready“ käme nie: melden statt endlos warten.
     await Promise.race([navigator.serviceWorker.ready, new Promise((_, fehler) => neu && neu.addEventListener("statechange", () => neu.state === "redundant" &&
       fehler(new Error("Die App wurde nicht vollständig geladen. Bitte die Verbindung prüfen und neu laden."))))]);
     if (!eigenerDienst()) {                                  // erster Besuch: warten, bis das eigene Dienst-Skript diese Seite übernimmt
-      await new Promise(ok => { navigator.serviceWorker.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, 8000); });
+      await new Promise(ok => { navigator.serviceWorker.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, UEBERNAHME_MS); });
       if (!eigenerDienst()) { location.reload(); await new Promise(() => {}); }
     }
   }
@@ -188,6 +196,25 @@
     try { localStorage.setItem(EIGEN + "ho_speicher_fest", fest ? "1" : "0"); } catch (e) {}
   }
 
+  // Start-Wächter, neu gestellt: In der Netzphase (erster Start, das Dienst-Skript lädt die ganze App) läuft das Laden weiter, die Tafel bekommt nur
+  // den Knopf; langsamer Mobilfunk ist kein Fehler. Sonst (Folgestart, erster Start nach dem Einrichten) ein Hänger: einmal neu laden, dann melden.
+  function waechterStellen(netzphase, frist = START_WAECHTER_MS) {
+    clearTimeout(waechter);
+    waechter = setTimeout(() => {
+      if (!netzphase) return haengt();
+      tafel.classList.remove(TAFEL_AUS);                     // auch erster Start über einer gemerkten Seite: sonst gesperrte Vorschau ohne Ausweg
+      text(ERSTER_START + " " + ERSTER_START_LANG);
+      knopfSetzen("Neu laden", () => location.reload());
+    }, frist);
+  }
+  // Der Start hängt: beim ersten Mal in dieser Sitzung selbst neu laden, sonst „Der Start dauert zu lange“ mit Knopf (ohne Sitzungsspeicher gleich die Meldung).
+  function haengt() {
+    try {
+      if (!sessionStorage.getItem(EIGEN + MERKER_NEU_GELADEN)) { sessionStorage.setItem(EIGEN + MERKER_NEU_GELADEN, "1"); return location.reload(); }
+    } catch (e) {}
+    halt(START_ZU_LANG);
+  }
+
   // Ablauf beim Start: Prüfungen (nicht eingebettet, sicherer Kontext, Browser-Fähigkeiten, nur ein Fenster),
   // dann Dienst-Skript, Rechenkern und Oberfläche laden; mit ?selbsttest nur den Selbsttest ausführen.
   async function los() {
@@ -206,14 +233,9 @@
     // Erster Start: erst das Dienst-Skript einrichten (es prüft jede Datei gegen die Summe aus dem Bau), dann den Rechenkern daraus laden.
     // Sonst käme der Rechenkern ungeprüft und ein zweites Mal aus dem Netz.
     const erst = !eigenerDienst();
-    // Start-Wächter: Beim Folgestart ein Fehler. Beim ersten Start (lädt die ganze App) läuft das Laden weiter, die Tafel bekommt nur den Knopf.
-    waechter = setTimeout(() => {
-      if (!erst) return halt(START_ZU_LANG);
-      tafel.classList.remove(TAFEL_AUS);                     // auch erster Start über einer gemerkten Seite: sonst gesperrte Vorschau ohne Ausweg
-      text(ERSTER_START + " " + ERSTER_START_LANG);
-      knopfSetzen("Neu laden", () => location.reload());
-    }, START_WAECHTER_MS);
+    waechterStellen(erst);
     if (erst) await dienstAnmelden();
+    if (erst) waechterStellen(false, ERSTSTART_MS);          // ab hier kommen Rechenkern und Oberfläche aus dem Gerät: Hänger wie beim Folgestart, längere Frist
     alteKekseUebernehmen();
     const bereit = kernStarten(person);
     bereit.catch(() => {});
@@ -248,6 +270,7 @@
     await (frueh || oberflaecheLaden());
     clearTimeout(waechter);
     tafel.remove();
+    try { sessionStorage.removeItem(EIGEN + MERKER_NEU_GELADEN); } catch (e) {}   // gelungen: ein späterer Hänger darf wieder einmal selbst neu laden
   }
   los().catch(e => { console.error(e); halt(START_FEHLER); });   // die Technik steht nur in der Konsole, nicht auf der Tafel
 })();

@@ -22,7 +22,7 @@ Es gibt keinen Server, der Daten sieht. Die Datenbank liegt im Speicher des Brow
   - Netz-Abrufe haben ein Zeitlimit bis zur Antwort von 15 s. Der Download selbst darf länger dauern.
   - Lesen beim Rechenkern dauert höchstens 20 s.
   - Schreiben, Downloads (zum Beispiel das Jahres-PDF) und Anfragen haben 120 s. Das gilt auch, solange der Rechenkern noch lädt oder eine andere Anfrage (zum Beispiel einen Sync) abarbeitet.
-- Der Start-Wächter in `start.js` meldet sich, wenn der Start nach 25 s nicht fertig ist. Dann erscheint „Neu laden“. Beim ersten Start steht dabei der Hinweis „Das Laden dauert länger als üblich“.
+- Der Start-Wächter in `start.js` meldet sich, wenn der Start nach 25 s nicht fertig ist (beim ersten Start nach dem Laden aus dem Netz erst nach 120 s, weil Rechenkern und App dann zum ersten Mal eingerichtet werden). Beim ersten Start, solange die App aus dem Netz lädt, erscheint nur „Neu laden“ mit dem Hinweis „Das Laden dauert länger als üblich“. Sonst lädt die Seite einmal je Sitzung selbst neu; hängt sie wieder, erscheint „Der Start dauert zu lange. Bitte neu laden.“ mit „Neu laden“.
 - Sync und Update-Prüfung beginnen erst nach dem ersten Zeichnen der Seite. Ohne Netz unterbleiben sie (`grundlage.js`).
 
 ## Bauen

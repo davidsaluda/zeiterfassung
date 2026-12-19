@@ -4,9 +4,9 @@
 // 1. Alle Programmdateien im Gerät behalten, damit die App ohne Internet startet. Geladen wird nur von der eigenen Adresse.
 // 2. Anfragen der Oberfläche („api/…“) nicht ins Netz schicken, sondern an die Seite geben; dort rechnet Python im Gerät (start.js, kern.js).
 // VERSION und DATEIEN setzt web_bauen.py ein (Datei -> Kurzform ihrer SHA-256-Summe).
-const VERSION = "20261219.1810";
+const VERSION = "20261219.1926";
 const DATEIEN = {
- "app.zip": "8631c6661850e4cd",
+ "app.zip": "eb7137e8e93eac0a",
  "browserpruefung.js": "905d31b7718d45f0",
  "buendel.css": "a8f07aa829b8e3b9",
  "buendel.js": "739fe2ae38157a84",
@@ -15,7 +15,7 @@ const DATEIEN = {
  "icon-512.png": "bcdaded6225901de",
  "icon-maskable-512.png": "2f537b32a49ba198",
  "icon.svg": "87e078fd4cfa21bb",
- "index.html": "f01abb23d57bbe86",
+ "index.html": "294a566d53f2f1fb",
  "kern.js": "d9213d4db32a9aee",
  "lizenzen/Apache-2.0.txt": "7d5450cb2d142651",
  "lizenzen/Chaquopy-LICENSE.txt": "345a9fdfeed355d3",
@@ -76,7 +76,7 @@ const DATEIEN = {
  "start-440x956-3-dunkel.png": "dda310521b29f319",
  "start-440x956-3.png": "5073a6530ba1b62a",
  "start.css": "76e1b50a7640396e",
- "start.js": "c250262b38c2a9e2"
+ "start.js": "f86dcfb49a717607"
 };
 const LAGER = "zeiterfassung-" + VERSION;
 const BASIS = new URL("./", self.location.href).pathname;

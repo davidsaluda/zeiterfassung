@@ -75,8 +75,12 @@ class BrowserAnfrageMitZeitlimit(unittest.TestCase):
 
 
 # Attrappen für start.js: Seite, Dienst-Skript, Sperren und Rechenkern. HAENGT: register() oder der Rechenkern antworten nie.
+# Erststart: Nach register() steuert das eigene Dienst-Skript die Seite (wie nach „ready“ und clients.claim), außer mit INSTALL:
+# "haengt" (Dateien laden ohne Ende) oder "redundant" (Installation scheitert); „ready“ kommt dann nie. MERKER: Der Start hat schon einmal selbst neu geladen (sessionStorage).
 START_UMGEBUNG = """
 const p = {entfernt: false, reload: 0, knoepfe: 0, fehler: false};
+const sitzung = MERKER ? {ho_start_neu: "1"} : {};
+globalThis.sessionStorage = {getItem: k => sitzung[k] ?? null, setItem: (k, v) => { sitzung[k] = v; }, removeItem: k => { delete sitzung[k]; }};
 class El {
   constructor(tag) { this.tag = tag; this.dataset = {}; this.textContent = ""; this.classList = {add: c => { if (c === "fehler") p.fehler = true; }, remove: () => {}}; }
   setAttribute() {}
@@ -94,13 +98,24 @@ const ablage = {}; globalThis.localStorage = {getItem: k => ablage[k] ?? null, s
 const nie = () => new Promise(() => {});
 Object.defineProperty(globalThis, "navigator", {configurable: true, value: {
   locks: {request: (n, o, f) => f({})},
-  serviceWorker: {controller: ERSTSTART ? null : {scriptURL: "https://x.test/sw.js"}, ready: Promise.resolve(),
-    register: () => REGISTER_HAENGT ? nie() : Promise.resolve({installing: null, waiting: null, addEventListener() {}}),
+  serviceWorker: {controller: ERSTSTART ? null : {scriptURL: "https://x.test/sw.js"}, ready: INSTALL ? nie() : Promise.resolve(),
+    register: () => REGISTER_HAENGT ? nie() : Promise.resolve(registrierung()),
     getRegistration: async () => ({waiting: null}), addEventListener() {}, startMessages() {}}}});
+function registrierung() {
+  if (INSTALL) return {installing: {state: "installing", addEventListener(t, f) { if (INSTALL === "redundant") setTimeout(() => { this.state = "redundant"; f(); }, 0); }},
+    waiting: null, addEventListener() {}};
+  if (ERSTSTART) navigator.serviceWorker.controller = {scriptURL: "https://x.test/sw.js"};
+  return {installing: null, waiting: null, addEventListener() {}};
+}
 globalThis.Worker = class { constructor() { if (KERN === "bereit") setTimeout(() => this.onmessage({data: {art: "bereit", ms: 1}}), 0);
   if (KERN === "fehler") setTimeout(() => this.onmessage({data: {art: "fehler", text: "kaputt"}}), 0); } postMessage() {} };
 console.error = () => {};
 """
+
+
+# Sitzungsspeicher gesperrt (Zugriff wirft) oder nicht vorhanden; p.merker liest danach die Attrappe, nicht sessionStorage.
+SITZUNG_SPERREN = {"wirft": 'Object.defineProperty(globalThis, "sessionStorage", {configurable: true, get() { throw new Error("gesperrt"); }});',
+                   "fehlt": "delete globalThis.sessionStorage;"}
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -113,25 +128,33 @@ class StartDerWebApp(unittest.TestCase):
         self.assertIn("const START_WAECHTER_MS = 25000;", self.start)
         self.assertEqual(self.start.count("waechter = setTimeout("), 1)                 # lauf() stellt genau diesen Wächter auf die Schein-Uhr
 
-    def lauf(self, erststart=False, register_haengt=True, kern="bereit", fertig="true") -> dict:
+    def lauf(self, erststart=False, register_haengt=True, kern="bereit", fertig="true", install="", merker=False, verstrichen_ms=None,
+             sitzung="") -> dict:
         """Führt start.js mit Attrappen aus und liefert den Zustand der Starttafel, nachdem der Start-Wächter abgelaufen ist.
         Der Wächter läuft auf einer Schein-Uhr: Erst wenn er gestellt ist und die Bedingung fertig (JS über p, etwa „p.entfernt“) gilt,
         höchstens WARTEN_BIS_S echte Sekunden, läuft seine Frist ab. Warum: Mit echter 100-ms-Frist kam der Wächter unter Last (40 Prozesse
-        auf 16 Kernen, 28.11.2026) vor dem Ende eines Folgestarts, der gar nicht auf register() wartete (fehler True statt False)."""
-        start = self.start.replace("waechter = setTimeout(", "waechter = waechterStellen(")
+        auf 16 Kernen, 28.11.2026) vor dem Ende eines Folgestarts, der gar nicht auf register() wartete (fehler True statt False).
+        Die Frist für register() beim ersten Start ist auf 50 ms verkürzt (echte Uhr). p.merker: der Merker „schon einmal neu geladen“ danach.
+        verstrichen_ms: nur Fristen bis zu dieser Dauer laufen ab (ohne: alle); p.fristen: die gestellten Fristen in ms.
+        sitzung: "wirft" (Zugriff auf sessionStorage wirft, etwa gesperrter Speicher) oder "fehlt" (kein sessionStorage)."""
+        self.assertIn("const REGISTER_MS = 15000;", self.start)
+        start = self.start.replace("waechter = setTimeout(", "waechter = waechterUhr(").replace("const REGISTER_MS = 15000;", "const REGISTER_MS = 50;")
         return node(f"""const ERSTSTART = {str(erststart).lower()}, REGISTER_HAENGT = {str(register_haengt).lower()}, KERN = "{kern}";
+const INSTALL = "{install}", MERKER = {str(merker).lower()}, VERSTRICHEN = {verstrichen_ms if verstrichen_ms is not None else "Infinity"};
 const WARTEN_BIS_S = 10, waechterFristen = [], echtLoeschen = clearTimeout;
-const waechterStellen = f => waechterFristen.push(f) && -waechterFristen.length;           // negative Nummer: Frist der Schein-Uhr
+const waechterUhr = (f, ms) => waechterFristen.push({{f, ms}}) && -waechterFristen.length;   // negative Nummer: Frist der Schein-Uhr
 globalThis.clearTimeout = n => {{ if (n < 0) waechterFristen[-n - 1] = null; else echtLoeschen(n); }};
 {START_UMGEBUNG}
+{SITZUNG_SPERREN.get(sitzung, "")}
 {start}
 const echt = ms => new Promise(ok => setTimeout(ok, ms));
 (async () => {{
   for (const t0 = Date.now(); !(waechterFristen.length && ({fertig})) && Date.now() - t0 < WARTEN_BIS_S * 1000;) await echt(5);
   p.gestellt = waechterFristen.length > 0;
-  waechterFristen.forEach(f => f && f());
+  p.fristen = waechterFristen.map(w => w && w.ms);
+  waechterFristen.forEach(w => w && w.ms <= VERSTRICHEN && w.f());
   await echt(0);
-  p.text = body.__tafel; console.log(JSON.stringify(p)); process.exit(0);
+  p.merker = sitzung.ho_start_neu ?? null; p.text = body.__tafel; console.log(JSON.stringify(p)); process.exit(0);
 }})();""".replace(
             "document.body.appendChild(tafel);", "document.body.appendChild(tafel); body.__tafel = tafel;").replace(
             "p.text = body.__tafel;", "p.text = body.__tafel.textEl.textContent;"))
@@ -140,9 +163,59 @@ const echt = ms => new Promise(ok => setTimeout(ok, ms));
         p = self.lauf(fertig="p.entfernt")
         self.assertEqual((p["gestellt"], p["entfernt"], p["fehler"], p["reload"]), (True, True, False, 0))   # Wächter danach still
 
-    def test_haengender_folgestart_zeigt_neu_laden(self):
+    def test_haengender_folgestart_laedt_einmal_selbst_neu(self):
+        """Fehler 19.12.2026 (Web-App 180 s ohne Übersicht, einzeln wiederholt grün): Ein einmaliger Hänger löst sich mit einem neuen Laden;
+        ohne Person am Gerät (Prüflauf, Handy in der Tasche) lädt der Start das einmal selbst."""
         p = self.lauf(register_haengt=False, kern="haengt")
-        self.assertEqual((p["entfernt"], p["fehler"], p["text"], p["knopf"]), (False, True, "Der Start dauert zu lange. Bitte neu laden.", "Neu laden"))
+        self.assertEqual((p["entfernt"], p["fehler"], p["reload"], p["merker"]), (False, False, 1, "1"))
+
+    def test_haengender_folgestart_nach_neu_laden_zeigt_neu_laden(self):
+        p = self.lauf(register_haengt=False, kern="haengt", merker=True)
+        self.assertEqual((p["entfernt"], p["fehler"], p["reload"], p["text"], p["knopf"]),
+                         (False, True, 0, "Der Start dauert zu lange. Bitte neu laden.", "Neu laden"))
+
+    def test_gelungener_start_loescht_den_merker(self):
+        p = self.lauf(fertig="p.entfernt", merker=True)
+        self.assertEqual((p["entfernt"], p["merker"]), (True, None))       # der nächste Hänger darf wieder einmal selbst neu laden
+
+    def test_erststart_haengender_kern_laedt_einmal_selbst_neu(self):
+        """Nach dem Einrichten des Dienst-Skripts kommen Rechenkern und Oberfläche aus dem Gerät: Der Wächter gilt dann wie beim Folgestart,
+        statt nur den Knopf zu zeigen (vorher stand die Tafel ohne Ende, solange niemand tippte)."""
+        p = self.lauf(erststart=True, register_haengt=False, kern="haengt", fertig="waechterFristen.length > 1")
+        self.assertEqual((p["fehler"], p["reload"], p["merker"]), (False, 1, "1"))
+        self.assertEqual(p["fristen"][-1], 120000)                         # ERSTSTART_MS: Pyodide ohne Code-Cache, app.zip, Import
+
+    def test_erststart_langsamer_kern_laedt_nicht_neu(self):
+        """Erster Start auf einem schwachen Handy: Der Rechenkern braucht länger als die 25 s des Folgestarts, aber weniger als ERSTSTART_MS.
+        Kein Neuladen, keine rote Meldung."""
+        p = self.lauf(erststart=True, register_haengt=False, kern="haengt", fertig="waechterFristen.length > 1", verstrichen_ms=25000)
+        self.assertEqual((p["fehler"], p["reload"], p["merker"]), (False, 0, None))
+
+    def test_folgestart_bleibt_bei_25_s(self):
+        p = self.lauf(register_haengt=False, kern="haengt", verstrichen_ms=25000)
+        self.assertEqual((p["fristen"], p["reload"]), ([25000], 1))
+
+    def test_ohne_sitzungsspeicher_kein_neu_laden(self):
+        """Wirft sessionStorage (gesperrter Speicher) oder fehlt er, gibt es keinen Merker gegen eine Schleife: gleich die Meldung, nie neu laden."""
+        for sitzung in ("wirft", "fehlt"):
+            with self.subTest(sitzung=sitzung):
+                p = self.lauf(register_haengt=False, kern="haengt", sitzung=sitzung)
+                self.assertEqual((p["fehler"], p["reload"], p["text"], p["knopf"]),
+                                 (True, 0, "Der Start dauert zu lange. Bitte neu laden.", "Neu laden"))
+
+    def test_erststart_zweiter_haenger_meldet(self):
+        p = self.lauf(erststart=True, register_haengt=False, kern="haengt", merker=True, fertig="waechterFristen.length > 1")
+        self.assertEqual((p["fehler"], p["reload"], p["text"]), (True, 0, "Der Start dauert zu lange. Bitte neu laden."))
+
+    def test_erststart_register_haengt_meldet(self):
+        """register() lädt sw.js (wenige KB): Antwortet das Netz nicht, meldet der Start nach REGISTER_MS, statt ohne Ende zu warten."""
+        p = self.lauf(erststart=True, fertig="p.fehler")
+        self.assertEqual((p["fehler"], p["knopf"]), (True, "Neu laden"))
+        self.assertTrue(p["text"].startswith("Die App lässt sich gerade nicht starten."), p["text"])
+
+    def test_erststart_gescheiterte_installation_meldet(self):
+        p = self.lauf(erststart=True, register_haengt=False, install="redundant", fertig="p.fehler")
+        self.assertEqual((p["fehler"], p["reload"], p["knopf"]), (True, 0, "Neu laden"))
 
     def test_genauere_meldung_bleibt_stehen(self):
         p = self.lauf(register_haengt=False, kern="fehler", fertig="p.fehler")
@@ -150,7 +223,7 @@ const echt = ms => new Promise(ok => setTimeout(ok, ms));
         self.assertNotIn("kaputt", p["text"])                       # die Technik steht nur in der Konsole (Debugging 29.11.2026, oberflaeche2)
 
     def test_erststart_waechter_zeigt_nur_knopf(self):
-        p = self.lauf(erststart=True)
+        p = self.lauf(erststart=True, register_haengt=False, install="haengt")      # Netzphase: lädt die ganze App, langsamer Mobilfunk ist kein Fehler
         self.assertEqual((p["fehler"], p["entfernt"], p["reload"], p["knopf"]), (False, False, 0, "Neu laden"))   # lädt weiter, nur auf Klick neu
         self.assertIn("einmalig", p["text"])                                            # der Ladetext bleibt
         self.assertIn("länger als üblich", p["text"])

@@ -429,7 +429,8 @@ class StartreihenfolgeBleibt(unittest.TestCase):
         """Die Tafel (role=status) steht sofort, bevor los() läuft; ein Wächter verhindert endloses Warten."""
         self.assertIn('setAttribute("role", "status")', self.start)
         self.assertTrue(vor(self.start, "document.body.appendChild(tafel)", "async function los()"))
-        self.assertRegex(self.los, r"setTimeout\([\s\S]*START_WAECHTER_MS\)")
+        self.assertIn("waechterStellen(erst);", self.los)
+        self.assertRegex(self.start, r"function waechterStellen\(netzphase, frist = START_WAECHTER_MS\) \{[\s\S]*?setTimeout\([\s\S]*?\}, frist\)")
 
     def test_tafel_weg_erst_nach_bereitem_rechenkern(self):
         """Ein Ladezustand bleibt sichtbar, bis der Rechenkern bereit ist: Entweder steht tafel.remove() hinter dem Warten auf „bereit“,
