@@ -26,7 +26,7 @@ HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma
           "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const STUNDEN_GRENZE =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
           "const segHtml =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const leerHtml =", "const VOR_ERFASSUNG_SATZ =", "const vorErfassungHtml =", "const auswahlHeute =", "const auffuellZeile =", "const quoteKopfHtml =", "const KOPF_ZEIT =", "const KOPF_SPIELRAUM =",
           "const KOPF_NAMEN =", "const kopfHtml =", "const KONTO_TITEL =", "const kontoKarte =", "const ZEIT_JAHR_MIN =", "const ZEIT_KAL_GRENZEN =",
-          "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =", "const bueroWahlHtml =", "const PROGNOSE_OHNE_WERT =", "const AUTO_OHNE_TEMPO =", "const tempoQuote =", "const endeOffen =", "const endeQuote =", "const PW_KONTO =", "const pwForm =")
+          "const VORLAGEN =", "const vorlagenKnoepfe =", "const DIENSTVERHAELTNISSE =", "const bueroWahlHtml =", "const PROGNOSE_OHNE_WERT =", "const AUTO_OHNE_TEMPO =", "const tempoQuote =", "const endeOffen =", "const endeQuote =", "const quoteFarbe =", "const PW_KONTO =", "const pwForm =")
 
 
 def _helfer() -> str:

@@ -137,7 +137,7 @@ class Abschnitte(unittest.TestCase):
         """HO-Spielraum: die Karte verweist auf die Kennung ihres eigenen h2 (Quelltext, die Seite braucht viele Bausteine)."""
         js = webtext.lesen("seiten/horest.js")
         self.assertIn('<h2 id="rest-${id}-t">', js)
-        self.assertIn('<section class="card spiel" aria-labelledby="rest-${id}-t">', js)
+        self.assertIn('<section class="card spiel${farbe === "gelb" ? " ring-gelb" : ""}" aria-labelledby="rest-${id}-t">', js)   # ring-gelb: Auftrag 19.12.2026
         self.assertNotIn('<div class="card spiel"', js)
 
 

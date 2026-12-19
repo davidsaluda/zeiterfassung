@@ -109,7 +109,7 @@ body[data-design] .dash .kachel.quote>.hero{margin-top:0}   /* der Abstand über
 .dash .kachel.quote .txt>small{display:block;margin-top:4px;font-size:var(--schrift-3);--zh:1.45;line-height:round(up,calc(var(--zh) * 1em),1px);color:var(--tx-2)}
 .dash .kachel.quote .txt>small :is(span,b){display:inline;font-size:inherit;margin:0;color:inherit}
 .dash .kachel.quote .txt>small b{font-weight:700}
-.dash .kachel.quote .txt>small b.rot{color:var(--rot-t,var(--rot))}
+.dash .kachel.quote .txt>small b.rot{color:var(--rot-t,var(--rot))}.dash .kachel.quote .txt>small b.gelb{color:var(--gelb-t,var(--gelb))}
 /* Karte „Zu tun“: Stufe als farbiger Rand links und bei Rot und Gelb als Etikett vor dem Text (Farbe nie allein), Text in Textfarbe für den Kontrast */
 body[data-design] .dash :is(.zutun,.jahreswechsel) h2{margin:0;padding:0;font-size:var(--schrift-5);font-weight:600;letter-spacing:0;text-transform:none;color:var(--tx-2)}   /* padding:0: die Kachel hat schon ihren Innenrand, sonst käme das Handy-Padding der Grundlage dazu (wie #einrichtung>h2); body[data-design] schlägt body[data-design=handy] .card>h2 */
 .dash .zutun ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}

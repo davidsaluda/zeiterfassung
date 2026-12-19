@@ -294,21 +294,22 @@ function quoteZahlenMonat(mo, ho) {
   const rest = mitGrenze() ? `noch ${einheitFest(ho.monat_block.rest)} HO möglich (${einheitFest(tage(ho.monat_block.rest_tage))} und ${einheitFest(ho.monat_block.rest_tage_std)})` : "";
   return [einOrt() ? [] : [`${einheitFest(mo.text.ho)} HO`, `${einheitFest(mo.text.dst)} Büro`], [rest]];
 }
-// Zahlen der Jahreskarte als Zeilen (quoteZeilen): mit Prognose und Grenze die Quote am Jahresende, darunter die Luft bis zur Grenze (oder zu viel HO),
-// sonst (auch ohne gearbeiteten Tag, endeOffen) HO und Büro.
-function quoteZahlenJahr(ja) {
+// Zahlen der Jahreskarte als Zeilen (quoteZeilen): mit Prognose und Grenze die Quote am Jahresende (Farbe nach der Ampel des Jahres in qa, quoteFarbe),
+// darunter die Luft bis zur Grenze (oder zu viel HO), sonst (auch ohne gearbeiteten Tag, endeOffen) HO und Büro.
+function quoteZahlenJahr(ja, qa) {
   const jp = ja.jahr_prognose;
   if (!jp || !mitGrenze() || endeOffen(jp)) return [einOrt() ? [] : [`${einheitFest(ja.text.ho)} HO`, `${einheitFest(ja.text.dst)} Büro`]];
-  const ende = [`Prognose Jahresende <b class="${jp.status === "ueber" ? "rot" : ""}">${einheitFest(jp.quote_ende)}</b>`];
+  const ende = [`Prognose Jahresende <b class="${esc(quoteFarbe(qa, "jahr", jp.status === "ueber"))}">${einheitFest(jp.quote_ende)}</b>`];
   if (jp.status === "ueber") return [ende, [`${einheitFest(jp.reserve + " Std.")} zu viel HO`]];
   return [ende, [`${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})`, `Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\u00a0%`]];
 }
 // Inhalt der beiden Quote-Karten (je [Ampel, Zahlen, Ring-Werte] für quoteKarte): mit laufender Uhr aus den Karten des Dienstes (qa.karte, qa.jahr.karte,
-// Auftrag 14.12.2026, E2), sonst aus Monat (mo), HO-Rest (ho) und Jahr (ja) der Seite; beide haben dieselbe Form wie diese Antworten.
+// Auftrag 14.12.2026, E2), sonst aus Monat (mo), HO-Rest (ho) und Jahr (ja) der Seite; beide haben dieselbe Form wie diese Antworten. Rot im Ring nur,
+// wo die Ampel es auch ist (quoteFarbe).
 function startQuoteDaten(qa, mo, ho, ja) {
   const km = qa?.karte, jl = qa?.jahr?.karte || ja, ml = km || mo;
-  return {monat: [quoteAmpelHtml(qa, "monat"), quoteZahlenMonat(ml, km || ho), [ml.summe.quote, ml.text.quote, ml.rot]],
-    jahr: [quoteAmpelHtml(qa, "jahr"), quoteZahlenJahr(jl), [jl.gesamt.quote, jl.text.quote, jl.rot, jl.jahr_prognose?.grenze]]};
+  return {monat: [quoteAmpelHtml(qa, "monat"), quoteZahlenMonat(ml, km || ho), [ml.summe.quote, ml.text.quote, quoteFarbe(qa, "monat", ml.rot) === "rot"]],
+    jahr: [quoteAmpelHtml(qa, "jahr"), quoteZahlenJahr(jl, qa), [jl.gesamt.quote, jl.text.quote, quoteFarbe(qa, "jahr", jl.rot) === "rot", jl.jahr_prognose?.grenze]]};
 }
 // Teile der Quote-Karten für den Takt (quoteLiveSetzen): je Karte Ring (ersetzt), Ampel und Zeilen, aus startQuoteDaten.
 const startQuoteTeile = qd => Object.fromEntries(Object.entries(qd).flatMap(([art, [ampel, zahlen, werte]]) => [

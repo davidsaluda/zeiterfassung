@@ -64,6 +64,8 @@ FELD_ABSTAND = "12px"
 FEHLER_VOR_TAG_FUSS = ":is(#blatt,#tag-daneben)#e-fehler:has(>.fehler)+:is(.knopf-weg,.knoepfe)"
 # Höhe der festen Knopfleiste der Spalte ohne ihre zwei Knöpfe: Linie 1 + Polster 14 und 16 + Lücke 8 (grundlage.css)
 LEISTE_OHNE_KNOEPFE = "39px"
+# Gemessene Höhe der festen Knopfleiste der Spalte (tagblatt.js, an der Karte)
+LEISTE_HOEHE = "--leiste-hoehe"
 # Höhe von „Tag leeren“ (.knopf-weg, grundlage.css)
 KNOPF_WEG_HOEHE = "44px"
 
@@ -112,16 +114,29 @@ class FehlerkastenAbstand(unittest.TestCase):
         """Runde 2: Am Web (feste Knopfleiste der Spalte) rollte formFehler den Kasten nur 9 px über die Leiste: scroll-padding-bottom
         war 2 Knöpfe + 48 px, die Leiste ist 2 Knöpfe + 39 px (Linie 1, Polster 14 und 16, Lücke 8) hoch; dazu kommt der Abstand --a-3."""
         spalte = regel(alle_stile(), WEB + "#tag-daneben:not([hidden])>.card")
-        self.assertIn("scroll-padding-bottom:calc(2*var(--h)+" + LEISTE_OHNE_KNOEPFE + "+var(--a-3))", spalte)
+        self.assertIn("scroll-padding-bottom:calc(var(" + LEISTE_HOEHE + ",calc(2*var(--h)+" + LEISTE_OHNE_KNOEPFE + "))+var(--a-3))", spalte)
 
 
-    def test_kommentar_nennt_grenze_der_festen_hoehe(self):
-        """Runde 4: Der Kommentar versprach Platz auch bei „zweizeiliger“ Leiste (große Schrift); --h ist fest 44 px, bricht ein Knopf
-        um (ab rund 200 %), fehlen der festen Rechnung 36 px. Der Kommentar nennt diese Grenze."""
+    def test_spalte_misst_die_hoehe_der_leiste(self):
+        """Folgepunkte Tag-Spalte (19.12.2026): Die feste Rechnung (2 Knöpfe + 39 px) reichte nur bis Schrift 130 %; ab rund 200 % bricht ein Knopf
+        um, mit „Speichern und weiter“ sind es drei Knöpfe. tagblatt.js beobachtet die Leiste der Spalte (ResizeObserver) und schreibt ihre Höhe
+        auf ganze Pixel aufgerundet als Variable an die Karte; die feste Rechnung bleibt nur der Wert bis zur ersten Messung."""
+        js = open(os.path.join(HIER, "..", "app", "web", "bausteine", "tagblatt.js"), encoding="utf-8").read()
+        self.assertIn("new ResizeObserver(", js)
+        self.assertIn('setProperty("' + LEISTE_HOEHE + '"', js)
+        self.assertIn("Math.ceil(", js)
         zeile = next(z for z in open(os.path.join(HIER, "..", "app", "web", "grundlage.css"), encoding="utf-8")
                      if z.startswith(WEB + " #tag-daneben:not([hidden])>.card{"))
-        self.assertNotIn("zweizeilig ist (große Schrift)", zeile)
-        self.assertIn("Gilt bis Schrift 130 %", zeile)
+        self.assertNotIn("Gilt bis Schrift 130 %", zeile)
+
+    def test_fokus_messung_kennt_rollende_vorfahren(self):
+        """Folgepunkte Tag-Spalte (17.12.2026, Punkt 1): Die Design-Prüfung maß das Feld mit Fokus nur gegen das Fenster; in der rollenden Karte der
+        Spalte lag es nach einer Meldung darüber, ohne Befund. Die Messung schneidet den sichtbaren Bereich mit jedem rollenden Vorfahren."""
+        zeile = next(z for z in open(os.path.join(HIER, "..", "doku", "design_pruefung.js"), encoding="utf-8") if "f.fokus.push(" in z)
+        self.assertIn("rollFenster(akt)", zeile)
+        quelle = open(os.path.join(HIER, "..", "doku", "design_pruefung.js"), encoding="utf-8").read()
+        self.assertIn("overflowY", quelle[quelle.index("const rollFenster"):quelle.index("const rollFenster") + 600])
+
 
 class KrankLeertext(unittest.TestCase):
     """Fund 6: Der Leertext im Raster .phasen belegte am Web nur die erste Spalte."""

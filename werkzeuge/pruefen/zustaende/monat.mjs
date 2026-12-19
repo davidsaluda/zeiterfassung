@@ -201,6 +201,29 @@ export const QUOTE_ALS = (stufe, auswahl, wort) => `const echtQ = api; api = asy
 // Auftrag 29.11. ampel: Antwort mit beiden Ampeln (Monat gelb, Jahr grün) nur fürs Bild, für jeden Zeitraum (/quote/ampel und /quote/ampel/<j>/<m>)
 export const QUOTE_ZWEI = `const echtZ = api; api = async (m, p, b) => m === "GET" && String(p).startsWith("/quote/ampel") ? {...${JSON.stringify(QUOTE_ANTWORT.gelb)}, jahr: ${JSON.stringify({...QUOTE_ANTWORT.gruen, laeuft: undefined})}} : echtZ(m, p, b);
     await zeigen(); await __ruhig();`;
+// Auftrag 19.12.2026 (Übersicht gelb, Monat rot): Ampel von Monat und Jahr gelb, Quote jetzt über der Grenze (rot), Prognosen über der Grenze; nur fürs
+// Bild und unabhängig vom Datum (echte Tage ergäben am Monatsanfang oder -ende keinen solchen Stand). Die Farbe folgt der Ampel: nichts Rotes daneben.
+export const AMPEL_GELB_UEBER = `const echtG = api, __gelb = ${JSON.stringify(QUOTE_ANTWORT.gelb)};
+    const __ueber = r => { if (!r || typeof r !== "object") return r; if (typeof r.rot === "boolean") r.rot = true;
+      for (const k of ["monat_prognose", "jahr_prognose"]) if (r[k]) Object.assign(r[k], {status: "ueber", auto_rot: true, ende_offen: false, ohne_daten: false});
+      for (const k of ["karte", "monat_block", "jahr_block"]) __ueber(r[k]); return r; };
+    api = async (m, p, b) => m !== "GET" ? echtG(m, p, b) : String(p).startsWith("/quote/ampel") ? {...__gelb, jahr: {...__gelb, laeuft: undefined}} : __ueber(await echtG(m, p, b));
+    seitenCacheLeeren(); await zeigen(); await __ruhig();
+    const __rot = [...document.querySelectorAll("#inhalt .hero .chip.rot, #inhalt .ring.rot, #inhalt .prognose.ueber, #inhalt .prognose b.rot, #inhalt .jp-auf summary b.rot, #inhalt .quote .txt small b.rot")];
+    if (__rot.length) throw new Error("Rot neben gelber Ampel: " + __rot.map(e => e.tagName + "." + e.className).join(", "));`;
+// Vorgabe des Entwicklers 19.12.2026: wegen Urlaub (Feiertagen, Abschnitten) nicht mehr zu halten: Ampel von Monat und Jahr rot, Quote jetzt über der
+// Grenze, Prognosen „auch mit Büro an allen restlichen Tagen“ über der Grenze; nur fürs Bild wie AMPEL_GELB_UEBER (Kern: test_ampel_1912, UrlaubNichtZuHalten).
+// Alles Rote bleibt rot: nichts Gelbes daneben, Chip rot, Ring in der Farbe der roten Ampel.
+export const AMPEL_ROT_URLAUB = `const echtR = api, __rotA = ${JSON.stringify(QUOTE_ANTWORT.rot)};
+    const __nicht = r => { if (!r || typeof r !== "object") return r; if (typeof r.rot === "boolean") r.rot = true;
+      for (const k of ["monat_prognose", "jahr_prognose"]) if (r[k]) Object.assign(r[k], {status: "ueber", auto_rot: true, buero_reicht_nicht: true, ende_offen: false, ohne_daten: false});
+      for (const k of ["karte", "monat_block", "jahr_block"]) __nicht(r[k]); return r; };
+    api = async (m, p, b) => m !== "GET" ? echtR(m, p, b) : String(p).startsWith("/quote/ampel") ? {...__rotA, jahr: {...__rotA, laeuft: undefined}} : __nicht(await echtR(m, p, b));
+    seitenCacheLeeren(); await zeigen(); await __ruhig();
+    const __gelb = [...document.querySelectorAll("#inhalt .hero .chip.gelb, #inhalt .prognose.knapp, #inhalt .prognose b.gelb, #inhalt .jp-auf summary b.gelb, #inhalt .quote .txt small b.gelb")];
+    if (__gelb.length) throw new Error("Gelb neben roter Ampel: " + __gelb.map(e => e.tagName + "." + e.className).join(", "));
+    const __soll = document.createElement("i"); __soll.style.color = "var(--rot)"; document.querySelector("#inhalt").append(__soll); const __rotF = getComputedStyle(__soll).color; __soll.remove();
+    for (const f of document.querySelectorAll("#inhalt .hero .ring .fort")) if (getComputedStyle(f).stroke !== __rotF) throw new Error("Ring nicht rot: " + getComputedStyle(f).stroke);`;
 // Debugging 29.11. oberflaeche2: Monat mit echten Daten über der Grenze (statt vorgetäuschter Antworten): alle Werktage des laufenden Monats,
 // auch die kommenden, 8 Stunden Homeoffice. Ohne Restzeit (geplant_min zählt nur Tage ohne Eintrag) ist die Quote nicht mehr zu halten, an jedem Tag des Monats.
 const MONAT_NUR_HO = `const __h = isoZuDatum(zeitHeuteIso()), __j = __h.getFullYear(), __m = __h.getMonth() + 1;
@@ -223,17 +246,28 @@ export const DEMO_QUOTE_AMPEL = [
     if (!a) throw new Error("Ampel Monat steht nicht neben dem Ring");
     const p = document.createElement("i"); p.style.color = "var(--gelb)"; a.append(p); const soll = getComputedStyle(p).color; p.remove();
     if (f && getComputedStyle(f).stroke !== soll) throw new Error("Ring nicht in der Farbe der gelben Ampel");`],
+  // Auftrag 19.12.2026: Ampel gelb, jetzt über der Grenze; Chip gelb mit „Gerade über der 80-%-Grenze“, Prognose-Kasten gelb
+  ["monat/ampel-gelb-jetzt-ueber", "monat", `${AMPEL_GELB_UEBER}
+    if (!document.querySelector("#inhalt .hero .chip.gelb")?.innerText.includes("Gerade über der")) throw new Error("Chip nicht gelb mit „Gerade über der …“");
+    if (!document.querySelector("#inhalt .prognose.knapp.oben")) throw new Error("Prognose-Kasten nicht gelb");`],
+  // Vorgabe des Entwicklers 19.12.2026: wegen Urlaub nicht mehr zu halten: Ampel, Chip, Ring und Prognose-Kasten rot
+  ["monat/ampel-rot-urlaub", "monat", `${AMPEL_ROT_URLAUB}
+    if (!document.querySelector("#inhalt .hero .chip.rot")?.innerText.includes("Über der")) throw new Error("Chip nicht rot mit „Über der …“");
+    if (!document.querySelector("#inhalt .hero div.quote-ampel.ampel-rot")) throw new Error("Ampel des Monats nicht rot");
+    if (!document.querySelector("#inhalt .prognose.ueber.oben")?.innerText.includes("Auch mit Büro an allen restlichen Tagen")) throw new Error("Prognose-Kasten nicht rot");`],
 ];
 export const ROT_PROGNOSE = [
   // „nicht mehr ausgleichbar“ (Runde 0c): Monat schon über der Grenze, die Antwort des Dienstes wird nur fürs Bild so verändert, als reichten auch alle Rest-Tage im Büro nicht
   // (alle Kacheln rot, Automatisch rot); die Daten bleiben unverändert. Der Kasten darf dann keine unmögliche Anweisung nennen.
-  // Die Prognose steht in der Antwort des Monats und in der Karte der Quote-Ampel (Live-Werte, monatLive); beide werden gleich verändert.
+  // Die Prognose steht in der Antwort des Monats und in der Karte der Quote-Ampel (Live-Werte, monatLive); beide werden gleich verändert. Die Ampel wird
+  // dazu rot wie im Kern (beide aus derselben Summe); sonst stünde „Auch mit Büro …“ neben gelber Ampel (Auftrag 19.12.2026: Farbe folgt der Ampel).
   ["rot/monat-prognose-nicht-ausgleichbar", "monat", `const echt = api;
-    api = async (m, p, b) => { const r = await echt(m, p, b);
+    api = async (m, p, b) => { const r = await echt(m, p, b); if (String(p).startsWith("/quote/ampel") && r?.stufe) r.stufe = "rot";
       for (const g of [r?.monat_prognose, r?.karte?.monat_prognose]) if (g) { g.status = "ueber"; g.auto_quote = "93,75 %"; g.auto_rot = true; g.buero_reicht_nicht = true; g.varianten.forEach(v => { v.rot = true; }); g.varianten.at(-1).quote = "84,21 %"; } return r; };
     await zeigen(); await __ruhig(); const k = document.querySelector("#inhalt .prognose");
     if (!k || !k.innerText.includes("Auch mit Büro an allen restlichen Tagen")) throw new Error("Hinweis „nicht mehr ausgleichbar“ fehlt: " + (k ? k.innerText : "kein Kasten"));
-    if (/brauchst du noch/.test(k.innerText)) throw new Error("unmögliche Anweisung im Prognose-Kasten: " + k.innerText);`]
+    if (/brauchst du noch/.test(k.innerText)) throw new Error("unmögliche Anweisung im Prognose-Kasten: " + k.innerText);
+    if (!k.matches(".ueber") || !document.querySelector("#inhalt .hero .chip.rot")) throw new Error("Prognose-Kasten oder Chip nicht rot neben roter Ampel");`]
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("monat")];

@@ -1034,6 +1034,21 @@ class DesignHilfeLetzteGruppe(unittest.TestCase):
         self.assertIn("padding-bottom:var(--a-2)", "".join(bloecke(css, "details.hilfe-gruppe:last-of-type")))
 
 
+class DesignHilfeGruppeErsteFrage(unittest.TestCase):
+    """Design-Prüfung 19.12.2026 (hilfe/aufgeklappt, 360 px, in 2 von 4 Läufen): Zeile der Gruppe und erste Frage nur 2 px auseinander („stoesst“),
+    weil der Abstand zur Hälfte am Außenabstand des summary hing (nur bei [open]); fiel er weg, blieben die 2 px der Frage. Der Abstand liegt jetzt
+    ganz im Innenabstand der ersten sichtbaren Frage (6 px wie vorher 4 + 2), ohne [open] und ohne Außenabstand."""
+
+    def test_kein_aussenabstand_am_summary(self):
+        css = norm(seiten_css(["hilfe"]))
+        self.assertNotIn("margin", "".join(bloecke(css, "details.hilfe-gruppe[open]>summary")))
+
+    def test_erste_sichtbare_frage_traegt_den_abstand(self):
+        css = norm(seiten_css(["hilfe"]))
+        self.assertIn("padding-top:6px", "".join(bloecke(css, "details.hilfe-gruppe>details.faq")))
+        self.assertIn("padding-top:2px", "".join(bloecke(css, "details.hilfe-gruppe>details.faq:not([hidden])~details.faq")))
+
+
 class DesignSchriftSkala(unittest.TestCase):
     """Sichtung 08.12.2026, Fund 7: 6 bis 13 Schriftgrößen je Seite, darunter Bruchwerte (11,67 und 13,33 px aus <small> ohne eigene Größe, 18,72 px aus h3).
     Alle Schriftgrößen kommen aus einer festen Skala von Variablen an :root (--schrift-1 bis --schrift-16); Stellen, die relativ zur Umgebung kleiner

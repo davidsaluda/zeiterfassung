@@ -3,7 +3,7 @@
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
 import {QUOTE_LIVE, QUOTE_LIVE_TAKT, SONDER_ZUSTAND} from "./gemeinsam.mjs";
-import {QUOTE_ZWEI} from "./monat.mjs";
+import {AMPEL_GELB_UEBER, QUOTE_ZWEI} from "./monat.mjs";
 
 // Ein Zustand, der die Antwort von /jahr nur im Browser ändert, lässt die Karten der Quote-Ampel weg (Statement im api-Ersatz mit Methode m, Pfad p,
 // Antwort r): Sie trügen die echten Live-Werte des laufenden Monats und Jahres (quoteLiveSumme) über die geänderte Antwort
@@ -32,6 +32,12 @@ const TEXT_UEBERLAPPT = `const breite = e => { const r = document.createRange();
 const TABELLE_SCHRIFT = 2;                                     // doppelte Schrift wie die Kombination schrift200
 
 export const DEMO = [
+  // Auftrag 19.12.2026: Ampel des Jahres gelb, jetzt über der Grenze: Ring gelb, nicht rot
+  ["jahr/ampel-gelb-jetzt-ueber", "jahr", `${AMPEL_GELB_UEBER}
+    const a = document.querySelector("#inhalt .jahr-karte .hero .quote-ampel.ampel-gelb"), f = a?.closest(".hero").querySelector(".ring .fort");
+    if (!a || !f) throw new Error("Ampel oder Ring des Jahres fehlt");
+    const p = document.createElement("i"); p.style.color = "var(--gelb)"; a.append(p); const soll = getComputedStyle(p).color; p.remove();
+    if (getComputedStyle(f).stroke !== soll) throw new Error("Ring des Jahres nicht gelb: " + getComputedStyle(f).stroke);`],
   // Debugging 29.11. anzeige: Startwerte = Startwerte der Demo plus Summe Januar und Februar, so passt die Summe des Jahres (Startwerte + März bis Dezember) wie in der App
   // Startwerte ab 01.03. (R6): Zeile „Stand bis 28.02.2026 (Startwerte)“, Januar und Februar mit dem Satz „vor Beginn der Erfassung“, Zeile „Startwerte bis …“ vor der Summe; Antwort nur im Browser ergänzt
   ["jahr/mit-startwerten", "jahr", `const echt = api; let j; api = async (m, p, b) => { const r = await echt(m, p, b);

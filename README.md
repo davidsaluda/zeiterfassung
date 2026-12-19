@@ -152,7 +152,7 @@ Danach wie oben `http://127.0.0.1:8099` öffnen. Beenden mit Strg+C. Ohne `HO_HO
   - In der Hauptkachel stehen außerdem die Textknöpfe Pause, Beginn korrigieren und Heute eintragen. Darunter steht der Knopf „Notiz“ für die Notiz von heute.
   - Die Kacheln Heute, Diese Woche (beide mit Fortschrittsbalken) und Gleitzeit.
   - Rote und gelbe Einträge von „Zu tun“ stehen direkt unter der Hauptkachel. Die übrigen stehen als Kachel „Hinweise“ am Platz von „Zu tun“.
-  - Die Kacheln Zu tun, Jahreswechsel, Quote Monat und Quote Jahr. Jede Quote-Kachel hat links einen Ring in der Farbe der Ampel, daneben Ampel-Wort, Satz und Zahlen. Die Ampel gibt es nur mit Homeoffice-Grenze.
+  - Die Kacheln Zu tun, Jahreswechsel, Quote Monat und Quote Jahr. Jede Quote-Kachel hat links einen Ring in der Farbe der Ampel, daneben Ampel-Wort, Satz und Zahlen. Die Ampel gibt es nur mit Homeoffice-Grenze. Ring, Hinweis „Gerade über/unter der Grenze“ und Prognose zeigen die Farbe der Ampel (auch auf den Seiten Monat und Jahr). Ist die Grenze nicht mehr zu halten, auch durch eingetragenen Urlaub, bleibt sie rot.
   - Urlaub, Krank und Freizeitkonto als eine Kachel mit drei Spalten.
   - Ändern kannst du das mit „Kacheln anpassen“ unten auf dem Live-Stand oder unter *Einstellungen → Aussehen*.
   - Die Ampel sagt, wie viel Büro-Zeit bis Monatsende oder bis 31.12. noch nötig ist. Eine eigene Warnung zur Jahres-Prognose gibt es auf dem Live-Stand nicht mehr.
@@ -204,7 +204,7 @@ Danach wie oben `http://127.0.0.1:8099` öffnen. Beenden mit Strg+C. Ohne `HO_HO
 - **Als Programm statt im Browser:** Windows-App als Ordner mit `Zeiterfassung.exe` mit `python werkzeuge/bauen/desktop_bauen.py` (siehe `DESKTOP.md`), Android-App aus `mobil/android` (siehe `mobil/README.md`). Auf dem iPhone: die Web-App ohne Server (`mobil/web/README.md`). iPhone und iPad: Web-App auf iOS nutzen (Seite in Safari öffnen, Teilen unten oder im Menü „…“ → „Zum Home-Bildschirm“ → „Hinzufügen“); eine eigene iOS-App gibt es nicht.
 
 ## Synchronisieren zwischen Geräten (Handy, Desktop, Web-App)
-Version 20261217.1629. Jede Fassung arbeitet ohne Verbindung weiter und synchronisiert, sobald der Speicherort erreichbar ist.
+Version 20261219.1810. Jede Fassung arbeitet ohne Verbindung weiter und synchronisiert, sobald der Speicherort erreichbar ist.
 Jedes Gerät legt seinen Stand als **eine verschlüsselte Datei** `abgleich-<Gerätekennung>.zsich` an einer gemeinsamen Stelle ab und liest die Dateien der anderen. Diese Stelle ist **der eigene Server** (die Web-App im Heimnetz), **ein Cloud-Ordner** (iCloud Drive, Google Drive) oder **ein eigenes Repo bei GitHub** (seit 17.11.2026, alle Fassungen, von überall erreichbar). Mehrere zugleich gehen auch. Für GitHub empfiehlt die App ein privates Repo. Die Seite Synchronisieren nennt unter „Geräte“ zuerst dieses Gerät („<Name> · dieses Gerät“), Einstellungen → Geräte und Anmeldung zeigt dazu oben die Kachel „Dieses Gerät“.
 
 | Fassung | Ohne Verbindung nutzbar | Synchronisieren | Speicherort |

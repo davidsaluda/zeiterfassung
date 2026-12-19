@@ -193,6 +193,14 @@ function blaetterKnopf(datum, r, id, name, zeichen) {
   const folgetag = de(zeitBlaetternDatum("tag", datum, r));
   return `<button type="button" class="blatt-kopf-knopf" id="${esc(id)}" aria-label="${esc(name)}: ${esc(folgetag)}">${esc(zeichen)}</button>`;
 }
+// Höhe der festen Knopfleiste der Spalte am Rechner als --leiste-hoehe an ihrer Karte, auf ganze Pixel aufgerundet (scroll-padding-bottom, grundlage.css):
+// Sie wächst, wenn ein Knopf bei großer Schrift umbricht oder „Speichern und weiter“ dazukommt; eine feste Rechnung reichte nur bis Schrift 130 %.
+// Nur bei neuem Wert und erst im nächsten Bild, wie kopfleisteHoeheMerken (anlauf.js): sonst meldet WebKit „ResizeObserver loop“.
+function spalteLeisteMessen([{target}]) {
+  const karte = target.parentElement.style, hoehe = Math.ceil(target.getBoundingClientRect().height) + "px";
+  if (hoehe !== karte.getPropertyValue("--leiste-hoehe")) requestAnimationFrame(() => karte.setProperty("--leiste-hoehe", hoehe));
+}
+let spalteLeiste = null;                                 // Beobachter für spalteLeisteMessen, erst beim ersten Öffnen der Spalte angelegt
 // Öffnet den Tag datum ± r; ungespeicherte Änderungen fragt vorher dieselbe Rückfrage wie Schließen ab, bei „Weiter bearbeiten“ bleiben Blatt und Eingaben.
 // Auf der Seite Tag über die Adresse wie ein Tipp im Raster (die Seite darunter folgt), in Monat und Woche im selben Blatt über der Seite:
 // sonst wechselte die Seite, und am Rechner stünde der Tag plötzlich in der Spalte statt im Dialog.
@@ -336,6 +344,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   function zeigenIn(html) {
     if (!ziel) { blatt(html); blattWachen(() => zeitVerwerfenFrage(datum)); return; }
     ziel.innerHTML = `<div class="card">${html}</div>`; beschriften(ziel); ziel.hidden = false;
+    spalteLeiste ||= new ResizeObserver(spalteLeisteMessen); spalteLeiste.disconnect(); { const leiste = ziel.querySelector(".card > .knoepfe"); if (leiste) spalteLeiste.observe(leiste); }
     ziel.dataset.d = datum; delete ziel.dataset.geaendert;
     zeitDatum = datum; zeitMarkieren();                  // auch „Heute eintragen“: gemeinsames Datum und Markierung folgen der Spalte
     ziel.oninput = () => { ziel.dataset.geaendert = 1; };

@@ -1,6 +1,6 @@
 # Zeiterfassung als Windows-App (portabel) mit Synchronisieren zum Handy
 
-Version 20261217.1629 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
+Version 20261219.1810 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
 (`app/daten/sync.py`, `tests/test_sync.py`). Die portable Fassung für Windows ist gebaut und geprüft, siehe „Bauen und Stand“ unten.
 
 ## Ziel

@@ -2,7 +2,7 @@
 # Keine Anmeldung in der App: nur im privaten Netz betreiben.
 services:
   zeiterfassung:
-    image: python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+    image: python:3.15-slim@sha256:5983850b940f437e4bd323858be75fbdcca783d988d0101e4de0b7f4c56d74f5
     container_name: zeiterfassung
     restart: unless-stopped
     # Ohne Root (empfohlen, ab Werk aus, weil Docker ein fehlendes data als root anlegt): eigene Nummern mit "id <benutzer>" (uid, gid),

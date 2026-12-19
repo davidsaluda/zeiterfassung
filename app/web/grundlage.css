@@ -188,7 +188,7 @@ body[data-design=web] #menue{display:none}
 /* Sichtung 26.11.2026: Der Chip ragte bei 1920 px und Schrift 130 % aus der Karte. „80-%-Grenze“ (am-stueck) steht in seiner Schrift, nicht wie die Werte
    daneben, und reicht die Spalte nicht, bricht er vor dem letzten Wort um */
 .hero .txt .chip{white-space:normal}.hero .txt .chip span{font-size:inherit;line-height:inherit;color:inherit}
-.hero .chip.rot{background:var(--rotbg);color:var(--rot-t,var(--rot))}
+.hero .chip.rot{background:var(--rotbg);color:var(--rot-t,var(--rot))}.hero .chip.gelb{background:var(--gelbbg);color:var(--gelb-t,var(--gelb))}
 .quote{font-size:var(--schrift-15);font-weight:700;--zh:1.1;line-height:round(up,calc(var(--zh) * 1em),1px)}
 .quote.rot{color:var(--rot-t,var(--rot))}.quote.ok{color:var(--ok-t,var(--ok))}
 .quote small{display:block;font-size:var(--schrift-3);font-weight:400;color:var(--mut)}
@@ -432,7 +432,7 @@ body[data-design=web] #stempel-banner{margin:6px auto 0;width:calc(100% - 64px);
 .prognose.knapp{background:var(--gelbbg-fest)}.prognose.knapp>span{color:var(--gelb-t)}
 .prognose.ueber{background:var(--rotbg-fest)}.prognose.ueber>span{color:var(--rot-t,var(--rot))}
 .prognose.offen{background:color-mix(in srgb,var(--mut) 8%,var(--card-fest))}.prognose.offen>span{color:var(--tx-2)}   /* ohne Tempo keine Ampel (ende_offen); 8 %: darüber fiele Rot auf einer Kachel unter dem Zeiger unter 4,5:1 */
-.prognose b.rot{color:var(--rot-t,var(--rot))}
+.prognose b.rot{color:var(--rot-t,var(--rot))}.prognose b.gelb{color:var(--gelb-t,var(--gelb))}
 body[data-design=handy] .card>:is(.prognose,.buero-wahl){margin:0 16px 16px}
 .zeile.pro{font-size:var(--schrift-4);color:var(--mut)}.zeile.pro b{color:var(--tx)}
 i.p{display:inline-block;width:8px;height:8px;flex:none;border-radius:50%;background:var(--mut);box-shadow:0 0 0 1px var(--rand-aussen)}
@@ -510,7 +510,7 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 :is(details.jp-auf,details.auf) summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--a-2);min-height:44px;flex-wrap:wrap;padding:0 40px 0 12px;border-radius:var(--rr);background:color-mix(in srgb,var(--mut) 9%,transparent);font-weight:600;position:relative}
 :is(details.jp-auf,details.auf) summary::-webkit-details-marker{display:none}
 :is(details.jp-auf,details.auf) summary b{margin-left:auto;font-variant-numeric:tabular-nums}
-:is(details.jp-auf,details.auf) summary b.rot{color:var(--rot-t,var(--rot))}
+:is(details.jp-auf,details.auf) summary b.rot{color:var(--rot-t,var(--rot))}:is(details.jp-auf,details.auf) summary b.gelb{color:var(--gelb-t,var(--gelb))}
 /* Pfeil aller Aufklapper, auch der Listen in der Hilfe (dort nur näher am Rand, hilfe.css) */
 :is(details.jp-auf,details.auf,details.faq) summary::after,:is(details.hilfe-gruppe,details.einst-gruppe)>summary::after{content:"›";position:absolute;right:14px;top:50%;transform:translateY(-50%) rotate(90deg);color:var(--mut);font-size:var(--schrift-9);transition:transform .15s}
 :is(details.jp-auf,details.auf,details.faq)[open] summary::after,:is(details.hilfe-gruppe,details.einst-gruppe)[open]>summary::after{transform:translateY(-50%) rotate(-90deg)}
@@ -941,7 +941,7 @@ body[data-design=web][data-seite=tag] #huelle > :is(header,main){margin-inline:0
 /* Die Spalte beginnt am Kopfende (--kopf-unten, anlauf.js): ein- oder zweizeilig je nach Breite; mit fest 120 px (Kopf 104 px) lag ihr Ende bei zweizeiligem Kopf unter dem Fensterrand */
 body[data-design=web] #tag-daneben:not([hidden]){position:sticky;top:16px;padding:8px 32px 24px 0;max-height:calc(100vh - var(--kopf-unten,104px) - 16px);display:flex;flex-direction:column}
 /* Die Karte rollt, nicht die Spalte: sonst schnitt der Spaltenrand die Karte ohne Rundung ab und Speichern lag bei 900 px Höhe unsichtbar darunter (Runde 2.8 D4c) */
-body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(2 * var(--h) + 39px + var(--a-3))}   /* Meldung frei über der Knopfleiste: Leiste = 2 einzeilige Knöpfe + 39 px (Linie 1, Polster 14 und 16, Lücke 8), dazu derselbe Abstand wie über dem Kasten. Gilt bis Schrift 130 %; bricht ein Knopf um (ab rund 200 %), reicht der Abstand nicht */
+body[data-design=web] #tag-daneben:not([hidden])>.card{min-height:0;margin:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:0;scroll-padding-bottom:calc(var(--leiste-hoehe, calc(2 * var(--h) + 39px)) + var(--a-3))}   /* Meldung frei über der Knopfleiste, dazu derselbe Abstand wie über dem Kasten. --leiste-hoehe misst tagblatt.js (Knopf bricht bei großer Schrift um, „Speichern und weiter“); bis dahin 2 einzeilige Knöpfe + 39 px (Linie 1, Polster 14 und 16, Lücke 8) */
 body[data-design=web] #tag-daneben>.card>.knoepfe{position:sticky;bottom:0;background:var(--card-fest);border-top:1px solid var(--line);margin-top:14px;padding:14px 0 16px}   /* Speichern und Änderungen verwerfen immer sichtbar, die Linie zeigt: darüber geht es weiter; deckend, die Glas-Farbe --card ließ den Inhalt darunter durchscheinen */
 /* Die deckende Zeile reicht bis an den Kartenrand (eingerückt endete sie wie abgeschnitten an der Rundung). Solange unter ihr noch etwas kommt (Anmerkung),
    verläuft der Inhalt darüber in ihre Farbe; der Verlauf läuft mit dem Rollen der Karte aus, ohne Rollbereich gibt es keine Zeitleiste

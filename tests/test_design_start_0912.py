@@ -198,7 +198,7 @@ class QuoteKarte(unittest.TestCase):
         self.assertIn('class="card kachel klickbar quote q-${art}">${quoteKopfHtml(', block(start, "function quoteKarte("))
 
     def test_monat_und_jahr_ampel_im_kopf(self):
-        self.assertIn("quoteKopfHtml(s.quote, t.quote, rot, `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`", lesen("seiten/monat.js"))
+        self.assertIn("quoteKopfHtml(s.quote, t.quote, quoteFarbe(qa, \"monat\", rot) === \"rot\", `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`", lesen("seiten/monat.js"))
         self.assertIn("`<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, \"jahr\")}`", lesen("seiten/jahr.js"))
 
 

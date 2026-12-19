@@ -483,8 +483,11 @@ export const DEMO_AUSSEHEN = [
     api = async (m, p, b) => m === "PUT" && p === "/konfig" ? {werte: {...KONFIG, ...b.werte}} : echt(m, p, b);
     for (const w of ["dezimal", "hhmm"]) {
       const e = document.querySelector("#zf-" + w); if (!e) throw new Error("Knopf Zeitformat " + w + " fehlt");
-      e.scrollIntoView({block: "center"}); const y = scrollY; e.focus(); e.click(); await __ruhig(); await __ruhig();
-      if (Math.abs(scrollY - y) > 2) throw new Error("Zeitformat: Seite springt um " + Math.round(scrollY - y) + " px");
+      e.scrollIntoView({block: "center"}); const y = scrollY, oben = e.getBoundingClientRect().top, hoehe = document.scrollingElement.scrollHeight;
+      e.focus(); e.click(); await __ruhig(); await __ruhig();
+      const knopf = e.getBoundingClientRect().top - oben;   // sichtbarer Sprung; scrollY allein ändert sich auch, wenn Chrome eine spätere Höhenänderung darüber ausgleicht
+      if (Math.abs(scrollY - y) > 2 || Math.abs(knopf) > 2) throw new Error("Zeitformat: Seite springt um " + Math.round(scrollY - y) + " px, Knopf auf dem Schirm um "
+        + Math.round(knopf) + " px, Seitenhöhe " + hoehe + " → " + document.scrollingElement.scrollHeight + " px");
       if (document.activeElement !== e) throw new Error("Zeitformat: Fokus nicht mehr am Knopf (" + (document.activeElement?.id || document.activeElement?.tagName) + ")");
       if (!e.classList.contains("on") || e.getAttribute("aria-pressed") !== "true" || KONFIG.zeitformat !== w) throw new Error("Zeitformat " + w + " nicht gewählt");
     }

@@ -8,10 +8,10 @@ const WT_KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 // ---- Prognose-Text
 // Prognose-Kasten des Monats (monat_prognose): „Bei diesem Tempo“ ist immer die Quote von Automatisch, auch wenn eine Zahl von Hand gewählt ist.
 // Der Satz folgt der Büro-Zeit, die noch nötig ist (noetig), außer wenn auch Büro an allen Rest-Tagen nicht reicht; status färbt nur den Kasten (Reserve bei der gewählten Annahme),
-// nicht ohne Tempo (endeOffen), denn dann käme die Farbe nur aus der Annahme.
+// nicht ohne Tempo (endeOffen), denn dann käme die Farbe nur aus der Annahme. Farben nach der Ampel des Monats in qa (quoteFarbe, prognoseKlasse).
 // Ob Büro an allen Rest-Tagen noch reicht, sagt buero_reicht_nicht (so auch im Jahr, im HO-Spielraum und auf dem Live-Stand). Die letzte Kachel (5 Büro-Tage je Woche)
 // taugt dafür nicht: Bei 6 Arbeitstagen deckt sie nicht alle Rest-Tage ab.
-function prognoseHtml(p) {
+function prognoseHtml(p, qa) {
   if (!p) return "";
   const satz = p.buero_reicht_nicht
     ? `Schon jetzt zu viel Homeoffice. Auch mit Büro an allen restlichen Tagen bleibt es über ${KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
@@ -19,13 +19,13 @@ function prognoseHtml(p) {
     ? `Damit es unter ${KONFIG.ho_grenze} % bleibt, brauchst du noch mindestens <b>${p.noetig} Std.</b> Büro (etwa ${tage(p.noetig_tage)}).`
     : `Alle restlichen Tage im Homeoffice wären möglich (dann ${p.varianten[0].quote}).`;
   // Etikett oben, jede Aussage in eigener Zeile (Entscheidung des Entwicklers 24.11.2026: daneben ließ es links Leerraum, „·“ brach mitten im Satz um)
-  return `<div class="prognose ${esc(prognoseKlasse(p))} oben"><span>Prognose</span><div><p>Bei diesem Tempo: <b class="${!p.ohne_daten && p.auto_rot ? "rot" : ""}">${esc(tempoQuote(p))}</b></p><p>${satz}</p></div></div>`;
+  return `<div class="prognose ${esc(prognoseKlasse(p, qa, "monat"))} oben"><span>Prognose</span><div><p>Bei diesem Tempo: <b class="${esc(quoteFarbe(qa, "monat", !p.ohne_daten && p.auto_rot))}">${esc(tempoQuote(p))}</b></p><p>${satz}</p></div></div>`;
 }
 
-// Jahres-Prognose als Aufklapp-Feld (für den Monat); der Zustand „offen“ bleibt nach dem Neuzeichnen erhalten.
-function jahresPrognoseAufklapp(p) {
+// Jahres-Prognose als Aufklapp-Feld (für den Monat), Farbe nach der Ampel des Jahres in qa; der Zustand „offen“ bleibt nach dem Neuzeichnen erhalten.
+function jahresPrognoseAufklapp(p, qa) {
   if (!p) return "";
-  return `<details class="jp-auf"${jpOffen ? " open" : ""}><summary><span class="am-stueck">Jahres-Prognose ${p.jahr}</span><b class="${!endeOffen(p) && p.status === "ueber" ? "rot" : ""}">${esc(endeQuote(p))}</b></summary>${jahresPrognoseHtml(p)}</details>`;
+  return `<details class="jp-auf"${jpOffen ? " open" : ""}><summary><span class="am-stueck">Jahres-Prognose ${p.jahr}</span><b class="${esc(quoteFarbe(qa, "jahr", !endeOffen(p) && p.status === "ueber"))}">${esc(endeQuote(p))}</b></summary>${jahresPrognoseHtml(p, qa)}</details>`;
 }
 // ---- Monat
 async function seiteMonat() {
@@ -62,7 +62,7 @@ function monatLive(m, qa, heuteIso, ansicht, ganz) {
   const tage = m.tage.map(z => z === heuteZ ? tagMitLaufend(z, plus) : z);
   const mp = qa?.karte ? qa.karte.monat_prognose : m.monat_prognose, jp = qa?.jahr?.karte ? qa.jahr.karte.jahr_prognose : m.jahr_prognose;   // null: keine Prognose mehr
   return {ml, heute: heuteZ && tagMitLaufend(heuteZ, plus), kontoPlus: zaehlt ? laufendesKonto() : 0, kopf: monatKopfHtml(ml, qa),
-    prognose: mitGrenze() ? prognoseHtml(mp) + jahresPrognoseAufklapp(jp) : "",
+    prognose: mitGrenze() ? prognoseHtml(mp, qa) + jahresPrognoseAufklapp(jp, qa) : "",
     raster: ganz && ansicht === "kalender" ? rasterHtml({...m, tage}, heuteIso) : "", liste: ganz && ansicht !== "kalender" ? monatListeHtml(m.tage, heuteIso, zaehlt ? laufendesKonto() : 0) : ""};
 }
 // Teile des laufenden Monats m für den Takt (quoteLiveSetzen) aus monatLive: Kopf, Prognosen, Zähler, Zelle von heute (heuteZ) im Raster und Wochenzeile
@@ -74,10 +74,11 @@ function monatLiveTeile(l, m, heuteZ) {
 // Karte der Prognosen p; ohne Prognose verborgen statt weggelassen, damit der Takt sie samt Hülle ein- und ausblenden kann (monatLiveTeile).
 const monatPrognoseKarte = p => `<div class="card monat-prognose"${p ? "" : " hidden"}>${p}</div>`;
 // Kopf der Monatsübersicht (Monat m, Antwort der Ampel qa): Ring, Name mit Ampel, HO und Büro, Ist-Zeit mit Auffüllung und die Bewertung der Quote.
+// Ring und Chip in der Farbe der Ampel (quoteFarbe); bei gelber Ampel ist der Chip gelb und sagt, wo die Quote gerade steht (ohne Quote bleibt er neutral).
 function monatKopfHtml(m, qa) {
-  const t = m.text, s = m.summe, rot = m.rot;
-  return quoteKopfHtml(s.quote, t.quote, rot, `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${esc(t.ho)}\u00a0HO · ${esc(t.dst)}\u00a0Büro<br>`}Ist-Zeit ${esc(t.ist)}${auffuellZeile(m)}</span>`,
-    mitGrenze() ? `<span class="chip ${rot ? "rot" : ""}">${letztesWortAmStueck(monatBewertung(s, rot))}</span>` : "", !einOrt(), m.monat_prognose?.grenze);
+  const t = m.text, s = m.summe, rot = m.rot, gelb = s.quote !== null && quoteFarbe(qa, "monat", true) === "gelb";
+  return quoteKopfHtml(s.quote, t.quote, quoteFarbe(qa, "monat", rot) === "rot", `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${esc(t.ho)}\u00a0HO · ${esc(t.dst)}\u00a0Büro<br>`}Ist-Zeit ${esc(t.ist)}${auffuellZeile(m)}</span>`,
+    mitGrenze() ? `<span class="chip ${esc(gelb ? "gelb" : quoteFarbe(qa, "monat", rot))}">${letztesWortAmStueck(monatBewertung(s, rot, gelb))}</span>` : "", !einOrt(), m.monat_prognose?.grenze);
 }
 // Kalenderwoche eines Tags z (ISO), aus seinem Datum.
 const kwVon = z => isoKw(new Date(+z.datum.slice(0, 4), +z.datum.slice(5, 7) - 1, z.tag));
@@ -110,11 +111,12 @@ function monatZaehlerHtml(s) {
 const nachweisKnopf = (j, m) => navWeg("monatsnachweis") ? "" : `<a class="btn nachweis" href="#/monatsnachweis/${+j}/${+m}">Monatsnachweis</a>`;
 // Letztes Wort am Stück: „80-%-Grenze“ brach sonst am Bindestrich um (375 px, große Schrift).
 const letztesWortAmStueck = s => s.replace(/ (\S+)$/, ' <span class="am-stueck">$1</span>');
-// Bewertung der Quote im Monat (nur aus Feldern des Kerns): genau auf der Grenze „An der …-%-Grenze“ (summe.an_grenze, U10), sonst darüber oder darunter.
-function monatBewertung(s, rot) {
+// Bewertung der Quote im Monat (nur aus Feldern des Kerns): genau auf der Grenze „An der …-%-Grenze“ (summe.an_grenze, U10), sonst darüber oder darunter;
+// bei gelber Ampel (gelb) „Gerade über/unter …“: der Stand jetzt, das Monatsende sagt die Ampel.
+function monatBewertung(s, rot, gelb = false) {
   if (s.quote === null) return "Noch keine Zeiten";
   if (s.an_grenze) return `An der ${KONFIG.ho_grenze}-%-Grenze`;
-  return `${rot ? "Über" : "Unter"} der ${KONFIG.ho_grenze}-%-Grenze`;
+  return `${gelb ? (rot ? "Gerade über" : "Gerade unter") : rot ? "Über" : "Unter"} der ${KONFIG.ho_grenze}-%-Grenze`;
 }
 // Wechselt im Monat zwischen Raster und Liste (gespeichert als „kalender“ bzw. „liste“).
 function monatAnsicht(a) { speicher.s("ho_monat_ansicht", a); zeigen(); }

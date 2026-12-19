@@ -5,8 +5,11 @@
 /* Letztes Wort und „?“ brechen nicht getrennt um; das Popover in der Klammer bricht wieder normal */
 .am-wort{white-space:nowrap}
 .am-wort>.hilfe-pop{white-space:normal}
-/* Spielraum: rote Werte in den Zeilen der Rest-Karte (die Regel .zeile.gr b.rot trifft hier nicht, die Zeilen haben kein .gr) */
-.spiel .zeile b.rot{color:var(--rot-t,var(--rot))}
+/* Spielraum: rote und gelbe Werte in den Zeilen der Rest-Karte (die Regel .zeile.gr b.rot trifft hier nicht, die Zeilen haben kein .gr); gelb bei gelber Ampel */
+.spiel .zeile b.rot{color:var(--rot-t,var(--rot))}.spiel .zeile b.gelb{color:var(--gelb-t,var(--gelb))}
+/* Ring gelb bei gelber Ampel: Der Kopf zeigt keine Ampel, die ihn wie auf Monat färbt (grundlage.css .hero:has(.quote-ampel…)); :where hält die
+   Spezifität bei .ring .fort, damit der Kontrast-Modus (:root .ring .fort) weiter gewinnt */
+:where(.spiel.ring-gelb) .ring .fort{stroke:var(--gelb)}
 /* Werte der Zeilen („00:00 · 0 Tage“) am Stück */
 .spiel .zeile>b{white-space:nowrap}
 /* Abschnitt „Büro pro Woche“ in der Jahr-Karte statt eines eigenen Kastens (Plan 12.12.2026, D14). Die Kacheln richten ihre Spalten nach der

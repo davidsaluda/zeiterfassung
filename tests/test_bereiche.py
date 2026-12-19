@@ -428,8 +428,8 @@ class UebersichtReihenfolge(unittest.TestCase):
             orte = [self.dash.index(t, self.dash.index('return `<div class="dash">') if folge is fest else 0) for t in folge]
             self.assertEqual(orte, sorted(orte), folge)
         self.assertEqual(webtext.lesen("seiten/start.js").count("quoteKopfHtml("), 1)                                        # eine Quote-Karte je Zeitraum (quoteKarte, Plan 09.12.2026)
-        self.assertEqual(webtext.lesen("seiten/start.js").count("[ml.summe.quote, ml.text.quote, ml.rot]"), 1)   # startQuoteDaten (Auftrag 14.12.2026)
-        self.assertEqual(webtext.lesen("seiten/start.js").count("[jl.gesamt.quote, jl.text.quote, jl.rot, jl.jahr_prognose?.grenze]"), 1)
+        self.assertEqual(webtext.lesen("seiten/start.js").count("[ml.summe.quote, ml.text.quote, quoteFarbe(qa, \"monat\", ml.rot) === \"rot\"]"), 1)   # startQuoteDaten (Auftrag 14.12.2026)
+        self.assertEqual(webtext.lesen("seiten/start.js").count("[jl.gesamt.quote, jl.text.quote, quoteFarbe(qa, \"jahr\", jl.rot) === \"rot\", jl.jahr_prognose?.grenze]"), 1)   # Ring rot nur mit roter Ampel (Auftrag 19.12.2026)
 
     def test_keine_warnkarte_zum_monat(self):
         """Entscheidung des Entwicklers 26.11.2026: Seit es die Quote-Ampel gibt, sagt sie, ob der Monat über der Grenze liegt; die alte Warnkarte „Diesen Monat über …“

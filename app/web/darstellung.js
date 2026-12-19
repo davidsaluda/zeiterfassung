@@ -18,8 +18,7 @@ function formFehler(box, text, {feld = null, felder = [], zeitfelder = "", knopf
   ziel.setAttribute("aria-describedby", box.id);
   if (f) {
     f.closest("details")?.setAttribute("open", "");                // sonst bekäme ein Feld im zugeklappten Teil keinen Fokus
-    f.setAttribute("aria-invalid", "true"); f.addEventListener("input", () => f.removeAttribute("aria-invalid"), {once: true}); f.focus(); f.scrollIntoView({block: "nearest"});   // hatte f den Fokus schon, rollt focus() nicht
-    if (box.closest(SPALTE_MIT_LEISTE)) box.scrollIntoView({block: "nearest"});   // passen Feld und Kasten dort nicht zusammen über die feste Leiste (große Schrift), bleibt die Meldung sichtbar; passt beides, rollt nichts
+    f.setAttribute("aria-invalid", "true"); f.addEventListener("input", () => f.removeAttribute("aria-invalid"), {once: true}); f.focus(); f.scrollIntoView({block: "nearest"});   // hatte f den Fokus schon, rollt focus() nicht. Nach dem Kasten: passen beide nicht zusammen ins Bild (Tag-Spalte bei großer Schrift), bleibt das Feld mit Fokus sichtbar (WCAG 2.4.11)
   } else if (document.activeElement !== ziel) { ziel.focus({preventScroll: true}); ziel.scrollIntoView({block: "nearest"}); }
 }
 // Name eines Feldes für Meldungen: der Text seiner Beschriftung (<label for>) ohne Zusätze in Elementen („Ende <small>(jetzt vorbelegt)</small>“ heißt „Ende“)
@@ -38,7 +37,6 @@ const ZEIT_FORM = /^([01]?\d|2[0-3]):[0-5]\d$/;
 const ZEIT_FORM_GEHEN = /^([0-3]?\d|4[0-7]):[0-5]\d$/;
 const GEHEN_FELD = /gehen|^e-[hd]b$/;                              // Gehen, im Block und „Homeoffice/Büro bis“ (werden zu Gehen)
 const TEXT_KNOTEN = 3;                                             // Node.TEXT_NODE
-const SPALTE_MIT_LEISTE = "#tag-daneben";                          // Tag neben dem Kalender am Rechner: Knopfleiste fest unter der Karte. Im Blatt bleibt das fokussierte Feld sichtbar (WCAG 2.4.11)
 const ZEIT_UNGUELTIG_ANFANG = "Ungültige Zeit";                   // Anfang von zeit.ZEIT_UNGUELTIG im Kern: die Meldung nennt kein Feld
 // Erstes Feld unter wurzel (CSS-Auswahl auswahl), dessen Zeit sich nicht lesen lässt (nach feldWert wie beim Senden), sonst null.
 const zeitFeldFalsch = (wurzel, auswahl) => [...wurzel.querySelectorAll(auswahl)].find(f => f.value.trim() && !(GEHEN_FELD.test(f.id) ? ZEIT_FORM_GEHEN : ZEIT_FORM).test(feldWert(f))) || null;
@@ -976,24 +974,29 @@ const tempoQuote = p => p.ohne_daten ? PROGNOSE_OHNE_WERT : p.auto_quote;
 const endeOffen = p => p.ende_offen;
 // Quote am Ende der gewählten Annahme oder „–“, wenn sie offen ist (endeOffen).
 const endeQuote = p => endeOffen(p) ? PROGNOSE_OHNE_WERT : p.quote_ende;
-// Klasse des Prognose-Kastens: Ampel-Status, ohne Tempo (endeOffen) neutral „offen“, denn .prognose ohne Klasse sieht aus wie „sicher“.
-const prognoseKlasse = p => endeOffen(p) ? "offen" : p.status;
+// Farbe einer Quote-Anzeige (Chip, Ring, Prognose; Auftrag 19.12.2026) als Klasse "rot", "gelb" oder "": Wo eine Ampel steht (Antwort qa von
+// /quote/ampel, art „monat“ oder „jahr“), zeigt die Farbe wie sie das Ende des Zeitraums. Bei gelber Ampel wird rot zu gelb: jetzt über der Grenze, mit
+// Büro aber noch zu halten. Ohne Ampel (vergangener Zeitraum, ohne Grenze) bleibt rot, wie es ist.
+const quoteFarbe = (qa, art, rot) => !rot ? "" : (art === "jahr" ? qa?.jahr : qa)?.stufe === "gelb" ? "gelb" : "rot";
+// Klasse des Prognose-Kastens: Ampel-Status, bei gelber Ampel (qa, art wie quoteFarbe) „über“ als „knapp“; ohne Tempo (endeOffen) neutral „offen“,
+// denn .prognose ohne Klasse sieht aus wie „sicher“.
+const prognoseKlasse = (p, qa, art) => endeOffen(p) ? "offen" : p.status === "ueber" && quoteFarbe(qa, art, true) === "gelb" ? "knapp" : p.status;
 const PROGNOSE_OHNE_TEMPO = "Noch kein gearbeiteter Tag, darum noch keine Prognose nach deinem Tempo.";
 // Knopf „Automatisch (…)“ ohne gearbeiteten Tag (ohne_daten), auch bei einer Zahl von Hand: dann gibt es keinen Schnitt des Jahres, nur RATE_OHNE_DATEN
 const AUTO_OHNE_TEMPO = "noch kein Tempo";
 // Kasten der Jahres-Prognose p: Quote am Jahresende mit Luft oder Zuviel, Annahme und Kacheln „Büro pro Woche“; ohne gearbeiteten Tag mit
-// „Automatisch“ (endeOffen) statt Quote und Annahme nur der Hinweis, neutral statt Ampel-Farbe.
-function jahresPrognoseHtml(p) {
+// „Automatisch“ (endeOffen) statt Quote und Annahme nur der Hinweis, neutral statt Ampel-Farbe. Farbe nach der Ampel des Jahres in qa (quoteFarbe).
+function jahresPrognoseHtml(p, qa) {
   if (!p) return "";
   const offen = endeOffen(p);
   let satz;
   if (offen) satz = PROGNOSE_OHNE_TEMPO;
-  else if (p.status === "ueber") satz = `<b class="rot">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
+  else if (p.status === "ueber") satz = `<b class="${esc(quoteFarbe(qa, "jahr", true))}">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
     ? `Auch mit Büro an allen restlichen Tagen bleibt es über ${p.grenze ?? KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
     : `Es fehlen noch mindestens ${tage(p.noetig_tage)} Büro (etwa ${komma(p.noetig_je_woche)} pro Woche).`}`;
   else satz = `<b>${p.quote_ende}</b> am Jahresende. Noch <b>${p.reserve} Std.</b> (${tage(p.reserve_tage)}) HO-Luft bis ${p.grenze ?? KONFIG.ho_grenze} %.`;
   if (!offen) satz += `<br><small>Annahme: ${anzahl(p.restwochen, "Woche", "Wochen")} Rest, ${tage(p.rate)} Büro pro Woche${p.rate_hand ? "" : " (automatisch)"}, Rest Homeoffice.</small>`;
-  return `<div class="prognose ${esc(prognoseKlasse(p))}"><span>Jahr ${p.jahr}</span><div>${satz}
+  return `<div class="prognose ${esc(prognoseKlasse(p, qa, "jahr"))}"><span>Jahr ${p.jahr}</span><div>${satz}
     <span class="var-titel">Büro pro Woche (antippen, um die Annahme zu wählen):</span>${bueroWahlHtml(p)}</div></div>`;
 }
 // Kacheln „Büro pro Woche“ mit der Quote am Jahresende je Annahme und Knopf „Automatisch“ (Jahres-Prognose p; Monat im Kasten, Spielraum in der Jahr-Karte).

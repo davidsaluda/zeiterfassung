@@ -280,8 +280,12 @@ window.designMessen = function () {
   if (leiste && inhalt && sichtbar(leiste) && !blattOffen && !pop) { const l = leiste.getBoundingClientRect(), i = inhalt.getBoundingClientRect(), s = getComputedStyle(inhalt);
     const links = l.left - (i.left + parseFloat(s.paddingLeft)), rechts = (i.right - parseFloat(s.paddingRight)) - l.right;
     if (Math.abs(links) > 2 || Math.abs(rechts) > 2) f.flucht.push(`Leiste der Stempeluhr fluchtet nicht mit dem Inhalt (links ${Math.round(links)} px, rechts ${Math.round(rechts)} px)`); }
+  // Sichtbarer Bereich [oben, unten] für e: das Fenster, geschnitten mit jedem rollenden Vorfahren (etwa der Karte der Tag-Spalte am Rechner).
+  const rollFenster = e => { let oben = 0, unten = innerHeight;
+    for (let v = e.parentElement; v; v = v.parentElement) if (/auto|scroll/.test(getComputedStyle(v).overflowY) && v.scrollHeight > v.clientHeight) { const b = v.getBoundingClientRect(); oben = Math.max(oben, b.top); unten = Math.min(unten, b.bottom); }
+    return [oben, unten]; };
   const akt = document.activeElement;                          // Feld mit Fokus (Bildschirmtastatur offen): muss im sichtbaren Bereich liegen
-  if (akt && /^(INPUT|SELECT|TEXTAREA)$/.test(akt.tagName)) { const r = akt.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight + 1) f.fokus.push(`${kurz(akt)} liegt außerhalb des sichtbaren Bereichs (${Math.round(r.top)} bis ${Math.round(r.bottom)} von ${innerHeight} px)`); }
+  if (akt && /^(INPUT|SELECT|TEXTAREA)$/.test(akt.tagName)) { const r = akt.getBoundingClientRect(), [oben, unten] = rollFenster(akt); if (r.top < oben || r.bottom > unten + 1) f.fokus.push(`${kurz(akt)} liegt außerhalb des sichtbaren Bereichs (${Math.round(r.top)} bis ${Math.round(r.bottom)}, sichtbar ${Math.round(oben)} bis ${Math.round(unten)} px)`); }
   // Knopfzeile im Fenster: Knöpfe in einer Spalte oder Karte mit fester Lage (sticky, fixed) liegen bei Bildlauf 0 ganz im Fenster. Ein Knopf, den ein
   // Rollbereich darin erst zeigt, zählt an dessen unterem Rand. Das Ganzseitenbild (captureBeyondViewport) zeigt so einen Fehler nicht (21.11.2026:
   // Tag-Spalte am Rechner endete 31 px unter dem Fensterrand, Speichern beim Öffnen unsichtbar).

@@ -77,7 +77,7 @@ class TagBlattKnopfleiste(unittest.TestCase):
 
     def test_meldung_frei_auch_ueber_zweizeiliger_leiste(self):
         """Platz für zwei Knopfzeilen samt Leiste; seit 17.12.2026 mit 12 px Abstand über der Leiste (test_design_bfb.FehlerkastenAbstand)."""
-        self.assertIn("scroll-padding-bottom:calc(2*var(--h)+39px+var(--a-3))", regel(alle_stile(), WEB + "#tag-daneben:not([hidden])>.card"))
+        self.assertIn("scroll-padding-bottom:calc(var(--leiste-hoehe,calc(2*var(--h)+39px))+var(--a-3))", regel(alle_stile(), WEB + "#tag-daneben:not([hidden])>.card"))
 
 
 class SicherungAbstaende(unittest.TestCase):

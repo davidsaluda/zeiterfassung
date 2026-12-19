@@ -108,39 +108,37 @@ class Formularfehler(unittest.TestCase):
             "const meldung = t => `<div class=\"fehler\" role=\"alert\">${t}</div>`, zahlVorProzentFest = () => {}, $ = () => null;",
             "let fokus = 0; const document = {activeElement: null};",
             "let gerollt = 0; const feld = {a: {}, setAttribute(k, v) { this.a[k] = v; }, addEventListener() {}, removeAttribute() {}, closest: () => null, focus() { fokus++; }, scrollIntoView() { gerollt++; }};",
-            "const box = {id: \"x-fehler\", innerHTML: \"\", closest: () => null, scrollIntoView() {}}, SPALTE_MIT_LEISTE = \"#tag-daneben\";",
+            "const box = {id: \"x-fehler\", innerHTML: \"\", closest: () => null, scrollIntoView() {}};",
             js, "formFehler(box, \"Wochenstunden: zwischen 1 und 60\", {feld});",
             "console.log(JSON.stringify({fokus, gerollt, beschrieben: feld.a[\"aria-describedby\"], ungueltig: feld.a[\"aria-invalid\"]}));"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(lauf.returncode, 0, lauf.stderr)
         self.assertEqual(json.loads(lauf.stdout), {"fokus": 1, "gerollt": 1, "beschrieben": "x-fehler", "ungueltig": "true"})   # gerollt: auch wenn das Feld den Fokus schon hatte
 
-    def zuletzt_gerollt(self, in_spalte: bool) -> dict:
-        """Führt formFehler mit Feld in Node aus und liefert, was zuletzt ins Bild gerollt wurde und ob das Feld den Fokus hat;
-        in_spalte: der Kasten liegt in der Spalte neben dem Kalender (#tag-daneben, feste Knopfleiste)."""
-        js = funktion(lesen("darstellung.js"), "formFehler") + "\n" + next(z for z in lesen("darstellung.js").splitlines() if z.startswith("const SPALTE_MIT_LEISTE"))
+    def zuletzt_gerollt(self) -> list:
+        """Führt formFehler mit Feld in Node aus und liefert die Reihenfolge, in der Kasten und Feld ins Bild gerollt wurden, und ob das Feld den Fokus hat."""
+        js = funktion(lesen("darstellung.js"), "formFehler")
         prog = "\n".join([
             "const meldung = t => t, zahlVorProzentFest = () => {}, $ = () => null, gerollt = [];",
             "const document = {activeElement: null};",
             "const feld = {setAttribute() {}, addEventListener() {}, closest: () => null, focus() { document.activeElement = feld; }, scrollIntoView() { gerollt.push(\"feld\"); }};",
-            "const box = {id: \"e-fehler\", innerHTML: \"\", closest: s => " + ("s === SPALTE_MIT_LEISTE ? {} : null" if in_spalte else "null") + ", scrollIntoView() { gerollt.push(\"kasten\"); }};",
+            "const box = {id: \"e-fehler\", innerHTML: \"\", closest: () => ({}), scrollIntoView() { gerollt.push(\"kasten\"); }};",
             js, "formFehler(box, \"Stunden HO: zu viel\", {feld});",
-            "console.log(JSON.stringify({zuletzt: gerollt.at(-1), fokus: document.activeElement === feld}));"])
+            "console.log(JSON.stringify({gerollt, fokus: document.activeElement === feld}));"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(lauf.returncode, 0, lauf.stderr)
         return json.loads(lauf.stdout)
 
     @MIT_NODE
-    def test_spalte_haelt_kasten_nach_dem_feld_im_bild(self):
-        """Runde 4 (17.12.2026): In der Spalte am Rechner bei Schrift 130 % liegen Feld (#e-ho) und Kasten weiter auseinander, als
-        über der festen Knopfleiste Platz ist; rollte formFehler zuletzt das Feld, lag der Kasten 357 px unter der Leiste. Dort wird
-        der Kasten zuletzt gerollt (nearest: passt beides, bewegt sich nichts), das Feld behält den Fokus."""
-        self.assertEqual(self.zuletzt_gerollt(True), {"zuletzt": "kasten", "fokus": True})
+    def test_feld_mit_fokus_wird_zuletzt_gerollt(self):
+        """Folgepunkte Tag-Spalte (19.12.2026): Bis dahin rollte formFehler in der Spalte am Rechner zuletzt den Kasten; bei Schrift 130 % und 200 %
+        lag das Feld mit Fokus dann über dem sichtbaren Teil der Karte (WCAG 2.4.11). Jetzt überall erst der Kasten, dann das Feld (nearest): passen
+        beide zusammen ins Bild, bleiben beide sichtbar, sonst das Feld. Den Kasten in der Spalte prüft die Design-Prüfung (tag/daneben-fehler-schrift*)."""
+        self.assertEqual(self.zuletzt_gerollt(), {"gerollt": ["kasten", "feld"], "fokus": True})
 
-    @MIT_NODE
-    def test_sonst_bleibt_das_feld_im_bild(self):
-        """Außerhalb der Spalte (Blatt, Handy quer) bleibt das fokussierte Feld sichtbar (Design-Prüfung „fokus“, WCAG 2.4.11)."""
-        self.assertEqual(self.zuletzt_gerollt(False), {"zuletzt": "feld", "fokus": True})
+    def test_keine_sonderregel_fuer_die_spalte(self):
+        """Die Ausnahme für die Spalte (SPALTE_MIT_LEISTE) ist weg, kein toter Rest."""
+        self.assertNotIn("SPALTE_MIT_LEISTE", lesen("darstellung.js"))
 
     def test_speichern_mit_feld_nutzt_formfehler(self):
         orte = {"seiten/einstellungen_person.js": ["freizeitSetzen", "gleitzeitSetzen", "startwerteDatum", "startwerteSpeichern"],

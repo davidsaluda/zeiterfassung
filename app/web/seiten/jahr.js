@@ -46,8 +46,8 @@ function jahrLive(j, qa, monatNr) {
 // Teile des laufenden Jahres j (aus jahrLive, Antwort der Ampel qa) für den Takt (quoteLiveSetzen): Kopf, Summen, Säulen und Tabelle.
 const jahrLiveTeile = (j, qa) => ({kopf: ["#inhalt .jahr-karte .hero", jahrKopfHtml(j, qa), true], raster: ["#inhalt .jahr-karte .raster", jahrRasterHtml(j), true],
   balken: ["#inhalt .jahr-karte .balken", einOrt() ? "" : jahrBalken(j), true], tabelle: ["#inhalt .jahr-tab tbody", jahrTabelleZeilen(j)]});
-// Kopf der Jahreskarte (Jahr j, Antwort der Ampel qa): Ring, „<Jahr> gesamt“ mit Ampel, HO und Büro, Ist-Zeit mit Auffüllung.
-const jahrKopfHtml = (j, qa) => quoteKopfHtml(j.gesamt.quote, j.text.quote, j.rot, `<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, "jahr")}`, `<span>${einOrt() ? "" : `${j.text.ho} HO · ${j.text.dst} Büro<br>`}Ist-Zeit ${j.text.ist}${auffuellZeile({summe: j.gesamt, text: j.text})}</span>`, "", !einOrt(), j.jahr_prognose?.grenze);
+// Kopf der Jahreskarte (Jahr j, Antwort der Ampel qa): Ring in der Farbe der Ampel (quoteFarbe), „<Jahr> gesamt“ mit Ampel, HO und Büro, Ist-Zeit mit Auffüllung.
+const jahrKopfHtml = (j, qa) => quoteKopfHtml(j.gesamt.quote, j.text.quote, quoteFarbe(qa, "jahr", j.rot) === "rot", `<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, "jahr")}`, `<span>${einOrt() ? "" : `${j.text.ho} HO · ${j.text.dst} Büro<br>`}Ist-Zeit ${j.text.ist}${auffuellZeile({summe: j.gesamt, text: j.text})}</span>`, "", !einOrt(), j.jahr_prognose?.grenze);
 // Summen der Jahreskarte: Tage HO und Büro (mit zwei Orten), Erholungsurlaub und Krank.
 const jahrRasterHtml = j => `<div class="raster">${einOrt() ? "" : `<div class="ho"><b>${j.gesamt.ho_tage}</b><span>Tage HO</span></div><div class="ds"><b>${j.gesamt.dst_tage}</b><span>Tage Büro</span></div>`}<div><b>${j.gesamt.urlaub}</b><span>Erholungsurlaub</span></div><div${md("krank")}><b>${j.gesamt.krank}</b><span>Krank</span></div></div>`;
 // Zeilen der Jahrestabelle: Monate (jahrMonatsZeilen), Startwerte und Summe; mit Monat ist eine Zeile antippbar und öffnet ihn.

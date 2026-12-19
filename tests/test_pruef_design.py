@@ -761,6 +761,7 @@ class Teile(unittest.TestCase):
 # 16.12.2026 (Zeiträume vor dem Erfassungsbeginn): monat/vor-beginn, woche/vor-beginn (Satz über den Tagen), krank/vor-erfassung, steuer/vor-beginn (nur der Satz)
 # 16.12.2026 (Sicherheit Punkt 14, Einladung): leer/einstellungen-admin-einladung, leer/einstellungen-admin-einladung-code, Phase einladung
 # 16.12.2026 (Notiz Heute): start/heute-notiz-leer, start/heute-notiz-offen, start/heute-notiz-gespeichert
+# 19.12.2026 (Folgepunkte Tag-Spalte): tag/daneben-fehler-schrift130, tag/daneben-fehler-schrift200 (Fokus und Meldung in der rollenden Karte)
 PHASEN_VOR_DER_TEILUNG = {
     "leer": """
 leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer
@@ -824,7 +825,7 @@ monat/tag-blatt-blaettern monat/tag-blatt-zurueck monat/tag-kommen-gehen monat/t
 monat/tag-bloecke-fehler monat/tag-krank-attest monat/tag-angespart monat/tag-ueber-10 monat/tag-notiz-fokus monat/tag-ho-fokus monat/lange-notiz monat/kalender
 monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung
 tag/geleert-papierkorb-link tag/dienstbefreiung-gekappt tag/fehler-am-feld tag/eingabe-kurzform tag/enter-naechstes-feld tag/nachtrag-weiter tag/blatt-blaettern tag/blatt
-tag/blatt-schliessen-daumen tag/daneben tag/daneben-mit-abmelden tag/daneben-fehler tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt
+tag/blatt-schliessen-daumen tag/daneben tag/daneben-mit-abmelden tag/daneben-fehler tag/daneben-fehler-schrift130 tag/daneben-fehler-schrift200 tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt
 tag/daneben-breitenwechsel tag/blaettern tag/stempel-laeuft-live tag/mehrere-eintraege tag/eintrag-blatt tag/eintrag-blatt-tastatur tag/eintrag-ohne-uhrzeit
 tag/eintrag-laufende-uhr tag/tagesgrenze-9h tag/tagesgrenze-930 tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand
 tag/leer-drei-zahlen woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-verlauf-zukunft woche/kommen-zeichnet-neu woche/laeuft-heute
@@ -841,12 +842,12 @@ einstellungen/aussehen-zeitformat-ohne-sprung einstellungen/aussehen-zeitformat 
 einstellungen/feiertag-eigener einstellungen/arbeitszeit einstellungen/arbeitszeit-gruppen-offen einstellungen/person einstellungen/module
 einstellungen/module-gruppen-offen einstellungen/geraete einstellungen/demo-beenden einstellungen/aussehen-tableiste-ueber-schalter einstellungen/kombi urlaub/angespart-konten urlaub/familientage-an
 urlaub/erweitert-aufgeklappt urlaub/minus-einfach urlaub/minus-erweitert urlaub/vor-beginn horest/quote-ring horest/erklaerung horest/prognose-automatisch horest/prognose-hand
-horest/ohne-daten krank/attest-nachtragen krank/attest-blatt krank/attest-kid-erster-tag krank/eintragen-blatt krank/phasen-gemischt krank/leer krank/phase-frei krank/vor-beginn krank/vor-erfassung
-jahr/mit-startwerten jahr/vor-beginn-zusammen jahr/volles-jahr-saeulen jahr/gleitzeit-gekappt jahr/lange-werte jahr/quote-grosse-schrift jahr/ohne-spielraum jahr/ohne-homeoffice
+horest/ohne-daten horest/ampel-gelb-jetzt-ueber horest/ampel-rot-urlaub krank/attest-nachtragen krank/attest-blatt krank/attest-kid-erster-tag krank/eintragen-blatt krank/phasen-gemischt krank/leer krank/phase-frei krank/vor-beginn krank/vor-erfassung
+jahr/ampel-gelb-jetzt-ueber jahr/mit-startwerten jahr/vor-beginn-zusammen jahr/volles-jahr-saeulen jahr/gleitzeit-gekappt jahr/lange-werte jahr/quote-grosse-schrift jahr/ohne-spielraum jahr/ohne-homeoffice
 jahr/rueckblick jahr/quote-ampel jahr/ist-zeit-auffuellung jahr/vergangen-ohne-ampel jahr/summe-lange-werte jahr/vor-beginn sondertage/zaehler sondertage/dienstbefreiung
 sondertage/dienstbefreiung-aus sondertage/limit-erreicht
 sondertage/zaehler-gesetzlich sondertage/limit-gesetzlich sondertage/freizeit sondertage/freizeit-leer sondertage/vor-beginn monat/prognose-monat monat/prognose-ohne-tempo-aufgeklappt monat/karten-entflochten
-monat/zaehler-ohne-gleittage monat/tableiste-ueber-prognose monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring start/quote-ampel-gelb start/quote-ampeln
+monat/zaehler-ohne-gleittage monat/tableiste-ueber-prognose monat/quote-ampel-gruen monat/quote-ampel-rot monat/ampel-ueber-ring monat/ampel-gelb-jetzt-ueber monat/ampel-rot-urlaub start/quote-ampel-gelb start/ampel-gelb-jetzt-ueber start/ampel-rot-urlaub start/quote-ampeln
 start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/quote-grosse-schrift start/stempel-laeuft-quote start/hauptkarte start/heute-notiz-leer start/heute-notiz-offen start/heute-notiz-gespeichert
 start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kuerzel-fusszeile
 start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht start/gehen-rueckgaengig start/kommen-rueckgaengig start/hauptknopf-ein-ort-kommen start/hauptknopf-ein-ort-gehen start/hauptknopf-zwei-orte start/gehen-vergessen-abend
@@ -3608,3 +3609,18 @@ class TextMaske(unittest.TestCase):
         g = g[:g.index("\n}\n")]
         self.assertIn("schriftTeilen(alt)", g)
         self.assertIn('art.replace("text", "schrift")', g)
+
+
+class ZeitformatOhneSprung(unittest.TestCase):
+    """T6 (19.12.2026): Der Zustand einstellungen/aussehen-zeitformat-ohne-sprung meldete im vollen Lauf unter Volllast einmal „springt um -4 px“
+    und ließ sich danach nicht nachstellen (einzeln, unter CPU-Last und mit CPU-Drossel 4× und 6×: scrollY, Lage des Knopfs und Seitenhöhe gleich).
+    Die Prüfung misst darum auch den sichtbaren Sprung des Knopfs und nennt beide Werte samt Seitenhöhe: Ändert sich nur scrollY, hat Chrome eine
+    spätere Höhenänderung darüber ausgeglichen (für die Person kein Sprung); die Meldung zeigt beim nächsten Mal, welcher Fall vorliegt."""
+
+    def test_meldung_nennt_knopf_und_seitenhoehe(self):
+        quelle = pathlib.Path(__file__).parent.parent.joinpath("werkzeuge", "pruefen", "zustaende", "einstellungen.mjs").read_text(encoding="utf-8")
+        zustand = quelle[quelle.index('["einstellungen/aussehen-zeitformat-ohne-sprung"'):]
+        zustand = zustand[:zustand.index("{fokus: true}]")]
+        self.assertIn("Math.abs(knopf) > 2", zustand)
+        self.assertIn("Knopf auf dem Schirm um", zustand)
+        self.assertIn("Seitenhöhe", zustand)

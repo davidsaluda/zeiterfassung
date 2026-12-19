@@ -3,7 +3,7 @@
 // Exportiert nur Listen von Zuständen (Abschnitte); pruef_design.mjs setzt sie in seine Reihenfolge je Phase (LEER, DEMO, ROT) ein und prüft beim Start,
 // dass jeder Zustand zu dieser Seite gehört und in einer Phase steht.
 import {EINGERICHTET, GZ_GEMISCHT, GZ_KEINE_GRENZE, GZ_NUR_MINUS, GZ_NUR_PLUS, GZ_OHNE_GRENZEN, QUOTE_LIVE, QUOTE_LIVE_TAKT, ROT_DATEN, SONDER_ZUSTAND, STEMPEL_AUS, STEMPEL_LAEUFT, STEMPEL_START, SYNC_ALS, ZUTUN_ALS} from "./gemeinsam.mjs";
-import {QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
+import {AMPEL_GELB_UEBER, AMPEL_ROT_URLAUB, QUOTE_ALS, QUOTE_ZWEI} from "./monat.mjs";
 
 const RELEASE_SEITE = "https://github.com/davidsaluda/zeiterfassung-app/releases/latest";   // wie update.RELEASE_SEITE: nur als Link angezeigt
 const WINDOWS_DATEI = RELEASE_SEITE + "/download/Zeiterfassung-Windows.zip";                  // wie update.DOWNLOAD["desktop"]: Ziel von „Jetzt aktualisieren“
@@ -971,6 +971,14 @@ export const DEMO_FREIZEIT = [
 // Quote-Karte (Plan 09.12.2026, D2, D3): Ampel und Ring je Zeitraum in einer Karte; gelb (jetzt über der Grenze, noch auszugleichen), grün und rot zeigt die Seite Monat
 export const DEMO_QUOTE_AMPEL = [["start/quote-ampel-gelb", "start", `${QUOTE_ALS("gelb", ".quote .quote-ampel", "Büro-Zeit nötig")}
     const k = document.querySelector("#inhalt .quote.q-monat"); ${RING_AMPEL("k")} k.scrollIntoView({block: "center"});`],
+  // Auftrag 19.12.2026: beide Ampeln gelb, jetzt über der Grenze: Ringe in Gelb, „Prognose Jahresende“ gelb statt rot
+  ["start/ampel-gelb-jetzt-ueber", "start", `${AMPEL_GELB_UEBER}
+    const k = document.querySelector("#inhalt .quote.q-jahr"); if (!k?.querySelector(".txt small b.gelb")) throw new Error("Prognose Jahresende nicht gelb");
+    ${RING_AMPEL("k")} k.scrollIntoView({block: "center"});`],
+  // Vorgabe des Entwicklers 19.12.2026: wegen Urlaub nicht mehr zu halten: beide Ampeln rot, Ringe rot, „Prognose Jahresende“ rot
+  ["start/ampel-rot-urlaub", "start", `${AMPEL_ROT_URLAUB}
+    const k = document.querySelector("#inhalt .quote.q-jahr"); if (!k?.querySelector(".txt small b.rot")) throw new Error("Prognose Jahresende nicht rot");
+    ${RING_AMPEL("document.querySelector('#inhalt .quote.q-monat')")} ${RING_AMPEL("k")} k.scrollIntoView({block: "center"});`],
   // Monat gelb, Jahr grün (Antwort nur fürs Bild): je Karte Ring links, Ampel-Wort mit Zeichen, Satz und Zahlen; Ring in der Farbe der Ampel; die Warnkarte
   // zur Jahres-Prognose gibt es nicht mehr. Schmal untereinander, ab 860 px Monat | Jahr.
   ["start/quote-ampeln", "start", `${QUOTE_ZWEI}

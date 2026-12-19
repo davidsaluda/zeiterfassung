@@ -18,6 +18,22 @@ const ZWEI_EINTRAEGE = EINTRAEGE([{art: "ho", kommen: "06:03", gehen: "12:13", d
 const ANSICHT_MIN = 420;
 const FORMULAR_DES_TAGES = `const w = zeitDaneben() ? document.querySelector("#tag-daneben:not([hidden])") : document.querySelector("#blatt.auf #blatt-inh");
     if (!w || !w.querySelector("#e-ho") || !w.querySelector("#e-plus")) throw new Error("Formular von „Bearbeiten“ fehlt");`;
+// Spalte am Rechner, Schrift schrift-fach (vor der Eingabe, die Kombination vergrößert erst nach dem Skript), ungültige Zeit in „Stunden HO“, Speichern:
+// Das Feld mit Fokus liegt ganz zwischen Oberkante der rollenden Karte und Oberkante der festen Knopfleiste (halbe Pixel Spiel), die Meldung auch, wenn
+// beide zusammen hineinpassen (sonst reichen roter Rand, aria-describedby und role=alert); ins Bild gerollt liegt die Meldung ganz über der Leiste.
+// Die Meldung entsteht erst beim Speichern, erbt aber die große Schrift der Spalte (.fehler ohne eigene Schriftgröße).
+const DANEBEN_FEHLER_GROSS = schrift => `const s = document.querySelector("#tag-daneben"); if (s.hidden) throw new Error("Spalte fehlt");
+    await __schriftRuhig(${schrift}); __f("#tag-daneben #e-ho", "25:99"); s.querySelector("#e-ok").click(); await __ruhig();
+    const karte = s.querySelector(":scope > .card"), oben = karte.getBoundingClientRect().top, unten = karte.querySelector(":scope > .knoepfe").getBoundingClientRect().top;
+    const lage = e => { const r = e.getBoundingClientRect(); return Math.round(r.top) + " bis " + Math.round(r.bottom) + " px, frei " + Math.round(oben) + " bis " + Math.round(unten) + " px"; };
+    const frei = e => { const r = e.getBoundingClientRect(); return r.top >= oben - 0.5 && r.bottom <= unten + 0.5; };
+    const ho = s.querySelector("#e-ho"), f = s.querySelector("#e-fehler .fehler");
+    if (!f || document.activeElement !== ho) throw new Error("keine Meldung oder Fokus nicht am Feld");
+    if (!frei(ho)) throw new Error("Feld mit Fokus nicht im sichtbaren Teil der Karte: " + lage(ho));
+    const spanne = Math.max(ho.getBoundingClientRect().bottom, f.getBoundingClientRect().bottom) - Math.min(ho.getBoundingClientRect().top, f.getBoundingClientRect().top);
+    if (spanne <= unten - oben && !frei(f)) throw new Error("Feld und Meldung passen zusammen, Meldung aber nicht im sichtbaren Teil der Karte: " + lage(f));
+    f.scrollIntoView({block: "nearest"}); await __ruhig();
+    if (!frei(f)) throw new Error("Meldung ins Bild gerollt liegt unter der Knopfleiste (scroll-padding-bottom zu klein): " + lage(f));`;
 export const DEMO_ZEIT = [
   // Auftrag 29.11. leiste: P4 Band der laufenden Uhr sichtbar kurz „HO seit 08:00“ in einer Zeile (375 px), der Name nennt weiter „Homeoffice“
   ["tag/laufende-uhr-ho-375", "tag", `${STEMPEL_LAEUFT} await zeigen(); await __ruhig(); const b = document.querySelector("#stempel-banner #b-korrektur"), s = b?.querySelector("span");
@@ -141,6 +157,9 @@ export const DEMO_ZEIT = [
     if (!s.querySelector("#e-fehler .fehler")) throw new Error("keine Meldung in der Spalte");
     if (s.querySelector("#e-ho").value !== wert) throw new Error("Eingabe verloren");
     if (document.querySelector("#blatt.auf")) throw new Error("Blatt offen");`, {nur: "web"}],
+  // Folgepunkte Tag-Spalte (17.12.2026): dasselbe mit großer Schrift schon vor dem Speichern (wie am Gerät). Feld mit Fokus (WCAG 2.4.11) und Meldung
+  // liegen ganz im sichtbaren Teil der rollenden Karte, über der festen Knopfleiste; bei 200 % bricht ein Knopf der Leiste um
+  ...[1.3, 2].map(schrift => [`tag/daneben-fehler-schrift${schrift * 100}`, "tag", DANEBEN_FEHLER_GROSS(schrift), {nur: "web", kombi: /^web-1280-schrift130-/}]),
   // Feld geändert, zum nächsten Tag geblättert: erst die Rückfrage (bis 25.11.2026 woche/tag-daneben-verwerfen)
   ["tag/daneben-verwerfen", "tag", `const s = document.querySelector("#tag-daneben"), vorher = s.dataset.d;
     __f("#tag-daneben #e-notiz", "Noch nicht gespeichert"); document.querySelector('#inhalt [aria-label="Nächster Tag"]').click(); await __ruhig();

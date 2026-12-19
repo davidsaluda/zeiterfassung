@@ -50,10 +50,10 @@ details.hilfe-gruppe:last-of-type{padding-bottom:var(--a-2)}   /* die letzte Zei
 details.hilfe-gruppe>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--a-2);min-height:44px;box-sizing:border-box;padding:10px 26px 10px 0;position:relative}
 details.hilfe-gruppe>summary::-webkit-details-marker{display:none}
 details.hilfe-gruppe>summary::after{right:4px}
-details.hilfe-gruppe[open]>summary{margin-bottom:4px}
 details.hilfe-gruppe>summary h3{margin:0;font-size:var(--schrift-7);font-weight:700;color:var(--tx)}
 .hilfe-anzahl{color:var(--tx-2);font-variant-numeric:tabular-nums}
-details.hilfe-gruppe>details.faq{margin-left:12px}
+details.hilfe-gruppe>details.faq{margin-left:12px;padding-top:6px}   /* erste sichtbare Frage: 6 px unter der Zeile der Gruppe, im Innenabstand statt als Außenabstand des summary bei [open] (der fiel in der Design-Prüfung zeitweise weg: 2 px, „stoesst“, 19.12.2026) */
+details.hilfe-gruppe>details.faq:not([hidden])~details.faq{padding-top:2px}   /* alle weiteren Fragen wie sonst */
 details.hilfe-gruppe[open]{padding-bottom:6px}
 .hilfe-gruppe[hidden],details.faq[hidden]{display:none}
 details.faq{scroll-margin-top:72px}   /* beim Sprung über „?“ nicht unter der Kopfleiste (Handy, sticky) */

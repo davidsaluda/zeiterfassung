@@ -57,7 +57,7 @@ def design_pruefung() -> str:
     return "\n".join(lesen(name, wurzel) for name in ["werkzeuge/pruefen/pruef_design.mjs", *zustaende])
 
 
-JS_GRUND = ("esc", "kl", "komma", "anzahl", "tage", "aufzaehlung", "PROGNOSE_OHNE_WERT", "PROGNOSE_OHNE_TEMPO", "AUTO_OHNE_TEMPO", "tempoQuote", "endeOffen", "endeQuote", "prognoseKlasse")                  # Helfer, die die geprüften Anzeige-Funktionen brauchen
+JS_GRUND = ("esc", "kl", "komma", "anzahl", "tage", "aufzaehlung", "PROGNOSE_OHNE_WERT", "PROGNOSE_OHNE_TEMPO", "AUTO_OHNE_TEMPO", "tempoQuote", "endeOffen", "endeQuote", "quoteFarbe", "prognoseKlasse")                  # Helfer, die die geprüften Anzeige-Funktionen brauchen
 SPIELRAUM_TEILE = ("hilfe", "tageText", "ring", "hoModus", "mitGrenze", "einOrt", "quoteKopfHtml", "restKarte")   # Karte des HO-Spielraums mit Quote-Kopf
 
 
@@ -1163,7 +1163,7 @@ class MonatUndExport(unittest.TestCase):
         js = lesen("app.js")
         monat = block(js, "async function seiteMonat()")
         self.assertNotIn("${jahresPrognoseHtml(m.jahr_prognose)}", monat)               # nicht mehr offen in der Karte
-        self.assertIn("jahresPrognoseAufklapp(jp)", block(lesen("app.js"), "function monatLive("))   # aus der Karte des Dienstes, sonst m.jahr_prognose (Auftrag 14.12.2026)
+        self.assertIn("jahresPrognoseAufklapp(jp, qa)", block(lesen("app.js"), "function monatLive("))   # aus der Karte des Dienstes, sonst m.jahr_prognose (Auftrag 14.12.2026)
         self.assertIn('<details class="jp-auf"${jpOffen ? " open" : ""}>', js)          # bleibt nach dem Neuzeichnen offen
         self.assertIn("<summary>", js)
         stil = lesen("style.css")
@@ -1373,7 +1373,7 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
     def test_monatsprognose_liest_die_neuen_felder(self):
         """R7: Der Monat zeigt monat_prognose; „Bei diesem Tempo“ ist auto_quote, auch wenn eine Zahl von Hand gewählt ist."""
         js = lesen("app.js")
-        self.assertIn("prognoseHtml(mp)", js)                                                     # mp: Karte des Dienstes oder m.monat_prognose (Auftrag 14.12.2026)
+        self.assertIn("prognoseHtml(mp, qa)", js)                                                     # mp: Karte des Dienstes oder m.monat_prognose (Auftrag 14.12.2026)
         self.assertFalse("m.prognose" in js)
         html = self.monats_prognose(rate=0, rate_hand=True, quote_ende="80,00 %", auto_quote="72,50 %", auto_rot=True)
         self.assertIn('Bei diesem Tempo: <b class="rot">72,50 %</b>', html)
@@ -1460,7 +1460,7 @@ const frage = async () => true, api = async () => ({}), $ = () => ({}), seitenCa
     def test_spielraum_liest_die_prognose_des_zeitraums(self):
         """R7: HO-Spielraum bekommt monat_prognose bzw. jahr_prognose; die Blöcke tragen keine eigene Prognose mehr."""
         js = lesen("app.js")
-        self.assertIn('restKarte(r.monat_block, "m", r.monat_prognose)}${restKarte(r.jahr_block, "j", r.jahr_prognose, true)}', js)
+        self.assertIn('restKarte(r.monat_block, "m", r.monat_prognose, false, qa)}${restKarte(r.jahr_block, "j", r.jahr_prognose, true, qa)}', js)
         self.assertFalse("b.prognose" in js)
         block = {"titel": "Jahr 2026", "ueberschritten_min": 0, "rot": False, "rest": "46:00", "rest_tage": 5, "rest_tage_std": "06:00", "tag_laenge": "08:00",
                  "quote": "60,00 %", "ist": "1:00", "geplant": "2:00", "gesamt": "3:00", "grenze80": "2:24", "ho": "0:36"}

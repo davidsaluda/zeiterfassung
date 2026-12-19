@@ -915,8 +915,7 @@ function formFehler(box, text, {feld = null, felder = [], zeitfelder = "", knopf
   ziel.setAttribute("aria-describedby", box.id);
   if (f) {
     f.closest("details")?.setAttribute("open", "");                // sonst bekäme ein Feld im zugeklappten Teil keinen Fokus
-    f.setAttribute("aria-invalid", "true"); f.addEventListener("input", () => f.removeAttribute("aria-invalid"), {once: true}); f.focus(); f.scrollIntoView({block: "nearest"});   // hatte f den Fokus schon, rollt focus() nicht
-    if (box.closest(SPALTE_MIT_LEISTE)) box.scrollIntoView({block: "nearest"});   // passen Feld und Kasten dort nicht zusammen über die feste Leiste (große Schrift), bleibt die Meldung sichtbar; passt beides, rollt nichts
+    f.setAttribute("aria-invalid", "true"); f.addEventListener("input", () => f.removeAttribute("aria-invalid"), {once: true}); f.focus(); f.scrollIntoView({block: "nearest"});   // hatte f den Fokus schon, rollt focus() nicht. Nach dem Kasten: passen beide nicht zusammen ins Bild (Tag-Spalte bei großer Schrift), bleibt das Feld mit Fokus sichtbar (WCAG 2.4.11)
   } else if (document.activeElement !== ziel) { ziel.focus({preventScroll: true}); ziel.scrollIntoView({block: "nearest"}); }
 }
 function feldName(f) {
@@ -929,7 +928,6 @@ const ZEIT_FORM = /^([01]?\d|2[0-3]):[0-5]\d$/;
 const ZEIT_FORM_GEHEN = /^([0-3]?\d|4[0-7]):[0-5]\d$/;
 const GEHEN_FELD = /gehen|^e-[hd]b$/;                              // Gehen, im Block und „Homeoffice/Büro bis“ (werden zu Gehen)
 const TEXT_KNOTEN = 3;                                             // Node.TEXT_NODE
-const SPALTE_MIT_LEISTE = "#tag-daneben";                          // Tag neben dem Kalender am Rechner: Knopfleiste fest unter der Karte. Im Blatt bleibt das fokussierte Feld sichtbar (WCAG 2.4.11)
 const ZEIT_UNGUELTIG_ANFANG = "Ungültige Zeit";                   // Anfang von zeit.ZEIT_UNGUELTIG im Kern: die Meldung nennt kein Feld
 const zeitFeldFalsch = (wurzel, auswahl) => [...wurzel.querySelectorAll(auswahl)].find(f => f.value.trim() && !(GEHEN_FELD.test(f.id) ? ZEIT_FORM_GEHEN : ZEIT_FORM).test(feldWert(f))) || null;
 const stilSetzen = e => { e.style.cssText = e.dataset.stil; };
@@ -1626,20 +1624,21 @@ const PROGNOSE_OHNE_WERT = "–";
 const tempoQuote = p => p.ohne_daten ? PROGNOSE_OHNE_WERT : p.auto_quote;
 const endeOffen = p => p.ende_offen;
 const endeQuote = p => endeOffen(p) ? PROGNOSE_OHNE_WERT : p.quote_ende;
-const prognoseKlasse = p => endeOffen(p) ? "offen" : p.status;
+const quoteFarbe = (qa, art, rot) => !rot ? "" : (art === "jahr" ? qa?.jahr : qa)?.stufe === "gelb" ? "gelb" : "rot";
+const prognoseKlasse = (p, qa, art) => endeOffen(p) ? "offen" : p.status === "ueber" && quoteFarbe(qa, art, true) === "gelb" ? "knapp" : p.status;
 const PROGNOSE_OHNE_TEMPO = "Noch kein gearbeiteter Tag, darum noch keine Prognose nach deinem Tempo.";
 const AUTO_OHNE_TEMPO = "noch kein Tempo";
-function jahresPrognoseHtml(p) {
+function jahresPrognoseHtml(p, qa) {
   if (!p) return "";
   const offen = endeOffen(p);
   let satz;
   if (offen) satz = PROGNOSE_OHNE_TEMPO;
-  else if (p.status === "ueber") satz = `<b class="rot">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
+  else if (p.status === "ueber") satz = `<b class="${esc(quoteFarbe(qa, "jahr", true))}">${p.quote_ende}</b> am Jahresende, <b>${p.reserve} Std.</b> zu viel HO. ${p.buero_reicht_nicht
     ? `Auch mit Büro an allen restlichen Tagen bleibt es über ${p.grenze ?? KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
     : `Es fehlen noch mindestens ${tage(p.noetig_tage)} Büro (etwa ${komma(p.noetig_je_woche)} pro Woche).`}`;
   else satz = `<b>${p.quote_ende}</b> am Jahresende. Noch <b>${p.reserve} Std.</b> (${tage(p.reserve_tage)}) HO-Luft bis ${p.grenze ?? KONFIG.ho_grenze} %.`;
   if (!offen) satz += `<br><small>Annahme: ${anzahl(p.restwochen, "Woche", "Wochen")} Rest, ${tage(p.rate)} Büro pro Woche${p.rate_hand ? "" : " (automatisch)"}, Rest Homeoffice.</small>`;
-  return `<div class="prognose ${esc(prognoseKlasse(p))}"><span>Jahr ${p.jahr}</span><div>${satz}
+  return `<div class="prognose ${esc(prognoseKlasse(p, qa, "jahr"))}"><span>Jahr ${p.jahr}</span><div>${satz}
     <span class="var-titel">Büro pro Woche (antippen, um die Annahme zu wählen):</span>${bueroWahlHtml(p)}</div></div>`;
 }
 const bueroWahlHtml = p => `<div class="varianten">${p.varianten.map(v => `<button type="button" class="${v.rot ? "rot" : ""} ${v.rate === p.rate && !endeOffen(p) ? "gew" : ""}" ${kl("bueroSetzen", String(v.rate))} aria-label="${tage(v.rate)} Büro pro Woche annehmen, Quote ${v.quote}${v.rot ? ", über der Grenze" : ""}"><b>${v.quote}</b><small>${tage(v.rate)}</small></button>`).join("")}</div><button type="button" class="auto-knopf ${p.rate_hand ? "" : "gew"}" ${kl("bueroSetzen", "")}>Automatisch (${p.ohne_daten ? AUTO_OHNE_TEMPO : `${tage(p.rate_auto)} Büro, nach deinem Jahr`})</button>`;
@@ -3364,6 +3363,11 @@ function blaetterKnopf(datum, r, id, name, zeichen) {
   const folgetag = de(zeitBlaetternDatum("tag", datum, r));
   return `<button type="button" class="blatt-kopf-knopf" id="${esc(id)}" aria-label="${esc(name)}: ${esc(folgetag)}">${esc(zeichen)}</button>`;
 }
+function spalteLeisteMessen([{target}]) {
+  const karte = target.parentElement.style, hoehe = Math.ceil(target.getBoundingClientRect().height) + "px";
+  if (hoehe !== karte.getPropertyValue("--leiste-hoehe")) requestAnimationFrame(() => karte.setProperty("--leiste-hoehe", hoehe));
+}
+let spalteLeiste = null;                                 // Beobachter für spalteLeisteMessen, erst beim ersten Öffnen der Spalte angelegt
 async function tagBlaettern(datum, r) {
   if (blattWache && !(await zeitVerwerfenFrage(datum))) return;
   const neu = zeitBlaetternDatum("tag", datum, r);
@@ -3475,6 +3479,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   function zeigenIn(html) {
     if (!ziel) { blatt(html); blattWachen(() => zeitVerwerfenFrage(datum)); return; }
     ziel.innerHTML = `<div class="card">${html}</div>`; beschriften(ziel); ziel.hidden = false;
+    spalteLeiste ||= new ResizeObserver(spalteLeisteMessen); spalteLeiste.disconnect(); { const leiste = ziel.querySelector(".card > .knoepfe"); if (leiste) spalteLeiste.observe(leiste); }
     ziel.dataset.d = datum; delete ziel.dataset.geaendert;
     zeitDatum = datum; zeitMarkieren();                  // auch „Heute eintragen“: gemeinsames Datum und Markierung folgen der Spalte
     ziel.oninput = () => { ziel.dataset.geaendert = 1; };
@@ -4205,17 +4210,17 @@ function quoteZahlenMonat(mo, ho) {
   const rest = mitGrenze() ? `noch ${einheitFest(ho.monat_block.rest)} HO möglich (${einheitFest(tage(ho.monat_block.rest_tage))} und ${einheitFest(ho.monat_block.rest_tage_std)})` : "";
   return [einOrt() ? [] : [`${einheitFest(mo.text.ho)} HO`, `${einheitFest(mo.text.dst)} Büro`], [rest]];
 }
-function quoteZahlenJahr(ja) {
+function quoteZahlenJahr(ja, qa) {
   const jp = ja.jahr_prognose;
   if (!jp || !mitGrenze() || endeOffen(jp)) return [einOrt() ? [] : [`${einheitFest(ja.text.ho)} HO`, `${einheitFest(ja.text.dst)} Büro`]];
-  const ende = [`Prognose Jahresende <b class="${jp.status === "ueber" ? "rot" : ""}">${einheitFest(jp.quote_ende)}</b>`];
+  const ende = [`Prognose Jahresende <b class="${esc(quoteFarbe(qa, "jahr", jp.status === "ueber"))}">${einheitFest(jp.quote_ende)}</b>`];
   if (jp.status === "ueber") return [ende, [`${einheitFest(jp.reserve + " Std.")} zu viel HO`]];
   return [ende, [`${einheitFest(jp.reserve + " Std.")} (${einheitFest(tage(jp.reserve_tage))})`, `Luft bis ${jp.grenze ?? KONFIG.ho_grenze}\u00a0%`]];
 }
 function startQuoteDaten(qa, mo, ho, ja) {
   const km = qa?.karte, jl = qa?.jahr?.karte || ja, ml = km || mo;
-  return {monat: [quoteAmpelHtml(qa, "monat"), quoteZahlenMonat(ml, km || ho), [ml.summe.quote, ml.text.quote, ml.rot]],
-    jahr: [quoteAmpelHtml(qa, "jahr"), quoteZahlenJahr(jl), [jl.gesamt.quote, jl.text.quote, jl.rot, jl.jahr_prognose?.grenze]]};
+  return {monat: [quoteAmpelHtml(qa, "monat"), quoteZahlenMonat(ml, km || ho), [ml.summe.quote, ml.text.quote, quoteFarbe(qa, "monat", ml.rot) === "rot"]],
+    jahr: [quoteAmpelHtml(qa, "jahr"), quoteZahlenJahr(jl, qa), [jl.gesamt.quote, jl.text.quote, quoteFarbe(qa, "jahr", jl.rot) === "rot", jl.jahr_prognose?.grenze]]};
 }
 const startQuoteTeile = qd => Object.fromEntries(Object.entries(qd).flatMap(([art, [ampel, zahlen, werte]]) => [
   [art + "-ring", [`#inhalt .quote.q-${art} .ring`, ring(...werte), true]], [art + "-ampel", [`#qk-${art}-w`, ampel]], [art + "-zeilen", [`#qk-${art}-z`, quoteZeilen(zahlen)]]]));
@@ -4413,19 +4418,19 @@ const ART_K = {ho: "H", ds: "B", urlaub: "U", angespart: "U", gleittag: "G", kra
   familientag: "FT", sonderurlaub_tag: "S", kind_krank: "KK", dienstbefreiung_tag: "DB"};
 const ORT_NAME = {ho: "Homeoffice", ds: "Büro"};
 const WT_KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
-function prognoseHtml(p) {
+function prognoseHtml(p, qa) {
   if (!p) return "";
   const satz = p.buero_reicht_nicht
     ? `Schon jetzt zu viel Homeoffice. Auch mit Büro an allen restlichen Tagen bleibt es über ${KONFIG.ho_grenze} % (dann ${p.varianten.at(-1).quote}).`
     : p.noetig_tage
     ? `Damit es unter ${KONFIG.ho_grenze} % bleibt, brauchst du noch mindestens <b>${p.noetig} Std.</b> Büro (etwa ${tage(p.noetig_tage)}).`
     : `Alle restlichen Tage im Homeoffice wären möglich (dann ${p.varianten[0].quote}).`;
-  return `<div class="prognose ${esc(prognoseKlasse(p))} oben"><span>Prognose</span><div><p>Bei diesem Tempo: <b class="${!p.ohne_daten && p.auto_rot ? "rot" : ""}">${esc(tempoQuote(p))}</b></p><p>${satz}</p></div></div>`;
+  return `<div class="prognose ${esc(prognoseKlasse(p, qa, "monat"))} oben"><span>Prognose</span><div><p>Bei diesem Tempo: <b class="${esc(quoteFarbe(qa, "monat", !p.ohne_daten && p.auto_rot))}">${esc(tempoQuote(p))}</b></p><p>${satz}</p></div></div>`;
 }
 
-function jahresPrognoseAufklapp(p) {
+function jahresPrognoseAufklapp(p, qa) {
   if (!p) return "";
-  return `<details class="jp-auf"${jpOffen ? " open" : ""}><summary><span class="am-stueck">Jahres-Prognose ${p.jahr}</span><b class="${!endeOffen(p) && p.status === "ueber" ? "rot" : ""}">${esc(endeQuote(p))}</b></summary>${jahresPrognoseHtml(p)}</details>`;
+  return `<details class="jp-auf"${jpOffen ? " open" : ""}><summary><span class="am-stueck">Jahres-Prognose ${p.jahr}</span><b class="${esc(quoteFarbe(qa, "jahr", !endeOffen(p) && p.status === "ueber"))}">${esc(endeQuote(p))}</b></summary>${jahresPrognoseHtml(p, qa)}</details>`;
 }
 async function seiteMonat() {
   const d = zeitAnkommen(), mein = zeigenZaehler;                    // eine überholte Anforderung meldet nichts live (quoteLiveSetzen)
@@ -4454,7 +4459,7 @@ function monatLive(m, qa, heuteIso, ansicht, ganz) {
   const tage = m.tage.map(z => z === heuteZ ? tagMitLaufend(z, plus) : z);
   const mp = qa?.karte ? qa.karte.monat_prognose : m.monat_prognose, jp = qa?.jahr?.karte ? qa.jahr.karte.jahr_prognose : m.jahr_prognose;   // null: keine Prognose mehr
   return {ml, heute: heuteZ && tagMitLaufend(heuteZ, plus), kontoPlus: zaehlt ? laufendesKonto() : 0, kopf: monatKopfHtml(ml, qa),
-    prognose: mitGrenze() ? prognoseHtml(mp) + jahresPrognoseAufklapp(jp) : "",
+    prognose: mitGrenze() ? prognoseHtml(mp, qa) + jahresPrognoseAufklapp(jp, qa) : "",
     raster: ganz && ansicht === "kalender" ? rasterHtml({...m, tage}, heuteIso) : "", liste: ganz && ansicht !== "kalender" ? monatListeHtml(m.tage, heuteIso, zaehlt ? laufendesKonto() : 0) : ""};
 }
 function monatLiveTeile(l, m, heuteZ) {
@@ -4463,9 +4468,9 @@ function monatLiveTeile(l, m, heuteZ) {
 }
 const monatPrognoseKarte = p => `<div class="card monat-prognose"${p ? "" : " hidden"}>${p}</div>`;
 function monatKopfHtml(m, qa) {
-  const t = m.text, s = m.summe, rot = m.rot;
-  return quoteKopfHtml(s.quote, t.quote, rot, `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${esc(t.ho)}\u00a0HO · ${esc(t.dst)}\u00a0Büro<br>`}Ist-Zeit ${esc(t.ist)}${auffuellZeile(m)}</span>`,
-    mitGrenze() ? `<span class="chip ${rot ? "rot" : ""}">${letztesWortAmStueck(monatBewertung(s, rot))}</span>` : "", !einOrt(), m.monat_prognose?.grenze);
+  const t = m.text, s = m.summe, rot = m.rot, gelb = s.quote !== null && quoteFarbe(qa, "monat", true) === "gelb";
+  return quoteKopfHtml(s.quote, t.quote, quoteFarbe(qa, "monat", rot) === "rot", `<b>${esc(m.name)}</b>${quoteAmpelHtml(qa)}`, `<span>${einOrt() ? "" : `${esc(t.ho)}\u00a0HO · ${esc(t.dst)}\u00a0Büro<br>`}Ist-Zeit ${esc(t.ist)}${auffuellZeile(m)}</span>`,
+    mitGrenze() ? `<span class="chip ${esc(gelb ? "gelb" : quoteFarbe(qa, "monat", rot))}">${letztesWortAmStueck(monatBewertung(s, rot, gelb))}</span>` : "", !einOrt(), m.monat_prognose?.grenze);
 }
 const kwVon = z => isoKw(new Date(+z.datum.slice(0, 4), +z.datum.slice(5, 7) - 1, z.tag));
 const kwTage = (tage, z) => tage.filter(x => kwVon(x) === kwVon(z));
@@ -4488,10 +4493,10 @@ function monatZaehlerHtml(s) {
 }
 const nachweisKnopf = (j, m) => navWeg("monatsnachweis") ? "" : `<a class="btn nachweis" href="#/monatsnachweis/${+j}/${+m}">Monatsnachweis</a>`;
 const letztesWortAmStueck = s => s.replace(/ (\S+)$/, ' <span class="am-stueck">$1</span>');
-function monatBewertung(s, rot) {
+function monatBewertung(s, rot, gelb = false) {
   if (s.quote === null) return "Noch keine Zeiten";
   if (s.an_grenze) return `An der ${KONFIG.ho_grenze}-%-Grenze`;
-  return `${rot ? "Über" : "Unter"} der ${KONFIG.ho_grenze}-%-Grenze`;
+  return `${gelb ? (rot ? "Gerade über" : "Gerade unter") : rot ? "Über" : "Unter"} der ${KONFIG.ho_grenze}-%-Grenze`;
 }
 function monatAnsicht(a) { speicher.s("ho_monat_ansicht", a); zeigen(); }
 const rasterArt = z => z.dst ? "ds" : z.ho ? "ho" : ART_K[z.art] ? z.art : z.befreit_min > 0 ? "dienstbefreiung_tag" : "";   // nur Stunden Dienstbefreiung: wie der ganze Tag (DB)
@@ -4543,19 +4548,19 @@ function hilfe(id, text, thema) {
   return `<span class="am-wort">&#8288;<button type="button" class="hilfe-knopf" popovertarget="h-${id}" aria-label="Erklärung zu ${thema}">?</button>
     <div id="h-${id}" popover class="hilfe-pop" role="dialog" aria-label="Erklärung: ${thema}"><p>${text}</p><button type="button" popovertarget="h-${id}" popovertargetaction="hide">Schließen</button></div></span>`;
 }
-function restKarte(b, id, p, wahl = false) {
-  const ueber = b.ueberschritten_min > 0, g = p?.grenze ?? KONFIG.ho_grenze;
+function restKarte(b, id, p, wahl = false, qa = null) {
+  const ueber = b.ueberschritten_min > 0, g = p?.grenze ?? KONFIG.ho_grenze, art = id === "j" ? "jahr" : "monat", farbe = quoteFarbe(qa, art, b.rot);
   const thema = t => `${t} (${esc(b.titel)})`;                    // Thema eines „?“ mit Zeitraum: Monat und Jahr stehen auf einer Seite
   const zeile = (name, wert, h, klasse = "") => `<div class="zeile"><span class="mit-hilfe">${name}${h ? hilfe(id + "-" + h[0], h[1], thema(name)) : ""}</span><b class="${klasse}">${wert}</b></div>`;
-  const kopf = quoteKopfHtml(b.quote_zahl, b.quote, b.rot, `<h2 id="rest-${id}-t"><span class="sr">Spielraum </span>${esc(b.titel)}</h2>`,
+  const kopf = quoteKopfHtml(b.quote_zahl, b.quote, farbe === "rot", `<h2 id="rest-${id}-t"><span class="sr">Spielraum </span>${esc(b.titel)}</h2>`,
     `<span>${einOrt() ? "" : `${esc(b.ho)}\u00a0HO \u00b7 ${esc(b.dst)}\u00a0B\u00fcro<br>`}Gearbeitet ${esc(b.ist)}${hilfe(id + "-quote", "Der Ring zeigt die Quote bis heute: HO-Zeit geteilt durch die ganze gearbeitete Zeit (HO + Büro), minutengenau.", thema("HO-Quote"))}</span>`, "", !einOrt(), g);
-  return `<section class="card spiel" aria-labelledby="rest-${id}-t">${kopf}
+  return `<section class="card spiel${farbe === "gelb" ? " ring-gelb" : ""}" aria-labelledby="rest-${id}-t">${kopf}
     <div class="spiel-kern ${ueber ? "ueber" : b.rot ? "knapp" : ""}"><span class="mit-hilfe">${ueber ? "Über der Grenze um" : "Noch möglich im Homeoffice"}${hilfe(id + "-kern", ueber
       ? `So viel HO-Zeit ist schon mehr als ${g} % der Gesamtzeit. Mehr Tage im Büro senken die Quote wieder.`
       : `So viel HO-Zeit kannst du noch dazunehmen, ohne über ${g} % zu kommen, wenn du an den restlichen Tagen wie geplant (Soll) arbeitest.`,
       thema(ueber ? "Über der Grenze" : "Noch möglich im Homeoffice"))}</span>
       <b>${ueber ? b.ueberschritten : b.rest} Std.</b><small>${tageText(ueber ? b.ueber_tage : b.rest_tage, ueber ? b.ueber_tage_std : b.rest_tage_std)} (1 Tag = ${b.tag_laenge})</small>${!ueber && b.rot ? "<small>Die Quote liegt gerade über der Grenze. Der Wert gilt für den ganzen Monat und stimmt nur, wenn die Zeit aus „Büro noch nötig“ noch dazukommt.</small>" : ""}</div>
-    ${p ? zeile("Bei diesem Tempo", tempoQuote(p), ["tempo", "Die Quote am Ende mit „Automatisch“: so viele Büro-Tage pro Woche wie bisher im Schnitt (bei Teilzeit bezogen auf deine Arbeitstage). Wochen mit Feiertag oder Urlaub zählen anteilig. Ohne gearbeiteten Tag im Monat zählt der Schnitt des Jahres, ohne gearbeiteten Tag im Jahr gibt es noch kein Tempo."], !p.ohne_daten && p.auto_rot ? "rot" : "")
+    ${p ? zeile("Bei diesem Tempo", tempoQuote(p), ["tempo", "Die Quote am Ende mit „Automatisch“: so viele Büro-Tage pro Woche wie bisher im Schnitt (bei Teilzeit bezogen auf deine Arbeitstage). Wochen mit Feiertag oder Urlaub zählen anteilig. Ohne gearbeiteten Tag im Monat zählt der Schnitt des Jahres, ohne gearbeiteten Tag im Jahr gibt es noch kein Tempo."], quoteFarbe(qa, art, !p.ohne_daten && p.auto_rot))
       + (p.buero_reicht_nicht
         ? zeile("Büro noch nötig", "nicht mehr möglich", ["dst", `Auch mit Büro an allen restlichen Tagen bleibt die Quote über ${g} %.`], "rot")
         : zeile("Büro noch nötig", `${p.noetig} · ${tage(p.noetig_tage)}`, ["dst", `So viel Zeit im Büro braucht es mindestens noch, damit die Quote unter ${g} % bleibt.`]))
@@ -4571,9 +4576,9 @@ function restKarte(b, id, p, wahl = false) {
       <p class="hinweis">Soll-Tage sind deine Arbeitstage (${esc(String(KONFIG.arbeitstage).replace(/,/g, ", "))}, bei einem Abschnitt dessen Tage) ohne ${aufzaehlung(["Feiertage", "freie Tage", modulAn("urlaub") && "Urlaub", modulAn("gleittage") && "Gleittage", modulAn("krank") && "Krank"])}, im Stundenumfang deines Abschnitts (zum Beispiel Teilzeit).</p></details></section>`;
 }
 async function seiteHoRest() {
-  const r = await api("GET", `/horest/${jahr}/${monat}`);
+  const [r, qa] = await Promise.all([api("GET", `/horest/${jahr}/${monat}`), quoteAmpelLaden(jahr, monat)]);
   return `${kopfHtml("monat", `${MONATE[monat - 1]} ${jahr}`, "h-kal", `${jahr}-${pad(monat)}-01`, KOPF_SPIELRAUM)}
-    <div class="gitter paar">${restKarte(r.monat_block, "m", r.monat_prognose)}${restKarte(r.jahr_block, "j", r.jahr_prognose, true)}</div>`;
+    <div class="gitter paar">${restKarte(r.monat_block, "m", r.monat_prognose, false, qa)}${restKarte(r.jahr_block, "j", r.jahr_prognose, true, qa)}</div>`;
 }
 
 // ---- seiten/jahr.js ----
@@ -4612,7 +4617,7 @@ function jahrLive(j, qa, monatNr) {
 }
 const jahrLiveTeile = (j, qa) => ({kopf: ["#inhalt .jahr-karte .hero", jahrKopfHtml(j, qa), true], raster: ["#inhalt .jahr-karte .raster", jahrRasterHtml(j), true],
   balken: ["#inhalt .jahr-karte .balken", einOrt() ? "" : jahrBalken(j), true], tabelle: ["#inhalt .jahr-tab tbody", jahrTabelleZeilen(j)]});
-const jahrKopfHtml = (j, qa) => quoteKopfHtml(j.gesamt.quote, j.text.quote, j.rot, `<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, "jahr")}`, `<span>${einOrt() ? "" : `${j.text.ho} HO · ${j.text.dst} Büro<br>`}Ist-Zeit ${j.text.ist}${auffuellZeile({summe: j.gesamt, text: j.text})}</span>`, "", !einOrt(), j.jahr_prognose?.grenze);
+const jahrKopfHtml = (j, qa) => quoteKopfHtml(j.gesamt.quote, j.text.quote, quoteFarbe(qa, "jahr", j.rot) === "rot", `<b>${j.jahr} gesamt</b>${quoteAmpelHtml(qa, "jahr")}`, `<span>${einOrt() ? "" : `${j.text.ho} HO · ${j.text.dst} Büro<br>`}Ist-Zeit ${j.text.ist}${auffuellZeile({summe: j.gesamt, text: j.text})}</span>`, "", !einOrt(), j.jahr_prognose?.grenze);
 const jahrRasterHtml = j => `<div class="raster">${einOrt() ? "" : `<div class="ho"><b>${j.gesamt.ho_tage}</b><span>Tage HO</span></div><div class="ds"><b>${j.gesamt.dst_tage}</b><span>Tage Büro</span></div>`}<div><b>${j.gesamt.urlaub}</b><span>Erholungsurlaub</span></div><div${md("krank")}><b>${j.gesamt.krank}</b><span>Krank</span></div></div>`;
 function jahrTabelleZeilen(j) {
   const werte = (s, t, rot) => einOrt() ? `<td>${t.ist}</td>` : `<td class="${rot ? "rot" : ""}">${t.quote}${rot ? '<span class="sr"> über der Grenze</span>' : ""}</td><td>${t.ho}</td><td>${t.dst}</td><td class="t">${s.ho_tage}</td><td class="t">${s.dst_tage}</td>`;
@@ -7246,7 +7251,7 @@ const HILFE_TEXTE = {
   homeoffice_modus: {titel: "Homeoffice: mit Grenze, ohne Grenze, kein oder nur Homeoffice", weg: "{weg_einstellungen_arbeitszeit}", text: `Bei den Regeln stellst du ein, was für dich gilt, jetzt: <b>{ho_modus}</b>. <b>Mit Grenze</b> rechnet die App die Quote und warnt, <b>ohne Grenze</b> steht die Quote nur zur Info da. Bei <b>kein Homeoffice</b> gibt es nur Büro, bei <b>nur Homeoffice</b> keine Quote. Schon eingetragene Zeiten bleiben erhalten.`},
   attest_nachtragen: {titel: "Wie trage ich das Attest-Datum nach?", weg: "{weg_krank}", text: `<p>Fehlt einer Krankheitsphase das Attest („Attest fehlt“ oder „ohne Attest“), steht unten in ihrer Kachel der Knopf <b>Attest-Datum eintragen</b>.</p><ul><li>Im kleinen Blatt wählst du das Datum.</li><li>Es gilt für alle Tage der Phase. Sie zählen dann als „Krank mit Attest“.</li><li>Das gilt auch über ein Monatsende hinweg.</li><li>Tage mit „Krank im Dienst“ in der Phase bleiben, wie sie sind.</li><li>Der Knopf „Zur Phase …“ in der Kachel „Attest fehlt“ führt zur ersten Phase, der das Datum fehlt.</li></ul>`},
   quote: {titel: "[[grenze]]Was bedeutet die Homeoffice-Quote und die Grenze?[[sonst]]Was bedeutet die Homeoffice-Quote?[[/]]", weg: "[[grenze]]{weg_horest}[[sonst]]{weg_jahr}[[/]]", text: `Die Quote ist die Homeoffice-Zeit geteilt durch die ganze Arbeitszeit, minutengenau. [[grenze]]Die Grenze liegt bei <b>{grenze} %</b>: Genau {grenze} % sind erlaubt, rot wird es erst darüber.[[sonst]]Bei dir gibt es keine Grenze, die Quote steht nur zur Info da.[[stempel]] Läuft die Stempeluhr seit heute, rechnet die App die Quote jede Minute neu.[[/]][[/]] Ein Tag mit Homeoffice und Büro zählt als Büro-Tag.[[krank]] Bei „Krank im Dienst“ zählt nur die gearbeitete Zeit.[[/]]`},
-  quote_ampel: {titel: "Was zeigt die Quote-Kachel?", weg: "{weg_monat}", text: `<p>Die Quote-Kacheln <b>Quote Monat</b> und <b>Quote Jahr</b> stehen auf dem Live-Stand und auf den Seiten Monat und Jahr. Auf dem Live-Stand blendest du sie unter „Kacheln anpassen“ aus.</p><ul><li>Links steht der Ring mit deiner Quote in der Farbe der Ampel.</li><li>Die kleine Spitze außen am Ring zeigt deine Grenze.</li><li>Rechts stehen Ampel-Wort mit Zeichen, Satz und Zahlen.</li><li>Die Ampel gibt es nur für den laufenden oder einen künftigen Zeitraum.</li><li>Sie zeigt, wie viel Büro-Zeit du bis Monatsende bzw. bis 31.12. noch brauchst.</li><li>Dann liegt die Quote nicht über {grenze} %.</li><li>Gerechnet wird mit dem Soll der restlichen Arbeitstage, ohne Urlaub und Feiertage.</li></ul><p>Die Ampel:</p><ul><li><b>Im Rahmen</b> (grün, Häkchen): keine Büro-Zeit mehr nötig</li><li><b>Büro-Zeit nötig</b> (gelb, Dreieck): mit der genannten Büro-Zeit noch zu schaffen</li><li><b>Nicht zu halten</b> (rot, Achteck): auch mit Büro an allen restlichen Tagen nicht mehr zu schaffen</li></ul><p>Läuft die Stempeluhr seit heute, rechnet die App jede Minute neu, nach Kommen oder Gehen sofort.</p><ul><li>Das gilt für Ring, Prozent, Zahlen und Ampel des laufenden Monats und Jahres.</li><li>Auf den Seiten Monat und Jahr gilt es auch für die Summen.</li><li>Dort gilt es auch für die Zeile von heute bzw. des laufenden Monats.</li></ul>`},
+  quote_ampel: {titel: "Was zeigt die Quote-Kachel?", weg: "{weg_monat}", text: `<p>Die Quote-Kacheln <b>Quote Monat</b> und <b>Quote Jahr</b> stehen auf dem Live-Stand und auf den Seiten Monat und Jahr. Auf dem Live-Stand blendest du sie unter „Kacheln anpassen“ aus.</p><ul><li>Links steht der Ring mit deiner Quote in der Farbe der Ampel.</li><li>Die kleine Spitze außen am Ring zeigt deine Grenze.</li><li>Rechts stehen Ampel-Wort mit Zeichen, Satz und Zahlen.</li><li>Die Ampel gibt es nur für den laufenden oder einen künftigen Zeitraum.</li><li>Sie zeigt, wie viel Büro-Zeit du bis Monatsende bzw. bis 31.12. noch brauchst.</li><li>Dann liegt die Quote nicht über {grenze} %.</li><li>Gerechnet wird mit dem Soll der restlichen Arbeitstage, ohne Urlaub und Feiertage.</li></ul><p>Die Ampel:</p><ul><li><b>Im Rahmen</b> (grün, Häkchen): keine Büro-Zeit mehr nötig</li><li><b>Büro-Zeit nötig</b> (gelb, Dreieck): mit der genannten Büro-Zeit noch zu schaffen</li><li><b>Nicht zu halten</b> (rot, Achteck): auch mit Büro an allen restlichen Tagen nicht mehr zu schaffen</li></ul><p>Die Farbe zeigt immer das Ende des Zeitraums.</p><ul><li>Ring, Prognose und das Kästchen neben dem Ring auf der Seite Monat haben die Farbe der Ampel.</li><li>Das Kästchen sagt, wo deine Quote gerade steht, etwa „Gerade über der <span class="am-stueck">{grenze}-%-Grenze</span>“.</li><li>Gelb heißt: Bis zum Ende ist noch Büro-Zeit nötig, egal wo die Quote gerade steht.</li><li>Ohne Ampel (vergangener Zeitraum) ist rot, was über der Grenze liegt.</li></ul><p>Läuft die Stempeluhr seit heute, rechnet die App jede Minute neu, nach Kommen oder Gehen sofort.</p><ul><li>Das gilt für Ring, Prozent, Zahlen und Ampel des laufenden Monats und Jahres.</li><li>Auf den Seiten Monat und Jahr gilt es auch für die Summen.</li><li>Dort gilt es auch für die Zeile von heute bzw. des laufenden Monats.</li></ul>`},
   spielraum: {titel: "Was zeigt „HO-Spielraum“?", weg: "{weg_horest}", text: `<p>Der Spielraum zeigt, wie viel Homeoffice du noch dazunehmen kannst, ohne über {grenze} % zu kommen. Dabei arbeitest du an den restlichen Tagen nach Soll.</p><ul><li>Oben in den Kacheln für Monat und Jahr zeigt ein Ring die Quote bis heute.</li><li>Daneben steht „Gearbeitet“: Homeoffice und Büro, die Basis der Quote.</li>[[krank]]<li>Die „Ist-Zeit“ auf Monat und Jahr enthält dazu die bei „Krank im Dienst“ aufgefüllte Zeit.</li>[[/]]<li>Unter <b>Büro pro Woche</b> nimmst du eine feste Zahl Büro-Tage pro Woche an und siehst die Quote zum Jahresende.</li><li>Die Zahl ist 0 bis 5 oder „Automatisch“ nach dem Schnitt deiner gebuchten Wochen.</li></ul>`},
   uebersicht: {titel: "Was steht in der Homeoffice-Übersicht?", weg: "{weg_steuer}", text: `<p>Pro Jahr stehen darin die Tage im Homeoffice und im Büro, die Stunden[[quote]] und die Quote[[/]]. [[krank]] Die Kranktage stehen zusätzlich einzeln mit Attest-Datum.[[/]] Dazu kommt die Zahl dieser Tage:</p><ul>{uebersicht_tage}</ul><ul><li>Seite und Dateien zeigen nur, was im Jahr vorkommt.</li><li>Zeilen mit 0 fallen weg, etwa Tage in Elternzeit.</li><li>Tage im Homeoffice und im Büro, Stunden[[quote]] und Quote[[/]] stehen immer da.</li></ul>`},
   jahresrueckblick: {titel: "Was zeigt der Jahresrückblick?", weg: "{weg_jahr}", text: `Die Seite Jahr zeigt [[quote]]Quote, [[/]]Stunden[[krank]], Kranktage[[/]][[gleitzeit]] und den Verlauf des Gleitzeit-Kontos[[/]].[[ex_pdf]] „Jahres-PDF“ speichert den Rückblick mit allen Monaten.[[sonst]] Darunter stehen alle Monate als Tabelle.[[/]][[quote]] Am breiten Bildschirm stehen der Ring links und die Zahlen rechts daneben.[[/]]`},
