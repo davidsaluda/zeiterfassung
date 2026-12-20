@@ -169,10 +169,12 @@ const SERVER_ANMELDUNG_FEHLER = {
   gesperrt: "Zu viele Anmeldeversuche. Bitte später noch einmal versuchen.",
   zertifikat: "Dem Zertifikat des Servers vertraut dieses Gerät nicht. Adresse prüfen oder das Zertifikat auf diesem Gerät einrichten.",
 };
-const SYNC_TAKT = 900000;
+const SYNC_TAKT = 600000;
 const SYNC_BALD_MS = 5000;                                           // so lange nach der letzten Änderung warten
 const SEITE_TAKT = 90000;                                            // sichtbare Seite: Datenstand (Server, Desktop, Android) bzw. Liste der Ablage (Web-App) prüfen
 const ZURUECK_ABSTAND_MS = 60000;                                    // beim Zurückkehren höchstens einmal je Minute synchronisieren
+const SYNC_WARTET_MS = SYNC_TAKT * 1.5;
+const WOLKE_RUHE_MS = ZURUECK_ABSTAND_MS;                            // nach dem Öffnen oder Zurückkehren so lange nie gelb: der Sync dabei läuft gerade
 const NACH_ZEICHNEN_MS = 1500;                                       // Sync und Update-Prüfung erst so lange nach dem ersten Zeichnen (Befund „Start hängt“)
 const WARTEN_FRIST_MS = 35000;                                       // Sofort-Sync: eine Warte-Anfrage höchstens so lange (der Server antwortet nach spätestens 25 s, wecker.WARTE_FRIST)
 const WARTEN_ABSTAND_MS = 2000;                                      // mindestens so viel Abstand zwischen zwei Warte-Anfragen: sofortige Antworten kreisen nicht
@@ -244,41 +246,41 @@ function sicherungSyncMerken(s) {
 function syncEingerichtet(s) {
   return !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github);
 }
-const SYNC_ALT_MS = 864e5;                                            // ab einem Tag ohne Sync steht die Zeit an der Wolke gelb
-function syncZeitAnzeige(s, rot, jetzt = new Date()) {
-  const l = s?.letzter;
-  if (rot || !l?.zeit || l.ok === false) return null;
-  const t = new Date(Math.min(new Date(l.zeit), jetzt));                // eine nachgehende Uhr des Geräts zeigt höchstens jetzt (wie syncVorText)
-  if (Number.isNaN(t.getTime())) return null;
-  const text = t.toDateString() === jetzt.toDateString() ? t.toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"}) : t.toLocaleDateString("de-DE", {day: "2-digit", month: "2-digit"});
-  return {text, alt: jetzt - t >= SYNC_ALT_MS};
+let SICHTBAR_SEIT = Date.now();                                      // seit wann die App sichtbar ist (Öffnen oder Zurückkehren), für WOLKE_RUHE_MS
+beimSichtwechsel(() => { if (!document.hidden) SICHTBAR_SEIT = Date.now(); });
+let WOLKE = null;                                                     // [Stand, läuft] der zuletzt gezeichneten Wolke, für den Minutentakt syncWolkeLaufend
+function syncWartet(l, auto, jetzt, sichtbarSeit) {
+  if (!auto || !l?.ok || jetzt - sichtbarSeit < WOLKE_RUHE_MS) return false;
+  return jetzt - new Date(l.zeit) > SYNC_WARTET_MS;                  // NaN (kaputte Zeit) ist nie größer
 }
-function syncZeitEinpassen(b, z) {
-  const beobachter = new ResizeObserver(() => {
-    if (!z.isConnected) { beobachter.disconnect(); return; }                       // neu gezeichnete Wolke: diese Zeit ist weg
-    z.style.visibility = textBreite(z) > b.clientWidth ? "hidden" : "";
-  });
-  beobachter.observe(z);
-}
-const textBreite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width; };
+const syncAutoAn = s => PLATTFORM === "browser" ? autoLokal() : !!s.auto;
 function syncSymbol(s, laeuft) {
   s = mitAblageFehler(s);
   if (Array.isArray(s?.wiederholen)) STAFFEL = s.wiederholen;
   sicherungSyncMerken(s);
   syncModulPruefen(s);
   const b = $("#sync-symbol"); if (!b || !s) return;
-  const l = s.letzter, anmeldung = s.server_anmeldung?.fehler, da = modulAn("abgleich") && !s.fern && (syncEingerichtet(s) || (PLATTFORM === "browser" && NETZ));
+  const da = modulAn("abgleich") && !s.fern && (syncEingerichtet(s) || (PLATTFORM === "browser" && NETZ));
   b.hidden = !da; if (!da) return;
   AB_ROT = syncRot(s);                                            // ein anderes Ziel schlug fehl (Text fehler_text vom Dienst): auch rot
-  const zeit = syncZeitAnzeige(s, AB_ROT);
   b.innerHTML = sym("wolke");
-  if (zeit) { const z = document.createElement("small"); z.className = "sync-zeit"; z.setAttribute("aria-hidden", "true"); z.textContent = zeit.text; b.append(z); syncZeitEinpassen(b, z); }
-  b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l); b.classList.toggle("sync-alt", !!zeit?.alt); b.classList.toggle("sync-laeuft", !!laeuft);
+  WOLKE = [s, laeuft];
+  wolkeFaerben(b, s, laeuft);
+}
+function wolkeFaerben(b, s, laeuft) {
+  const l = s.letzter, anmeldung = s.server_anmeldung?.fehler;
+  const wartet = !AB_ROT && !laeuft && syncWartet(l, syncAutoAn(s), Date.now(), SICHTBAR_SEIT);
+  b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l && !wartet); b.classList.toggle("sync-alt", wartet); b.classList.toggle("sync-laeuft", !!laeuft);
   b.title = laeuft ? "Synchronisieren läuft" : anmeldung ? `Synchronisieren: ${SERVER_ANMELDUNG_FEHLER[anmeldung] || SERVER_ANMELDUNG_FEHLER.anmeldung}` : s.konflikte.length ? `Synchronisieren: ${anzahl(s.konflikte.length, "Konflikt", "Konflikte")}, antippen zum Entscheiden`
     : l && l.gesperrt ? "Synchronisieren: Passwort nötig" : l && !l.ok ? "Synchronisieren fehlgeschlagen, antippen für Einzelheiten"
     : s.fehler_ziele?.length ? `${s.fehler_text || "Synchronisieren fehlgeschlagen."} Antippen für Einzelheiten`
+    : wartet ? `Letzter Sync ${zeitpunktText(l.zeit)}, wartet auf den nächsten Sync, antippen für den Stand`
     : l ? `Synchronisiert ${zeitpunktText(l.zeit)}, antippen für den Stand` : "Noch nicht synchronisiert, antippen für den Stand";
   b.setAttribute("aria-label", b.title);
+}
+function syncWolkeLaufend() {
+  const b = $("#sync-symbol");
+  if (WOLKE && b && !b.hidden && !document.hidden) wolkeFaerben(b, ...WOLKE);
 }
 async function syncSymbolLaden() { try { syncSymbol(await api("GET", "/abgleich")); } catch (e) {} }
 function syncSymbolTippen() { location.hash = "#/sync"; }
@@ -846,8 +848,6 @@ const KOPF_SPIELRAUM = {blaettern: r => kl("monatBlaettern", r, false), heute: "
 const KOPF_NAMEN = {tag: ["Vorheriger Tag", "Nächster Tag", "Tag", ""], woche: ["Vorherige Woche", "Nächste Woche", "Woche", "kw-kopf"], monat: ["Vorheriger Monat", "Nächster Monat", "Monat", ""]};
 const kopfHtml = (einheit, titel, kalId, wert, a = KOPF_ZEIT) => { const [zurueck, vor, kal, klasse] = KOPF_NAMEN[einheit]; return `<div class="kopf"><button ${a.blaettern(-1)} aria-label="${zurueck}">‹</button><h2${klasse ? ` class="${klasse}"` : ""}>${titel}</h2>
     <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
-const URLAUB_KURZ = "Urlaub";                                          // Name der Urlaub-Seite, wenn das Modul „Gleittage“ aus ist
-function seitenTitel(n) { return n === "urlaub" && !modulAn("gleittage") ? URLAUB_KURZ : NAMEN[n]; }
 const navWeg = n => (n === "horest" && !mitGrenze()) || (n === "steuer" && hoModus() === "kein") || !modulAn(SEITE_MODUL[n] || "") || (n === "sync" && !MIT_SYNC.includes(PLATTFORM)) || (n === "sondertage" && !SONDERTAGE_MODULE.some(modulAn));
 function navAnpassen() {
   document.body.dataset.ohne = (KONFIG.module_aus || []).join(" ");
@@ -1007,23 +1007,26 @@ function aufAchse(b, datum) {
     const k = achse(x.k), g = achse(x.g), doppelt = um > 0 && x.g >= ab - um && x.g < ab;
     [x.k, x.g] = [k, g > k || !doppelt ? g : x.g + um];
   });
-  b.sort((a, c) => a.k - c.k);
+  const ort = x => x.art || "";
+  b.sort((a, c) => a.k - c.k || c.g - a.g || c.p - a.p || (ort(a) < ort(c) ? -1 : ort(a) > ort(c) ? 1 : 0));
   return achse;
 }
 function tagRechnen(b, ohneMin, datum, freigabe) {
   const achse = aufAchse(b, datum), [rz, grenze] = kappRegeln(datum), [von, bis] = (rz || [0, 2880]).map(achse), summe = f => b.reduce((s, x) => s + f(x), 0);
-  const innen = x => Math.max(0, Math.min(x.g, bis) - Math.max(x.k, von)), hand = x => Math.max(0, x.p);
+  let bisher = b.length ? b[0].k : 0;
+  b.forEach(x => { const ab = Math.max(x.k, bisher); x.s = [ab, Math.max(ab, x.g)]; bisher = Math.max(bisher, x.g); });
+  const innen = x => Math.max(0, Math.min(x.s[1], bis) - Math.max(x.s[0], von)), hand = x => Math.max(0, x.p);
   const abziehen = (n, bloecke = b) => [...bloecke].reverse().forEach(x => { const weg = Math.min(n, x.m); x.m -= weg; n -= weg; });
   b.forEach(x => { x.m = Math.max(0, innen(x) - hand(x)); });
   if (!b.length) return {kapp: 0, pause: 0};
-  const drin = b.filter(x => innen(x) || (von <= x.k && x.k < bis)), vorPause = summe(x => x.m);
+  const drin = b.filter(x => innen(x) || (von <= x.k && x.k < bis));
   if (drin.some(x => x.p !== PAUSE_AUS)) {
     const gesamt = Math.min(Math.max(...drin.map(x => x.g)), bis) - Math.max(drin[0].k, von);
     abziehen(Math.max(0, pauseAuto(gesamt) - Math.max(0, gesamt - summe(innen)) - summe(x => Math.min(hand(x), innen(x)))), b.filter(x => x.p !== PAUSE_AUS));   // Überlappung ist keine negative Lücke
   }
-  const pause = summe(hand) + vorPause - summe(x => x.m), vorGrenze = summe(x => x.m);
+  const pause = summe(innen) - summe(x => x.m), vorGrenze = summe(x => x.m);
   if (grenze && !freigabe) abziehen(Math.max(0, vorGrenze + ohneMin - grenze));
-  return {kapp: summe(x => x.g - x.k - innen(x)) + vorGrenze - summe(x => x.m), pause};
+  return {kapp: summe(x => x.s[1] - x.s[0] - innen(x)) + vorGrenze - summe(x => x.m), pause};
 }
 const pausenText = (stufen = KONFIG.pausen || []) => stufen.length ? stufen.map(([ab, p]) => `über ${zeitText(ab)} Std. ${zeitText(p)} Pause`).join(", ") : "keine Pause";
 const de = d => `${d.slice(8)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
@@ -1293,6 +1296,7 @@ async function syncKarte(stand, hinweis) {
   const geraete = fern ? "" : syncGeraeteHtml(s.andere_geraete || [], s.veraltet_tage, s.dieses_geraet), grund = bereit ? "" : syncSperrGrund(s, desktop || server, !browser || modulAn("github"));
   const orte = syncOrte(s, desktop, lokal, fern), vorn = !syncEingerichtet(s), status = !vorn && !fern;
   syncStatusStand = status ? s : null;
+  syncStatusGeraeteAlt = status && syncGeraeteAlt(s);
   const wege = wegeHtml(PERSON ? "anmeldedienst" : fern ? "fern" : browser && NETZ ? "netz" : s.plattform, browser && NETZ), andereOffen = !!$("#sync-andere")?.open;
   const meldungen = `<div id="sync-meldung" role="status">${lokalesNetzHinweisZeigen(s) ? lokalesNetzHinweis() : ""}${hinweis ? `<p class="hinweis">${esc(hinweis)}</p>` : ""}</div>`;
   const aktiv = orte.filter(o => o[0]).map(o => o[1]).join(""), andere = orte.filter(o => !o[0]).map(o => o[1]).join("");
@@ -1300,7 +1304,7 @@ async function syncKarte(stand, hinweis) {
       ${status ? syncStatusHtml(s, bereit) + meldungen : wege}
       ${fern ? "" : server ? `<p class="hinweis">Handy und Windows-App legen ihre Einträge verschlüsselt hier ab. Mit dem Passwort synchronisiert auch diese Seite selbst und zeigt dann denselben Stand wie die Geräte.</p>
       ${window.isSecureContext ? `<div class="zeile"><span>Web-App fürs Handy (läuft auch ohne Verbindung)</span><a class="btn" href="mobil/">Öffnen</a></div>`
-        : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 15 Minuten, sobald ein anderes Gerät etwas Neues hat (geöffnet nach wenigen Sekunden; nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist), vor dem Sperren des Handys und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
+        : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 10 Minuten, sobald ein anderes Gerät etwas Neues hat (geöffnet nach wenigen Sekunden; nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist), vor dem Sperren des Handys und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
       <ol class="hinweis"><li>„Jetzt synchronisieren“ wählen, dann „Meine Sync-Datei speichern“ und die Datei in den Sync-Ordner der anderen Geräte legen (zum Beispiel in iCloud Drive; eine ältere Datei ersetzen).</li>
       <li>Aus demselben Ordner die Datei des anderen Geräts wählen („Datei eines anderen Geräts einlesen“).</li></ol>` : `<p class="hinweis">Hält deine Geräte auf demselben Stand: Jedes Gerät legt seine Einträge verschlüsselt am gemeinsamen Speicherort ab (Cloud-Ordner, eigener Server oder GitHub) und liest die der anderen.</p>
       <div class="zeile"><span>Ordner</span><b>${s.ziel.eingerichtet ? esc(HANDY_ZIEL[s.ziel.art]) : "nicht eingerichtet"}</b></div>`}
@@ -1322,7 +1326,7 @@ async function syncKarte(stand, hinweis) {
       ${pwForm(`<label for="sync-pw2">Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
       <div class="knoepfe"><button ${kl("syncPasswort")}>Passwort festlegen</button></div>
       <p class="hinweis"><b>Ohne dieses Passwort sind die ${server ? "Dateien am Speicherort" : "Dateien im Cloud-Ordner"} nicht lesbar.</b> Es wird nirgends gespeichert. Ein vergessenes Passwort kann niemand auslesen. Du kannst aber jederzeit ein neues festlegen; ältere Sicherungen öffnet weiter nur das alte.</p>` : `<p class="hinweis">Erst unter ${esc(weg("sicherung"))}, Kachel „Sichern“, Abschnitt „Passwort der Sicherung“, ein Passwort festlegen. Auf allen Geräten dasselbe Passwort verwenden.</p>`}
-      ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 15 Minuten${!browser || NETZ ? "; die offene Seite zeigt Neues von anderen Geräten sofort (Rückfall: alle 90 Sekunden)" : ""}${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
+      ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 10 Minuten${!browser || NETZ ? "; die offene Seite zeigt Neues von anderen Geräten sofort (Rückfall: alle 90 Sekunden)" : ""}${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
       ${status && !(browser && bereit) ? "" : `<div class="knoepfe">${status ? "" : syncJetztKnopf(bereit)}
         ${browser && bereit && l && l.ok ? `<a class="btn" href="api/abgleich/datei">Meine Sync-Datei speichern</a>` : ""}
         ${browser && bereit ? `<button type="button" ${kl("syncDateiWaehlen")}>Datei eines anderen Geräts einlesen</button><input type="file" id="sync-datei" accept=".zsich,application/octet-stream" hidden data-wechsel="syncEinlesen">` : ""}</div>`}
@@ -1348,7 +1352,7 @@ function syncOrte(s, desktop, lokal, fern) {
     !fern && modulAn("github") && !(s.plattform === "browser" && NETZ && !s.github) && [!!s.github, syncGithubKarte(s)]].filter(Boolean);
 }
 const SYNC_ANDERE = "Anderen Speicherort einrichten";
-const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"],
+const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], wartet: ["!", "Wartet auf den nächsten Sync"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"],
   geraete: ["!", "Synchronisiert, aber nicht alle Geräte auf dem Stand"]};
 const SYNC_TAG_MS = 864e5;                                       // ein Kalendertag zwischen zwei UTC-Mitternächten
 const SYNC_TAG_MIN = 24 * 60;                                      // ab einem Tag nennt „zuletzt“ das Datum statt „vor … Std.“
@@ -1363,10 +1367,11 @@ function syncVorText(t) {
 function syncTageSeit(t, jetzt = new Date()) {
   return Math.round((Date.UTC(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate()) - Date.parse(String(t).slice(0, 10))) / SYNC_TAG_MS);
 }
-function syncLage(s) {
+function syncLage(s, geraeteAlt) {
   const l = s.letzter;
-  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : s.passwort && standLage(s.andere_geraete || []) === "alt" ? "geraete" : "ok";
+  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : syncWartet(l, syncAutoAn(s), Date.now(), SICHTBAR_SEIT) ? "wartet" : geraeteAlt ? "geraete" : "ok";
 }
+const syncGeraeteAlt = s => !!s.passwort && standLage(s.andere_geraete || []) === "alt";
 const SYNC_WARTET = "Ein anderes Gerät wartet: Gib hier einmal das Sync-Passwort ein (dasselbe wie dort), dann kommen seine Einträge.";
 const SYNC_NICHT = "Nicht synchronisiert:";                       // vor dem Grund eines gescheiterten Laufs
 const syncLaufText = l => l.ok ? `${anzahlText(l.geraete, "ein anderes Gerät", "andere Geräte")} gelesen, ${anzahlText(l.uebernommen, "eine Änderung", "Änderungen")} übernommen${l.gesperrt ? `, ${anzahlText(Number(l.gesperrt), "ein Gerät wartet", "Geräte warten")} auf das Passwort` : ""}` : "fehlgeschlagen";
@@ -1381,16 +1386,21 @@ const syncStatusTeile = s => [s.letzter ? `zuletzt ${syncVorText(s.letzter.zeit)
   s.geraete_weg ? `${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : "", s.letzter ? syncLaufText(s.letzter) : ""].filter(Boolean).join(" · ");
 const SYNC_STATUS_TAKT = 60000;                                    // „zuletzt vor … Min.“ folgt bei offener Seite der Uhr; die Karte zeichnet nur der Sync neu
 let syncStatusStand = null;                                         // Antwort von GET /abgleich der zuletzt gezeichneten Statuszeile
+let syncStatusGeraeteAlt = false;                                   // syncGeraeteAlt dazu, beim Zeichnen gemerkt (der Minutentakt erreicht seiten/sync.js nicht)
 function syncStatusLaufend() {
   const zeile = syncStatusStand && !document.hidden && $("#sync-status small");
   if (!zeile) return;
   const text = syncStatusTeile(syncStatusStand);
   if (zeile.textContent !== text) zeile.textContent = text;
+  const ampel = $("#sync-status .sync-ampel"), wort = $("#sync-status b"), lage = syncLage(syncStatusStand, syncStatusGeraeteAlt);
+  if (!ampel || !wort || ampel.classList.contains(lage)) return;
+  ampel.className = "sync-ampel " + lage;
+  [ampel.textContent, wort.textContent] = SYNC_AMPEL[lage];
 }
 const syncJetztKnopf = bereit => `<button class="prim" ${kl("syncJetzt")}${bereit ? "" : ' disabled aria-describedby="sync-grund"'}>Jetzt synchronisieren</button>`;
 function syncStatusHtml(s, bereit) {
-  const lage = syncLage(s), [zeichen, wort] = SYNC_AMPEL[lage], teile = syncStatusTeile(s);
-  return `<div class="sync-status" id="sync-status"><p class="sync-stand"><span class="sync-ampel ${lage}" aria-hidden="true">${zeichen}</span><span><b>${wort}</b><small>${esc(teile)}</small></span></p>
+  const lage = syncLage(s, syncGeraeteAlt(s)), [zeichen, wort] = SYNC_AMPEL[lage], teile = syncStatusTeile(s);
+  return `<div class="sync-status" id="sync-status"><p class="sync-stand"><span class="sync-ampel ${esc(lage)}" aria-hidden="true">${zeichen}</span><span><b>${wort}</b><small>${esc(teile)}</small></span></p>
       <div class="knoepfe">${syncJetztKnopf(bereit)}</div></div>`;
 }
 function syncOrdnerKarte(s) {
@@ -3492,7 +3502,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
     $("#befreit-zeile").hidden = !ART_MIT_ZEIT.includes($("#e-art").value);   // stundenweise Dienstbefreiung nur an einem Tag mit Arbeitszeit
     urlaubMinusZeigen();
     if (!an || $("#e-konto").dataset.geladen) return;
-    const u = await api("GET", `/urlaub/${datum.slice(0, 4)}`);
+    let u; try { u = await api("GET", `/urlaub/${datum.slice(0, 4)}`); } catch (e) { toastFehler(e.message); return; }   // ohne await aufgerufen: sonst unbehandelt
     $("#e-konto").dataset.geladen = 1;
     $("#e-konto").innerHTML = `<option value="0">ältestes zuerst</option>` + u.konten.filter(k => k.nutzbar && (k.rest >= 1 || k.herkunft === z.konto))
       .map(k => `<option value="${k.herkunft}" ${k.herkunft === z.konto ? "selected" : ""}>aus ${k.herkunft}: ${komma(k.rest)} frei</option>`).join("");
@@ -7270,8 +7280,8 @@ const HILFE_TEXTE = {
   web_ohne_server: {titel: "Web-App ohne Server (iPhone, iPad, Browser)", weg: "{weg_sicherung}", text: `<p>Die Web-App läuft ganz im Browser deines Geräts (Safari ab 17.2, Chrome ab 125). Kein Server sieht deine Daten.</p><ul><li>Öffne ihre Adresse in Safari und wähle <b>Teilen → Zum Home-Bildschirm</b>.</li><li>Starte sie danach nur noch über dieses Symbol.</li><li><b>Deine Daten liegen nur im Speicher des Browsers.</b></li><li>Darum erinnert die App nach {sicherung_tage} Tagen an eine Sicherung.</li><li>Das Band oben wird rot ab der dreifachen Zeit, frühestens nach 180 Tagen.</li><li>Ist Synchronisieren eingerichtet, erinnert sie nicht. Dann synchronisiert sie von selbst.</li><li>Hängt der Start, erscheint nach kurzer Zeit „Neu laden“.</li><li>Synchronisieren und die Suche nach einer neuen Version beginnen erst, wenn der Live-Stand steht. Ohne Netz beginnen sie gar nicht.</li></ul>`},
   vorschau_start: {titel: "Was heißt „Wird aktualisiert …“?", weg: "", text: `<p>Beim Start zeigt die Web-App sofort die geöffnete Seite so, wie du sie heute zuletzt gesehen hast. Darüber steht das Band <b>Wird aktualisiert …</b> mit der Uhrzeit dieses Stands.</p><ul><li>Hast du die Seite heute noch nicht gesehen, erscheint sie erst, wenn der Rechenkern bereit ist.</li><li>Bis das Band verschwindet, siehst du die Werte von damals. Meist dauert das wenige Sekunden.</li><li>Eingaben gehen erst, wenn der Rechenkern bereit ist.</li></ul>`},
   umzug: {titel: "Auf ein anderes Gerät umziehen", weg: "{weg_einstellungen_geraete}", text: `<p>Neues Handy, neuer Rechner oder die Web-App: Deine Daten liegen nur auf deinen Geräten. Also bringst du sie selbst hinüber.</p><ul><li><b>Synchronisieren</b> passt, wenn beide Geräte weiterlaufen sollen.</li><li>Am neuen Gerät wählst du denselben Speicherort mit demselben Sync-Passwort oder koppelst per Code.</li><li>Für einen einmaligen Umzug erstellst du am alten Gerät eine <b>Sicherung</b>.</li><li>Am neuen Gerät spielst du sie unter Sicherung mit „Wiederherstellen“ ein.</li><li>Beim ersten Start öffnet „Ja, Daten holen“ dieselbe Anleitung.</li></ul><div class="knoepfe"><button type="button" data-klick="umzugBlatt">Umzug starten</button></div>`},
-  sync: {titel: "Wie synchronisiere ich mehrere Geräte?", weg: "{weg_sync}", text: `<p>Synchronisieren heißt: Alle deine Geräte haben denselben Stand.</p>[[freigabe]]<ul><li>Ist noch nichts eingerichtet, führt dich die Kachel in vier Schritten durch die Einrichtung.</li><li>Die Schritte unter <b>Einrichten</b> sind Speicherort, Angaben, Sync-Passwort und erster Lauf.</li><li><b>Alle Einstellungen zeigen</b> zeigt stattdessen alle Wege auf einmal.</li></ul>[[/]]<p>Du wählst einen Speicherort und ein Sync-Passwort.</p><ul><li>Zur Wahl stehen ein Ordner, ein eigener Server, GitHub, dieses Gerät als Speicherort oder ein anderes Gerät per Code.</li><li>Das Sync-Passwort ist auf allen Geräten gleich. Damit sind die Dateien verschlüsselt.</li><li>Beim eigenen Server legst du es zuerst dort fest.</li><li>Ein neues Passwort braucht mindestens {sync_passwort_min} Zeichen.</li><li>Ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt.</li></ul><p>Ist es eingerichtet:</p><ul><li>Oben steht eine Statuszeile mit Ampel, Stand, „zuletzt vor …“ und der Zahl der Geräte.</li><li>Daneben steht der Knopf <b>Jetzt synchronisieren</b>.</li><li>Den aktiven Speicherort zeigt die Seite zuerst. Die anderen Wege stehen unter <b>Anderen Speicherort einrichten</b>.</li><li>Danach läuft es von selbst. Verschieden geänderte Tage entscheidest du unter „Konflikte“.</li><li>Kommt ein neuer Stand, während du etwas eingibst, bleibt die Seite stehen. Oben steht dann <b>Neuer Stand</b>.</li><li>Speichere dann erst und tippe danach auf <b>Neu laden</b>.</li></ul>[[stempel]]<p>Die laufende Stempeluhr:</p><ul><li>Sie wandert mit, auch Pause, Weiter, Gehen, Verwerfen und „Beginn korrigieren“.</li><li>Mit „Automatisch synchronisieren“ wandert sie sofort beim Öffnen oder Zurückkehren, sonst spätestens nach 15 Minuten.</li><li>Windows und Android holen Änderungen vom eigenen Server binnen etwa einer Minute.</li><li>Ohne die Automatik wandert sie erst nach „Jetzt synchronisieren“.</li><li>Liefen auf zwei Geräten Uhren, gilt das frühere Kommen.</li><li>Die andere Uhr nennen „Daten prüfen“ und „Zu tun“ mit Uhrzeit, bis du ihre Zeit nachgetragen hast.</li><li>Gehen oder Verwerfen beendet nur die Uhr, die du dort beendest.</li><li>Eine Uhr, die inzwischen auf einem anderen Gerät läuft, beendet es nie.</li><li>Übernimmt der Sync eine Uhr von einem anderen Gerät, sagt die App das einmal je Uhr.</li><li>Das gilt auch, wenn ein anderes Gerät die Uhr zuletzt geändert hat.</li><li>Die Meldung lautet etwa „Uhr läuft seit 07:45 (von Laptop)“, mit dem Namen aus der Liste der Geräte.</li>[[in_android]]<li>Auf dem Handy kommt sie dazu als leise Benachrichtigung, wenn die Benachrichtigung zur laufenden Uhr an ist.</li>[[/]]<li>Ein Gerät mit älterer Version sagt „bitte aktualisieren“.</li></ul>[[/]]<p>Wenn etwas nicht klappt:</p><ul><li>Ist das Netz oder der Speicherort gerade weg (auch Google Drive), versucht es die App erneut.</li><li>Sie versucht es nach 1, 5 und 15 Minuten, auch nach „Jetzt synchronisieren“.</li><li>Ist das Netz zurück, versucht sie es sofort.</li><li>Bei falschem Passwort, abgelehntem Token, nötiger Anmeldung oder einem Konflikt wartet sie auf dich.</li><li>Die Warnung unter „Zu tun“ nennt den Speicherort.</li><li>Sie bleibt wie das rote Sync-Symbol oben und der Hinweis auf der Seite Synchronisieren.</li><li>Das gilt, bis es dort wieder klappt, auch wenn ein anderer Speicherort gerade geklappt hat.</li>[[vom_server]]<li>Die Web-App vom eigenen Server synchronisiert nur mit dem Server. GitHub erreicht sie über den Server.</li>[[/]]</ul>`},
-  sync_symbol: {titel: "Was zeigt das Sync-Symbol oben?", weg: "{weg_sync}", text: `<p>Am Sync-Symbol steht die Uhrzeit des letzten Syncs, ab einem Tag gelb und mit Datum. Antippen öffnet die Seite Synchronisieren. Dort nennt <b>Jetzt synchronisieren</b> die übernommenen Änderungen oder „Nichts Neues“.</p><ul><li>Server und Web-App vom eigenen Server zeigen Neues anderer Geräte nach wenigen Sekunden, solange sie offen sind.</li><li>Nach Kommen, Pause oder Gehen kommt es erst, wenn Rückgängig vorbei ist, höchstens nach 1 Minute.</li><li>Ohne Verbindung zum Server kommt es spätestens nach 90 Sekunden.</li><li>Die Web-App schickt deine Änderung sofort, wenn du das Handy sperrst oder die App wechselst.</li><li>Ist die Anmeldung beim Server abgelaufen, wird das Symbol rot. Die Seite bietet dann <b>Anmelden</b>.</li></ul>`},
+  sync: {titel: "Wie synchronisiere ich mehrere Geräte?", weg: "{weg_sync}", text: `<p>Synchronisieren heißt: Alle deine Geräte haben denselben Stand.</p>[[freigabe]]<ul><li>Ist noch nichts eingerichtet, führt dich die Kachel in vier Schritten durch die Einrichtung.</li><li>Die Schritte unter <b>Einrichten</b> sind Speicherort, Angaben, Sync-Passwort und erster Lauf.</li><li><b>Alle Einstellungen zeigen</b> zeigt stattdessen alle Wege auf einmal.</li></ul>[[/]]<p>Du wählst einen Speicherort und ein Sync-Passwort.</p><ul><li>Zur Wahl stehen ein Ordner, ein eigener Server, GitHub, dieses Gerät als Speicherort oder ein anderes Gerät per Code.</li><li>Das Sync-Passwort ist auf allen Geräten gleich. Damit sind die Dateien verschlüsselt.</li><li>Beim eigenen Server legst du es zuerst dort fest.</li><li>Ein neues Passwort braucht mindestens {sync_passwort_min} Zeichen.</li><li>Ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt.</li></ul><p>Ist es eingerichtet:</p><ul><li>Oben steht eine Statuszeile mit Ampel, Stand, „zuletzt vor …“ und der Zahl der Geräte.</li><li>Gelb mit „Wartet auf den nächsten Sync“ heißt: Die Automatik ist an und der letzte Sync ist länger als {sync_wartet_min} Minuten her.</li><li>Daneben steht der Knopf <b>Jetzt synchronisieren</b>.</li><li>Den aktiven Speicherort zeigt die Seite zuerst. Die anderen Wege stehen unter <b>Anderen Speicherort einrichten</b>.</li><li>Danach läuft es von selbst. Verschieden geänderte Tage entscheidest du unter „Konflikte“.</li><li>Kommt ein neuer Stand, während du etwas eingibst, bleibt die Seite stehen. Oben steht dann <b>Neuer Stand</b>.</li><li>Speichere dann erst und tippe danach auf <b>Neu laden</b>.</li></ul>[[stempel]]<p>Die laufende Stempeluhr:</p><ul><li>Sie wandert mit, auch Pause, Weiter, Gehen, Verwerfen und „Beginn korrigieren“.</li><li>Mit „Automatisch synchronisieren“ wandert sie sofort beim Öffnen oder Zurückkehren, sonst spätestens nach {sync_takt_min} Minuten.</li><li>Windows und Android holen Änderungen vom eigenen Server binnen etwa einer Minute.</li><li>Ohne die Automatik wandert sie erst nach „Jetzt synchronisieren“.</li><li>Liefen auf zwei Geräten Uhren, gilt das frühere Kommen.</li><li>Die andere Uhr nennen „Daten prüfen“ und „Zu tun“ mit Uhrzeit, bis du ihre Zeit nachgetragen hast.</li><li>Gehen oder Verwerfen beendet nur die Uhr, die du dort beendest.</li><li>Eine Uhr, die inzwischen auf einem anderen Gerät läuft, beendet es nie.</li><li>Übernimmt der Sync eine Uhr von einem anderen Gerät, sagt die App das einmal je Uhr.</li><li>Das gilt auch, wenn ein anderes Gerät die Uhr zuletzt geändert hat.</li><li>Die Meldung lautet etwa „Uhr läuft seit 07:45 (von Laptop)“, mit dem Namen aus der Liste der Geräte.</li>[[in_android]]<li>Auf dem Handy kommt sie dazu als leise Benachrichtigung, wenn die Benachrichtigung zur laufenden Uhr an ist.</li>[[/]]<li>Ein Gerät mit älterer Version sagt „bitte aktualisieren“.</li></ul>[[/]]<p>Wenn etwas nicht klappt:</p><ul><li>Ist das Netz oder der Speicherort gerade weg (auch Google Drive), versucht es die App erneut.</li><li>Sie versucht es nach 1, 5 und 15 Minuten, auch nach „Jetzt synchronisieren“.</li><li>Ist das Netz zurück, versucht sie es sofort.</li><li>Bei falschem Passwort, abgelehntem Token, nötiger Anmeldung oder einem Konflikt wartet sie auf dich.</li><li>Die Warnung unter „Zu tun“ nennt den Speicherort.</li><li>Sie bleibt wie das rote Sync-Symbol oben und der Hinweis auf der Seite Synchronisieren.</li><li>Das gilt, bis es dort wieder klappt, auch wenn ein anderer Speicherort gerade geklappt hat.</li>[[vom_server]]<li>Die Web-App vom eigenen Server synchronisiert nur mit dem Server. GitHub erreicht sie über den Server.</li>[[/]]</ul>`},
+  sync_symbol: {titel: "Was zeigt das Sync-Symbol oben?", weg: "{weg_sync}", text: `<p>Das Sync-Symbol ist grün, gelb, rot oder grau. Der Zeitpunkt des letzten Syncs steht im Namen des Knopfs. Antippen öffnet die Seite Synchronisieren. Dort nennt <b>Jetzt synchronisieren</b> die übernommenen Änderungen oder „Nichts Neues“.</p><ul><li>Gelb heißt: „Automatisch synchronisieren“ ist an, der letzte Sync ist länger als {sync_wartet_min} Minuten her, der nächste läuft bald. Rot geht vor.</li><li>Die App synchronisiert alle {sync_takt_min} Minuten und sofort, wenn du sie öffnest oder zu ihr zurückkehrst.</li><li>Server und Web-App vom eigenen Server zeigen Neues anderer Geräte nach wenigen Sekunden, solange sie offen sind.</li><li>Nach Kommen, Pause oder Gehen kommt es erst, wenn Rückgängig vorbei ist, höchstens nach 1 Minute.</li><li>Ohne Verbindung zum Server kommt es spätestens nach 90 Sekunden.</li><li>Die Web-App schickt deine Änderung sofort, wenn du das Handy sperrst oder die App wechselst.</li><li>Ist die Anmeldung beim Server abgelaufen, wird das Symbol rot. Die Seite bietet dann <b>Anmelden</b>.</li></ul>`},
   github: {titel: "Synchronisieren über GitHub", weg: "{weg_sync}", text: `<p>Alle Geräte legen ihre Einträge verschlüsselt in <b>ein privates Repo in deinem GitHub-Konto</b>. GitHub sieht nur verschlüsselte Dateien.</p><ul><li>Ein öffentliches Repo lehnt die App ab.</li><li>Du brauchst ein fein abgestuftes Token (<b>github_pat_…</b>) mit „Contents: Read and write“ nur für dieses Repo.</li><li>Ein klassisches Token (<b>ghp_…</b>) lehnt die App ab.</li><li>In der App trägst du Repo und Token ein und wählst <b>Mit GitHub verbinden</b>.</li><li>Die Web-App vom eigenen Server (…/mobil/) synchronisiert nur mit diesem Server. GitHub erreicht sie über den Server.</li></ul>`},
   anmeldedienst: {titel: "Synchronisieren mit einem Server mit Anmeldung", weg: "{weg_sync}", text: `<p>Verlangt dein eigener Server (Docker) eine Anmeldung, melden sich die Windows- und die Android-App dort einmal als Gerät an. Dazu brauchen sie Benutzername oder E-Mail-Adresse und Passwort.</p><ul><li>Das Passwort speichert die App nicht. Sie behält nur einen Schlüssel für dieses Gerät.</li><li>Die E-Mail-Adresse legst du im Browser am Server unter <b>{weg_einstellungen_geraete}</b> in der Kachel „Person“ fest.</li><li>Sie gilt auch auf der Anmeldeseite.</li><li>Hat der Admin den E-Mail-Versand eingerichtet, gilt sie erst nach dem Link in einer Mail.</li><li>Dein Benutzername enthält dann kein @. Auf der Anmeldeseite hilft dann <b>Passwort vergessen</b>.</li><li>Der Server nimmt Sync-Dateien erst an, wenn dort ein Sync-Passwort steht.</li><li>Das legst du auf der Seite Synchronisieren mit <b>Passwort festlegen</b> fest: erst am Server, dann am Gerät dasselbe.</li><li>Sonst meldet das Gerät „Der Server nimmt Sync-Dateien erst an …“. Ältere Versionen fragen nach dem Passwort.</li><li><b>iPhone und iPad</b> öffnen in Safari die Adresse des Servers mit <b>/mobil/</b> am Ende.</li></ul>`},
   sync_aus: {titel: "Synchronisieren abschalten und Geräte zählen", weg: "{weg_sync}", text: `<p>Die Seite Synchronisieren zeigt, wie viele Geräte gerade mitmachen (eingerichtet oben in der Statuszeile).</p><ul><li>In der Liste „Geräte“ steht oben dieses Gerät mit seiner Kennung.</li><li>Ein Tipp auf die Geräte-ID unter <b>{weg_einstellungen_geraete}</b> führt hierher.</li><li>Unter <b>{weg_einstellungen_module}</b> schaltest du „Synchronisieren“ nur für dieses Gerät ab.</li><li>Es meldet sich dann mit einem letzten Synchronisieren ab.</li><li>Das gilt erst, wenn es jeden eingerichteten Speicherort erreicht hat. Bis dahin versucht es die App weiter.</li><li>Einen Speicherort, den du nicht mehr nutzt, trägst du unter Synchronisieren aus.</li><li>Ist ein Gerät allein übrig, schaltet es das Synchronisieren selbst ab.</li></ul>`},
@@ -7429,7 +7439,7 @@ async function hilfeWerte(k) {
     plan_arten: hilfePlanArten(), uebersicht_kacheln: hilfeKacheln(), start_tage: hilfeStartTage(), export_formate: hilfeExportFormate(), office_formate: aufzaehlung(hilfeFormate("ex_office")), bereich_homeoffice: bereichName("homeoffice"), bereiche_zahl: hilfeBereiche().length,
     zeitformat: k.zeitformat === "dezimal" ? "7,50" : "07:30", rueck_sekunden: Math.round(RUECK_MS / 1000),
     sync_passwort_min: SYNC_PASSWORT_MIN, handy_code_minuten: HANDY_CODE_MINUTEN, handy_tage: HANDY_TAGE, handy_hoechst_tage: HANDY_HOECHST_TAGE,
-    version_minuten: Math.round(VERSION_TAKT / 60000), grenze_name: grenzeName(datumZuIso(heute)), ...hilfeUpdateAus()};
+    version_minuten: Math.round(VERSION_TAKT / 60000), sync_wartet_min: Math.round(SYNC_WARTET_MS / 60000), sync_takt_min: Math.round(SYNC_TAKT / 60000), grenze_name: grenzeName(datumZuIso(heute)), ...hilfeUpdateAus()};
 }
 const HILFE_HTML = {bereiche: () => hilfeBereiche().join(""), uebersicht_tage: () => hilfeUebersichtTage().map(n => `<li>${esc(n)}</li>`).join(""),
   gehen_android_datenschutz: () => PLATTFORM === "android" ? "<li>Die Benachrichtigung „Gehen vergessen?“ entsteht nur im Gerät. Dafür fragt die App einmal nach dem Recht für Benachrichtigungen. Abgelehnt bleibt sie aus. Damit sie auch nach einem Neustart kommt, startet Android die App dafür kurz im Hintergrund. Verbindungen gehen dabei nur zu deinem eigenen Sync-Ziel, wenn du eines eingerichtet hast (vor der Erinnerung einmal synchronisieren).</li><li>Auch die Benachrichtigung, solange die Uhr läuft, und das Widget entstehen nur im Gerät, ohne Verbindung.</li>" : "",
@@ -7782,6 +7792,7 @@ function sekundenTakt() {
 setInterval(sekundenTakt, 1000);
 setInterval(quoteAmpelLaufend, QUOTE_AMPEL_TAKT);                    // Quote-Ampel mit der laufenden Uhr (bausteine/quote_ampel.js)
 setInterval(syncStatusLaufend, SYNC_STATUS_TAKT);                  // Statuszeile der Seite Synchronisieren (darstellung.js)
+setInterval(syncWolkeLaufend, SYNC_STATUS_TAKT);                   // Wolke gelb, wenn der letzte Sync zu lange her ist (grundlage.js)
 if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     // der Live-Stand fragt den Stand selbst ab
 beimSichtwechsel(() => { if (!document.hidden) { tagWechselPruefen(); quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
 beimSichtwechsel(lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)

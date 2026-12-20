@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import json
 import os
+import pathlib
 import tempfile
 import threading
 import sqlite3
@@ -202,7 +203,7 @@ class Wiederherstellen(unittest.TestCase):
                           "CREATE TRIGGER boese AFTER INSERT ON tag BEGIN DELETE FROM meta; END;")
         con.commit()
         con.close()
-        s, d = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(open(fremd, "rb").read()).decode()})
+        s, d = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(pathlib.Path(fremd).read_bytes()).decode()})
         self.assertEqual(s, 400, d)
         unmoeglich = os.path.join(tempfile.mkdtemp(), "unmoeglich.db")            # richtige Tabellen, aber ein Tag mit 25 Stunden
         con = sqlite3.connect(unmoeglich)
@@ -210,7 +211,7 @@ class Wiederherstellen(unittest.TestCase):
                           "INSERT INTO tag VALUES ('2027-03-01', 900, 600, '', '');")
         con.commit()
         con.close()
-        s, d = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(open(unmoeglich, "rb").read()).decode()})
+        s, d = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(pathlib.Path(unmoeglich).read_bytes()).decode()})
         self.assertEqual((s, d["fehler"]), (400, "Die Sicherung enthält einen ungültigen Tag (01.03.2027)"))
         for name in ("../zeiterfassung.db", "gibt-es-nicht.db", "/etc/passwd"):
             self.assertEqual(self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "datei": name})[0], 400)
@@ -325,7 +326,7 @@ class ProfileBeimWiederherstellen(unittest.TestCase):
             con.execute(sql, werte)
         con.commit()
         con.close()
-        s, _, roh = self.anfrage("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(open(pfad, "rb").read()).decode()})
+        s, _, roh = self.anfrage("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(pathlib.Path(pfad).read_bytes()).decode()})
         return s, json.loads(roh)
 
     def sicherungen(self):
@@ -551,6 +552,31 @@ class AnsparenAutoWiederherstellen(unittest.TestCase):
                 self.assertEqual(dbmod._meta_gueltig({"k": "ansparen_auto_2027", "v": wert}), gueltig)
 
 
+class StartstandKontenGrenze(unittest.TestCase):
+    """Debug-Lauf 20.12.2026 (Server-Tiefe): Der Startstand von Gleitzeit- und Freizeitkonto aus einer Sicherung oder vom Sync ist eine ganze Zahl in
+    ASCII-Ziffern mit endlichem Betrag (db_pruefung.START_MIN_MAX); sonst zeigte das Konto Millionen Stunden oder rechnete mit Ziffern anderer Schriften."""
+
+    GUT = ("0", "-90", "59999", "-59999", "1000000")
+    SCHLECHT = ("", "kaputt", "1.5", "٣", "１２", "1" * 4000, "-" + "9" * 30, "1000000001", " 5", "+5")
+
+    def test_sicherung_nur_endliche_ascii_zahl(self):
+        """Wiederherstellen: beide Konten mit denselben Grenzen."""
+        for k in ("gleitzeit_start_min", "freizeit_start_min"):
+            for wert, gueltig in [(w, True) for w in self.GUT] + [(w, False) for w in self.SCHLECHT]:
+                with self.subTest(k=k, wert=wert[:12]):
+                    self.assertEqual(dbmod._meta_gueltig({"k": k, "v": wert}), gueltig)
+
+    def test_sync_nimmt_dieselben_werte(self):
+        """Synchronisieren: dieselbe Regel (sonst brächte eine Sicherung einen Wert, den die anderen Geräte ablehnen)."""
+        for k in ("gleitzeit_start_min", "freizeit_start_min"):
+            for wert in self.GUT:
+                with self.subTest(k=k, wert=wert):
+                    self.assertEqual(sync._wert_meta(k, {"v": wert}), {"v": wert})
+            for wert in self.SCHLECHT:
+                with self.subTest(k=k, wert=wert[:12]), self.assertRaises(ValueError):
+                    sync._wert_meta(k, {"v": wert})
+
+
 class FremdeDatenbank(unittest.TestCase):
     """Eingangsprüfung jeder fremden Datenbank-Datei vor dem Einspielen (Schutz vor Lücken in SQLite, die virtuelle Tabellen oder eigenes SQL brauchen):
     Prüfung in einer Wegwerf-Kopie mit trusted_schema=OFF, Aufbau vor integrity_check; abgelehnt wird alles, was die App nicht selbst anlegt."""
@@ -609,7 +635,7 @@ class FremdeDatenbank(unittest.TestCase):
         kaputt = self.datei("kaputt.db", "CREATE TABLE IF NOT EXISTS tag (datum TEXT);" + "".join(
             f"INSERT INTO tag (datum, ho) VALUES ('2026-{m:02d}-{t:02d}', 60);" for m in range(1, 13) for t in range(2, 28)))
         with open(kaputt, "r+b") as f:
-            seite = int.from_bytes(open(kaputt, "rb").read()[16:18], "big")
+            seite = int.from_bytes(pathlib.Path(kaputt).read_bytes()[16:18], "big")
             f.seek(seite + 8)                                    # Kopf der zweiten Seite überschrieben
             f.write(b"\xff" * 64)
         self.abgelehnt(kaputt)

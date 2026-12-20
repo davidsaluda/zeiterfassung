@@ -561,7 +561,7 @@ class Rundgang(unittest.TestCase):
 
 NICHT_EINGERICHTET = {"plattform": "desktop", "fern": False, "ziel": {"eingerichtet": False, "art": ""}, "server": "", "freigabe": False, "github": None,
                       "passwort": False, "letzter": None, "ordner": "", "konflikte": []}
-VORHER_SYNC = "const syncEingerichtet = s => !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github); let PERSON = '', DEMO = null;" + "".join(grundlage_konstanten())
+VORHER_SYNC = "const syncEingerichtet = s => !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github); let PERSON = '', DEMO = null;" + "\n".join(grundlage_konstanten())
 
 
 @MIT_NODE

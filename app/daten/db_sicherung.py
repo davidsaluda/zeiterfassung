@@ -24,13 +24,9 @@ class SicherungTeil:
     def _kopieren(self, von: str, nach: str) -> None:
         """Konsistente Kopie der Datenbank „von“ nach „nach“ mit dem SQLite-Backup; „nach“ ist unter POSIX nur für den Besitzer (nur_besitzer)."""
         with self.lock:
-            a, b = sqlite3.connect(von), sqlite3.connect(nach)
-            try:
+            with contextlib.closing(sqlite3.connect(von)) as a, contextlib.closing(sqlite3.connect(nach)) as b:   # scheitert das zweite Öffnen, schließt das erste trotzdem
                 nur_besitzer(nach)                             # vor dem Kopieren: SQLite legt die Datei mit der umask an (Server-App: 0644)
                 a.backup(b)
-            finally:
-                b.close()
-                a.close()
 
     def _kopie(self, vorsilbe: str) -> str:
         """Kopie der Datenbank als <vorsilbe>-<Zeit>.db im Ordner „sicherung“ neben der Datei (nie eine vorhandene überschrieben); von dieser Art bleiben

@@ -348,7 +348,7 @@ def hochrechnung(tage, eigene, abschnitte, von, bis, rate_hand=None, heute=None,
 
     def variante(r):
         """Bei r Büro-Tagen je Woche: (HO-Minuten am Ende, Büro-Minuten und -Tage der Restzeit)."""
-        dst = min(g, int(round(sum(w.dst_min(r) for w in wochen))))
+        dst = min(g, int(runden(sum(w.dst_min(r) for w in wochen))))   # kaufmännisch wie die Büro-Tage der Antwort (round rundet 242,5 auf 242)
         return h + g - dst, dst, sum(w.dst_tage(r) for w in wochen)
 
     ho_ende, buero_min, buero_tage = variante(rate_auto if rate_hand is None else rate_hand)
@@ -1122,7 +1122,7 @@ def woche(db, j: int, kw: int, zeitformat: str = "hhmm", jetzt: datetime = None)
             "ist": fmt_dauer(ist_soll_s, zeitformat), "ist_min": ist_s, "ist_soll_min": ist_soll_s, "aufgefuellt_min": ist_soll_s - ist_s - bef_s, "befreit_min": bef_s, "soll": fmt_dauer(soll_s, zeitformat), "soll_woche": fmt_dauer(soll_woche, zeitformat), "soll_woche_min": soll_woche,
             "saldo_woche_min": ist_soll_s - soll_konto,   # Ist minus Soll der ganzen Woche wie im Konto (negativ: es fehlt noch Zeit)
             "saldo": wo.fmt_saldo(ist_soll_s - soll_s, zeitformat), "saldo_min": ist_soll_s - soll_s,
-            "konto": wo.fmt_saldo(konto, zeitformat), "konto_min": konto, "konto_anfang": wo.fmt_saldo(wo.konto(db, montag - timedelta(days=1)), zeitformat),
+            "konto": wo.fmt_saldo(konto, zeitformat), "konto_min": konto,
             "freizeit_woche_min": fz_s,   # Stand des Freizeitkontos seit 26.11.2026 nur in GET /api/gleitzeit (Seite Woche ohne Konten-Karten)
             "wochenziel": wo.wochenziel_balken(soll_woche, ist_soll_s, soll_bis_heute, zeitformat),
             "tagesziel": _tagesziel(db, *heute_zeile, jetzt, zeitformat) if heute_zeile else dict(TAGESZIEL_LEER),

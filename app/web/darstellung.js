@@ -150,6 +150,8 @@ function achseMerken(z) {
 // Blöcke b am Tag datum auf die Achse des Dienstes (echte Minuten ab Mitternacht, stempel.auf_achse): ab der Wanduhr-Minute des Sprungs plus dessen
 // Minuten, Gehen in der doppelten Stunde im zweiten Durchlauf, wenn der erste nicht nach dem Kommen läge; ein gespeicherter Eintrag bringt seine echten
 // Minuten mit (echt). Die Grenzen der Regelarbeitszeit gelten im ersten Durchlauf. Ohne Sprung bleibt alles in der Wanduhr. Rückgabe: Abbildung für die Grenzen.
+// Sortiert b wie regeln._reihenfolge, damit überlappende Blöcke wie im Kern rechnen: nach Kommen, bei gleichem Kommen der längere zuerst, bei gleicher
+// Spanne die größere Pause von Hand (PAUSE_AUS zuletzt), zuletzt nach Ort.
 function aufAchse(b, datum) {
   const [ab, um] = ACHSE_TAGE[datum] || [Infinity, 0], achse = w => w >= ab ? w + um : w;
   b.forEach(x => {
@@ -157,28 +159,32 @@ function aufAchse(b, datum) {
     const k = achse(x.k), g = achse(x.g), doppelt = um > 0 && x.g >= ab - um && x.g < ab;
     [x.k, x.g] = [k, g > k || !doppelt ? g : x.g + um];
   });
-  b.sort((a, c) => a.k - c.k);
+  const ort = x => x.art || "";
+  b.sort((a, c) => a.k - c.k || c.g - a.g || c.p - a.p || (ort(a) < ort(c) ? -1 : ort(a) > ort(c) ? 1 : 0));
   return achse;
 }
-// Tagesrechnung wie regeln.tag_rechnen für die Vorschau: Blöcke b [{k, g, p (Pause von Hand, PAUSE_AUS = ausdrücklich 0)}] zeitlich sortiert, ohneMin = Stunden ohne Uhrzeit.
+// Tagesrechnung wie regeln.tag_rechnen für die Vorschau: Blöcke b [{k, g, p (Pause von Hand, PAUSE_AUS = ausdrücklich 0), art}], ohneMin = Stunden ohne Uhrzeit.
+// Sortiert b wie der Kern (aufAchse); je Block s = [von, bis] ohne die Zeit, die ein Block davor schon abdeckt (wie regeln._spannen), Überlappungen zählen einmal.
 // Setzt je Block m (Minuten netto): Kappzeit außerhalb der Regelarbeitszeit, Pflichtpause (Lücken und Pausen von Hand zählen an, nur innerhalb; nie von einem
 // Block mit PAUSE_AUS, haben alle Blöcke innerhalb PAUSE_AUS, keine) und Kappzeit über der Tagesgrenze ohne Freigabe, beides vom letzten Block rückwärts.
-// Rückgabe: {kapp (Minuten), pause (Pausen von Hand plus Pflichtpause)}.
+// Rückgabe: {kapp (Minuten), pause (Pausen von Hand bis zur Zeit innerhalb plus Pflichtpause)}.
 function tagRechnen(b, ohneMin, datum, freigabe) {
   const achse = aufAchse(b, datum), [rz, grenze] = kappRegeln(datum), [von, bis] = (rz || [0, 2880]).map(achse), summe = f => b.reduce((s, x) => s + f(x), 0);
-  const innen = x => Math.max(0, Math.min(x.g, bis) - Math.max(x.k, von)), hand = x => Math.max(0, x.p);
+  let bisher = b.length ? b[0].k : 0;
+  b.forEach(x => { const ab = Math.max(x.k, bisher); x.s = [ab, Math.max(ab, x.g)]; bisher = Math.max(bisher, x.g); });
+  const innen = x => Math.max(0, Math.min(x.s[1], bis) - Math.max(x.s[0], von)), hand = x => Math.max(0, x.p);
   const abziehen = (n, bloecke = b) => [...bloecke].reverse().forEach(x => { const weg = Math.min(n, x.m); x.m -= weg; n -= weg; });
   b.forEach(x => { x.m = Math.max(0, innen(x) - hand(x)); });
   if (!b.length) return {kapp: 0, pause: 0};
   // wie regeln._pflichtpause: ein Block ganz außerhalb dehnt die Spanne nicht, die laufende Uhr in der Minute des Kommens (0 Minuten) schon
-  const drin = b.filter(x => innen(x) || (von <= x.k && x.k < bis)), vorPause = summe(x => x.m);
+  const drin = b.filter(x => innen(x) || (von <= x.k && x.k < bis));
   if (drin.some(x => x.p !== PAUSE_AUS)) {
     const gesamt = Math.min(Math.max(...drin.map(x => x.g)), bis) - Math.max(drin[0].k, von);
     abziehen(Math.max(0, pauseAuto(gesamt) - Math.max(0, gesamt - summe(innen)) - summe(x => Math.min(hand(x), innen(x)))), b.filter(x => x.p !== PAUSE_AUS));   // Überlappung ist keine negative Lücke
   }
-  const pause = summe(hand) + vorPause - summe(x => x.m), vorGrenze = summe(x => x.m);
+  const pause = summe(innen) - summe(x => x.m), vorGrenze = summe(x => x.m);
   if (grenze && !freigabe) abziehen(Math.max(0, vorGrenze + ohneMin - grenze));
-  return {kapp: summe(x => x.g - x.k - innen(x)) + vorGrenze - summe(x => x.m), pause};
+  return {kapp: summe(x => x.s[1] - x.s[0] - innen(x)) + vorGrenze - summe(x => x.m), pause};
 }
 // Die Pausenregel als Satz, zum Beispiel „über 06:00 Std. 00:30 Pause“.
 const pausenText = (stufen = KONFIG.pausen || []) => stufen.length ? stufen.map(([ab, p]) => `über ${zeitText(ab)} Std. ${zeitText(p)} Pause`).join(", ") : "keine Pause";
@@ -544,6 +550,7 @@ async function syncKarte(stand, hinweis) {
   // die eingerichteten Speicherorte gleich unter der Hauptkarte, Wege und übrige Speicherorte im Aufklapper „Anderen Speicherort einrichten“
   const orte = syncOrte(s, desktop, lokal, fern), vorn = !syncEingerichtet(s), status = !vorn && !fern;
   syncStatusStand = status ? s : null;
+  syncStatusGeraeteAlt = status && syncGeraeteAlt(s);
   const wege = wegeHtml(PERSON ? "anmeldedienst" : fern ? "fern" : browser && NETZ ? "netz" : s.plattform, browser && NETZ), andereOffen = !!$("#sync-andere")?.open;
   // Rückmeldungen von „Jetzt synchronisieren“ stehen gleich unter dem Knopf: eingerichtet in der Statuszeile oben, sonst am Ende der Karte
   const meldungen = `<div id="sync-meldung" role="status">${lokalesNetzHinweisZeigen(s) ? lokalesNetzHinweis() : ""}${hinweis ? `<p class="hinweis">${esc(hinweis)}</p>` : ""}</div>`;
@@ -552,7 +559,7 @@ async function syncKarte(stand, hinweis) {
       ${status ? syncStatusHtml(s, bereit) + meldungen : wege}
       ${fern ? "" : server ? `<p class="hinweis">Handy und Windows-App legen ihre Einträge verschlüsselt hier ab. Mit dem Passwort synchronisiert auch diese Seite selbst und zeigt dann denselben Stand wie die Geräte.</p>
       ${window.isSecureContext ? `<div class="zeile"><span>Web-App fürs Handy (läuft auch ohne Verbindung)</span><a class="btn" href="mobil/">Öffnen</a></div>`
-        : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 15 Minuten, sobald ein anderes Gerät etwas Neues hat (geöffnet nach wenigen Sekunden; nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist), vor dem Sperren des Handys und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
+        : `<p class="hinweis"><b>Web-App fürs Handy:</b> Sie braucht eine https-Adresse, der das Handy vertraut. Diese Seite ist über http geöffnet (zum Beispiel mit IP und Port). So geht es trotzdem: am iPhone diese Seite hier benutzen (mit Verbindung, auch über VPN) und zum Home-Bildschirm hinzufügen. Die Android-App und die Windows-App synchronisieren auch über IP und Port und laufen ohne Verbindung weiter.</p>`}` : browser && NETZ ? `<p class="hinweis">Diese App synchronisiert von selbst mit dem Server, von dem sie kommt: beim Öffnen, beim Zurückkehren in die App, alle 10 Minuten, sobald ein anderes Gerät etwas Neues hat (geöffnet nach wenigen Sekunden; nach Kommen, Pause oder Gehen erst, wenn Rückgängig vorbei ist), vor dem Sperren des Handys und mit „Jetzt synchronisieren“. Ohne Verbindung arbeitest du normal weiter, die App synchronisiert es später.</p>` : browser ? `<p class="hinweis">Hält dieses Gerät und deine anderen Geräte auf demselben Stand. Die Web-App kann nicht selbst in einen Cloud-Ordner schreiben. Deshalb tauschst du die verschlüsselten Sync-Dateien von Hand aus:</p>
       <ol class="hinweis"><li>„Jetzt synchronisieren“ wählen, dann „Meine Sync-Datei speichern“ und die Datei in den Sync-Ordner der anderen Geräte legen (zum Beispiel in iCloud Drive; eine ältere Datei ersetzen).</li>
       <li>Aus demselben Ordner die Datei des anderen Geräts wählen („Datei eines anderen Geräts einlesen“).</li></ol>` : `<p class="hinweis">Hält deine Geräte auf demselben Stand: Jedes Gerät legt seine Einträge verschlüsselt am gemeinsamen Speicherort ab (Cloud-Ordner, eigener Server oder GitHub) und liest die der anderen.</p>
       <div class="zeile"><span>Ordner</span><b>${s.ziel.eingerichtet ? esc(HANDY_ZIEL[s.ziel.art]) : "nicht eingerichtet"}</b></div>`}
@@ -574,7 +581,7 @@ async function syncKarte(stand, hinweis) {
       ${pwForm(`<label for="sync-pw2">Passwort wiederholen</label><input type="password" id="sync-pw2" autocomplete="current-password">`)}
       <div class="knoepfe"><button ${kl("syncPasswort")}>Passwort festlegen</button></div>
       <p class="hinweis"><b>Ohne dieses Passwort sind die ${server ? "Dateien am Speicherort" : "Dateien im Cloud-Ordner"} nicht lesbar.</b> Es wird nirgends gespeichert. Ein vergessenes Passwort kann niemand auslesen. Du kannst aber jederzeit ein neues festlegen; ältere Sicherungen öffnet weiter nur das alte.</p>` : `<p class="hinweis">Erst unter ${esc(weg("sicherung"))}, Kachel „Sichern“, Abschnitt „Passwort der Sicherung“, ein Passwort festlegen. Auf allen Geräten dasselbe Passwort verwenden.</p>`}
-      ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 15 Minuten${!browser || NETZ ? "; die offene Seite zeigt Neues von anderen Geräten sofort (Rückfall: alle 90 Sekunden)" : ""}${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
+      ${fern ? "" : `<div class="zeile"><span>Automatisch synchronisieren<br><small>nach jeder Änderung, beim Öffnen und alle 10 Minuten${!browser || NETZ ? "; die offene Seite zeigt Neues von anderen Geräten sofort (Rückfall: alle 90 Sekunden)" : ""}${browser ? ", solange die App offen ist. Aus: nur mit „Jetzt synchronisieren“" : ""}</small></span><input type="checkbox" ${(browser ? autoLokal() : s.auto) ? "checked" : ""}${bereit || browser ? "" : " disabled"} data-wechsel="syncAuto" aria-label="Automatisch synchronisieren"></div>`}
       ${status && !(browser && bereit) ? "" : `<div class="knoepfe">${status ? "" : syncJetztKnopf(bereit)}
         ${browser && bereit && l && l.ok ? `<a class="btn" href="api/abgleich/datei">Meine Sync-Datei speichern</a>` : ""}
         ${browser && bereit ? `<button type="button" ${kl("syncDateiWaehlen")}>Datei eines anderen Geräts einlesen</button><input type="file" id="sync-datei" accept=".zsich,application/octet-stream" hidden data-wechsel="syncEinlesen">` : ""}</div>`}
@@ -611,7 +618,7 @@ function syncOrte(s, desktop, lokal, fern) {
 }
 const SYNC_ANDERE = "Anderen Speicherort einrichten";
 // Ampel der Statuszeile (U10): Lage (zugleich Klasse) zu [Zeichen, Wort]; nie nur die Farbe
-const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"],
+const SYNC_AMPEL = {ok: ["✓", "Alles auf dem Stand"], alt: ["!", "Länger nicht synchronisiert"], wartet: ["!", "Wartet auf den nächsten Sync"], rot: ["!", "Bitte prüfen"], offen: ["–", "Noch nicht synchronisiert"],
   geraete: ["!", "Synchronisiert, aber nicht alle Geräte auf dem Stand"]};
 const SYNC_TAG_MS = 864e5;                                       // ein Kalendertag zwischen zwei UTC-Mitternächten
 const SYNC_TAG_MIN = 24 * 60;                                      // ab einem Tag nennt „zuletzt“ das Datum statt „vor … Std.“
@@ -629,12 +636,14 @@ function syncVorText(t) {
 function syncTageSeit(t, jetzt = new Date()) {
   return Math.round((Date.UTC(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate()) - Date.parse(String(t).slice(0, 10))) / SYNC_TAG_MS);
 }
-// Lage der Ampel: rot vor offen vor alt (letzter Erfolg ab der Grenze alt_tage von „Zu tun“) vor geraete vor ok. geraete: „Stand der Geräte“
-// darunter ist gelb (steht nur mit Passwort auf der Seite); sonst stünde oben grün „Alles auf dem Stand“ über einem gelben Gerät (Abnahme 16.12.2026).
-function syncLage(s) {
+// Lage der Ampel: rot vor offen vor alt (letzter Erfolg ab der Grenze alt_tage von „Zu tun“) vor wartet (gelbe Wolke, syncWartet) vor geraete vor ok. geraete: „Stand der Geräte“
+// darunter ist gelb (geraeteAlt, syncGeraeteAlt); sonst stünde oben grün „Alles auf dem Stand“ über einem gelben Gerät (Abnahme 16.12.2026).
+function syncLage(s, geraeteAlt) {
   const l = s.letzter;
-  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : s.passwort && standLage(s.andere_geraete || []) === "alt" ? "geraete" : "ok";
+  return syncRot(s) ? "rot" : !l ? "offen" : syncTageSeit(l.zeit) >= s.alt_tage ? "alt" : syncWartet(l, syncAutoAn(s), Date.now(), SICHTBAR_SEIT) ? "wartet" : geraeteAlt ? "geraete" : "ok";
 }
+// Ist „Stand der Geräte“ gelb (steht nur mit Passwort auf der Seite)? Nur beim Zeichnen der Seite gerechnet: standLage gehört zu seiten/sync.js.
+const syncGeraeteAlt = s => !!s.passwort && standLage(s.andere_geraete || []) === "alt";
 // Die Datei eines anderen Geräts blieb zu (eigenes Salz je Gerät): ohne dieses Passwort kommen seine Einträge nie an (Abnahme 16.12.2026)
 const SYNC_WARTET = "Ein anderes Gerät wartet: Gib hier einmal das Sync-Passwort ein (dasselbe wie dort), dann kommen seine Einträge.";
 const SYNC_NICHT = "Nicht synchronisiert:";                       // vor dem Grund eines gescheiterten Laufs
@@ -654,19 +663,25 @@ const syncStatusTeile = s => [s.letzter ? `zuletzt ${syncVorText(s.letzter.zeit)
   s.geraete_weg ? `${anzahlText(s.geraete_weg, "ein Gerät hat", "Geräte haben")} sich abgemeldet` : "", s.letzter ? syncLaufText(s.letzter) : ""].filter(Boolean).join(" · ");
 const SYNC_STATUS_TAKT = 60000;                                    // „zuletzt vor … Min.“ folgt bei offener Seite der Uhr; die Karte zeichnet nur der Sync neu
 let syncStatusStand = null;                                         // Antwort von GET /abgleich der zuletzt gezeichneten Statuszeile
-// Minutentakt: setzt nur die Zeile „zuletzt …“ neu (textContent, nur bei Änderung), nicht bei verborgener App und ohne Statuszeile.
+let syncStatusGeraeteAlt = false;                                   // syncGeraeteAlt dazu, beim Zeichnen gemerkt (der Minutentakt erreicht seiten/sync.js nicht)
+// Minutentakt: setzt die Zeile „zuletzt …“ und, wenn sich die Lage ändert (etwa „wartet“ wie die Wolke), Ampel und Wort neu
+// (className/textContent, nur bei Änderung), nicht bei verborgener App und ohne Statuszeile.
 function syncStatusLaufend() {
   const zeile = syncStatusStand && !document.hidden && $("#sync-status small");
   if (!zeile) return;
   const text = syncStatusTeile(syncStatusStand);
   if (zeile.textContent !== text) zeile.textContent = text;
+  const ampel = $("#sync-status .sync-ampel"), wort = $("#sync-status b"), lage = syncLage(syncStatusStand, syncStatusGeraeteAlt);
+  if (!ampel || !wort || ampel.classList.contains(lage)) return;
+  ampel.className = "sync-ampel " + lage;
+  [ampel.textContent, wort.textContent] = SYNC_AMPEL[lage];
 }
 // Knopf „Jetzt synchronisieren“; ohne Passwort gesperrt mit Verweis auf den Grund.
 const syncJetztKnopf = bereit => `<button class="prim" ${kl("syncJetzt")}${bereit ? "" : ' disabled aria-describedby="sync-grund"'}>Jetzt synchronisieren</button>`;
 // Statuszeile oben in der Hauptkarte (eingerichtet): Ampel mit Zeichen und Wort, wann zuletzt, Zahl der Geräte, „Jetzt synchronisieren“.
 function syncStatusHtml(s, bereit) {
-  const lage = syncLage(s), [zeichen, wort] = SYNC_AMPEL[lage], teile = syncStatusTeile(s);
-  return `<div class="sync-status" id="sync-status"><p class="sync-stand"><span class="sync-ampel ${lage}" aria-hidden="true">${zeichen}</span><span><b>${wort}</b><small>${esc(teile)}</small></span></p>
+  const lage = syncLage(s, syncGeraeteAlt(s)), [zeichen, wort] = SYNC_AMPEL[lage], teile = syncStatusTeile(s);
+  return `<div class="sync-status" id="sync-status"><p class="sync-stand"><span class="sync-ampel ${esc(lage)}" aria-hidden="true">${zeichen}</span><span><b>${wort}</b><small>${esc(teile)}</small></span></p>
       <div class="knoepfe">${syncJetztKnopf(bereit)}</div></div>`;
 }
 // Karte „Cloud-Ordner“ (Desktop): Pfad des Ordners, den alle Geräte sehen.

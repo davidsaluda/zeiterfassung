@@ -668,6 +668,27 @@ class Ablauf(unittest.TestCase):
         self.assertIsNone(sicherung.ziel_aus_umgebung())
 
 
+class KopieSchliesstBeideVerbindungen(unittest.TestCase):
+    """Debugging 20.12.2026: Scheitert das Öffnen der Zieldatei, blieb die Verbindung zur Datenbank offen (Db._kopieren)."""
+
+    def test_zieldatei_nicht_zu_oeffnen_schliesst_die_quelle(self):
+        """Der zweite connect-Aufruf wirft: Die Verbindung des ersten ist danach geschlossen und der Fehler geht weiter."""
+        ordner = tempfile.mkdtemp()
+        db = Db(os.path.join(ordner, "z.db"))
+        echt, offen = sqlite3.connect, []
+
+        def connect(pfad, *a, **k):
+            """Der erste Aufruf öffnet wirklich, der zweite scheitert wie bei einem nicht beschreibbaren Ziel."""
+            if offen:
+                raise sqlite3.OperationalError("unable to open database file")
+            offen.append(echt(pfad))
+            return offen[0]
+        with unittest.mock.patch("sqlite3.connect", connect), self.assertRaises(sqlite3.OperationalError):
+            db._kopieren(db.pfad, os.path.join(ordner, "ziel.db"))
+        with self.assertRaises(sqlite3.ProgrammingError):          # geschlossen
+            offen[0].execute("SELECT 1")
+
+
 class LangsamPruefen(sqlite3.Connection):
     """Verbindung, die nach dem Lesen der Spalten kurz wartet: weitet das Zeitfenster zwischen Prüfen und Umstellen, damit der Test den Fehler sicher trifft."""
     def execute(self, sql, *werte):

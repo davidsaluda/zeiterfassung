@@ -2,7 +2,6 @@
 """Hauptknopf der Karte „Heute“ (Entscheidung des Entwicklers 16.12.2026): Gibt es nur einen Ort (nur Büro oder nur Homeoffice), nimmt er den
 Schnellweg der mittleren Stempel-Taste (plusTaste: Kommen und Gehen sofort, mit Rückgängig; Uhr seit früherem Tag öffnet das Blatt) und heißt für den
 Screenreader wie sie. Mit zwei Orten öffnet er weiter das Blatt mit Ortswahl (D1, 09.12.2026). Heute ist der 18.11.2026, 12:00 (Helfer node)."""
-import json
 import os
 import re
 import sys

@@ -178,7 +178,7 @@ class ZweiGeraeteKommenZurRuhe(unittest.TestCase):
         a = self.geraete[0]
         self.assertIn(("tag", "2036-02-29"), a[0].saetze())                         # B speichert in Minute 3, A hat es in Minute 4
         self.assertLessEqual(min(m for m, d, _ in laeufe if d == a[1] and m >= 3), 4)
-        self.assertEqual([x for x in laeufe if 8 <= x[0] < 18], [])                  # danach Ruhe bis zum Takt (AUTOMATIK_ABSTAND)
+        self.assertEqual([x for x in laeufe if 8 <= x[0] < 14], [])                  # danach Ruhe bis zum Takt (AUTOMATIK_ABSTAND, 10 Minuten nach Minute 4)
         self.assertEqual([x for x in laeufe if x[0] >= 8 and x[2]], [])              # und kein Ablegen mehr
 
 

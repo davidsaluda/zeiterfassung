@@ -4,7 +4,6 @@ Brückentage-Vorschlag hat keinen Urlaubstag und keinen freien Tag in einem Absc
 Block endet dann an der Abschnittsgrenze. Grenzfälle: Elternzeit endet vor einem Feiertag (Rand vorne im Bericht), Ende im alten Jahr
 (Neujahr), Schaltjahr, Teilstück einer Kette, Teilzeit-Abschnitt grenzt an Elternzeit, Elternzeit nur am Wochenende. Kein Test berührt eine
 echte Datenbank."""
-import os
 import unittest
 from datetime import date, timedelta
 

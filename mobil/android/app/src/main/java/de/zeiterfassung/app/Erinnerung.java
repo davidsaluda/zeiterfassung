@@ -190,10 +190,11 @@ public class Erinnerung extends BroadcastReceiver {
     }
 
     /** Zeigt die Benachrichtigung mit Beginn, Ort und Ende der Regelarbeitszeit; Tippen öffnet die App (dort fragt die Seite „Gehen vergessen?“).
-     *  Ohne erlaubte Benachrichtigungen (Android 13+ abgelehnt oder in den Einstellungen aus) passiert nichts. */
-    private static void zeigen(Context c) {
+     *  Ohne erlaubte Benachrichtigungen (Android 13+ abgelehnt oder in den Einstellungen aus) passiert nichts. Gesperrt und mit eigener Prüfung von GEZEIGT:
+     *  Im kalten Prozess laufen für GENAU und RUHE zwei Fäden (kaltSynchronisieren), die sonst beide zeigten. */
+    private static synchronized void zeigen(Context c) {
         NotificationManager m = c.getSystemService(NotificationManager.class);
-        if (!m.areNotificationsEnabled()) {
+        if (!m.areNotificationsEnabled() || gezeigt(c) == geplanterZeitpunkt(c)) {
             return;
         }
         int[] orte = {R.string.kurzbefehl_kommen_ho_kurz, R.string.kurzbefehl_kommen_dst_kurz};      // gleiche Folge wie Widget.ORTE

@@ -4,7 +4,7 @@ import re
 
 from daten.konfig import Meldung
 
-_RE = re.compile(r"^(\d{1,2}):([0-5]\d)$")
+_RE = re.compile(r"(\d{1,2}):([0-5]\d)", re.ASCII)      # nur 0–9 wie _DAUER (\d allein nähme auch arabische und vollbreite Ziffern)
 # Dauer „8:30“ oder „8,5“/„8.5“ (höchstens 2 Nachkommastellen); per Muster statt float(), damit „1e9“, „NaN“ und „inf“ nicht durchgehen
 _DAUER = re.compile(r"(\d{1,4})(?::([0-5]\d)|[,.](\d{1,2}))?", re.ASCII)
 DAUER_FEHLER = "Ungültige Dauer (erlaubt zum Beispiel 8:30 oder 8,5)"
@@ -22,7 +22,7 @@ def parse_hhmm(text, max_std=23):
     t = str(text).strip()
     if t == "":
         return None
-    m = _RE.match(t)
+    m = _RE.fullmatch(t)
     if not m or int(m.group(1)) > max_std:
         raise Meldung(ZEIT_UNGUELTIG)          # ohne Echo der Eingabe (Sicherheit: Meldungen nennen nie, was eingegeben wurde)
     return int(m.group(1)) * 60 + int(m.group(2))

@@ -277,16 +277,9 @@ export const LEER_EINRICHTUNG = [
     if (document.querySelector(".demo-angebot")) throw new Error("Karte „Erst einmal ausprobieren?“ steht bei laufender Uhr noch da");`],
   ["leer/start-mit-sync", "start", `if (document.querySelector("#einrichtung, .demo-angebot")) throw new Error("Einrichtung oder Demo-Karte trotz Synchronisieren");`, {vorher: EINGERICHTET}],
 ];
-// Web-Sync (Bedienung 2, 16.12.2026): Zeit des letzten Syncs an der Wolke, ab einem Tag gelb mit Datum. Die Zeit ist vorgetäuscht (Uhr der Prüfung 18.11.2026 10:30);
-// geprüft: Text, Gelb, Lage innerhalb der Wolke, Name des Knopfs nennt den Stand.
-// Bei vergrößerter Schrift passt die Zeit nicht in die Wolke und wird unsichtbar (syncZeitEinpassen); geprüft wird der Text, die Sichtbarkeit nach der Breite.
-const SYNC_ZEIT_PRUEFEN = (text, alt) => `await syncSymbolLaden(); await __ruhig(); const w = document.querySelector("#sync-symbol"), z = w?.querySelector(".sync-zeit");
-    if (w.classList.contains("sync-alt") !== ${alt}) throw new Error("Gelb ab einem Tag stimmt nicht");
-    if (!z || z.textContent !== ${JSON.stringify(text)}) throw new Error("Zeit an der Wolke: " + (z?.textContent ?? "fehlt"));
-    if ((z.style.visibility === "hidden") !== (textBreite(z) > w.clientWidth)) throw new Error("Zeit sichtbar, obwohl sie nicht passt (oder umgekehrt)");
-    if (z.style.visibility === "hidden") return;
-    const wb = w.getBoundingClientRect(), zb = z.getBoundingClientRect();
-    if (zb.left < wb.left - 0.5 || zb.right > wb.right + 0.5 || zb.bottom > wb.bottom + 0.5) throw new Error("Zeit ragt aus der Wolke");
+// Keine Zeit unter der Wolke (20.12.2026, verwirrte): geprüft, dass auch nach einem Sync nur die Wolke steht und der Name des Knopfs den Stand nennt.
+const SYNC_OHNE_ZEIT_PRUEFEN = `await syncSymbolLaden(); await __ruhig(); const w = document.querySelector("#sync-symbol");
+    if (w.querySelector(".sync-zeit, small")) throw new Error("Zeit unter der Wolke");
     if (!w.getAttribute("aria-label").includes("antippen für den Stand")) throw new Error("Name der Wolke nennt den Stand nicht");`;
 const LETZTER_SYNC = zeit => ({letzter: {ok: true, zeit, geraete: 1, uebernommen: 0}, konflikte: [], fehler_ziele: []});
 // Vorab-Abnahme 16.12.2026, Befund 1: frisches Gerät (Einrichtung „seit heute“), nur heute gebucht, „Gehen“ zeichnet den ersten Punkt in die Kachel
@@ -304,8 +297,12 @@ export const LEER_GEHEN_RUECKGAENGIG = [
     {vorher: `if (await __api("PUT", "/einrichtung", {stand: "fertig", seit: "heute"}) !== 200) throw new Error("Einrichtung lässt sich nicht abschließen");`}],
 ];
 export const DEMO_SYNC_ZEIT = [
-  ["start/sync-zeit-sichtbar", "start", `${SYNC_ALS(LETZTER_SYNC("2026-11-18T05:49:00"))} ${SYNC_ZEIT_PRUEFEN("05:49", false)}`],
-  ["start/sync-zeit-alt", "start", `${SYNC_ALS(LETZTER_SYNC("2026-11-16T08:00:00"))} ${SYNC_ZEIT_PRUEFEN("16.11.", true)}`],
+  ["start/sync-wolke-ohne-zeit", "start", `${SYNC_ALS(LETZTER_SYNC("2026-11-18T05:49:00"))} ${SYNC_OHNE_ZEIT_PRUEFEN}`],
+  // Gelb „wartet“ (Entscheidung des Entwicklers 20.12.2026): letzter Sync 30 Minuten vor der Uhr der Prüfung (10:30), Automatik an, die App länger als
+  // WOLKE_RUHE_MS sichtbar (SICHTBAR_SEIT zurückgesetzt, die feste Uhr steht sonst still); geprüft: gelb statt grün, Name nennt „wartet“, keine Zeit
+  ["start/sync-wolke-wartet", "start", `${SYNC_ALS({...LETZTER_SYNC("2026-11-18T10:00:00"), auto: true})} SICHTBAR_SEIT = Date.now() - WOLKE_RUHE_MS; ${SYNC_OHNE_ZEIT_PRUEFEN}
+    if (!w.classList.contains("sync-alt") || w.classList.contains("sync-ok")) throw new Error("Wolke nicht gelb trotz überfälligem Takt");
+    if (!w.getAttribute("aria-label").includes("wartet auf den nächsten Sync")) throw new Error("Name der gelben Wolke nennt nicht „wartet“");`],
 ];
 export const DEMO_STEMPEL = [
   // Auftrag Z4 (14.12.2026): Punkt „zählt live mit“ erscheint mit „Kommen“ ohne Neuladen (geprüft vor zeigen()), danach im Bild der Übersicht

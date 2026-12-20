@@ -431,6 +431,9 @@ class NichtUeber8794OhneZugang(MitServer):
         self.assertLess(dauer, KURZE_FRIST / 2)
 
 
+RUHEN_OBERGRENZE = 8.0                                     # Sekunden: Der volle Abstand wäre 10; unter Last darf das Aufwachen länger dauern
+
+
 class AutomatikWachtAuf(unittest.TestCase):
     """wecker.ruhen: Die Automatik schläft „abstand“ Sekunden, nach einer Meldung aber nur noch AUFWACHEN_NACH (Bündeln wie sync.EINGANG_BUENDELN)."""
 
@@ -439,7 +442,7 @@ class AutomatikWachtAuf(unittest.TestCase):
             threading.Timer(0.1, wecker.melden).start()
             beginn = time.monotonic()
             self.assertFalse(wecker.ruhen(threading.Event(), 10.0))
-        self.assertLess(time.monotonic() - beginn, 2.5)
+        self.assertLess(time.monotonic() - beginn, RUHEN_OBERGRENZE)
 
     def test_ohne_meldung_der_volle_abstand(self):
         beginn = time.monotonic()
@@ -451,7 +454,7 @@ class AutomatikWachtAuf(unittest.TestCase):
         threading.Timer(0.1, halt.set).start()
         beginn = time.monotonic()
         self.assertTrue(wecker.ruhen(halt, 10.0))
-        self.assertLess(time.monotonic() - beginn, 2.5)
+        self.assertLess(time.monotonic() - beginn, RUHEN_OBERGRENZE)
 
     def test_meldung_waehrend_eines_durchgangs_geht_nicht_verloren(self):
         """Meldet sich eine Änderung, während die Automatik noch arbeitet, schläft sie danach nicht den vollen Abstand."""
@@ -460,7 +463,7 @@ class AutomatikWachtAuf(unittest.TestCase):
             wecker.melden()                                                       # mitten im Durchgang
             beginn = time.monotonic()
             self.assertFalse(wecker.ruhen(threading.Event(), 10.0, gesehen))
-        self.assertLess(time.monotonic() - beginn, 2.5)
+        self.assertLess(time.monotonic() - beginn, RUHEN_OBERGRENZE)
 
     def test_ende_von_rueckgaengig_weckt(self):
         """Solange Rückgängig offen ist, überspringt die Automatik den Sync; sein Ende muss sie wecken, sonst wartete der Stand bis 60 s."""

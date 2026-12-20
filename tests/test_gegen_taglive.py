@@ -190,7 +190,7 @@ def woche_antwort(heute_tag: dict, zukunft_ab: str = "2026-11-24") -> dict:
     tage[0] = heute_tag
     return {"jahr": 2026, "kw": 48, "von": "2026-11-23", "bis": "2026-11-29", "tage": tage, "familientage_aktiv": False, "heute_in_woche": True,
             "ist_min": heute_tag["ist_min"], "ist_soll_min": heute_tag["ist_soll_min"], "soll_woche": "40:00", "soll_woche_min": 2400, "saldo_woche_min": -2400,
-            "saldo": heute_tag["saldo"], "saldo_min": heute_tag["saldo_min"], "konto": "+03:00", "konto_min": 180, "konto_anfang": "+04:50",
+            "saldo": heute_tag["saldo"], "saldo_min": heute_tag["saldo_min"], "konto": "+03:00", "konto_min": 180,
             "freizeit_woche_min": 0, "kappung": None,
             "wochenziel": None, "vor": [2026, 47], "nach": [2026, 49]}
 

@@ -1,7 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Mutationsprobe Phase 2 für kern/planung.py: Lücken, die nach den Tests in test_urlaub, test_neu und test_zaehlregeln noch offen waren
 (Bezeichnung der Jahreszeile je Art). Kalender 2038: Mo 01.03., keine Feiertage im März; Regeln ab Werk (20 Gleittage, 30 Urlaubstage)."""
-import os
 import unittest
 from datetime import date
 

@@ -2,7 +2,6 @@
 """Monatsnachweis (Ausgabe-Teil): Inhalt je Tagesart, Summen von Hand gerechnet, Monatslängen, Jahreswechsel, Zeitformat,
 Schutz gegen Formeln und Steuerzeichen, Umbruch langer Anmerkungen, Aufbau der PDF- und Word-Datei. Nur erfundene Tage."""
 import io
-import os
 import re
 import unittest
 import zipfile

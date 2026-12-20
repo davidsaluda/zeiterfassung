@@ -215,7 +215,7 @@ class ErinnerungHuelle(unittest.TestCase):
 
     def test_gezeigt_gemerkt(self):
         """Gezeigt wird je Zeitpunkt einmal: Neustart, neuer Prozess und erteiltes Recht holen nur Ungezeigtes nach."""
-        self.assertIn("putLong(GEZEIGT, z)", _rumpf(self.java, "private static void zeigen(Context c) {"))
+        self.assertIn("putLong(GEZEIGT, z)", _rumpf(self.java, "private static synchronized void zeigen(Context c) {"))
         # Gehen (0) vergisst es: Eine neue Uhr am selben Tag hat denselben Zeitpunkt und soll wieder erinnern (Emulator 29.11.2026)
         self.assertIn("remove(GEZEIGT)", _rumpf(self.java, "static synchronized void planen(Context c, long zeitpunkt) {"))
 

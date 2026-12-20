@@ -622,6 +622,8 @@ class Handler(OberflaecheRouten, ExportRouten, BerichtRouten, ZeitenRouten, Urla
             liste = None if mobil else web_liste()
             if liste is not None and os.path.relpath(voll, wurzel).replace(os.sep, "/") not in liste:   # Rest eines alten Ordners oder abgelegt
                 raise Fehler("Nicht gefunden", 404)
+            if os.path.normcase(os.path.relpath(voll, wurzel)) == "index.html":       # /./index.html, /index.html/ (unter Windows auch /index.html.) sind dieselbe Seite: gebündelt, nicht roh
+                pfad = "/index.html"
             st = os.stat(voll)
             etag = f'"{VERSION}-{st.st_mtime_ns:x}-{st.st_size:x}"'
         typ = mimetypes.guess_type(pfad)[0] or "application/octet-stream"
@@ -970,12 +972,13 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
     Jeder Durchgang gleicht zuerst den Anschluss 8793 an das Netz an (anschluesse.freigabe_angleichen; im Container wirkungslos, dort gibt es
     keinen gemerkten Handler). Solange ein Rückgängig offen ist, wartet das Synchronisieren (nicht die Sicherung am Handy). Einmal am Tag räumt sie
     den Papierkorb auf, auch ohne Sicherung: Ohne Tage sichert die Nacht nicht, Abgelaufenes bliebe sonst liegen (Befund 116).
-    Den eigenen Server fragt sie jede Minute nach seiner Liste (_sync_netz), damit Änderungen der anderen Geräte binnen etwa einer Minute ankommen.
+    Den eigenen Server und das GitHub-Repo fragt sie jede Minute nach ihrer Liste (_sync_netz, _sync_github), damit Änderungen der anderen Geräte
+    binnen etwa einer Minute ankommen.
     ziel_holen: liefert das Ziel für Sicherung und Synchronisieren (Vorgabe: Ordner aus der Umgebung bzw. aus geraet.json).
     Jeder Schritt läuft für sich (_versuchen): Wirft einer, etwa das Aufräumen des Papierkorbs bei voller Platte, laufen die folgenden trotzdem;
     sonst verhungerte das Synchronisieren still hinter einem Fehler, der sich jede Minute wiederholt."""
     gesichert, abgeglichen, netz, frei, github = -1, (-1, None), (-1, None), (-1, None), (-1, None)
-    aufgeraeumt, netz_liste = None, None
+    aufgeraeumt, netz_liste, github_liste = None, None, None
     ziel_holen = ziel_holen or (lambda: sicherung.ziel_aus_umgebung(daten))
     gesehen = wecker.zahl()
     while not wecker.ruhen(halt, abstand, gesehen):     # nach einer Änderung schon nach wecker.AUFWACHEN_NACH: die andere Seite sieht sie in Sekunden
@@ -997,8 +1000,7 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
             abgeglichen = _versuchen("Sync ordner", lambda: _sync_schritt(sync.ORDNER_SCHLUESSEL, db, daten, ziel, jetzt, abgeglichen), abgeglichen)
             # eigener Server (Desktop), wenn eingetragen und erreichbar; GitHub, wenn verbunden, eingeschaltet und erreichbar
             netz, netz_liste = _versuchen("Sync netz", lambda: _sync_netz(db, daten, jetzt, netz, netz_liste), (netz, netz_liste))
-            github = _versuchen("Sync github", lambda: _sync_wenn_erreichbar("github", db, daten, lambda: github_ziel(daten, pruefen=True)
-                                                                             if sicherung.geraet_lesen(daten)["abgleich_auto"] else None, jetzt, github), github)
+            github, github_liste = _versuchen("Sync github", lambda: _sync_github(db, daten, jetzt, github, github_liste), (github, github_liste))
             if _versuchen("Freigabe lesen", lambda: freigabe_an(daten), False):   # dieses Gerät ist selbst Speicherort: die Dateien der anderen lesen, die eigene hinlegen
                 frei = _versuchen("Sync ablage", lambda: _sync_schritt("ablage", db, daten, eigene_ablage(daten), jetzt, frei), frei)
             if ziel_gelesen:                                         # ohne gelesenes Ziel fehlte der Ordner in der Liste: die Abmeldung gälte zu früh
@@ -1025,7 +1027,7 @@ def _versuchen(art: str, schritt, sonst=None):
 def _sync_schritt(art: str, db: Db, daten: str, ziel, jetzt: datetime, zustand: tuple) -> tuple:
     """sync.automatik_schritt für das Ziel der Art art (ordner, netz, github, ablage); lief ein Synchronisieren, steht eine Zeile im Protokoll
     (SYNC_ZEILE: Art, ok oder Fehler, übernommene Sätze, Geräte, Dauer), aber nur mit übernommenen Sätzen, eigenem Ablegen oder Fehler; ruhige Läufe
-    (je Ziel alle 15 Minuten, am eigenen Server auch nach einer geänderten Liste) zählt nur SYNC_ZAEHLER, sonst füllten sie das Protokoll. -> neuer Zustand."""
+    (je Ziel alle 10 Minuten, am eigenen Server auch nach einer geänderten Liste) zählt nur SYNC_ZAEHLER, sonst füllten sie das Protokoll. -> neuer Zustand."""
     beginn = time.monotonic()
     zustand, ergebnis = sync.automatik_schritt(db, daten, ziel, jetzt, zustand)
     if ergebnis is not None and ergebnis.get("ok") and not ergebnis.get("uebernommen") and not ergebnis.get(sync.ABGELEGT):
@@ -1053,16 +1055,38 @@ def _sync_netz(db: Db, daten: str, jetzt: datetime, zustand: tuple, liste_vorher
     hat; sonst sähe das Gerät eine Änderung erst nach sync.AUTOMATIK_ABSTAND (Befund 3, 16.12.2026). Nach einem Fehlversuch gilt nur die Staffel
     (unterwegs keine Wartezeit jede Minute). -> (neuer Zustand, Summen der fremden Dateien laut Liste oder None)."""
     g = sicherung.geraet_lesen(daten)
-    if (zustand[2:] or (0,))[0] or not (sync.automatisch(g) and g["schluessel"]) or sync.aus(daten):
-        return _sync_wenn_erreichbar("netz", db, daten, lambda: netz_ziel(daten), jetzt, zustand), None
-    ziel = netz_ziel(daten)
+    return _sync_mit_liste("netz", db, daten, jetzt, zustand, liste_vorher, lambda: netz_ziel(daten), lambda z: z.summen,
+                           sync.automatisch(g) and bool(g["schluessel"]))
+
+
+def _sync_github(db: Db, daten: str, jetzt: datetime, zustand: tuple, liste_vorher):
+    """GitHub-Repo wie _sync_netz: Läuft die Automatik ohne Fehlversuch, holt jeder Durchgang (jede Minute) die Liste des Repos (mit ETag: unverändert
+    eine kurze Antwort 304, keine Datei) und synchronisiert sofort, wenn sich die Kennung einer Datei eines anderen Geräts geändert hat; sonst sähe das
+    Gerät eine Änderung erst nach sync.AUTOMATIK_ABSTAND (Fund 20.12.2026: iPhone und Server bis über 10 Minuten verschieden). Ohne „abgleich_auto“
+    wird GitHub nicht gefragt; nach einem gescheiterten Lauf, der ein Eingreifen braucht (etwa Token abgelehnt, falsches Passwort), nur im normalen
+    Takt, nicht jede Minute. -> (neuer Zustand, Kennungen der fremden Dateien laut Liste oder None)."""
+    g = sicherung.geraet_lesen(daten)
+    satz = g["sync_ziele"].get("github") if isinstance(g.get("sync_ziele"), dict) else None
+    zuletzt_ok = not isinstance(satz, dict) or satz.get("ok", True) is not False   # Unbrauchbares aus einer beschädigten geraet.json zählt nicht
+    return _sync_mit_liste("github", db, daten, jetzt, zustand, liste_vorher,
+                           lambda: github_ziel(daten, pruefen=True) if sicherung.geraet_lesen(daten)["abgleich_auto"] else None,
+                           lambda z: z.kennungen(), bool(g["abgleich_auto"] and g["schluessel"] and zuletzt_ok))
+
+
+def _sync_mit_liste(art: str, db: Db, daten: str, jetzt: datetime, zustand: tuple, liste_vorher, ziel_finden, kennungen, automatik: bool):
+    """Gemeinsamer Ablauf von _sync_netz und _sync_github: ziel_finden() holt das Ziel samt Liste (Netzzugriff), kennungen(ziel) -> Name -> Prüfsumme.
+    Hat sich gegenüber liste_vorher eine fremde Datei geändert, ist der Sync sofort fällig. Nach einem Fehlversuch, ohne automatik oder mit
+    abgeschaltetem Sync gilt nur _sync_wenn_erreichbar (Staffel und Takt). -> (neuer Zustand, fremde Kennungen oder None)."""
+    if (zustand[2:] or (0,))[0] or not automatik or sync.aus(daten):
+        return _sync_wenn_erreichbar(art, db, daten, ziel_finden, jetzt, zustand), None
+    ziel = ziel_finden()
     if ziel is None:                                         # auch zwischen zwei Takten: ab jetzt die Staffel, nicht jede Minute die Wartezeit
         return sync.unerreicht(zustand, db.gen, jetzt), None
-    eigene = sicherung.sync_name(g["geraet"])
-    liste = {n: s for n, s in ziel.summen.items() if n != eigene}
+    eigene = sicherung.sync_name(sicherung.geraet_lesen(daten)["geraet"])
+    liste = {n: s for n, s in kennungen(ziel).items() if n != eigene}
     if liste_vorher is not None and liste != liste_vorher:
         zustand = (zustand[0], None)                         # ohne Zeit des letzten Versuchs ist sync.faellig sofort wahr
-    return _sync_wenn_erreichbar("netz", db, daten, lambda: ziel, jetzt, zustand), liste
+    return _sync_wenn_erreichbar(art, db, daten, lambda: ziel, jetzt, zustand), liste
 
 
 def dienst() -> None:

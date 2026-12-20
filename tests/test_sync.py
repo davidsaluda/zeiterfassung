@@ -1198,14 +1198,14 @@ class Ablauf(unittest.TestCase):
         sicherung.geraet_aendern(self.oa, **{"abgleich_auto": True})
         zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0, zustand)
         self.assertTrue(r["ok"])
-        self.assertIsNone(sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=1), zustand)[1])       # nichts geändert, keine 15 Minuten
+        self.assertIsNone(sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=1), zustand)[1])       # nichts geändert, keine 10 Minuten
         self.a.tag_setzen(MO, 480, 0, "", "")
         zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=1, seconds=30), zustand)
         self.assertTrue(r["ok"])                                                # nach einer Änderung sofort
-        self.assertIsNone(sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=16), zustand)[1])
-        zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=16, seconds=40), zustand)
-        self.assertTrue(r["ok"])                                                # sonst alle 15 Minuten (Wunsch vom 18.11.2026)
-        zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=32), zustand)
+        self.assertIsNone(sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=11), zustand)[1])
+        zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=11, seconds=40), zustand)
+        self.assertTrue(r["ok"])                                                # sonst alle 10 Minuten (Entscheidung des Entwicklers 20.12.2026, vorher 15)
+        zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=22), zustand)
         self.assertTrue(r["ok"])
         self.ziel.stoerung = "weg"
         zustand, r = sync.automatik_schritt(self.a, self.oa, self.ziel, t0 + timedelta(minutes=48), zustand)

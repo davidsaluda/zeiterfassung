@@ -11,7 +11,6 @@ Keine echten Mails, keine echten Adressen oder Server: nur example.org und 127.0
 import glob
 import hashlib
 import io
-import json
 import os
 import re
 import smtplib
@@ -33,7 +32,6 @@ SMTP_GEHEIM = "smtp-testgeheimnis-7f3a"                   # Testwert, darf nirge
 FREMDER_HOST = "boese.example.org"
 LINK_BESTAETIGEN = re.compile(r"(https://[^\s/]+)/bestaetigen\?t=([A-Za-z0-9_\-]+)")
 LINK_ZURUECK = re.compile(r"(https://[^\s/]+)/zuruecksetzen\?t=([A-Za-z0-9_\-]+)")
-MAIL_WARTEN = 5.0                                         # so lange darf der Versand im Hintergrund dauern
 STUNDE, TAG = 3600, 86400
 NEUES_PW = "Ganz-Neu-4567"
 WEG_VERGESSEN = "/passwort-vergessen"                   # Name im Anmeldedienst
@@ -49,8 +47,8 @@ class Postfach:
     """Attrappe für smtplib.SMTP und SMTP_SSL: schreibt Verbindungen und Nachrichten mit, verschickt nichts."""
 
     def __init__(self):
-        """Leeres Postfach."""
-        self.mails, self.kontexte, self.logins, self.lock = [], [], [], threading.Lock()
+        """Leeres Postfach; warteschlange ist die Post des Dienstes (nach dem Start gesetzt)."""
+        self.mails, self.kontexte, self.logins, self.lock, self.warteschlange = [], [], [], threading.Lock(), None
 
     def klasse(self, art: str):
         """Eine Ersatzklasse für smtplib.<art>, die in dieses Postfach schreibt."""
@@ -112,17 +110,15 @@ class Postfach:
 
         return Verbindung
 
-    def warten(self, anzahl: int = 1) -> list:
-        """Wartet, bis mindestens anzahl Mails da sind (oder MAIL_WARTEN um ist) -> alle Mails."""
-        ende = time.monotonic() + MAIL_WARTEN
-        while len(self.mails) < anzahl and time.monotonic() < ende:
-            time.sleep(0.05)
+    def warten(self) -> list:
+        """Wartet, bis die Post alle Aufträge erledigt hat -> alle Mails. Die Wege stellen ihren Auftrag vor der Antwort ein; ein Zeitfenster
+        wäre unter Last zu kurz (Mail kommt später) und für „keine Mail“ zu nachsichtig."""
+        self.warteschlange.join()
         return list(self.mails)
 
-    def ruhig(self, dauer: float = 1.0) -> int:
-        """Wartet dauer Sekunden -> Anzahl der Mails danach (für „keine Mail“)."""
-        time.sleep(dauer)
-        return len(self.mails)
+    def ruhig(self) -> int:
+        """Wie warten -> Anzahl der Mails (für „keine Mail“)."""
+        return len(self.warten())
 
 
 def text_von(nachricht) -> str:
@@ -151,6 +147,7 @@ class MailBasis(KleinBasis):
         """Wie KleinBasis, mit der SMTP-Einrichtung aus der Verwaltung (smtp_speichern im Datenordner vor dem Start)."""
         anmeldedienst.smtp_speichern(os.path.dirname(self.liste), self.EINRICHTUNG or einrichtung())
         super().anmeldedienst_starten(*personen, **pf_angaben)
+        self.post.warteschlange = self.pf.post
 
     def admin_starten(self, **pf_angaben):
         """Startet mit einer Admin-Person (damit Neuregistrierungen nicht die erste Person sind) und offenem „Neu anlegen“."""
@@ -168,7 +165,7 @@ class MailBasis(KleinBasis):
 
     def link(self, muster, nummer: int = 0):
         """(Basis, Token) aus der nummer-ten Mail."""
-        mails = self.post.warten(nummer + 1)
+        mails = self.post.warten()
         self.assertGreater(len(mails), nummer, "keine Mail verschickt")
         treffer = muster.search(text_von(mails[nummer]))
         self.assertIsNotNone(treffer, "kein Link in der Mail")
@@ -271,7 +268,7 @@ class Registrierung(MailBasis):
         self.post.warten()
         with uhr_vor(TAG + STUNDE):
             self.registrieren()
-            self.assertEqual(len(self.post.warten(2)), 2, "Name nach Ablauf wieder frei")
+            self.assertEqual(len(self.post.warten()), 2, "Name nach Ablauf wieder frei")
         liste = anmeldedienst.liste_lesen(self.liste)
         self.assertEqual(sum(p["benutzer"] == "anna" for p in liste["personen"] + liste.get(anmeldedienst.AUSSTEHEND, [])), 1)
 
@@ -292,7 +289,7 @@ class Registrierung(MailBasis):
         self.assertEqual(self.post.ruhig(), 1)
         with uhr_vor(5 * 60 + 5):
             self.registrieren()
-            self.assertEqual(len(self.post.warten(2)), 2)
+            self.assertEqual(len(self.post.warten()), 2)
 
     def test_link_ignoriert_host_kopf(self):
         self.admin_starten()
@@ -341,7 +338,7 @@ class PasswortVergessen(MailBasis):
         self.bestaetigte_person("anna")
         antworten = self.vergessen_je_gegenstelle(("anna", "niemand", "chef", "anna@example.org", "keiner@example.org"))
         self.assertEqual(len(antworten), 1, antworten)
-        self.assertEqual(len(self.post.warten(2)), 2, "nur anna (zweimal), chef hat keine Mail")
+        self.assertEqual(len(self.post.warten()), 2, "nur anna (zweimal), chef hat keine Mail")
         self.assertEqual({m["To"] for m in self.post.mails}, {"anna@example.org"})
 
     def test_zuruecksetzen_neues_passwort_alte_sitzung_ungueltig(self):
@@ -390,7 +387,6 @@ class PasswortVergessen(MailBasis):
         self.bestaetigte_person("anna")
         antworten = self.vergessen_je_gegenstelle(("anna", "anna@example.org", "anna", "anna", "anna@example.org"))
         self.assertEqual(len(antworten), 1, "Begrenzung darf sich nicht verraten")
-        self.post.warten(anmeldedienst.ZURUECKSETZEN_LINKS)
         self.assertEqual(self.post.ruhig(), anmeldedienst.ZURUECKSETZEN_LINKS)
 
     def test_gesperrte_person_bekommt_keine_mail(self):
@@ -415,7 +411,7 @@ class PasswortVergessen(MailBasis):
                                                                                     "Content-Type": "application/x-www-form-urlencoded"})[0]
         self.assertEqual(fremd, 403)
         self.assertEqual(fremdes_formular, 403)
-        self.assertEqual(self.post.ruhig(0.5), 0)
+        self.assertEqual(self.post.ruhig(), 0)
 
     def test_null_und_ueberlange_eingaben_ohne_absturz(self):
         self.admin_starten()
@@ -474,7 +470,7 @@ class Geheimnisse(MailBasis):
             if hasattr(anmeldedienst, "SMTP_SSL"):
                 self.enterContext(mock.patch.object(anmeldedienst, "SMTP_SSL", klasse))
             schlecht = self.registrieren("carla", "carla@example.org")
-            time.sleep(1.0)
+            self.post.warten()                                # im Block: auch eine späte Zeile des Versands landet in fehler
         self.assertEqual(gut[0], schlecht[0])
         self.assertNotIn(SMTP_GEHEIM, fehler.getvalue())
 
@@ -540,10 +536,7 @@ class KeinKlartext(KleinBasis):
         self.starten(("chef", {"admin": True}))
         self.anfrage("POST", "/neu", {"benutzer": "anna", "anzeige": "Anna", "passwort": passwort("anna"), "passwort2": passwort("anna"),
                                       "mail": "anna@example.org"}, GLEICH)
-        ende = time.monotonic() + MAIL_WARTEN
-        while not StarttlsAttrappe.befehle and time.monotonic() < ende:
-            time.sleep(0.05)
-        time.sleep(0.5)
+        self.pf.post.join()                                   # der Versandversuch ist vorbei; die Attrappe schreibt jeden Befehl vor ihrer Antwort mit
         self.assertTrue(StarttlsAttrappe.befehle, "Dienst hat den SMTP-Server nicht angesprochen")
         worte = {b.split(" ")[0].upper() for b in StarttlsAttrappe.befehle}
         self.assertFalse(worte & {"AUTH", "MAIL", "RCPT", "DATA"}, worte)
@@ -591,6 +584,19 @@ class AnschlussNichtGeteilt(unittest.TestCase):
         fremd.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # so binden HTTPServer und andere Testdienste mit festem Anschluss
         with self.assertRaises(OSError):
             fremd.bind(dienst.server_address)
+
+
+class TestdienstNichtUeberdeckt(KleinBasis):
+    """Wackel-Test 20.12.2026 (AdminMailTest: 200 statt 403 für ben unter Last): Bindet der Test-Anmeldedienst auf 0.0.0.0, darf unter Windows
+    ein anderer Prozess 127.0.0.1 mit demselben Port binden und bekommt die Anfragen der Tests (genauere Adresse gewinnt); so antwortete der
+    Ersatz-Dienst eines parallelen Testlaufs mit 200. Die Tests binden deshalb wie die Anfragen nur 127.0.0.1."""
+
+    def test_zweiter_dienst_auf_127_bekommt_den_anschluss_nicht(self):
+        self.anmeldedienst_starten()
+        fremd = socket.socket()
+        self.addCleanup(fremd.close)
+        with self.assertRaises(OSError):
+            fremd.bind(("127.0.0.1", self.port))              # wie DUMMY_APP eines anderen Testprozesses mit freier_anschluss() == self.port
 
 
 class Einstellungen(unittest.TestCase):

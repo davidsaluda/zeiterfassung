@@ -336,7 +336,6 @@
   "seite(k, \"…\", \"…\")": 4,
   "syncEigenesHtml(eigenes, !DEMO?.aktiv)": 1,
   "syncHandysHtml(s.oberflaeche.handys || [])": 1,
-  "syncLage(s)": 1,
   "syncVorText(s.letzter.zeit)": 1,
   "t": 1,
   "tage(-u.rest)": 1,

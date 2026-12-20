@@ -52,7 +52,7 @@ def hilfe(konfig: dict = None, plattform: str = "server", handy: bool = False, *
 
 def hilfe_zahlen() -> list:
     """Die Zahlen aus grundlage.js, die die Hilfe als Platzhalter nennt (Sync-Passwort, Code und Zugang am Handy), wie im Bündel."""
-    return [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const SYNC_PASSWORT_MIN ", "const HANDY_CODE_MINUTEN ", "const HANDY_TAGE ", "const HANDY_HOECHST_TAGE "))]
+    return [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const SYNC_TAKT ", "const SYNC_WARTET_MS ", "const SYNC_PASSWORT_MIN ", "const HANDY_CODE_MINUTEN ", "const HANDY_TAGE ", "const HANDY_HOECHST_TAGE "))]
 
 
 def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy: bool = False, **mehr):
@@ -72,8 +72,8 @@ def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy:
         f"const history = {{state: {json.dumps({'hilfeVon': glob['RUECK']} if glob['RUECK'] else None)}, replaceState() {{}}}};",
         "const hashTeile = () => (location.hash.replace(/^#\\/?/, '') || 'start').split('/'), RUECK_MS = 15000, VERSION_TAKT = 900000;",
         "const SEITEN = {}, zeigen = () => {};",
-        "const BUNDESLAENDER = {BY: 'Bayern', NW: 'Nordrhein-Westfalen'}, NAMEN = {urlaub: 'Urlaub & Gleittage', einstellungen: 'Einstellungen'};",
-        "const seitenTitel = n => NAMEN[n], zeitText = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');",
+        "const BUNDESLAENDER = {BY: 'Bayern', NW: 'Nordrhein-Westfalen'};",
+        "const zeitText =m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');",
         "const zutunSicherungTage = k => k.zutun_sicherung_tage, zutunSaldoGrenze = k => k.zutun_saldo_grenze, zutunSaldoMinus = k => k.zutun_saldo_minus;",
         "const HANDY_NAV = ['start', 'zeit', 'homeoffice', 'abwesenheit'];",
         f"const UPDATE = {json.dumps(glob['UPDATE'])};",

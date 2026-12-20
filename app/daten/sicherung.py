@@ -786,6 +786,10 @@ class GitHubZiel:
         """Kennung (Blob-sha) der Datei laut letzter Liste oder None."""
         return self._kennung.get(name)
 
+    def kennungen(self) -> dict:
+        """Name -> Kennung (Blob-sha) aller Sync-Dateien laut letzter Liste (sync_namen), als Kopie."""
+        return dict(self._kennung)
+
     @staticmethod
     def kennung_von(daten: bytes) -> str:
         """Blob-sha, wie GitHub sie für diesen Inhalt nennt (SHA-1 über „blob <Länge>\\0“ und Inhalt; Git-Format, kein Schutz, nur Vergleich)."""

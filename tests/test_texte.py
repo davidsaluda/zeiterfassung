@@ -3,7 +3,6 @@
 Die CSV-Kopfzeile ist Text für die Person und heißt `buero`, `buero_minuten`; JSON- und XML-Schlüssel behalten den alten Namen (Schnittstelle S18a).
 Alle Exporte (CSV, Excel, PDF, Word beim Monatsnachweis, Kalender) werden einmal aus dem Prüfdatensatz erzeugt und nach alten Wörtern durchsucht."""
 import io
-import os
 import re
 import unittest
 import zipfile

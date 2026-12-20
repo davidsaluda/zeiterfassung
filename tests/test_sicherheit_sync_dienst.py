@@ -6,6 +6,7 @@ import hashlib
 import http.client
 import json
 import os
+import pathlib
 import tempfile
 import threading
 import time
@@ -255,12 +256,12 @@ class SynchronisierenImDienst(unittest.TestCase):
         for wert in ("²", "99999999999", "1e5", " 7"):
             with self.subTest(wert), tempfile.TemporaryDirectory() as t:
                 datei = os.path.join(t, "s.db")
-                open(datei, "wb").write(vorher)
+                pathlib.Path(datei).write_bytes(vorher)
                 con = sqlite3.connect(datei)
                 con.execute("INSERT OR REPLACE INTO meta (k,v) VALUES (?,?)", (dbmod.ZAEHLER_AB, wert))
                 con.commit()
                 con.close()
-                status, antwort = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(open(datei, "rb").read()).decode()})
+                status, antwort = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": base64.b64encode(pathlib.Path(datei).read_bytes()).decode()})
                 self.assertEqual(status, 400, antwort)
                 self.assertNotIn("invalid literal", json.dumps(antwort))
                 with self.db._c() as c:
@@ -1582,7 +1583,7 @@ class SyncFundeServer0812(unittest.TestCase):
                 eingabe.base64_lesen(wert, "daten")
             self.assertEqual(str(f.exception), "daten: Datei als Base64 erwartet")
         routen = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "routen")
-        kopien = [n for n in os.listdir(routen) if n.endswith(".py") and n != "eingabe.py" and "b64decode" in open(os.path.join(routen, n), encoding="utf-8").read()]
+        kopien = [n for n in os.listdir(routen) if n.endswith(".py") and n != "eingabe.py" and "b64decode" in pathlib.Path(routen, n).read_text(encoding="utf-8")]
         self.assertEqual(kopien, [])
 
 

@@ -273,13 +273,20 @@ def _ueber_grenze_kappen(liste: list, mit: list, grenze) -> int:
     return vorher - sum(e[4] for e in mit)
 
 
+def _reihenfolge(e: list) -> tuple:
+    """Feste Reihenfolge der Einträge mit Uhrzeit, damit überlappende Einträge (Sync, alte Daten) unabhängig von der Listenreihenfolge rechnen
+    (Entscheidung des Entwicklers 20.12.2026): nach Kommen; bei gleichem Kommen deckt der längere Eintrag zuerst ab (_spannen), bei gleicher
+    Spanne der mit der größeren Pause von Hand (PAUSE_AUS zuletzt), zuletzt nach Ort, damit auch die Aufteilung HO/Büro feststeht."""
+    return e[1], -e[2], -e[3], e[0]
+
+
 def _rechnen(liste: list, d: date, freigabe, achse=None, aufschluesseln: bool = False) -> tuple:
     """Die drei Schritte der Tagesrechnung (siehe tag_rechnen). Rückgabe: (Kopie der Liste mit Minuten netto, Kappzeit je Grund,
     Pause je Eintrag = Pause von Hand plus Abzug der Pflichtpause, in der Reihenfolge der Liste, mit aufschluesseln die Aufschlüsselung wie
     pausen_aufschluesseln, sonst und ohne Uhrzeit None; die Einträge je Block (bloecke) nur auf Wunsch, weil die Live-Werte der Uhr die Rechnung je Minute brauchen;
     die Angaben aus _pflichtpause samt Lücken entstehen bei jedem Aufruf)."""
     liste = [list(e) for e in liste]
-    mit = sorted((e for e in liste if e[1] != OHNE_UHRZEIT), key=lambda e: e[1])
+    mit = sorted((e for e in liste if e[1] != OHNE_UHRZEIT), key=_reihenfolge)
     if not mit:
         return liste, dict.fromkeys(KAPP_GRUENDE, 0), [0] * len(liste), None
     regelzeit, grenze = kappzeit_regeln(d)

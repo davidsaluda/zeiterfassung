@@ -599,14 +599,8 @@ body[data-design=handy] .kopfleiste:has(#zurueck.da) h1{font-size:var(--schrift-
 #sync-symbol{position:relative}#sync-symbol[hidden]{display:none!important}
 #sync-symbol::after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:var(--mut);box-shadow:0 0 0 2px var(--bg)}
 #sync-symbol.sync-ok::after{background:var(--ok)}#sync-symbol.sync-rot::after{background:var(--rot)}
+#sync-symbol.sync-alt::after{background:var(--gelb)}   /* wartet: letzter Sync länger als 1,5 Takte her (grundlage.js syncWartet) */
 #sync-symbol.sync-laeuft svg{animation:sync-puls 1s ease-in-out infinite}
-/* Zeit des letzten Syncs unter der Wolke (Bedienung 2, 16.12.2026): Wolke rückt nach oben, der Punkt nach oben rechts; ab einem Tag gelb (Punkt und Zeit,
-   die Zeit nennt dann das Datum, also nicht nur Farbe). Nur Zusatz für Sehende, der Name des Knopfs nennt den Stand. Wird die
-   Schrift so groß, dass die Zeit nicht in die Wolke passt, blendet sie syncZeitEinpassen aus (grundlage.js). */
-#sync-symbol .sync-zeit{position:absolute;left:0;right:0;bottom:2px;font-size:var(--schrift-1);--zh:1.2;line-height:round(up,calc(var(--zh) * 1em),1px);font-weight:600;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none}
-#sync-symbol:has(.sync-zeit) svg{margin-top:-12px}
-#sync-symbol:has(.sync-zeit)::after{top:4px;bottom:auto}
-#sync-symbol.sync-alt::after{background:var(--gelb)}#sync-symbol.sync-alt .sync-zeit{color:var(--gelb-t)}
 @keyframes sync-puls{50%{opacity:.35}}
 /* Symbole in der oberen Leiste wie der Menü-Knopf: rund, dezent hinterlegt */
 button.leiste{border:0;background:color-mix(in srgb,var(--tx) 10%,transparent);color:var(--tx)}button.leiste svg{width:20px;height:20px}

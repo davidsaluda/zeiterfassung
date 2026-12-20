@@ -1,6 +1,6 @@
 # Zeiterfassung als Android-App (iPhone und iPad: Web-App)
 
-Version 20261219.1926 (Android mit Python 3.15).
+Version 20261220.1944 (Android mit Python 3.15).
 
 | Plattform | Stand | Beleg |
 |-----------|-------|-------|
@@ -192,6 +192,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
   - Die Person wählt einen Ordner, zum Beispiel in Google Drive. Die App darf dann nur diesen einen Ordner lesen und schreiben.
   - `Wolke.java` überträgt vor jedem Lesen und nach jedem Schreiben zwischen diesem Ordner und dem Übergabe-Ordner `files/wolke`: eigene Dateien hinauf, Dateien anderer Geräte herunter. Was lokal aufgeräumt wird, entfernt sie auch im Ordner.
   - Andere Dateien im Ordner fasst die App nicht an.
+  - Erteilt der Anbieter keine bleibende Freigabe (`SecurityException`), meldet die Hülle „Dieser Ordner kann nicht dauerhaft verbunden werden“ und übernimmt ihn nicht (seit 20.12.2026).
   - Seit 16.12.2026 schaltet die Wahl eines Cloud-Ordners „Automatisch synchronisieren“ ein, wenn vorher keiner gewählt war (wie in der Windows-App; `handy_start.ziel_setzen`). Hat die Person den Schalter schon selbst bedient, bleibt ihre Wahl.
   - Ein Google-Konto in der App oder ein API-Schlüssel ist nicht nötig.
 - **Eigener Server hinter dem Anmeldedienst (seit 18.11.2026):**
@@ -201,7 +202,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
   - Es gibt höchstens 10 Geräte je Person.
   - Mögliche Meldungen: Anmeldung nötig, Gerät abgemeldet (zum Beispiel nach neuem Passwort), gesperrt, Zertifikat nicht vertraut.
   - Der Server nimmt Sync-Dateien erst an, wenn dort ein Sync-Passwort festgelegt ist. Lege es erst am Server fest, dann am Gerät dasselbe (Meldung `sicherung.ABLAGE_OHNE_PASSWORT`).
-  - Die Automatik prüft dann jede Minute die Liste der Ablage. Sie synchronisiert sofort, wenn ein anderes Gerät etwas abgelegt hat. Sonst synchronisiert sie alle 15 Minuten.
+  - Die Automatik prüft dann jede Minute die Liste der Ablage. Sie synchronisiert sofort, wenn ein anderes Gerät etwas abgelegt hat. Sonst synchronisiert sie alle 10 Minuten.
   - Nicht auf einem Gerät geprüft, nur durch Tests des Python-Teils.
 - **Leisten ab Android 15 (seit 15.12.2026):**
   - Ab Zielstufe 35 zeichnet Android die App bis unter Status- und Navigationsleiste. Der WebView füllt den Bildschirm, damit der Hintergrund der Seite bis an den Rand reicht.
@@ -303,7 +304,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
   - Vorher gab es nur `setAndAllowWhileIdle`. Android legt das bei einem Zeitpunkt Stunden voraus in ein Fenster von bis zu einer Stunde (am Emulator gemessen: +47 min).
   - Der genaue Alarm nutzt `setExactAndAllowWhileIdle` bis Android 11 oder wenn `canScheduleExactAlarms()` schon wahr ist. Sonst nutzt er `setWindow` mit 10 Minuten, dem kürzesten Fenster ohne das Recht.
   - Dazu kommt weiter der ungenaue `setAndAllowWhileIdle`, weil `setWindow` im Tiefschlaf (Doze) bis zum nächsten Wartungsfenster wartet.
-  - Wer zuerst kommt, zeigt. Der zweite findet den Merker „gezeigt“ und zeigt nichts.
+  - Wer zuerst kommt, zeigt. Der zweite findet den Merker „gezeigt“ und zeigt nichts. Die Prüfung und das Setzen des Merkers laufen gesperrt in `Erinnerung.zeigen` (seit 20.12.2026), auch wenn im kalten Prozess zwei Fäden zugleich fertig werden.
   - Ein Recht für genaue Alarme fragt die App nicht an.
   - Bei 0 löscht sie Alarm, Benachrichtigung und den Merker „gezeigt“ (je Zeitpunkt einmal).
   - Nach `BOOT_COMPLETED` und `MY_PACKAGE_REPLACED` plant sie einen noch nicht gezeigten Zeitpunkt von heute neu (Recht `RECEIVE_BOOT_COMPLETED`).

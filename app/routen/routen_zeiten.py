@@ -8,7 +8,6 @@ Importiert nie server (beim Start als Skript entstünde eine zweite Kopie mit ei
 von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
 import functools
 from collections import Counter
-import json
 import re
 from datetime import date, datetime
 

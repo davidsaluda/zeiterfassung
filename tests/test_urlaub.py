@@ -1,5 +1,4 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-import os
 import unittest
 from datetime import date, timedelta
 
@@ -39,7 +38,7 @@ class T(unittest.TestCase):
 
     def test_max(self):
         pruefe_konto(2025, 15)
-        for bad in (16, -1):
+        for bad in (16, -1, float("nan")):
             with self.assertRaises(ValueError):
                 pruefe_konto(2025, bad)
 

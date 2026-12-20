@@ -285,24 +285,19 @@ class NurBeimMinutenwechsel(unittest.TestCase):
 
 
 class SyncZeitAnDerWolke(unittest.TestCase):
-    """Bedienung 2 und 3: Die Wolke zeigt die Zeit des letzten Syncs (gelb ab einem Tag), ein Tipp öffnet die Seite; danach sagt die Seite das Ergebnis."""
+    """Bedienung 2 und 3: Ein Tipp auf die Wolke öffnet die Seite; danach sagt die Seite das Ergebnis."""
 
     def setUp(self):
         """Liest grundlage.js."""
         self.g = lesen("grundlage.js")
 
-    @MIT_NODE
-    def test_zeit_text(self):
-        r = lauf(zeile(self.g, "const SYNC_ALT_MS"),
-                 funktion(self.g, "syncZeitAnzeige"),
-                 "const jetzt = new Date(2033, 4, 2, 9, 0);",
-                 "const f = (zeit, ok = true, rot = false) => syncZeitAnzeige({letzter: {zeit, ok}}, rot, jetzt);",
-                 "console.log(JSON.stringify([f(new Date(2033, 4, 2, 5, 49).toISOString()), f(new Date(2033, 4, 1, 23, 0).toISOString()),",
-                 "  f(new Date(2033, 3, 30, 8, 0).toISOString()), f(new Date(2033, 4, 2, 5, 49).toISOString(), false), f(new Date(2033, 4, 2, 5, 49).toISOString(), true, true),",
-                 "  syncZeitAnzeige({}, false, jetzt), f(new Date(2033, 4, 3, 7, 0).toISOString())]));")
-        # letzter Eintrag: Zeit des Servers nach der Uhr des Geräts (Gerät geht nach) zeigt höchstens jetzt
-        self.assertEqual(r, [{"text": "05:49", "alt": False}, {"text": "01.05.", "alt": False}, {"text": "30.04.", "alt": True}, None, None, None,
-                             {"text": "09:00", "alt": False}])
+    def test_keine_zeit_an_der_wolke(self):
+        """Seit 20.12.2026 steht keine Zeit unter der Wolke (verwirrte); der Stand steht nur im Namen des Knopfs."""
+        for rest in ("syncZeitAnzeige", "syncZeitEinpassen", "SYNC_ALT_MS", "sync-zeit", "textBreite"):
+            with self.subTest(rest=rest):
+                self.assertNotIn(rest, self.g)
+                self.assertNotIn(rest, lesen("grundlage.css"))
+        self.assertIn("Synchronisiert ${zeitpunktText(l.zeit)}, antippen für den Stand", funktion(self.g, "wolkeFaerben"))
 
     def test_tipp_oeffnet_die_seite(self):
         tippen = zeile(self.g, "function syncSymbolTippen")
@@ -341,11 +336,67 @@ class HilfeSyncSymbol(unittest.TestCase):
         from test_hilfe import abschnitt, hilfe
         html = hilfe(plattform="browser")["html"]
         neu, alt = abschnitt(html, "sync_symbol"), abschnitt(html, "sync")
-        for satz in ("Uhrzeit des letzten Syncs", "Nichts Neues", "Web-App vom eigenen Server zeigen Neues anderer Geräte nach wenigen Sekunden", "Anmelden"):
+        for satz in ("Antippen öffnet die Seite Synchronisieren", "Nichts Neues", "Web-App vom eigenen Server zeigen Neues anderer Geräte nach wenigen Sekunden", "Anmelden",
+                     "Gelb heißt: „Automatisch synchronisieren“ ist an, der letzte Sync ist länger als 15 Minuten her"):
             with self.subTest(satz=satz):
                 self.assertIn(satz, neu)
                 self.assertNotIn(satz, alt)
         self.assertEqual(abschnitt(hilfe(plattform="browser", konfig={"module_aus": ["abgleich"]})["html"], "sync_symbol"), "")
+
+
+MIN = 60000
+
+
+class WolkeWartet(unittest.TestCase):
+    """Entscheidung des Entwicklers 20.12.2026: Takt 10 Minuten, die Wolke wird gelb („wartet“), wenn der letzte erfolgreiche Sync länger her ist
+    als ein Takt plus Toleranz (1,5 × Takt = 15 Minuten). Nie gelb bei ausgeschalteter Automatik, ohne Lauf, bei nachgehender Uhr und kurz nach dem
+    Öffnen oder Zurückkehren (der Sync dabei läuft gerade)."""
+
+    def setUp(self):
+        """Liest grundlage.js."""
+        self.g = lesen("grundlage.js")
+
+    def wartet(self, alter_min, ok=True, auto=True, sichtbar_min=60, zeit=None) -> bool:
+        """syncWartet für einen Lauf vor alter_min Minuten (jetzt fest), sichtbar seit sichtbar_min Minuten."""
+        letzter = "undefined" if alter_min is None else json.dumps({"ok": ok, "zeit": zeit or f"__ZEIT__"})
+        return lauf(zeile(self.g, "const SYNC_TAKT"), zeile(self.g, "const ZURUECK_ABSTAND_MS"), zeile(self.g, "const SYNC_WARTET_MS"),
+                    zeile(self.g, "const WOLKE_RUHE_MS"), funktion(self.g, "syncWartet"),
+                    "const jetzt = Date.UTC(2033, 4, 2, 9, 0);",
+                    f"const l = {letzter}; if (l && l.zeit === '__ZEIT__') l.zeit = new Date(jetzt - {alter_min or 0} * {MIN}).toISOString();",
+                    f"console.log(JSON.stringify(syncWartet(l, {json.dumps(auto)}, jetzt, jetzt - {sichtbar_min} * {MIN})));")
+
+    def test_konstanten(self):
+        """Takt 10 Minuten, Gelb-Schwelle aus dem Takt abgeleitet (nicht doppelt festgelegt), Ruhe nach dem Öffnen eine Minute."""
+        self.assertEqual(zeile(self.g, "const SYNC_TAKT").split("=")[1].split(";")[0].strip(), "600000")
+        self.assertIn("SYNC_TAKT * 1.5", zeile(self.g, "const SYNC_WARTET_MS"))
+        self.assertIn("ZURUECK_ABSTAND_MS", zeile(self.g, "const WOLKE_RUHE_MS"))
+
+    @MIT_NODE
+    def test_grenzfaelle(self):
+        """Genau 10 und 15 Minuten grün, 16 Minuten gelb; kein Lauf, Fehlschlag, Automatik aus, nachgehende Uhr und kurz nach dem Zurückkehren grün."""
+        faelle = {"10 min": (self.wartet(10), False), "15 min": (self.wartet(15), False), "15:01": (self.wartet(15.02), True),
+                  "16 min": (self.wartet(16), True), "1 Tag": (self.wartet(24 * 60), True), "kein Lauf": (self.wartet(None), False),
+                  "fehlgeschlagen": (self.wartet(16, ok=False), False), "Automatik aus": (self.wartet(16, auto=False), False),
+                  "Uhr geht nach": (self.wartet(-30), False), "kaputte Zeit": (self.wartet(16, zeit="kaputt"), False),
+                  "eben zurück": (self.wartet(40, sichtbar_min=0.5), False), "seit 1 min zurück": (self.wartet(40, sichtbar_min=1), True)}
+        for name, (ist, soll) in faelle.items():
+            with self.subTest(fall=name):
+                self.assertIs(ist, soll)
+
+    def test_minutentakt_faerbt_ohne_netz(self):
+        """Die offene App wird ohne neuen Sync gelb: der Minutentakt färbt nur (kein Neuzeichnen, kein Flackern), nicht bei verborgener App."""
+        takt = funktion(self.g, "syncWolkeLaufend")
+        self.assertIn("document.hidden", takt)
+        self.assertIn("wolkeFaerben(", takt)
+        self.assertNotIn("innerHTML", takt)
+        self.assertIn("setInterval(syncWolkeLaufend, SYNC_STATUS_TAKT)", lesen("anlauf.js"))
+
+    def test_gelb_sagt_wartet(self):
+        """Gelb nennt im Namen der Wolke den letzten Sync und dass der nächste bald läuft (keine Zeit unter der Wolke); CSS-Farbe über --gelb."""
+        f = funktion(self.g, "wolkeFaerben")
+        self.assertIn("Letzter Sync ${zeitpunktText(l.zeit)}, wartet auf den nächsten Sync, antippen für den Stand", f)
+        self.assertIn('"sync-alt"', f)
+        self.assertIn("#sync-symbol.sync-alt::after{background:var(--gelb)}", lesen("grundlage.css"))
 
 
 if __name__ == "__main__":

@@ -358,7 +358,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
     $("#befreit-zeile").hidden = !ART_MIT_ZEIT.includes($("#e-art").value);   // stundenweise Dienstbefreiung nur an einem Tag mit Arbeitszeit
     urlaubMinusZeigen();
     if (!an || $("#e-konto").dataset.geladen) return;
-    const u = await api("GET", `/urlaub/${datum.slice(0, 4)}`);
+    let u; try { u = await api("GET", `/urlaub/${datum.slice(0, 4)}`); } catch (e) { toastFehler(e.message); return; }   // ohne await aufgerufen: sonst unbehandelt
     $("#e-konto").dataset.geladen = 1;
     $("#e-konto").innerHTML = `<option value="0">ältestes zuerst</option>` + u.konten.filter(k => k.nutzbar && (k.rest >= 1 || k.herkunft === z.konto))
       .map(k => `<option value="${k.herkunft}" ${k.herkunft === z.konto ? "selected" : ""}>aus ${k.herkunft}: ${komma(k.rest)} frei</option>`).join("");

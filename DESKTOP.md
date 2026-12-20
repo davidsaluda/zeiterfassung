@@ -1,6 +1,6 @@
 # Zeiterfassung als Windows-App (portabel) mit Synchronisieren zum Handy
 
-Version 20261219.1926 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
+Version 20261220.1944 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
 (`app/daten/sync.py`, `tests/test_sync.py`). Die portable Fassung für Windows ist gebaut und geprüft, siehe „Bauen und Stand“ unten.
 
 ## Ziel
@@ -137,7 +137,7 @@ Die App öffnet dabei keine Verbindung. Das Hoch- und Herunterladen erledigt das
 
 - Einrichten in der Windows-App: unter *Synchronisieren → Cloud-Ordner* den Ordner eintragen und ein Passwort festlegen. Ein neu eingetragener Ordner schaltet „Automatisch synchronisieren“ ein, wie Server und GitHub; hat die Person den Schalter schon selbst bedient, bleibt ihre Wahl. Nach dem Update auf diese Version wird „Automatisch synchronisieren“ für einen schon gewählten Ordner einmal eingeschaltet. Wer das nicht möchte, schaltet es unter Synchronisieren wieder aus. Am Handy nennt die App-Hülle den Ordner. Das Passwort ist das der Sicherung.
 - Auf allen Geräten gilt dasselbe Passwort. Jedes Gerät hat ein eigenes Salz. Für die Datei eines neuen Geräts fragt die App einmal nach dem Passwort und merkt sich danach nur den abgeleiteten Schlüssel.
-- „Jetzt synchronisieren“ oder automatisch (nach jeder Änderung, beim Zurückkehren in die App und alle 15 Minuten; mit eigenem Server prüft die Automatik jede Minute die Liste der Ablage und gleicht sofort ab, wenn ein anderes Gerät etwas abgelegt hat). Eine offene Seite erfährt über den Sofort-Sync (`/api/stand/warten`) sofort, wenn das Synchronisieren im Hintergrund etwas übernommen hat, und zeigt es an; klappt das nicht, schaut sie alle 90 Sekunden nach. Das ist kein Synchronisieren: Dabei geht nichts zu GitHub oder zu anderen Geräten.
+- „Jetzt synchronisieren“ oder automatisch (nach jeder Änderung, beim Zurückkehren in die App und alle 10 Minuten; mit eigenem Server oder GitHub prüft die Automatik jede Minute die Liste der Ablage bzw. des Repos und gleicht sofort ab, wenn ein anderes Gerät etwas abgelegt hat). Eine offene Seite erfährt über den Sofort-Sync (`/api/stand/warten`) sofort, wenn das Synchronisieren im Hintergrund etwas übernommen hat, und zeigt es an; klappt das nicht, schaut sie alle 90 Sekunden nach. Das ist kein Synchronisieren: Dabei geht nichts zu GitHub oder zu anderen Geräten.
 
 ### (b) Direkt im selben WLAN (gebaut)
 Ein Gerät zeigt einen Kopplungscode oder QR-Code, das andere übernimmt damit Adresse und Schlüssel. Eine Desktop- oder Android-App kann selbst der Speicherort sein: Sie gibt dafür auf Port 8793 nur die Ablage der verschlüsselten Sync-Dateien frei (`anschluesse.freigabe_schalten`, nur `/api/ablage`, nur wenn die Person es einschaltet, als Adresse nur die IP). Seit 10.12.2026 (Plan T13) liest man dort auch nur mit Nachweis, dass man das Sync-Passwort kennt, und die Freigabe öffnet von selbst nur in einem Netz, das die Person bestätigt hat („Ist das dein Heimnetz?“). Einzelheiten: README, „Koppeln per Code“ und „Prüfung vor dem Release“.

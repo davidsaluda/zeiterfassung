@@ -3,7 +3,6 @@
 Auftrag (alle Zeiträume von freiem Block zu freiem Block), Eigenschaften der Vorschläge über mehrere Jahre und Bundesländer, von Hand gerechnete
 Grenzfälle (Jahreswechsel, Schaltjahr, Feiertage, Teilzeit/Elternzeit, 0 Stunden, Jahresende) und die Route GET /api/urlaub/<J>."""
 import json
-import os
 import random
 import unittest
 import urllib.error

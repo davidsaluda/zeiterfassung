@@ -51,9 +51,9 @@ class FaelligGrenzen(unittest.TestCase):
                 self.assertTrue(sync.faellig((7, self.T, n), 7, self.T + sync.AUTOMATIK_ABSTAND))
 
     def test_ohne_fehlversuch_normaler_takt(self):
-        self.assertFalse(sync.faellig((7, self.T, 0), 7, self.T + 14 * MIN))
-        self.assertFalse(sync.faellig((7, self.T), 7, self.T + 14 * MIN))           # alter Zustand mit zwei Werten
-        self.assertTrue(sync.faellig((7, self.T), 7, self.T + 15 * MIN))
+        self.assertFalse(sync.faellig((7, self.T, 0), 7, self.T + 9 * MIN))
+        self.assertFalse(sync.faellig((7, self.T), 7, self.T + 9 * MIN))            # alter Zustand mit zwei Werten
+        self.assertTrue(sync.faellig((7, self.T), 7, self.T + 10 * MIN))
 
     def test_aenderung_hier_sofort_auch_mitten_in_der_staffel(self):
         self.assertTrue(sync.faellig((7, self.T, 2), 8, self.T))
@@ -79,7 +79,10 @@ class FaelligGrenzen(unittest.TestCase):
 
     def test_staffel_waechst_und_endet_im_takt(self):
         self.assertEqual(list(sync.WIEDERHOLEN_NACH), sorted(sync.WIEDERHOLEN_NACH))
-        self.assertLessEqual(sync.WIEDERHOLEN_NACH[-1], sync.AUTOMATIK_ABSTAND)     # nie länger als der normale Takt
+        # Seit 20.12.2026 (Takt 10 Minuten) bleibt die Staffel 1, 5, 15 Minuten (Entscheidung des Entwicklers): ihr letzter Schritt ist länger als
+        # der Takt, danach gilt wieder der Takt (test_nach_der_staffel_normaler_takt); nie schneller als 1 Minute
+        self.assertEqual(sync.WIEDERHOLEN_NACH[-1], timedelta(minutes=15))
+        self.assertGreaterEqual(sync.WIEDERHOLEN_NACH[0], MIN)
 
 
 class Unerreicht(unittest.TestCase):
@@ -126,8 +129,8 @@ class AutomatikSchritt(unittest.TestCase):
             zustand, r = self.schritt(jetzt, zustand)
             versuche += r is not None
             jetzt += MIN
-        # erster Versuch, 3 aus der Staffel (bis Minute 21), danach alle 15 Minuten: 36, 51, 66, 81, 96, 111
-        self.assertEqual(versuche, 1 + 3 + 6)
+        # erster Versuch, 3 aus der Staffel (bis Minute 21), danach alle 10 Minuten: 31, 41, …, 111
+        self.assertEqual(versuche, 1 + 3 + 9)
 
     def test_fehler_bleibt_im_stand_bis_zum_erfolg(self):
         self.ziel.stoerung = "weg"
@@ -145,7 +148,7 @@ class AutomatikSchritt(unittest.TestCase):
         zustand, r = self.schritt(self.T, (-1, None))
         self.assertFalse(r["ok"])
         self.assertEqual(zustand[2], 0)
-        self.assertIsNone(self.schritt(self.T + 14 * MIN, zustand)[1])              # braucht ein Eingreifen: erst im normalen Takt
+        self.assertIsNone(self.schritt(self.T + 9 * MIN, zustand)[1])               # braucht ein Eingreifen: erst im normalen Takt
 
     def test_abgeschaltet_laesst_zustand_unberuehrt(self):
         sicherung.geraet_aendern(self.t, abgleich_auto=False, sync_auto_gewaehlt=True)     # die Person hat ausgeschaltet (am Server sonst ab Werk an)

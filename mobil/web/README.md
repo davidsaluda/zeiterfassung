@@ -102,7 +102,7 @@ Jede neue Version kommt mit dem nächsten Push von selbst dorthin. Geöffnete Ap
 Liegt der Bau (`dist/web`) als Ordner `webapp` neben `server.py`, liefert der eigene Server die Web-App unter `…/mobil/` aus.
 Von dort geladen synchronisiert die App selbst mit der Ablage dieses Servers (`../api/ablage`):
 - beim Öffnen,
-- alle 15 Minuten,
+- alle 10 Minuten,
 - wenn sie in den Vordergrund kommt,
 - mit „Jetzt synchronisieren“.
 

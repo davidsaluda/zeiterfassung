@@ -275,9 +275,7 @@ def _wert_meta(schluessel, w):
             raise ValueError("Stempeluhr")
         return {"v": v}
     _text(v, 40)
-    if schluessel.endswith("_start_min"):
-        int(v)
-    elif schluessel.startswith("familientage_") and v not in ("0", "1"):
+    if schluessel.startswith("familientage_") and v not in ("0", "1"):
         raise ValueError("Familientage")
     elif schluessel.startswith("buero_pro_woche") and v != "" and not 0 <= float(v) <= BUERO_TAGE_MAX:
         raise ValueError("Büro-Tage")
@@ -1415,7 +1413,7 @@ def _ziel_merken(daten_ordner: str, ziel, zeit: str, ok: bool, wiederholen: bool
     return {"sync_ziele": {**alle, schluessel: {"ziel": art, "zeit": zeit, "ok": ok, "wiederholen": wiederholen, **({ABGEMELDET: True} if abgemeldet else {})}}}
 
 
-AUTOMATIK_ABSTAND = timedelta(minutes=15)                  # so oft sieht die Automatik nach Änderungen der anderen Geräte (Wunsch vom 18.11.2026; eigener Server: jede Minute die Liste, server._sync_netz);
+AUTOMATIK_ABSTAND = timedelta(minutes=10)                  # so oft sieht die Automatik nach Änderungen der anderen Geräte (Entscheidung des Entwicklers 20.12.2026, vorher 15; web/grundlage.js SYNC_TAKT gleich; eigener Server und GitHub: jede Minute die Liste, server._sync_netz/_sync_github);
                                                            # eigene Änderungen gehen sofort hinaus, beim Zurückkehren in die App synchronisiert die Oberfläche selbst
 WIEDERHOLEN_NACH = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15))   # nach einem Fehlschlag, der von selbst vergeht; danach der normale Takt
 

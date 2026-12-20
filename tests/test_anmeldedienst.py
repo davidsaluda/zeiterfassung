@@ -146,7 +146,7 @@ class AnmeldedienstTest(unittest.TestCase):
             f.write("<!doctype html><title>mobil</title>")
         cls.alte_webapp = os.environ.get("HO_WEBAPP")
         os.environ["HO_WEBAPP"] = webapp
-        cls.pf = anmeldedienst.Anmeldedienst(os.path.dirname(cls.liste), port=0, hosts="127.0.0.1:{port}", app=APP,
+        cls.pf = anmeldedienst.Anmeldedienst(os.path.dirname(cls.liste), host="127.0.0.1", port=0, hosts="127.0.0.1:{port}", app=APP,
                                      personen_ordner=cls.wurzel, profile=cls.profile, intern_token=INTERN_TOKEN)
         cls.pf.neustart_pause = 0.2
         cls.port = cls.pf.httpd.server_address[1]
@@ -763,7 +763,8 @@ class KleinBasis(unittest.TestCase):
             self.anlegen(benutzer, **angaben)
         if personen and neu_offen:
             neu_oeffnen(self.liste)
-        self.pf = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), port=0, hosts="", app=self.app,
+        # host 127.0.0.1 wie die Anfragen: auf 0.0.0.0 bekäme unter Windows ein anderer Prozess mit 127.0.0.1 und demselben Port die Anfragen
+        self.pf = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), host="127.0.0.1", port=0, hosts="", app=self.app,
                                       personen_ordner=os.path.join(self.tmp, "personen"), **pf_angaben)
         self.pf.neustart_pause = 0.2
         self.port = self.pf.httpd.server_address[1]
@@ -943,7 +944,7 @@ class KleinTest(KleinBasis):
         self.anmeldedienst_starten(("anna", {"port": belegt}))
         zweite = os.path.join(self.tmp, "zweiter", anmeldedienst.PERSONEN_DATEI)
         anmeldedienst.person_anlegen(zweite, "ben", os.path.join(self.tmp, "daten-ben"), passwort("ben"), port=belegt, runden=TEST_RUNDEN)
-        pf2 = anmeldedienst.Anmeldedienst(os.path.dirname(zweite), port=0, app=self.app, personen_ordner=os.path.join(self.tmp, "personen-2"))
+        pf2 = anmeldedienst.Anmeldedienst(os.path.dirname(zweite), host="127.0.0.1", port=0, app=self.app, personen_ordner=os.path.join(self.tmp, "personen-2"))
         threading.Thread(target=pf2.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()   # beenden() wartet auf diese Schleife
         self.addCleanup(pf2.beenden)
         pf2.starten()
@@ -2878,18 +2879,18 @@ class ServerFundeTest(KleinBasis):
     def test_health_haengende_dienste(self):
         """Nr. 35: Hängende Dienste werden gleichzeitig gefragt (nicht nacheinander je GESUND_ZEIT), ein schlechtes Ergebnis gilt kurz."""
         gefragt = []
+        zugleich = threading.Barrier(3)                    # nur wenn alle drei gleichzeitig fragen, öffnet sie
 
         def haengt(port):
-            """Ein Dienst, der erst nach einer Weile ohne Antwort aufgibt."""
+            """Ein Dienst, der erst antwortet, wenn alle Dienste gleichzeitig gefragt sind (BrokenBarrierError, wenn nacheinander)."""
             gefragt.append(port)
-            time.sleep(0.4)
+            zugleich.wait(timeout=30)
             return None
         self.enterContext(mock.patch.object(anmeldedienst.anmelde_betrieb, "_health_lesen", haengt))
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_betrieb, "GESUND_SCHLECHT_MERKEN", 600))  # unter Last darf das Merken nicht ablaufen
         pf = mock.Mock(personen=[{"port": 1}, {"port": 2}, {"port": 3}], dienst_laeuft=lambda p: True, gesund_merker=(0.0, None))
-        beginn = time.monotonic()
         for _ in range(2):
             self.assertFalse(anmeldedienst.Anmeldedienst.gesundheit(pf)["ok"])
-        self.assertLess(time.monotonic() - beginn, 1.0)
         self.assertEqual(sorted(gefragt), [1, 2, 3])
 
     def test_personenliste_einmal_je_anfrage(self):

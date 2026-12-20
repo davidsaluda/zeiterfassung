@@ -63,6 +63,8 @@ def _pruefe_tage(con) -> None:
 STAND_GERAET = re.compile(r"[0-9a-z]{1,32}")             # Gerätekennung wie im Sync (sync.GERAET)
 STAND_GERAETE_MAX, STAND_ZAEHLER_MAX = 64, 10 ** 9
 STAND_ZEIT_MAX = 40
+START_MIN_FORM = re.compile(r"-?[0-9]{1,10}", re.ASCII)  # so schreibt die App den Startstand eines Kontos (str(int)); keine Ziffern anderer Schriften, kein Leerraum
+START_MIN_MAX = 10 ** 9                                   # Minuten: weit über jedem echten Konto (1970 bis 2200 mit 24 h je Tag wären rund 1,2 · 10^8), nur gegen Unsinn
 
 
 def _stand_schluessel(art, schluessel) -> bool:
@@ -153,9 +155,7 @@ def _meta_gueltig(r: dict) -> bool:
         return False
     if not meta_eintrag_gueltig(k, konfig.steuerzeichen_alt_bereinigen(v) if NACHWEIS_META.fullmatch(k) else v):
         return False
-    if k.endswith("_start_min"):
-        int(v)
-    elif k == konfig.STARTWERTE:
+    if k == konfig.STARTWERTE:
         konfig.startwerte_lesen(v)
     elif k.startswith(konfig.PROFIL_VORSILBE):
         if not SYNC_META.fullmatch(k) or not konfig.profil_name_gueltig(k[len(konfig.PROFIL_VORSILBE):]) or len(v) > konfig.PROFIL_DATEI_MAX:
@@ -171,6 +171,7 @@ def _meta_gueltig(r: dict) -> bool:
 def meta_eintrag_gueltig(k: str, v) -> bool:
     """Eine Regel für Wiederherstellen und Synchronisieren. Kopf des Monatsnachweises: Text bis NACHWEIS_MAX Zeichen ohne Steuerzeichen.
     Jahreswechsel-Merker, ignorierte Befunde von „Daten prüfen“ und „Zu tun“ › „Nicht mehr zeigen“: genau "1". „Zu tun“ › „Später“: Datum 1970 bis 2200. „Resturlaub behalten“: "0" oder "1". Gemerkter automatischer Übertrag: endliche Zahl in ±URLAUB_MAX.
+    Startstand eines Kontos (…_start_min): ganze Minuten in ASCII-Ziffern, höchstens ±START_MIN_MAX.
     Genehmigte Übernahme der Kappung: ganze Minuten als Ziffern, 0 bis STARTWERTE_KONTO_MAX.
     Einträge eines Tages: gültiges Datum 1970 bis 2200 im Schlüssel, Text bis stempel.EINTRAEGE_TEXT_MAX (den Inhalt prüft stempel.eintraege beim Lesen).
     Andere Schlüssel: True (die prüfen _meta_gueltig bzw. das Synchronisieren selbst)."""
@@ -182,6 +183,8 @@ def meta_eintrag_gueltig(k: str, v) -> bool:
         return stempel.liste_text_gueltig(v)
     if NACHWEIS_META.fullmatch(k):
         return isinstance(v, str) and len(v) <= NACHWEIS_MAX and not STEUERZEICHEN.search(v)
+    if k.endswith("_start_min"):
+        return isinstance(v, str) and bool(START_MIN_FORM.fullmatch(v)) and abs(int(v)) <= START_MIN_MAX
     if JAHRESWECHSEL_META.fullmatch(k) or PRUEFEN_IGNORIERT_META.fullmatch(k) or ZUTUN_AUS_META.fullmatch(k):
         return v == ERLEDIGT
     if ZUTUN_SPAETER_META.fullmatch(k):

@@ -2,7 +2,6 @@
 """UX-Prüfung 05.12.2026, Punkt 1: Krank über mehrere Tage am Stück eintragen (Blatt „Krank eintragen“ der Seite Krank).
 Nur Arbeitstage laut Abschnitt, belegte Tage bleiben (übersprungen mit Grund), Tag der laufenden Uhr nicht, Attest für die ganze Phase,
 Rückgängig für alle. Wegwerf-Datenbanken, Regeln ab Werk (Bayern, Heiligabend und Silvester frei)."""
-import os
 import unittest
 from datetime import date, datetime, timedelta
 

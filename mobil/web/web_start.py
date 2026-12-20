@@ -10,7 +10,7 @@ import re
 
 METHODEN = ("GET", "PUT", "POST", "DELETE")
 SICHER = re.compile(r"[\x21-\x7e]*")                       # sichtbare ASCII-Zeichen ohne Leerzeichen: nichts, was eine Kopfzeile beenden könnte
-SICHER_MIT_LEER = re.compile(r"[\x20-\x7e\x80-￿]*")   # Cookie und Inhaltsart dürfen Leerzeichen und Umlaute enthalten, aber keine Steuerzeichen
+SICHER_MIT_LEER = re.compile(r"[\x20-\x7e\xa0-\u2027\u202a-\uffff]*")   # Cookie und Inhaltsart dürfen Leerzeichen und Umlaute enthalten, aber keine Steuerzeichen (auch keine C1-Zeichen und Zeilentrenner U+2028/2029)
 ZIEL_ORDNER = "verschluesselt"                             # hier liegen die verschlüsselten Sicherungen, bis die Person sie als Datei speichert
 _zustand = {}
 

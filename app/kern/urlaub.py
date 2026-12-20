@@ -135,7 +135,7 @@ def frist_offen_teilen(uebertrag: float, zusatz_im_uebertrag: float, genommen_bi
 
 def pruefe_konto(herkunft: int, tage: float) -> None:
     """Prüft die Tage eines Kontos (0 bis 15); sonst Meldung. Die Herkunft wird hier nicht geprüft."""
-    if tage < 0 or tage > ANSPAR_MAX:
+    if not 0 <= tage <= ANSPAR_MAX:                   # nicht „tage < 0 or tage > …“: NaN fiele durch
         raise Meldung(f"Angesparter Urlaub: 0 bis {ANSPAR_MAX} Tage je Jahr")
 
 

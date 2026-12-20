@@ -1,7 +1,6 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Zeitformat (funktionen.md 0.8): Dauern als „07:30“ (hhmm) oder „7,50“ (dezimal), gerechnet in ganzen Minuten.
 Dezimal kaufmännisch auf zwei Stellen, Summen immer aus Minuten. Eingaben „7:30“, „07:30“ und „7,5“ ergeben dieselben Minuten. Nur erfundene Tage."""
-import os
 import unittest
 from datetime import date
 

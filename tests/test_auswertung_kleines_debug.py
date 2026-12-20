@@ -386,9 +386,9 @@ class SteuerWieExport(unittest.TestCase):
 
 
 class SyncSchalterUnterzeile(unittest.TestCase):
-    """Die Unterzeile am Schalter „Automatisch synchronisieren“ nennt beide Takte (15 Minuten und 90 Sekunden), wie der Kopftext der Karte."""
+    """Die Unterzeile am Schalter „Automatisch synchronisieren“ nennt beide Takte (10 Minuten und 90 Sekunden), wie der Kopftext der Karte."""
 
     def test_beide_takte(self):
         zeile = next(z for z in lesen("darstellung.js").splitlines() if "<br><small>nach jeder Änderung" in z)
-        self.assertIn("alle 15 Minuten", zeile)
+        self.assertIn("alle 10 Minuten", zeile)
         self.assertIn("alle 90 Sekunden", zeile)

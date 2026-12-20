@@ -755,7 +755,8 @@ class Teile(unittest.TestCase):
 # 16.12.2026 (Bedienung, Monatsnachweis): monatsnachweis/vormonat-vorbelegt (in den ersten Tagen ist der Vormonat vorbelegt)
 # 16.12.2026 (Debugging Erfassung und Start): einstellungen/startwerte-jahr-tippen, einstellungen/startwerte-vorschlag, tag/vor-beginn-frage, leer/start-uhr-ohne-demo
 # 16.12.2026 (Sync-Einrichtung): leer/sync-jetzt-fehlgeschlagen, leer/sync-jetzt-wartet, leer/sync-ordner-entfernt, leer/sync-server-ohne-passwort, leer/sync-einrichten-4-wartet, leer/sync-einrichten-3-server-ohne-passwort, leer/sync-einrichten-3-dateien-da
-# 16.12.2026 (Web-Sync): leer/sync-ergebnis, leer/sync-anmeldung-abgelaufen, start/sync-zeit-sichtbar, start/sync-zeit-alt
+# 16.12.2026 (Web-Sync): leer/sync-ergebnis, leer/sync-anmeldung-abgelaufen, start/sync-wolke-ohne-zeit
+# 20.12.2026 (Sync-Takt 10 Minuten): start/sync-wolke-wartet (Wolke gelb, wenn der letzte Sync länger als 15 Minuten her ist)
 # 16.12.2026 (Debugging Auswertung): export/kalender-leer, sicherung/wiederherstellen-falsche-datei
 # 16.12.2026 (Abnahme Jahre vor dem Erfassungsbeginn): jahr/vor-beginn, urlaub/vor-beginn, sondertage/vor-beginn (nur der Satz statt Zahlen, Konten und Zählern)
 # 16.12.2026 (Zeiträume vor dem Erfassungsbeginn): monat/vor-beginn, woche/vor-beginn (Satz über den Tagen), krank/vor-erfassung, steuer/vor-beginn (nur der Satz)
@@ -815,7 +816,7 @@ start/warnung-unter-quote start/kacheln-paarweise start/kacheln-grosse-schrift s
 start/kachel-hilfe start/kachel-gedrueckt start/weiterleitungen start/zutun-neue-version start/zutun-neue-version-server start/zutun-anderes-geraet
 start/zutun-update-erlaubnis start/zutun-spaeter-fokus start/sprung-fokus start/stempel-modul-aus start/browser-wahl start/als-app-ablegen start/menue
 start/menue-oft start/menue-ansicht start/menue-oft-android start/abmelden start/abmelden-menue start/menue-schliessen start/stempel-blatt start/stempel-fehler
-start/stempel-beginn-fokus start/kommen-ort-buero start/offline-erneut start/zutun-oben start/stempel-laeuft start/sync-zeit-sichtbar start/sync-zeit-alt tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft monat/stempel-laeuft-liste horest/stempel-laeuft jahr/stempel-laeuft
+start/stempel-beginn-fokus start/kommen-ort-buero start/offline-erneut start/zutun-oben start/stempel-laeuft start/sync-wolke-ohne-zeit start/sync-wolke-wartet tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft monat/stempel-laeuft-liste horest/stempel-laeuft jahr/stempel-laeuft
 urlaub/stempel-laeuft krank/stempel-laeuft sondertage/stempel-laeuft monatsnachweis/stempel-laeuft export/stempel-laeuft steuer/stempel-laeuft
 sicherung/stempel-laeuft sync/stempel-laeuft einstellungen/stempel-laeuft hilfe/stempel-laeuft start/gehen-uhrzeit start/leiste-aktiv-pille
 start/kopfleiste-reihenfolge start/kopfleiste-feste-plaetze start/stempel-gehen-blatt start/stempel-gehen-fehler start/stempel-gehen-ok start/frage-verwerfen
@@ -855,7 +856,7 @@ start/gehen-vergessen start/gleittag-heute start/wochenende-arbeit start/frei-wo
 start/heute-arten
 start/frei-uhr-laeuft start/gleitzeit-aus start/abmelden-frage start/abmelden-frage-menue start/neue-version
 start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten
-sync/weiterleitung sync/dieses-geraet sync/gesperrt-grund sync/github-beschreibung sync/demo-geraete sync/gesundheit-gruen sync/gesundheit-gelb sync/gesundheit-alte-version einstellungen/geraete-eigenes
+sync/weiterleitung sync/dieses-geraet sync/gesperrt-grund sync/github-beschreibung sync/demo-geraete sync/gesundheit-gruen sync/gesundheit-gelb sync/gesundheit-alte-version sync/status-wartet einstellungen/geraete-eigenes
 einstellungen/abschnitt-null-std monat/feiertag monat/gleitzeit-verlauf monat/raster monat/raster-fokus monat/liste monat/tag-krank-im-dienst
 monat/tag-dienstbefreiung-stunden monat/raster-dienstbefreiung monat/nachweis-knopf monat/ohne-monatsnachweis monat/vor-beginn tag/kappzeit tag/pausen-luecke tag/pausen-pflichtpause tag/pausen-kappzeit
 start/pflichtpause-vor start/pflichtpause-nach start/pflichtpause-blatt tag/kappzeit-ohne-leerkarte tag/leer-satz-einmal tag/blatt-schnellwahl tag/vor-beginn-frage tag/blatt-mehr

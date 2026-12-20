@@ -96,10 +96,11 @@ GEWOLLT_WERTE = {r"pruefdaten\.(Monat 2023-02|Jahr 2023|Woche 2023-07)(\.\d+)*":
 # Gewollte Abweichungen der Antwortfelder gegenüber 1825: (Methode, Weg) -> {weggefallenes Feld: Grund}.
 PROGNOSE_0C = "Runde 0c (Entscheidung E-0c, R7-Kern): eine Prognose-Rechnung; Feld „prognose“ entfällt, es gelten „jahr_prognose“ und „monat_prognose“"
 WOCHE_OHNE_KONTEN = "Auftrag 26.11.2026: Seite Woche ohne Karte Freizeitkonto; den Stand liefert GET /api/gleitzeit"
+WOCHE_OHNE_KONTO_ANFANG = "Debug 20.12.2026: „konto_anfang“ las die Oberfläche seit 26.11.2026 nicht mehr (Seite Woche ohne „Saldo bis“), Feld entfällt"
 GEWOLLT_FELDER = {("GET", "/api/abgleich"): {"andere_geraete": "Liste der Geräte 01.12.2026 (GERAETE_LISTE)"},
                   ("GET", "/api/monat/2023/1"): {"prognose": PROGNOSE_0C}, ("GET", "/api/monat/2026/11"): {"prognose": PROGNOSE_0C},
                   ("GET", "/api/steuer/2023"): {"krank_liste": ALTE_LISTEN_R8, "elternzeit_liste": ALTE_LISTEN_R8},
-                  ("GET", "/api/woche/2023/1"): dict.fromkeys(("freizeit_woche", "freizeit_konto", "freizeit_konto_min"), WOCHE_OHNE_KONTEN)}
+                  ("GET", "/api/woche/2023/1"): {**dict.fromkeys(("freizeit_woche", "freizeit_konto", "freizeit_konto_min"), WOCHE_OHNE_KONTEN), "konto_anfang": WOCHE_OHNE_KONTO_ANFANG}}
 # Gewollte Textänderungen in Fehlermeldungen gegenüber dem Bezug: alter Text -> neuer Text (nur Wortlaut, Status und Form bleiben).
 SYNC_DATEI = "Debugging 29.11.2026, texte2 (Entscheidung des Entwicklers): sichtbar überall „Sync-Datei“ statt „Synchronisierungsdatei“"
 SYNCHRONISIEREN = "ab-wortwahl 01.12.2026 (Entscheidung des Entwicklers): sichtbar „Synchronisieren“ statt „Synchronisierung“"

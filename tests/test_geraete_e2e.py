@@ -60,7 +60,7 @@ def anfrage_an(port, methode, pfad, koerper=None, kopf=None, sitzung=None):
 
 def anmeldedienst_starten(daten: str, personen: str, profile: str) -> anmeldedienst.Anmeldedienst:
     """Startet einen Anmeldedienst auf einem freien Anschluss mit den Diensten aus der Liste und wartet, bis /health 200 meldet."""
-    pf = anmeldedienst.Anmeldedienst(daten, port=0, hosts="127.0.0.1:{port}", app=APP, personen_ordner=personen, profile=profile)
+    pf = anmeldedienst.Anmeldedienst(daten, host="127.0.0.1", port=0, hosts="127.0.0.1:{port}", app=APP, personen_ordner=personen, profile=profile)
     pf.neustart_pause = 0.2
     pf.starten()
     threading.Thread(target=pf.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()

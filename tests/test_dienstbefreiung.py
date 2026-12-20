@@ -4,7 +4,6 @@ stundenweise als gutgeschriebene Minuten (Tag.befreit) für Soll/Ist und Gleitze
 import os
 import sqlite3
 import sys
-import tempfile
 import unittest
 from datetime import date
 

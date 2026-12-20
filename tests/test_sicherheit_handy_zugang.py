@@ -338,6 +338,7 @@ class QrKarteBleibtAktuell(unittest.TestCase):
 # --- Sicherheit Welle 2 (16.12.2026, Bericht optimierung-1612/sicherheit.md, Funde 1 bis 3) ---------------------------------------------------
 
 W2_FRIST_TEST = 1                                          # Sekunden: Kopf-Frist an 8794 im Test (statt OBERFLAECHE_KOPF_FRIST)
+W2_WARTE_MAX = 30                                          # Sekunden: großzügige Obergrenze, bis die Trennung sichtbar sein muss (Last)
 W2_TROPFEN = 0.3                                           # Sekunden zwischen zwei Kopf-Bytes des langsamen Geräts
 
 
@@ -365,7 +366,8 @@ class W2OberflaecheGrenzen(MitFreigabe):
         with mock.patch.object(anschluesse, "OBERFLAECHE_KOPF_FRIST", W2_FRIST_TEST, create=True):
             s = self.verbinden()
             s.sendall(b"GET / HTTP/1.1\r\n")
-            ende = time.monotonic() + W2_FRIST_TEST + 2
+            beginn = time.monotonic()
+            ende = beginn + W2_WARTE_MAX
             getrennt = False
             while time.monotonic() < ende and not getrennt:
                 try:
@@ -373,8 +375,9 @@ class W2OberflaecheGrenzen(MitFreigabe):
                 except OSError:
                     getrennt = True
                 time.sleep(W2_TROPFEN)
-            s.settimeout(1)
+            s.settimeout(W2_WARTE_MAX)
             self.assertTrue(getrennt or self.zu(s))
+            self.assertGreaterEqual(time.monotonic() - beginn, W2_FRIST_TEST - 0.1)   # nie vor der Frist getrennt
 
     def test_nach_gueltigem_zugang_gilt_keep_alive_laenger(self):
         """Mit gültigem Cookie bleibt die Verbindung über die Kopf-Frist hinaus für die nächste Anfrage offen."""

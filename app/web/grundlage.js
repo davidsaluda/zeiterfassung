@@ -220,12 +220,16 @@ const SERVER_ANMELDUNG_FEHLER = {
   gesperrt: "Zu viele Anmeldeversuche. Bitte später noch einmal versuchen.",
   zertifikat: "Dem Zertifikat des Servers vertraut dieses Gerät nicht. Adresse prüfen oder das Zertifikat auf diesem Gerät einrichten.",
 };
-// Web-App im Browser: Dort läuft nichts im Hintergrund, deshalb stößt die Seite den Sync mit GitHub an (beim Öffnen, alle 15 Minuten, beim Zurückkommen).
-// 15 Minuten (Wunsch vom 18.11.2026): eigene Änderungen gehen ohnehin nach 5 Sekunden hinaus, beim Zurückkehren in die App wird sofort synchronisiert (höchstens einmal je Minute, nicht ohne Netz).
-const SYNC_TAKT = 900000;
+// Web-App im Browser: Dort läuft nichts im Hintergrund, deshalb stößt die Seite den Sync mit GitHub an (beim Öffnen, alle 10 Minuten, beim Zurückkommen).
+// 10 Minuten (Entscheidung des Entwicklers 20.12.2026, wie sync.AUTOMATIK_ABSTAND): eigene Änderungen gehen ohnehin nach 5 Sekunden hinaus, beim Zurückkehren in die App wird sofort synchronisiert (höchstens einmal je Minute, nicht ohne Netz).
+const SYNC_TAKT = 600000;
 const SYNC_BALD_MS = 5000;                                           // so lange nach der letzten Änderung warten
 const SEITE_TAKT = 90000;                                            // sichtbare Seite: Datenstand (Server, Desktop, Android) bzw. Liste der Ablage (Web-App) prüfen
 const ZURUECK_ABSTAND_MS = 60000;                                    // beim Zurückkehren höchstens einmal je Minute synchronisieren
+// Wolke gelb („wartet“, Entscheidung des Entwicklers 20.12.2026): der letzte erfolgreiche Sync ist länger her als ein Takt plus Toleranz. Die halbe
+// Takt-Länge deckt Durchgang der Automatik (1 min) und Laufzeit (höchstens 90 s, sync.SYNC_GESAMT) ab; im Normalbetrieb bleibt sie grün.
+const SYNC_WARTET_MS = SYNC_TAKT * 1.5;
+const WOLKE_RUHE_MS = ZURUECK_ABSTAND_MS;                            // nach dem Öffnen oder Zurückkehren so lange nie gelb: der Sync dabei läuft gerade
 const NACH_ZEICHNEN_MS = 1500;                                       // Sync und Update-Prüfung erst so lange nach dem ersten Zeichnen (Befund „Start hängt“)
 const WARTEN_FRIST_MS = 35000;                                       // Sofort-Sync: eine Warte-Anfrage höchstens so lange (der Server antwortet nach spätestens 25 s, wecker.WARTE_FRIST)
 const WARTEN_ABSTAND_MS = 2000;                                      // mindestens so viel Abstand zwischen zwei Warte-Anfragen: sofortige Antworten kreisen nicht
@@ -321,55 +325,56 @@ function sicherungSyncMerken(s) {
 function syncEingerichtet(s) {
   return !!(s.ziel?.eingerichtet || s.server || s.freigabe || s.github);
 }
-const SYNC_ALT_MS = 864e5;                                            // ab einem Tag ohne Sync steht die Zeit an der Wolke gelb
-// Zeit des letzten erfolgreichen Syncs für die Wolke: {text: "05:49" (heute) oder "15.12." (früher), alt: ab SYNC_ALT_MS}; null ohne Lauf, nach einem
-// Fehlschlag oder bei Rot (dort gälte eine Zeit als beruhigend, obwohl nichts hinausging).
-function syncZeitAnzeige(s, rot, jetzt = new Date()) {
-  const l = s?.letzter;
-  if (rot || !l?.zeit || l.ok === false) return null;
-  const t = new Date(Math.min(new Date(l.zeit), jetzt));                // eine nachgehende Uhr des Geräts zeigt höchstens jetzt (wie syncVorText)
-  if (Number.isNaN(t.getTime())) return null;
-  const text = t.toDateString() === jetzt.toDateString() ? t.toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"}) : t.toLocaleDateString("de-DE", {day: "2-digit", month: "2-digit"});
-  return {text, alt: jetzt - t >= SYNC_ALT_MS};
+let SICHTBAR_SEIT = Date.now();                                      // seit wann die App sichtbar ist (Öffnen oder Zurückkehren), für WOLKE_RUHE_MS
+beimSichtwechsel(() => { if (!document.hidden) SICHTBAR_SEIT = Date.now(); });
+let WOLKE = null;                                                     // [Stand, läuft] der zuletzt gezeichneten Wolke, für den Minutentakt syncWolkeLaufend
+// Ob die Wolke gelb „wartet“: Automatik an, letzter Lauf l erfolgreich und länger als SYNC_WARTET_MS her, die App seit WOLKE_RUHE_MS sichtbar.
+// Kein Lauf, Fehlschlag (rot), kaputte Zeit oder eine nachgehende Uhr des Geräts (Zeit in der Zukunft) ergeben nie Gelb. Zeiten in ms.
+function syncWartet(l, auto, jetzt, sichtbarSeit) {
+  if (!auto || !l?.ok || jetzt - sichtbarSeit < WOLKE_RUHE_MS) return false;
+  return jetzt - new Date(l.zeit) > SYNC_WARTET_MS;                  // NaN (kaputte Zeit) ist nie größer
 }
-// Passt die Zeit z nicht in die Wolke b (vergrößerte Schrift des Systems, auch später), wird sie unsichtbar statt in den Nachbarknopf zu ragen; der Name
-// des Knopfs nennt den Stand weiter. Unsichtbar, nicht weg: Der Kasten behält seine Größe, sonst schaltete der Beobachter hin und her.
-function syncZeitEinpassen(b, z) {
-  const beobachter = new ResizeObserver(() => {
-    if (!z.isConnected) { beobachter.disconnect(); return; }                       // neu gezeichnete Wolke: diese Zeit ist weg
-    z.style.visibility = textBreite(z) > b.clientWidth ? "hidden" : "";
-  });
-  beobachter.observe(z);
-}
-// Breite des Texts im Element e (der Kasten ist so breit wie die Wolke, der Text darin zentriert und kann zu beiden Seiten überstehen).
-const textBreite = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().width; };
-// Zeichnet das Sync-Symbol (Wolke) in der Symbolleiste: Grün = synchronisiert, Rot = Fehler, Anmeldung oder Passwort nötig oder Konflikt, nur bei eingerichtetem Sync.
-// Darunter die Zeit des letzten Syncs (syncZeitAnzeige), gelb mit gelbem Punkt ab einem Tag; Tippen öffnet die Seite Synchronisieren.
+// Ist die Sync-Automatik an? Im Browser steht sie nur lokal, sonst im Stand s des Dienstes.
+const syncAutoAn = s => PLATTFORM === "browser" ? autoLokal() : !!s.auto;
+// Zeichnet das Sync-Symbol (Wolke) in der Symbolleiste: Grün = synchronisiert, Gelb = wartet auf den nächsten Sync, Rot = Fehler, Anmeldung oder
+// Passwort nötig oder Konflikt, nur bei eingerichtetem Sync. Tippen öffnet die Seite Synchronisieren; der Stand steht im Namen des Knopfs, keine Zeit
+// unter der Wolke (verwirrte, 20.12.2026).
 function syncSymbol(s, laeuft) {
   s = mitAblageFehler(s);
   if (Array.isArray(s?.wiederholen)) STAFFEL = s.wiederholen;
   sicherungSyncMerken(s);
   syncModulPruefen(s);
   const b = $("#sync-symbol"); if (!b || !s) return;
-  const l = s.letzter, anmeldung = s.server_anmeldung?.fehler, da = modulAn("abgleich") && !s.fern && (syncEingerichtet(s) || (PLATTFORM === "browser" && NETZ));
+  const da = modulAn("abgleich") && !s.fern && (syncEingerichtet(s) || (PLATTFORM === "browser" && NETZ));
   b.hidden = !da; if (!da) return;
   AB_ROT = syncRot(s);                                            // ein anderes Ziel schlug fehl (Text fehler_text vom Dienst): auch rot
-  const zeit = syncZeitAnzeige(s, AB_ROT);
   b.innerHTML = sym("wolke");
-  if (zeit) { const z = document.createElement("small"); z.className = "sync-zeit"; z.setAttribute("aria-hidden", "true"); z.textContent = zeit.text; b.append(z); syncZeitEinpassen(b, z); }
-  b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l); b.classList.toggle("sync-alt", !!zeit?.alt); b.classList.toggle("sync-laeuft", !!laeuft);
+  WOLKE = [s, laeuft];
+  wolkeFaerben(b, s, laeuft);
+}
+// Farbe (Klassen) und Name der Wolke b zum Stand s; ändert nichts am Inhalt, damit der Minutentakt nicht flackert.
+function wolkeFaerben(b, s, laeuft) {
+  const l = s.letzter, anmeldung = s.server_anmeldung?.fehler;
+  const wartet = !AB_ROT && !laeuft && syncWartet(l, syncAutoAn(s), Date.now(), SICHTBAR_SEIT);
+  b.classList.toggle("sync-rot", AB_ROT); b.classList.toggle("sync-ok", !AB_ROT && !!l && !wartet); b.classList.toggle("sync-alt", wartet); b.classList.toggle("sync-laeuft", !!laeuft);
   b.title = laeuft ? "Synchronisieren läuft" : anmeldung ? `Synchronisieren: ${SERVER_ANMELDUNG_FEHLER[anmeldung] || SERVER_ANMELDUNG_FEHLER.anmeldung}` : s.konflikte.length ? `Synchronisieren: ${anzahl(s.konflikte.length, "Konflikt", "Konflikte")}, antippen zum Entscheiden`
     : l && l.gesperrt ? "Synchronisieren: Passwort nötig" : l && !l.ok ? "Synchronisieren fehlgeschlagen, antippen für Einzelheiten"
     : s.fehler_ziele?.length ? `${s.fehler_text || "Synchronisieren fehlgeschlagen."} Antippen für Einzelheiten`
+    : wartet ? `Letzter Sync ${zeitpunktText(l.zeit)}, wartet auf den nächsten Sync, antippen für den Stand`
     : l ? `Synchronisiert ${zeitpunktText(l.zeit)}, antippen für den Stand` : "Noch nicht synchronisiert, antippen für den Stand";
   b.setAttribute("aria-label", b.title);
+}
+// Minutentakt: färbt die sichtbare Wolke neu (gelb, sobald der letzte Sync zu lange her ist), ohne Abfrage und ohne Neuzeichnen.
+function syncWolkeLaufend() {
+  const b = $("#sync-symbol");
+  if (WOLKE && b && !b.hidden && !document.hidden) wolkeFaerben(b, ...WOLKE);
 }
 // Holt den Sync-Stand und zeichnet das Symbol.
 async function syncSymbolLaden() { try { syncSymbol(await api("GET", "/abgleich")); } catch (e) {} }
 // Tippen auf die Wolke: zeigt den Stand auf der Seite „Synchronisieren“ (dort „Jetzt synchronisieren“); vorher synchronisierte es sofort, den Stand sah
 // man am Handy aber nie (nur als Tooltip).
 function syncSymbolTippen() { location.hash = "#/sync"; }
-// Desktop, Android, Server: Beim Zurückkehren in die App sofort synchronisieren (die Automatik im Hintergrund läuft nur alle 15 Minuten)
+// Desktop, Android, Server: Beim Zurückkehren in die App sofort synchronisieren (die Automatik im Hintergrund läuft nur alle 10 Minuten)
 let ZURUECK_ZULETZT = 0;
 // Beim Zurückkehren in die App synchronisieren (höchstens einmal je Minute) und die Seite bei neuem Stand neu zeichnen. Nicht in der Demo: Dort lehnt
 // der Dienst den Sync ab; ist der Demo-Stand beim Start noch nicht geladen, wird er nachgefragt. stand: eben geholte Antwort von GET /abgleich
@@ -402,7 +407,7 @@ async function seiteAktuellHalten(stand = null) {
 let SERVER_LISTE = null;                                                // Abdruck der Liste der eigenen Ablage beim letzten Blick (serverListePruefen)
 let SERVER_OHNE_LISTE = false;                                          // die Ablage lehnt ab (Sync aus, 4xx): bis zum Neuladen nicht mehr fragen
 // Server-Oberfläche, sichtbar, alle SEITE_TAKT: holt nur die Liste der eigenen Ablage (Namen und Summen). Hat seit dem letzten Blick ein Gerät etwas
-// abgelegt, synchronisiert der Server sofort; seine Automatik fragte die Ablage sonst erst nach 15 Minuten. Neu zeichnet danach seiteAktuellHalten.
+// abgelegt, synchronisiert der Server sofort; seine Automatik fragte die Ablage sonst erst nach 10 Minuten. Neu zeichnet danach seiteAktuellHalten.
 // Nicht in der Demo (dort lehnt der Dienst den Sync ab) und nicht beim ersten Blick (nur merken).
 async function serverListePruefen() {
   if (PLATTFORM !== "server" || SERVER_OHNE_LISTE || document.hidden || DEMO?.aktiv || !modulAn("abgleich") || !syncErlaubt() || ohneNetz()) return;
@@ -518,7 +523,7 @@ async function vorDemVerbergen(ev) {
   if (rueckId) await rueckSchliessen(true);
   syncNachAenderung(true);
 }
-// Eigenständige Web-App: Gleicht beim Öffnen, alle 15 Minuten und beim Zurückkehren in die App mit GitHub ab.
+// Eigenständige Web-App: Gleicht beim Öffnen, alle 10 Minuten und beim Zurückkehren in die App mit GitHub ab.
 function githubAutomatik() {
   if (PLATTFORM !== "browser") return;
   githubSync();
@@ -661,7 +666,7 @@ function netzZurueck() {
   githubSync(); if (!KEINE_ABLAGE) netzSync();
 }
 const netzNochmal = wiederholer(() => { if (autoLokal() && !rueckId) netzSync(); });   // wie der Takt: nicht bei offenem Rückgängig
-// Eigenständige Web-App: Gleicht mit der Ablage des Servers beim Öffnen, alle 15 Minuten und beim Zurückkehren in die App ab.
+// Eigenständige Web-App: Gleicht mit der Ablage des Servers beim Öffnen, alle 10 Minuten und beim Zurückkehren in die App ab.
 async function netzAutomatik() {
   if (PLATTFORM !== "browser" || !EIGEN) return;
   KEINE_ABLAGE = KEINE_ABLAGE || aufPages();                   // Pages: Automatik gar nicht erst einrichten (netzSync prüft aufPages selbst)
@@ -1134,9 +1139,6 @@ const KOPF_NAMEN = {tag: ["Vorheriger Tag", "Nächster Tag", "Tag", ""], woche: 
 const kopfHtml = (einheit, titel, kalId, wert, a = KOPF_ZEIT) => { const [zurueck, vor, kal, klasse] = KOPF_NAMEN[einheit]; return `<div class="kopf"><button ${a.blaettern(-1)} aria-label="${zurueck}">‹</button><h2${klasse ? ` class="${klasse}"` : ""}>${titel}</h2>
     <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
 // Ist eine Seite abgeschaltet (Modus, Modul oder in dieser Fassung ohne Sync)?
-const URLAUB_KURZ = "Urlaub";                                          // Name der Urlaub-Seite, wenn das Modul „Gleittage“ aus ist
-// Name einer Seite für Titel und Menü: ohne Gleittage heißt „Urlaub & Gleittage“ nur „Urlaub“.
-function seitenTitel(n) { return n === "urlaub" && !modulAn("gleittage") ? URLAUB_KURZ : NAMEN[n]; }
 const navWeg = n => (n === "horest" && !mitGrenze()) || (n === "steuer" && hoModus() === "kein") || !modulAn(SEITE_MODUL[n] || "") || (n === "sync" && !MIT_SYNC.includes(PLATTFORM)) || (n === "sondertage" && !SONDERTAGE_MODULE.some(modulAn));
 // Blendet ganz abgeschaltete Bereiche in Seitenleiste und Tableiste aus und setzt ihre Namen (hängen an Homeoffice-Modus und Modulen).
 function navAnpassen() {

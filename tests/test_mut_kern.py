@@ -256,17 +256,17 @@ class AttestImZeitraum(unittest.TestCase):
 
 
 class Wochenansicht(MitRegelnAbWerk):
-    """Saldo der Woche (Gleitzeit) und Konto am Anfang der Woche, in einer vergangenen Woche (das Soll zählt nur bis heute): KW 10/2026 = 02.–08.03."""
+    """Saldo der Woche (Gleitzeit) in einer vergangenen Woche (das Soll zählt nur bis heute): KW 10/2026 = 02.–08.03."""
 
     def test_saldo_und_konto_am_anfang(self):
         """bericht.py:655:45:rechnen und :656:149, :656:166:konstante_minus: Fr 27.02. 9:00 (+1:00), Mo 02.03. 9:00, sonst nichts.
-        Saldo der Woche 9:00 − 40:00; Konto am Anfang ist der Stand am So davor (+1:00), nicht der vom Mo (+2:00)."""
+        Saldo der Woche 9:00 − 40:00. Das Feld „konto_anfang“ entfiel am 20.12.2026 (die Oberfläche las es nicht); das Konto bleibt über woche.konto."""
         db = frisch()
         db.tag_setzen(date(2026, 2, 27), 540, 0, "", "")
         db.tag_setzen(date(2026, 3, 2), 540, 0, "", "")
         w = bericht.woche(db, 2026, 10)
         self.assertEqual((w["saldo_min"], w["saldo"]), (540 - 5 * 480, woche.fmt_saldo(540 - 5 * 480)))
-        self.assertEqual(w["konto_anfang"], woche.fmt_saldo(60))
+        self.assertNotIn("konto_anfang", w)
         self.assertEqual(woche.konto(db, date(2026, 3, 2)), 120)
 
 

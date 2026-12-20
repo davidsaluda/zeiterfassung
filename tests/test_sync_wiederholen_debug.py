@@ -63,8 +63,8 @@ class Staffel(unittest.TestCase):
         self.assertIsNone(self.schritt(T0 + 20 * MIN, zustand)[1])
         zustand, r = self.schritt(T0 + 21 * MIN, zustand)                                # 3. nach 15 Minuten
         self.assertIsNotNone(r)
-        self.assertIsNone(self.schritt(T0 + 35 * MIN, zustand)[1])                      # danach normaler Takt: 15 Minuten, nie schneller
-        zustand, r = self.schritt(T0 + 36 * MIN, zustand)
+        self.assertIsNone(self.schritt(T0 + 30 * MIN, zustand)[1])                      # danach normaler Takt: 10 Minuten (seit 20.12.2026), nie schneller
+        zustand, r = self.schritt(T0 + 31 * MIN, zustand)
         self.assertIsNotNone(r)
 
     def test_erfolg_setzt_staffel_zurueck(self):
@@ -73,9 +73,9 @@ class Staffel(unittest.TestCase):
         self.ziel.stoerung = None
         zustand, r = self.schritt(T0 + MIN, zustand)
         self.assertTrue(r["ok"])
-        self.assertIsNone(self.schritt(T0 + 2 * MIN, zustand)[1])                       # nach Erfolg wieder 15 Minuten
-        self.assertIsNone(self.schritt(T0 + 15 * MIN, zustand)[1])
-        self.assertIsNotNone(self.schritt(T0 + 16 * MIN, zustand)[1])
+        self.assertIsNone(self.schritt(T0 + 2 * MIN, zustand)[1])                       # nach Erfolg wieder der Takt (10 Minuten)
+        self.assertIsNone(self.schritt(T0 + 10 * MIN, zustand)[1])
+        self.assertIsNotNone(self.schritt(T0 + 11 * MIN, zustand)[1])
 
     def test_voller_speicher_wird_nicht_wiederholt(self):
         self.ziel.stoerung = "voll"
@@ -99,8 +99,8 @@ class Staffel(unittest.TestCase):
     def test_alter_zustand_mit_zwei_werten(self):
         zustand, r = self.schritt(T0, (-1, None))                                       # verträglich: (Datenstand, Zeit) ohne Zähler
         self.assertTrue(r["ok"])
-        self.assertTrue(sync.faellig((self.db.gen, T0), self.db.gen, T0 + 15 * MIN))
-        self.assertFalse(sync.faellig((self.db.gen, T0), self.db.gen, T0 + 14 * MIN))
+        self.assertTrue(sync.faellig((self.db.gen, T0), self.db.gen, T0 + 10 * MIN))
+        self.assertFalse(sync.faellig((self.db.gen, T0), self.db.gen, T0 + 9 * MIN))
 
     def test_unerreicht_zaehlt_als_fehlversuch(self):
         z = sync.unerreicht((5, None), 5, T0)
@@ -111,8 +111,8 @@ class Staffel(unittest.TestCase):
         self.assertTrue(sync.faellig(z, 5, T0 + 6 * MIN))
         for _ in range(20):                                                              # Dauerfehler: nie schneller als der normale Takt
             z = sync.unerreicht(z, 5, T0)
-        self.assertFalse(sync.faellig(z, 5, T0 + 14 * MIN))
-        self.assertTrue(sync.faellig(z, 5, T0 + 15 * MIN))
+        self.assertFalse(sync.faellig(z, 5, T0 + 9 * MIN))
+        self.assertTrue(sync.faellig(z, 5, T0 + 10 * MIN))
 
     def test_staffel_im_stand_nur_sekunden(self):
         s = sync.stand(self.db, self.t, None)
@@ -421,7 +421,7 @@ class TokenAbgelehnt(unittest.TestCase):
             self.assertIsNone(server.github_ziel(self.t, pruefen=True))
 
     def test_schleife_warnt_sofort_und_wiederholt_nicht_schneller(self):
-        zeiten = iter([T0, T0 + MIN, T0 + 5 * MIN, T0 + 14 * MIN])
+        zeiten = iter([T0, T0 + MIN, T0 + 5 * MIN, T0 + 9 * MIN])
         halt = threading.Event()
 
         class Uhr(datetime):
@@ -433,7 +433,7 @@ class TokenAbgelehnt(unittest.TestCase):
                     return next(zeiten)
                 except StopIteration:
                     halt.set()
-                    return T0 + 14 * MIN
+                    return T0 + 9 * MIN
         with mock.patch.dict(os.environ, HO_PLATTFORM="desktop"), mock.patch.object(server, "datetime", Uhr), self.abgelehnt() as namen, \
                 mock.patch.object(server, "netz_ziel", return_value=None), \
                 mock.patch.object(server, "_update_pruefen"), mock.patch.object(server.anschluesse, "freigabe_angleichen"):

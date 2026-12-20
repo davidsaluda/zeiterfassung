@@ -71,8 +71,9 @@ class InternBelegtTest(KleinBasis):
             return echt(adresse, *args, **kw)
         self.anlegen("anna", intern=belegt)
         self.anlegen("ben")
-        self.pf = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), port=0, app=self.app, personen_ordner=os.path.join(self.tmp, "personen"))
+        self.pf = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), host="127.0.0.1", port=0, app=self.app, personen_ordner=os.path.join(self.tmp, "personen"))
         threading.Thread(target=self.pf.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()   # beenden() wartet auf diese Schleife
+        self.addCleanup(self.pf.beenden)                    # sonst startet die Wache die Dienste nach dem Test weiter neu (Ordner schon gelöscht)
         with mock.patch.object(anmeldedienst, "Server", server):
             self.pf.starten()
         self.assertEqual(set(self.pf.prozesse), {self.ids["anna"], self.ids["ben"]})

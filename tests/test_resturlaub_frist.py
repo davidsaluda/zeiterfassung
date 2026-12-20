@@ -3,7 +3,6 @@
 danach automatisch angespart (höchstens die Hälfte des Vorjahresanspruchs, höchstens 15), der Rest verfällt. Sonst (Angestellte):
 bis 31.03., danach verfällt er voraussichtlich, außer „Resturlaub behalten“. Alle Werte von Hand gerechnet."""
 import json
-import os
 import unittest
 from datetime import date, timedelta
 from unittest import mock

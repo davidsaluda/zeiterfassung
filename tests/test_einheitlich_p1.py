@@ -322,7 +322,7 @@ let KONFLIKTE = 0, PLATTFORM = "", EIGEN = "", DEMO = null;"""
 SYNC_GRUND = {"ziel": {"eingerichtet": True, "art": "lokal"}, "passwort": True, "letzter": {"ok": True, "zeit": "2026-11-01T10:00:00", "geraete": 1, "uebernommen": 0},
               "konflikte": [], "geraete_aktiv": 2, "andere_geraete": [{"name": "abgleich-a1.zsich", "kurz": "a1", "erstellt": "2026-11-01T09:00:00"}],
               "github": None, "freigabe": False, "freigabe_adressen": [], "server": "", "ordner": "C:/Sync", "server_anmeldung": {}}
-GRUNDLAGE_FUER_SYNC = ("const SYNC_PASSWORT_MIN ",)   # Konstanten aus grundlage.js, die darstellung.js und seiten/sync.js nutzen
+GRUNDLAGE_FUER_SYNC = ("const SYNC_PASSWORT_MIN ", "const SYNC_TAKT ", "const ZURUECK_ABSTAND_MS ", "const SYNC_WARTET_MS ", "const WOLKE_RUHE_MS ", "const syncAutoAn ")   # Konstanten aus grundlage.js, die darstellung.js und seiten/sync.js nutzen
 # Fassungen: [Name, Stand der App, PERSON, NETZ]
 DIESES_GERAET = {"name": "abgleich-0123456789abcdef.zsich", "kurz": "012345", "eigener_name": "", "fassung": "desktop", "modell": "Windows", "name_max": 40}
 SYNC_FASSUNGEN = [["desktop", {"plattform": "desktop", "dieses_geraet": DIESES_GERAET}, "", False], ["android", {"plattform": "android"}, "", False], ["server", {"plattform": "server"}, "", False],
@@ -351,7 +351,9 @@ SYNC_BEDIENUNG = {
 
 def grundlage_konstanten() -> list:
     """Die Zeilen der Konstanten aus grundlage.js, die die Seite Synchronisieren braucht (aus der Quelle, nicht gedoppelt)."""
-    return [z for z in lesen("grundlage.js").splitlines() if z.startswith(GRUNDLAGE_FUER_SYNC)]
+    js = lesen("grundlage.js")
+    wartet = js[js.index("function syncWartet("):]
+    return [z for z in js.splitlines() if z.startswith(GRUNDLAGE_FUER_SYNC)] + ["let SICHTBAR_SEIT = 0;", wartet[:wartet.index("\n}") + 2]]
 
 
 def sync_html(stand: dict, person: str = "", netz: bool = False) -> str:

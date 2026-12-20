@@ -158,7 +158,7 @@ class AlteSitzungsdateiLesbar(SitzungenBasis):
         self.pf = None                                          # tearDown nicht noch einmal: shutdown ohne serve_forever hinge
         with open(pfad, "w", encoding="utf-8") as f:
             json.dump(alt, f)
-        neu = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), port=0, hosts="", app=self.app,
+        neu = anmeldedienst.Anmeldedienst(os.path.dirname(self.liste), host="127.0.0.1", port=0, hosts="", app=self.app,
                                           personen_ordner=os.path.join(self.tmp, "personen"))
         self.addCleanup(neu.httpd.server_close)
         self.assertIsNotNone(neu.sitzung_person(wert))

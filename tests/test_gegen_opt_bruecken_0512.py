@@ -8,7 +8,6 @@ als offen; Sterne seit 13.12.2026 nach geschenkten Tagen je Urlaubstag (Entschei
 Kalender Bayern ab Werk (Schaltjahr 2028): Hl. Drei Könige Do 06.01., Ostern 16.04., Christi Himmelfahrt Do 25.05., Weihnachten Mo 25./Di 26.12.,
 Neujahr Mo 01.01.2029."""
 import json
-import os
 import unittest
 import urllib.error
 import urllib.request

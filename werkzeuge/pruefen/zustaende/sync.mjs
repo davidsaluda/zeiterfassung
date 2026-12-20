@@ -321,6 +321,16 @@ export const DEMO_GESUNDHEIT_1612 = [
   ["sync/gesundheit-alte-version", "sync", STAND_ALS([STAND_GERAET("Diensthandy", "android", "a1b2c3d4e5f60718", {alte_version: true}),
     STAND_GERAET("Laptop", "browser", "0f1e2d3c4b5a6978")], "Diensthandy benutzt eine ältere App-Version", "alt")],
 ];
+// Statuszeile „wartet“ (20.12.2026): Automatik an, letzter Lauf 30 Minuten vor der Uhr der Prüfung (10:30). Gleich nach dem Öffnen (WOLKE_RUHE_MS) grün;
+// danach färbt der Minutentakt Ampel und Wort der offenen Seite gelb wie die Wolke, ohne die Karte neu zu zeichnen
+export const DEMO_STATUS_WARTET = [
+  ["sync/status-wartet", "sync", `SICHTBAR_SEIT = Date.now(); ${SYNC_ALS({plattform: "desktop", ziel: {eingerichtet: true, art: "ordner"}, passwort: true, auto: true, konflikte: [],
+    fehler_ziele: [], andere_geraete: [], letzter: {ok: true, zeit: "2026-11-18T10:00:00", geraete: 1, uebernommen: 0}})} await __ruhig();
+    const st = document.querySelector("#sync-status");
+    if (!st?.querySelector(".sync-ampel.ok")) throw new Error("Statuszeile direkt nach dem Öffnen nicht grün");
+    SICHTBAR_SEIT = Date.now() - WOLKE_RUHE_MS; syncStatusLaufend(); syncWolkeLaufend(); await __ruhig();
+    if (!st.querySelector(".sync-ampel.wartet") || !st.innerText.includes("Wartet auf den nächsten Sync")) throw new Error("Minutentakt färbt die Statuszeile nicht gelb „Wartet auf den nächsten Sync“");`],
+];
 export const DEMO_GERAETE_2911 = [
   ["sync/dieses-geraet", "sync", ZUM_GERAET],
   // UX-Prüfung 05.12.2026, Punkt 10: ohne Passwort steht das Festlegen vor der Geräteliste; „Jetzt synchronisieren“ gesperrt mit sichtbarem Grund (aria-describedby)

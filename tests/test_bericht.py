@@ -8,6 +8,7 @@ from datetime import date
 
 from kern import bericht
 from ausgabe import dokument
+from daten import konfig
 from daten.db import Db
 from kern.regeln import Abschnitt
 from kern.zeit import parse_hhmm
@@ -474,3 +475,15 @@ class GleitzeitKachel(unittest.TestCase):
         self.assertIn("return wert + steigung * (i - von);", js)                    # seit 25.11.2026 aus den Stücken „live“ des Dienstes, wie „Gehen“ bucht (tests/test_tag_live.py)
         self.assertIn("setInterval(sekundenTakt, 1000);", js)                        # Web-Fund 14 (08.12.2026): nur bei laufender Uhr (test_abfragen_0812)
         self.assertIn("gleitzeitLaufend();", webtext.block(js, "function sekundenTakt("))
+
+
+class HochrechnungRunden(unittest.TestCase):
+    """Debug 20.12.2026: Die Büro-Minuten der Hochrechnung runden kaufmännisch (bericht.runden) wie die Büro-Tage derselben Antwort,
+    nicht auf die gerade Zahl (round)."""
+
+    def test_halbe_minute_rundet_auf(self):
+        # Fünf Soll-Tage mit 485 Minuten, 0,5 Büro-Tage: 0,5 × 485 = 242,5 Minuten → 243 (round gab 242), Büro-Tage 0,5 → 1
+        a = [Abschnitt(date(2037, 1, 1), date(2037, 12, 31), tagesminuten="Mo:485,Di:485,Mi:485,Do:485,Fr:485")]
+        with konfig.eigener_stand():                                    # Voreinstellungen (Fasching, Feiertage), unabhängig vom Rechner
+            h = bericht.hochrechnung([], set(), a, date(2037, 3, 2), date(2037, 3, 6), rate_hand=0.5, heute=date(2037, 3, 2))
+        self.assertEqual((h["buero"], h["buero_tage"]), (bericht.fmt_dauer(243), 1))

@@ -916,7 +916,13 @@ public class MainActivity extends Activity {
             new Thread(() -> speichern(quelle, uri), "speichern").start();
         } else if (anfrage == ORDNER_WAEHLEN && uri != null) {
             int rechte = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
-            getContentResolver().takePersistableUriPermission(uri, rechte);
+            try {
+                getContentResolver().takePersistableUriPermission(uri, rechte);
+            } catch (SecurityException keineDauerhafteFreigabe) {      // Anbieter ohne bleibende Freigabe: ohne sie läge der Ordner beim nächsten Start nicht mehr offen
+                Log.w(TAG, "Ordner ohne bleibende Freigabe abgelehnt");
+                Toast.makeText(this, R.string.ordner_fehler, Toast.LENGTH_LONG).show();
+                return;
+            }
             SharedPreferences e = getSharedPreferences(EINSTELLUNGEN, MODE_PRIVATE);
             String alt = e.getString(ORDNER, "");
             if (!alt.isEmpty() && !alt.equals(uri.toString())) {         // Fund 13: den früher gewählten Ordner nicht dauerhaft behalten

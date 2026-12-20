@@ -33,7 +33,7 @@ from daten.db_pruefung import (
     meta_eintrag_gueltig, _nachweis_pruefen, _zaehler_ab_gueltig, ZEILEN_PRUEFEN, _pruefe_zeilen, _wegwerf_kopie, _frische_db, _heutige_spalten,
     _heutige_indizes, _pruefe_aufbau, PRUEFREGEL, PRUEFWORT, _schluessel, ZUSATZ_HINTER_KLAMMER, AFFINITAETEN, _affinitaet, _spaltentypen,
     _zusatz_aus_pragma, _zusatz_aus_text, _zusatz_oder_kommentar, _typ_fremd, _pruefregeln, _heutige_form, _form_fremd, _pruefe_form,
-    pruefe_sicherung)  # noqa: F401
+    pruefe_sicherung, START_MIN_FORM, START_MIN_MAX)  # noqa: F401
 from daten.db_sync import SAMMEL, SyncTeil, fassung_kuerzen, vereinen, _abschnitte_uebernehmen, _ortszeit  # noqa: F401
 from daten.db_sicherung import (
     KOPIEN_BEHALTEN, VOR_WIEDERHERSTELLUNG, SicherungTeil, alte_kopien_loeschen, _neue_datei, sicherung_liste, VERDICHTEN_AB_SEITEN,

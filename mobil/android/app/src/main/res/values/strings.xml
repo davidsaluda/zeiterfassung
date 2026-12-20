@@ -7,6 +7,7 @@
     <string name="gespeichert">Datei gespeichert</string>
     <string name="nicht_gespeichert">Die Datei konnte nicht gespeichert werden</string>
     <string name="ordner_verbunden">Ordner verbunden</string>
+    <string name="ordner_fehler">Dieser Ordner kann nicht dauerhaft verbunden werden. Bitte einen anderen wählen.</string>
     <string name="kein_browser">Kein Browser gefunden. Die Seite lässt sich auf diesem Gerät nicht öffnen.</string>
     <string name="kein_kalender">Keine Kalender-App gefunden. Bitte „Kalender (.ics)“ wählen und die Datei speichern.</string>
     <!-- Kurzbefehle am App-Symbol (res/xml/shortcuts.xml); der kurze Text hat höchstens 10 Zeichen. -->

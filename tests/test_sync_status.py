@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from webtext import block, lesen  # noqa: E402
-from test_einheitlich_p1 import SYNC_STUBS, karten, sync_html  # noqa: E402
+from test_einheitlich_p1 import SYNC_STUBS, grundlage_konstanten, karten, sync_html  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 ANDERE = '<details class="auf sync-andere" id="sync-andere"'
@@ -254,7 +254,7 @@ class ZuletztVor(unittest.TestCase):
 def zuletzt_nach(minuten: int, versteckt: bool = False) -> str:
     """Zeichnet die Statuszeile (gerade synchronisiert), stellt die Uhr um minuten vor und ruft syncStatusLaufend; Rückgabe: Text der Zeile darunter."""
     s = {"letzter": {"ok": True, "zeit": vor(0), "geraete": 1, "uebernommen": 0}, "konflikte": [], "geraete_aktiv": 2}
-    prog = "\n".join([SYNC_STUBS.replace("const $ =", "let $ ="), lesen("darstellung.js"), f"""const ZEILE = {{textContent: ""}}; $ = q => q === "#sync-status small" ? ZEILE : null;
+    prog = "\n".join([SYNC_STUBS.replace("const $ =", "let $ ="), *grundlage_konstanten(), lesen("darstellung.js"), f"""const ZEILE = {{textContent: ""}}; $ = q => q === "#sync-status small" ? ZEILE : null;
 document.hidden = {json.dumps(versteckt)}; syncStatusStand = {json.dumps(s)}; ZEILE.textContent = "alt";
 const echt = Date.now; Date.now = () => echt() + {minuten} * 60000; syncStatusLaufend(); console.log(JSON.stringify(ZEILE.textContent));"""])
     lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")

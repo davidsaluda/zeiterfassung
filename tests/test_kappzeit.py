@@ -3,6 +3,7 @@
 Reihenfolge: Zeit außerhalb der Regelarbeitszeit verfällt (Kappzeit), dann die Pflichtpause (Lücken und Pausen von Hand zählen an,
 der Rest geht vom letzten Eintrag rückwärts ab), dann Kappzeit über der Tagesgrenze ohne Genehmigung (vom letzten Eintrag rückwärts).
 Jedes Beispiel der Vorgabe steht hier wörtlich; Tage vor regeln.KAPPZEIT_AB rechnen wie bisher."""
+import itertools
 import json
 import os
 import sys
@@ -493,6 +494,52 @@ class UeberlappendeEintraege(MitRegeln):
         self.assertEqual(regeln.pausen_je_eintrag(liste, TAG, False), [60])
         self.assertEqual(rechnen(*liste), ([0], {"vor": 60, "nach": 0, "ueber": 0}))
         self.assertEqual(regeln.pausen_je_eintrag([e("ho", "05:00", "07:00", 40)], TAG, False), [40])     # kürzere Pause bleibt ganz
+
+
+class UeberlappungOhneReihenfolge(MitRegeln):
+    """Debug 20.12.2026 (Entscheidung des Entwicklers 20.12.2026): Überlappende Einträge rechnen unabhängig von der Reihenfolge der Liste.
+    Bei gleichem Kommen deckt der längere Eintrag zuerst ab, bei gleicher Spanne der mit der größeren Pause von Hand (PAUSE_AUS zuletzt)."""
+
+    FAELLE = {
+        "gleiches_kommen_lange_pause": [e("ho", "08:00", "16:00", 200), e("dst", "08:00", "13:00", 0)],
+        "gleiche_spanne_pausen": [e("ho", "08:00", "16:00", 30), e("dst", "08:00", "16:00", 0),
+                                  e("ho", "08:00", "16:00", regeln.PAUSE_AUS), e("dst", "08:00", "16:00", 200)],
+        "vor_der_regelzeit": [e("ho", "05:00", "09:00", 45), e("dst", "05:00", "07:00", 10), e("ho", "05:00", "12:00")],
+        "nach_der_regelzeit": [e("dst", "14:00", "21:30", 20), e("ho", "14:00", "20:30", 60), e("dst", "13:00", "14:00")],
+        "tagesgrenze": [e("ho", "07:00", "18:30", 15), e("dst", "07:00", "17:45", regeln.PAUSE_AUS), e("ho", "18:00", "19:00")],
+        "pflichtpause_stufen": [e("dst", "08:00", "17:15", 0), e("ho", "08:00", "14:10", 5), e("dst", "08:00", "08:00", 0)],
+        "ganz_ausserhalb": [e("ho", "21:00", "22:00", 10), e("dst", "21:00", "21:30", 0), e("ho", "09:00", "15:30")],
+        "ueber_mitternacht": [e("ho", "19:00", "25:30", 10), e("dst", "19:00", "23:00", 0), e("ho", "12:00", "19:00", 15)],
+        "laufende_uhr_gleiches_kommen": [e("ho", "09:00", "09:00", 0), e("dst", "09:00", "15:00", regeln.PAUSE_AUS)],
+    }
+
+    def ergebnis(self, liste, freigabe):
+        """Alles, was von der Tagesrechnung nach außen geht, ohne die Reihenfolge der Liste: Summe je Ort, Kappzeit, Einträge mit Minuten
+        und Pause als Multimenge, Aufschlüsselung (Blöcke als Multimenge)."""
+        gerechnet, kapp = regeln.tag_rechnen([list(x) for x in liste], TAG, freigabe)
+        pausen = regeln.pausen_je_eintrag([list(x) for x in liste], TAG, freigabe)
+        info = regeln.pausen_aufschluesseln([list(x) for x in liste], TAG, freigabe)
+        je_ort = {o: sum(x[4] for x in gerechnet if x[0] == o) for o in ("ho", "dst")}
+        eintraege = sorted((tuple(x), p) for x, p in zip(gerechnet, pausen))
+        bloecke = sorted(tuple(sorted(b.items())) for b in info.pop("bloecke"))
+        return je_ort, kapp, eintraege, bloecke, info
+
+    def test_alle_reihenfolgen_gleich(self):
+        for name, liste in self.FAELLE.items():
+            for freigabe in (False, True):
+                erwartet = self.ergebnis(liste, freigabe)
+                for p in itertools.permutations(liste):
+                    with self.subTest(fall=name, freigabe=freigabe, reihenfolge=p):
+                        self.assertEqual(self.ergebnis(list(p), freigabe), erwartet)
+
+    def test_laengerer_eintrag_deckt_zuerst(self):
+        # 08:00–16:00 mit 200 Pause und 08:00–13:00 ohne: der lange deckt ganz (480 − 200 = 280), der kurze liegt darin (0); vorher je nach Reihenfolge 280 oder 300
+        for liste in (self.FAELLE["gleiches_kommen_lange_pause"], self.FAELLE["gleiches_kommen_lange_pause"][::-1]):
+            self.assertEqual(ist(*liste), 280)
+
+    def test_gleiche_spanne_groesste_pause_gilt(self):
+        # Viermal 08:00–16:00: die Pause von Hand 200 gilt (480 − 200 = 280), die anderen liegen ganz darin
+        self.assertEqual(ist(*self.FAELLE["gleiche_spanne_pausen"]), 280)
 
 
 class QuoteAmpelLaufendeUhr(MitRegeln):

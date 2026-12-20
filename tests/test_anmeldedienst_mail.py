@@ -613,12 +613,17 @@ class PasswortVergessenTest(MailBasis):
     def test_antwort_wartet_nicht_auf_den_versand(self):
         """Die Antwort kommt, bevor die Mail hinausgeht (keine Laufzeit-Unterschiede zwischen bekannt und unbekannt)."""
         self.vorbereiten()
-        halt = threading.Event()
+        halt, gesendet = threading.Event(), threading.Event()
         echt = anmeldedienst.mail_senden
-        with mock.patch.object(anmeldedienst.anmelde_mail, "mail_senden", lambda *a: halt.wait(5) and echt(*a)):
-            beginn = time.monotonic()
+
+        def verzoegert(*a):
+            """Wartet auf die Freigabe des Tests; erst danach geht die Mail hinaus."""
+            halt.wait(30)
+            gesendet.set()
+            return echt(*a)
+        with mock.patch.object(anmeldedienst.anmelde_mail, "mail_senden", verzoegert):
             self.assertEqual(self.formular("/passwort-vergessen", {"benutzer": "anna"})[0], 200)
-            self.assertLess(time.monotonic() - beginn, 2.5)
+            self.assertFalse(gesendet.is_set())              # Ereignis statt Zeitfenster: Die Antwort war da, ohne dass die Mail draußen war
             halt.set()
             self.assertEqual(len(self.mails()), 1)
 

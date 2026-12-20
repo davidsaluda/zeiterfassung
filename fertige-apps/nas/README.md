@@ -1,6 +1,6 @@
 # Zeiterfassung als Server (Docker)
 
-Zeiterfassung · Version 20261219.1926
+Zeiterfassung · Version 20261220.1944
 
 - Installieren und starten: https://github.com/davidsaluda/zeiterfassung-app/wiki/Server-Docker#installieren
 - Erste Schritte in der App: https://github.com/davidsaluda/zeiterfassung-app/wiki/Bedienung-Erste-Schritte
@@ -9,4 +9,4 @@ Zeiterfassung · Version 20261219.1926
 - Update: https://github.com/davidsaluda/zeiterfassung-app/wiki/Server-Docker#neue-version-installieren
 
 ---
-Zeiterfassung Version 20261219.1926
+Zeiterfassung Version 20261220.1944

@@ -423,5 +423,39 @@ class CspOhneFremdeAdresse(unittest.TestCase):
         self.assertIn("connect-src 'self';", server.CSP)
 
 
+class StartseiteUnterAnderemPfad(unittest.TestCase):
+    """Debugging 20.12.2026: Die Startseite unter einem anderen Pfad, der auf dieselbe Datei zeigt (/./index.html, /index.html/, unter Windows /index.html.),
+    kam als rohe Vorlage mit allen Einzeldateien statt als gebündelte Seite mit Versions-Kennung."""
+
+    def setUp(self):
+        """Startet einen Server als Fassung „server“ im Hintergrund."""
+        self.umgebung = mock.patch.dict(os.environ, {"HO_PLATTFORM": "server"})
+        self.umgebung.start()
+        self.httpd, _ = server.erstellen(tempfile.mkdtemp(), 0)
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        self.port = self.httpd.server_address[1]
+
+    def tearDown(self):
+        """Hält den Server an, schließt ihn und stellt die Umgebung wieder her."""
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.umgebung.stop()
+
+    def _seite(self, pfad: str) -> bytes:
+        """Der Körper der Antwort auf GET pfad."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request("GET", pfad)
+            return c.getresponse().read()
+        finally:
+            c.close()
+
+    def test_gleiche_seite_unter_gleichwertigen_pfaden(self):
+        """/, /index.html, /./index.html und /index.html/ liefern dieselbe gebündelte Seite."""
+        erwartet = self._seite("/index.html")
+        for pfad in ("/", "/./index.html", "/index.html/"):
+            self.assertEqual(self._seite(pfad), erwartet, pfad)
+
+
 if __name__ == "__main__":
     unittest.main()

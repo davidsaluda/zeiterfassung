@@ -17,6 +17,12 @@ class T(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 parse_hhmm(bad)
 
+    def test_parse_nur_ascii_ziffern(self):
+        """Uhrzeit nur mit 0–9 wie dauer_lesen: arabisch-indische und vollbreite Ziffern sind keine Uhrzeit (auch kein Zeilenumbruch am Ende)."""
+        for bad in ("٧:٤٥", "０７:４５", "7:4٥"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                parse_hhmm(bad)
+
     def test_dauer_lesen_beide_schreibweisen(self):
         """„8:30“ = „8,5“ = „8.5“ = 510; „6“ = 360; „0“ = 0 (0 Minuten, ob erlaubt entscheidet der Aufrufer); „8,25“ = 495;
         „8,01“ = 480 + round(0,6) = 481; „0:59“ = 59; „100:00“ = 6000; Startwerte bis ein Jahr: „1840:00“ = 110400, „1840,5“ = 110430 (rund 230 Werktage × 8 h)."""

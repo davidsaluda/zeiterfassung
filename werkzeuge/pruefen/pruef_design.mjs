@@ -198,7 +198,7 @@ const DEMO = [
   // Die Fußzeile allein (in allen anderen Bildern unsichtbar, __vorBild): in jeder Standard-Kombination ein Bild, auch ohne Referenzbilder sonst
   ["fusszeile", "start", "", {kombi: STANDARD_KOMBI, bild: OHNE_TABLET, ausschnitt: {element: `${FUSSZEILE} > *`, rand: 8, leiste: true}}],
   ...start.DEMO_STEMPEL,
-  ...start.DEMO_SYNC_ZEIT,   // Web-Sync 16.12.: Zeit an der Wolke
+  ...start.DEMO_SYNC_ZEIT,   // Web-Sync 16.12.: Wolke ohne Zeit
   // Monat und Jahr: dieselben Zustände mit den Live-Werten der Quote-Karte und der Summen (Auftrag 14.12.2026, T2b)
   ...SEITEN.filter(s => s !== "start").flatMap(s => ({monat: monat.DEMO_QUOTE_LIVE, jahr: jahr.DEMO_QUOTE_LIVE})[s]
     || [[`${s}/stempel-laeuft`, s, `${STEMPEL_LAEUFT} ${s === "urlaub" ? URLAUB_START() : "await zeigen();"}`]]),
@@ -244,6 +244,7 @@ const DEMO = [
   ...sync.DEMO_GERAETE_2911,   // Auftrag 29.11. geraete
   ...sync.DEMO_GERAETE_0112,   // Liste der Geräte 01.12.
   ...sync.DEMO_GESUNDHEIT_1612,   // Stand der Geräte 16.12.
+  ...sync.DEMO_STATUS_WARTET,   // Statuszeile „wartet“ im Minutentakt 20.12.
   ...einstellungen.DEMO_GERAETE_2911,
   ...einstellungen.DEMO_TEXTE2_2911,   // Debugging 29.11. texte2
   ...monat.DEMO_RASTER,

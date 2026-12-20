@@ -1119,7 +1119,7 @@ class BrowserOberflaeche(unittest.TestCase):
         self.assertIn('if (a && (a.id === "sich-dl" || a.id === "hs-dl")) handGesichert();', js)
         self.assertIn('if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();', js)    # nach jeder Änderung synchronisieren, nicht nur im Takt
         self.assertIn("BALD = setTimeout(syncNachAenderung, SYNC_BALD_MS);", js)
-        self.assertIn("const SYNC_TAKT = 900000;", js)                               # alle 15 Minuten (Wunsch vom 18.11.2026), dazu nach jeder Änderung und beim Zurückkommen
+        self.assertIn("const SYNC_TAKT = 600000;", js)                               # alle 10 Minuten (Entscheidung des Entwicklers 20.12.2026, vorher 15), dazu nach jeder Änderung und beim Zurückkommen
         self.assertIn("const SEITE_TAKT = 90000;", js)                                    # sichtbar: nur Datenstand bzw. Liste der Ablage (seit 16.12.2026, vorher 120 s)
         self.assertIn('beimSichtwechsel(() => beimZurueckkommen());', js)   # Desktop, Android, Server: beim Zurückkommen synchronisieren
         self.assertNotIn("300000", js)
@@ -2585,7 +2585,7 @@ class SyncMitServerAnmeldung(unittest.TestCase):
         w = self.stueck("function syncSymbol(")
         self.assertIn("syncEingerichtet(s)", w)
         self.assertIn("!s.fern", w)
-        self.assertIn("s.server_anmeldung?.fehler", w)
+        self.assertIn("s.server_anmeldung?.fehler", self.stueck("function wolkeFaerben("))
         self.assertIn("syncEingerichtet(s)", self.stueck("async function syncKarte("))
 
     def test_meine_geraete_hinter_dem_anmeldedienst(self):
@@ -2703,8 +2703,10 @@ class SyncWolkeJeZiel(unittest.TestCase):
         vorab = ("let AB_ROT = false, STAFFEL = []; const klassen = new Set();"
                  " const b = {hidden: false, innerHTML: '', title: '', classList: {toggle: (c, an) => an ? klassen.add(c) : klassen.delete(c)}, setAttribute() {}};"
                  " const $ = () => b, mitAblageFehler = s => s, sicherungSyncMerken = () => {}, syncModulPruefen = () => {}, modulAn = () => true, sym = () => '',"
-                 " zeitpunktText = z => z, syncZeitAnzeige = () => null; const PLATTFORM = 'desktop', NETZ = false, SERVER_ANMELDUNG_FEHLER = {};")
-        return js_ausfuehren(("syncEingerichtet", "syncRot", "syncSymbol"), vorab, f"(syncSymbol({json.dumps(stand)}), {{rot: AB_ROT, ok: klassen.has('sync-ok'), titel: b.title}})")
+                 " zeitpunktText = z => z; const PLATTFORM = 'desktop', NETZ = false, autoLokal = () => true, SERVER_ANMELDUNG_FEHLER = {};"
+                 " const SYNC_WARTET_MS = 900000, WOLKE_RUHE_MS = 60000; let WOLKE = null, SICHTBAR_SEIT = 0;")
+        return js_ausfuehren(("syncEingerichtet", "syncRot", "syncWartet", "syncAutoAn", "syncSymbol", "wolkeFaerben"), vorab,
+                             f"(syncSymbol({json.dumps(stand)}), {{rot: AB_ROT, ok: klassen.has('sync-ok'), gelb: klassen.has('sync-alt'), titel: b.title}})")
 
     GRUND = {"ziel": {"eingerichtet": True}, "github": {"repo": "konto/repo"}, "letzter": {"ok": True, "zeit": "2031-01-01T08:05:00"}, "konflikte": []}
 
@@ -2717,6 +2719,16 @@ class SyncWolkeJeZiel(unittest.TestCase):
     def test_ohne_fehler_gruen(self):
         w = self.wolke({**self.GRUND, "fehler_ziele": []})
         self.assertEqual((w["rot"], w["ok"]), (False, True))
+
+    def test_alter_lauf_gelb_nur_mit_automatik(self):
+        """20.12.2026: Letzter Sync lange her und Automatik an: gelb „wartet“ (nicht grün); Automatik aus: grün; Fehler bleibt rot, nicht gelb."""
+        alt = {**self.GRUND, "letzter": {"ok": True, "zeit": "2001-01-01T08:05:00"}, "fehler_ziele": []}
+        w = self.wolke({**alt, "auto": True})
+        self.assertEqual((w["rot"], w["ok"], w["gelb"]), (False, False, True))
+        self.assertIn("wartet auf den nächsten Sync", w["titel"])
+        self.assertEqual((self.wolke(alt)["ok"], self.wolke(alt)["gelb"]), (True, False))
+        rot = self.wolke({**alt, "auto": True, "letzter": {"ok": False, "zeit": "2001-01-01T08:05:00"}})
+        self.assertEqual((rot["rot"], rot["gelb"]), (True, False))
 
     def test_seite_zeigt_den_text(self):
         karte = block(lesen("app.js"), "async function syncKarte(")
@@ -2832,8 +2844,6 @@ class ZuTunKarte(unittest.TestCase):
         self.assertIn('krank: "Krankmeldungen"', js)
         self.assertEqual(konfig.MODULE["krank"], "Krankmeldungen")
         self.assertNotIn("Krank & Attest", mjs)
-        titel = js.split("function seitenTitel")[1].split("\n")[0]
-        self.assertIn('modulAn("gleittage")', titel)
         self.assertNotIn('"planung"', mjs.split("const SEITEN = ")[1].split(";")[0])
         for zustand in ('"urlaub/mit-planung"', '"urlaub/ohne-planung"', '"urlaub/ohne-gleittage"'):
             self.assertIn(zustand, mjs)

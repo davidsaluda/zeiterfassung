@@ -211,6 +211,73 @@ class VorschauGleichKern(unittest.TestCase):
             erwartet.append([netto, sum(pausen)])
         self.assertEqual(json.loads(lauf.stdout), erwartet)
 
+    # Überlappende Einträge (Sync, alte Daten), auch unsortiert: gleiches Kommen, gleiche Spanne, Pause von Hand, Ort, Kappzeit, Tagesgrenze
+    UEBERLAPPT = [[("ho", "06:00", "12:00", 0), ("dst", "10:00", "14:00", 0)], [("ho", "08:00", "09:00", 0), ("ho", "06:00", "16:00", 0)],
+                  [("ho", "06:00", "10:00", 0), ("dst", "06:00", "15:00", 0)], [("ho", "06:00", "14:00", 0), ("dst", "06:00", "14:00", 30)],
+                  [("dst", "06:00", "14:00", "AUS"), ("ho", "06:00", "14:00", 0)], [("dst", "07:00", "15:00", 0), ("ho", "07:00", "15:00", 0)],
+                  [("ho", "15:00", "21:00", 0), ("dst", "19:00", "22:00", 0)], [("ho", "06:00", "16:00", 0), ("dst", "08:00", "09:00", 45)],
+                  [("ho", "06:00", "17:00", 0), ("dst", "12:00", "19:00", 0)], [("dst", "05:00", "07:00", 0), ("ho", "04:00", "06:30", 0)],
+                  # längerer Block zuerst (nicht nur durch den Ort), gleiche Spanne mit HO vorne (Ort entscheidet)
+                  [("ho", "06:00", "15:00", 0), ("dst", "06:00", "10:00", 0)], [("ho", "07:00", "15:00", 0), ("dst", "07:00", "15:00", 0)]]
+
+    def test_ueberlappend_gleich(self):
+        """Überlappende Einträge zählen in der Vorschau wie im Kern einmal: Minuten je Eintrag (Reihenfolge der Eingabe), Pause und Kappzeit."""
+        darstellung = lesen("darstellung.js")
+        zeilen = [z for z in darstellung.splitlines() if z.startswith(("const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const PAUSE_AUS ", "const kappRegeln "))]
+        faelle = [[{"art": a, "k": m(k), "g": m(g), "p": -1 if p == "AUS" else p, "i": i} for i, (a, k, g, p) in enumerate(f)] for f in self.UEBERLAPPT]
+        prog = "\n".join([f"const KONFIG = {{pausen: {json.dumps(konfig.fuer(TAG)['pausen'])}}}; const ACHSE_TAGE = {{}};",
+                          *zeilen, block(darstellung, "function aufAchse("), block(darstellung, "function tagRechnen("),
+                          f"console.log(JSON.stringify({json.dumps(faelle)}.map(b => {{ const r = tagRechnen(b, 0, '{TAG.isoformat()}', false); "
+                          "return [[...b].sort((x, y) => x.i - y.i).map(x => x.m), r.pause, r.kapp]; })));"])
+        lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(lauf.returncode, 0, lauf.stderr)
+        erwartet = []
+        for f in self.UEBERLAPPT:
+            liste = [[a, m(k), m(g), AUS if p == "AUS" else p, 0] for a, k, g, p in f]
+            netto, kapp = regeln.tag_rechnen(liste, TAG, 0)
+            erwartet.append([[e[4] for e in netto], sum(regeln.pausen_je_eintrag(liste, TAG, 0)), sum(kapp.values())])
+        self.assertEqual(json.loads(lauf.stdout), erwartet)
+
+    # Zeitumstellung: (Tag, [(Ort, Kommen, Gehen, Pause von Hand, echt)]); echt = [Kommen, Gehen] in echten Minuten (Merkmal stempel.ECHT), sonst Wanduhr
+    HERBST, FRUEHJAHR = date(2026, 10, 25), date(2027, 3, 28)
+    UMSTELLUNG = [
+        (HERBST, [("ho", "01:00", "07:00", 0, None)]),                                            # über die doppelte Stunde, ein Block
+        (HERBST, [("ho", "06:00", "12:00", 0, None), ("dst", "12:15", "16:00", 0, None)]),        # nach dem Sprung, mit Lücke
+        (HERBST, [("ho", "06:00", "12:00", 0, None), ("dst", "10:00", "14:00", 0, None)]),        # Wanduhr überlappt
+        (HERBST, [("ho", "01:00", "05:00", 0, [60, 360]), ("dst", "02:30", "04:00", 0, [210, 300])]),     # echt, zweiter Block im Ersten
+        (HERBST, [("ho", "01:00", "03:30", 0, [60, 270]), ("dst", "02:30", "06:00", 0, [150, 420])]),     # echt überlappt über die doppelte Stunde
+        (HERBST, [("dst", "03:00", "09:00", "AUS", [240, 600]), ("ho", "03:00", "09:00", 0, [240, 600])]),  # gleiche Spanne, Pause 0 ausdrücklich
+        (HERBST, [("ho", "22:00", "01:30", 0, [1320, 1590]), ("dst", "23:00", "02:00", 0, [1380, 1620])]),  # über Mitternacht, überlappt
+        (HERBST, [("ho", "05:00", "18:30", 0, [360, 1170]), ("dst", "08:00", "09:00", 45, [540, 600])]),    # Tagesgrenze, Pause von Hand
+        (FRUEHJAHR, [("ho", "01:00", "05:00", 0, None)]),                                         # fehlende Stunde
+        (FRUEHJAHR, [("ho", "06:00", "12:00", 0, None), ("dst", "12:30", "17:00", 0, None)]),
+        (FRUEHJAHR, [("ho", "01:00", "04:00", 0, [60, 180]), ("dst", "02:00", "05:00", 0, [120, 240])]),   # echt überlappt
+        (FRUEHJAHR, [("dst", "06:00", "14:00", 0, None), ("ho", "06:00", "10:00", 0, None)]),
+        (FRUEHJAHR, [("ho", "22:00", "01:30", 0, [1320, 1470]), ("dst", "23:30", "00:30", 0, [1410, 1440])]),    # über Mitternacht
+    ]
+
+    def test_zeitumstellung_gleich(self):
+        """Am Tag der Zeitumstellung rechnet die Vorschau (ACHSE_TAGE aus stempel.wandsprung) wie der Kern mit stempel.achse_von."""
+        darstellung = lesen("darstellung.js")
+        zeilen = [z for z in darstellung.splitlines() if z.startswith(("const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const PAUSE_AUS ", "const kappRegeln "))]
+        faelle = [[d.isoformat(), [{"art": a, "k": m(k), "g": m(g) + (1440 if m(g) <= m(k) and not e else 0), "p": -1 if p == "AUS" else p, "i": i, **({"echt": e} if e else {})}
+                                   for i, (a, k, g, p, e) in enumerate(f)]] for d, f in self.UMSTELLUNG]
+        sprung = {d.isoformat(): stempel.wandsprung(d) for d, _ in self.UMSTELLUNG}
+        prog = "\n".join([f"const KONFIG = {{pausen: {json.dumps(konfig.fuer(TAG)['pausen'])}}}; const ACHSE_TAGE = {json.dumps(sprung)};",
+                          *zeilen, block(darstellung, "function aufAchse("), block(darstellung, "function tagRechnen("),
+                          f"console.log(JSON.stringify({json.dumps(faelle)}.map(([d, b]) => {{ const r = tagRechnen(b, 0, d, false); "
+                          "return [[...b].sort((x, y) => x.i - y.i).map(x => x.m), r.pause, r.kapp]; })));"])
+        lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(lauf.returncode, 0, lauf.stderr)
+        erwartet = []
+        for d, f in self.UMSTELLUNG:
+            achse = stempel.achse_von(d)
+            self.assertIsNotNone(achse, f"{d} ohne Zeitumstellung")
+            liste = [[a, *(e or [achse(m(k)), achse(m(g))]), AUS if p == "AUS" else p, 0] for a, k, g, p, e in f]
+            netto, kapp = regeln.tag_rechnen(liste, d, 0, achse)
+            erwartet.append([[x[4] for x in netto], sum(regeln.pausen_je_eintrag(liste, d, 0, achse)), sum(kapp.values())])
+        self.assertEqual(json.loads(lauf.stdout), erwartet)
+
     def test_konstante_gleich(self):
         self.assertIn(f"const PAUSE_AUS = {AUS};", lesen("darstellung.js"))
 
