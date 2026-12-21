@@ -304,7 +304,7 @@ const modulAn = n => !(KONFIG.module_aus || []).includes(n);
 const blattOffen = () => {json.dumps(blatt_offen)};
 const hashTeile = () => ["start", {json.dumps(ziel)}].filter(Boolean);
 const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
-        teile = [js_auszug(self.js, n) for n in ("pad", "iso", "hhmm", "pauseAuto", "STEMPEL_VERGESSEN_S", "stempelFrueher", "stempelSekunden",
+        teile = [js_auszug(self.js, n) for n in ("pad", "iso", "hhmm", "pauseAuto", "STEMPEL_VERGESSEN_S", "GEHEN_HINWEIS_VORGABE_MIN", "gehenGrenzeS", "gehenStufe", "gehenSchluessel", "stempelFrueher", "stempelSekunden",
                                                   "GEHEN_SPAETER", "sitzung", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "nachRegelzeit", "gehenVergessen", "liveErreicht", "gehenVorschlag", "gehenSoll", "gehenVergessenPruefen")]
         prog = "\n".join([attrappen, 'let gehenGefragt = "";', *teile,
                           f"(async () => {{ const wert = await ({aufruf}); console.log(JSON.stringify({{log, wert}})); }})();"])
@@ -326,8 +326,8 @@ const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_erkennung_vortag_und_ueber_10_stunden(self):
         self.assertTrue(self.lauf("gehenVergessen()", self.uhr("2026-11-20", 600))["wert"])                    # früherer Tag, auch nach kurzer Zeit
-        self.assertTrue(self.lauf("gehenVergessen()", self.heute(sekunden=10 * 3600 + 1))["wert"])
-        self.assertFalse(self.lauf("gehenVergessen()", self.heute(sekunden=10 * 3600))["wert"])                  # genau 10 Stunden: noch nicht
+        self.assertTrue(self.lauf("gehenVergessen()", self.heute(sekunden=9 * 3600 + 55 * 60 + 1))["wert"])      # ab Werk ab 09:55
+        self.assertFalse(self.lauf("gehenVergessen()", self.heute(sekunden=9 * 3600 + 55 * 60))["wert"])         # genau 09:55: noch nicht
         self.assertFalse(self.lauf("gehenVergessen()", {"laeuft": False, "heute": {}})["wert"])
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -382,10 +382,10 @@ const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
     def test_fragt_nicht(self):
         alt = self.uhr("2026-11-20", 90000)
         faelle = {"Demo": dict(demo=True), "Blatt offen": dict(blatt_offen=True), "Einrichtung": dict(einrichtung=True), "Stempeluhr aus": dict(stempel_an=False),
-                  "Später": dict(spaeter=alt["start"]), "Ziel Gehen nachtragen": dict(ziel="stempel")}
+                  "Später": dict(spaeter=alt["start"] + "#2"), "Ziel Gehen nachtragen": dict(ziel="stempel")}
         for name, k in faelle.items():
             self.assertNotIn("blatt", [x[0] for x in self.lauf("gehenVergessenPruefen()", alt, **k)["log"]], name)
-        self.assertEqual(self.lauf("gehenVergessenPruefen()", self.heute(sekunden=36000))["log"], [])
+        self.assertEqual(self.lauf("gehenVergessenPruefen()", self.heute(sekunden=9 * 3600 + 55 * 60))["log"], [])
         self.assertIn(["blatt", 420], self.lauf("gehenVergessenPruefen()", alt, spaeter="2026-11-19T08:00:00")["log"])   # „Später“ galt einer anderen Uhr
 
     def test_blatt_bucht_ueber_die_route_von_gehen(self):
@@ -465,7 +465,7 @@ const gehenVergessenPruefen = async () => log.push(["pruefen", gehenGefragt, ste
 
     def test_schwelle_nur_einmal(self):
         self.assertEqual(len(re.findall(r"10 \* 3600", self.js)), 1)
-        self.assertIn("STEMPEL_VERGESSEN_S", block(self.js, "function gehenVergessen("))
+        self.assertIn("gehenGrenzeS", block(self.js, "function gehenVergessen("))
 
 
 class AblageWeistDateiAb(unittest.TestCase):

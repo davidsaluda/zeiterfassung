@@ -136,7 +136,7 @@ class GehenNachRegelzeit(unittest.TestCase):
 
     def lauf(self, aufruf, start_text, sekunden, konfig_js="{}", frueher=False):
         """Führt aufruf mit node aus (Funktionen aus app.js, Uhr mit Beginn heute oder am Vortag). Rückgabe: Wert des Aufrufs."""
-        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "iso", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "STEMPEL_VERGESSEN_S", "stempelFrueher",
+        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "iso", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "STEMPEL_VERGESSEN_S", "GEHEN_HINWEIS_VORGABE_MIN", "gehenGrenzeS", "gehenStufe", "gehenSchluessel", "stempelFrueher",
                                                           "stempelSekunden", "nachRegelzeit", "gehenVergessen")]
         prog = "\n".join([f"Date.now = () => {self.JETZT_MS};", f"let KONFIG = {konfig_js};", *teile,
                           f"""const h = new Date(); h.setDate(h.getDate() - {1 if frueher else 0});
@@ -176,7 +176,7 @@ class RegelzeitBeiOffenerApp(unittest.TestCase):
     gerade auf der Seite Stempeluhr, fragt die App nach dem Verlassen der Seite (vorher erst nach dem nächsten Öffnen); gefragt wird einmal je Uhr."""
     ATTRAPPEN = """let seite = "", blaetter = 0, offen = false, gehenGefragt = "", regelzeitPrueft = false;
 const stempelDaten = {laeuft: true, start: "2026-11-30T12:00:00"}, sitzung = {l: () => null}, DEMO = {}, GEHEN_SPAETER = "x";
-const modulAn = () => true, gehenVergessen = () => true, nachRegelzeit = () => true, $ = () => null, hashTeile = () => ["", seite];
+const modulAn = () => true, gehenSchluessel = () => "k", gehenVergessen = () => true, nachRegelzeit = () => true, $ = () => null, hashTeile = () => ["", seite];
 const blattOffen = () => offen, gehenSoll = async () => 480, gehenVergessenBlatt = () => { blaetter++; offen = true; }, pauseOffenPruefen = () => {};"""
 
     def lauf(self, seiten):
@@ -216,6 +216,40 @@ class RegelGehenHinweis(unittest.TestCase):
     def test_nur_ja_oder_nein(self):
         with self.assertRaises(konfig.KonfigFehler):
             konfig.setzen({konfig.GEHEN_HINWEIS_REGELZEIT: "nein"})
+
+
+class RegelGehenHinweisDauer(unittest.TestCase):
+    """Regel gehen_hinweis_min: nach wie vielen Minuten Laufzeit die App „Gehen vergessen?“ fragt (ab Werk 595 = 09:55, 1 bis 1440)."""
+
+    def setUp(self):
+        """Setzt die Einstellungen auf den Werkszustand zurück, auch nach dem Test."""
+        self.addCleanup(konfig.zuruecksetzen)
+        konfig.zuruecksetzen()
+
+    def test_ab_werk_0955_und_einstellbar(self):
+        self.assertEqual(konfig.fuer(HEUTE)[konfig.GEHEN_HINWEIS_MIN], 595)
+        konfig.setzen({konfig.GEHEN_HINWEIS_MIN: 120})
+        self.assertEqual(konfig.fuer(HEUTE)[konfig.GEHEN_HINWEIS_MIN], 120)
+
+    def test_grenzen_und_name(self):
+        for falsch in (0, 1441, "x", True, 1.5):
+            with self.assertRaises(konfig.KonfigFehler, msg=falsch):
+                konfig.setzen({konfig.GEHEN_HINWEIS_MIN: falsch})
+        self.assertIn(konfig.GEHEN_HINWEIS_MIN, konfig.EINSTELLUNG_NAMEN)
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_oberflaeche_fragt_nach_eingestellter_dauer(self):
+        lauf = GehenNachRegelzeit().lauf
+        mit = '{"gehen_hinweis_min": 120, "gehen_hinweis_regelzeit": false}'
+        self.assertTrue(lauf("gehenVergessen()", "08:00", 2 * 3600 + 1, mit))
+        self.assertFalse(lauf("gehenVergessen()", "08:00", 2 * 3600, mit))             # genau die Dauer: noch nicht
+        ohne = '{"gehen_hinweis_regelzeit": false}'
+        self.assertFalse(lauf("gehenVergessen()", "08:00", 5 * 3600, ohne))                                # ohne Wert: ab Werk 09:55
+        self.assertFalse(lauf("gehenVergessen()", "08:00", 9 * 3600 + 55 * 60, ohne))
+        self.assertTrue(lauf("gehenVergessen()", "08:00", 9 * 3600 + 55 * 60 + 1, ohne))
+        self.assertEqual(lauf("gehenStufe()", "08:00", 9 * 3600 + 56 * 60, ohne), 1)               # erste Frage
+        self.assertEqual(lauf("gehenStufe()", "08:00", 10 * 3600 + 1, ohne), 2)                    # letzte Frage um 10:00
+        self.assertEqual(lauf("gehenStufe()", "08:00", 10 * 3600 + 1, '{"gehen_hinweis_min": 660}'), 1)   # Dauer über 10 Stunden: nur eine Stufe
 
 
 class UrlaubVorschauBleiben(unittest.TestCase):

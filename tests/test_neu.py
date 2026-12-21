@@ -1239,7 +1239,8 @@ class Konfig(unittest.TestCase):
         self.assertEqual(konfig.GRENZEN, {"urlaub_tage": (0, 60), "gleittage_max": (0, 60), "familientage_max": (0, 30), "ho_grenze": (1, 100),
                                           "zutun_sicherung_tage": (0, 365), "zutun_saldo_grenze": (0, 999), "kind_krank_max": (0, 70), "zutun_saldo_minus": (0, 999),
                                           "zusatzurlaub_tage": (0, 30),
-                                          "kappung_grenze_min": (0, 59_999), "kappung_ab_jahr": (1970, 2200), "tagesgrenze_min": (1, 1440)})   # Werte unverändert; tagesgrenze_min seit 25.11.2026 (Kappzeit); zutun_* seit 18.11.2026 (Karte „Zu tun“), kind_krank_max seit Phase 2 (R5), zutun_saldo_minus seit Phase 2 (funktionen.md 11), kappung_* seit 23.11.2026 (Kappung der Gleitzeit), zusatzurlaub_tage seit 23.11.2026 (Zusatzurlaub), zutun_saldo_grenze ab 0 seit 23.11.2026 (0 = kein Hinweis)
+                                          "kappung_grenze_min": (0, 59_999), "kappung_ab_jahr": (1970, 2200), "tagesgrenze_min": (1, 1440),
+                                          "gehen_hinweis_min": (1, 1440)})   # Werte unverändert; gehen_hinweis_min seit 21.12.2026 (Gehen vergessen);  tagesgrenze_min seit 25.11.2026 (Kappzeit); zutun_* seit 18.11.2026 (Karte „Zu tun“), kind_krank_max seit Phase 2 (R5), zutun_saldo_minus seit Phase 2 (funktionen.md 11), kappung_* seit 23.11.2026 (Kappung der Gleitzeit), zusatzurlaub_tage seit 23.11.2026 (Zusatzurlaub), zutun_saldo_grenze ab 0 seit 23.11.2026 (0 = kein Hinweis)
         self.assertEqual(konfig.FASCHING_MAX_STD, 12)
         for feld, (von, bis) in konfig.GRENZEN.items():
             self.assertEqual((konfig.pruefen({feld: von})[feld], konfig.pruefen({feld: bis})[feld]), (von, bis))

@@ -20,7 +20,7 @@ const tageWahl = (id, tage) => `<div class="tage-wahl" id="${id}" role="group" a
 const REGELN_FEHLER_FELD = [["Bundesland", "#r-bl"], ["Homeoffice", "#r-hm"], ["HO-Grenze", "#r-ho"], ["Arbeitstage", "#r-tage-Mo"], ["Urlaubstage", "#r-ut"],
   ["Zusatzurlaub (Tage", "#r-zt"], ["Zusatzurlaub", "#r-za"], ["Gleittage", "#r-gt"], ["Familientage", "#r-ft"], ["Faschingsdienstag", "#r-fa"], ["Wochenstunden", "#r-ws"],
   ["Erinnerung an Sicherung", "#r-zs"], ["Hinweis ab Plus", "#r-zg"], ["Hinweis ab Minus", "#r-zm"], ["Kappung der Gleitzeit: Stichtag", "#r-ks"], ["Kappung der Gleitzeit", "#r-kp"],
-  ["Grenze (Stunden)", "#r-kg"], ["Erste Kappung", "#r-ka"], ["Pausenregel", "#r-pa0"], ["Regelarbeitszeit", "#r-rb"], ["Tagesgrenze", "#r-tm"], ["Gültig ab", "#r-ab"], ["Datum", "#r-ab"], ["Stempeluhr", "#r-sm"]];
+  ["Grenze (Stunden)", "#r-kg"], ["Erste Kappung", "#r-ka"], ["Pausenregel", "#r-pa0"], ["Regelarbeitszeit", "#r-rb"], ["Tagesgrenze", "#r-tm"], ["Gehen vergessen nach", "#r-gm"], ["Gültig ab", "#r-ab"], ["Datum", "#r-ab"], ["Stempeluhr", "#r-sm"]];
 const KIND_KRANK_FEHLER_FELD = [["Kind krank (Tage", "#kk-max"], ["Kind krank", "#kk-dienst"]];
 const DIENST_FEHLER_FELD = [["Frist", "#dv-frist"], ["Rest nach", "#dv-ansparen"], ["Dienstverhältnis", "#dv-wahl"]];
 const FEIERTAG_FEHLER_FELD = [["Bitte ein Datum", "#ft-datum"], ["Am ", "#ft-datum"], ["Eigene Feiertage: Name", "#ft-name"], ["Eigene Feiertage", "#ft-datum"]];
@@ -160,10 +160,13 @@ function kappzeitTeil(k) {
   return `<h3 class="unter" id="kappzeit-regeln">Regelarbeitszeit und Tagesgrenze</h3>
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
     <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" data-zeit="uhr" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" data-zeit="uhr" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
-    <div class="zeile"${md("stempel")}><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
+    <div${md("stempel")}><div class="zeile"><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
+    <label for="r-gm">Gehen vergessen nach (Stunden)</label><input id="r-gm" data-zeit="stunden" inputmode="numeric" placeholder="09:55" value="${esc(hhmm(k.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE))}">
+      <p class="hinweis">So lange darf die Stempeluhr laufen, bevor die App „Gehen vergessen?“ fragt (ab Werk 09:55). Liegt die Dauer unter 10:00, fragt sie nach 10:00 ein letztes Mal; nach „Später“ steht der Hinweis nur noch unter „Zu tun“. Seit einem früheren Tag fragt sie immer.</p></div>
     <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
     <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || TAGESGRENZE_VORGABE)}">`;
 }
+const GEHEN_HINWEIS_VORGABE = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
 // Hinweis unter „Stempeluhr über Mitternacht erlauben“ (Entscheidung des Entwicklers vom 26.11.2026): mit Regelarbeitszeit kappt die App auch nachts ab deren Ende.
 const mitternachtKappText = ende => `Mit Regelarbeitszeit verfällt Zeit nach ${ende} Uhr als Kappzeit, auch über Mitternacht. Regelarbeitszeit anpassen oder abschalten.`;
@@ -176,11 +179,13 @@ function mitternachtKappHinweis() {
 }
 // Werte der Kappzeit für PUT /konfig (Uhrzeiten hh:mm prüft der Dienst).
 const kappzeitWerte = () => ({regelzeit_an: $("#r-rz").checked, regelzeit: [zeitNorm($("#r-rb").value), zeitNorm($("#r-re").value)],
-  tagesgrenze_an: $("#r-tg").checked, tagesgrenze_min: minuten(stundenNorm($("#r-tm").value)), gehen_hinweis_regelzeit: $("#r-gh").checked});
+  tagesgrenze_an: $("#r-tg").checked, tagesgrenze_min: minuten(stundenNorm($("#r-tm").value)), gehen_hinweis_regelzeit: $("#r-gh").checked,
+  gehen_hinweis_min: minuten(stundenNorm($("#r-gm").value))});
 // Trägt die Kappzeit der Regeln s in die Felder ein (Voreinstellung laden).
 function kappzeitFelder(s) {
   $("#r-rz").checked = s.regelzeit_an !== false; $("#r-rb").value = hhmm(s.regelzeit[0]); $("#r-re").value = hhmm(s.regelzeit[1]);
   $("#r-tg").checked = s.tagesgrenze_an !== false; $("#r-tm").value = hhmm(s.tagesgrenze_min); $("#r-gh").checked = s.gehen_hinweis_regelzeit !== false;
+  $("#r-gm").value = hhmm(s.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE);
 }
 // Werte des Formulars „Regeln“ für PUT /konfig und die Vorschau.
 function regelnFormWerte() {

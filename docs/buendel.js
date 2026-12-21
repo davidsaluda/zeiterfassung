@@ -1762,6 +1762,8 @@ async function stempelLaden() {
   stempelAnzeige();
 }
 const STEMPEL_VERGESSEN_S = 10 * 3600;
+const GEHEN_HINWEIS_VORGABE_MIN = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]: erste Frage 09:55, letzte um 10:00
+const gehenGrenzeS = () => (KONFIG.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE_MIN) * 60;
 function stempelFrueher() {
   const h = new Date(), d = stempelDaten;
   return !!(d && d.laeuft && d.start_datum && d.start_datum !== iso(h.getFullYear(), h.getMonth() + 1, h.getDate()));
@@ -2052,7 +2054,9 @@ const LETZTE_MINUTE = 23 * 60 + 59;
 const GEHEN_UM = "Gehen um", GEHEN_FEHLT = "Bitte eintragen, wann du gegangen bist.";
 let gehenGefragt = "";                                             // Beginn der Uhr, zu der seit dem Öffnen oder Zurückkehren schon gefragt wurde
 const sitzung = {l(k) { try { return sessionStorage.getItem(EIGEN + k) || ""; } catch (e) { return ""; } }, s(k, v) { try { sessionStorage.setItem(EIGEN + k, v); } catch (e) {} }};
-function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && (stempelFrueher() || stempelSekunden() > STEMPEL_VERGESSEN_S || nachRegelzeit()); }
+const gehenStufe = () => gehenGrenzeS() < STEMPEL_VERGESSEN_S && stempelSekunden() > STEMPEL_VERGESSEN_S ? 2 : 1;
+const gehenSchluessel = () => stempelDaten.start + "#" + gehenStufe();
+function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && (stempelFrueher() || stempelSekunden() > gehenGrenzeS() || nachRegelzeit()); }
 function regelzeitEnde() {
   const d = stempelDaten;
   if (!(d && d.laeuft) || stempelFrueher() || KONFIG.gehen_hinweis_regelzeit === false) return null;
@@ -2093,17 +2097,17 @@ async function gehenSoll() {
 async function gehenVergessenPruefen() {
   if (modulAn("stempel") && !(stempelDaten && stempelDaten.laeuft)) return pauseOffenPruefen();
   if (!modulAn("stempel") || !gehenVergessen() || $("#einrichtung") || hashTeile()[1] === "stempel") return;
-  const start = stempelDaten.start;
-  if (gehenGefragt === start || sitzung.l(GEHEN_SPAETER) === start) return;
+  const start = stempelDaten.start, schluessel = gehenSchluessel();
+  if (gehenGefragt === schluessel || sitzung.l(GEHEN_SPAETER) === schluessel) return;
   try { if ((DEMO || await api("GET", "/demo")).aktiv) return; } catch (e) { return; }
   const soll = await gehenSoll();
-  if (blattOffen() || !gehenVergessen() || stempelDaten.start !== start || gehenGefragt === start) return;   // währenddessen geöffnet oder gebucht
-  gehenGefragt = start;
+  if (blattOffen() || !gehenVergessen() || stempelDaten.start !== start || gehenGefragt === schluessel) return;   // währenddessen geöffnet oder gebucht
+  gehenGefragt = schluessel;
   gehenVergessenBlatt(soll);
 }
 let regelzeitPrueft = false;
 async function regelzeitPruefen() {
-  if (regelzeitPrueft || !nachRegelzeit() || blattOffen()) return;
+  if (regelzeitPrueft || !(nachRegelzeit() || gehenVergessen()) || blattOffen()) return;
   regelzeitPrueft = true;
   try { await gehenVergessenPruefen(); } finally { regelzeitPrueft = false; }
 }
@@ -2142,7 +2146,7 @@ function gehenVergessenBlatt(sollMin) {
     if (frueher) $("#gv-am").textContent = `(am ${gehenAm(e.target.value)})`;
   };
   $("#gv-buchen").onclick = gesperrt(() => gehenVergessenBuchen(d.art));
-  $("#gv-spaeter").onclick = () => { sitzung.s(GEHEN_SPAETER, d.start); blattZu(); };
+  $("#gv-spaeter").onclick = () => { sitzung.s(GEHEN_SPAETER, gehenGefragt); blattZu(); };
   $("#gv-mehr").onclick = () => stempelBlatt();
 }
 const KUERZEL = "ho_kuerzel", KUERZEL_AN = "an", KUERZEL_AUS = "aus";
@@ -5733,7 +5737,7 @@ const tageWahl = (id, tage) => `<div class="tage-wahl" id="${id}" role="group" a
 const REGELN_FEHLER_FELD = [["Bundesland", "#r-bl"], ["Homeoffice", "#r-hm"], ["HO-Grenze", "#r-ho"], ["Arbeitstage", "#r-tage-Mo"], ["Urlaubstage", "#r-ut"],
   ["Zusatzurlaub (Tage", "#r-zt"], ["Zusatzurlaub", "#r-za"], ["Gleittage", "#r-gt"], ["Familientage", "#r-ft"], ["Faschingsdienstag", "#r-fa"], ["Wochenstunden", "#r-ws"],
   ["Erinnerung an Sicherung", "#r-zs"], ["Hinweis ab Plus", "#r-zg"], ["Hinweis ab Minus", "#r-zm"], ["Kappung der Gleitzeit: Stichtag", "#r-ks"], ["Kappung der Gleitzeit", "#r-kp"],
-  ["Grenze (Stunden)", "#r-kg"], ["Erste Kappung", "#r-ka"], ["Pausenregel", "#r-pa0"], ["Regelarbeitszeit", "#r-rb"], ["Tagesgrenze", "#r-tm"], ["Gültig ab", "#r-ab"], ["Datum", "#r-ab"], ["Stempeluhr", "#r-sm"]];
+  ["Grenze (Stunden)", "#r-kg"], ["Erste Kappung", "#r-ka"], ["Pausenregel", "#r-pa0"], ["Regelarbeitszeit", "#r-rb"], ["Tagesgrenze", "#r-tm"], ["Gehen vergessen nach", "#r-gm"], ["Gültig ab", "#r-ab"], ["Datum", "#r-ab"], ["Stempeluhr", "#r-sm"]];
 const KIND_KRANK_FEHLER_FELD = [["Kind krank (Tage", "#kk-max"], ["Kind krank", "#kk-dienst"]];
 const DIENST_FEHLER_FELD = [["Frist", "#dv-frist"], ["Rest nach", "#dv-ansparen"], ["Dienstverhältnis", "#dv-wahl"]];
 const FEIERTAG_FEHLER_FELD = [["Bitte ein Datum", "#ft-datum"], ["Am ", "#ft-datum"], ["Eigene Feiertage: Name", "#ft-name"], ["Eigene Feiertage", "#ft-datum"]];
@@ -5850,10 +5854,13 @@ function kappzeitTeil(k) {
   return `<h3 class="unter" id="kappzeit-regeln">Regelarbeitszeit und Tagesgrenze</h3>
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
     <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" data-zeit="uhr" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" data-zeit="uhr" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
-    <div class="zeile"${md("stempel")}><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
+    <div${md("stempel")}><div class="zeile"><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
+    <label for="r-gm">Gehen vergessen nach (Stunden)</label><input id="r-gm" data-zeit="stunden" inputmode="numeric" placeholder="09:55" value="${esc(hhmm(k.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE))}">
+      <p class="hinweis">So lange darf die Stempeluhr laufen, bevor die App „Gehen vergessen?“ fragt (ab Werk 09:55). Liegt die Dauer unter 10:00, fragt sie nach 10:00 ein letztes Mal; nach „Später“ steht der Hinweis nur noch unter „Zu tun“. Seit einem früheren Tag fragt sie immer.</p></div>
     <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
     <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || TAGESGRENZE_VORGABE)}">`;
 }
+const GEHEN_HINWEIS_VORGABE = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
 const mitternachtKappText = ende => `Mit Regelarbeitszeit verfällt Zeit nach ${ende} Uhr als Kappzeit, auch über Mitternacht. Regelarbeitszeit anpassen oder abschalten.`;
 function mitternachtKappHinweis() {
@@ -5863,10 +5870,12 @@ function mitternachtKappHinweis() {
   h.textContent = mitternachtKappText($("#r-re").value);
 }
 const kappzeitWerte = () => ({regelzeit_an: $("#r-rz").checked, regelzeit: [zeitNorm($("#r-rb").value), zeitNorm($("#r-re").value)],
-  tagesgrenze_an: $("#r-tg").checked, tagesgrenze_min: minuten(stundenNorm($("#r-tm").value)), gehen_hinweis_regelzeit: $("#r-gh").checked});
+  tagesgrenze_an: $("#r-tg").checked, tagesgrenze_min: minuten(stundenNorm($("#r-tm").value)), gehen_hinweis_regelzeit: $("#r-gh").checked,
+  gehen_hinweis_min: minuten(stundenNorm($("#r-gm").value))});
 function kappzeitFelder(s) {
   $("#r-rz").checked = s.regelzeit_an !== false; $("#r-rb").value = hhmm(s.regelzeit[0]); $("#r-re").value = hhmm(s.regelzeit[1]);
   $("#r-tg").checked = s.tagesgrenze_an !== false; $("#r-tm").value = hhmm(s.tagesgrenze_min); $("#r-gh").checked = s.gehen_hinweis_regelzeit !== false;
+  $("#r-gm").value = hhmm(s.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE);
 }
 function regelnFormWerte() {
   const fa = $("#r-fa").value.trim();
@@ -7238,7 +7247,7 @@ const HILFE_TEXTE = {
   fehler_melden: {titel: "Wo melde ich Fehler (Android)?", weg: "", text: `Die Android-App kann ich nicht auf echten Geräten testen, nur im Emulator. Fehler, Probleme und Wünsche meldest du bitte als Issue: <a href="${ISSUES}" target="_blank" rel="noopener noreferrer">Issue auf GitHub melden</a>. Issues sind öffentlich, schreib dort bitte keine Zeiten und keine persönlichen Angaben hinein.`},
   buchen: {titel: "Wie buche ich meine Zeit?", weg: "[[monat]]{weg_monat}[[sonst]]{weg_woche}[[/]]", text: `[[stempel]]<p>Mit der <b>Stempeluhr</b>: Kommen beim Anfangen, Gehen am Ende.</p><ul><li>Am Handy stempelst du mit der Stempel-Taste unten, sonst mit „Kommen“ auf dem Live-Stand.</li>[[einort]]<li>„Kommen“ bucht sofort, mit Rückgängig.</li>[[sonst]]<li>„Kommen“ ist dort mit dem Ort vorbelegt, an dem du zuletzt gebucht hast.</li>[[/]]<li>Gebucht wird auf den Tag des Beginns. Über Mitternacht steht unten.</li></ul><p>Mehrere Einträge an einem Tag:</p><ul><li>Jedes Kommen und Gehen steht unter {weg_tag} einzeln mit Ort, von–bis und Dauer, auch auf deinen anderen Geräten.</li><li>Im Bearbeiten-Formular stehen sie als Blöcke („+ Block“).</li><li>Die Lücke dazwischen zählt auf die Pflichtpause an.</li><li>Der Monatsnachweis mit Beginn und Ende und die CSV haben je Block eine Zeile. Die letzte trägt die Tagessumme.</li></ul><p>Solange die Uhr läuft:</p><ul><li>Der heutige Tag unter {weg_tag} zählt sie in Ist und Saldo mit.</li><li>Die laufende Woche unter {weg_woche} zählt sie genauso mit.</li><li>Sie zählen so, wie „Gehen“ jetzt buchen würde, mit Pflichtpause und Kappzeit.</li><li>An freien Tagen zählt sie zum Freizeitkonto. Eine Uhr seit einem früheren Tag zählt erst nach „Gehen“.</li><li>Unter heute steht eine Zeile „läuft“. Ein Tipp darauf öffnet die Stempeluhr.</li></ul><p>Vergessenes trägst du im Kalender nach, auf einem leeren Tag mit „Für diesen Tag eintragen“. „Heute eintragen“ auf dem Live-Stand öffnet den heutigen Tag.</p>[[sonst]]Die Stempeluhr ist bei dir aus. Du trägst deine Zeit im Tag ein, auf einem leeren Tag mit „Für diesen Tag eintragen“. „Heute eintragen“ auf dem Live-Stand öffnet den heutigen Tag.[[/]]`},
   plus_taste: {titel: "Was macht die Stempel-Taste?", weg: "", text: `[[stempel]]<p>Am Handy steht die Stempel-Taste unten in der Mitte. Ihr Symbol zeigt, was als Nächstes kommt. Am Rechner stempelst du mit Kommen und Gehen in der Hauptkachel des Live-Stands.</p><ul>[[einort]]<li>Bei Kommen stempelt schon der erste Tipp, weil es bei dir nur einen Ort gibt.</li>[[sonst]]<li>Bei Kommen zeigt ein Tipp die Wahl Homeoffice oder Büro, der zweite stempelt.</li>[[/]]<li>Ohne Verbindung bucht danach „Mit 07:30 erneut versuchen“ mit der Uhrzeit deines ersten Tipps. Das geht nur am selben Tag.</li><li>Gehen bucht sofort aus. Der Knopf nennt die Uhrzeit von jetzt, etwa „Gehen (14:32)“.</li><li>Seit wann die Uhr läuft, steht in der Hauptkachel, etwa „Homeoffice seit 07:30“. Im Band oben steht kurz „HO seit 07:30“.</li><li>Die Pause kommt aus deiner Pausenregel ({pausenregel}).</li><li>Läuft die Uhr seit einem früheren Tag, öffnet die Taste das Blatt der Stempeluhr. Dort trägst du die echte Endzeit ein.</li><li>Nach einer Pause von heute macht die Taste <b>Weiter</b> wie die Hauptkachel.</li>[[einort]]<li>Kommen und Gehen in der Hauptkachel buchen genauso sofort, weil es nur einen Ort gibt.</li><li>Das Blatt der Stempeluhr (andere Zeit, Verwerfen) öffnet der Textknopf <b>Stempeluhr</b> daneben.</li>[[sonst]]<li>In der Hauptkachel öffnet „Gehen“ das Blatt der Stempeluhr. Die Stempel-Taste bucht sofort aus.</li>[[/]]<li>Bei laufender Uhr hat die Hauptkachel dazu einen Knopf <b>Pause</b>.</li></ul>[[sonst]]Am Handy steht die Stempel-Taste unten in der Mitte. Ihr Symbol zeigt, was als Nächstes kommt. Die Stempeluhr ist bei dir aus, darum öffnet die Taste „Heute eintragen“.[[/]]`},
-  gehen_vergessen: {titel: "Ich habe vergessen zu gehen", weg: "", text: `<p>Läuft die Stempeluhr noch von einem früheren Tag oder seit über 10 Stunden, fragt die App beim Öffnen nach. Dann trägst du ein, wann du gegangen bist.</p><ul><li>Nach dem Ende der Regelarbeitszeit (ab Werk 20:00) fragt sie auch bei offener App. Das gilt, wenn die Uhr vor diesem Ende begann.</li><li>Wer erst danach kommt, wird nicht gefragt. Die Zeit nach dem Ende zählt als Kappzeit.</li><li>Die Frage schaltest du unter {weg_einstellungen_arbeitszeit} ab.</li><li>Ohne die Einstellung „Stempeluhr über Mitternacht erlauben“ gilt als Ende höchstens 23:59 am Tag des Beginns.</li><li>Die Uhrzeit ist nach deinem Tagessoll vorbelegt.</li><li>„Später“ fragt erst beim nächsten Öffnen der App wieder.</li></ul>`},
+  gehen_vergessen: {titel: "Ich habe vergessen zu gehen", weg: "", text: `<p>Läuft die Stempeluhr noch von einem früheren Tag oder länger als 09:55 Stunden (einstellbar), fragt die App beim Öffnen nach. Dann trägst du ein, wann du gegangen bist.</p><ul><li>Die Dauer stellst du in den Einstellungen unter „Arbeitszeit“ ein („Gehen vergessen nach“). Liegt sie unter 10:00, fragt die App kurz nach 10:00 ein letztes Mal. Nach „Später“ erscheint der Hinweis nur noch unter „Zu tun“. Er verschwindet, sobald du Gehen buchst.</li><li>Nach dem Ende der Regelarbeitszeit (ab Werk 20:00) fragt sie auch bei offener App. Das gilt, wenn die Uhr vor diesem Ende begann.</li><li>Wer erst danach kommt, wird nicht gefragt. Die Zeit nach dem Ende zählt als Kappzeit.</li><li>Die Frage schaltest du unter {weg_einstellungen_arbeitszeit} ab.</li><li>Ohne die Einstellung „Stempeluhr über Mitternacht erlauben“ gilt als Ende höchstens 23:59 am Tag des Beginns.</li><li>Die Uhrzeit ist nach deinem Tagessoll vorbelegt.</li><li>„Später“ fragt erst beim nächsten Öffnen der App wieder.</li></ul>`},
   kurzbefehle: {titel: "Was machen die Kurzbefehle am App-Symbol (Android)?", weg: "", text: `<p>Drück lange auf das Symbol der App. Es erscheinen <b>Kommen Homeoffice</b>, <b>Kommen Büro</b>, <b>Gehen</b>, <b>Pause</b> und <b>Weiter</b>.</p><ul><li>Das geht ab Android 7.1. Manche Startbildschirme zeigen nur die ersten vier.</li><li>Ein Tipp stempelt wie die Stempel-Taste.</li><li>Passt der Kurzbefehl gerade nicht, bucht die App nichts und öffnet die Stempeluhr.</li></ul>`},
   gehen_meldung: {titel: "Erinnert mich das Handy, wenn ich das Gehen vergesse (Android)?", weg: "", text: `<p>Ja. Läuft die Stempeluhr nach dem Ende der Regelarbeitszeit (ab Werk 20:00), kommt die Benachrichtigung „Gehen vergessen?“. Das gilt, wenn die Uhr vor diesem Ende begonnen hat, auch bei geschlossener App.</p><ul><li>Ein Tipp öffnet die App zum Nachtragen.</li><li>Beim ersten Kommen fragt Android, ob die App Benachrichtigungen zeigen darf.</li><li>Aus geht sie mit dem Schalter unter {weg_einstellungen_arbeitszeit}.</li><li>Sie kommt auch nach einem Neustart des Handys.</li><li>Sie kommt nicht, wenn du auf einem anderen Gerät „Gehen“ gebucht hast.</li><li>Ist der Sync ohne Eingabe eingerichtet, synchronisiert die App dafür vorher kurz, auch wenn sie geschlossen war.</li><li>Nach „Beenden erzwingen“ in den Android-Einstellungen kommt sie erst wieder, wenn du die App einmal öffnest.</li></ul>`},
   laufende_uhr: {titel: "Warum lehnt die App einen Eintrag ab, der in die Zeit der laufenden Stempeluhr fällt?", weg: "", text: `<p>Ein Eintrag darf nicht in der Zeit liegen, in der die Uhr schon läuft. Sonst zählte die Zeit doppelt.</p><ul><li>Speichern, Import, Wiederherstellen aus dem Papierkorb und Rückgängig lehnen ihn deshalb ab.</li><li>Die Meldung heißt „überschneidet sich mit der laufenden Stempeluhr“. Deine Eingabe bleibt stehen.</li><li>Bringt das Synchronisieren so einen Tag oder eine dort gestartete Uhr von einem anderen Gerät, übernimmt die App ihn.</li><li>Sie meldet ihn dann unter <b>Zu tun</b> und in <b>Daten prüfen</b>.</li><li>Ändere dann den Tag, sonst lehnt <b>Gehen</b> die doppelte Zeit ab.</li><li>Nach dem Wiederherstellen aus einer Sicherung läuft keine Stempeluhr mehr. Eine Überschneidung kann es dann nicht geben.</li></ul>`},

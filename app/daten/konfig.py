@@ -75,6 +75,9 @@ STANDARD[MITTERNACHT_REGEL] = False
 # Gehen vergessen (Debugging 29.11.2026): Läuft die Uhr nach dem Ende der Regelarbeitszeit, fragt die App „Gehen vergessen?“ (stempeluhr.js nachRegelzeit); ab Werk an
 GEHEN_HINWEIS_REGELZEIT = "gehen_hinweis_regelzeit"
 STANDARD[GEHEN_HINWEIS_REGELZEIT] = True
+# Dauer, nach der die laufende Uhr als „Gehen vergessen?“ gilt (Minuten, einstellbar unter Einstellungen › Arbeitszeit; ab Werk 10 Stunden wie bisher)
+GEHEN_HINWEIS_MIN = "gehen_hinweis_min"
+STANDARD[GEHEN_HINWEIS_MIN] = 595
 # Pausenregel: [Zeit von Kommen bis Gehen länger als, Pause insgesamt] in Minuten, Stufen aufsteigend
 PAUSEN_STUFEN_MAX = 4
 # Kappzeit (Auftrag vom 25.11.2026, kern.regeln.tag_rechnen): Zeit außerhalb der Regelarbeitszeit [Beginn, Ende] (Minuten ab Mitternacht, Ende
@@ -100,7 +103,7 @@ MODULE_OHNE_SCHALTER = ("darstellung",)                      # bleibt gültig (a
 GRENZEN = {"urlaub_tage": (0, 60), "gleittage_max": (0, 60), "familientage_max": (0, 30), "ho_grenze": (1, 100),
            "zutun_sicherung_tage": (0, 365), "zutun_saldo_grenze": (0, 999), "kind_krank_max": (0, 70), "zutun_saldo_minus": (0, 999),
            "zusatzurlaub_tage": (0, 30)}   # ganze Zahlen: kleinster und größter Wert
-GRENZEN.update({"kappung_grenze_min": (0, 59_999), "kappung_ab_jahr": (1970, 2200), "tagesgrenze_min": (1, 1440)})   # Grenze höchstens 999:59 wie die Konten der Startwerte
+GRENZEN.update({"kappung_grenze_min": (0, 59_999), "kappung_ab_jahr": (1970, 2200), "tagesgrenze_min": (1, 1440), GEHEN_HINWEIS_MIN: (1, 1440)})   # Grenze höchstens 999:59 wie die Konten der Startwerte
 # Sichtbare Namen der Regeln für Fehlertexte (wie auf der Seite „Einstellungen“): Die Meldung geht an die Person, der interne Schlüssel sagt ihr nichts
 EINSTELLUNG_NAMEN = {"urlaub_tage": "Urlaubstage pro Jahr", "gleittage_max": "Gleittage pro Jahr", "familientage_max": "Familientage pro Jahr",
                      "ho_grenze": "HO-Grenze (% der Gesamtzeit)", "zutun_sicherung_tage": "Erinnerung an Sicherung nach … Tagen", "zutun_saldo_grenze": "Hinweis ab Plus (Stunden)",
@@ -108,8 +111,8 @@ EINSTELLUNG_NAMEN = {"urlaub_tage": "Urlaubstage pro Jahr", "gleittage_max": "Gl
                      "silvester_frei": "31.12. (Silvester) ist frei", "himmelfahrt_frei": "15.8. (Mariä Himmelfahrt) ist Feiertag", "resturlaub_ansparen": "Rest nach der Frist ansparen", "elternzeit_kuerzen": "Urlaub bei Elternzeit kürzen (§ 17 BEEG)", "fasching_std": "Faschingsdienstag", "wochenstunden": "Wochenstunden"}
 EINSTELLUNG_NAMEN.update({"kappung_grenze_min": "Grenze (Stunden)", "kappung_ab_jahr": "Erste Kappung im Jahr", "stempel_mitternacht": "Stempeluhr über Mitternacht erlauben",
                          "regelzeit_an": "Regelarbeitszeit", "tagesgrenze_an": "Tagesgrenze", "tagesgrenze_min": "Tagesgrenze (Stunden netto)",
-                         GEHEN_HINWEIS_REGELZEIT: "Nach der Regelarbeitszeit an Gehen erinnern"})
-GRENZEN_TEXT = {"kappung_grenze_min": "0 und 999:59", "tagesgrenze_min": "0:01 und 24:00"}             # Grenzen, die die Oberfläche anders schreibt als gespeichert (Minuten als Stunden)
+                         GEHEN_HINWEIS_REGELZEIT: "Nach der Regelarbeitszeit an Gehen erinnern", GEHEN_HINWEIS_MIN: "Gehen vergessen nach (Stunden)"})
+GRENZEN_TEXT = {"kappung_grenze_min": "0 und 999:59", "tagesgrenze_min": "0:01 und 24:00", GEHEN_HINWEIS_MIN: "0:01 und 24:00"}             # Grenzen, die die Oberfläche anders schreibt als gespeichert (Minuten als Stunden)
 SICHERUNG_TAGE = 60                                          # Erinnerung an die Sicherung (gelb) nach so vielen Tagen, wenn zutun_sicherung_tage 0 ist (alle Fassungen); 
 SICHERUNG_ROT_TAGE = 180                                     # ab so vielen Tagen (mindestens, sonst das Dreifache der Gelb-Grenze) ist die Erinnerung rot
 SICHERUNG_ROT_FAKTOR = 3

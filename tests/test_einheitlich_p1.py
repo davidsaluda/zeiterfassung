@@ -237,7 +237,7 @@ class LeerUndLaden(unittest.TestCase):
 # Felder der Karte „Regeln“ und der abgetrennten Karten mit festen Werten: so bleibt prüfbar, dass jedes Speichern nach dem Teilen der Karte dasselbe sendet.
 REGEL_FELDER = {"#r-bl": "BY", "#r-ha": True, "#r-sy": False, "#r-mh": True, "#r-ut": "30", "#r-za": "eigen", "#r-zt": "2", "#r-ek": True, "#r-ws": "40", "#r-fa": "4,5",
                 "#r-hm": "grenze", "#r-ho": "60", "#r-gt": "12", "#r-ft": "3", "#r-kp": "an", "#r-ks": "30.09.", "#r-kg": "40", "#r-ka": "2027",
-                "#r-rz": True, "#r-rb": "06:00", "#r-re": "20:00", "#r-tg": True, "#r-tm": "10:00", "#r-gh": True, "#r-zs": "14", "#r-zg": "20", "#r-zm": "10",
+                "#r-rz": True, "#r-rb": "06:00", "#r-re": "20:00", "#r-tg": True, "#r-tm": "10:00", "#r-gh": True, "#r-gm": "09:55", "#r-zs": "14", "#r-zg": "20", "#r-zm": "10",
                 "#r-sm": False, "#r-pa0": "06:00", "#r-pp0": "00:30", "#r-pa1": "09:00", "#r-pp1": "00:45", "#r-pa2": "", "#r-pp2": "", "#r-ab": "2026-07-01",
                 "#kk-dienst": "eigen", "#kk-max": "12", "#dv-wahl": "eigen", "#dv-frist": "30.06.", "#dv-ansparen": True, "#kp-ue": "5:30"}
 GESENDET_ERWARTET = {
@@ -245,7 +245,7 @@ GESENDET_ERWARTET = {
         "bundesland": "BY", "heiligabend_frei": True, "silvester_frei": False, "himmelfahrt_frei": True, "urlaub_tage": 30, "zusatzurlaub_art": "eigen",
         "zusatzurlaub_tage": 2, "elternzeit_kuerzen": True, "wochenstunden": "40", "arbeitstage": "Mo,Di,Mi", "fasching_std": "4,5", "ho_modus": "grenze", "ho_grenze": 60,
         "gleittage_max": 12, "familientage_max": 3, "gleitzeit_kappung": "an", "kappung_stichtag": "09-30", "kappung_grenze_min": 2400, "kappung_ab_jahr": 2027,
-        "regelzeit_an": True, "regelzeit": ["06:00", "20:00"], "tagesgrenze_an": True, "tagesgrenze_min": 600, "gehen_hinweis_regelzeit": True, "zutun_sicherung_tage": 14,
+        "regelzeit_an": True, "regelzeit": ["06:00", "20:00"], "tagesgrenze_an": True, "tagesgrenze_min": 600, "gehen_hinweis_regelzeit": True, "gehen_hinweis_min": 595, "zutun_sicherung_tage": 14,
         "zutun_saldo_grenze": 20, "zutun_saldo_minus": 10, "stempel_mitternacht": False, "pausen": [["06:00", "00:30"], ["09:00", "00:45"]]}}]],
     "kindKrankSpeichern": [["PUT", "/konfig", {"modus": "ab_datum_folgend", "ab": "2026-01-01", "werte": {"kind_krank_dienst": "eigen", "kind_krank_max": 12}}]],
     "dienstverhaeltnisSpeichern": [["PUT", "/konfig", {"modus": "ab_datum_folgend", "ab": "2026-01-01", "werte": {

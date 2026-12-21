@@ -1,6 +1,6 @@
 # Zeiterfassung als Android-App (iPhone und iPad: Web-App)
 
-Version 20261221.1526 (Android mit Python 3.15).
+Version 20261221.2016 (Android mit Python 3.15).
 
 | Plattform | Stand | Beleg |
 |-----------|-------|-------|

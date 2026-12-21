@@ -144,6 +144,8 @@ GEWOLLT_NEUE_REGELN = {**dict.fromkeys(("zusatzurlaub_art", "zusatzurlaub_tage")
                                        "regeln.KAPPZEIT_AB, wandern im Satz „konfig“; ältere Geräte überspringen sie und reichen sie weiter"),
                        "gehen_hinweis_regelzeit": "Gehen vergessen nach der Regelarbeitszeit (Debugging 29.11.2026): neue Regel ab Werk an, nur ein Hinweis "
                                                   "der Oberfläche, wandert im Satz „konfig“; ältere Geräte überspringen sie und reichen sie weiter",
+                       "gehen_hinweis_min": "Gehen vergessen nach … (21.12.2026): neue Regel ab Werk 09:55, nur ein Hinweis der Oberfläche, wandert im Satz „konfig“; "
+                                            "ältere Geräte überspringen sie und reichen sie weiter",
                        "elternzeit_kuerzen": "Kürzung bei Elternzeit (Debugging 29.11.2026): neue Regel ab Werk aus, rechnet also wie bisher; wandert im Satz "
                                              "„konfig“ (Sync-Format 9)",
                        "elternzeit_kuerzung": "Kürzung bei Elternzeit (Debugging 29.11.2026): Urlaubsstand nennt die Kürzung, ohne Regel 0",

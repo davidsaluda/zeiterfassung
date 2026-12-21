@@ -106,6 +106,9 @@ async function stempelLaden() {
 // Läuft die Zeit seit einem früheren Tag, nennt die Anzeige den Tag (gebucht wird auf den Tag des Beginns).
 // Sind es dann schon mehr als 10 Stunden, wurde „Gehen“ vergessen: Das Ende wird nicht mit „jetzt“ vorbelegt.
 const STEMPEL_VERGESSEN_S = 10 * 3600;
+const GEHEN_HINWEIS_VORGABE_MIN = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]: erste Frage 09:55, letzte um 10:00
+// Dauer in Sekunden, ab der „Gehen“ als vergessen gilt: Regel gehen_hinweis_min (Einstellungen › Arbeitszeit), sonst die Vorgabe von 09:55 Stunden.
+const gehenGrenzeS = () => (KONFIG.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE_MIN) * 60;
 // Läuft die Stempeluhr seit einem früheren Tag?
 function stempelFrueher() {
   const h = new Date(), d = stempelDaten;
@@ -493,8 +496,13 @@ const GEHEN_UM = "Gehen um", GEHEN_FEHLT = "Bitte eintragen, wann du gegangen bi
 let gehenGefragt = "";                                             // Beginn der Uhr, zu der seit dem Öffnen oder Zurückkehren schon gefragt wurde
 // „Später“ gilt nur bis zum Schließen der App und nur auf diesem Gerät: Sitzungsspeicher statt localStorage, wird nicht synchronisiert.
 const sitzung = {l(k) { try { return sessionStorage.getItem(EIGEN + k) || ""; } catch (e) { return ""; } }, s(k, v) { try { sessionStorage.setItem(EIGEN + k, v); } catch (e) {} }};
-// Wurde „Gehen“ vergessen? Die Uhr läuft seit einem früheren Tag oder seit über 10 Stunden (genau 10 Stunden noch nicht).
-function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && (stempelFrueher() || stempelSekunden() > STEMPEL_VERGESSEN_S || nachRegelzeit()); }
+// Stufe der Rückfrage: 2, wenn die Dauer unter 10 Stunden eingestellt ist (ab Werk 09:55) und die Uhr nun darüber läuft (die letzte Frage, gleich nach
+// 10:00), sonst 1. „Später“ gilt je Stufe; nach „Später“ in Stufe 2 fragt die App nicht mehr, „Zu tun“ zeigt die laufende Uhr weiter.
+const gehenStufe = () => gehenGrenzeS() < STEMPEL_VERGESSEN_S && stempelSekunden() > STEMPEL_VERGESSEN_S ? 2 : 1;
+// Schlüssel für gehenGefragt und „Später“: Beginn der Uhr und Stufe.
+const gehenSchluessel = () => stempelDaten.start + "#" + gehenStufe();
+// Wurde „Gehen“ vergessen? Die Uhr läuft seit einem früheren Tag oder seit länger als die eingestellte Dauer (ab Werk 09:55, genau die Dauer noch nicht).
+function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && (stempelFrueher() || stempelSekunden() > gehenGrenzeS() || nachRegelzeit()); }
 // Ende der Regelarbeitszeit (Minute des Tages, ab Werk 20:00) für die heute gestartete Uhr, an das die App erinnert; null ohne laufende Uhr, bei einem
 // früheren Tag, mit abgeschalteter Regelarbeitszeit, vor KAPPZEIT_AB, ohne Haken „Nach der Regelarbeitszeit an Gehen erinnern“ oder wenn die Uhr erst
 // am Ende oder danach begann (dann fragte die App sonst gleich nach dem Kommen, ob Gehen vergessen wurde).
@@ -553,19 +561,19 @@ async function gehenSoll() {
 async function gehenVergessenPruefen() {
   if (modulAn("stempel") && !(stempelDaten && stempelDaten.laeuft)) return pauseOffenPruefen();
   if (!modulAn("stempel") || !gehenVergessen() || $("#einrichtung") || hashTeile()[1] === "stempel") return;
-  const start = stempelDaten.start;
-  if (gehenGefragt === start || sitzung.l(GEHEN_SPAETER) === start) return;
+  const start = stempelDaten.start, schluessel = gehenSchluessel();
+  if (gehenGefragt === schluessel || sitzung.l(GEHEN_SPAETER) === schluessel) return;
   try { if ((DEMO || await api("GET", "/demo")).aktiv) return; } catch (e) { return; }
   const soll = await gehenSoll();
-  if (blattOffen() || !gehenVergessen() || stempelDaten.start !== start || gehenGefragt === start) return;   // währenddessen geöffnet oder gebucht
-  gehenGefragt = start;
+  if (blattOffen() || !gehenVergessen() || stempelDaten.start !== start || gehenGefragt === schluessel) return;   // währenddessen geöffnet oder gebucht
+  gehenGefragt = schluessel;
   gehenVergessenBlatt(soll);
 }
 let regelzeitPrueft = false;
 // Sekundentakt bei offener App: Läuft die Uhr nach dem Ende der Regelarbeitszeit, fragen, sobald es geht (nicht auf der Seite Stempeluhr, nicht über
 // einem Blatt). Einmal je Uhr sichert gehenGefragt; die Sperre verhindert nur, dass der Takt eine zweite Prüfung startet, solange die erste wartet.
 async function regelzeitPruefen() {
-  if (regelzeitPrueft || !nachRegelzeit() || blattOffen()) return;
+  if (regelzeitPrueft || !(nachRegelzeit() || gehenVergessen()) || blattOffen()) return;
   regelzeitPrueft = true;
   try { await gehenVergessenPruefen(); } finally { regelzeitPrueft = false; }
 }
@@ -617,7 +625,7 @@ function gehenVergessenBlatt(sollMin) {
     if (frueher) $("#gv-am").textContent = `(am ${gehenAm(e.target.value)})`;
   };
   $("#gv-buchen").onclick = gesperrt(() => gehenVergessenBuchen(d.art));
-  $("#gv-spaeter").onclick = () => { sitzung.s(GEHEN_SPAETER, d.start); blattZu(); };
+  $("#gv-spaeter").onclick = () => { sitzung.s(GEHEN_SPAETER, gehenGefragt); blattZu(); };
   $("#gv-mehr").onclick = () => stempelBlatt();
 }
 // ---- Tastenkürzel am Rechner (Debugging 29.11.2026): K, G, P öffnen die Stempeluhr wie ein Klick auf die Karte Heute, ? zeigt die Liste der Tastenkürzel.

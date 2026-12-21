@@ -87,7 +87,7 @@ class GehenNachRegelzeitGegen(unittest.TestCase):
 
     def lauf(self, aufruf, start_text, sekunden, konfig_js="{}", laeuft=True):
         """Führt aufruf mit node aus (Funktionen aus app.js, Uhr mit Beginn heute). Rückgabe: Wert des Aufrufs."""
-        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "iso", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "STEMPEL_VERGESSEN_S", "stempelFrueher",
+        teile = [js_auszug(lesen("app.js"), n) for n in ("pad", "iso", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "STEMPEL_VERGESSEN_S", "GEHEN_HINWEIS_VORGABE_MIN", "gehenGrenzeS", "gehenStufe", "gehenSchluessel", "stempelFrueher",
                                                           "stempelSekunden", "nachRegelzeit", "gehenVergessen")]
         prog = "\n".join([f"Date.now = () => {self.JETZT_MS};", f"let KONFIG = {konfig_js};", *teile,
                           f"""const h = new Date();
