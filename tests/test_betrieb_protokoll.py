@@ -24,6 +24,7 @@ import anmeldedienst  # noqa: E402
 from daten import protokoll, sync  # noqa: E402
 from routen import routen_ablage  # noqa: E402
 from routen.eingabe import Fehler  # noqa: E402
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 KEIN_SYNC = ((0, None), None)                                # Rückgabe von sync.automatik_schritt, wenn nichts fällig war
 APP_DATEIEN = ("server.py", "desktop.py", os.path.join("daten", "sync.py"), os.path.join("daten", "db.py"),
@@ -292,7 +293,7 @@ class NotdiensteGleich(unittest.TestCase):
     def antwort(self, klasse, methode: str, koerper: bytes = b"") -> tuple:
         """Status, Köpfe (ohne erlaubte Unterschiede) und Körper einer Anfrage an einen Notdienst auf einem freien Anschluss."""
         httpd = server.Dienst(("127.0.0.1", 0), klasse)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         try:
             v = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
             v.request(methode, "/health", body=koerper or None)

@@ -192,12 +192,13 @@ def eintrag_stand(db, heute, stand, kennung):
 def nur_ho_bis(heute: date, buero_vor_monat: bool = False) -> Db:
     """Datenbank mit 8:00 an jedem Werktag vom 2.1. bis gestern: im Monat von heute nur Homeoffice, davor Homeoffice oder Büro."""
     db = frisch()
-    d = date(heute.year, 1, 2)
-    while d < heute:
+    zeilen = []
+    for n in range((heute - date(heute.year, 1, 2)).days):
+        d = date(heute.year, 1, 2) + timedelta(days=n)
         if d.weekday() < 5:
             ho = 0 if buero_vor_monat and d.month != heute.month else 480
-            db.tag_setzen(d, ho, 480 - ho, "", "")
-        d += timedelta(days=1)
+            zeilen.append((d, ho, 480 - ho, "", ""))
+    db.tage_setzen(zeilen)                                      # eine Transaktion statt je Tag eine (fsync)
     return db
 
 

@@ -629,11 +629,14 @@ def _fehler_kennung(e) -> str:
 
 def _lesen_mit_frist(antwort, warten: float) -> bytes:
     """Liest eine Antwort (höchstens MAX_KLAR Byte) in Stücken. OSError, wenn das länger als GESAMT_WARTEN Wartezeiten dauert:
-    Eine Gegenstelle, die nur ab und zu ein Byte schickt, soll das Synchronisieren und die Automatik nicht beliebig lange festhalten."""
+    Eine Gegenstelle, die nur ab und zu ein Byte schickt, soll das Synchronisieren und die Automatik nicht beliebig lange festhalten.
+    Endet die Antwort vor der angekündigten Länge, ist das ein OSError (abgebrochen), keine kurze Datei, die als „ungültig“ gilt."""
     frist, teile, laenge = time.monotonic() + GESAMT_WARTEN * warten, [], 0
     while laenge < MAX_KLAR:
         teil = antwort.read1(min(LESE_STUECK, MAX_KLAR - laenge))
         if not teil:
+            if getattr(antwort, "length", None):            # http.client: noch erwartete Byte, die Gegenstelle hat vorher aufgelegt
+                raise OSError(errno.ECONNRESET, "Die Übertragung wurde abgebrochen")
             break
         teile.append(teil)
         laenge += len(teil)
@@ -1160,13 +1163,15 @@ def wiederherstellen(db, daten_ordner: str, roh: bytes, passwort: str = None) ->
 # ---- Automatik
 
 def faellig(g: dict, jetzt: datetime, geaendert: bool) -> bool:
-    """Ist jetzt eine automatische Sicherung dran? geaendert: Seit dem letzten Blick wurde etwas gespeichert."""
+    """Ist jetzt eine automatische Sicherung dran? geaendert: Seit dem letzten Blick wurde etwas gespeichert.
+    Liegt die letzte Zeit in der Zukunft (die Uhr ging falsch und wurde korrigiert), ist sie dran."""
     if not g["auto"] or not g["schluessel"]:
         return False
     letzte = g["letzte"]
     if letzte and not letzte.get("ok"):                     # nach einem Fehler: in Abständen wieder versuchen
-        return jetzt - datetime.fromisoformat(letzte["zeit"]) >= NEUER_VERSUCH
-    if not g["geprueft"]:
+        vor = jetzt - datetime.fromisoformat(letzte["zeit"])
+        return vor >= NEUER_VERSUCH or vor < timedelta(0)   # Zeit in der Zukunft (Uhr zurückgestellt): sofort wieder, nicht bis zur falschen Zeit warten
+    if not g["geprueft"] or datetime.fromisoformat(g["geprueft"]) > jetzt:
         return True
     if g["rhythmus"] == "aenderung":
         return geaendert

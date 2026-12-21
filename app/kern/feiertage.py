@@ -123,6 +123,7 @@ def _feste_gesetzliche(werte: dict, jahr: int) -> dict:
     bl, aus, je_jahr = werte["bundesland"], set(werte.get("feiertage_aus", ())), []
     for j in (jahr, jahr + 1):
         tage = dict(_feiertage(j, bl))
+        tage[date(j, 5, 1)] = "Tag der Arbeit"                 # fällt Himmelfahrt darauf (2008, 2160), bleibt der feste Feiertag benannt
         if werte.get("himmelfahrt_frei") and bl == "BY":
             tage[date(j, 8, 15)] = "Mariä Himmelfahrt"
         je_jahr.append({f"{d:%m-%d}": n for d, n in tage.items() if n not in aus})

@@ -4,6 +4,7 @@ Datum, Jahr, Zahl und Text, dazu der Merker NICHT_ZUSTAENDIG. Enthält keine Rou
 import base64
 import binascii
 import os
+import re
 import threading
 from datetime import date
 
@@ -22,6 +23,9 @@ NUR_AM_RECHNER = "Das stellst du am Rechner ein, in der App dort."     # Meldung
 NICHT_ADMIN = "Das darf nur ein Admin."                                  # Server: Update-Prüfung schalten
 
 
+DATUM_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")   # nur ASCII-Ziffern
+
+
 class Fehler(Exception):
     """Eingabefehler mit Status (Vorgabe 400); der Text geht als Meldung an die Person. kennung: feste Kennung neben dem Text („kennung“ in der
     Antwort), an der ein Gerät den Fall erkennt, ohne den Wortlaut zu vergleichen (leer: keine). zusatz: weitere Felder der Antwort, nur geprüfte
@@ -33,9 +37,12 @@ class Fehler(Exception):
 
 
 def _datum(text):
-    """Wandelt JJJJ-MM-TT in ein Datum; Fehler 400 bei falschem Format oder Jahr außerhalb des erlaubten Bereichs."""
+    """Wandelt JJJJ-MM-TT in ein Datum; Fehler 400 bei falschem Format (auch 20260101, Wochendatum oder eine Zahl: fromisoformat nähme sie an,
+    die Meldung verspricht JJJJ-MM-TT) oder Jahr außerhalb des erlaubten Bereichs."""
     try:
-        d = date.fromisoformat(str(text))
+        if not isinstance(text, str) or not DATUM_FORM.fullmatch(text):
+            raise ValueError
+        d = date.fromisoformat(text)
     except ValueError:
         raise Fehler("Ungültiges Datum (erwartet JJJJ-MM-TT)")
     if not JAHR_MIN <= d.year <= JAHR_MAX:

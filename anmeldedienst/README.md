@@ -25,7 +25,7 @@ Stand 16.12.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   - Datenordner, Anschluss des Dienstes, auf Wunsch ein interner Anschluss ohne Anmeldung (`intern`),
   - Passwort als PBKDF2-SHA256 (600 000 Runden, eigenes Salz), kein Klartext. Oder `passwort_offen`: Das Passwort legt die Person beim ersten Anmelden fest.
     Nach Zurücksetzen oder Wiederherstellen steht dazu `einmal_hash`, der sha256 des Einmal-Codes (nie der Code selbst), und `einmal_bis`, das Ende seiner Frist (72 Stunden, `CODE_DAUER`).
-  - `admin: true` für Admins, `gesperrt: true` für gesperrte Personen (ihr Dienst läuft nicht).
+  - `admin: true` für Admins, `gesperrt: true` für gesperrte Personen (ihr Dienst läuft nicht; seit 21.12.2026 entwertet das Sperren auch offene Links aus Mails, also „Passwort vergessen“ und „neue Adresse“).
 - Höchstens 20 Personen.
 
 ## Anmelden, neu anlegen, abmelden
@@ -111,7 +111,7 @@ Stand 16.12.2026. Die App unter `app/` bleibt unverändert. Der Anmeldedienst wi
   - `X-Zeiterfassung-Mail`: E-Mail-Adresse zum Anmelden, URL-codiert, nur wenn gesetzt,
   - `X-Zeiterfassung-Admin: 1`, nur wenn die Person Admin ist.
 - Ohne Sitzung gibt es nur `/`, `/anmelden`, `/neu`, `/abmelden`, `/anmeldedienst.css`, `/health` und `POST /anmeldedienst/geraet`, mit E-Mail-Versand dazu `/passwort-vergessen`, `/zuruecksetzen` und `/bestaetigen` (siehe E-Mail). API-Aufrufe bekommen 401, Seiten eine Umleitung auf `/anmelden`.
-  Ausnahme: die Ablage des Abgleichs mit einem Geräte-Schlüssel (siehe Geräte).
+  Ausnahme: die Ablage des Synchronisierens mit einem Geräte-Schlüssel (siehe Geräte).
 - Jede 401 des Anmeldedienstes trägt `X-Zeiterfassung-Anmeldedienst` mit dem Wert `anmeldung` (keine oder ungültige Sitzung)
   bzw. `geraet-ungueltig` (Geräte-Schlüssel auf der Ablage ungültig).
 - Abmelden: `POST /abmelden` per fetch mit JSON antwortet `{"ok": true}`, als Formular leitet es zur Anmeldung um. Die Seite `/abmelden` hat einen Knopf dafür.
@@ -328,7 +328,7 @@ bekommt 413; den ungelesenen Rest liest der Anmeldedienst danach höchstens 1 s 
    Der interne Anschluss bleibt auf 127.0.0.1:8099. Eine Person bekommt ihn nur, wenn ein Admin sie mit `person-anlegen <name> … --intern 8099` einträgt
    (siehe Befehle); wer sich über „Neu anlegen“ anlegt, hat keinen. Nicht gebraucht: die Zeile `127.0.0.1:8099:8099` löschen. `ANMELDEDIENST_PROXY` auf die Adresse setzen, von der der Proxy den Anmeldedienst erreicht.
    Wer den internen Port nutzt: in der `.env` `ANMELDEDIENST_INTERN_TOKEN=<langer Zufallswert>` eintragen und denselben Wert in der Hausautomation als Kopf `Authorization: Bearer <Token>` senden. Ohne Token bleibt der Port zu (401).
-5. Geräte, die diesen Server als Server-Adresse für den Abgleich eintragen: in der App unter Synchronisieren in der Kachel „Eigener Server als Speicherort“ Benutzername oder E-Mail und
+5. Geräte, die diesen Server als Server-Adresse zum Synchronisieren eintragen: in der App unter Synchronisieren in der Kachel „Eigener Server als Speicherort“ Benutzername oder E-Mail und
    Passwort eintragen. Das Gerät meldet sich damit einmal an und gleicht danach mit seinem Geräte-Schlüssel ab (siehe Geräte). Ohne Anmeldung
    bekommt `/api/ablage` 401 und die App zeigt „Der Server verlangt eine Anmeldung“.
 6. Im Browser „Abmelden“ im Menü der App und „Neu anlegen“ ausprobieren.

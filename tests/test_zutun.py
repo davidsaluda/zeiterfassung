@@ -26,11 +26,7 @@ def ids(eintraege):
 
 def arbeit(db, von: date, bis: date, ho=0, dst=480):
     """Trägt an jedem Werktag von bis bis einen Arbeitstag ein (auch Feiertage, das stört die Prüfung nicht)."""
-    d = von
-    while d <= bis:
-        if d.weekday() < 5:
-            db.tag_setzen(d, ho, dst, "", "")
-        d += timedelta(days=1)
+    db.tage_setzen([(d, ho, dst, "", "") for d in (von + timedelta(days=n) for n in range((bis - von).days + 1)) if d.weekday() < 5])   # eine Transaktion statt je Tag eine (fsync)
 
 
 def heute_fest(test, heute: date):

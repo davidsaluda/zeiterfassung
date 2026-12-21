@@ -22,6 +22,7 @@ from daten.db import Db  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 from tests.speicherziel import TestZiel  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 PW = "Testpasswort-2033"
 T0 = datetime(2033, 5, 2, 9, 0, 0)
@@ -195,7 +196,7 @@ class RouteWebApp(unittest.TestCase):
         sicherung.passwort_setzen(self.t, PW)
         sicherung.geraet_aendern(self.t, abgleich_auto=True, github_repo="konto/repo", github_token="test-token")
         self.httpd, self.db = server.erstellen(self.t, 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

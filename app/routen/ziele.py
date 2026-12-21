@@ -25,7 +25,8 @@ ABLAGE_GESAMT = sicherung.MAX_KLAR
 # genügen: Jedes Gerät legt nur beim ersten Mal und nach dem Entfernen unter einem freien Namen ab.
 ERSTE_NACHWEISE = "erste-nachweise.json"
 ERSTE_NACHWEISE_MAX = 1000
-ADRESSE = re.compile(r"https?://[A-Za-z0-9.\-]+(:\d{1,5})?/?")  # Adresse des eigenen Servers für den Sync (Desktop)
+# Adresse des eigenen Servers für den Sync (Desktop); Port nur mit ASCII-Ziffern (\d nähme auch „８０“) und 1 bis 65535
+ADRESSE = re.compile(r"https?://[A-Za-z0-9.\-]+(?::(?!0)(?:[0-5]?[0-9]{1,4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?/?")
 ANMELDE_MAX = 200                                         # längster Benutzername für die Anmeldung am Anmeldedienst
 # Zufallszahl der Liste für den Lese-Nachweis (seit 10.12.2026, S2): ohne Speicher, mit Zeit und Prüfwert aus einem Geheimnis je Start.
 # So kann keine Flut von Listen-Abrufen die Zufallszahl eines echten Geräts verdrängen. Nach einem Neustart holt das Gerät einfach eine neue Liste.

@@ -107,11 +107,13 @@ class SyncTeil:
             liste = [{f: r[f] for f in ABSCHNITT_FELDER} for r in c.execute("SELECT * FROM abschnitt ORDER BY von, bis, id")]
             if liste or ABSCHNITTE in staende:
                 werte[ABSCHNITTE] = {"liste": liste}
-        saetze = {}
+        saetze, gelesen = {}, {}                           # gelesen: Fassungstext -> Wörterbuch; viele Einträge tragen dieselbe Fassung
         for k in set(werte) | set(staende):
             s, wert = staende.get(k), werte.get(k)
+            if s and s["fassung"] not in gelesen:
+                gelesen[s["fassung"]] = json.loads(s["fassung"])
             saetze[k] = {"wert": wert, "zeit": s["zeit"] if s else "", "geraet": s["geraet"] if s else "",
-                         "fassung": json.loads(s["fassung"]) if s else {ALT: 1}, "geloescht": wert is None}
+                         "fassung": dict(gelesen[s["fassung"]]) if s else {ALT: 1}, "geloescht": wert is None}   # Kopie: jeder Eintrag darf seine ändern
         return saetze
 
     def saetze_schreiben(self, saetze: dict) -> None:

@@ -477,5 +477,24 @@ class PapierkorbMeldungAnDerZeile(unittest.TestCase):
         self.assertNotIn('class="zeile"', html[zeile:fehler], "Zwischen Zeile und Meldung steht eine andere Zeile")
         self.assertIn('role="alert">20.11.2026: Der Tag ist inzwischen neu belegt.', html)
 
+
+@unittest.skipUnless(shutil.which("node"), "node fehlt")
+class PapierkorbLoeschenFehler(unittest.TestCase):
+    """Scheitert „Endgültig löschen“, steht die Meldung mit Datum unter der Zeile (nicht „undefined“ und nicht als sichtbarer HTML-Text)."""
+
+    def test_fehler_beim_endgueltigen_loeschen_unter_der_zeile(self):
+        """Der Dienst lehnt ab: Die Meldung steht einmal, mit Datum, unter der Zeile des Eintrags."""
+        from tests.testhilfen import node_json
+        from webtext import block, lesen
+        js = lesen("seiten/sicherung.js")
+        teile = [block(js, k) for k in ("async function papierkorbLaden(", "function papierkorbZeile(", "async function papierkorbLoeschen(")]
+        echte_meldung = [z for z in lesen("darstellung.js").splitlines() if re.match(MELDUNG_ZEILEN, z)]
+        prog = PAPIERKORB_ATTRAPPE + "const frage = async () => true, PAPIERKORB_LOESCHEN_FRAGE = \"{datum}\", PAPIERKORB_LOESCHEN_JA = \"ja\", PAPIERKORB_GELOESCHT = \"weg {datum}\";\n" + "\n".join(echte_meldung + teile) + """
+(async () => { await papierkorbLoeschen(6, "2026-11-20", {}); await new Promise(r => setTimeout(r, 0)); console.log(JSON.stringify(box.innerHTML)); })();"""
+        html = node_json(prog)
+        self.assertIn('role="alert">20.11.2026: Der Tag ist inzwischen neu belegt.', html)
+        self.assertNotIn("undefined", html)
+        self.assertNotIn("&lt;div", html)
+
 if __name__ == "__main__":
     unittest.main()

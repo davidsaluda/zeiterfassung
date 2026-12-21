@@ -17,6 +17,7 @@ import unittest
 
 WURZEL = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WURZEL / "tests"))
+import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, stile  # noqa: E402
 
@@ -156,9 +157,7 @@ document.getElementById("buehne").innerHTML = ""; document.getElementById("aus")
         with tempfile.TemporaryDirectory(prefix="gegen-barriere-", ignore_cleanup_errors=True) as ordner:
             datei = pathlib.Path(ordner, "probe.html")
             datei.write_text(seite, encoding="utf-8")
-            aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil",
-                                  "--allow-file-access-from-files", "--window-size=1280,900", "--virtual-time-budget=3000", "--dump-dom", datei.as_uri()],
-                                 capture_output=True, text=True, encoding="utf-8", timeout=120)
+            aus = chrome_lauf.dump_dom(BROWSER, datei.as_uri(), ordner, "--allow-file-access-from-files", "--window-size=1280,900", "--virtual-time-budget=3000", timeout=120)
         treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
         assert treffer and treffer.group(1).strip(), aus.stderr[-800:]
         _ERGEBNIS = json.loads(html.unescape(treffer.group(1)))

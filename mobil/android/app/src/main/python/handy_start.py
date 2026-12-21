@@ -91,11 +91,15 @@ def _starten(daten, web, wolke, art, uebertragen, plattform, zugang) -> int:
 
     _zustand.update(wolke=wolke, art=art)
     httpd, db = _dienst_erstellen(server, daten, zugang)
-    httpd.RequestHandlerClass._ziel = lambda self: ziel()
-    from routen.ziele import ordner_bestand_umstellen
-    ordner_bestand_umstellen(daten, wolke)
-    server.tagessicherung(db, daten)
-    _update_melden(daten)
+    try:
+        httpd.RequestHandlerClass._ziel = lambda self: ziel()
+        from routen.ziele import ordner_bestand_umstellen
+        ordner_bestand_umstellen(daten, wolke)
+        server.tagessicherung(db, daten)
+        _update_melden(daten)
+    except BaseException:                                   # Port freigeben: „Erneut versuchen“ bindet sonst neben dem toten Dienst einen anderen Port (anderer Ursprung)
+        httpd.server_close()
+        raise
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     threading.Thread(target=server._lokale_automatik, args=(db, daten, threading.Event(), 60.0, ziel), daemon=True).start()
     _zustand.update(port=httpd.server_address[1], geraet=db.geraet, zugang=zugang, db=db, daten=daten)
@@ -113,14 +117,10 @@ def _update_melden(daten: str) -> None:
 
 
 def _dienst_erstellen(server, daten: str, zugang: str):
-    """Erstellt den Dienst auf 127.0.0.1, zuerst auf HANDY_ANSCHLUSS; ist der belegt (OSError, etwa durch eine andere App), auf einem freien Port.
-    -> (httpd, db) wie server.erstellen."""
-    for port in (HANDY_ANSCHLUSS, 0):
-        try:
-            return server.erstellen(daten, port, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang)
-        except OSError:
-            if port == 0:
-                raise
+    """Erstellt den Dienst auf 127.0.0.1, zuerst auf HANDY_ANSCHLUSS; ist der belegt (etwa durch eine andere App), auf einem freien Port
+    (server.erstellen öffnet die Datenbank dabei nur einmal). -> (httpd, db) wie server.erstellen."""
+    # ausweichen positionell, wie am Desktop: Attrappen von server.erstellen in den Tests nehmen nur *a
+    return server.erstellen(daten, HANDY_ANSCHLUSS, "127.0.0.1", "127.0.0.1:{port},localhost:{port}", zugang, True)
 
 
 def ziel_setzen(wolke: str, art: str, erstwahl: bool = False) -> None:
@@ -215,7 +215,8 @@ def update_pfad(beim_start: bool = False) -> str:
     from daten import sicherung, update
     pfad = update.paket_pfad(daten)
     g = sicherung.geraet_lesen(daten)
-    if not pfad or (beim_start and g.get("update_abgelehnt") == g["update_bereit"].get("version")):
+    # update_bereit kann zwischen beiden Lesungen geleert worden sein (Laden im Hintergrund): dann gilt keine Ablehnung, aber beim Start auch kein Paket
+    if not pfad or (beim_start and (not g.get("update_bereit") or g.get("update_abgelehnt") == g["update_bereit"].get("version"))):
         return ""
     return pfad
 

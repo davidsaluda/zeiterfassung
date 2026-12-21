@@ -23,7 +23,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from test_ui_zeit import STUBS, node  # noqa: E402
 from test_ui_abwesenheit import ZEIT_HELFER  # noqa: E402
-from tests.vorlage import frisch, standard_db  # noqa: E402
+from tests.vorlage import SERVER_TAKT, frisch, standard_db  # noqa: E402
 
 
 def zeitraum(db, von, bis, heute):
@@ -127,7 +127,7 @@ class VerlaufRouteSicherheit(unittest.TestCase):
         self.addCleanup(konfig.zuruecksetzen)
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
         konfig.zuruecksetzen()
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

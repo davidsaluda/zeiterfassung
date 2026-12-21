@@ -23,6 +23,7 @@ from test_sicherheit_android import HAUPT, _lesen, _ohne_kommentare  # noqa: E40
 
 from daten import update as _update  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 # Diese Fälle brauchen update.FEHLER und die Routen von A5; bis zum Merge mit ze-update-windows-0812 übersprungen statt rot
 BRAUCHT_A5 = unittest.skipUnless(hasattr(_update, "FEHLER"), "braucht A5 (daten.update.FEHLER, Routen)")
@@ -369,7 +370,7 @@ class AndroidRouteUpdate(KurzeMeldung):
         cls.umgebung.start()
         cls.httpd, cls.db = server.erstellen(cls.ordner, 0)
         cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):

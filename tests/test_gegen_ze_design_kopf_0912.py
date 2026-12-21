@@ -18,19 +18,18 @@ Grenzfälle: Schwelle Handy/Web (899/900 px), Leistenstufe 1439/1440, Spaltenstu
 Kopf, Sync ausgeschaltet, Server-Fassung mit Abmelden, Bereich „Daten“ abgeschaltet (keine verwaiste Trennlinie). Nicht in der Mini-Seite
 messbar: Monat/Tag „Raster links, Details rechts“ ab 1600 px (braucht Daten; Design-Lauf). Rechenkern und Routen ändern sich nicht; Tests zu
 Jahreswechsel, Schaltjahr, Feiertagen, Teilzeit, 0 Minuten, Mitternacht, JSON-Kopf, Origin und Fehlern ohne Echo gehören darum nicht hierher."""
-import functools
 import html
 import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "app")]
+import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen  # noqa: E402
 
@@ -52,6 +51,7 @@ TOL = 0.01                         # px Rauschen der Layout-Einheiten
 ZEILE_NORMAL = 1.5                 # Zeilenhöhe „normal“ höchstens 1,5 × Schriftgröße
 WEB_AB = 900                       # px: ab hier Web-Design (darstellung.js weitMq)
 HOEHE = 1000                       # px Fensterhöhe je Fall
+LETZTER_FEHLER = []                # Fehlerausgabe des letzten Chrome-Laufs, für die Meldung bei unvollständiger Messung
 VERSUCHE = 4                       # Chrome-Läufe, bis jeder Fall gemeldet hat
 
 KOPF_ERLAUBT = {"suche-knopf", "sync-symbol", "menue", "zurueck"}   # Handy-Kopf (D12, Handy.png); Zurück nur auf Unterseiten
@@ -182,14 +182,13 @@ def _ein_lauf() -> dict:
         pathlib.Path(ordner, "innen.html").write_text(_innen(), encoding="utf-8")
         seite = pathlib.Path(ordner, "aussen.html")
         seite.write_text(AUSSEN % (json.dumps([[n, *w] for n, w in FAELLE.items()]), HOEHE), encoding="utf-8")
-        aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil", "--allow-file-access-from-files",
-                              "--virtual-time-budget=600000", "--window-size=2000,1100", "--dump-dom", seite.as_uri()],
-                             capture_output=True, text=True, encoding="utf-8", timeout=600)
+        aus = chrome_lauf.dump_dom(BROWSER, seite.as_uri(), ordner, "--allow-file-access-from-files", "--virtual-time-budget=600000", "--window-size=2000,1100")
     treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
+    LETZTER_FEHLER[:] = [aus.stderr]
     return json.loads(html.unescape(treffer.group(1))) if treffer and treffer.group(1) else {}
 
 
-@functools.lru_cache(maxsize=None)
+@chrome_lauf.einmal_messen
 def messen() -> dict:
     """Misst alle FAELLE (bis VERSUCHE Läufe, Chrome endet manchmal vor dem letzten iframe); Rückgabe: Fallname → Messung."""
     ergebnis = {}
@@ -197,7 +196,7 @@ def messen() -> dict:
         ergebnis = _ein_lauf()
         if set(ergebnis) >= set(FAELLE):
             return ergebnis
-    raise AssertionError(f"Messung unvollständig, es fehlen {sorted(set(FAELLE) - set(ergebnis))}")
+    raise AssertionError(f"Messung unvollständig, es fehlen {sorted(set(FAELLE) - set(ergebnis))}; Chrome: {LETZTER_FEHLER[0][-400:] if LETZTER_FEHLER else '-'}")
 
 
 def fall(name: str) -> dict:

@@ -13,7 +13,7 @@ import pruefdaten
 from kern import regeln, woche
 from kern.regeln import Abschnitt
 import server
-from tests.vorlage import frisch, standard_db  # noqa: E402
+from tests.vorlage import SERVER_TAKT, frisch, standard_db  # noqa: E402
 
 
 def punkte(db, jahr, heute):
@@ -158,7 +158,7 @@ class GleitzeitVerlaufRoute(unittest.TestCase):
         self.addCleanup(konfig.zuruecksetzen)
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
         konfig.zuruecksetzen()
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

@@ -37,6 +37,7 @@ from kern.regeln import Abschnitt  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 NODE = shutil.which("node")
 MIT_BROWSER = unittest.skipUnless(BROWSER and NODE, "Chrome/Edge oder node fehlt")
@@ -89,7 +90,7 @@ class Dienst:
         self.ordner = tempfile.mkdtemp(prefix="gegen-ux-0512-")
         self.httpd, self.db = server.erstellen(self.ordner, 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         konfig.setzen({"stempel_mitternacht": True})          # Gehen 26:00 ist dann gültig (Fall „mitternacht“)
         self.db.abschnitt_speichern(Abschnitt(date(2030, 3, 1), date(2030, 3, 31), 20, "teilzeit"))
         self.db.abschnitt_speichern(Abschnitt(date(2030, 4, 1), date(2030, 4, 30), 0, "elternzeit"))

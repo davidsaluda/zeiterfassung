@@ -303,6 +303,12 @@ def person_zum_namen(personen: list, name: str):
             or next((p for p in personen if name in _anmeldenamen(p)), None))
 
 
+def erneut_zu_frueh(gesendet, jetzt: float) -> bool:
+    """Liegt der letzte Versand (Sekunden seit 1970) weniger als ERNEUT_NACH zurück? Ein Zeitpunkt in der Zukunft (Uhr zurückgestellt) zählt
+    nicht, sonst sperrte er den nächsten Link um die ganze Zeitspanne des Sprungs."""
+    return 0 <= jetzt - gesendet < ERNEUT_NACH
+
+
 def _still(arbeit) -> None:
     """Führt arbeit() in der Post aus; ein Fehler kommt nur als Art ins Protokoll (die Antwort ist längst gesendet, die Post läuft weiter)."""
     try:

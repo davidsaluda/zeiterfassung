@@ -46,22 +46,25 @@ class FesterPort(unittest.TestCase):
         class Attrappe:
             """Ersatz für das Server-Modul mit einer Funktion erstellen."""
             @staticmethod
-            def erstellen(daten, port, host, hosts, zugang):
-                """Merkt (Port, Host), wirft OSError für belegte Ports und liefert sonst einen Schein-Server und eine Schein-Datenbank."""
-                versuche.append((port, host))
+            def erstellen(daten, port, host, hosts, zugang, ausweichen=False):
+                """Merkt (Port, Host); ein belegter Port weicht aus (0), sonst Fehler; liefert einen Schein-Server und eine Schein-Datenbank."""
+                versuche.append((port, host, ausweichen))
                 if port in belegt:
-                    raise OSError(98, "Address already in use")
+                    if not ausweichen:
+                        raise OSError(98, "Address already in use")
+                    port = 0
                 return ("httpd", port), "db"
         return Attrappe
 
     def test_fester_port_zuerst(self):
         ergebnis = self.hs._dienst_erstellen(self._server(()), "daten", "geheim")
-        self.assertEqual([(self.hs.HANDY_ANSCHLUSS, "127.0.0.1")], self.versuche)
+        self.assertEqual([(self.hs.HANDY_ANSCHLUSS, "127.0.0.1", True)], self.versuche)
         self.assertEqual((("httpd", self.hs.HANDY_ANSCHLUSS), "db"), ergebnis)
 
     def test_belegt_dann_freier_port(self):
-        self.hs._dienst_erstellen(self._server((self.hs.HANDY_ANSCHLUSS,)), "daten", "geheim")
-        self.assertEqual([(self.hs.HANDY_ANSCHLUSS, "127.0.0.1"), (0, "127.0.0.1")], self.versuche)
+        ergebnis = self.hs._dienst_erstellen(self._server((self.hs.HANDY_ANSCHLUSS,)), "daten", "geheim")
+        self.assertEqual([(self.hs.HANDY_ANSCHLUSS, "127.0.0.1", True)], self.versuche)    # ein Aufruf: server.erstellen weicht selbst aus
+        self.assertEqual(("httpd", 0), ergebnis[0])
 
     def test_port_nicht_in_freigaben(self):
         """Der feste Port ist keiner der Anschlüsse, die die App im Netz freigeben darf (8793, 8794), und liegt über 1024."""

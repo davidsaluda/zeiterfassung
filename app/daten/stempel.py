@@ -13,6 +13,8 @@ bildet achse_von auf die Achse ab. Wo die Zone die Uhr umstellt, sagt nur _ortsz
 import json
 import re
 import secrets
+import time
+from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
 
 from daten import konfig
@@ -149,15 +151,37 @@ def _wand(tag: date, m: int) -> int:
     return (o.date() - tag).days * regeln.TAG_MIN + o.hour * 60 + o.minute
 
 
+@lru_cache(maxsize=16384)
+def _auf_achse_gemerkt(tag: date, w: int, zweiter: bool, zone: tuple) -> int:
+    """Rechnet auf_achse für einen Tag; zone (_zone_stand) macht den Wert je Ortszeit-Regel eindeutig (Messwert doku/messwerte.md, „Leistung Dauer 6“)."""
+    return _achse(tag, _ortszeit((_null(tag) + timedelta(minutes=w)).replace(fold=int(zweiter))))
+
+
 def auf_achse(tag: date, w: int, zweiter: bool = False) -> int:
     """Echte Minute (_achse) zur Wanduhr-Minute w des Tages tag; in der doppelten Stunde der erste Durchlauf, mit zweiter der zweite (fold).
-    OHNE bleibt OHNE."""
-    return w if w == OHNE else _achse(tag, _ortszeit((_null(tag) + timedelta(minutes=w)).replace(fold=int(zweiter))))
+    OHNE bleibt OHNE. An einem Tag ohne Zeitumstellung (tageslaenge 1440) ist die Achse die Wanduhr selbst: keine Ortszeit-Rechnung je Minute.
+    Sonst gemerkt je Tag, Minute, Durchlauf und Ortszeit-Regel: Berichte und Exporte fragen es je Eintrag mehrfach."""
+    if w == OHNE or (0 <= w < regeln.TAG_MIN and tageslaenge(tag) == regeln.TAG_MIN):
+        return w
+    return _auf_achse_gemerkt(tag, w, bool(zweiter), _zone_stand())
+
+
+def _zone_stand() -> tuple:
+    """Schlüssel für gemerkte Tagesachsen: die Ortszeit-Regel (_ortszeit, auch ein Ersatz im Test) und die Zeitzone des Betriebssystems.
+    Ändert sich eins davon, trifft ein Aufruf nie den gemerkten Wert der alten Regel."""
+    return _ortszeit, time.timezone, time.altzone, time.tzname
+
+
+@lru_cache(maxsize=4096)
+def _tageslaenge_gemerkt(tag: date, zone: tuple) -> int:
+    """Rechnet tageslaenge für tag; zone (_zone_stand) macht den Wert je Ortszeit-Regel eindeutig."""
+    return _achse(tag, _ortszeit(_null(tag + timedelta(days=1))))
 
 
 def tageslaenge(tag: date) -> int:
-    """Echte Minuten des Tages tag: 1440, an Tagen einer Zeitumstellung mehr oder weniger (laut _ortszeit)."""
-    return _achse(tag, _ortszeit(_null(tag + timedelta(days=1))))
+    """Echte Minuten des Tages tag: 1440, an Tagen einer Zeitumstellung mehr oder weniger (laut _ortszeit). Gemerkt je Tag und Ortszeit-Regel:
+    Monat, Woche und Jahr fragen es je Tag mehrfach (Messwert doku/messwerte.md, Abschnitt „Tagesachse gemerkt“)."""
+    return _tageslaenge_gemerkt(tag, _zone_stand())
 
 
 def achse_von(tag: date):
@@ -199,15 +223,22 @@ def letzter_ort(db, bis: date) -> str:
 def wandsprung(tag: date) -> list:
     """[Wanduhr-Minute, Minuten]: ab dieser Wanduhr-Minute des Tages tag (bis regeln.GEHEN_MAX_MIN, also auch über Mitternacht) liegt die Achse
     so viele Minuten neben der Wanduhr (auf_achse, erster Durchlauf; Herbst in Mitteleuropa [180, 60]); ohne Umstellung []. Für die Vorschau der
-    Oberfläche (tagRechnen), die so dieselbe Achse wie der Dienst nimmt. Höchstens eine Umstellung in diesen 48 Stunden."""
+    Oberfläche (tagRechnen), die so dieselbe Achse wie der Dienst nimmt. Höchstens eine Umstellung in diesen 48 Stunden.
+    Gemerkt je Tag und Ortszeit-Regel (_zone_stand); jeder Aufruf bekommt eine eigene Liste."""
+    return list(_wandsprung_gemerkt(tag, _zone_stand()))
+
+
+@lru_cache(maxsize=4096)
+def _wandsprung_gemerkt(tag: date, zone: tuple) -> tuple:
+    """Rechnet wandsprung für tag als Tupel (unveränderlich, damit der gemerkte Wert niemandem unter den Händen wegändert)."""
     abstand = lambda w: auf_achse(tag, w) - w            # noqa: E731
     lo, hi = 0, regeln.GEHEN_MAX_MIN
     if abstand(hi) == 0:
-        return []
+        return ()
     while hi - lo > 1:                                      # erste Wanduhr-Minute mit Abstand, binär gesucht (der Abstand ändert sich nur einmal)
         mitte = (lo + hi) // 2
         lo, hi = (mitte, hi) if abstand(mitte) == 0 else (lo, mitte)
-    return [hi, abstand(hi)]
+    return (hi, abstand(hi))
 
 
 def _lage(tag: date, m: int) -> int:

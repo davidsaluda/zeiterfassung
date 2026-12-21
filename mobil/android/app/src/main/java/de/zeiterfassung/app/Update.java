@@ -150,7 +150,11 @@ final class Update {
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             Log.w(TAG, "Update nicht übergeben: " + e.getClass().getSimpleName());
             if (nummer >= 0) {
-                installer.abandonSession(nummer);
+                try {
+                    installer.abandonSession(nummer);
+                } catch (RuntimeException schonWeg) {          // die Session ist schon weg: melden muss trotzdem laufen, sonst bliebe LAEUFT gesetzt
+                    Log.w(TAG, "Session nicht verworfen: " + schonWeg.getClass().getSimpleName());
+                }
             }
             melden(c, ABGELEHNT);
         }

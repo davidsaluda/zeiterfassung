@@ -1841,7 +1841,7 @@ class UebersichtZeilen(unittest.TestCase):
         import re
         import zipfile
         httpd, db = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         pruefdaten.befuellen_b(db)
@@ -2161,7 +2161,7 @@ class ExporteNeueRegeln(unittest.TestCase):
     def _holen(self, fuellen, pfad) -> str:
         """Wegwerf-Server auf freiem Anschluss, Daten mit fuellen(db), Antwort als Text (Excel: alle Teile der Mappe entpackt)."""
         httpd, db = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         fuellen(db)
@@ -2690,7 +2690,7 @@ class ZeitformatInDenBerichten(unittest.TestCase):
         ordner = tempfile.mkdtemp()
         httpd, db = server.erstellen(ordner, 0)
         konfig.aendern({"zeitformat": "dezimal"}, "rueckwirkend")       # nach erstellen: der Dienst lädt die Regeln seiner Datenbank
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         db.tag_setzen(date(2025, 6, 2), 450, 0, "", "")

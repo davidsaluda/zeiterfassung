@@ -15,6 +15,7 @@ from ausgabe import dokument, export
 from daten import konfig
 from kern.regeln import Abschnitt
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 SCHALTER = "elternzeit_kuerzen"
 ELTERNZEIT_TAG = date(2027, 4, 12)        # Montag in der Elternzeit 01.03.–31.05.2027
@@ -54,7 +55,7 @@ class Export(unittest.TestCase):
         self.addCleanup(konfig.zuruecksetzen)
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
         konfig.aendern({SCHALTER: True}, "rueckwirkend")

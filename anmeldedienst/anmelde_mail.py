@@ -27,7 +27,7 @@ import anmelde_sitzungen
 import anmelde_personen
 from anmelde_grund import (
     BENUTZER_MAX, PASSWORT_REGELN_WERK, SMTP_DATEI, SMTP_SCHLUESSEL_DATEI, ZURUECKSETZEN_DAUER, FELD_ZURUECKSETZEN, WEG_ZURUECKSETZEN, BESTAETIGEN_DAUER,
-    ERNEUT_NACH, AUSSTEHEND, FELD_LINK, WEG_BESTAETIGEN, FELD_MAIL_BESTAETIGT, FELD_MAIL_NEU, TEXT_PASSWORT_FALSCH, TEXT_GESPERRT, TEXT_NICHT_GEFUNDEN,
+    erneut_zu_frueh, AUSSTEHEND, FELD_LINK, WEG_BESTAETIGEN, FELD_MAIL_BESTAETIGT, FELD_MAIL_NEU, TEXT_PASSWORT_FALSCH, TEXT_GESPERRT, TEXT_NICHT_GEFUNDEN,
     TEXT_MAIL, TEXT_UNGUELTIG, LOG_MAIL_FEHLER, TEXT_LINK_UNGUELTIG, TEXT_VERGESSEN_GESENDET, TEXT_PASSWORT_GEAENDERT, TEXT_MAIL_BESTAETIGT,
     TEXT_ERNEUT_WARTEN, ZURUECK, VERGESSEN_LINK, VERGESSEN, NICHT_FREI, Eingabefehler, Ungueltig, liste_sperre, _anmeldenamen, anmeldename, person_zum_namen,
     _still, _person, _aendern, _datei_stand, _steuerzeichen
@@ -405,11 +405,12 @@ def basis_pruefen(wert: str) -> str:
     wert = wert.strip()
     try:
         teile = urllib.parse.urlsplit(wert)
-        _ = teile.port                                     # wirft ValueError bei einem kaputten Anschluss
+        port = teile.port                                  # wirft ValueError bei einem kaputten Anschluss
     except ValueError:
         raise Ungueltig(TEXT_BASIS)
     if (teile.scheme != "https" or not teile.hostname or "@" in teile.netloc or teile.path not in ("", "/") or teile.query or teile.fragment
-            or any(z.isspace() for z in wert)):
+            or port == 0
+            or "\\" in wert or any(z.isspace() for z in wert)):             # „\\“ liest der Browser wie „/“: Link ginge an einen anderen Host
         raise Ungueltig(TEXT_BASIS)
     return f"https://{teile.netloc}"
 
@@ -592,7 +593,7 @@ class MailTeil:
                     return None
                 eintrag = {"benutzer": benutzer, "anzeigename": anzeige, "mail": mail, "geheim": geheim, "gesendet": 0}
                 offen.append(eintrag)
-            if eintrag["gesendet"] + ERNEUT_NACH > jetzt:
+            if erneut_zu_frueh(eintrag["gesendet"], jetzt):
                 return None
             if einladung:
                 eintrag[anmelde_grund.EINGELADEN] = True
@@ -607,7 +608,7 @@ class MailTeil:
 
     def _anlage_mail_frei(self, jetzt: float) -> bool:
         """Unter liste_lock: vergisst Bestätigungsmails älter als ANLAGE_MAILS_DAUER -> darf noch eine hinaus (A3)? Sonst steht es im Protokoll."""
-        self.anlage_mails = [t for t in self.anlage_mails if jetzt - t < ANLAGE_MAILS_DAUER]
+        self.anlage_mails = [t for t in self.anlage_mails if 0 <= jetzt - t < ANLAGE_MAILS_DAUER]   # Zukunft: Uhr zurückgestellt
         if len(self.anlage_mails) < ANLAGE_MAILS_JE_STUNDE:
             return True
         anmelde_grund.melden_gedrosselt(LOG_ANLAGE_MAILS_VOLL)

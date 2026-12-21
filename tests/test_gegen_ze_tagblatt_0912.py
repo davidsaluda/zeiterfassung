@@ -91,7 +91,7 @@ class Dienst:
         self.ordner = tempfile.mkdtemp(prefix="gegen-tagblatt-0912-")
         self.httpd, self.db = server.erstellen(self.ordner, 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=vorlage.SERVER_TAKT, daemon=True).start()
         for iso in ATTEST_PHASE:
             self.speichern({"datum": iso, "art": "krank"})
         heute = date.today()

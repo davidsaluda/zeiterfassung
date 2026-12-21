@@ -114,7 +114,8 @@ class GateGrundlage(unittest.TestCase):
         self.merker = os.path.join(build, "design-geprueft.json")
         for name, wert in (("HIER", self.hier), ("MERKER", self.merker), ("DAUER", os.path.join(build, "design-dauer.json")),
                            ("SPERRE", os.path.join(build, "design-lauf.lock")), ("DIENST_PROTOKOLL", os.path.join(build, "design-dienst.log")),
-                           ("seiten_summen", lambda zustaende, basis=None: {s: "gleich" for s in set(zustaende.values())})):
+                           ("seiten_summen", lambda zustaende, basis=None: {s: "gleich" for s in set(zustaende.values())}),
+                           ("alte_temp_ordner_loeschen", lambda ort, jetzt: None)):     # nie den echten Temp-Ordner durchsuchen (Millionen Einträge: 4 s je Test); test_pruef_design prüft es selbst
             self.flicken(pruef_design, name, wert)
         umgebung = mock.patch.dict(os.environ)
         umgebung.start()

@@ -27,6 +27,7 @@ sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
 from webtext import WEB, block, lesen, ohne_kommentare, skripte  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 ZUSTAENDE = os.path.join(WEB, "..", "..", "werkzeuge", "pruefen", "zustaende")
@@ -627,7 +628,7 @@ class VerwerfenRoute(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.ordner, True)
         self.httpd, self.db = server.erstellen(self.ordner, 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

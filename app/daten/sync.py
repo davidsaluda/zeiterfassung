@@ -1336,6 +1336,7 @@ def _hochladen(lauf: _SyncLauf) -> tuple[dict, bool, int]:
     # (bis 29.11.2026) wird nicht mehr gelesen: Es sagt nicht, in welchem Ziel die Datei lag; ohne Eintrag legt jedes Ziel einmal neu ab.
     merkwert = _eigener_merkwert(ziel, abdruck, getattr(ziel, "summen", {}).get(lauf.eigene_datei, ""))
     schreiben = merkwert != g["abgleich_gelesen"].get(merk + lauf.eigene_datei) or lauf.eigene_datei not in lauf.namen or veraltet
+    schreiben = schreiben or _eigene_datei_kaputt(lauf)
     abgewiesen = False
     if schreiben:                                                         # sonst nicht schreiben (jede Datei kostet einen Upload)
         schreib_schluessel_setzen(lauf.daten_ordner, ziel, lauf.passwort, lauf.abgeleitet)
@@ -1357,6 +1358,25 @@ def _hochladen(lauf: _SyncLauf) -> tuple[dict, bool, int]:
                            **({"abgleich_partner": True} if alle_aktiv else {}),
                            **({"abgleich_aus": True, "abgleich_allein": True} if allein else {}))
     return ergebnis_merken, abmeldung, stand
+
+
+def _eigene_datei_kaputt(lauf: _SyncLauf) -> bool:
+    """Ob die eigene Datei im Ziel nicht mehr zu lesen ist (halber Upload, beschädigt): Dann legt der Lauf sie neu ab, auch ohne eigene Änderung.
+    Nur bei Zielen ohne Kennung der Datei in der Liste (Ordner, Drive); Server und GitHub melden Änderungen selbst, dort kein zusätzliches Lesen."""
+    ziel = lauf.ziel
+    if lauf.eigene_datei not in lauf.namen or hasattr(ziel, "kennung") or getattr(ziel, "summe_vergleichen", False):
+        return False
+    try:
+        roh = ziel.lesen(lauf.eigene_datei)
+        kopf = sicherung.kopf_lesen(roh)
+        if not sicherung.probe_stimmt(lauf.eigener, kopf):
+            return True
+        sicherung._entschluesseln(roh, kopf, lauf.eigener)                # nur die Prüfsumme des Pakets, ohne es zu entpacken
+    except sicherung.SicherungFehler:                                     # auch DateiFehlt: beschädigt oder verschwunden
+        return True
+    except OSError:                                                       # Ziel gestört: ablegen scheiterte ebenso, der nächste Lauf versucht es wieder
+        return False
+    return False
 
 
 def _eigenes_paket(db, stand: int, abmeldung: bool, angaben: dict) -> tuple:
@@ -1426,7 +1446,7 @@ def faellig(zustand: tuple, gen: int, jetzt: datetime) -> bool:
         return True
     fehlversuche = rest[0] if rest else 0
     abstand = WIEDERHOLEN_NACH[fehlversuche - 1] if 0 < fehlversuche <= len(WIEDERHOLEN_NACH) else AUTOMATIK_ABSTAND
-    return jetzt - zuletzt >= abstand
+    return jetzt < zuletzt or jetzt - zuletzt >= abstand       # zuletzt in der Zukunft (Uhr zurückgestellt): nicht bis dahin warten
 
 
 def unerreicht(zustand: tuple, gen: int, jetzt: datetime) -> tuple:

@@ -512,7 +512,7 @@ class AlteSicherungMitVermerk(unittest.TestCase):
         """Startet einen Server mit leerem Datenordner im Hintergrund."""
         self.ordner = tempfile.mkdtemp()
         self.httpd, self.db = server.erstellen(self.ordner, 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

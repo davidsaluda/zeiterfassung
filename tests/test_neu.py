@@ -1486,7 +1486,7 @@ class PlanungWieEingetragen(unittest.TestCase):
         """Startet einen Server mit leerem Datenordner auf einem freien Anschluss im Hintergrund."""
         httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
         self.port = httpd.server_address[1]
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
 

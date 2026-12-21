@@ -231,7 +231,7 @@ class NotdienstOhneDetails(unittest.TestCase):
 
     def abrufen(self, httpd, methode: str):
         """methode auf / am Notdienst. -> (Status, Kopfzeilen, Text)."""
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         v = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=5)
@@ -269,7 +269,7 @@ class NotdienstMitStil(unittest.TestCase):
         open(gesperrt, "w").close()
         with contextlib.redirect_stdout(io.StringIO()):
             httpd = modul.notdienst_oder_none(gesperrt, 0, "127.0.0.1")
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         v = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=5)
@@ -329,7 +329,7 @@ class NotdienstFremdeMethoden(unittest.TestCase):
         for modul in (server, anmeldedienst):
             with contextlib.redirect_stdout(io.StringIO()):
                 httpd = modul.notdienst_oder_none(gesperrt, 0, "127.0.0.1")
-            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
             self.addCleanup(httpd.server_close)
             self.addCleanup(httpd.shutdown)
             for methode in ("OPTIONS", "PATCH", "TRACE"):

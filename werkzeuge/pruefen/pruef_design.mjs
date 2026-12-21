@@ -36,7 +36,13 @@ const SCHNELL = hat("--schnell"), NUR = wert("--nur") ? new RegExp(wert("--nur")
 // --stabil: jeder Zustand zweimal hintereinander aufnehmen, die Bilder müssen pixelgleich sein (stabilPruefen); gilt auch mit --nur und --erneuern (neue und geänderte Zustände)
 const STABIL = hat("--stabil") || !!NUR || !!ERNEUERN;
 // --teil i/n: Name und Port-Bereich des Teils; --kombis a,b: nur diese Kombinationen (pruef_design.py verteilt sie auf die Teile, je mit eigenem Chrome und Dienst)
-const [TEIL, TEILE] = (wert("--teil") || "1/1").split("/").map(Number), KOMBI_WAHL = wert("--kombis") ? wert("--kombis").split(",") : null;
+// Ein Eintrag von --kombis ist eine Kombination ganz („web-1280-dunkel“) oder eine Scheibe („web-1280-dunkel:z2/3“: der 2. von 3 Teilen der Zustände, „:r1/4“: der 1. von 4
+// Teilen des Rundgangs; EINHEIT_FORM in pruef_design.py): schwere Kombinationen laufen so in mehreren Teilen. Stücke gehen reihum an die Scheiben (Index % Zahl).
+const EINHEIT = /^(.+):([zr])(\d+)\/(\d+)$/;
+const einheitVon = eintrag => { const t = EINHEIT.exec(eintrag); return t ? {name: t[1], art: t[2], nr: Number(t[3]) - 1, zahl: Number(t[4])} : {name: eintrag}; };
+const scheibe = (liste, e) => e.art ? liste.filter((_, j) => j % e.zahl === e.nr) : liste;
+const zustaendeVon = (e, liste) => e.art === "r" ? [] : scheibe(liste, e);   // Zustände der Einheit e aus liste: Rundgang-Scheiben fahren keine
+const [TEIL, TEILE] = (wert("--teil") || "1/1").split("/").map(Number), KOMBI_WAHL = wert("--kombis") ? wert("--kombis").split(",").map(einheitVon) : null;
 // --seiten a,b: nur Zustände und Rundgang dieser Seiten; --liste: Zustände und Kombinationen als JSON ausgeben, ohne Chrome (für pruef_design.py)
 const SEITEN_WAHL = wert("--seiten") ? wert("--seiten").split(",") : null, LISTE = hat("--liste");
 // --voll a,b (Release-Gate, pruef_design.py --gate): diese Seiten in allen Kombinationen, alle übrigen nur in STICHPROBE; „-“: keine Seite voll.
@@ -278,7 +284,7 @@ const KLICK_AUS = /^(demoStart|demoEnde|appBeenden|werkseinstellungen|wiederhers
 
 // ---- Bekannte, bewusst belassene Stellen: [Muster, Grund, nur in diesen Kombinationen]. Alles andere ist ein Befund.
 // Abgelehnte Eingabe (400) nur in den Zuständen, die sie mit Absicht auslösen, und im Rundgang (Zustand „<seite>/klick …“)
-const FEHLER_400 = new RegExp(String.raw`^(${["start/stempel-fehler", "start/beginn-korrigieren-fehler", "start/beginn-korrigieren-kurzform", "start/stempel-gehen-fehler", "monat/tag-fehler", "monat/tag-ueber-10", "tag/daneben-fehler", "tag/fehler-am-feld", "tag/unbezahlt-urlaub-abgelehnt", "sync/demo-meldung", "einstellungen/regeln-gleitzeit-grenzen-fehler", "einstellungen/regeln-ab-datum-fehler", "einstellungen/regeln-dienstverhaeltnis-fehler", "einstellungen/regeln-dienstverhaeltnis-eigen", "einstellungen/regeln-kappung-fehler", "einstellungen/abschnitt-stunden-teilweise", "einstellungen/abschnitt-stunden-format", "einstellungen/startwerte-fehler", "einstellungen/person-nachweis-kopf-fehler", "leer/start-einrichtung-fehler", "[a-z]+/klick"].join("|")})[ -].*konsole: Failed to load resource: the server responded with a status of 400`);
+const FEHLER_400 = new RegExp(String.raw`^(${["start/stempel-fehler", "start/beginn-korrigieren-fehler", "start/beginn-korrigieren-kurzform", "start/stempel-gehen-fehler", "start/stempel-gehen-ende-vor-beginn", "monat/tag-fehler", "monat/tag-ueber-10", "tag/daneben-fehler", "tag/fehler-am-feld", "tag/unbezahlt-urlaub-abgelehnt", "sync/demo-meldung", "einstellungen/regeln-gleitzeit-grenzen-fehler", "einstellungen/regeln-ab-datum-fehler", "einstellungen/regeln-dienstverhaeltnis-fehler", "einstellungen/regeln-dienstverhaeltnis-eigen", "einstellungen/regeln-kappung-fehler", "einstellungen/abschnitt-stunden-teilweise", "einstellungen/abschnitt-stunden-format", "einstellungen/startwerte-fehler", "einstellungen/person-nachweis-kopf-fehler", "leer/start-einrichtung-fehler", "[a-z]+/klick"].join("|")})[ -].*konsole: Failed to load resource: the server responded with a status of 400`);
 // Auswahlfelder, deren längster Name bei Schrift 200 % am Handy breiter ist als der Platz (Letzte Reste 30.11.2026, Lauf mit --ohne-ausnahme):
 // [Feld, längster Name, Platz für den Namen in px, Breite des Namens in px]. Jedes steht allein unter seiner Beschriftung in ganzer Karten- bzw.
 // Blattbreite (307 px, a-art im Blatt 335 px), breiter geht es nicht; die Namen sind Fachbegriffe, Länder oder Werte. Die Auswahlliste des Geräts
@@ -945,14 +951,17 @@ const PHASEN = [{name: "leer", zustaende: LEER}, {name: "demo", zustaende: DEMO,
   {name: "mail", zustaende: anmeldung.MAIL, anmeldedienst: "mail"},   // mit E-Mail-Versand (N15, pruef_design.py ANMELDEDIENST_MIT_MAIL), versendet wird nichts
   {name: "einladung", zustaende: anmeldung.EINLADUNG, anmeldedienst: "einladung"}];   // „Neu anlegen nur mit Einladung“ (pruef_design.py ANMELDEDIENST_MIT_EINLADUNG)
 // Die Phasen mit den gewählten Zuständen in Laufreihenfolge (mit --umgekehrt je Phase rückwärts).
-const phasenVon = k => PHASEN.map(p => ({...p, liste: (UMGEKEHRT ? [...p.zustaende].reverse() : p.zustaende).filter(z => gewaehlt(k, z))}));
-const AUSWAHL = KOMBIS.filter(k => (!SCHNELL || k.klicks) && (!KOMBI_WAHL || KOMBI_WAHL.includes(k.name)) && (ZUSTAENDE.some(z => gewaehlt(k, z)) || rundgangSeiten(k).length));
+const phasenVon = (k, e = {}) => PHASEN.map(p => ({...p, liste: zustaendeVon(e, (UMGEKEHRT ? [...p.zustaende].reverse() : p.zustaende).filter(z => gewaehlt(k, z)))}));
+const AUSWAHL = KOMBIS.filter(k => (!SCHNELL || k.klicks) && (!KOMBI_WAHL || KOMBI_WAHL.some(e => e.name === k.name)) && (ZUSTAENDE.some(z => gewaehlt(k, z)) || rundgangSeiten(k).length));
+// Einheiten dieses Laufs [Kombination, Einheit] in der Reihenfolge von KOMBIS (ohne --kombis: jede Kombination ganz). Zustände-Scheiben (z) fahren keinen Rundgang, Rundgang-Scheiben (r) keine Zustände.
+const EINHEITEN = KOMBI_WAHL ? AUSWAHL.flatMap(k => KOMBI_WAHL.filter(e => e.name === k.name).map(e => [k, e])) : AUSWAHL.map(k => [k, {name: k.name}]);
+const seitenVon = (k, e) => e.art === "z" ? [] : scheibe(rundgangSeiten(k), e);   // Rundgang-Seiten der Einheit e: Zustände-Scheiben fahren keinen
 if (LISTE) {                                                  // für pruef_design.py: Zuordnung Bild -> Seite (immer alle Zustände) und die gewählten Kombinationen;
   // für die Tests: Laufreihenfolge der ersten gewählten Kombination (folge), alle Namen je Phase (phasen) und Zahl der geltenden Ausnahmen
   console.log(JSON.stringify({aussehen: {farbe: FARBE, akzent: AKZENT, hintergrund: HINTERGRUND}, zustaende: Object.fromEntries(ZUSTAENDE.map(z => [bildTeil(z[0]), seiteVon(z)])), ausnahmen: ERLAUBT.length,
     phasen: Object.fromEntries(PHASEN.map(p => [p.name, p.zustaende.map(z => z[0])])),
-    folge: AUSWAHL.length ? phasenVon(AUSWAHL[0]).flatMap(p => p.liste.map(z => z[0])) : [],
-    kombis: AUSWAHL.map(k => ({name: k.name, gewaehlt: ZUSTAENDE.filter(z => gewaehlt(k, z)).length, alle: ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length, bilder: !!k.bilder, rundgang: rundgangSeiten(k).length}))}));
+    folge: EINHEITEN.length ? phasenVon(...EINHEITEN[0]).flatMap(p => p.liste.map(z => z[0])) : [],
+    kombis: EINHEITEN.map(([k, e]) => ({name: k.name, gewaehlt: e.art ? phasenVon(k, e).reduce((n, p) => n + p.liste.length, 0) : ZUSTAENDE.filter(z => gewaehlt(k, z)).length, alle: ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length, bilder: !!k.bilder, rundgang: seitenVon(k, e).length}))}));
   process.exit(0);
 }
 
@@ -1780,8 +1789,8 @@ async function ladenAnmeldedienst(k, pfad) {
 const KLICK_MS = 60, NEU_GELADEN_MS = 400;                   // nach einem Klick kurz warten; hat er die Seite neu geladen, länger
 // Rundgang: jeden Knopf, Aufklapper und Schalter jeder Seite einmal drücken, danach messen (ohne Bild). Jede Seite beginnt frisch mit den Daten
 // der Phase p (rot); nach einem Klick, der etwas geändert oder die Seite neu geladen hat, wird vor dem nächsten wieder frisch hergestellt.
-async function rundgang(k, p) {
-  for (const seite of rundgangSeiten(k)) {
+async function rundgang(k, p, seiten) {
+  for (const seite of seiten) {
     let n = 0;
     ort = `${k.name} ${seite}/klick`;
     try { await frisch(k, p, seite); n = await js(`return __klickbar(${JSON.stringify(KLICK_AUS)}).length;`); }
@@ -1821,8 +1830,10 @@ const dauerSchluessel = k => k.name + (k.bilder ? "+bilder" : "");
 // ---- Ende Dauer je Zustand
 // Eine Kombination: Dienst und Browser einrichten, je Phase (leer, Demo, rot, anmeldedienst) alle gewählten Zustände, gleich nach der Phase rot der Rundgang mit ihren Daten;
 // Dauer je Zustand und Rundgang je Seite in DAUERN (nicht mit Stabilitätsprobe: zweite Bilder kosten dort mit).
-async function kombi(k) {
-  const t0 = Date.now(), phasen = phasenVon(k), seiten = rundgangSeiten(k).length, klicks = seiten > 0, zuvor = geplant;
+// einheit: die ganze Kombination oder eine Scheibe (EINHEIT): Zustände-Scheiben melden nur „je“, Rundgang-Scheiben nur „rundgang“, ergänzend zu dem, was
+// andere Scheiben derselben Kombination melden (pruef_design.py dauern_zusammenfuehren); jede Scheibe startet Dienst, Chrome-Seite und Phase selbst.
+async function kombi(k, einheit) {
+  const t0 = Date.now(), phasen = phasenVon(k, einheit), rundgangListe = seitenVon(k, einheit), seiten = rundgangListe.length, klicks = seiten > 0, zuvor = geplant;
   let rundgangMs = 0;
   try {
     dienst = await dienstStarten();
@@ -1842,12 +1853,15 @@ async function kombi(k) {
       await phaseBeginnen(k, p, grund);
       geplant += p.liste.length;
       for (const z of p.liste) await zustandMitWiederholung(k, p, z);
-      if (p.name === "rot" && klicks) { const t = Date.now(); await gestoppt("rundgang", () => rundgang(k, p)); rundgangMs = Date.now() - t; }   // vor der Phase anmeldedienst: die ersetzt den Dienst der App (sonst 502 im Rundgang)
+      if (p.name === "rot" && klicks) { const t = Date.now(); await gestoppt("rundgang", () => rundgang(k, p, rundgangListe)); rundgangMs = Date.now() - t; }   // vor der Phase anmeldedienst: die ersetzt den Dienst der App (sonst 502 im Rundgang)
     }
   } finally { await seiteVerlassen(); await dienstBeenden(dienst); dienst = null; }
-  const sekunden = Math.round((Date.now() - t0) / 1000), eintrag = dauerEintrag(sekunden, Math.round(rundgangMs / 1000), geplant - zuvor, seiten, ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length);
-  if (!STABIL && eintrag) DAUERN[dauerSchluessel(k)] = eintrag;
-  console.log(`  ${k.name}: ${sekunden} s`);
+  const sekunden = Math.round((Date.now() - t0) / 1000), rundgangS = Math.round(rundgangMs / 1000), alle = ZUSTAENDE.filter(z => gewaehlt(k, z, false)).length;
+  // Scheibe der Zustände: Anteil von alle gilt je Scheibe; Scheibe des Rundgangs: nur der Rundgang je Seite (ohne Zustände zählt dauerEintrag nicht)
+  const eintrag = einheit.art === "r" ? (seiten ? {rundgang: Math.round(rundgangS / seiten * 10) / 10} : null) : dauerEintrag(sekunden, rundgangS, geplant - zuvor, seiten, einheit.art ? alle / einheit.zahl : alle);
+  if (eintrag && einheit.art === "z") delete eintrag.rundgang;
+  if (!STABIL && eintrag) DAUERN[dauerSchluessel(k)] = {...DAUERN[dauerSchluessel(k)], ...eintrag};
+  console.log(`  ${k.name}${einheit.art ? `:${einheit.art}${einheit.nr + 1}/${einheit.zahl}` : ""}: ${sekunden} s`);
 }
 
 let code = 1;
@@ -1868,11 +1882,11 @@ try {
 ${MESS}`});
   await cdp("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
   await cdp("Browser.setDownloadBehavior", {behavior: "deny"});
-  const liste = AUSWAHL;
+  const liste = EINHEITEN;
   console.log(`Design-Prüfung${TEILE > 1 ? ` Teil ${TEIL}/${TEILE}` : ""}: ${liste.length} Kombinationen, je bis zu ${LEER.length + DEMO.length + ROT.length} Zustände`);
-  for (const k of liste) await kombi(k);
+  for (const [k, e] of liste) await kombi(k, e);
   if (BEZUG && !NUR && !SEITEN_WAHL && !VOLL)                // ungefiltert: auch Bilder, die nur im Bezug liegen; je Teil nur seine Kombinationen mit Bildern
-    for (const n of fehltImLauf(readdirSync(BEZUG), abgelegt, liste.filter(k => k.bilder).map(k => k.name))) { const [kn, z] = n.slice(0, -4).split("--"); melden({name: kn}, z, "bild-runde", "fehlt in diesem Lauf"); }
+    for (const n of fehltImLauf(readdirSync(BEZUG), abgelegt, liste.filter(([k, e]) => k.bilder && !e.art).map(([k]) => k.name))) { const [kn, z] = n.slice(0, -4).split("--"); melden({name: kn}, z, "bild-runde", "fehlt in diesem Lauf"); }
   writeFileSync(new URL(`geaendert-teil-${TEIL}.txt`, RUNDE), geaendert.map(n => n + "\n").join(""));
   const erkennbar = new Map(erkennbarWerte);
   // Messwerte erkennbar je Kombination und Zustand (Datei und Tabelle); bewertete Werte unter der Grenze sind Befunde

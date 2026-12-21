@@ -681,6 +681,7 @@ export const DEMO_GEHEN = [
     finally { location.hash = "#/start"; await __ruhig(); }`],
   ["start/stempel-gehen-blatt", "start", `${STEMPEL_START} stempelBlatt();`],
   ["start/stempel-gehen-fehler", "start", `${STEMPEL_START} stempelBlatt(); __f("#s-ende", "07:00"); __f("#s-pause", "99:99"); document.querySelector("#s-stop").click();`],
+  ["start/stempel-gehen-ende-vor-beginn", "start", `${STEMPEL_START} stempelBlatt(); __f("#s-ende", "07:00"); __f("#s-pause", "0:30"); document.querySelector("#s-stop").click();`],
   // Gehen mit gültigem Ende bucht Zeit: Beleg, dass danach der volle Reset läuft (STEMPEL_AUS stellt nur Kommen und Verwerfen wieder her)
   ["start/stempel-gehen-ok", "start", `${STEMPEL_START} stempelBlatt(); __f("#s-ende", "10:00"); document.querySelector("#s-stop").click();`],
   ["start/frage-verwerfen", "start", `stempelBlatt(); if (!document.querySelector("#s-weg")) { __f("#s-beginn", "08:00"); document.querySelector("#s-start").click(); await __ruhig(); stempelBlatt(); } document.querySelector("#s-weg").click(); await __ruhig();`, {fokus: true}],   // eigene Rückfrage (statt confirm), Fokus auf „Abbrechen“; startet die Uhr selbst

@@ -54,7 +54,7 @@ class MitDienst(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.ordner, True)
         self.httpd, self.db = server.erstellen(self.ordner, 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=vorlage.SERVER_TAKT, daemon=True).start()
         self.addCleanup(konfig.laden, vorlage.frisch())
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)

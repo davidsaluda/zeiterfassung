@@ -17,14 +17,12 @@ Handrechnung der Vorbelegung (Regeln ab Werk, Bayern, 40 Std./5 Tage = 08:00):
   Di 29.02.2028 (Schaltjahr und Faschingsdienstag, Soll 4 Std.) 04:00 · Di 22.02.2028 08:00 · Di 12.03.2030 Teilzeit 20 Std. 04:00 · Di 07.05.2030 Stunden je Tag „Di:360“ 06:00
   Di 09.04.2030 Elternzeit 0 Std. leer · Do 06.01.2028 Heilige Drei Könige leer · Do 31.12.2026 Silvester frei leer · Fr 01.01.2027 Neujahr leer
   Mo 07.02.2028 geplanter Urlaub: Tipp auf Homeoffice ergibt das Tagessoll 08:00 (der Tag ist ein Arbeitstag, nur die Art ändert sich)."""
-import functools
 import html
 import http.client
 import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
 import threading
@@ -36,9 +34,11 @@ sys.path[:0] = [HIER, os.path.join(HIER, "..", "app")]
 import server  # noqa: E402
 from daten import konfig  # noqa: E402
 from kern.regeln import Abschnitt  # noqa: E402
+import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 MIT_CHROME = unittest.skipUnless(BROWSER, "Chrome oder Edge fehlt")
 SCHREIBEN = ("PUT", "POST", "DELETE", "PATCH")
@@ -185,7 +185,7 @@ class Dienst:
         konfig.zuruecksetzen()
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(prefix="gegen-tagblatt-"), 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         konfig.setzen({"stempel_mitternacht": True})          # nur für den Tag über Mitternacht (Gehen 26:00)
         self.db.abschnitt_speichern(Abschnitt(date(2030, 3, 1), date(2030, 3, 31), 20, "teilzeit"))
         self.db.abschnitt_speichern(Abschnitt(date(2030, 4, 1), date(2030, 4, 30), 0, "elternzeit"))
@@ -253,16 +253,14 @@ def _innen() -> str:
     return index.replace("<head>", "<head>" + daten, 1).replace("</body>", TREIBER % {"faelle": json.dumps(FAELLE)} + "</body>")
 
 
-@functools.lru_cache(maxsize=None)
+@chrome_lauf.einmal_messen
 def messen() -> dict:
     """Ein Chrome ohne Fenster spielt alle FAELLE nacheinander durch, je in einem iframe mit 375 px. Rückgabe: Fallname -> Ergebnis oder {"fehler"}."""
     with tempfile.TemporaryDirectory(prefix="pruef-tagblatt-", ignore_cleanup_errors=True) as ordner:
         pathlib.Path(ordner, "innen.html").write_text(_innen(), encoding="utf-8")
         seite = pathlib.Path(ordner, "aussen.html")
         seite.write_text(AUSSEN % json.dumps(list(FAELLE)), encoding="utf-8")
-        aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil", "--allow-file-access-from-files",
-                              "--virtual-time-budget=120000", "--window-size=1000,1000", "--dump-dom", seite.as_uri()],
-                             capture_output=True, text=True, encoding="utf-8", timeout=600)
+        aus = chrome_lauf.dump_dom(BROWSER, seite.as_uri(), ordner, "--allow-file-access-from-files", "--virtual-time-budget=120000", "--window-size=1000,1000", timeout=600)
     treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
     assert treffer, "Lauf ohne Ergebnis: " + aus.stderr[-800:]
     return json.loads(html.unescape(treffer.group(1)))

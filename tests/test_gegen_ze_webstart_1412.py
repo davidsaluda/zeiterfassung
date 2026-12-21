@@ -167,7 +167,7 @@ class GleicheZahlenImBrowser(unittest.TestCase):
         ordner = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, ordner, True)
         httpd, _ = server.erstellen(ordner, 0)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=vorlage.SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         port = httpd.server_address[1]
@@ -595,7 +595,7 @@ class GleicheZahlenUeberJahreswechsel(unittest.TestCase):
         ordner = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, ordner, True)
         httpd, _ = server.erstellen(ordner, 0)
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=vorlage.SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         port = httpd.server_address[1]

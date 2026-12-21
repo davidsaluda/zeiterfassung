@@ -18,19 +18,18 @@ Rechtecke der echten Übersicht (Muster test_gegen_leisten.messen): alle Skripte
 des echten Dienstes (web_start, Demo mit festem Samen), Daten, die das Raster verändern, im Treiber festgelegt. Ein Chrome-Lauf misst alle Fälle nacheinander.
 Grenze: anlauf.js fehlt; nach dem Ändern der Fenstergröße ruft der Treiber darstellung() wie der Zuhörer in anlauf.js, zeichnet aber nicht neu."""
 import datetime
-import functools
 import html
 import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "app"), os.path.join(HIER, "..", "mobil", "web")]
+import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER, PHASEN_VOR_DER_TEILUNG  # noqa: E402
 from webtext import WEB, lesen  # noqa: E402
 
@@ -278,7 +277,7 @@ def _innen() -> str:
     return index.replace("</body>", treiber + "</body>")
 
 
-@functools.lru_cache(maxsize=None)
+@chrome_lauf.einmal_messen
 def messen() -> dict:
     """Ein Chrome ohne Fenster misst alle FAELLE nacheinander, je in einem iframe der verlangten Breite (Chrome hält das Fenster mindestens 500 px breit;
     das iframe hat einen eigenen Viewport, Medienabfragen wie am Gerät). Rückgabe: Fallname → Messung oder {"fehler": …}."""
@@ -286,9 +285,7 @@ def messen() -> dict:
         pathlib.Path(ordner, "innen.html").write_text(_innen(), encoding="utf-8")
         seite = pathlib.Path(ordner, "aussen.html")
         seite.write_text(AUSSEN % json.dumps([[n, f["breite"]] for n, f in FAELLE.items()]), encoding="utf-8")
-        aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil", "--allow-file-access-from-files",
-                              "--virtual-time-budget=240000", "--window-size=2000,1100", "--dump-dom", seite.as_uri()],
-                             capture_output=True, text=True, encoding="utf-8", timeout=600)
+        aus = chrome_lauf.dump_dom(BROWSER, seite.as_uri(), ordner, "--allow-file-access-from-files", "--virtual-time-budget=240000", "--window-size=2000,1100", timeout=600)
     treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
     assert treffer, "Messung ohne Ergebnis: " + aus.stderr[-800:]
     return json.loads(html.unescape(treffer.group(1)))

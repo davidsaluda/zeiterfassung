@@ -23,7 +23,7 @@ import server  # noqa: E402
 from daten import konfig, stempel  # noqa: E402
 from kern import bericht  # noqa: E402
 from kern.zeit import fmt_hhmm  # noqa: E402
-from tests.vorlage import frisch  # noqa: E402
+from tests.vorlage import SERVER_TAKT, frisch  # noqa: E402
 from routen.routen_zeiten import tag_speichern  # noqa: E402
 from webtext import block, lesen, tagformular  # noqa: E402
 
@@ -524,7 +524,7 @@ class Routen(unittest.TestCase):
         """Startet einen Server mit leerer Datenbank und stempelt zwei HO-Einträge am 05.03.2030."""
         cls.httpd, cls.db = server.erstellen(tempfile.mkdtemp(), 0)
         cls.port = cls.httpd.server_address[1]
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         stempeln(cls.db, "ho", datetime(2030, 3, 5, 6, 3), datetime(2030, 3, 5, 12, 13))
         stempeln(cls.db, "ho", datetime(2030, 3, 5, 17, 36), datetime(2030, 3, 5, 18, 37))
 
@@ -642,7 +642,7 @@ def js_bloecke(code: str) -> str:
     dauer = lesen("bausteine/dauer.js")
     prog = "\n".join([*zeilen(grund, "const esc "), "const KONFIG = {pausen: [[360, 30], [540, 45]]}; const einOrt = () => '';",
                       "const weg = (...teile) => teile.join(' → ');",                     # Menüweg der Meldung (bereiche.js braucht das DOM)
-                      *zeilen(darst, "const pad ", "const minuten ", "const hhmm ", "const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const PAUSE_AUS ", "const handEintrag ", "const kappRegeln ", "const ACHSE_TAGE "), *zeilen(blatt, "const BLOCK_", "const blockEndeAmTag "),
+                      *zeilen(darst, "const pad ", "const minuten ", "const hhmm ", "const pauseAuto ", "const KAPPZEIT_AB ", "const REGELZEIT_VORGABE ", "const TAGESGRENZE_VORGABE ", "const PAUSE_AUS ", "const handEintrag ", "const kappRegeln ", "const ACHSE_TAGE "), *zeilen(blatt, "const BLOCK_", "const blockEndeAmTag ", "const blockPauseLesbar "),
                       block(darst, "function aufAchse("), block(darst, "function tagRechnen("),
                       *zeilen(dauer, "const ZEITFORMAT_DEZIMAL ", "const MINUTEN_JE_STUNDE ", "const HUNDERTSTEL "), block(dauer, "function zeitText("),
                       block(dauer, "function dauerMinuten("), block(blatt, "function bloeckeRechnen("), block(blatt, "function bloeckeAusTag("),
@@ -685,6 +685,20 @@ class FormularBloecke(unittest.TestCase):
             return json.loads(js_bloecke(f"process.env.TZ = 'Europe/Berlin'; console.log(JSON.stringify({aufruf}))"))
         self.assertNotIn("fehler", mit_zone("2027-10-31"))
         self.assertIn("fehler", mit_zone("2027-11-02"))
+
+    def test_unlesbare_pause_ist_ein_fehler_nicht_null(self):
+        """Eine unlesbare Pause von Hand („abc“, „8,30“, „12:99“) ist in der Vorschau ein Fehler; minuten() gäbe 0, und die Vorschau zeigte
+        „keine Pflichtpause“, während der Dienst die Eingabe ablehnt. Lesbare Pausen (leer, 00:00, 00:15) bleiben unverändert."""
+        for pause in ("abc", "8,30", "12:99"):
+            self.assertIn("hh:mm", self.rechnen([block_von("ho", "08:00", "16:00", pause)]).get("fehler", ""), pause)
+        for pause in ("", "00:00", "00:15"):
+            self.assertNotIn("fehler", self.rechnen([block_von("ho", "08:00", "16:00", pause)]), pause)
+
+    def test_beides_prueft_die_pause_wie_die_bloecke(self):
+        """„Beides“ rechnet die Pause von Hand nicht mit minuten() allein: eine unlesbare Eingabe ist ein Fehler, sonst käme 0 (keine Pflichtpause) heraus."""
+        quelle = lesen("bausteine/tagblatt.js")
+        self.assertIn("if (eigen && !blockPauseLesbar(pause)) return {fehler: BLOCK_PAUSE_FEHLER_FORM, eigen};", quelle)
+        self.assertNotIn("eigen ? minuten(dauerNorm(", quelle)
 
     def test_mitternacht_nur_mit_regel(self):
         ueber = [block_von("ho", "08:00", "12:00"), block_von("dst", "22:00", "25:00")]

@@ -15,7 +15,7 @@ from ausgabe import dokument
 from daten import konfig
 from kern import bericht
 from kern.regeln import Abschnitt
-from tests.vorlage import frisch
+from tests.vorlage import SERVER_TAKT, frisch
 
 SCHALTER = "elternzeit_kuerzen"
 ZAEHLER = ("urlaub", "angespart", "gleittage")
@@ -157,7 +157,7 @@ class Route(unittest.TestCase):
         self.addCleanup(konfig.zuruecksetzen)
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
         konfig.aendern({SCHALTER: True}, "rueckwirkend")

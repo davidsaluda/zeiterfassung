@@ -27,6 +27,7 @@ from kern.regeln import Abschnitt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                # tests/webtext.py (bei „-m unittest tests.…“ nicht von selbst auf dem Pfad)
 import webtext  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 # Stand der Tabellen vor Phase 2 (App bis 19.11.2026): ohne abschnitt.tagesminuten; eigene freie Tage als Texte
 ALT_SCHEMA = """
@@ -1335,7 +1336,7 @@ class UpdatePruefung(Basis):
                 """Schaltet das Protokoll des Testdienstes stumm."""
                 pass
         server = http.server.HTTPServer(("127.0.0.1", 0), Antwort)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         basis = f"http://127.0.0.1:{server.server_port}"

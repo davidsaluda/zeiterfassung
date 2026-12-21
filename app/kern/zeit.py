@@ -46,6 +46,11 @@ def fmt_hhmm(minuten) -> str:
     return f"{minuten // 60:02d}:{minuten % 60:02d}"
 
 
+def fmt_pause(minuten) -> str:
+    """Pause als hh:mm; −1 (regeln.PAUSE_AUS, ausdrücklich keine Pause, oder gerundete Minute alter Fassungen) zeigt 00:00 statt „-1:59“."""
+    return fmt_hhmm(max(0, int(minuten)))
+
+
 def fmt_dauer(minuten, zeitformat="hhmm") -> str:
     """Eine Dauer als Text im Zeitformat der Regel `zeitformat` (funktionen.md 0.8): „hhmm“ wie fmt_hhmm (450 ergibt 07:30), „dezimal“ als Stunden
     mit Komma, kaufmännisch auf zwei Stellen (450 ergibt 7,50, 440 ergibt 7,33). Eingabe: ganze Minuten, auch negativ (Saldo, mit „−“ davor),

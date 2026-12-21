@@ -428,7 +428,11 @@ async function stempelBlatt() {
       <button type="button" class="leise gef knopf-weg" id="s-weg">${STEMPEL_VERWERFEN}</button>`);
     artBinden("s-art"); blattWachen(eingabenVerwerfenFrage);   // Schließen, Esc, Tipp daneben und Zurück fragen nach der ersten Eingabe erst
     if ($("#s-pausieren")) $("#s-pausieren").onclick = gesperrt(pauseMachen);
-    $("#s-stop").onclick = gesperrt(() => gehenSenden({art: artWert("s-art"), ende: jetztOderFeld($("#s-ende")), pause: $("#s-pause").value ? minuten(dauerNorm($("#s-pause").value)) : null, freigabe: $("#s-frei").checked}));
+    $("#s-stop").onclick = gesperrt(() => {
+      const pause = pauseMinuten($("#s-pause").value);
+      if (Number.isNaN(pause)) { formFehler($("#s-fehler"), PAUSE_UNLESBAR, {feld: $("#s-pause")}); return; }   // nie als 0 senden: das hieße „keine Pflichtpause“
+      return gehenSenden({art: artWert("s-art"), ende: jetztOderFeld($("#s-ende")), pause, freigabe: $("#s-frei").checked});
+    });
     $("#s-weg").onclick = gesperrt(async () => {
       if (!(await frage(STEMPEL_VERWERFEN_FRAGE, STEMPEL_VERWERFEN, true, null, FRAGE_ZURUECK))) return;
       // Das Rückgängig des Einbuchens ist danach überholt: Die Leiste verschwindet sofort (blattZu() zeigte sie sonst, solange die Anfrage läuft);
@@ -671,6 +675,15 @@ function jetztZeit() { return uhrzeitVon(new Date()); }
 // Ausbuchens zählt, nicht die beim Öffnen des Blatts (Abnahme 16.12.2026); von Hand geänderte Zeit bleibt. Ohne Vorbelegung (leer) der Feldwert.
 function jetztOderFeld(feld) {
   return feld.dataset.jetzt && feld.value === feld.dataset.jetzt ? jetztZeit() : zeitNorm(feld.value);
+}
+const PAUSE_UNLESBAR = "Pause von Hand: bitte als hh:mm eintragen (zum Beispiel 00:30) oder leer lassen.";
+// Pause von Hand aus dem Feld des Blatts „Stempeluhr läuft“ in Minuten: null bei leerem Feld (nach Regel), NaN bei Unlesbarem („abc“, „8,30“, „12:99“).
+// minuten() allein gäbe für Unlesbares 0, und der Dienst läse das als ausdrücklich keine Pause.
+function pauseMinuten(text) {
+  const s = String(text || "").trim();
+  if (!s) return null;
+  const norm = dauerNorm(s);
+  return /^\d{1,2}:[0-5]\d$/.test(norm) ? minuten(norm) : NaN;
 }
 // Uhrzeit hh:mm des Zeitpunkts d (Ortszeit).
 const uhrzeitVon = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;

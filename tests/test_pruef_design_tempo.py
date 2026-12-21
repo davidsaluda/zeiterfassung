@@ -207,7 +207,7 @@ class DauerMessen(unittest.TestCase):
         """kombi() trägt die Messung unter dauerSchluessel ein, nur ohne STABIL (dort zählen zweite Bilder mit)."""
         k = funktion("async function kombi(")
         self.assertRegex(k, r"!STABIL[^\n]*DAUERN\[dauerSchluessel\(k\)\]")
-        self.assertIn("rundgangSeiten(k).length", k)
+        self.assertIn("seitenVon(k, einheit)", k)                       # Seiten des Rundgangs der Einheit (ganze Kombination oder Scheibe)
 
 
 

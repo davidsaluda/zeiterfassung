@@ -567,7 +567,8 @@ class Sperre:
 
     def gesperrt(self, schluessel: str) -> bool:
         """Ist der Schlüssel gerade gesperrt?"""
-        return self.uhr() < self.gesperrt_bis(schluessel)
+        jetzt = self.uhr()
+        return jetzt < self.gesperrt_bis(schluessel) <= jetzt + self.hoechstens     # weiter weg gibt es nur nach zurückgestellter Uhr
 
     def erfolg(self, schluessel: str) -> None:
         """Erfolgreiche Anmeldung: Zähler zurücksetzen."""

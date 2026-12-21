@@ -463,6 +463,13 @@ class AnmeldedienstEinladungTest(AnmeldedienstBasis):
         self.assertEqual(self.neu("eva", code)[0], 403)
         self.assertEqual(self.benutzer(), ["anna"])
 
+    def test_anlegen_wartet_nicht_auf_einen_dienst_der_nie_startet(self):
+        """Die Grundlage startet keine Unterprozesse: das Anlegen darf nicht START_WARTEN (30 s) auf einen Dienst warten, den es hier nie gibt."""
+        code = self.code(self.einladung_an())
+        beginn = time.monotonic()
+        self.assertEqual(self.neu("eva", code)[0], 200)
+        self.assertLess(time.monotonic() - beginn, 10)
+
     def test_vergebener_name_verbraucht_den_code_nicht(self):
         code = self.code(self.einladung_an())
         self.assertEqual(self.neu("anna", code)[0], 400)
@@ -1550,6 +1557,12 @@ class AnmeldedienstMailSicherheitTest(unittest.TestCase):
         self.assertEqual(anmeldedienst.basis_pruefen("https://zeit.example.org/"), "https://zeit.example.org")
         for falsch in ("http://zeit.example.org", "https://a@example.org", "https://zeit.example.org/x", "https://zeit.example.org?t=1",
                        "javascript:alert(1)", "https://zeit.example.org:abc", "https://zeit.example.org\r\nX-Kopf: 1", "https://zeit.exa mple.org", "//zeit.example.org"):
+            with self.subTest(falsch=falsch), self.assertRaises(anmeldedienst.Ungueltig):
+                anmeldedienst.basis_pruefen(falsch)
+
+    def test_basis_ohne_rueckwaertsstrich_und_port_null(self):
+        """Browser lesen „\\" in https-Adressen wie „/“ (Link ginge an einen anderen Host); Port 0 ist nie erreichbar: beides Ungueltig."""
+        for falsch in ("https://zeit.example.org\\.evil.example", "https://zeit.example.org:0"):
             with self.subTest(falsch=falsch), self.assertRaises(anmeldedienst.Ungueltig):
                 anmeldedienst.basis_pruefen(falsch)
 

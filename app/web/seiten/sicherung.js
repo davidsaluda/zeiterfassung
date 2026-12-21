@@ -180,7 +180,7 @@ async function papierkorbLoeschen(id, datum, knopf) {
   try {
     const r = await api("POST", "/papierkorb/loeschen", {id});
     toast(PAPIERKORB_GELOESCHT.replace("{datum}", de(r.datum))); papierkorbLaden();
-  } catch (e) { papierkorbLaden(meldung(e.message)); }
+  } catch (e) { papierkorbLaden({id, text: e.message}); }
 }
 // Zeigt die Ladezeile (W1) im Meldungsfeld einer Karte.
 function wartenZeigen(box) { box.innerHTML = `<p class="hinweis" role="status">${SICHERUNG_WARTEN}</p>`; }

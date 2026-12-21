@@ -17,7 +17,7 @@ from daten import stempel
 from daten.db import ALLES, RESTURLAUB_BEHALTEN
 from kern.feiertage import EIGENER_FREIER_TAG, freie_tage, ist_frei
 from kern.regeln import WT, ARTEN, summe
-from kern.zeit import fmt_dauer, fmt_hhmm, fmt_prozent
+from kern.zeit import fmt_dauer, fmt_hhmm, fmt_pause, fmt_prozent
 
 _UEBERTRAG_SCHLOSS = threading.Lock()
 MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
@@ -227,7 +227,7 @@ def _zeile(d: date, t, eigene, abschnitte, namen, ab=None, zeitformat: str = "hh
         "soll_konto_min": 0 if ohne_konto else wo.soll_tag(d, t, eigene, abschnitte), "saldo_konto_min": 0 if ohne_konto else wo.saldo_tag(d, t, eigene, abschnitte),
         "vor_beginn": vor, "vor_konto": ohne_konto, "kein_werktag": regeln.kein_werktag_eintrag(d, t.art if t else "", eigene),
         "ohne_stunden_urlaub": regeln.ohne_stunden_eintrag(d, t.art if t else "", eigene, abschnitte),
-        **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_hhmm(t.pause)} if t and t.kommen >= 0
+        **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_pause(t.pause)} if t and t.kommen >= 0
            else {"kommen": "", "gehen": "", "pause": ""}),
     }
 

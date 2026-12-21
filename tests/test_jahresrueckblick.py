@@ -15,7 +15,7 @@ from daten import konfig
 from kern import bericht, woche
 from kern.regeln import Abschnitt
 import server
-from tests.vorlage import standard_db  # noqa: E402
+from tests.vorlage import SERVER_TAKT, standard_db  # noqa: E402
 
 
 def tabelle(bl, kopf0):
@@ -134,7 +134,7 @@ class JahrPdfRoute(unittest.TestCase):
     def setUp(self):
         """Eigener Dienst mit leerer Datenbank im Temp-Ordner."""
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

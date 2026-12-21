@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(WURZEL, "app"))
 sys.path.insert(0, os.path.join(WURZEL, "anmeldedienst"))
 import server  # noqa: E402
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 try:   # Ausroll-Skript und Anmeldedienst fehlen in der Weitergabe (dort ist diese Datei nicht in OHNE_TESTS): dann übersprungen statt rot
     from werkzeuge.bauen import weitergabe_bauen, zeiterfassung_ausrollen as ausrollen  # noqa: E402
     import anmeldedienst  # noqa: E402
@@ -48,7 +49,7 @@ def notdienst_starten(test: unittest.TestCase, modul, *ordner) -> int:
     with contextlib.redirect_stdout(io.StringIO()):
         httpd = modul.notdienst_oder_none(*ordner, 0, "127.0.0.1")
     test.assertIsNotNone(httpd)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
     test.addCleanup(httpd.server_close)
     test.addCleanup(httpd.shutdown)
     return httpd.server_address[1]

@@ -19,7 +19,7 @@ from daten.db import Db, STAND_GERAETE_MAX
 from kern.regeln import Abschnitt
 from routen import ziele
 from tests.speicherziel import TestZiel
-from tests.vorlage import frisch
+from tests.vorlage import SERVER_TAKT, frisch
 
 PASSWORT = "Sync-Kern-Pruefung"
 T0 = datetime(2033, 5, 2, 8, 0, 0, tzinfo=timezone.utc)
@@ -547,7 +547,7 @@ class GitHubETagUeberUrllib(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(inhalt)
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Repo)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

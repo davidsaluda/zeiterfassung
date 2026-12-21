@@ -24,6 +24,7 @@ from daten.db import Db  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 from tests.speicherziel import TestZiel  # noqa: E402
 from tests.testhilfen import node_json  # noqa: E402
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 PW = "Gegen-Testpasswort-2034"
 MIN = timedelta(minutes=1)
@@ -252,7 +253,7 @@ class Route(unittest.TestCase):
         sicherung.passwort_setzen(self.t, PW)
         sicherung.geraet_aendern(self.t, abgleich_auto=True, github_repo="konto/geheimes-repo", github_token="test-token")
         self.httpd, self.db = server.erstellen(self.t, 0)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

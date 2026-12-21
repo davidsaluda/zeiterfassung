@@ -24,6 +24,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from tests.test_anmeldedienst import GLEICH, KleinBasis, anmeldedienst, passwort
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASIS = "https://zeit.example.org"
@@ -525,7 +526,7 @@ class KeinKlartext(KleinBasis):
         StarttlsAttrappe.befehle = []
         server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), StarttlsAttrappe)
         server.daemon_threads = True
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.enterContext(mock.patch.object(anmeldedienst.anmelde_mail, "_smtp_ip_erlaubt", lambda _ip: True))   # N8 sperrt 127.0.0.1 und fremde Ports sonst

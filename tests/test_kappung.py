@@ -18,11 +18,7 @@ GRENZE = 3000                                                # 50:00
 
 def gearbeitet(db, von: date, bis: date):
     """HO 8:00 an jedem Werktag von „von“ bis „bis“ (Saldo 0 an Soll-Tagen)."""
-    d = von
-    while d <= bis:
-        if d.weekday() < 5:
-            db.tag_setzen(d, 480, 0, "", "")
-        d += timedelta(days=1)
+    db.tage_setzen([(d, 480, 0, "", "") for d in (von + timedelta(days=n) for n in range((bis - von).days + 1)) if d.weekday() < 5])   # eine Transaktion statt je Tag eine (fsync)
 
 
 def mit_plus(start_min, von=date(2027, 9, 27), bis=date(2027, 9, 30), db=None):

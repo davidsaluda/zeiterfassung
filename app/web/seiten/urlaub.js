@@ -8,9 +8,10 @@ function kartenFehler(feld, text) {
   formFehler(box, text, {feld: $(feld)});
 }
 // ---- Urlaub
+// Schaltet die Familientage des Jahres; bei einem Fehler springt der Haken zurück (er zeigt sonst einen Stand, den der Dienst nicht hat).
 async function familientageSchalten(an) {
   try { await api("PUT", "/familientage", {jahr, aktiv: an}); zeigen(); }
-  catch (e) { $("#fam-fehler").innerHTML = meldung(e.message); }
+  catch (e) { const haken = $("[data-wechsel=familientageSchalten]"); if (haken) haken.checked = !an; $("#fam-fehler").innerHTML = meldung(e.message); }
 }
 // Links aus „Zu tun“ (#/urlaub/planung): zum Knopf „Urlaub planen“ in der Karte Erholungsurlaub scrollen und ihn fokussieren (die Liste „Geplant“ hat keinen Knopf).
 // Nur einmal je Verlaufseintrag (Laden der App, neue Adresse), nicht bei jedem Neuzeichnen nach Speichern: sonst nähme es den Fokus aus der Bedienung.

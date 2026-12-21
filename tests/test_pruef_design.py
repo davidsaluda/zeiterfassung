@@ -819,7 +819,7 @@ start/menue-oft start/menue-ansicht start/menue-oft-android start/abmelden start
 start/stempel-beginn-fokus start/kommen-ort-buero start/offline-erneut start/zutun-oben start/stempel-laeuft start/sync-wolke-ohne-zeit start/sync-wolke-wartet tag/stempel-laeuft woche/stempel-laeuft monat/stempel-laeuft monat/stempel-laeuft-liste horest/stempel-laeuft jahr/stempel-laeuft
 urlaub/stempel-laeuft krank/stempel-laeuft sondertage/stempel-laeuft monatsnachweis/stempel-laeuft export/stempel-laeuft steuer/stempel-laeuft
 sicherung/stempel-laeuft sync/stempel-laeuft einstellungen/stempel-laeuft hilfe/stempel-laeuft start/gehen-uhrzeit start/leiste-aktiv-pille
-start/kopfleiste-reihenfolge start/kopfleiste-feste-plaetze start/stempel-gehen-blatt start/stempel-gehen-fehler start/stempel-gehen-ok start/frage-verwerfen
+start/kopfleiste-reihenfolge start/kopfleiste-feste-plaetze start/stempel-gehen-blatt start/stempel-gehen-fehler start/stempel-gehen-ende-vor-beginn start/stempel-gehen-ok start/frage-verwerfen
 start/frage-verwerfen-daumen start/stempel-verworfen start/stempel-verworfen-rueckgaengig start/stempel-gehen-fokus start/aus-navigation start/heute-laeuft
 start/beginn-korrigieren start/beginn-korrigieren-fehler start/beginn-korrigieren-kurzform start/beginn-korrigiert start/band-geteilt monat/tag-blatt
 monat/tag-blatt-blaettern monat/tag-blatt-zurueck monat/tag-kommen-gehen monat/tag-fehler monat/tag-speichern-speicher-voll monat/tag-speichern-ohne-netz monat/tag-bloecke

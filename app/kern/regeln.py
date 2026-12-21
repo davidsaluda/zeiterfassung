@@ -195,10 +195,15 @@ def _abziehen(liste: list, minuten: int) -> None:
         minuten -= weg
 
 
-def _ausserhalb_kappen(mit: list, regelzeit) -> dict:
+def _ohne_regelzeit(achse) -> tuple:
+    """Fenster (Beginn, Ende) ohne Regelarbeitszeit: der ganze Tag bis GEHEN_MAX_MIN, auf der Achse (Herbst-Umstellung: eine Stunde mehr)."""
+    return 0, achse(GEHEN_MAX_MIN) if achse else GEHEN_MAX_MIN
+
+
+def _ausserhalb_kappen(mit: list, regelzeit, achse=None) -> dict:
     """Schritt 1: Zeit vor dem Beginn und nach dem Ende der Regelarbeitszeit verfällt (zählt auch nicht auf die Pause an). Setzt je Eintrag
     die Minuten innerhalb minus Pause von Hand (nie unter 0). Rückgabe: {"vor", "nach"} in Minuten."""
-    beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
+    beginn, ende = regelzeit or _ohne_regelzeit(achse)
     kapp = {"vor": 0, "nach": 0}
     for e, spanne in zip(mit, _spannen(mit)):
         vor, nach = _ausserhalb(spanne, beginn, ende)
@@ -241,13 +246,13 @@ def _luecken(drin: list, beginn: int, ende: int) -> list:
     return luecken
 
 
-def _pflichtpause(mit: list, regelzeit, d: date) -> None:
+def _pflichtpause(mit: list, regelzeit, d: date, achse=None) -> dict:
     """Schritt 2: Mindestpause nach pause_auto über die Zeit innerhalb der Regelarbeitszeit (erstes Kommen bis letztes Gehen der Einträge mit Zeit innerhalb, also mit Lücken).
     Lücken und Pausen von Hand zählen an, eine Pause von Hand nur bis zur Zeit ihres Eintrags innerhalb (K1); der Rest geht vom letzten Eintrag rückwärts ab,
     nie von einem Eintrag mit PAUSE_AUS; haben alle Einträge innerhalb PAUSE_AUS, gilt keine Pflichtpause.
     Rückgabe für die Anzeige (pausen_aufschluesseln): {"keine": "" oder Grund ohne Pflichtpause ("aus", "ausserhalb"), "spanne", "luecke",
     "luecken" ([von, bis]), "hand" (angerechnete Pause von Hand), "soll" (Pflichtpause nach Regel)} in Minuten."""
-    beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
+    beginn, ende = regelzeit or _ohne_regelzeit(achse)
     innen = [_innen(s, beginn, ende) for s in _spannen(mit)]
     # Ein Eintrag ganz außerhalb macht die Zeit bis zur Regelzeit nicht zur Lücke; die laufende Uhr in der Minute des Kommens (0 Minuten) schon
     drin = [e for e, i in zip(mit, innen) if i or beginn <= e[1] < ende]
@@ -292,10 +297,10 @@ def _rechnen(liste: list, d: date, freigabe, achse=None, aufschluesseln: bool = 
     regelzeit, grenze = kappzeit_regeln(d)
     if achse and regelzeit:
         regelzeit = tuple(map(achse, regelzeit))
-    kapp = _ausserhalb_kappen(mit, regelzeit)
+    kapp = _ausserhalb_kappen(mit, regelzeit, achse)
     nach_kapp = [e[4] for e in mit]
-    info = _pflichtpause(mit, regelzeit, d)
-    beginn, ende = regelzeit or (0, GEHEN_MAX_MIN)
+    info = _pflichtpause(mit, regelzeit, d, achse)
+    beginn, ende = regelzeit or _ohne_regelzeit(achse)
     # Pause = Zeit innerhalb minus netto, also Pause von Hand höchstens bis zur Zeit innerhalb (K5) plus Abzug der Pflichtpause
     pause = {id(e): _innen(s, beginn, ende) - e[4] for e, s in zip(mit, _spannen(mit))}
     pausen = [pause.get(id(e), 0) for e in liste]
@@ -397,6 +402,14 @@ def weg(a) -> int:
     return WEG_WOCHENSTUNDEN if not _gewaehlte_tage(a) and a.wochenstunden > 0 else WEG_TAGE
 
 
+def wochenstunden_von(a) -> float:
+    """Wochenstunden des Abschnitts a für die Frage „ohne Stunden?“: bei Stunden je Tag (Weg 3) die Summe der Minuten, sonst das Feld.
+    Das Feld kann bei Weg 3 abweichen (Synchronisieren prüft nur seine Grenzen); Soll und Arbeitstage folgen den Minuten (wochensoll_min).
+    Fehler: ValueError nur bei einem ungültigen tagesminuten."""
+    minuten = _minuten_je_tag(a.tagesminuten)
+    return sum(minuten.values()) / 60 if minuten else a.wochenstunden
+
+
 def arbeitstage_am(d: date, a) -> list:
     """Zählregel Teilzeit (R4): die Arbeitstage des Abschnitts a am Tag d.
     Eingaben: Tag, Abschnitt. Rückgabe: Weg 3 (Stunden je Tag) die Tage mit mehr als 0 Minuten (0 kommt nur über Synchronisieren oder Sicherung);
@@ -428,7 +441,7 @@ def ist_planmaessiger_arbeitstag(d: date, abschnitte) -> bool:
     a = abschnitt_fuer(d, abschnitte)
     if a is None:
         return konfig.fuer(d)["wochenstunden"] > 0 and WT[d.weekday()] in _regeltage(d)
-    return a.wochenstunden > 0 and WT[d.weekday()] in arbeitstage_am(d, a)
+    return wochenstunden_von(a) > 0 and WT[d.weekday()] in arbeitstage_am(d, a)
 
 
 def arbeitstage_je_woche(d: date, abschnitte) -> int:
@@ -450,16 +463,22 @@ def tagessoll_min(d: date, abschnitte) -> int:
     return min(soll, int(round(konfig.fuer(d)["fasching_std"] * 60))) if ist_faschingsdienstag(d) else soll
 
 
+@lru_cache(maxsize=512)
+def _verteilt_aus(tage: tuple, stunden: float, wochentag: str) -> int:
+    """Rechnet _verteilt_min für eine Kombination aus Arbeitstagen, Wochenstunden und Wochentag; je Kombination nur einmal (Summen und Wochen fragen es je Tag)."""
+    tage = sorted(tage, key=WT.index)
+    basis, rest = divmod(int(round(stunden * 60)), len(tage))
+    return basis + (wochentag in tage[:rest])
+
+
 def _verteilt_min(d: date, a) -> int:
     """Weg 1 und 2: das Wochensoll in ganzen Minuten auf die Arbeitstage verteilt, damit ihre Summe genau das Wochensoll ist.
     Die Rest-Minuten (Wochensoll mod Zahl der Arbeitstage) bekommen die ersten Arbeitstage der Woche (Mo zuerst), je eine; ein Wochentag
     außerhalb der Arbeitstage bekommt den Grundwert. Eingaben: Tag, Abschnitt oder None (Regeln). Rückgabe: Minuten, 0 ohne Arbeitstage. Keine Fehler."""
-    tage = sorted(arbeitstage_am(d, a) if a else _regeltage(d), key=WT.index)
+    tage = arbeitstage_am(d, a) if a else _regeltage(d)
     if not tage:
         return 0
-    stunden = a.wochenstunden if a else konfig.fuer(d)["wochenstunden"]
-    basis, rest = divmod(int(round(stunden * 60)), len(tage))
-    return basis + (WT[d.weekday()] in tage[:rest])
+    return _verteilt_aus(tuple(tage), a.wochenstunden if a else konfig.fuer(d)["wochenstunden"], WT[d.weekday()])
 
 
 def ist_werktag(d: date, eigene) -> bool:
@@ -489,7 +508,7 @@ def kein_werktag_eintrag(d: date, art: str, eigene) -> bool:
 def ohne_stunden(a) -> bool:
     """Ist der Abschnitt a (oder None) einer ohne Stunden? Jede Art mit 0 Std. (Entscheidung des Entwicklers 30.11.2026, auch Teilzeit 0 Std.);
     gleich für Sperre, Zählung (ohne_stunden_art) und Brückentage (bericht._bruecke_arbeitet)."""
-    return a is not None and a.wochenstunden <= 0
+    return a is not None and wochenstunden_von(a) <= 0
 
 
 def ohne_stunden_art(d: date, eigene, abschnitte) -> str:

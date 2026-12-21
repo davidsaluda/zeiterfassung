@@ -432,6 +432,8 @@ def _wochenstunden(k: str, v, gespeichert: bool):
 def _ganze_zahl(k: str, v, gespeichert: bool) -> int:
     """Ganze Zahl in den Grenzen aus GRENZEN (Fehlertext mit GRENZEN_TEXT, wo die Oberfläche anders schreibt)."""
     try:
+        if isinstance(v, bool) or (isinstance(v, float) and not v.is_integer()):    # nie still abschneiden (3.7 → 3) oder umdeuten (true → 1)
+            raise ValueError(v)
         v = int(v)
     except (TypeError, ValueError, OverflowError):     # OverflowError: unendlich (1e400 aus einer Datei)
         raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: ganze Zahl")

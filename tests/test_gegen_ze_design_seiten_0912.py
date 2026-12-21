@@ -17,19 +17,18 @@ Die App zeichnet im Treiber nicht selbst neu (zeigen ist abgefangen); jeder Aufr
 Wächter für Team T9 (Logik im Tagesblatt): Ids der Felder bleiben, formularFokus setzt den Fokus weiter auf die Überschrift.
 Auslegung: „Zukunft ohne Tönung“ heißt hier keine Fläche (transparent); die Vorschlagsliste nennt dabei --frei. Woche ohne Soll ist kein eigener Fall."""
 import datetime
-import functools
 import html
 import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "app"), os.path.join(HIER, "..", "mobil", "web")]
+import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen, ohne_kommentare  # noqa: E402
 
@@ -384,7 +383,7 @@ def _innen() -> str:
     return index.replace("</body>", TREIBER.replace("%(tol)d", str(TOL)) + "</body>")
 
 
-@functools.lru_cache(maxsize=None)
+@chrome_lauf.einmal_messen
 def messen() -> dict:
     """Ein Chrome-Lauf über alle FAELLE (nacheinander); Rückgabe: Fallname → Messung (was bis zum Ende gemeldet wurde)."""
     with tempfile.TemporaryDirectory(prefix="pruef-design-seiten-", ignore_cleanup_errors=True) as ordner:
@@ -392,9 +391,7 @@ def messen() -> dict:
         liste = [{"name": n, "breite": b, "hoehe": h, "dunkel": d, "seite": s, "datum": t, "zusatz": z} for n, (b, h, d, s, t, z) in FAELLE.items()]
         seite = pathlib.Path(ordner, "aussen.html")
         seite.write_text(AUSSEN % json.dumps(liste), encoding="utf-8")
-        aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil", "--allow-file-access-from-files",
-                              "--virtual-time-budget=600000", "--window-size=2000,1100", "--dump-dom", seite.as_uri()],
-                             capture_output=True, text=True, encoding="utf-8", timeout=900)
+        aus = chrome_lauf.dump_dom(BROWSER, seite.as_uri(), ordner, "--allow-file-access-from-files", "--virtual-time-budget=600000", "--window-size=2000,1100", timeout=900)
     treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
     return json.loads(html.unescape(treffer.group(1))) if treffer and treffer.group(1) else {}   # Teilergebnis: fall() nennt, was fehlt
 

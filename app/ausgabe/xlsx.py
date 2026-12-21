@@ -39,6 +39,8 @@ def _spalte(n: int) -> str:
 def _zelle(zeile: int, spalte: int, wert, stil: int) -> str:
     """Eine Zelle als XML: leer, Wahrheitswert, Zahl oder Text (als Inline-Text, nie als Formel)."""
     ort = f"{_spalte(spalte)}{zeile}"
+    if isinstance(wert, float) and wert - wert != 0:
+        wert = None  # nan/inf sind in XLSX kein gültiger Zahlenwert
     if isinstance(wert, bool) or wert is None or wert == "":
         return f'<c r="{ort}" s="{stil}"/>' if wert in (None, "") else f'<c r="{ort}" s="{stil}" t="b"><v>{int(wert)}</v></c>'
     if isinstance(wert, (int, float)):

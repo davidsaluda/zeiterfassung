@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from unittest import mock
 
 from daten import sync
+from daten.db import Db
 from daten import konfig
 from kern import planung
 from daten import rueckgaengig
@@ -68,16 +69,26 @@ class MitDienst(unittest.TestCase):
         """Lässt server._lokale_automatik kurz laufen -> (Aufrufe von sync.automatik_schritt, Aufrufe von update.pruefen).
         fehler: Ausnahme, mit der update.pruefen scheitert."""
         halt = threading.Event()
+        eigene = {"schritt": 0, "pruefen": 0}                 # nur Aufrufe aus dem Faden der Probe (Grund: Docstring von test_fremde_automatik_zaehlt_nicht)
+        faden = threading.Thread(target=server._lokale_automatik, args=(self.db, self.ordner, halt, 0.01), daemon=True)
+
+        def zaehlen(name, antwort, ausnahme=None):
+            """Ersatz-Funktion: zählt den Aufruf nur aus dem Faden der Probe, wirft ausnahme oder gibt antwort zurück."""
+            if threading.current_thread() is faden:
+                eigene[name] += 1
+            if ausnahme:
+                raise ausnahme
+            return antwort
+
         with mock.patch.dict(os.environ, HO_PLATTFORM=plattform, HO_OHNE_UPDATE=""), mock.patch("urheber.VERSION", "20261201.1742"), \
-                mock.patch.object(update, "pruefen", side_effect=fehler) as pruefen, \
-                mock.patch.object(sync, "automatik_schritt", return_value=((0, None), None)) as schritt, \
+                mock.patch.object(update, "pruefen", side_effect=lambda *a, **k: zaehlen("pruefen", None, fehler)), \
+                mock.patch.object(sync, "automatik_schritt", side_effect=lambda *a, **k: zaehlen("schritt", ((0, None), None))), \
                 mock.patch.object(sicherung, "automatik_schritt", return_value=(0, None)):
-            faden = threading.Thread(target=server._lokale_automatik, args=(self.db, self.ordner, halt, 0.01), daemon=True)
             faden.start()
             time.sleep(LAUFZEIT_S)
             halt.set()
             faden.join(10)
-            return schritt.call_count, pruefen.call_count
+            return eigene["schritt"], eigene["pruefen"]
 
 
 class GanzeTage(MitDienst):
@@ -395,6 +406,18 @@ class Rueckgaengig(MitDienst):
         self.assertEqual(self.automatik("desktop")[0], 0)
         rueckgaengig.verwerfen(self.db)
         self.assertGreater(self.automatik("desktop")[0], 0)
+
+    def test_fremde_automatik_zaehlt_nicht(self):
+        """Eine nie angehaltene Automatik eines anderen Tests (anderer Faden, andere Datenbank) darf die Zählung nicht verfälschen: sonst war
+        „wartet auf Rückgängig“ unter Last rot (1 != 0), weil der Ersatz von sync.automatik_schritt für den ganzen Prozess gilt."""
+        self.gut("PUT", "/api/tag", {"datum": "2027-02-08", "ho": "8:00"})
+        fremd = threading.Event()
+        andere = tempfile.mkdtemp()
+        fremder = threading.Thread(target=server._lokale_automatik, args=(Db(os.path.join(andere, "x.db")), andere, fremd, 0.01), daemon=True)
+        self.addCleanup(fremd.set)
+        with mock.patch.dict(os.environ, HO_PLATTFORM="desktop", HO_OHNE_UPDATE="1"):
+            fremder.start()
+            self.assertEqual(self.automatik("desktop")[0], 0)
 
 
 class UpdatePruefung(MitDienst):

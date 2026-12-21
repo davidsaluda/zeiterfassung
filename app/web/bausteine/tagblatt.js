@@ -93,12 +93,16 @@ const blockEndeAmTag = () => `, spätestens um 23:59. Über Mitternacht unter ${
 const BLOCK_TAG_MIN = 1440;   // Minuten eines Tages: ab hier liegt „Gehen“ nach Mitternacht
 const BLOCK_PAUSE_FEHLER = "Die Pause von Hand ist länger als ein Block.";
 const BLOCK_DAUER_FEHLER = "Stunden ohne Uhrzeit: 00:01 bis 23:59 (hh:mm).";
+const BLOCK_PAUSE_FEHLER_FORM = "Die Pause von Hand bitte als hh:mm eintragen (zum Beispiel 00:30) oder leer lassen.", BLOCK_PAUSE_FORM = /^\d{1,2}:[0-5]\d$/;   // minuten() gäbe für Unlesbares 0 (= keine Pflichtpause)
+// Ist die Pause von Hand leer oder als hh:mm lesbar?
+const blockPauseLesbar = t => !t || BLOCK_PAUSE_FORM.test(t);
 // Rechnet Blöcke [{art, kommen, gehen, pause}] am Tag datum (ISO) wie stempel.bloecke mit der Tagesrechnung (tagRechnen; freigabe: über der Tagesgrenze
 // freigegeben). Gehen nach Mitternacht nur mit der Regel „Stempeluhr über Mitternacht erlauben“ (wie der Dienst). Stunden ohne Uhrzeit ({art, dauer})
 // zählen dazu, ohne Pausenregel. Rückgabe {hoMin, dstMin, pause, kapp} (Pause ohne Lücken, Kappzeit in Minuten) oder {fehler}.
 function bloeckeRechnen(liste, datum = "", freigabe = false) {
   const ohne = liste.filter(x => "dauer" in x);
   if (ohne.some(x => !(minuten(x.dauer) > 0 && minuten(x.dauer) < BLOCK_TAG_MIN))) return {fehler: BLOCK_DAUER_FEHLER};
+  if (!liste.every(x => blockPauseLesbar(x.pause))) return {fehler: BLOCK_PAUSE_FEHLER_FORM};
   const b = liste.filter(x => !("dauer" in x)).map(x => ({...x, k: minuten(x.kommen), g: minuten(x.gehen), p: handEintrag(x.pause)})).sort((a, c) => a.k - c.k);
   const nachts = !!KONFIG.stempel_mitternacht, grenze = nachts ? Infinity : BLOCK_TAG_MIN;
   // Tag einer Zeitumstellung (laut Browser nicht 24 Stunden lang): Die Wanduhr kann dort rückwärts laufen; Gehen nach Kommen, Überschneidung und
@@ -390,8 +394,8 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   const bloecke = () => {
     const w = id => zeitNorm($(id).value), hv = w("#e-hv"), hb = w("#e-hb"), dv = w("#e-dv"), db = w("#e-db");
     if (!(hv && hb && dv && db)) return null;
-    const eigen = !!$("#e-pause").dataset.eigen;
-    return {...beidesRechnen([minuten(hv), minuten(hb)], [minuten(dv), minuten(db)], eigen ? minuten(dauerNorm($("#e-pause").value)) : null, datum, $("#e-frei").checked), eigen};
+    const eigen = !!$("#e-pause").dataset.eigen, pause = dauerNorm($("#e-pause").value); if (eigen && !blockPauseLesbar(pause)) return {fehler: BLOCK_PAUSE_FEHLER_FORM, eigen};
+    return {...beidesRechnen([minuten(hv), minuten(hb)], [minuten(dv), minuten(db)], eigen ? minuten(pause) : null, datum, $("#e-frei").checked), eigen};
   };
   // Blendet den Haken der Freigabe (freigabeText) ein, sobald die Stunden HO und Büro die Grenze erreichen (freigabeNoetig). Einmal sichtbar bleibt er,
   // damit er beim Abwählen nicht unter dem Finger verschwindet.

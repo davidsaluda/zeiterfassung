@@ -5,7 +5,7 @@ import io
 
 from daten import stempel
 from kern.regeln import notiz_bereinigen
-from kern.zeit import fmt_dauer, fmt_hhmm
+from kern.zeit import fmt_dauer, fmt_hhmm, fmt_pause
 
 
 def _csv_sicher(w):
@@ -39,7 +39,7 @@ def alle_tage(db, zeitformat: str = "hhmm") -> list:
     Kommen, Gehen und Pause als Uhrzeit hh:mm; Kappzeit nur an Tagen mit Kappzeit."""
     return [{"datum": t.datum.isoformat(), "art": t.art, "ho": fmt_dauer(t.ho, zeitformat) if t.ho else "", "dienststelle": fmt_dauer(t.dst, zeitformat) if t.dst else "",
              "ho_minuten": t.ho, "dienststelle_minuten": t.dst,
-             **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_hhmm(t.pause)} if t.kommen >= 0 else {"kommen": "", "gehen": "", "pause": ""}),
+             **({"kommen": fmt_hhmm(t.kommen), "gehen": fmt_hhmm(t.gehen), "pause": fmt_pause(t.pause)} if t.kommen >= 0 else {"kommen": "", "gehen": "", "pause": ""}),
              **_kappzeit(db, t, zeitformat),
              "notiz": notiz_bereinigen(t.notiz), "attest": t.attest, "konto": t.konto,
              **({"dienstbefreiung": fmt_dauer(t.befreit, zeitformat), "dienstbefreiung_minuten": t.befreit} if t.befreit else {})}

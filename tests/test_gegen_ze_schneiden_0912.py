@@ -88,10 +88,13 @@ class KonfigGanzeZahlen(unittest.TestCase):
                 self.assertEqual(str(f.exception), "Urlaubstage pro Jahr: ganze Zahl")
 
     def test_umwandlung_wie_int(self):
-        """Text wird Zahl, eine Kommazahl wird abgeschnitten (int), ein Schalter zählt als 0 oder 1: genau so wie heute."""
+        """Text wird Zahl, eine Kommazahl und ein Wahrheitswert werden abgelehnt statt still abgeschnitten (Dauer-Debug 21.12.2026, wie routen/eingabe)."""
         self.assertEqual(konfig.pruefen({"urlaub_tage": "28"}), {"urlaub_tage": 28})
-        self.assertEqual(konfig.pruefen({"urlaub_tage": 29.9}), {"urlaub_tage": 29})
-        self.assertEqual(konfig.pruefen({"ho_grenze": True}), {"ho_grenze": 1})
+        self.assertEqual(konfig.pruefen({"urlaub_tage": 30.0}), {"urlaub_tage": 30})
+        with self.assertRaises(konfig.KonfigFehler):
+            konfig.pruefen({"urlaub_tage": 29.9})
+        with self.assertRaises(konfig.KonfigFehler):                                           # ein Wahrheitswert ist keine Zahl (Dauer-Debug 21.12.2026)
+            konfig.pruefen({"ho_grenze": True})
         self.assertEqual(konfig.pruefen({"kappung_grenze_min": 0}), {"kappung_grenze_min": 0})   # 0 Minuten ist erlaubt
         with self.assertRaises(konfig.KonfigFehler):
             konfig.pruefen({"tagesgrenze_min": 0})                                             # 0 Minuten Tagesgrenze nicht

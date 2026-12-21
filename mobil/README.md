@@ -1,6 +1,6 @@
 # Zeiterfassung als Android-App (iPhone und iPad: Web-App)
 
-Version 20261220.1944 (Android mit Python 3.15).
+Version 20261221.1526 (Android mit Python 3.15).
 
 | Plattform | Stand | Beleg |
 |-----------|-------|-------|
@@ -261,7 +261,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - Nach einem Neustart soll das System beim nächsten `onUpdate` den Takt neu stellen (nicht geprüft).
 - Grenze: Der Stand ist der zuletzt in der App gesehene.
   - Die laufende Stempeluhr wird synchronisiert (seit 16.12.2026, Sync-Format 13).
-  - Bucht ein anderes Gerät oder der Server, zeigt das Widget den neuen Stand, sobald die geöffnete App den Abgleich übernommen hat. Sonst zeigt es ihn erst nach dem nächsten Öffnen der App.
+  - Bucht ein anderes Gerät oder der Server, zeigt das Widget den neuen Stand, sobald die geöffnete App den Stand synchronisiert hat. Sonst zeigt es ihn erst nach dem nächsten Öffnen der App.
   - Ein Tipp auf „Gehen“ ohne laufende Uhr öffnet dann nur das Blatt der Stempeluhr.
 
 ### Benachrichtigung, solange die Uhr läuft (seit 16.12.2026)

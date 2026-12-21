@@ -301,7 +301,7 @@ class FreigabeBindetAnDieAdresse(MitNetz):
         sicherung.geraet_aendern(self.ordner, freigabe=False)
         with unittest.mock.patch.object(anschluesse, "eigene_adressen", return_value=[FREMD, HIER]),                 unittest.mock.patch.object(anschluesse, "netz_adresse", return_value=HIER):
             httpd = self.starten()
-            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
             self.addCleanup(httpd.server_close)
             self.addCleanup(httpd.shutdown)
             status, stand = FreigabeNurImEigenenNetz.anfrage(httpd, "PUT", "/api/abgleich", {"freigabe": True})
@@ -400,7 +400,7 @@ class OberflaecheNurImEigenenNetz(MitNetz):
 
     def test_einschalten_merkt_das_netz(self):
         httpd = self.im_netz_gestartet(False, [HIER])
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         with unittest.mock.patch.object(anschluesse, "eigene_adressen", return_value=[FREMD, HIER]),                 unittest.mock.patch.object(anschluesse, "netz_adresse", return_value=HIER):
@@ -416,7 +416,7 @@ class OberflaecheNurImEigenenNetz(MitNetz):
     def test_erneut_einschalten_nach_adresswechsel_bindet_neu(self):
         """Audit-Rest M1 für 8794: offen an HIER, erneut eingeschaltet mit FREMD -> lauscht an FREMD, gemerkt FREMD."""
         httpd = self.im_netz_gestartet(HIER, [HIER, FREMD])
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         with unittest.mock.patch.object(anschluesse, "eigene_adressen", return_value=[HIER, FREMD]),                 unittest.mock.patch.object(anschluesse, "netz_adresse", return_value=FREMD):
@@ -435,7 +435,7 @@ class OberflaecheNurImEigenenNetz(MitNetz):
 
     def test_einschalten_ohne_netz_abgelehnt(self):
         httpd = self.im_netz_gestartet(False, [])
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         with unittest.mock.patch.object(anschluesse, "netz_adresse", return_value=""):

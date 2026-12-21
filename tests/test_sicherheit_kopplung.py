@@ -16,6 +16,7 @@ import server
 from daten import sicherung
 from routen import anschluesse, kopplung
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 
 
 def loopback_als_eigenes_netz(test: unittest.TestCase) -> None:
@@ -154,7 +155,7 @@ class AlteGegenstelle(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(paket)
         dienst = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Alt)
-        threading.Thread(target=dienst.serve_forever, daemon=True).start()
+        threading.Thread(target=dienst.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(dienst.server_close)
         self.addCleanup(dienst.shutdown)
         p = mock.patch.object(anschluesse, "FREIGABE_PORT", dienst.server_address[1])

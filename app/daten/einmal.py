@@ -32,7 +32,7 @@ def einmal_einloesen(geheimnis: str, token: str) -> bool:
     zufall, _, pruefwert = rest.partition(".")
     try:
         alter = time.time() - int(zeit, 16)
-    except ValueError:
+    except (ValueError, OverflowError):                    # OverflowError: eine Zeit mit hunderten Hex-Stellen passt nicht in float
         return False
     if not (zufall and 0 <= alter <= EINMAL_DAUER and token.isascii() and hmac.compare_digest(_einmal_pruefwert(geheimnis, f"{zeit}.{zufall}"), pruefwert)):
         return False

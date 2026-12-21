@@ -20,7 +20,7 @@ import anmelde_grund
 import anmelde_sitzungen
 from anmelde_grund import (
     PERSONEN_DATEI, PERSONEN_DATEI_ALT, ORDNER_RECHTE, ID_MUSTER, BENUTZER_MAX, BENUTZER_MIN, RUNDEN, SMTP_DATEI, SMTP_SCHLUESSEL_DATEI, FELD_ZURUECKSETZEN,
-    BESTAETIGEN_DAUER, ERNEUT_NACH, AUSSTEHEND, FELD_LINK, FELD_MAIL_BESTAETIGT, FELD_MAIL_NEU, MAIL_NEU_FEHLER_MAX, SITZUNGEN_DATEI, TEXT_PASSWORT_FALSCH,
+    BESTAETIGEN_DAUER, erneut_zu_frueh, AUSSTEHEND, FELD_LINK, FELD_MAIL_BESTAETIGT, FELD_MAIL_NEU, MAIL_NEU_FEHLER_MAX, SITZUNGEN_DATEI, TEXT_PASSWORT_FALSCH,
     TEXT_KEIN_ADMIN, TEXT_ID, TEXT_GESPERRT, TEXT_BENUTZER, TEXT_BENUTZER_DOPPELT, TEXT_MAIL, TEXT_MAIL_DOPPELT, TEXT_NAME_DOPPELT, TEXT_LINK_UNGUELTIG,
     TEXT_ERNEUT_WARTEN, TEXT_MAIL_PFLICHT, TEXT_EINLADUNG_FALSCH, ZURUECK, NICHT_FREI, Eingabefehler, Ungueltig, KeinAdmin, EinladungFalsch, personen_datei, liste_sperre, name_pruefen, _vergleichbar,
     _anmeldenamen, person_zum_namen, _person, _aendern, _aktiver_admin, _nicht_letzter_admin, _merker, _anschluss_frei
@@ -367,7 +367,7 @@ def mail_neu_vormerken(pfad: str, kennung: str, mail, link_hash: str) -> str:
     gleichzeitige Anfragen alle durch). -> die neue Adresse; Ungueltig(TEXT_ERNEUT_WARTEN) zu früh, Ungueltig(TEXT_MAIL) ohne gültige Form."""
     def aendern(person, _personen):
         """Unter der Sperrdatei: Wartezeit und Form prüfen, dann die neue Adresse mit dem Link merken (ein älterer gilt nicht mehr)."""
-        if (person.get(FELD_MAIL_NEU) or {}).get("gesendet", 0) + ERNEUT_NACH > time.time():
+        if erneut_zu_frueh((person.get(FELD_MAIL_NEU) or {}).get("gesendet", 0), time.time()):
             raise Ungueltig(TEXT_ERNEUT_WARTEN)
         adresse = mail_pruefen(mail)
         if not adresse:
@@ -444,10 +444,12 @@ def rolle_setzen(pfad: str, kennung: str, admin: bool, letzten_pruefen: bool = T
 def sperre_setzen(pfad: str, kennung: str, gesperrt: bool) -> dict:
     """Sperrt die Person (sie kann sich nicht anmelden, ihr Dienst läuft nicht) oder hebt die Sperre auf; den letzten nicht gesperrten Admin nie."""
     def aendern(person, personen):
-        """Setzt oder hebt die Sperre auf; beim Sperren nie den letzten Admin und ohne alte Geräte-Schlüssel."""
+        """Setzt oder hebt die Sperre auf; beim Sperren nie den letzten Admin, ohne alte Geräte-Schlüssel und ohne offene Links."""
         if gesperrt:
             _nicht_letzter_admin(personen, kennung)
             person.pop("geraete", None)                         # wie Sitzungen: nach dem Entsperren gilt kein alter Geräte-Schlüssel wieder
+            person.pop(FELD_ZURUECKSETZEN, None)                # ebenso offene Links (Passwort vergessen, neue Adresse)
+            person.pop(FELD_MAIL_NEU, None)
         _merker(person, "gesperrt", gesperrt)
     return _aendern(pfad, kennung, aendern)
 

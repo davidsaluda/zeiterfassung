@@ -12,13 +12,11 @@ Abnahme laut Auftrag, hier im gezeichneten Blatt geprüft (nicht im Quelltext):
 
 Technik wie test_gegen_tagblatt_2511: echter Dienst mit erfundenen Tagen, index.html ohne anlauf.js in Chrome ohne Fenster (375 px), api() durch
 einen Rekorder ersetzt (GET aus Antworten des Dienstes, Schreiben nur aufgezeichnet oder mit einem erfundenen Fehler abgelehnt)."""
-import functools
 import html
 import json
 import os
 import pathlib
 import re
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -26,6 +24,7 @@ import unittest
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "..", "app")]
 import test_gegen_tagblatt_2511 as tb  # noqa: E402  (nur der Dienst mit seinen erfundenen Tagen; seine Testklassen laufen hier nicht)
+import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen  # noqa: E402
 
@@ -128,7 +127,7 @@ FAELLE = ["tag-frisch", "tag-bloecke", "tag-fehler-feld", "tag-fehler-allgemein"
           "stempel-laeuft-fehler", "gehen-vergessen", "schnell-kommen", "weiter"]
 
 
-@functools.lru_cache(maxsize=None)
+@chrome_lauf.einmal_messen
 def messen() -> dict:
     """Ein Chrome ohne Fenster spielt alle FAELLE nacheinander durch (je ein iframe, 375 px). Rückgabe: Fallname -> {bild, gesendet} oder {fehler}."""
     dienst = tb.Dienst()
@@ -147,9 +146,7 @@ def messen() -> dict:
         pathlib.Path(ordner, "innen.html").write_text(innen, encoding="utf-8")
         seite = pathlib.Path(ordner, "aussen.html")
         seite.write_text(tb.AUSSEN % json.dumps(FAELLE), encoding="utf-8")
-        aus = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={ordner}/profil", "--allow-file-access-from-files",
-                              "--virtual-time-budget=60000", "--window-size=1000,1000", "--dump-dom", seite.as_uri()],
-                             capture_output=True, text=True, encoding="utf-8", timeout=600)
+        aus = chrome_lauf.dump_dom(BROWSER, seite.as_uri(), ordner, "--allow-file-access-from-files", "--virtual-time-budget=60000", "--window-size=1000,1000", timeout=600)
     treffer = re.search(r'<pre id="aus">(.*?)</pre>', aus.stdout, re.S)
     assert treffer, "Lauf ohne Ergebnis: " + aus.stderr[-800:]
     return json.loads(html.unescape(treffer.group(1)))

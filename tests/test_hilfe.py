@@ -257,6 +257,12 @@ class Inhalt(unittest.TestCase):
         for wort in ("Nicht mehr anzeigen", "ignoriert – anzeigen", "Wieder anzeigen", "Sicherung", "Zahl"):
             self.assertIn(wort, text)
 
+    def test_daten_pruefen_nennt_alle_funde(self):
+        """Dienstbefreiung, Angesparter Urlaub und zwei Fassungen nach dem Synchronisieren sind Funde von „Daten prüfen“ (eintraege_pruefen) und stehen in der Hilfe."""
+        text = abschnitt(hilfe()["html"], "daten_pruefen")
+        for wort in ("Angesparter Urlaub", "Dienstbefreiung", "zwei Fassungen"):
+            self.assertIn(wort, text)
+
     def test_laufende_uhr(self):
         """Plan 08.12.2026 A1: Die Hilfe erklärt die Überschneidung mit der laufenden Stempeluhr: Import, Papierkorb und
         Rückgängig lehnen ab, Synchronisieren übernimmt und meldet den Tag hier und unter „Zu tun“."""

@@ -1497,6 +1497,47 @@ UNGUELTIGE_PROFILTEXTE = ("kein json", VERSCHACHTELT, '{"werte": {}, "akzent": "
 INTERNES = ("Traceback", "Recursion", "sqlite", "Error", "File ")
 
 
+class StrengeFormen(unittest.TestCase):
+    """Eingaben nur in der Form, die die Meldung verspricht: Datum nur JJJJ-MM-TT (nicht 20260101 oder Wochendatum, nicht als Zahl),
+    Adresse des eigenen Servers nur mit ASCII-Ziffern im Port und Port bis 65535."""
+
+    def test_datum_nur_jjjj_mm_tt(self):
+        from routen.eingabe import Fehler, _datum
+        self.assertEqual(_datum("2026-01-01"), date(2026, 1, 1))
+        for falsch in ("20260101", "2026-W01-1", 20260101, "2026-1-1", " 2026-01-01", "2026-01-01\n", "２０２６-０１-０１"):
+            with self.subTest(falsch=falsch), self.assertRaises(Fehler):
+                _datum(falsch)
+
+    def test_server_adresse_port_ascii_und_im_bereich(self):
+        from routen.ziele import ADRESSE
+        for gut in ("https://server.example", "http://192.0.2.10:8099", "http://a.de:65535/"):
+            with self.subTest(gut=gut):
+                self.assertTrue(ADRESSE.fullmatch(gut))
+        for falsch in ("http://a.de:８０", "http://a.de:65536", "http://a.de:99999", "http://a.de:0"):
+            with self.subTest(falsch=falsch):
+                self.assertFalse(ADRESSE.fullmatch(falsch))
+
+    def test_server_adresse_ports_an_den_grenzen(self):
+        """Ports 1, 50000, 59999, 60000, 64999 gelten, 65535 ist die Obergrenze, 65536 und 69999 nicht."""
+        from routen.ziele import ADRESSE
+        for port in (1, 50000, 59999, 60000, 64999, 65535):
+            with self.subTest(port=port):
+                self.assertTrue(ADRESSE.fullmatch(f"http://a.de:{port}"))
+        for port in (65536, 69999, 100000):
+            with self.subTest(port=port):
+                self.assertFalse(ADRESSE.fullmatch(f"http://a.de:{port}"))
+
+    def test_xlsx_zelle_nan_und_inf_ergeben_kein_ungueltiges_xml(self):
+        """Nicht endliche Zahlen (nan, inf) werden leere Zellen, nie <v>nan</v>, das Excel als beschädigt meldet."""
+        from ausgabe import xlsx
+        import xml.dom.minidom
+        for wert in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(wert=wert):
+                z = xlsx._zelle(1, 0, wert, 0)
+                self.assertNotIn("<v>", z)
+                xml.dom.minidom.parseString(f"<r>{z}</r>")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1747,6 +1788,7 @@ class AnmeldedienstBasis(unittest.TestCase):
         self.korb = os.path.join(self.tmp, "papierkorb")
         self.pf, self.ids = None, {}
         self.enterContext(mock.patch.object(anmeldedienst.anmelde_sitzungen, "ATTRAPPE", {**anmeldedienst.ATTRAPPE, "runden": AD_RUNDEN}))   # wie die Personen: volle Runden prüft AttrappeTest
+        self.enterContext(mock.patch.object(anmeldedienst.anmelde_betrieb, "START_WARTEN", 0))   # keine Unterprozesse: das Anlegen wartete sonst je Person 30 s auf einen Dienst, den es hier nie gibt
 
     def anlegen(self, benutzer: str, **angaben) -> str:
         """Person mit Testpasswort (passwort=None: beim ersten Anmelden) -> ihre ID."""
@@ -1977,3 +2019,80 @@ class NetzListeJedeMinute(unittest.TestCase):
     def test_nicht_erreichbar_nur_staffel(self):
         sicherung.geraet_aendern(self.t, ablage_adresse="https://server.test")
         self.assertEqual(self.durchgaenge(7), 3)                                     # Minute 0, 1, 6 (Staffel), nicht jede Minute
+
+
+class Server3Pruefung(unittest.TestCase):
+    """Prüfung Team server3 (20.12.2026): Einmal-Token, Herkunftsprüfung und Eingaben der Routen Ablage, Synchronisieren, Update, Desktop und Koppeln,
+    jeweils am laufenden Dienst; Fehlertexte ohne interne Angaben."""
+
+    def test_einmal_token_mit_riesiger_zeit_wird_abgelehnt(self):
+        """Ein Einmal-Token mit übergroßer Zeitangabe (Hex, mehr als 308 Stellen) löste OverflowError aus (int zu groß für float): unbekannte Aufrufer
+        bekamen 500 statt 403. Jetzt gilt er schlicht als ungültig."""
+        from daten import einmal
+        for zeit in ("f" * 400, "-" + "f" * 400, "9" * 5000):
+            with self.subTest(stellen=len(zeit)):
+                self.assertFalse(einmal.einmal_einloesen("geheim", f"{zeit}.a.b"))
+
+    def test_einmal_token_mit_riesiger_zeit_gibt_403_nicht_500(self):
+        """GET /?z=<riesige Zeit> an der Desktop-Fassung: 403 „Kein Zugang“ statt „Interner Fehler“, ohne Eintrag im Protokoll."""
+        geheim = "cd" * 32
+        with tempfile.TemporaryDirectory() as t, unittest.mock.patch.dict(os.environ, HO_PLATTFORM="desktop"):
+            httpd, _ = server.erstellen(t, 0, "127.0.0.1", "", geheim)
+            threading.Thread(target=httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+                c.request("GET", "/?z=" + "f" * 400 + ".a.b")
+                r = c.getresponse()
+                text = r.read().decode()
+                c.close()
+                self.assertEqual(r.status, 403)
+                self.assertNotIn("Interner Fehler", text)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+    def _roh(self, methode, pfad, body, kopf):
+        """Schickt eine Anfrage an den Dienst dieser Klasse -> (Status, Text der Antwort)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request(methode, pfad, body=body, headers=kopf)
+            r = c.getresponse()
+            return r.status, r.read().decode("utf-8", "replace")
+        finally:
+            c.close()
+
+    def test_herkunft_same_site_und_origin_mit_fremdem_anschluss(self):
+        """Schreibzugriffe: auch „same-site“ (ein anderes Programm auf demselben Rechner, anderer Port; Cookies kennen keine Ports) und eine Origin mit
+        fremdem Port oder Namen werden abgelehnt (403); „same-origin“, „none“ und die eigene Origin kommen durch (hier an der Eingabeprüfung: 400)."""
+        vorlage.server_klasse_starten(type(self))
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        json_kopf = {"Content-Type": "application/json"}
+        for kopf in ({"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site", "Origin": f"http://127.0.0.1:{self.port}"},
+                     {"Origin": f"http://127.0.0.1:{self.port + 1}"}, {"Origin": f"http://127.0.0.1:{self.port}.fremd.example"}, {"Origin": "null"}):
+            with self.subTest(kopf=kopf):
+                self.assertEqual(self._roh("PUT", "/api/tag", b"{}", {**json_kopf, **kopf})[0], 403)
+        for kopf in ({"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, {"Origin": f"http://127.0.0.1:{self.port}"}, {}):
+            with self.subTest(kopf=kopf):
+                self.assertEqual(self._roh("PUT", "/api/tag", b"{}", {**json_kopf, **kopf})[0], 400)
+
+    def test_ablage_mit_kaputten_dateien_ohne_internes(self):
+        """Server: Ablage und Koppeln mit Dateien, die nur wie die App beginnen, mit kaputtem Base64, falschen Typen und übergroßen Zeitangaben
+        ergeben 4xx mit festem Text, nie 500 und nie Angaben wie Traceback, Error, Pfade."""
+        vorlage.server_als_plattform_starten(self)
+        self.addCleanup(self.umgebung.stop)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        name = "abgleich-0123456789abcdef.zsich"
+        kopf = {"Content-Type": "application/json"}
+        kaputt = base64.b64encode(sicherung.KENNUNG + b"\x02" * 80).decode()
+        for methode, pfad, body in (
+                ("PUT", f"/api/ablage/{name}", {"daten": kaputt}), ("PUT", f"/api/ablage/{name}", {"daten": ["x"]}), ("PUT", f"/api/ablage/{name}", {"daten": "%%%"}),
+                ("PUT", f"/api/ablage/{name}", {"daten": kaputt, "nachweis": 5}), ("DELETE", f"/api/ablage/{name}", {"nachweis": ["x"]}),
+                ("GET", f"/api/ablage/{name}?zufall={'f' * 17}-{'a' * 16}-{'b' * 32}&nachweis=ab", None), ("GET", "/api/ablage/warten?seit=" + "9" * 400, None),
+                ("GET", "/api/ablage/warten?seit=%", None), ("PUT", "/api/ablage/koppeln", {"daten": kaputt}), ("GET", "/api/ablage/koppeln?zufall=x", None)):
+            with self.subTest(methode=methode, pfad=pfad[:50]):
+                status, text = self._roh(methode, pfad, json.dumps(body).encode() if body is not None else None, kopf)
+                self.assertIn(status, (400, 403, 404), text)
+                for wort in INTERNES + ("\\\\", "/tmp"):
+                    self.assertNotIn(wort, text)

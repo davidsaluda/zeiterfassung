@@ -479,6 +479,16 @@ class PasswortVergessenTest(MailBasis):
         self.assertEqual(status, 400)
         self.assertIsNotNone(self.anmelden("anna", "Neues-Pw-12345"))
 
+    def test_sperren_entwertet_offene_links(self):
+        """Sperren nimmt offene Links (Passwort vergessen, neue Adresse) weg: nach dem Entsperren gilt kein alter Link wieder."""
+        self.vorbereiten()
+        anmeldedienst.mail_setzen(self.liste, self.ids["ben"], "ben@example.org", bestaetigt=True)
+        self.formular("/passwort-vergessen", {"benutzer": "ben"})
+        _, token = self.link(self.mails()[0])
+        anmeldedienst.sperre_setzen(self.liste, self.ids["ben"], True)
+        anmeldedienst.sperre_setzen(self.liste, self.ids["ben"], False)
+        self.assertEqual(self.anfrage("GET", f"/zuruecksetzen?t={token}")[0], 400)
+
     def test_link_abgelaufen_oder_falsch(self):
         """Nach 60 Minuten oder mit falschem Token: Seite „ungültig“, Passwort unverändert."""
         self.vorbereiten()

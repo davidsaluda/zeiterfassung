@@ -4,6 +4,7 @@ Koppeln per Code. Wegwerf-Ordner, erfundene Tage, Test-Passwort; der „Server�
 import http.client
 import json
 import os
+import random
 import shutil
 import socket
 import tempfile
@@ -81,6 +82,19 @@ class OrdnerFehlt(Grundlage):
         self.assertTrue(os.path.isdir(ablage_des_servers(self.o).ordner))
 
 
+def _freier_anschluss() -> int:
+    """Ein freier Port aus dem Bereich 30000 bis 39999: weit weg von den kurzlebigen Ports, die Browser und Dienste unter Last belegen (sonst antwortet dort ein anderer Dienst)."""
+    for _ in range(200):
+        port = random.randint(30000, 39999)
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise OSError("kein freier Port")
+
+
 class Dienst(Grundlage):
     """Desktop-Fassung als Dienst auf einem freien Anschluss."""
 
@@ -155,9 +169,7 @@ class KoppelnGleichtGleichAb(Dienst):
     def setUp(self):
         """Legt die Freigabe auf einen freien Anschluss an 127.0.0.1 und räumt die Kopplung nach dem Test auf."""
         super().setUp()
-        with socket.socket() as s:                                # freier Anschluss für die Freigabe; der Code nennt 127.0.0.1
-            s.bind(("127.0.0.1", 0))
-            frei = s.getsockname()[1]
+        frei = _freier_anschluss()
         for patch in (unittest.mock.patch.object(anschluesse, "FREIGABE_PORT", frei), unittest.mock.patch.object(anschluesse, "netz_adresse", return_value="127.0.0.1"),
                       unittest.mock.patch.object(kopplung, "_im_eigenen_netz", lambda ip: ip.is_private)):   # das andere Gerät ist dieser Rechner (Loopback)
             patch.start()

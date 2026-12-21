@@ -726,7 +726,7 @@ class SelbsttestSicherheit(unittest.TestCase):
         """Dienst mit leerer Datenbank im Temp-Ordner starten; beim Aufräumen beenden."""
         self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

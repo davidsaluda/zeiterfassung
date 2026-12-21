@@ -18,6 +18,7 @@ from unittest import mock
 
 from daten import signatur, update
 from tests import testhilfen  # noqa: E402,F401  Neuversuch beim Verbinden (WinError 10048 unter Last)
+from tests.vorlage import SERVER_TAKT  # noqa: E402
 try:
     from werkzeuge.bauen import release
     from werkzeuge.pruefen import update_spiegel
@@ -312,7 +313,7 @@ class ManifestImFenster(unittest.TestCase):
         import server
         cls.tmp = tempfile.TemporaryDirectory()
         cls.httpd, _ = server.erstellen(cls.tmp.name, 0, "127.0.0.1", "", GEHEIM)
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=cls.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
         cls.port = cls.httpd.server_address[1]
 
     @classmethod
