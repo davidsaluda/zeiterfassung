@@ -362,7 +362,7 @@ class TageFehlen(unittest.TestCase):
 
 
 class Stempel(unittest.TestCase):
-    """Prüft den Hinweis auf eine offene Stempeluhr: über zehn Stunden, seit gestern und über Silvester."""
+    """Prüft den Hinweis auf eine offene Stempeluhr: länger als die eingestellte Dauer, seit gestern und über Silvester."""
     def setUp(self):
         """Legt eine frische Testdatenbank an."""
         self.db = frisch()
@@ -375,10 +375,11 @@ class Stempel(unittest.TestCase):
         """Liefert die Einträge „stempel-offen“."""
         return [e for e in zutun.eintraege(self.db, heute, {}) if e["id"] == "stempel-offen"]
 
-    def test_laeuft_ueber_zehn_stunden(self):
+    def test_laeuft_laenger_als_die_dauer(self):
+        """Ab der Dauer „Gehen vergessen nach“ (ab Werk 09:55, seit 24.12.2026; vorher fest 10 Stunden)."""
         self.db.stempel_setzen("ho", datetime(2031, 6, 18, 7, 30))
-        self.assertEqual(self._offen(datetime(2031, 6, 18, 17, 29)), [])
-        e = self._offen(datetime(2031, 6, 18, 17, 31))
+        self.assertEqual(self._offen(datetime(2031, 6, 18, 17, 25)), [])
+        e = self._offen(datetime(2031, 6, 18, 17, 26))
         self.assertEqual((e[0]["stufe"], e[0]["knopf"], e[0]["ziel"]), ("rot", "Gehen nachtragen", "#/start/stempel"))
         self.assertEqual(e[0]["text"], "Die Stempeluhr läuft seit 18.06., 07:30 Uhr: Gehen nachtragen.")
 
@@ -699,7 +700,7 @@ class SaldoNullUmstellung(unittest.TestCase):
 
 class DemoPasstZurKarte(unittest.TestCase):
     """Die Demo darf Einträge erzeugen, aber nur aus Modulen, die das Profil kennt, und keine Lücken (sie füllt jeden Arbeitstag)."""
-    MODUL_VON = {"attest-fehlt": "krank", "urlaub-verfaellt": "angespart", "saldo-grenze": "gleitzeit", "tage-fehlen": "monat", "stempel-offen": "stempel",
+    MODUL_VON = {"attest-fehlt": "krank", "urlaub-verfaellt": "angespart", "saldo-grenze": "gleitzeit", "tage-fehlen": "monat", "stempel-offen": "gehen_vergessen",
                  "stempel-vergessen": "stempel", "stempel-mitternacht": "stempel", "quote-monat": "horest"}
 
     def tearDown(self):
@@ -709,7 +710,7 @@ class DemoPasstZurKarte(unittest.TestCase):
     def test_viele_zufallslaeufe(self):
         from daten import demo
         heute = date.today()
-        for werte in ({}, {"ho_modus": "kein", "module_aus": ["krank", "gleitzeit", "angespart"]}):
+        for werte in ({}, {"ho_modus": "kein", "module_aus": ["krank", "gleitzeit", "angespart", "gehen_vergessen"]}):
             konfig.zuruecksetzen()
             if werte:
                 konfig.aendern(werte, "rueckwirkend")

@@ -1827,6 +1827,11 @@ class DemoPasstZumProfil(unittest.TestCase):
         for tage in self._alle({"module_aus": ["dienstbefreiung"]}):
             self.assertFalse([t for t in tage if t.art == regeln.DIENSTBEFREIUNG or t.befreit])
 
+    def test_modul_gehen_vergessen_aus(self):
+        """Modul „Gehen vergessen?“ aus (24.12.2026): Die Demo baut ihre Tage wie sonst; sie legt keine laufende Uhr an, also nichts zu fragen."""
+        for tage in self._alle({"module_aus": ["gehen_vergessen"]}):
+            self.assertTrue(tage)
+
     def test_tage_mit_uhrzeit_zeigen_die_pausenleiste(self):
         """Pausen sichtbar: Einige Arbeitstage ab regeln.KAPPZEIT_AB haben Kommen und Gehen, deren Tagesrechnung genau die Minuten des Tages
         ergibt; jeder davon trägt auf der Seite Tag die Leiste (Prüfrunde 3, Befund 2)."""

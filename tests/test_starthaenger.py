@@ -313,6 +313,34 @@ holen({{mode: "navigate"}}).then(a => console.log(JSON.stringify(a)), e => conso
         self.assertIn('await holen(BASIS + (datei === "index.html" ? "" : datei), { cache: "no-cache" });', self.sw)
         self.assertIn(".then(a => a || holen(ev.request)));", self.sw)
 
+    def einlagern_mit_frist(self, einlagern: str) -> dict:
+        """Führt einlagernMitFrist() mit einer Attrappe von einlagern() und 50 ms Frist aus; ein eigener Wächter meldet nach 1 s „haengt“."""
+        return node(f"""{HAENGENDES_NETZ}
+setTimeout(() => aus({{haengt: true}}), 1000);
+const EINLAGERN_HOECHSTENS_MS = 50;
+const einlagern = {einlagern};
+{funktion(self.sw, "einlagernMitFrist")}
+const t = Date.now();
+einlagernMitFrist().then(() => aus({{ok: true}}), e => aus({{fehler: e.message, ms: Date.now() - t}}));""")
+
+    def test_sw_einlagern_hat_eine_gesamtfrist(self):
+        """Befund 19.12.2026 (Netzphase des ersten Starts ohne Gesamtfrist): holen() begrenzt nur den Kopf. Stockt danach der Körper (Rechenkern,
+        Mobilfunk), wartete die Installation ewig, und start.js meldete nie etwas. Jetzt scheitert sie nach der Frist; start.js meldet dann wie bei jeder
+        gescheiterten Installation."""
+        p = self.einlagern_mit_frist("() => fetch(\"pyodide.asm.wasm\", {})")    # Körper kommt nie
+        self.assertEqual(p.get("fehler"), "Die App wurde nicht rechtzeitig geladen.")
+        self.assertLess(p["ms"], 1000)
+
+    def test_sw_einlagern_in_der_frist_bleibt_gleich(self):
+        self.assertEqual(self.einlagern_mit_frist("async () => {}"), {"ok": True})
+        p = self.einlagern_mit_frist("async () => { throw new Error(\"Datei fehlt: app.zip\"); }")
+        self.assertEqual(p.get("fehler"), "Datei fehlt: app.zip")
+
+    def test_sw_gesamtfrist_wie_warten_ms_und_bei_der_installation(self):
+        self.assertIn("const EINLAGERN_HOECHSTENS_MS = WARTEN_MS;", self.sw)
+        self.assertEqual(zeile(self.sw, "WARTEN_MS"), "const WARTEN_MS = 120000;" + zeile(self.sw, "WARTEN_MS").split(";", 1)[1])
+        self.assertIn('self.addEventListener("install", ev => ev.waitUntil(einlagernMitFrist()));', self.sw)
+
     def fragen(self, methode: str, wartet: bool, navigate: bool = False) -> dict:
         """Führt fragen() aus sw.js mit verkürzten Fristen (GET 50 ms, sonst 400 ms) aus; das Fenster antwortet nie, meldet aber auf Wunsch WARTET.
         Liefert, ob die Anfrage nach 200 ms (Schein-Uhr) abgebrochen ist."""

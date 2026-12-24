@@ -861,6 +861,22 @@ export const DEMO_PLUS = [
     if (document.querySelector("#gv-ende").value !== "16:00") throw new Error("Gehen um nicht vorbelegt");
     if (!document.querySelector("#blatt-inh").contains(document.activeElement)) throw new Error("Fokus nicht im Blatt");
     const r = document.querySelectorAll("#blatt-inh .knoepfe"); if (r.length !== 1 || [...r[0].children].map(b => b.id).join() !== "gv-buchen,gv-mehr,gv-spaeter") throw new Error("Knöpfe nicht in einer Reihe: buchen, mehr, später");`, {fokus: true}],
+  // „Später“ bei der ersten Frage (09:55) gilt für die ganze Uhr (24.12.2026): Blatt zu, um 10:00 keine zweite Frage; Bild: Live-Stand ohne Blatt.
+  ["start/gehen-vergessen-spaeter", "start", `const t = iso(heute.getFullYear(), heute.getMonth() + 1, heute.getDate()), zehn = STEMPEL_VERGESSEN_S;
+    const uhr = {laeuft: true, art: "ho", start: t + "T07:30:00", start_text: "07:30", start_datum: t, heute: {}, live: []};
+    stempelDaten = {...uhr, sekunden: gehenGrenzeS() + 60, t0: Date.now()}; stempelAnzeige();
+    gehenVergessenBlatt(480); await __ruhig(); gehenGefragt = gehenSchluessel();
+    document.querySelector("#gv-spaeter").click(); await __ruhig();
+    if (blattOffen()) throw new Error("Später schließt das Blatt nicht");
+    stempelDaten = {...uhr, sekunden: zehn + 60, t0: Date.now()};   // zeigen() nach „Später“ holte den Stand des Prüfdienstes (keine Uhr)
+    DEMO = {...DEMO, aktiv: false};   // zeigen() holte auch die Demo neu; in der Demo fragt gehenVergessenPruefen nie, die Prüfung bestünde immer
+    if (gehenStufe() !== 2) throw new Error("Stufe 2 nicht erreicht");
+    await gehenVergessenPruefen(); await __ruhig();
+    const offen = blattOffen(); try { sessionStorage.removeItem(EIGEN + GEHEN_SPAETER); } catch (e) {}
+    if (offen) throw new Error("Nach Später fragt die App um 10:00 noch einmal");
+    gehenGefragt = ""; await gehenVergessenPruefen(); await __ruhig();   // Gegenprobe: ohne „Später“ fragt sie, sonst prüfte der Zustand nichts
+    if (!blattOffen()) throw new Error("Gegenprobe: ohne Später fragt die App nicht (Prüfung leer)");
+    blattZuOhneFrage(); stempelAnzeige(); await __ruhig();`],
   // Kachel und Karte Heute an einem Gleittag (Antwort vorgetäuscht): die Art groß statt „Noch nichts eingetragen“
   ["start/gleittag-heute", "start", `${HEUTE_ALS({art: "gleittag", ist_min: 0, ist_soll_min: 0, arbeit_min: 0, ho: "", dst: ""}, {satz: ""})}
     if (kachel("Heute")?.querySelector("b")?.textContent !== "Gleittag") throw new Error("Kachel Heute nennt den Gleittag nicht");

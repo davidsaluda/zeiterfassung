@@ -1736,12 +1736,14 @@ async function oeffnen(url, neu) {
   throw new Error("Seite lädt nicht: " + url);
 }
 
-// Lädt die Seite neu (feste Uhr, Hilfen und Messung setzt Chrome vor jedem Laden ein), wartet auf das neue Dokument, den Inhalt und Ruhe.
+// Lädt die Seite neu (feste Uhr, Hilfen und Messung setzt Chrome vor jedem Laden ein), wartet auf das neue Dokument, den Inhalt, Ruhe und einen Frame.
+// Der Frame, weil __ruhig nur Anfragen und Zeitgeber abwartet: Stile über :has() (Titel der Unterseite, .kopfleiste:has(#zurueck.da) h1) gelten beim
+// Messen aus dem Skript erst nach dem nächsten Frame; kam er unter Last erst nach dem Messen, war der Kopf 4 px zu hoch und die Seite „sprang“ (T6, 24.12.2026).
 async function laden(k, seite = "start") { return gestoppt("laden", async () => {
   const suche = `?k=${k.name}${Date.now()}`;
   await oeffnen(`${ADRESSE}/${suche}#/${seite}`, `location.search === ${JSON.stringify(suche)}`);
   await js(`const da = () => document.querySelector("#inhalt .card, #inhalt .leer") || (document.querySelector("#inhalt > *, #reiter-inhalt > *") && !document.querySelector("#inhalt .lade"));
-    for (let i = 0; i < ${INHALT_VERSUCHE} && !da(); i++) await new Promise(r => setTimeout(r, ${INHALT_TAKT_MS})); await __ruhig(); scrollTo(0, 0);`);
+    for (let i = 0; i < ${INHALT_VERSUCHE} && !da(); i++) await new Promise(r => setTimeout(r, ${INHALT_TAKT_MS})); await __ruhig(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); scrollTo(0, 0);`);
 }); }
 
 const PW_FALSCH = "falsches-passwort-1";

@@ -45,6 +45,7 @@ PROFIL_TEXT_MAX = konfig.PROFIL_DATEI_MAX                     # ein eigenes Prof
 # Bewusst ohne Formatsprung (24.11.2026): Regel stempel_mitternacht. Ältere Geräte reichen sie weiter und prüfen die Stempeluhr wie bisher (über Mitternacht);
 # betrifft nur die Prüfung beim Gehen, keine Rechenwerte.
 # Ebenso ohne Formatsprung (29.11.2026): Regel gehen_hinweis_regelzeit; ältere Geräte reichen sie weiter und fragen nur nicht nach dem Ende der Regelarbeitszeit.
+# Ebenso ohne Formatsprung (24.12.2026): Modul gehen_vergessen in module_aus; ältere Geräte übergehen den unbekannten Namen still (konfig._module_aus) und fragen weiter.
 # Ebenso ohne Formatsprung (16.12.2026): Kennung modul_monatsnachweis_nur_buero (konfig.MONATSNACHWEIS_UMGESTELLT); ältere Geräte reichen sie weiter, nur die Sichtbarkeit des Moduls hängt daran.
 # Regeln eines älteren Geräts ohne die Kennung bekommen beim Zusammenführen Kennung und Schalter aus den eigenen (konfig.umstellung_uebernehmen).
 # 8 seit 25.11.2026: Einträge je Tag (eintraege_<Datum>, Kommen–Gehen-Blöcke der Stempeluhr und des Formulars). Release 20261125.0025 (Format 7) lehnte
@@ -1382,12 +1383,13 @@ def _eigene_datei_kaputt(lauf: _SyncLauf) -> bool:
 def _eigenes_paket(db, stand: int, abmeldung: bool, angaben: dict) -> tuple:
     """Die eigene Datei (paket) und ihr Abdruck „Format:SHA-256“ (mit Format: nach einem Formatwechsel legt jedes Ziel neu ab). Bei gleichem
     Datenstand (db.gen steigt mit jedem Schreiben, auch beim Übernehmen), gleichen lebenden Geräten (paket kürzt die Fassungen danach) und
-    gleichen Angaben die gemerkte, statt alle Sätze neu zu lesen."""
-    schluessel = (stand, db.geraet, db.lebende, abmeldung, json.dumps(angaben, sort_keys=True), FORMAT, sicherung.FORMAT)
+    gleichen Angaben die gemerkte, statt alle Sätze neu zu lesen. Die App-Version gehört in Schlüssel und Abdruck: Nach einem Update legt jedes
+    Gerät einmal neu ab, sonst trägt seine Datei die alte Version und die Karte „Stand der Geräte“ meldet fälschlich „ältere App-Version“."""
+    schluessel = (stand, db.geraet, db.lebende, abmeldung, json.dumps(angaben, sort_keys=True), FORMAT, sicherung.FORMAT, urheber.VERSION)
     gemerkt = db.paket_gemerkt
     if gemerkt is None or gemerkt[0] != schluessel:
         eigenes = paket(db, abgemeldet=abmeldung, angaben=angaben)
-        gemerkt = db.paket_gemerkt = (schluessel, eigenes, f"{sicherung.FORMAT}:{hashlib.sha256(eigenes).hexdigest()}")
+        gemerkt = db.paket_gemerkt = (schluessel, eigenes, f"{sicherung.FORMAT}:{urheber.VERSION}:{hashlib.sha256(eigenes).hexdigest()}")
     return gemerkt[1], gemerkt[2]
 
 

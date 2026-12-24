@@ -29,7 +29,7 @@ GERAET_KAPUTT_TAGE = 30                           # so lange meldet Zu tun eine 
 GERAET_KAPUTT_TEXT = ("Die Gerätedatei war beschädigt und wurde am {datum} neu angelegt. Passwort, Synchronisieren und Anmeldungen bitte neu einrichten."
                       " Die alte Datei liegt als „geraet.json.kaputt-…“ im Datenordner.")
 LUECKE_TAGE = 31                                  # so weit zurück sucht „Arbeitstage ohne Eintrag“
-STEMPEL_OFFEN = timedelta(hours=10)
+MODUL_GEHEN = "gehen_vergessen"                 # Frage „Gehen vergessen?“ samt Eintrag stempel-offen (eigenes Modul seit 24.12.2026)
 WOCHENTAGE = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 ZIEL_TAG = "#/tag/{}/bearbeiten"                  # öffnet den Tag zum Bearbeiten (oberflaeche-uebergaben 1.5, entschieden: „/bearbeiten“)
 VERFALL_TAGE = 90                                 # so lange vor dem Verfall meldet Zu tun (gelb, ab FRIST_ROT_TAGE rot): Zeit genug, die Tage zu planen
@@ -89,7 +89,7 @@ def _datum(text):
 
 
 def eintraege(db, heute: date, stand: dict) -> list:
-    """Alle Einträge der Karte, rot vor gelb vor info. heute: date oder datetime (mit Uhrzeit gilt für die Stempeluhr STEMPEL_OFFEN, nicht die Tagesgrenze).
+    """Alle Einträge der Karte, rot vor gelb vor info. heute: date oder datetime (mit Uhrzeit gilt für die Stempeluhr die Dauer gehen_hinweis_min, nicht die Tagesgrenze).
     stand: Stand von Synchronisieren und Sicherung (wie GET /api/abgleich, dazu plattform, letzte_sicherung, admin); fehlende Schlüssel melden nichts.
     Modul „zutun“ aus: leere Liste."""
     aus = set(konfig.fuer(_tag(heute))["module_aus"])
@@ -105,7 +105,7 @@ def eintraege(db, heute: date, stand: dict) -> list:
     if an({"monat"}):
         r += _luecken(db, _tag(heute), vergessen)
     if an({"stempel"}):
-        r += _stempel(db, heute) + _laufende_uhr(db, heute) + _uhr_verworfen(db) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
+        r += (_stempel(db, heute) if an({MODUL_GEHEN}) else []) + _laufende_uhr(db, heute) + _uhr_verworfen(db) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
     if an({"krank"}):
         r += _attest(db, _tag(heute))
     if an({"urlaub", "angespart"}):
@@ -401,13 +401,13 @@ def _uhr_verworfen(db) -> list:
 
 
 def _stempel(db, heute) -> list:
-    """stempel-offen: Die Stempeluhr läuft seit einem Tag vor heute oder (mit Uhrzeit) seit über 10 Stunden. Wer über Mitternacht arbeitet,
-    sieht den Hinweis ab 00:00 (Vorgabe „läuft seit gestern oder über 10 Stunden“)."""
+    """stempel-offen: Die Stempeluhr läuft seit einem Tag vor heute oder (mit Uhrzeit) länger als die Dauer „Gehen vergessen nach“ (gehen_hinweis_min,
+    ab Werk 09:55, wie die Frage der Oberfläche; nach „Später“ steht der Hinweis so sofort hier). Wer über Mitternacht arbeitet, sieht ihn ab 00:00."""
     s = db.stempel_lesen()
     if not s:
         return []
     start = s["start"].replace(tzinfo=None)                 # Wanduhr wie heute; die Route speichert den Beginn mit Versatz
-    offen = start.date() < _tag(heute) or (isinstance(heute, datetime) and heute - start > STEMPEL_OFFEN)
+    offen = start.date() < _tag(heute) or (isinstance(heute, datetime) and heute - start > timedelta(minutes=konfig.fuer(_tag(heute))[konfig.GEHEN_HINWEIS_MIN]))
     if not offen:
         return []
     return [_eintrag("stempel-offen", "rot", f"Die Stempeluhr läuft seit {start:%d.%m.}, {start:%H:%M} Uhr: Gehen nachtragen.", "Gehen nachtragen",

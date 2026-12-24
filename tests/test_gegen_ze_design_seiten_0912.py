@@ -31,6 +31,7 @@ sys.path[:0] = [HIER, os.path.join(HIER, "..", "app"), os.path.join(HIER, "..", 
 import chrome_lauf  # noqa: E402
 from test_pruef_design import BROWSER  # noqa: E402
 from webtext import WEB, lesen, ohne_kommentare  # noqa: E402
+from kern import feiertage  # noqa: E402
 
 MIT_CHROME = unittest.skipUnless(BROWSER, "Chrome oder Edge fehlt")
 
@@ -46,9 +47,11 @@ TOL = 1                             # px Rauschen
 GZ_DATEN_ANTEIL = 0.4               # Datenlinie füllt bei Werten weit weg von der Grenze mindestens so viel der Bildhöhe (Achse auf Daten skaliert)
 LITERALE_MAX = {"grundlage.css": 121, "seiten/monat.css": 0, "seiten/woche.css": 0, "seiten/jahr.css": 0, "bausteine/gleitzeit_verlauf.css": 0, "bausteine/planblatt.css": 0}   # Basis merge-0912, s. test_keine_neuen_farb_literale
 
-# Heute der Seite: letzter Werktag bis heute (Tag-Karte mit Soll); der Dienst rechnet mit dem echten Datum, die Demo füllt Tage bis heute.
-_H = datetime.date.today()
-HEUTE = _H - datetime.timedelta(days=max(0, _H.weekday() - 4))
+# Heute der Seite: letzter Tag mit Soll bis heute (kein Wochenende, Feiertag, 24.12./31.12. nach den Regeln ab Werk); an freien Tagen zeigt
+# der Kopf zu Recht keinen Saldo. Der Dienst rechnet mit dem echten Datum, die Demo füllt Tage bis heute.
+HEUTE = datetime.date.today()
+while feiertage.ist_frei(HEUTE):
+    HEUTE -= datetime.timedelta(days=1)
 JW = datetime.date(2026, 1, 1)                                   # KW 1 2026: 29.12.2025 bis 04.01.2026
 
 FAELLE = {

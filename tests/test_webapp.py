@@ -305,7 +305,7 @@ const blattOffen = () => {json.dumps(blatt_offen)};
 const hashTeile = () => ["start", {json.dumps(ziel)}].filter(Boolean);
 const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
         teile = [js_auszug(self.js, n) for n in ("pad", "iso", "hhmm", "pauseAuto", "STEMPEL_VERGESSEN_S", "GEHEN_HINWEIS_VORGABE_MIN", "gehenGrenzeS", "gehenStufe", "gehenSchluessel", "stempelFrueher", "stempelSekunden",
-                                                  "GEHEN_SPAETER", "sitzung", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "nachRegelzeit", "gehenVergessen", "liveErreicht", "gehenVorschlag", "gehenSoll", "gehenVergessenPruefen")]
+                                                  "GEHEN_SPAETER", "MODUL_GEHEN", "sitzung", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "nachRegelzeit", "gehenVergessen", "liveErreicht", "gehenVorschlag", "gehenSoll", "gehenVergessenPruefen")]
         prog = "\n".join([attrappen, 'let gehenGefragt = "";', *teile,
                           f"(async () => {{ const wert = await ({aufruf}); console.log(JSON.stringify({{log, wert}})); }})();"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
@@ -382,7 +382,7 @@ const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
     def test_fragt_nicht(self):
         alt = self.uhr("2026-11-20", 90000)
         faelle = {"Demo": dict(demo=True), "Blatt offen": dict(blatt_offen=True), "Einrichtung": dict(einrichtung=True), "Stempeluhr aus": dict(stempel_an=False),
-                  "Später": dict(spaeter=alt["start"] + "#2"), "Ziel Gehen nachtragen": dict(ziel="stempel")}
+                  "Später": dict(spaeter=alt["start"]), "Ziel Gehen nachtragen": dict(ziel="stempel")}
         for name, k in faelle.items():
             self.assertNotIn("blatt", [x[0] for x in self.lauf("gehenVergessenPruefen()", alt, **k)["log"]], name)
         self.assertEqual(self.lauf("gehenVergessenPruefen()", self.heute(sekunden=9 * 3600 + 55 * 60))["log"], [])
@@ -394,7 +394,8 @@ const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
             self.assertIn(text, b)
         self.assertIn('$("#gv-buchen").onclick = gesperrt(', b)
         self.assertIn("gehenVergessenBuchen(d.art)", b)
-        self.assertIn("sitzung.s(GEHEN_SPAETER, ", b)
+        self.assertIn('$("#gv-spaeter").onclick = gehenSpaeter', b)
+        self.assertIn("sitzung.s(GEHEN_SPAETER, stempelDaten.start)", block(self.js, "function gehenSpaeter("))   # „Später“ gilt für die ganze Uhr
         self.assertIn("gehenSenden(", block(self.js, "async function stempelBlatt("))                      # dieselbe Buchung wie „Gehen“ im Blatt
         s = block(self.js, "async function gehenSenden(")
         self.assertIn('api("POST", "/stempel", {aktion: "stop"', s)
@@ -830,7 +831,7 @@ class EingabenBleibenBeimNeuzeichnen(unittest.TestCase):
         ob neu gezeichnet wurde und welches Band kam."""
         teile = [js_auszug(self.GRUNDLAGE, n) for n in ("NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
         vorab = f"""let gezeichnet = 0, band = "", KONFIG = {{}};
-const kl = n => `data-klick="${{n}}"`, seitenCacheLeeren = () => {{}}, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
+const kl = n => `data-klick="${{n}}"`, seitenCacheLeeren = () => {{}}, navAnpassen = () => {{}}, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
 const api = async () => ({{werte: {{}}}});
 const inhalt = {{dataset: {json.dumps({"geaendert": "1"} if geaendert else {})}, querySelector: () => null, insertAdjacentHTML: (o, h) => {{ band += h; }}}};
 const blattOffen = () => false, $ = s => s === "#inhalt" ? inhalt : null;
@@ -889,7 +890,7 @@ const ziel = {{matches: s => s.split(/,\\s*/).some(t => {json.dumps(list(kennzei
         teile = [js_auszug(self.GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KEINE_VERBINDUNG_LADEN", "RUECKGAENGIG_ENDE", "VORSCHAU_ENDE", "eingabeGespeichert", "api",
                                                          "NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
         vorab = f"""let SCHREIBEN_OFFEN = 0, gezeichnet = 0, KONFIG = {{}}, EIGENE_AENDERUNG_BIS = 0; const SERVERFEHLER_AB = 500, NICHT_BEREIT_STATUS = 503, EIGENE_GILT_MS = 10000;
-const abmeldenKnopf = () => {{}}, syncBald = () => {{}}, fehlerMerken = () => {{}}, seitenCacheLeeren = () => {{}}, blattOffen = () => false;
+const abmeldenKnopf = () => {{}}, syncBald = () => {{}}, fehlerMerken = () => {{}}, seitenCacheLeeren = () => {{}}, navAnpassen = () => {{}}, blattOffen = () => false;
 const kl = n => `data-klick="${{n}}"`, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
 const inhalt = {{dataset: {{geaendert: "1"}}, querySelector: () => null, insertAdjacentHTML: () => {{}}}}, $ = s => s === "#inhalt" ? inhalt : null;
 globalThis.document = {{activeElement: {{tagName: "BODY"}}}};

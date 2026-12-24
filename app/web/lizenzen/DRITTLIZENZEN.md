@@ -50,7 +50,7 @@ Das Zip der Fassung „Server (Docker)“ und der Server enthalten nur den eigen
 | setuptools (Teil `pkg_resources`, in Chaquopy) | 68.2.2 | MIT | Teil von Chaquopy, lädt Python-Module | in Chaquopy | `setuptools-LICENSE.txt` |
 | pyelftools (in Chaquopy) | 0.26 | gemeinfrei | Teil von Chaquopy, liest Programmbibliotheken | in Chaquopy | `pyelftools-LICENSE.txt` |
 | construct (in pyelftools) | – | MIT | Teil von pyelftools | in pyelftools | `construct-LICENSE.txt` |
-| ZXing core `com.google.zxing:core` | 3.5.4 | Apache-2.0 | Liest den QR-Code beim Koppeln | github.com/zxing/zxing | `Apache-2.0.txt` |
+| ZXing core `com.google.zxing:core` | 3.6.0 | Apache-2.0 | Liest den QR-Code beim Koppeln | github.com/zxing/zxing | `Apache-2.0.txt` |
 | Kotlin-Standardbibliothek `org.jetbrains.kotlin:kotlin-stdlib` | 2.2.10 | Apache-2.0 | Wird von anderen Bausteinen der Android-App gebraucht | kotlinlang.org | `Apache-2.0.txt` |
 | JetBrains Annotations `org.jetbrains:annotations` | 13.0 | Apache-2.0 | Wird von anderen Bausteinen der Android-App gebraucht | github.com/JetBrains/java-annotations | `Apache-2.0.txt` |
 

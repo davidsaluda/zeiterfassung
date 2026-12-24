@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
 import server
+import urheber
 from daten import konfig, sicherung, sync
 from daten.db import Db, STAND_GERAETE_MAX
 from kern.regeln import Abschnitt
@@ -342,6 +343,12 @@ class PaketNichtNeuBauen(Ablauf):
 
     def test_ruhiger_lauf_legt_nichts_ab(self):
         self.assertFalse(sync.synchronisieren(self.a, self.oa, self.ziel)[sync.ABGELEGT])
+
+    def test_neue_app_version_legt_einmal_neu_ab(self):
+        """Nach einem App-Update trägt die Datei sonst noch die alte Version (die Karte „Stand der Geräte“ meldete dann „ältere App-Version“)."""
+        with mock.patch.object(urheber, "VERSION", "20261224.1100"):
+            self.assertTrue(sync.synchronisieren(self.a, self.oa, self.ziel)[sync.ABGELEGT])
+            self.assertFalse(sync.synchronisieren(self.a, self.oa, self.ziel)[sync.ABGELEGT])
 
     def test_geaenderte_lebende_bauen_neu(self):
         """paket kürzt mit db.lebende: ändert sich die Liste ohne neues Schreiben, gilt die gemerkte Kürzung nicht mehr."""

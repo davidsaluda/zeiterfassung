@@ -4,7 +4,7 @@
 // Modul-Schalter nach Bereichen geordnet (aufbau.md 9); Zeit steht an zweiter Stelle, weil der Live-Stand vorn steht. Die Dateiformate der Auswertung
 // (U9) sind eine eigene Gruppe mit einem Satz, was sie schalten.
 // Name der ersten Gruppe wie NAME_START (grundlage.js), als Text, damit MODUL_GRUPPEN als JSON lesbar bleibt.
-const MODUL_GRUPPEN = [["Live-Stand", ["zutun"]], ["Zeit", ["woche", "monat", "stempel", "gleitzeit", "freizeit"]], ["Homeoffice", ["horest", "jahr"]],
+const MODUL_GRUPPEN = [["Live-Stand", ["zutun"]], ["Zeit", ["woche", "monat", "stempel", "gehen_vergessen", "gleitzeit", "freizeit"]], ["Homeoffice", ["horest", "jahr"]],
   ["Abwesenheit", ["urlaub", "gleittage", "familientage", "angespart", "planung", "krank", "sonderurlaub", "kind_krank", "dienstbefreiung"]],
   ["Auswertung", ["monatsnachweis", "export", "nachweis"]], ["Dateiformate", ["ex_pdf", "ex_office", "ex_daten", "ex_kalender"]],
   ["Daten", ["sicherung", "abgleich", "github", "koppeln"]], ["Hilfe", ["hilfe"]]];

@@ -33,7 +33,7 @@ def melden(heute: str, stempel, konfig=None, demo=None, module_aus=(), huelle: s
         f"let stempelDaten = {json.dumps(stempel)};",
         *(re.search(rf"^const {n} = .*$", darstellung, re.M).group(0) for n in ("KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE")), re.search(r"^const kappRegeln = .*$", darstellung, re.M).group(0),
         re.search(r"^const minuten = .*$", darstellung, re.M).group(0),
-        webtext.block(js, "function stempelFrueher("), webtext.block(js, "function regelzeitEnde("), webtext.block(js, "function erinnerungMelden("),
+        re.search(r"^const MODUL_GEHEN = .*$", js, re.M).group(0), webtext.block(js, "function stempelFrueher("), webtext.block(js, "function regelzeitEnde("), webtext.block(js, "function erinnerungMelden("),
         "const zwei = n => String(n).padStart(2, '0'), lokal = z => { const d = new ECHT(z); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())} ${zwei(d.getHours())}:${zwei(d.getMinutes())}`; };",
         "let fehler = '';",
         "try { erinnerungMelden(); } catch (e) { fehler = String(e); }",

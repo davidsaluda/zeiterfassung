@@ -763,6 +763,7 @@ class Teile(unittest.TestCase):
 # 16.12.2026 (Sicherheit Punkt 14, Einladung): leer/einstellungen-admin-einladung, leer/einstellungen-admin-einladung-code, Phase einladung
 # 16.12.2026 (Notiz Heute): start/heute-notiz-leer, start/heute-notiz-offen, start/heute-notiz-gespeichert
 # 19.12.2026 (Folgepunkte Tag-Spalte): tag/daneben-fehler-schrift130, tag/daneben-fehler-schrift200 (Fokus und Meldung in der rollenden Karte)
+# 24.12.2026 („Gehen vergessen?“ als Modul): start/gehen-vergessen-spaeter („Später“ gilt für die ganze Uhr, um 10:00 keine zweite Frage)
 PHASEN_VOR_DER_TEILUNG = {
     "leer": """
 leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer
@@ -852,7 +853,7 @@ monat/zaehler-ohne-gleittage monat/tableiste-ueber-prognose monat/quote-ampel-gr
 start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/quote-grosse-schrift start/stempel-laeuft-quote start/hauptkarte start/heute-notiz-leer start/heute-notiz-offen start/heute-notiz-gespeichert
 start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kuerzel-fusszeile
 start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht start/gehen-rueckgaengig start/kommen-rueckgaengig start/hauptknopf-ein-ort-kommen start/hauptknopf-ein-ort-gehen start/hauptknopf-zwei-orte start/gehen-vergessen-abend
-start/gehen-vergessen start/gleittag-heute start/wochenende-arbeit start/frei-wochenende start/frei-feiertag start/frei-teilzeit start/urlaub-bis
+start/gehen-vergessen start/gehen-vergessen-spaeter start/gleittag-heute start/wochenende-arbeit start/frei-wochenende start/frei-feiertag start/frei-teilzeit start/urlaub-bis
 start/heute-arten
 start/frei-uhr-laeuft start/gleitzeit-aus start/abmelden-frage start/abmelden-frage-menue start/neue-version
 start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten
@@ -3613,10 +3614,18 @@ class TextMaske(unittest.TestCase):
 
 
 class ZeitformatOhneSprung(unittest.TestCase):
-    """T6 (19.12.2026): Der Zustand einstellungen/aussehen-zeitformat-ohne-sprung meldete im vollen Lauf unter Volllast einmal „springt um -4 px“
-    und ließ sich danach nicht nachstellen (einzeln, unter CPU-Last und mit CPU-Drossel 4× und 6×: scrollY, Lage des Knopfs und Seitenhöhe gleich).
-    Die Prüfung misst darum auch den sichtbaren Sprung des Knopfs und nennt beide Werte samt Seitenhöhe: Ändert sich nur scrollY, hat Chrome eine
-    spätere Höhenänderung darüber ausgeglichen (für die Person kein Sprung); die Meldung zeigt beim nächsten Mal, welcher Fall vorliegt."""
+    """T6 (19.12.2026): Der Zustand einstellungen/aussehen-zeitformat-ohne-sprung meldete im vollen Lauf unter Volllast einmal „springt um -4 px“.
+    Ursache (24.12.2026, Chrome 159): Die Regel .kopfleiste:has(#zurueck.da) h1 (Titel der Unterseite 24 statt 28 px) gilt beim Messen aus dem
+    Skript (getComputedStyle, getBoundingClientRect) erst nach dem nächsten Frame; bis dahin misst die Seite den Kopf 4 px zu hoch (103 statt 99 px).
+    __ruhig wartet nur auf Anfragen und Zeitgeber, nie auf einen Frame: Kam unter Last der erste Frame nach dem Laden erst nach der Messung von
+    scrollY, glich Chrome den kleiner gewordenen Kopf per Scroll-Anchoring aus (scrollY −4, Knopf 0). Nachgestellt ohne Last mit „da“ weg, zwei
+    Frames, „da“ wieder an: genau „springt um -4 px, Knopf auf dem Schirm um 0 px, Seitenhöhe 2459 → 2455 px“."""
+
+    def test_laden_wartet_auf_einen_frame(self):
+        quelle = pathlib.Path(__file__).parent.parent.joinpath("werkzeuge", "pruefen", "pruef_design.mjs").read_text(encoding="utf-8")
+        laden = quelle[quelle.index("async function laden(k, seite"):]
+        laden = laden[:laden.index("}); }")]
+        self.assertRegex(laden, r"await __ruhig\(\); await new Promise\(r => requestAnimationFrame\(\(\) => requestAnimationFrame\(r\)\)\); scrollTo\(0, 0\)")
 
     def test_meldung_nennt_knopf_und_seitenhoehe(self):
         quelle = pathlib.Path(__file__).parent.parent.joinpath("werkzeuge", "pruefen", "zustaende", "einstellungen.mjs").read_text(encoding="utf-8")

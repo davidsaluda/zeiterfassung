@@ -69,7 +69,7 @@ class AndroidKurzbefehle(unittest.TestCase):
         """Wächter: ZXing bleibt die einzige Java-Bibliothek, kein androidx."""
         gradle = _lesen(HAUPT, "..", "..", "build.gradle")
         abhaengig = gradle.split("dependencies {")[1].split("}")[0]
-        self.assertEqual(re.findall(r'implementation "([^"]+)"', abhaengig), ["com.google.zxing:core:3.5.4"])
+        self.assertEqual(re.findall(r'implementation "([^"]+)"', abhaengig), ["com.google.zxing:core:3.6.0"])
         self.assertNotIn("androidx", gradle)
 
     def test_extra_nur_aus_fester_liste(self):

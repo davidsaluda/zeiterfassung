@@ -1,6 +1,6 @@
 # Zeiterfassung als Android-App (iPhone und iPad: Web-App)
 
-Version 20261221.2016 (Android mit Python 3.15).
+Version 20261224.1434 (Android mit Python 3.15).
 
 | Plattform | Stand | Beleg |
 |-----------|-------|-------|
@@ -529,7 +529,7 @@ Das Paket enthält nur den Teil für Handys (arm64).
 - Im Abbild API 37 (google_apis x86_64) läuft die Release-APK per ARM-Übersetzung, deutlich langsamer. Ältere x86_64-Abbilder ohne Übersetzung brauchen die Emulator-Fassung.
 - `alles_bauen.py` installiert für seinen Selbsttest immer die Emulator-Fassung.
 - `py -3.15 werkzeuge/pruefen/pruef_emulator.py installieren` wählt die passende APK selbst nach der ABI des Geräts.
-- Zum Lesen des QR-Codes beim Koppeln nutzt die App die Bibliothek ZXing (core 3.5.4, Apache-Lizenz 2.0). Sie fragt dafür einmal nach der Kamera.
+- Zum Lesen des QR-Codes beim Koppeln nutzt die App die Bibliothek ZXing (core 3.6.0, Apache-Lizenz 2.0). Sie fragt dafür einmal nach der Kamera.
 
 **Rauchtest am Emulator (seit 30.11.2026):**
 - Das Release-Gate (`werkzeuge/pruefen/ablauf_pruefen.py android`) startet den Emulator, wenn keiner läuft.

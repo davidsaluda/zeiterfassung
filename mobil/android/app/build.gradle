@@ -98,5 +98,5 @@ tasks.register("oberflaecheKopieren", Sync) {   // Sync statt Copy: gelöschte D
 preBuild.dependsOn "oberflaecheKopieren"
 
 dependencies {
-    implementation "com.google.zxing:core:3.5.4"            // QR-Code beim Koppeln lesen: reines Java, kein Netz, keine Google-Dienste (Apache-Lizenz 2.0)
+    implementation "com.google.zxing:core:3.6.0"            // QR-Code beim Koppeln lesen: reines Java, kein Netz, keine Google-Dienste (Apache-Lizenz 2.0)
 }

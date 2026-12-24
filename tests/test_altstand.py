@@ -262,6 +262,7 @@ GEWOLLT_NEU_TIEF["befreit_gekappt"] = "U19 09.12.2026: Tageszeile meldet, wenn v
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("vor_konto", "tagessoll_zeit"), "Abnahme 16.12.2026: Tageszeile meldet den Tag vor dem Erfassungsbeginn "
                                      "(bericht._zeile, ohne Soll) und das Tagessoll für die Vorbelegung beim Nachtragen"))
 GEWOLLT_NEU_TIEF["vor_erfassung_ab"] = "Abnahme 16.12.2026: GET /api/jahr/<J>, /api/urlaub/<J>, /api/krank/<J>, /api/steuer/<J>, /api/monat/<J>/<M> und /api/woche/<J>/<KW> nennen den Erfassungsbeginn, wenn der ganze Zeitraum davor liegt (bericht._vor_erfassung_ab)"
+GEWOLLT_NEU_TIEF["gehen_vergessen"] = "24.12.2026: eigenes Modul „Gehen vergessen?“ (konfig.MODULE, Name in GET /api/konfig „module“)"
 GEWOLLT_NEU_TIEF["fehlend"] = "Auftrag A7 25.11.2026: Liste der fehlenden Tage in „Zu tun“ (zutun._luecken)"
 GEWOLLT_NEU_TIEF.update(dict.fromkeys(("bleiben", "aus_konten"), "Debugging 29.11.2026: Urlaubsvorschau nennt je Konto, was danach bleibt, und die Herkunft des Angesparten Urlaubs (planung._jahr_zeile)"))
 GEWOLLT_NEU_TIEF["ende_offen"] = "Entscheidung der Leitung 17.12.2026: Prognose meldet, ob die Quote am Ende nur aus der Annahme käme (bericht.hochrechnung), eine Quelle für Anzeige und „Zu tun“"

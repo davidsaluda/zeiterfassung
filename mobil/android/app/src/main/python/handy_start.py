@@ -16,6 +16,7 @@ _start_sperre = threading.Lock()                           # zwei Fenster kurz h
 HANDY_ANSCHLUSS = 8795
 UPDATE_ABGEBROCHEN = 3                                     # PackageInstaller.STATUS_FAILURE_ABORTED: „Abbrechen“ im Dialog (Android 7–11)
 UPDATE_OK = 0                                              # PackageInstaller.STATUS_SUCCESS
+ERINNERUNG_MODULE = {"stempel", "gehen_vergessen"}         # eines davon aus (auch per Sync): keine Erinnerung „Gehen vergessen?“
 
 
 def starten(daten: str, web: str, wolke: str, art: str, uebertragen=None, plattform: str = "android", zugang: str = "", api: int = 0) -> int:
@@ -155,9 +156,17 @@ def geraet() -> str:
 
 def uhr_laeuft():
     """Läuft die Stempeluhr laut Datenbank des Dienstes (nach einem Sync auch mit „Gehen“ von einem anderen Gerät)? None vor dem Start des Dienstes.
-    Die Hülle fragt das, bevor sie die Erinnerung „Gehen vergessen?“ zeigt."""
+    Die Hülle fragt das, bevor sie die Erinnerung „Gehen vergessen?“ zeigt; mit abgeschaltetem Modul (_erinnern) False."""
     db = _zustand.get("db")
-    return None if db is None else db.stempel_lesen() is not None
+    return None if db is None else _erinnern(db)
+
+
+def _erinnern(db) -> bool:
+    """Uhr läuft laut db und die Module aus ERINNERUNG_MODULE sind an. Ein per Sync abgeschaltetes Modul hat die Seite womöglich noch nicht
+    gesehen (App geschlossen), ihr Alarm ist dann noch geplant."""
+    from datetime import date
+    from daten import konfig
+    return db.stempel_lesen() is not None and not ERINNERUNG_MODULE & set(konfig.fuer(date.today())["module_aus"])
 
 
 def _einmal_synchronisieren(db, daten: str, ziel) -> None:
@@ -198,7 +207,7 @@ def vor_erinnerung(daten: str, web: str, wolke: str, art: str, uebertragen=None,
                 _einmal_synchronisieren(db, daten, _huellen_ziel_klasse(uebertragen)(wolke, art) if wolke else None)
             except Exception as e:                           # ein kaputtes Ziel darf die Erinnerung nicht verhindern
                 print("Erinnerung, Sync:", type(e).__name__, flush=True)
-            ergebnis["laeuft"] = db.stempel_lesen() is not None
+            ergebnis["laeuft"] = _erinnern(db)
     faden = threading.Thread(target=lauf, daemon=True)
     faden.start()
     faden.join(frist)

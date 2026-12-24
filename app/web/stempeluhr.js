@@ -491,16 +491,24 @@ async function beginnSenden(beginn) {
 
 // ---- Gehen vergessen (Wunsch vom 22.11.2026): beim Öffnen und beim Zurückkehren in die App einmal nach der echten Gehen-Zeit fragen
 const GEHEN_SPAETER = "ho_gehen_spaeter";                          // Beginn der Uhr, zu der „Später“ gewählt wurde
+const MODUL_GEHEN = "gehen_vergessen";                              // eigenes Modul seit 24.12.2026: aus heißt keine Frage, keine Erinnerung der Android-Hülle
 const LETZTE_MINUTE = 23 * 60 + 59;
 const GEHEN_UM = "Gehen um", GEHEN_FEHLT = "Bitte eintragen, wann du gegangen bist.";
 let gehenGefragt = "";                                             // Beginn der Uhr, zu der seit dem Öffnen oder Zurückkehren schon gefragt wurde
 // „Später“ gilt nur bis zum Schließen der App und nur auf diesem Gerät: Sitzungsspeicher statt localStorage, wird nicht synchronisiert.
 const sitzung = {l(k) { try { return sessionStorage.getItem(EIGEN + k) || ""; } catch (e) { return ""; } }, s(k, v) { try { sessionStorage.setItem(EIGEN + k, v); } catch (e) {} }};
 // Stufe der Rückfrage: 2, wenn die Dauer unter 10 Stunden eingestellt ist (ab Werk 09:55) und die Uhr nun darüber läuft (die letzte Frage, gleich nach
-// 10:00), sonst 1. „Später“ gilt je Stufe; nach „Später“ in Stufe 2 fragt die App nicht mehr, „Zu tun“ zeigt die laufende Uhr weiter.
+// 10:00), sonst 1. Schließen ohne Antwort gilt je Stufe (um 10:00 fragt sie noch einmal); „Später“ gilt für die ganze Uhr (gehenSpaeter).
 const gehenStufe = () => gehenGrenzeS() < STEMPEL_VERGESSEN_S && stempelSekunden() > STEMPEL_VERGESSEN_S ? 2 : 1;
 // Schlüssel für gehenGefragt und „Später“: Beginn der Uhr und Stufe.
 const gehenSchluessel = () => stempelDaten.start + "#" + gehenStufe();
+// „Später“ im Blatt „Gehen vergessen?“: Für diese Uhr fragt die App bis zum Schließen nicht mehr, auch nicht um 10:00 oder nach der Regelarbeitszeit.
+// „Zu tun“ meldet die Uhr ab derselben Dauer oder ab Mitternacht (nicht schon nach der Regelarbeitszeit); neu zeichnen, damit er sofort zu sehen ist.
+function gehenSpaeter() {
+  sitzung.s(GEHEN_SPAETER, stempelDaten.start);
+  blattZu();
+  if (seitenName() === "start") zeigen(); else zutunZahlLaden();
+}
 // Wurde „Gehen“ vergessen? Die Uhr läuft seit einem früheren Tag oder seit länger als die eingestellte Dauer (ab Werk 09:55, genau die Dauer noch nicht).
 function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && (stempelFrueher() || stempelSekunden() > gehenGrenzeS() || nachRegelzeit()); }
 // Ende der Regelarbeitszeit (Minute des Tages, ab Werk 20:00) für die heute gestartete Uhr, an das die App erinnert; null ohne laufende Uhr, bei einem
@@ -522,11 +530,11 @@ function nachRegelzeit() {
 }
 // Meldet der Android-Hülle, wann sie „Gehen vergessen?“ als Benachrichtigung zeigt (auch bei geschlossener App): die erste Minute, in der nachRegelzeit
 // gilt, in ms seit 1970 (Ortszeit, so stimmt es auch am Tag der Zeitumstellung); 0 löscht Alarm und Benachrichtigung. Nicht mit abgeschalteter
-// Stempeluhr und nicht in der Demo (wie gehenVergessenPruefen). Ohne Hülle (alle anderen Fassungen) passiert nichts. Vor GET /konfig (liefert den
+// Stempeluhr oder abgeschaltetem Modul „Gehen vergessen?“ und nicht in der Demo (wie gehenVergessenPruefen). Ohne Hülle (alle anderen Fassungen) passiert nichts. Vor GET /konfig (liefert den
 // Schalter immer) und GET /demo meldet sie gar nichts: Die Vorgabe der Seite kennt Schalter und eigene Regelzeit nicht.
 function erinnerungMelden() {
   if (KONFIG.gehen_hinweis_regelzeit === undefined || !DEMO) return;
-  const ende = modulAn("stempel") && !DEMO?.aktiv ? regelzeitEnde() : null, [j, m, t] = ende === null ? [] : stempelDaten.start_datum.split("-");
+  const ende = modulAn("stempel") && modulAn(MODUL_GEHEN) && !DEMO?.aktiv ? regelzeitEnde() : null, [j, m, t] = ende === null ? [] : stempelDaten.start_datum.split("-");
   try { window.ZeiterfassungHuelle?.erinnerungMelden?.(ende === null ? 0 : new Date(+j, m - 1, +t, 0, ende + 1).getTime()); } catch (e) { /* Hülle ohne Erinnerung */ }
 }
 // Erste Minute ab Beginn, in der „Gehen“ das Ist des Tages um ziel erhöht, aus den Stücken live [Minute, Zuwachs, Steigung] (wie laufendeMinuten);
@@ -557,12 +565,13 @@ async function gehenSoll() {
   } catch (e) { return 0; }
 }
 // Öffnet die Rückfrage „Gehen vergessen?“, wenn die Uhr vergessen scheint und seit dem Öffnen noch nicht gefragt wurde. Nicht bei abgeschalteter
-// Stempeluhr, in der Einrichtung, beim Ziel „Gehen nachtragen“ (öffnet das Blatt selbst), in der Demo, nach „Später“ und nie über einem anderen Blatt.
+// Stempeluhr oder abgeschaltetem Modul „Gehen vergessen?“, in der Einrichtung, beim Ziel „Gehen nachtragen“ (öffnet das Blatt selbst), in der Demo,
+// nach „Später“ für diese Uhr und nie über einem anderen Blatt.
 async function gehenVergessenPruefen() {
   if (modulAn("stempel") && !(stempelDaten && stempelDaten.laeuft)) return pauseOffenPruefen();
-  if (!modulAn("stempel") || !gehenVergessen() || $("#einrichtung") || hashTeile()[1] === "stempel") return;
+  if (!modulAn("stempel") || !modulAn(MODUL_GEHEN) || !gehenVergessen() || $("#einrichtung") || hashTeile()[1] === "stempel") return;
   const start = stempelDaten.start, schluessel = gehenSchluessel();
-  if (gehenGefragt === schluessel || sitzung.l(GEHEN_SPAETER) === schluessel) return;
+  if (gehenGefragt === schluessel || sitzung.l(GEHEN_SPAETER) === start) return;
   try { if ((DEMO || await api("GET", "/demo")).aktiv) return; } catch (e) { return; }
   const soll = await gehenSoll();
   if (blattOffen() || !gehenVergessen() || stempelDaten.start !== start || gehenGefragt === schluessel) return;   // währenddessen geöffnet oder gebucht
@@ -625,7 +634,7 @@ function gehenVergessenBlatt(sollMin) {
     if (frueher) $("#gv-am").textContent = `(am ${gehenAm(e.target.value)})`;
   };
   $("#gv-buchen").onclick = gesperrt(() => gehenVergessenBuchen(d.art));
-  $("#gv-spaeter").onclick = () => { sitzung.s(GEHEN_SPAETER, gehenGefragt); blattZu(); };
+  $("#gv-spaeter").onclick = gehenSpaeter;
   $("#gv-mehr").onclick = () => stempelBlatt();
 }
 // ---- Tastenkürzel am Rechner (Debugging 29.11.2026): K, G, P öffnen die Stempeluhr wie ein Klick auf die Karte Heute, ? zeigt die Liste der Tastenkürzel.

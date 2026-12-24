@@ -4,22 +4,22 @@
 // 1. Alle Programmdateien im Gerät behalten, damit die App ohne Internet startet. Geladen wird nur von der eigenen Adresse.
 // 2. Anfragen der Oberfläche („api/…“) nicht ins Netz schicken, sondern an die Seite geben; dort rechnet Python im Gerät (start.js, kern.js).
 // VERSION und DATEIEN setzt web_bauen.py ein (Datei -> Kurzform ihrer SHA-256-Summe).
-const VERSION = "20261221.2016";
+const VERSION = "20261224.1434";
 const DATEIEN = {
- "app.zip": "4aa3f790e68200b4",
+ "app.zip": "3107753a3666b5f5",
  "browserpruefung.js": "905d31b7718d45f0",
- "buendel.css": "3b45e08fc977b35d",
- "buendel.js": "2c020de6b02cc211",
+ "buendel.css": "6d9070d1a842d07c",
+ "buendel.js": "d60f1cd9356bd588",
  "icon-180.png": "fde9a08b04e87a26",
  "icon-192.png": "96cb413dec9a6aa3",
  "icon-512.png": "bcdaded6225901de",
  "icon-maskable-512.png": "2f537b32a49ba198",
  "icon.svg": "87e078fd4cfa21bb",
- "index.html": "db4a8f325fa4097f",
+ "index.html": "ae4523a044d9adb8",
  "kern.js": "d9213d4db32a9aee",
  "lizenzen/Apache-2.0.txt": "7d5450cb2d142651",
  "lizenzen/Chaquopy-LICENSE.txt": "345a9fdfeed355d3",
- "lizenzen/DRITTLIZENZEN.md": "98d653feec132cd1",
+ "lizenzen/DRITTLIZENZEN.md": "b6c7b2d89554d27d",
  "lizenzen/Emscripten-LICENSE.txt": "620a78084fc7ca97",
  "lizenzen/MPL-2.0.txt": "1f256ecad1928805",
  "lizenzen/PyInstaller-COPYING.txt": "0598064c7d2718e3",
@@ -86,6 +86,10 @@ const WARTEN_GET_MS = 20000;                 // Lesen bei laufendem Rechenkern: 
 const WARTET = "wartet";                     // Meldung der Seite (start.js): Der Rechenkern lädt noch, die Anfrage wartet zu Recht länger
 const GLEICHZEITIG = 4;                       // Dateien, die einlagern() zugleich holt: Über HTTP/1.1 reiht der Browser ab sechs je Adresse ein, die Frist liefe dann schon
 const KOPF_WARTEN_MS = 15000;                // Netz-Abruf: höchstens so lange bis zur Antwort (Kopf); der Körper darf länger dauern
+// Ganzes Einlagern höchstens so lange wie eine Anfrage, während der Rechenkern lädt (WARTEN_MS): Gemessen dauert der erste Start bei 9 Mbit/s rund 18 s
+// (doku/messwerte.md, 17,6 MB), 120 s reichen bis rund 1,2 Mbit/s (mit gzip rund 0,6). Langsamer scheitert die Installation, die schon eingelagerten Dateien bleiben im Lager,
+// und der nächste Versuch setzt dort fort.
+const EINLAGERN_HOECHSTENS_MS = WARTEN_MS;
 
 // Name, unter dem eine Datei im Lager liegt (Pfad plus Kurzsumme).
 const lagerName = datei => BASIS + datei + "?h=" + DATEIEN[datei];
@@ -136,7 +140,14 @@ async function einlagern() {
 const WEITER = "weiter";
 // Installation: Dateien einlagern. Scheitert das Einlagern, bleibt die alte Version. Die erste Version läuft sofort; eine neue wartet, bis die Person
 // „Neu laden“ tippt oder die App neu startet (start.js schickt dann WEITER): Mitten in der Arbeit wechselt nie das Dienst-Skript unter der offenen Seite.
-self.addEventListener("install", ev => ev.waitUntil(einlagern()));
+// Einlagern mit Gesamtfrist: holen() begrenzt nur den Kopf; stockt danach ein Körper (Rechenkern über Mobilfunk), hinge die Installation sonst ewig und
+// start.js meldete nie etwas. Nach der Frist scheitert sie, start.js meldet dann wie bei jeder gescheiterten Installation.
+function einlagernMitFrist() {
+  let zeit = 0;
+  const frist = new Promise((_, fehler) => { zeit = setTimeout(() => fehler(new Error("Die App wurde nicht rechtzeitig geladen.")), EINLAGERN_HOECHSTENS_MS); });
+  return Promise.race([einlagern(), frist]).finally(() => clearTimeout(zeit));
+}
+self.addEventListener("install", ev => ev.waitUntil(einlagernMitFrist()));
 // Nur die Bitte WEITER der eigenen Seite (Nachrichten kommen nur von Fenstern dieser Adresse) übernimmt die wartende Version.
 self.addEventListener("message", ev => { if (ev.data === WEITER) self.skipWaiting(); });
 // Aktivierung: alte Lager dieser App löschen und offene Seiten übernehmen.

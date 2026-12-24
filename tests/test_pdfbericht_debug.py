@@ -175,7 +175,7 @@ class RegelzeitBeiOffenerApp(unittest.TestCase):
     """Nachbesserung: Bei offener App fragt der Sekundentakt nach dem Ende der Regelarbeitszeit, sobald die Rückfrage möglich ist. Lag die Person
     gerade auf der Seite Stempeluhr, fragt die App nach dem Verlassen der Seite (vorher erst nach dem nächsten Öffnen); gefragt wird einmal je Uhr."""
     ATTRAPPEN = """let seite = "", blaetter = 0, offen = false, gehenGefragt = "", regelzeitPrueft = false;
-const stempelDaten = {laeuft: true, start: "2026-11-30T12:00:00"}, sitzung = {l: () => null}, DEMO = {}, GEHEN_SPAETER = "x";
+const stempelDaten = {laeuft: true, start: "2026-11-30T12:00:00"}, sitzung = {l: () => null}, DEMO = {}, GEHEN_SPAETER = "x", MODUL_GEHEN = "gehen_vergessen";
 const modulAn = () => true, gehenSchluessel = () => "k", gehenVergessen = () => true, nachRegelzeit = () => true, $ = () => null, hashTeile = () => ["", seite];
 const blattOffen = () => offen, gehenSoll = async () => 480, gehenVergessenBlatt = () => { blaetter++; offen = true; }, pauseOffenPruefen = () => {};"""
 

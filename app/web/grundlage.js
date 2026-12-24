@@ -295,12 +295,14 @@ function neuerStandHinweis() {
   if ((alt || $("#inhalt").dataset.geaendert) && !$("#inhalt .neuer-stand")) $("#inhalt").insertAdjacentHTML("afterbegin", NEUER_STAND_BAND);
 }
 // Nach einer Übernahme im Hintergrund die offene Seite neu zeichnen, aber nie über eine Eingabe hinweg (dann nur der Hinweis „Neuer Stand“) und nie im Export.
-// Rückgabe: true, wenn neu gezeichnet wird.
+// Rückgabe: true, wenn neu gezeichnet wird. Die Regeln holt sie immer: Ein per Sync abgeschaltetes Modul (etwa „Gehen vergessen?“ mit dem Alarm der
+// Android-Hülle) gilt sonst erst beim nächsten Seitenwechsel; ohne Neuzeichnen zieht navAnpassen es nach, ohne die Seite anzufassen.
 function neuZeichnen() {
   seitenCacheLeeren();
-  if (["export", "sicherung", "sync"].includes(seitenName())) return;
-  if (eingabeOffen()) { neuerStandHinweis(); return; }
-  api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(() => zeigen(false, true)); return true;
+  const regeln = api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {});
+  if (["export", "sicherung", "sync"].includes(seitenName())) { regeln.finally(() => navAnpassen()); return; }
+  if (eingabeOffen()) { neuerStandHinweis(); regeln.finally(() => navAnpassen()); return; }
+  regeln.finally(() => zeigen(false, true)); return true;
 }
 // Nach einem Sync, der etwas übernommen hat: die Stempeluhr neu holen (sie wandert seit Sync-Format 13 mit), dann die Seite; Rückgabe wie neuZeichnen.
 const uebernommenZeigen = () => { if (modulAn("stempel")) stempelAuffrischen(); return neuZeichnen(); };

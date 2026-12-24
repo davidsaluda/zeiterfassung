@@ -96,7 +96,8 @@ MODULE = {"monat": "Monat", "horest": "Spielraum (nur mit HO-Grenze)", "jahr": "
           "krank": "Krankmeldungen", "sonderurlaub": "Sonderurlaub", "kind_krank": "Kind krank", "dienstbefreiung": "Dienstbefreiung", "planung": "Urlaubsplanung",
           "stempel": "Stempeluhr", "gleitzeit": "Gleitzeit-Konto", "woche": "Woche", "nachweis": "Homeoffice-Übersicht", "monatsnachweis": "Monatsnachweis",
           "export": "Export", "ex_pdf": "Export: PDF", "ex_office": "Export: Excel und Word (Monatsnachweis)", "ex_daten": "Export: CSV",
-          "ex_kalender": "Export: Kalender", "sicherung": "Sicherung", "abgleich": "Synchronisieren", "github": "Synchronisieren über GitHub", "koppeln": "Geräte koppeln", "zutun": "Zu tun"}
+          "ex_kalender": "Export: Kalender", "sicherung": "Sicherung", "abgleich": "Synchronisieren", "github": "Synchronisieren über GitHub", "koppeln": "Geräte koppeln", "zutun": "Zu tun",
+          "gehen_vergessen": "Gehen vergessen?"}   # seit 24.12.2026 eigenes Modul (vorher Teil der Stempeluhr)
 # Module, die es nicht mehr gibt (25.11.2026: Markdown und Text entfallen): in alten Listen (Sicherung, Synchronisieren, ältere Oberfläche) still übergehen
 MODULE_ENTFALLEN = ("ex_text",)
 MODULE_OHNE_SCHALTER = ("darstellung",)                      # bleibt gültig (alte Sicherungen, Sync), ist aber immer an: „Aussehen“ steht in den Einstellungen

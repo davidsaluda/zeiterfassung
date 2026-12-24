@@ -14,6 +14,10 @@ const WARTEN_GET_MS = 20000;                 // Lesen bei laufendem Rechenkern: 
 const WARTET = "wartet";                     // Meldung der Seite (start.js): Der Rechenkern lädt noch, die Anfrage wartet zu Recht länger
 const GLEICHZEITIG = 4;                       // Dateien, die einlagern() zugleich holt: Über HTTP/1.1 reiht der Browser ab sechs je Adresse ein, die Frist liefe dann schon
 const KOPF_WARTEN_MS = 15000;                // Netz-Abruf: höchstens so lange bis zur Antwort (Kopf); der Körper darf länger dauern
+// Ganzes Einlagern höchstens so lange wie eine Anfrage, während der Rechenkern lädt (WARTEN_MS): Gemessen dauert der erste Start bei 9 Mbit/s rund 18 s
+// (doku/messwerte.md, 17,6 MB), 120 s reichen bis rund 1,2 Mbit/s (mit gzip rund 0,6). Langsamer scheitert die Installation, die schon eingelagerten Dateien bleiben im Lager,
+// und der nächste Versuch setzt dort fort.
+const EINLAGERN_HOECHSTENS_MS = WARTEN_MS;
 
 // Name, unter dem eine Datei im Lager liegt (Pfad plus Kurzsumme).
 const lagerName = datei => BASIS + datei + "?h=" + DATEIEN[datei];
@@ -64,7 +68,14 @@ async function einlagern() {
 const WEITER = "weiter";
 // Installation: Dateien einlagern. Scheitert das Einlagern, bleibt die alte Version. Die erste Version läuft sofort; eine neue wartet, bis die Person
 // „Neu laden“ tippt oder die App neu startet (start.js schickt dann WEITER): Mitten in der Arbeit wechselt nie das Dienst-Skript unter der offenen Seite.
-self.addEventListener("install", ev => ev.waitUntil(einlagern()));
+// Einlagern mit Gesamtfrist: holen() begrenzt nur den Kopf; stockt danach ein Körper (Rechenkern über Mobilfunk), hinge die Installation sonst ewig und
+// start.js meldete nie etwas. Nach der Frist scheitert sie, start.js meldet dann wie bei jeder gescheiterten Installation.
+function einlagernMitFrist() {
+  let zeit = 0;
+  const frist = new Promise((_, fehler) => { zeit = setTimeout(() => fehler(new Error("Die App wurde nicht rechtzeitig geladen.")), EINLAGERN_HOECHSTENS_MS); });
+  return Promise.race([einlagern(), frist]).finally(() => clearTimeout(zeit));
+}
+self.addEventListener("install", ev => ev.waitUntil(einlagernMitFrist()));
 // Nur die Bitte WEITER der eigenen Seite (Nachrichten kommen nur von Fenstern dieser Adresse) übernimmt die wartende Version.
 self.addEventListener("message", ev => { if (ev.data === WEITER) self.skipWaiting(); });
 // Aktivierung: alte Lager dieser App löschen und offene Seiten übernehmen.

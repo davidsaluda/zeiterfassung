@@ -9,7 +9,7 @@ ANDROID = os.path.join(WURZEL, "mobil", "android")
 GRADLE_ZIP = "gradle-9.9.4-bin.zip"
 GRADLE_SHA256 = "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"   # aus gradle-9.9.4-bin.zip.sha256 von services.gradle.org
 AGP = '"com.android.application" version "9.5.3"'
-ZXING = "com.google.zxing:core:3.5.4"
+ZXING = "com.google.zxing:core:3.6.0"
 STUFE_BAU = 37
 STUFE_ZIEL = 37   # seit 30.11.2026 (Entscheidung des Entwicklers) mit ACCESS_LOCAL_NETWORK, tests/test_lokales_netz_android.py
 
@@ -37,7 +37,7 @@ class BauwerkzeugeAktuell(unittest.TestCase):
     def test_zxing_und_lizenzliste(self):
         self.assertIn(f'implementation "{ZXING}"', _lesen(ANDROID, "app", "build.gradle"))
         liste = _lesen(WURZEL, "DRITTLIZENZEN.md")
-        self.assertIn("`com.google.zxing:core` | 3.5.4 |", liste)
+        self.assertIn("`com.google.zxing:core` | 3.6.0 |", liste)
         self.assertEqual(liste, _lesen(WURZEL, "app", "web", "lizenzen", "DRITTLIZENZEN.md"))   # beide Fassungen gleich
 
     def test_baustufe_und_zielstufe_37(self):
