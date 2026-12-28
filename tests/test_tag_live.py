@@ -14,6 +14,7 @@ from datetime import datetime
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
+from testhilfen import WANDUHR_OHNE_VERSATZ  # noqa: E402
 from webtext import block, lesen  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -50,7 +51,7 @@ def rechnen(stempel, tag: dict) -> dict:
         *_zeilen(grund, "const esc ", "const kl ", "const md ", "const wertZeile ", "const BEFREIT_NAME "), "const ARTEN = {};",
         *_zeilen(dauer, "const ZEITFORMAT_DEZIMAL", "const MINUTEN_JE_STUNDE", "const HUNDERTSTEL"), block(dauer, "function zeitText("),
         block(navi, "function zeitHeuteIso("),
-        block(uhr, "function stempelFrueher("), *_zeilen(uhr, "const stempelHeute ", "const stempelOrt ", "function stempelSekunden(", "const stempelMinuten "),
+        WANDUHR_OHNE_VERSATZ, block(uhr, "function stempelFrueher("), *_zeilen(uhr, "const stempelHeute ", "const stempelOrt ", "function stempelSekunden(", "const stempelMinuten "),
         block(uhr, "function laufendeMinuten("), block(uhr, "function stueckWert("),
         block(blatt, "function tagKarteHtml("),
         *_zeilen(blatt, "const tagMitLaufend ", "const kappzeitZeile ", "const VOR_ERFASSUNG ", "const ohneSollName ", "const KD_AUFGEFUELLT ", "const BEFREIT_GEKAPPT "), block(blatt, "function befreitHinweis("), block(blatt, "function laufendZeileHtml("), block(blatt, "function tagLaufendHtml("),

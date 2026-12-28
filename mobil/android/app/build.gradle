@@ -90,6 +90,44 @@ chaquopy {
     }
 }
 
+// Nur der Emulator-Bau (-Pemulator) bekommt den Einstieg für die OpenSSL-Prüfung im Prozess der App (pruef_emulator.py openssl-voll): Manifest mit der
+// Instrumentation, Java-Klasse und das Python-Modul liegen unter src/emulator und kommen in keine andere APK (Test test_openssl_voll).
+if (project.hasProperty("emulator")) {
+    android.sourceSets.release.manifest.srcFile "src/emulator/AndroidManifest.xml"
+    android.sourceSets.release.java.srcDir "src/emulator/java"
+    chaquopy.sourceSets.release.srcDir "src/emulator/python"
+}
+
+// OpenSSL 3.5.10 mit den Korrekturen für CVE-2026-120664 und CVE-2026-95690 statt der 3.5.9 aus Chaquopy (Entscheidung des Entwicklers 26.12.2026): Direkt
+// nach Chaquopys Aufgabe, die die Python-Bibliotheken nach build/python/jniLibs/<bauart> legt, ersetzt android_openssl.py libssl_python.so und
+// libcrypto_python.so durch die geprüften des eigenen Baus (openssl_eigen_bauen.py) aus der Ablage.
+// Jede Abweichung (falsche Summe, fehlende Datei, neuere Fassung von Chaquopy, Ersatz ohne Wirkung) bricht den Bau ab, nie ein stiller Rückfall.
+def opensslSkript = file("../../../werkzeuge/bauen/android_openssl.py")
+["Debug", "Release"].each { bauart ->
+    def jniOrdner = layout.buildDirectory.dir("python/jniLibs/${bauart.toLowerCase()}").get().asFile
+    tasks.matching { it.name == "generate${bauart}PythonJniLibs" }.configureEach { aufgabe ->
+        aufgabe.inputs.file(opensslSkript)      // Änderung an Fassung oder Summen im Skript erzeugt die Bibliotheken neu
+        aufgabe.doLast {
+            def befehl = (bauPython ? [bauPython] : ["py", "-3.15"]) + ["-I", opensslSkript.absolutePath, jniOrdner.absolutePath]
+            def prozess = new ProcessBuilder(befehl).redirectErrorStream(true).start()
+            def ausgabe = prozess.inputStream.getText("UTF-8")
+            if (prozess.waitFor() != 0) {
+                throw new GradleException("OpenSSL-Austausch fehlgeschlagen: " + ausgabe.trim())
+            }
+            logger.lifecycle(ausgabe.trim())
+        }
+    }
+}
+
+// Heißt Chaquopys Aufgabe nach einem Update anders, hinge der Haken an nichts und die APK hätte still wieder 3.5.9: darum nach der Auswertung beide Aufgaben verlangen.
+gradle.projectsEvaluated {
+    ["Debug", "Release"].each { bauart ->
+        if (!tasks.names.contains("generate${bauart}PythonJniLibs".toString())) {
+            throw new GradleException("OpenSSL-Austausch hängt an keiner Aufgabe: generate${bauart}PythonJniLibs fehlt (Chaquopy umbenannt?). Bau abgebrochen.")
+        }
+    }
+}
+
 tasks.register("oberflaecheKopieren", Sync) {   // Sync statt Copy: gelöschte Dateien der Oberfläche fallen auch aus dem Paket
     from "../../../app/web"
     exclude "start-*.png"                       // Startbilder nur für das iPhone (apple-touch-startup-image); der WebView lädt sie nie

@@ -19,7 +19,7 @@ const startwertFeld = (id, name, wert, zahl, modul = "", versteckt = false) => `
 function startwerteKarte(s) {
   return `<div class="card" id="startwerte"><h2>Erfassung gültig ab</h2>
     <p class="hinweis">Ab diesem Tag erfasst du in der App. Was davor im Jahr war, trägst du hier als Stand bis zum Vortag ein. Stunden als „8:30“ oder „8,5“.</p>
-    <label for="sw-ab">Erfassung gültig ab</label><input type="date" id="sw-ab" value="${esc(s.ab || s.vorschlag || "")}" min="${STARTWERTE_FRUEHESTENS}" max="${datumZuIso(new Date())}">
+    <label for="sw-ab">Erfassung gültig ab</label><input type="date" id="sw-ab" value="${esc(s.ab || s.vorschlag || "")}" min="${STARTWERTE_FRUEHESTENS}" max="${zeitHeuteIso()}">
     <h3 class="unter" id="sw-bis">Stand bis ${s.stand_bis ? esc(s.stand_bis) : "zum Vortag"}</h3>
     <div class="reihe">${startwertFeld("ho", "HO-Zeit (Stunden)", s.ho, false, "", einOrt() === "dst")}${startwertFeld("dst", "Büro-Zeit (Stunden)", s.dst, false, "", einOrt() === "ho")}</div>
     <div class="reihe">${startwertFeld("urlaub", "Urlaub genommen (Tage)", s.urlaub, true, "urlaub")}${startwertFeld("gleittage", "Gleittage genommen", s.gleittage, true, "gleittage")}</div>
@@ -64,7 +64,7 @@ async function startwerteSpeichern() {
 async function startwerteLoeschen() {
   if (!(await frage("Startwerte löschen?\n\nDie App rechnet dann wieder mit allen erfassten Tagen. Gleitzeit- und Freizeitkonto zeigen heute denselben Stand.", "Startwerte löschen", true))) return;
   try { await api("PUT", "/startwerte", {ab: ""}); toast("Startwerte gelöscht."); seitenCacheLeeren(); zeigen(); }
-  catch (e) { $("#sw-fehler").innerHTML = meldung(e.message); }
+  catch (e) { kastenFehler($("#sw-fehler"), e.message); }
 }
 // Felder des Kopfs im Monatsnachweis: [Schlüssel, Beschriftung, autocomplete].
 const NACHWEIS_KOPF = [["name", "Name", "name"], ["arbeitgeber", "Arbeitgeber", "organization"], ["personalnummer", "Personalnummer", "off"], ["ort", "Ort", "address-level2"]];
@@ -84,7 +84,7 @@ async function nachweisKopfSpeichern() {
 }
 // Karten „Gleitzeit-Konto“ und „Freizeitkonto“: Stand heute und Stand zu einem Tag festlegen.
 function kontenKarten(gz) {
-  const heute = datumZuIso(new Date());
+  const heute = zeitHeuteIso();
   return `${kontoKarte("gleitzeit", `${wertZeile("Stand heute", gz.konto, `gross saldo ${saldoKlasse(gz.konto_min)}`, "zeile")}
       <div class="reihe"><div><label for="g-stand">Stand (hh:mm)</label><input id="g-stand" placeholder="z. B. −03:15"></div><div><label for="g-datum">am Ende von</label><input id="g-datum" type="date" value="${heute}"></div></div>
       <div id="g-fehler"></div><div class="knoepfe"><button class="prim" ${kl("gleitzeitSetzen")}>Stand festlegen</button></div>

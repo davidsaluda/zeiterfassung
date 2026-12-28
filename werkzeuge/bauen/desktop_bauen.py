@@ -39,13 +39,17 @@ SQLITE_ARCHIV = "https://sqlite.org/2026/sqlite-dll-win-x64-3550000.zip"
 SQLITE_SHA3 = "5f7a30b2c16df8173222e9f2d32713ee894c0b8bc71e378d5880043ed3820a14"
 SQLITE_DLL = "sqlite3.dll"
 # OpenSSL: Python 3.15.2 für Windows bringt 3.5.9 mit, 3.5.10 schließt Sicherheitslücken. Seit 06.12.2026 (Entscheidung des Entwicklers) kommen
-# libssl-3.dll und libcrypto-3.dll aus cpython-bin-deps, dem Bau des CPython-Projekts, aus dem auch Python für Windows seine DLLs nimmt:
-# gleiche Namen und Bau-Einstellungen, von der PSF signiert, also passend zu _ssl.pyd und _hashlib.pyd. Der Bau lädt sie nie selbst,
-# sie liegen in einer Ablage außerhalb des Git (openssl_ablagen) und werden bei jedem Bau geprüft.
+# libssl-3.dll und libcrypto-3.dll fest aus einer Ablage statt aus Python: gleiche Namen und Bau-Einstellungen wie die DLLs in cpython-bin-deps
+# (dem Bau des CPython-Projekts), also passend zu _ssl.pyd und _hashlib.pyd. Seit 26.12.2026 (Entscheidung des Entwicklers) ist es ein eigener
+# Bau: 3.5.10 plus die Korrekturen für CVE-2026-120664 und CVE-2026-95690, weil 3.5.11 nicht veröffentlicht war (openssl_eigen_bauen.py windows).
+# Die DLLs tragen darum keine Signatur der PSF mehr; die Herkunft belegt die SHA-256. Der Bau lädt sie nie selbst, sie liegen in einer Ablage
+# außerhalb des Git (openssl_ablagen) und werden bei jedem Bau geprüft. Rückweg: die amtlichen DLLs in build/openssl-3.5.10 (Summen siehe ENTWICKLER).
 OPENSSL = "3.5.10"
-OPENSSL_QUELLE = "https://github.com/python/cpython-bin-deps/tree/ef8a8d56d8eb5285bef39a1c6c9887f48b9b9d58/amd64"   # Tag openssl-bin-3.5.10
-OPENSSL_DLLS = {"libcrypto-3.dll": "2e9c9fc7863e9eeb8bc5a75b6e149425fe89e55bd6215928daeedba495baa01a",            # SHA-256
-                "libssl-3.dll": "bb341d208efc9bd568ee39200c7fe590057a4ffc08f1553978e11cd740e0caa9"}
+OPENSSL_QUELLE = "werkzeuge/bauen/openssl_eigen_bauen.py windows (OpenSSL 3.5.10 plus Korrekturen, Einstellungen wie cpython-bin-deps)"
+OPENSSL_KORREKTUREN = ("CVE-2026-120664", "CVE-2026-95690")      # was der eigene Bau gegenüber dem amtlichen 3.5.10 behebt
+OPENSSL_ABLAGE = "openssl-" + OPENSSL + "-korr"                  # unter build/; die Ablage der amtlichen DLLs (openssl-3.5.10) bleibt als Rückweg
+OPENSSL_DLLS = {"libcrypto-3.dll": "88605c579f8693198dd9fb78edfb1f10359e142be042a3329618c1a25ac9e030",            # SHA-256
+                "libssl-3.dll": "30f14ddfabefab2625d36c7559f284cc687be0930410493bdca88d1a5fddc89b"}
 OPENSSL_ORT = "OPENSSL_ORT"
 OPENSSL_VORSILBEN = ("libcrypto", "libssl")     # so beginnen die OpenSSL-DLLs in _internal; je genau eine darf es geben (aes.py sucht libcrypto*.dll)
 
@@ -237,11 +241,11 @@ def git_gemeinsam() -> str:
 
 def openssl_ablagen() -> list:
     """Wo die DLLs von OpenSSL liegen dürfen, in dieser Reihenfolge: die Umgebungsvariable OPENSSL_ORT (übersteuert alles), sonst
-    build/openssl-<OPENSSL> dieser Arbeitskopie und der Hauptarbeitskopie (neben dem gemeinsamen Git-Ordner). So finden Release und
+    build/<OPENSSL_ABLAGE> dieser Arbeitskopie und der Hauptarbeitskopie (neben dem gemeinsamen Git-Ordner). So finden Release und
     Team-Arbeitskopien dieselbe Ablage wie das Pyodide-Lager, ohne dass jemand etwas setzt."""
     if os.environ.get(OPENSSL_ORT):
         return [os.environ[OPENSSL_ORT]]
-    unterordner = os.path.join("build", "openssl-" + OPENSSL)
+    unterordner = os.path.join("build", OPENSSL_ABLAGE)
     orte = [os.path.join(QUELLE, unterordner)]
     if gemeinsam := git_gemeinsam():
         haupt = os.path.join(os.path.dirname(os.path.normpath(gemeinsam)), unterordner)
@@ -258,7 +262,7 @@ def openssl_dlls() -> dict:
     ablage = next((a for a in ablagen if all(os.path.isfile(os.path.join(a, n)) for n in OPENSSL_DLLS)), None)
     if ablage is None:
         summen = ", ".join(f"{n} SHA-256 {s}" for n, s in OPENSSL_DLLS.items())
-        sys.exit(f"OpenSSL {OPENSSL} fehlt in {' und '.join(ablagen)}. Die DLLs von {OPENSSL_QUELLE} in einen dieser Ordner legen "
+        sys.exit(f"OpenSSL {OPENSSL} fehlt in {' und '.join(ablagen)}. Die DLLs aus {OPENSSL_QUELLE} in einen dieser Ordner legen "
                  f"oder {OPENSSL_ORT} auf die Ablage setzen ({summen}); Bau abgebrochen.")
     pfade = {}
     for name, summe in OPENSSL_DLLS.items():

@@ -9,9 +9,11 @@ const DATEIEN = __DATEIEN__;
 const LAGER = "zeiterfassung-" + VERSION;
 const BASIS = new URL("./", self.location.href).pathname;
 const NICHT_BEREIT = "Die App ist nicht bereit. Bitte die Seite neu laden.";
+const LAGER_LUECKE = "<!doctype html><html lang=de><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Zeiterfassung</title><p style=\"font:1rem system-ui;margin:2rem\">Die App ist unvollständig im Gerät gespeichert und es gibt keine Verbindung. Bitte mit Internet verbinden und die Seite neu laden.</p>";   // fester Text: Der Browser zeigte sonst nur seine Fehlerseite
 const WARTEN_MS = 120000;                    // Schreibzugriffe und Anfragen, während der Rechenkern noch lädt (erster Start, rund 9 MB)
 const WARTEN_GET_MS = 20000;                 // Lesen bei laufendem Rechenkern: Hängt er, erscheint bald „Neu laden“ statt zwei Minuten nichts
 const WARTET = "wartet";                     // Meldung der Seite (start.js): Der Rechenkern lädt noch, die Anfrage wartet zu Recht länger
+const FENSTER_TAKT_MS = 1000;                // so oft prüft eine wartende Anfrage, ob ihr Fenster noch da ist
 const GLEICHZEITIG = 4;                       // Dateien, die einlagern() zugleich holt: Über HTTP/1.1 reiht der Browser ab sechs je Adresse ein, die Frist liefe dann schon
 const KOPF_WARTEN_MS = 15000;                // Netz-Abruf: höchstens so lange bis zur Antwort (Kopf); der Körper darf länger dauern
 // Ganzes Einlagern höchstens so lange wie eine Anfrage, während der Rechenkern lädt (WARTEN_MS): Gemessen dauert der erste Start bei 9 Mbit/s rund 18 s
@@ -87,18 +89,29 @@ self.addEventListener("activate", ev => ev.waitUntil((async () => {
 // Fehlerantwort als JSON, nicht zwischenspeichern.
 const jsonAntwort = (status, text) => new Response(JSON.stringify({ fehler: text }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 
+// Gibt es das Fenster nicht mehr? Nur wenn beide Wege es nicht kennen und keiner scheitert: Ein Irrtum bräche ein laufendes Speichern ab.
+async function fensterWeg(id) {
+  try { return !await self.clients.get(id) && !(await self.clients.matchAll({ type: "window", includeUncontrolled: true })).some(f => f.id === id); }
+  catch (e) { return false; }
+}
+
 // Fragt das Fenster der App über einen eigenen Kanal und wartet auf die Antwort: bei GET der Oberfläche höchstens WARTEN_GET_MS; bei Schreibzugriffen,
 // Downloads (Seitenaufruf, z. B. Jahres-PDF, rechnet länger) und solange die Seite WARTET meldet (Rechenkern lädt noch oder ist belegt) höchstens WARTEN_MS.
+// Ist das Fenster weg (neu geladen, geschlossen), endet das Warten gleich: Eine neue Version übernimmt erst, wenn hier nichts mehr offen ist, der Start bliebe sonst bis
+// zu WARTEN_MS leer oder liefe mit der alten Version (Fund 27.12.2026).
 function fragen(fenster, nachricht) {
   return new Promise((ok, fehler) => {
     const kanal = new MessageChannel();
     let zeit = 0;
+    const takt = setInterval(async () => { if (await fensterWeg(fenster.id)) ende(() => fehler(new Error("Fenster weg"))); }, FENSTER_TAKT_MS);
+    // Beendet das Warten und meldet das Ergebnis.
+    const ende = melden => { clearTimeout(zeit); clearInterval(takt); melden(); };
     // Stellt die Frist neu auf ms.
-    const frist = ms => { clearTimeout(zeit); zeit = setTimeout(() => fehler(new Error("Zeit")), ms); };
+    const frist = ms => { clearTimeout(zeit); zeit = setTimeout(() => ende(() => fehler(new Error("Zeit"))), ms); };
     frist(nachricht.methode === "GET" && !nachricht.navigate ? WARTEN_GET_MS : WARTEN_MS);
     kanal.port1.onmessage = ev => {
       if (ev.data === WARTET) return frist(WARTEN_MS);
-      clearTimeout(zeit); ev.data && !ev.data.fehler ? ok(ev.data) : fehler(new Error("Fehler"));
+      ende(() => ev.data && !ev.data.fehler ? ok(ev.data) : fehler(new Error("Fehler")));
     };
     fenster.postMessage(nachricht, [kanal.port2]);
   });
@@ -126,6 +139,13 @@ async function anPython(ev, pfad) {
   } catch (e) { return jsonAntwort(503, NICHT_BEREIT); }
 }
 
+// Startseite aus dem Lager. Fehlt dort ein Skript der App, muss das Netz da sein (Fehler ohne Netz: dann kommt LAGER_LUECKE), sonst bliebe ein leeres Gerüst ohne Meldung.
+async function startseite(lager, anfrage) {
+  const da = new Set((await lager.keys()).map(r => { const u = new URL(r.url); return u.pathname + u.search; }));
+  if (Object.keys(DATEIEN).some(d => d.endsWith(".js") && !da.has(lagerName(d)))) await holen(BASIS, { cache: "no-store" });
+  return await lager.match(lagerName("index.html")) || holen(anfrage);
+}
+
 // Jede Anfrage: „api/…“ geht an Python, bekannte Programmdateien kommen aus dem Lager, alles andere wird nicht angefasst.
 self.addEventListener("fetch", ev => {
   const url = new URL(ev.request.url);
@@ -134,5 +154,6 @@ self.addEventListener("fetch", ev => {
   if (datei.startsWith("api/") || datei === "health") return ev.respondWith(anPython(ev, "/" + datei + url.search));
   const name = datei || "index.html";
   if (ev.request.method === "GET" && Object.prototype.hasOwnProperty.call(DATEIEN, name))
-    ev.respondWith(caches.open(LAGER).then(l => l.match(lagerName(name))).then(a => a || holen(ev.request)));
+    ev.respondWith(caches.open(LAGER).then(l => name === "index.html" && ev.request.mode === "navigate" ? startseite(l, ev.request) : l.match(lagerName(name)).then(a => a || holen(ev.request))).catch(() => ev.request.mode === "navigate"
+      ? new Response(LAGER_LUECKE, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }) : Response.error()));
 });

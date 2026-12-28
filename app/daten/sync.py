@@ -26,7 +26,7 @@ from daten import sicherung
 from daten import stempel
 from daten import update
 import urheber
-from daten.db import ABSCHNITTE_MAX, SAMMEL, STAND_GERAETE_MAX, fassung_kuerzen, KOPIEN_BEHALTEN, SICHERUNG_ORDNER_RECHTE, alte_kopien_loeschen, SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, RESTURLAUB_BEHALTEN_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig, vereinen
+from daten.db import ABSCHNITTE_MAX, SAMMEL, STAND_GERAETE_MAX, fassung_kuerzen, KOPIEN_BEHALTEN, SICHERUNG_ORDNER_RECHTE, alte_kopien_loeschen, SYNC_META, ABSCHNITT_FELDER, ABSCHNITTE, EINTRAEGE_SCHLUESSEL, ANSPAREN_AUTO_META, JAHRESWECHSEL_META, KAPPUNG_UEBERNAHME_META, PRUEFEN_IGNORIERT_META, RESTURLAUB_BEHALTEN_META, ZUTUN_AUS_META, ZUTUN_SPAETER_META, NACHWEIS_FELDER, NACHWEIS_META, NACHWEIS_VORSILBE, PROFILE_ALT, TAG_FELDER, ZAEHLER_AB_MAX, meta_eintrag_gueltig, vereinen
 from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, DIENSTBEFREIUNG, BUERO_TAGE_MAX, JAHR_MAX, JAHR_MIN, NOTIZ_MAX, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
 from kern.zeit import fmt_hhmm as _hhmm
 
@@ -66,7 +66,11 @@ PROFIL_TEXT_MAX = konfig.PROFIL_DATEI_MAX                     # ein eigenes Prof
 # „bitte aktualisieren“. Dateien bis Format 12 ohne die Sätze gelten weiter (keine Uhr von dort). Im selben, noch nicht veröffentlichten Format 13
 # „Zu tun“ › Ausblenden (zutun_aus_<Kennung> = "1", zutun_spaeter_<Kennung> = Datum bis); vorher lag beides nur im Browser-Speicher eines Geräts.
 # Die Uhr trägt eine Kennung je Kommen, der Stopp die Kennung der Uhr, die er beendet ({beendet}); Sätze ohne Kennung bleiben lesbar.
-FORMAT = 13
+# 14 seit 26.12.2026: Der Anspruch eines Jahres darf leer sein (null = Regel „Urlaubstage pro Jahr“). Format 13 lehnte die ganze Datei als ungültig
+# ab; mit 14 meldet es „bitte aktualisieren“. Nur eine Datei mit einem leeren Anspruch trägt die 14 (_dateiformat): Alle anderen gleichen Format 13,
+# und ältere Geräte warten nur, wenn es nötig ist.
+FORMAT = 14
+FORMAT_OHNE_LEEREN_ANSPRUCH = 13
 MAX_SAETZE = 200_000
 KONFIG_MAX = konfig.KONFIG_TEXT_MAX                         # Zeichen der Regeln; dieselbe Grenze prüft schon konfig.speichern
 FASSUNG_MAX = 10 ** 9                                       # höchster Zähler in einer fremden Datei
@@ -88,7 +92,7 @@ WINDOWS = "Windows"                                         # Gerät grob der Wi
 NAME_ZU_LANG = f"Der Name darf höchstens {GERAET_NAME_MAX} Zeichen haben."
 NAME_ZEICHEN = "Der Name darf keine Steuerzeichen oder Zeilenumbrüche enthalten."
 # Browser und System grob aus dem User-Agent der Web-App: erster Treffer gilt (Edge und Opera tragen auch „Chrome“, Chrome auch „Safari“)
-UA_BROWSER = (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+UA_BROWSER = (("Edg/", "Edge"), ("EdgA/", "Edge"), ("EdgiOS/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
 # shortcut: Ein iPad mit Desktop-Ansicht meldet „Macintosh“ und erscheint als Mac; genauer nur mit navigator.maxTouchPoints, das der Kern-Worker nicht hat.
 UA_SYSTEM = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("CrOS", "ChromeOS"), ("Macintosh", "Mac"), ("Linux", "Linux"))
 PASSWORT_FALSCH = "Das Passwort passt nicht zur Sync-Datei eines anderen Geräts. Bitte das Passwort eingeben, das dort festgelegt ist."
@@ -209,13 +213,13 @@ def _wert_tag(schluessel, w):
 
 
 def _wert_jahr(schluessel, w):
-    """Prüft und bereinigt den Urlaubs-Eintrag eines Jahres (Anspruch, eigene freie Tage, Übertrag). ValueError bei Verstößen.
+    """Prüft und bereinigt den Urlaubs-Eintrag eines Jahres (Anspruch, None = Regel, eigene freie Tage, Übertrag). ValueError bei Verstößen.
     Eigene freie Tage: Texte (bis Format 4, Name "") oder {datum, name}; Ergebnis immer Objekte nach Datum (R4b)."""
     _jahr(schluessel)
     _felder(w, ("anspruch", "eigene_frei", "uebertrag"))
     if not isinstance(w["eigene_frei"], list) or len(w["eigene_frei"]) > 366:
         raise ValueError("freie Tage")
-    return {"anspruch": float(_zahl(w["anspruch"], 0, URLAUB_MAX)), "eigene_frei": sorted((_frei_tag(x) for x in w["eigene_frei"]), key=lambda x: x["datum"]),
+    return {"anspruch": None if w["anspruch"] is None else float(_zahl(w["anspruch"], 0, URLAUB_MAX)), "eigene_frei": sorted((_frei_tag(x) for x in w["eigene_frei"]), key=lambda x: x["datum"]),
             "uebertrag": None if w["uebertrag"] is None else float(_zahl(w["uebertrag"], -URLAUB_MAX, URLAUB_MAX))}
 
 
@@ -284,7 +288,7 @@ def _wert_meta(schluessel, w):
 
 
 def _wert_abschnitte(schluessel, w):
-    """Prüft und bereinigt die Liste der Abschnitte (Teilzeit, Elternzeit) und sortiert sie nach Datum. ValueError bei Verstößen."""
+    """Prüft und bereinigt die Liste der Abschnitte (Teilzeit, Elternzeit) und sortiert sie nach Inhalt (wie ABSCHNITT_ORDNUNG). ValueError bei Verstößen."""
     if ("abschnitte", schluessel) != ABSCHNITTE:
         raise ValueError("Abschnitte")
     liste = _felder(w, ("liste",))["liste"]
@@ -301,7 +305,7 @@ def _wert_abschnitte(schluessel, w):
         a = {**a, "arbeitstage": ",".join(tage)}
         konfig.tagesminuten_pruefen(a["tagesminuten"], a["arbeitstage"])   # ValueError; wie beim Speichern und in der Sicherung
         geprueft.append({**a, "wochenstunden": float(_zahl(a["wochenstunden"], 0, WOCHENSTUNDEN_MAX))})
-    return {"liste": sorted(geprueft, key=lambda a: (a["von"], a["bis"]))}
+    return {"liste": sorted(geprueft, key=lambda a: tuple(a[f] for f in ABSCHNITT_FELDER))}
 
 
 WERT_PRUEFEN = {"tag": _wert_tag, "jahr": _wert_jahr, "konto": _wert_konto, "meta": _wert_meta, "abschnitte": _wert_abschnitte}
@@ -344,6 +348,12 @@ def _sammel_profile(roh) -> bool:
 
 # ---- Datei des eigenen Stands
 
+def _dateiformat(saetze: list) -> int:
+    """Format der eigenen Datei: FORMAT, wenn ein Jahr der Regel folgt (leerer Anspruch), sonst FORMAT_OHNE_LEEREN_ANSPRUCH, das ältere Geräte lesen."""
+    leer = any(s["art"] == "jahr" and s["wert"] and s["wert"]["anspruch"] is None for s in saetze)
+    return FORMAT if leer else FORMAT_OHNE_LEEREN_ANSPRUCH
+
+
 def paket(db, abgemeldet: bool = False, angaben: dict = None) -> bytes:
     """Der eigene Stand als JSON in Bytes (alle Einträge samt Zeit, Gerät und Fassung). abgemeldet=True markiert, dass sich dieses Gerät vom Synchronisieren abgemeldet hat.
     angaben: Name, Fassung und Gerät grob für die Liste der anderen (eigene_angaben); ohne sie die dieses Geräts ohne eigenen Namen. Keine Zeit darin:
@@ -351,7 +361,7 @@ def paket(db, abgemeldet: bool = False, angaben: dict = None) -> bytes:
     # gekürzt: ein Satz, der vor dem 16.12.2026 über die Grenze wuchs, machte sonst die ganze Datei für alle Empfänger ungültig
     saetze = [{"art": a, "schluessel": k, "wert": s["wert"], "zeit": s["zeit"], "geraet": s["geraet"], "fassung": fassung_kuerzen(s["fassung"], db.geraet, db.lebende)}
               for (a, k), s in sorted(db.saetze().items())]
-    return json.dumps({"format": FORMAT, "geraet": db.geraet, "saetze": saetze, "angaben": angaben or eigene_angaben(),
+    return json.dumps({"format": _dateiformat(saetze), "geraet": db.geraet, "saetze": saetze, "angaben": angaben or eigene_angaben(),
                        **({"abgemeldet": True} if abgemeldet else {})}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
@@ -401,7 +411,8 @@ def paket_lesen(roh: bytes) -> dict:
 def _paket_lesen(roh: bytes, bestand: dict = None) -> tuple:
     """Wie paket_lesen -> (Sätze, Zahl der übersprungenen eigenen Profile). bestand: die eigenen Sätze (db.saetze()); ein Satz, der einem davon
     genau gleicht (_wie_bestand), fehlt im Ergebnis, ohne geprüft zu werden (Leistung: eine geänderte Datei bringt meist nur wenige neue Sätze).
-    Er ist schon geprüft (oder hier entstanden) und brächte beim Zusammenführen nichts. Jeder andere Satz geht durch satz_pruefen."""
+    Er ist schon geprüft (oder hier entstanden) und brächte beim Zusammenführen nichts. Nur die gleiche
+    Eintragsliste eines Tages, der selbst im Ergebnis steht, bleibt darin: Tag und Einträge gehören zusammen (KONFLIKT_EINTRAEGE). Jeder andere Satz geht durch satz_pruefen."""
     bestand = bestand or {}
     try:
         d = json.loads(roh.decode("utf-8"))
@@ -411,7 +422,7 @@ def _paket_lesen(roh: bytes, bestand: dict = None) -> tuple:
             raise SyncFehler(ZU_NEU)
         if d["format"] < 1 or not isinstance(d.get("saetze"), list) or len(d["saetze"]) > MAX_SAETZE:
             raise ValueError("Format")
-        saetze, schluessel, profile_fehlen = {}, set(), 0
+        saetze, gleiche, schluessel, profile_fehlen = {}, {}, set(), 0
         for s in d["saetze"]:
             if _sammel_profile(s):
                 continue
@@ -420,6 +431,7 @@ def _paket_lesen(roh: bytes, bestand: dict = None) -> tuple:
                 raise ValueError("doppelter Eintrag")
             schluessel.add(k)
             if k in bestand and _wie_bestand(s, bestand[k]):
+                gleiche[k] = bestand[k]
                 continue
             try:
                 k, e = satz_pruefen(s)
@@ -427,6 +439,8 @@ def _paket_lesen(roh: bytes, bestand: dict = None) -> tuple:
                 profile_fehlen += 1
                 continue
             saetze[k] = e
+        listen = [_partner(*k) for k in saetze if k[0] == "tag"]
+        saetze.update({p: gleiche[p] for p in listen if p in gleiche})
         return saetze, profile_fehlen
     except SyncFehler:
         raise
@@ -462,14 +476,14 @@ def zusammenfuehren(db, fremd: dict, vorher=None) -> dict:
     "uebersprungen" (Sätze mit einem Zähler dieses Geräts, den es nie vergeben hat: nicht übernommen, U1), nur bei einer neu übernommenen Uhr eines anderen Geräts "fremde_uhr" (_fremde_uhr)}."""
     with db.lock:
         eigene, offen = db.saetze(), db.konflikte()
-        nehmen, neu, gleich, uebersprungen, verworfen = {}, {}, 0, 0, None
+        nehmen, neu, aeltere, gleich, uebersprungen, verworfen = {}, {}, {}, 0, set(), None
         with db._c() as c:
             untergrenze = db._zaehler_ab(c)
         pruefen = untergrenze > 0 or not db.ist_neu()      # eine neu angelegte Datenbank (Kennung geblieben) holt ihre früheren Einträge zurück
         lebende = None if db.lebende is None else db.lebende | {db.geraet}
         for k, f in fremd.items():
             if f["fassung"].get(db.geraet, 0) > FASSUNG_RAND or (pruefen and _zaehler_unbekannt(db, eigene.get(k), f, untergrenze)):
-                uebersprungen += 1                           # so viele Änderungen macht kein Gerät bzw. diesen Zähler hat es nie vergeben: kein ehrliches Gerät
+                uebersprungen.add(k)                         # so viele Änderungen macht kein Gerät bzw. diesen Zähler hat es nie vergeben: kein ehrliches Gerät
                 continue
             e = eigene.get(k)
             lage = "b" if e is None else vergleichen(e["fassung"], f["fassung"], lebende)
@@ -490,6 +504,14 @@ def zusammenfuehren(db, fremd: dict, vorher=None) -> dict:
                 verworfen = verdraengt or verworfen
             elif lage != "a":                                # „getrennt“, oder beide noch ohne Protokoll und verschieden
                 neu[k] = f
+            else:
+                aeltere[k] = f
+        nehmen.update(_eintraege_mit_tag(db, eigene, fremd, nehmen, neu, aeltere))
+        for k in _eintraege_im_konflikt(eigene, {**aeltere, **nehmen}, neu):
+            nehmen.pop(k, None)
+            neu[k] = fremd[k]
+        for k in [k for k in neu if k[0] == "tag" and _partner(*k) not in uebersprungen]:
+            neu[k] = {**neu[k], KONFLIKT_EINTRAEGE: fremd.get(_partner(*k)) or KEIN_SATZ}
         if UHR_SATZ in nehmen and UHR_SATZ not in eigene:
             verworfen = verworfen or _uhr_ohne_satz(db, nehmen[UHR_SATZ])
         if verworfen:                                        # die verdrängte Uhr zu den gemerkten (Daten prüfen, Zu tun), auf allen Geräten gleich
@@ -498,8 +520,7 @@ def zusammenfuehren(db, fremd: dict, vorher=None) -> dict:
             neu.pop(VERWORFEN_SATZ, None)
         # Ältere offene Konflikte (auch die mit einem dritten Gerät) bleiben, bis der eigene Eintrag den fremden kennt oder beide gleich sind.
         jetzt = {**eigene, **nehmen}
-        erledigt = [k for k, f in offen.items() if k not in neu and k in jetzt
-                    and (_inhalt(jetzt[k]) == _inhalt(f) or vergleichen(jetzt[k]["fassung"], f["fassung"], lebende) == "a")]
+        erledigt = [k for k in offen if k not in neu and _konflikt_erledigt(k, offen, neu, jetzt, lebende)]
         if vorher and (nehmen or neu or erledigt):
             vorher()
         db.saetze_schreiben(nehmen)
@@ -508,10 +529,12 @@ def zusammenfuehren(db, fremd: dict, vorher=None) -> dict:
             konfig.laden(db)
         fremde_uhr = _fremde_uhr(eigene.get(UHR_SATZ), nehmen.get(UHR_SATZ), fremd.get(UHR_SATZ))
         return {"uebernommen": sum(1 for k, s in nehmen.items() if k not in eigene or _inhalt(s) != _inhalt(eigene[k])), "konflikte": len(neu), "gleich": gleich,
-                "uebersprungen": uebersprungen, **({"fremde_uhr": fremde_uhr} if fremde_uhr else {})}
+                "uebersprungen": len(uebersprungen), **({"fremde_uhr": fremde_uhr} if fremde_uhr else {})}
 
 
 KONFIG_SATZ = ("meta", "konfig")
+KEIN_SATZ = {"wert": None, "fassung": {}}
+KONFLIKT_EINTRAEGE = "eintraege"                          # im gemerkten Konflikt eines Tages: die Eintragsliste derselben Datei (fehlt in Konflikten vor dem 26.12.2026)
 UHR_SATZ, VERWORFEN_SATZ = ("meta", stempel.UHR_META), ("meta", stempel.VERWORFEN_META)
 FREMDE_UHR = "sync_fremde_uhr"                            # geraet.json: zuletzt übernommene Uhr eines anderen Geräts {kennung, name}, nur auf diesem Gerät
 UHR_SAETZE = {UHR_SATZ, VERWORFEN_SATZ, ("meta", stempel.PAUSE_META)}
@@ -648,13 +671,14 @@ def _aufloesen(db, schluessel: list, wahl: str) -> None:
     if wahl not in (HIER, DORT):
         raise SyncFehler("Bitte wählen: dieses Gerät oder anderes Gerät")
     with db.lock:
-        konflikte, saetze, neu = db.konflikte(), db.saetze(), {}
+        saetze, neu = db.saetze(), {}
+        konflikte = _mit_eintraegen(db.konflikte(), saetze)
         schluessel = _mit_partnern(schluessel, konflikte)
         for k in schluessel:
             fremd = konflikte.get(k)
             if fremd is None:
                 raise SyncFehler("Diesen Konflikt gibt es nicht mehr")
-            eigener = saetze.get(k) or {"wert": None, "fassung": {}}
+            eigener = saetze.get(k) or KEIN_SATZ
             wert = _fremder_wert(k, eigener, fremd) if wahl == DORT else eigener["wert"]
             neu[k] = {"wert": wert, "zeit": db.uhr().isoformat(timespec="seconds"), "geraet": db.geraet,
                       "fassung": db.fassung_weiter(vereinen(eigener["fassung"], fremd["fassung"]))}
@@ -670,6 +694,54 @@ def _partner(art: str, schluessel: str):
     if art == "meta" and EINTRAEGE_SCHLUESSEL.fullmatch(schluessel):
         return ("tag", schluessel.removeprefix(stempel.EINTRAEGE_META.format("")))
     return None
+
+
+def _eintraege_im_konflikt(eigene: dict, fremde: dict, neu: dict) -> list:
+    """Die Eintragslisten aus „fremde“ (neuere und ältere als die eigenen), deren Tag in „neu“ (Konflikt) steht und deren Inhalt hier anders ist: Sie
+    warten mit dem Tag auf die Wahl. Eine neuere still übernommen passte nicht zum eigenen Tag, und die nächste Eingabe hier löschte sie auch auf dem
+    anderen Gerät; eine ältere still verworfen fehlte, wenn der Tag des anderen Geräts gewinnt."""
+    return [k for k, s in fremde.items() if k[0] == "meta" and _partner(*k) in neu and _inhalt(eigene.get(k) or KEIN_SATZ) != _inhalt(s)]
+
+
+def _eintraege_mit_tag(db, eigene: dict, fremd: dict, nehmen: dict, neu: dict, aeltere: dict) -> dict:
+    """Entscheidet der Vergleich den Tag ohne Konflikt, folgt ihm seine Eintragsliste, auch wenn deren Fassungen anders stehen: Gleiche Listen zweier
+    Geräte legen ihre Fassungen zusammen, danach gilt die Liste des neueren Tags als „getrennt“ und bliebe neben dem falschen Tag liegen.
+    Nimmt solche Listen aus neu und gibt {Schlüssel: neuer Satz} zurück; Listen, die schon zum Tag passen, fehlen darin."""
+    folgen = {}
+    for k in [k for k in {**neu, **aeltere, **nehmen} if k[0] == "meta" and k in eigene and _inhalt(eigene[k]) != _inhalt(fremd.get(k) or eigene[k])]:
+        tag = _partner(*k)
+        if tag in aeltere and k not in aeltere:             # der eigene Tag ist neuer: seine Liste bleibt
+            folgen[k] = _entschieden(db, eigene[k]["wert"], eigene[k], fremd[k])
+        elif tag in nehmen and _inhalt(eigene.get(tag) or KEIN_SATZ) != _inhalt(nehmen[tag]) and (k in neu or k in aeltere):
+            folgen[k] = _entschieden(db, fremd[k]["wert"], eigene[k], fremd[k])
+    for k in folgen:
+        neu.pop(k, None)
+    return folgen
+
+
+def _mit_eintraegen(konflikte: dict, saetze: dict) -> dict:
+    """Die offenen Konflikte, je Tag ergänzt um seine gemerkte Eintragsliste (KONFLIKT_EINTRAEGE), wenn sie hier anders ist: Die Wahl gilt für beide,
+    auch wenn die Listen beim Synchronisieren gleich waren und erst danach hier geändert wurden."""
+    alle = dict(konflikte)
+    for k, f in konflikte.items():
+        liste, p = f.get(KONFLIKT_EINTRAEGE), _partner(*k)
+        if liste and (p in konflikte or _inhalt(liste) != _inhalt(saetze.get(p) or KEIN_SATZ)):
+            alle[p] = {**liste, "fassung": vereinen(liste["fassung"], konflikte.get(p, KEIN_SATZ)["fassung"])}
+    return alle
+
+
+def _konflikt_erledigt(k: tuple, offen: dict, neu: dict, jetzt: dict, lebende) -> bool:
+    """Ob der offene Konflikt k, den die gelesene Datei nicht erneut meldet, wegfällt: gleicher Inhalt, oder der eigene Satz (jetzt) kennt den fremden.
+    Eine Eintragsliste richtet sich nach ihrem Tag: Bringt die Datei einen neuen Konflikt am Tag, gehört die gemerkte Liste zu einem anderen Stand
+    und fällt weg; ist der Tag noch offen, bleibt sie für die Wahl."""
+    tag = _partner(*k) if k[0] == "meta" else None
+    if tag in neu:
+        return True
+    if k not in jetzt:
+        return False
+    if _inhalt(jetzt[k]) == _inhalt(offen[k]):
+        return True
+    return vergleichen(jetzt[k]["fassung"], offen[k]["fassung"], lebende) == "a" and (tag not in offen or _konflikt_erledigt(tag, offen, neu, jetzt, lebende))
 
 
 def _mit_partnern(schluessel: list, konflikte: dict) -> list:
@@ -716,10 +788,19 @@ def titel(art: str, schluessel: str) -> str:
             return "Gleitzeit: genehmigte Übernahme " + schluessel.rpartition("_")[2]
         if EINTRAEGE_SCHLUESSEL.fullmatch(schluessel):
             return "Einträge " + titel("tag", schluessel.rpartition("_")[2])
+        if ZUTUN_AUS_META.fullmatch(schluessel) or ZUTUN_SPAETER_META.fullmatch(schluessel):
+            return TITEL_ZUTUN
+        if PRUEFEN_IGNORIERT_META.fullmatch(schluessel):
+            return TITEL_PRUEFEN_IGNORIERT
         return META_NAMEN.get(schluessel) or "Familientage " + schluessel.rpartition("_")[2]
     return "Abschnitte (Teilzeit, Elternzeit)"
 
 
+TITEL_ZUTUN = "Zu tun: ausgeblendet / später"
+TITEL_PRUEFEN_IGNORIERT = "Daten prüfen: ignorierter Befund"
+TEXT_NICHT_MEHR_ZEIGEN = "Nicht mehr zeigen"
+TEXT_IGNORIERT = "ignoriert"
+TEXT_FREIGABE = "über 10 Std. freigegeben"                 # die Grenze selbst steht in den Regeln; hier nur der Hinweis auf die Freigabe
 EINTRAEGE_UNLESBAR = "keine lesbaren Einträge"
 EINTRAEGE_ZEIGEN = 3                                       # mehr Einträge eines Tages sprengen die Zeile der Konfliktliste
 ORT_NAMEN = stempel.ORT_NAMEN
@@ -746,6 +827,27 @@ def _eintraege_kurz(schluessel: str, v: str) -> str:
     return f"{len(liste)} {'Eintrag' if len(liste) == 1 else 'Einträge'}" + (": " + ", ".join(zeiten) if zeiten else "")
 
 
+def _datum_deutsch(text: str) -> str:
+    """Ein ISO-Datum als TT.MM.JJJJ; ein Text, der keines ist (fremde Datei), bleibt roh."""
+    try:
+        return f"{date.fromisoformat(text):%d.%m.%Y}"
+    except (ValueError, TypeError):
+        return str(text)
+
+
+def _tag_zusatz(schluessel: str, wert: dict) -> list:
+    """Felder eines Tages, die die Konfliktzeile sonst nicht zeigt: Uhrzeiten, Pause von Hand, Freigabe, Attest-Datum. Nur belegte Felder."""
+    teile = []
+    if wert.get("kommen", stempel.OHNE) != stempel.OHNE or wert.get("gehen", stempel.OHNE) != stempel.OHNE:
+        tag = date.fromisoformat(schluessel)
+        teile.append("Kommen " + (stempel._uhr_text(tag, wert["kommen"]) if wert["kommen"] != stempel.OHNE else "–")
+                     + ", Gehen " + (stempel._uhr_text(tag, wert["gehen"]) if wert["gehen"] != stempel.OHNE else "–"))
+    teile += [f"Pause {_hhmm(wert['pause'])}"] if wert.get("pause") else []
+    teile += [TEXT_FREIGABE] if wert.get("freigabe") else []
+    teile += ["Attest " + _datum_deutsch(wert["attest"])] if wert.get("attest") else []
+    return teile
+
+
 def inhalt_text(art: str, schluessel: str, wert) -> str:
     """Der Inhalt eines Eintrags als kurzer deutscher Text für die Konfliktliste; bei gelöschten Einträgen „kein Eintrag (gelöscht)“."""
     if wert is None:
@@ -756,10 +858,12 @@ def inhalt_text(art: str, schluessel: str, wert) -> str:
         teile += [f"{ARTEN[DIENSTBEFREIUNG]} {_hhmm(wert['befreit'])}"] if wert.get("befreit") else []   # fehlt bis Format 11
         teile += [ARTEN[wert["art"]]] if wert["art"] else []
         teile += [f"Notiz „{wert['notiz']}“"] if wert["notiz"] else []
+        teile += _tag_zusatz(schluessel, wert)
         return ", ".join(teile) or "leer"
     if art == "jahr":
         ueb = "automatisch" if wert["uebertrag"] is None else f"{wert['uebertrag']:g}"
-        return f"Anspruch {wert['anspruch']:g} Tage, Übertrag {ueb}, {len(wert['eigene_frei'])} eigene freie Tage"
+        anspruch = "nach Regel" if wert["anspruch"] is None else f"{wert['anspruch']:g} Tage"
+        return f"Anspruch {anspruch}, Übertrag {ueb}, {len(wert['eigene_frei'])} eigene freie Tage"
     if art == "konto":
         return f"{wert['tage']:g} Tage"
     if art == "meta":
@@ -776,6 +880,12 @@ def inhalt_text(art: str, schluessel: str, wert) -> str:
             return NACHWEIS_WAHL_TEXT.get((schluessel, wert["v"])) or wert["v"] or "leer"
         if schluessel == konfig.STARTWERTE:
             return _startwerte_kurz(wert["v"])
+        if ZUTUN_AUS_META.fullmatch(schluessel):
+            return TEXT_NICHT_MEHR_ZEIGEN
+        if ZUTUN_SPAETER_META.fullmatch(schluessel):
+            return "später ab " + _datum_deutsch(wert["v"])
+        if PRUEFEN_IGNORIERT_META.fullmatch(schluessel):
+            return TEXT_IGNORIERT
         if JAHRESWECHSEL_META.fullmatch(schluessel):
             return "Schritt erledigt"
         if ANSPAREN_AUTO_META.fullmatch(schluessel):
@@ -1039,6 +1149,7 @@ _SCHLOSS = threading.RLock()
 # Lauf mit 10 Dateien zu je 200 Tagen 1,7 s, unverändert 0,01 s (gemessen 09.12.2026 unter Volllast), die Frist trifft also nur ein langsames Ziel. Das bis dahin Gelesene wird zusammengeführt und gemerkt, nur die eigene Datei nicht abgelegt:
 # So kommt auch bei dauerhaft langsamem Ziel jeder Lauf ein Stück weiter.
 SYNC_GESAMT = 90.0
+UEBERNOMMEN_HINWEIS = " Änderungen der anderen Geräte sind übernommen, deine eigenen gehen hinaus, sobald das Synchronisieren wieder gelingt."   # statt „Daten unverändert“, wenn erst das Hochladen scheitert
 SYNC_FRIST = "Das Synchronisieren dauert zu lange. Der Rest folgt beim nächsten Synchronisieren."   # nicht ZIEL_WEG: Gelesenes ist schon übernommen
 STAND = "stand"                                            # in der Rückgabe von synchronisieren: Datenstand (db.gen), den die eigene Datei enthält (für die Automatik)
 
@@ -1136,14 +1247,27 @@ def _synchronisieren(db, daten_ordner: str, ziel, passwort: str = None, jetzt: d
                 _abbruch_merken(lauf)
             ergebnis_merken, abmeldung, stand = _hochladen(lauf)
         except OSError as e:
-            f = sicherung.SicherungFehler(sicherung.ziel_fehler(e))
-            f.wiederholen = sicherung.voruebergehend(e)
+            f = sicherung.SicherungFehler(_hochladen_text(sicherung.ziel_fehler(e), lauf.ergebnis["uebernommen"]))
+            f.wiederholen, f.uebernommen = sicherung.voruebergehend(e), lauf.ergebnis["uebernommen"]
             raise f
     except ValueError as e:
-        sicherung.geraet_aendern(daten_ordner, **{"abgleich": {"zeit": zeit, "ok": False, "fehler": fehlertext(e), "geraete": 0, "uebernommen": 0, "gesperrt": 0, "uebersprungen": 0}},
+        sicherung.geraet_aendern(daten_ordner, **{"abgleich": {"zeit": zeit, "ok": False, "fehler": fehlertext(e), "geraete": 0, "uebernommen": getattr(e, "uebernommen", 0), "gesperrt": 0, "uebersprungen": 0}},
                                  **_ziel_merken(daten_ordner, ziel, zeit, False, getattr(e, "wiederholen", False)))
         raise
     return _melden(lauf, ergebnis_merken, abmeldung, stand)
+
+
+def _hochladen_text(text: str, uebernommen: int) -> str:
+    """Meldung eines Zielfehlers beim Synchronisieren: Ist schon etwas übernommen (uebernommen > 0), steht statt „Daten unverändert“ UEBERNOMMEN_HINWEIS."""
+    return text.removesuffix(sicherung.UNVERAENDERT) + UEBERNOMMEN_HINWEIS if uebernommen else text
+
+
+def uebernommen_nachtragen(fehler: ValueError, uebernommen: int) -> None:
+    """Trägt die übernommene Zahl aller Ziele eines Laufs in den ersten Fehler ein und ergänzt seine Meldung, wenn sie sie noch nicht nennt
+    (das Ziel, das scheiterte, hatte selbst nichts übernommen, ein früheres Ziel schon)."""
+    if uebernommen and not getattr(fehler, "uebernommen", 0):
+        fehler.args = (_hochladen_text(str(fehler), uebernommen),)
+    fehler.uebernommen = uebernommen
 
 
 def _holen(lauf: _SyncLauf) -> None:
@@ -1458,9 +1582,11 @@ def unerreicht(zustand: tuple, gen: int, jetzt: datetime) -> tuple:
 
 def nach_hand(zustand: tuple, g: dict, schluessel: str) -> tuple:
     """Zustand der Automatik für ein Ziel (siehe faellig) mit einem Fehlschlag von Hand („Jetzt synchronisieren“): Scheiterte er nach dem letzten Blick der
-    Automatik an etwas, das von selbst vergeht, zählt er als Fehlversuch zu seiner Zeit, die Staffel beginnt also auch dann. Sonst bleibt der Zustand."""
+    Automatik an etwas, das von selbst vergeht, zählt er als Fehlversuch zu seiner Zeit, die Staffel beginnt also auch dann. Gelang er nach dem letzten
+    Blick der Automatik, endet die Staffel: keine Fehlversuche mehr (sonst fragte die Automatik die Liste nicht mehr jede Minute, und der nächste
+    Fehlschlag wartete den normalen Takt). Sonst bleibt der Zustand."""
     satz = g["sync_ziele"].get(schluessel) if isinstance(g.get("sync_ziele"), dict) else None
-    if not isinstance(satz, dict) or satz.get("ok") or not satz.get("wiederholen"):
+    if not isinstance(satz, dict) or not (satz.get("ok") or satz.get("wiederholen")):
         return zustand
     try:
         zeit = datetime.fromisoformat(satz["zeit"])
@@ -1468,6 +1594,8 @@ def nach_hand(zustand: tuple, g: dict, schluessel: str) -> tuple:
         return zustand
     if zustand[1] is not None and zeit <= zustand[1]:      # der eigene Lauf der Automatik ist schon gezählt
         return zustand
+    if satz.get("ok"):
+        return (zustand[0], zeit, 0) if len(zustand) > 2 and zustand[2] else zustand
     return unerreicht(zustand, zustand[0], zeit)
 
 

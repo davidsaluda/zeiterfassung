@@ -7,7 +7,7 @@ import sqlite3
 from datetime import datetime
 
 from daten import stempel
-from daten.db_schema import ALT, ZAEHLER_AB, ABSCHNITTE, SYNC_META, TAG_FELDER, ABSCHNITT_FELDER, BEFREIT_SPALTE, _uhr_tabelle, _frei_objekte
+from daten.db_schema import ALT, ZAEHLER_AB, ABSCHNITTE, SYNC_META, TAG_FELDER, ABSCHNITT_FELDER, ABSCHNITT_ORDNUNG, BEFREIT_SPALTE, _uhr_tabelle, _frei_objekte
 from daten.db_pruefung import STAND_GERAETE_MAX, _zaehler_ab_gueltig
 
 # Kennung, unter der fassung_kuerzen die Zähler zusammengelegter Geräte führt (keine Gerätekennung: die sind Hex, „sammel“ nicht)
@@ -104,7 +104,7 @@ class SyncTeil:
                 if SYNC_META.fullmatch(r["k"]):
                     werte[("meta", r["k"])] = {"v": r["v"]}
             staende = {(r["art"], r["schluessel"]): r for r in c.execute("SELECT * FROM stand")}
-            liste = [{f: r[f] for f in ABSCHNITT_FELDER} for r in c.execute("SELECT * FROM abschnitt ORDER BY von, bis, id")]
+            liste = [{f: r[f] for f in ABSCHNITT_FELDER} for r in c.execute(f"SELECT * FROM abschnitt ORDER BY {ABSCHNITT_ORDNUNG}")]
             if liste or ABSCHNITTE in staende:
                 werte[ABSCHNITTE] = {"liste": liste}
         saetze, gelesen = {}, {}                           # gelesen: Fassungstext -> Wörterbuch; viele Einträge tragen dieselbe Fassung

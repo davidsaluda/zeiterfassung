@@ -87,8 +87,9 @@ class GehenMitUhrzeit(unittest.TestCase):
         self.assertRegex(lesen("anlauf.js"), r"const AKTIONEN = \{[^}]*\bpauseMachen\b")
 
     def test_pause_fehler_ohne_blatt_als_meldung(self):
-        """Aus der Karte gibt es kein Feld #s-fehler: der Fehler kommt als Meldung statt verloren zu gehen."""
-        self.assertIn("toastFehler", block(lesen("stempeluhr.js"), "async function pauseMachen("))
+        """Aus der Karte gibt es kein sichtbares Feld #s-fehler: formFehler zeigt den Fehler dann als Meldung (test_debug_web_2512)."""
+        self.assertIn("formFehler(", block(lesen("stempeluhr.js"), "async function pauseMachen("))
+        self.assertIn("if (!fehlerKastenDa(box)) { toastFehler(text); return; }", block(lesen("darstellung.js"), "function formFehler("))
 
     def test_takt_ohne_uhr_laesst_knopf(self):
         self.assertEqual(node(_feld_lauf("#hk-gehen")), ["alt", ""])

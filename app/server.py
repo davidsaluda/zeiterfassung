@@ -13,7 +13,7 @@ Schnittstelle (JSON, Fehler als {"fehler": "..."} mit Status 400/403/404/413/415
   PUT  /api/tag                       {datum, ho, dst, art, notiz, konto?}  (ho/dst als "hh:mm")
   GET  /api/jahr/<jahr>[.pdf]         Jahresübersicht (12 Monate, Summen, Urlaub); .pdf = Jahresrückblick
   GET  /api/horest/<jahr>/<monat>     „noch möglich“ für Monat und Jahr
-  GET  /api/urlaub/<jahr>   PUT /api/urlaub {jahr, anspruch, uebertrag? (Zahl, oder null = automatisch), konten:[{herkunft,tage}], eigene_frei:["JJJJ-MM-TT"]}
+  GET  /api/urlaub/<jahr>   PUT /api/urlaub {jahr, anspruch? (Zahl, oder null = nach Regel), uebertrag? (Zahl, oder null = automatisch), konten:[{herkunft,tage}], eigene_frei:["JJJJ-MM-TT"]}
   GET  /api/krank/<jahr>   POST /api/krank/vorschau|/api/krank {von, bis, attest?}   (Krank über mehrere Tage am Stück, mit Rückgängig)
   GET  /api/abschnitte        alle Abschnitte;  POST /api/abschnitt {id?, von, bis, wochenstunden, art, arbeitstage};  DELETE /api/abschnitt/<id>
   GET  /api/steuer/<jahr>[.xlsx|.pdf]
@@ -875,12 +875,16 @@ def _probe_versuchen(ordner: str) -> None:
     probe_merken(ordner, ok)
 
 
+TAGESSICHERUNG_SCHLOSS = threading.Lock()                  # Start und Automatik können zugleich sichern; beide schrieben sonst dieselbe .teil-Datei
+
+
 def tagessicherung(db: Db, daten: str):
-    """Beim Start: Gibt es für heute noch keine Sicherung, die Datenbank jetzt in den Ordner „sicherung“ legen (die letzten sieben bleiben).
+    """Beim Start und (Windows, Android) am ersten Durchgang eines neuen Tages: Gibt es für heute noch keine Sicherung, die Datenbank jetzt in den Ordner „sicherung“ legen (die letzten sieben bleiben).
     Lokale Fassungen laufen nachts meist nicht; auf dem Server holt das eine Nachtsicherung nach, die wegen eines Neustarts ausfiel.
-    Scheitert sie, merkt _sicherung_versuchen das, der Start geht weiter. Rückgabe: der Faden der Wiederherstell-Probe oder None."""
+    Scheitert sie, merkt _sicherung_versuchen das, der Start geht weiter. Rückgabe: der Faden der Wiederherstell-Probe, None bei Fehler."""
     ordner = os.path.join(daten, SICHERUNG_ORDNER)
-    return _sicherung_versuchen(ordner, lambda: sichern_wenn_tage(db, ordner, nur_wenn_fehlt=True))
+    with TAGESSICHERUNG_SCHLOSS:
+        return _sicherung_versuchen(ordner, lambda: sichern_wenn_tage(db, ordner, nur_wenn_fehlt=True))
 
 
 HOST_ANGABE = re.compile(r"\[([^\]]+)\](?::[0-9]{1,5})?|([^:\[\]]+)(?::[0-9]{1,5})?")   # [IPv6]:Anschluss oder Name/IPv4:Anschluss
@@ -971,7 +975,7 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
     """Sicherung (Handy), Update-Prüfung (nur Windows- und Android-App) und Synchronisieren im Hintergrund, alle „abstand“ Sekunden, bis halt gesetzt ist.
     Jeder Durchgang gleicht zuerst den Anschluss 8793 an das Netz an (anschluesse.freigabe_angleichen; im Container wirkungslos, dort gibt es
     keinen gemerkten Handler). Solange ein Rückgängig offen ist, wartet das Synchronisieren (nicht die Sicherung am Handy). Einmal am Tag räumt sie
-    den Papierkorb auf, auch ohne Sicherung: Ohne Tage sichert die Nacht nicht, Abgelaufenes bliebe sonst liegen (Befund 116).
+    den Papierkorb auf und legt in der Windows- und Android-App die Tagessicherung im Datenordner nach (tagessicherung; die Nachtschleife gibt es nur im Server), auch ohne Sicherung: Ohne Tage sichert die Nacht nicht, Abgelaufenes bliebe sonst liegen (Befund 116).
     Den eigenen Server und das GitHub-Repo fragt sie jede Minute nach ihrer Liste (_sync_netz, _sync_github), damit Änderungen der anderen Geräte
     binnen etwa einer Minute ankommen.
     ziel_holen: liefert das Ziel für Sicherung und Synchronisieren (Vorgabe: Ordner aus der Umgebung bzw. aus geraet.json).
@@ -979,6 +983,7 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
     sonst verhungerte das Synchronisieren still hinter einem Fehler, der sich jede Minute wiederholt."""
     gesichert, abgeglichen, netz, frei, github = -1, (-1, None), (-1, None), (-1, None), (-1, None)
     aufgeraeumt, netz_liste, github_liste = None, None, None
+    gesichert_am = None                                  # Tag der letzten gelungenen Tagessicherung; der erste Durchgang fragt nach (tagessicherung legt nur an, was fehlt)
     ziel_holen = ziel_holen or (lambda: sicherung.ziel_aus_umgebung(daten))
     gesehen = wecker.zahl()
     while not wecker.ruhen(halt, abstand, gesehen):     # nach einer Änderung schon nach wecker.AUFWACHEN_NACH: die andere Seite sieht sie in Sekunden
@@ -989,6 +994,10 @@ def _lokale_automatik(db: Db, daten: str, halt: threading.Event, abstand: float 
             ziel_gelesen, ziel = ziel is not OHNE_ZIEL, (None if ziel is OHNE_ZIEL else ziel)
             if aufgeraeumt != jetzt.date() and _versuchen("Papierkorb", lambda: db.papierkorb_aufraeumen() or True, False):
                 aufgeraeumt = jetzt.date()
+            if plattform() != "server" and gesichert_am != jetzt.date():
+                # der Prozess der App lebt oft Tage; die Nachtschleife gibt es nur im Server (Fund 27.12.2026); None = gescheitert: nächster Durchgang versucht es erneut
+                if _versuchen("Tagessicherung", lambda: tagessicherung(db, daten)) is not None:
+                    gesichert_am = jetzt.date()
             if plattform() == "android":
                 gesichert = _versuchen("Sicherung", lambda: sicherung.automatik_schritt(db, daten, ziel, jetzt, gesichert)[0], gesichert)
             _versuchen("Update", lambda: _update_pruefen(daten, jetzt.date()))

@@ -141,12 +141,12 @@ def wiederherstellen(db, nr, jetzt: datetime = None) -> dict:
         vorher, eintraege = _stand(z["vorher"]), json.loads(z["eintraege"])
         _pruefung(db, z["datum"], vorher)
         _neben_der_uhr(db, z["datum"], vorher, eintraege, jetzt or db.uhr())
+        # Einträge in derselben Transaktion: Endete der Prozess dazwischen, stünde der Tag ohne sie da und aufraeumen nähme den Papierkorb-Eintrag weg
+        meta = {stempel.EINTRAEGE_META.format(z["datum"]): json.dumps(eintraege)} if eintraege else None
         try:
-            db.zuruecksetzen({z["datum"]: (vorher, _stand(z["nachher"]))})
+            db.zuruecksetzen({z["datum"]: (vorher, _stand(z["nachher"]))}, meta=meta)
         except InzwischenGeaendert:
             raise PapierkorbFehler(BELEGT, 409)
-        if eintraege:
-            db.meta_setzen(stempel.EINTRAEGE_META.format(z["datum"]), json.dumps(eintraege))
         with db._c() as c:
             c.execute("DELETE FROM papierkorb WHERE id=?", (nr,))
     return {"ok": True, "datum": z["datum"]}

@@ -113,8 +113,8 @@ def nachholen_lauf(offen: bool, modul_an: bool = False, aufruf: str = "netzZurue
         f"const modulAn = () => {json.dumps(modul_an)}, autoLokal = () => true, ohneNetz = () => false, syncSymbol = () => {{}}, neuZeichnen = () => {{}}, seitenName = () => '', zeigen = () => {{}};",
         f"async function api(m, p) {{ AUFRUFE.push(p); if (p === '/abgleich') return {{github: false, passwort: false, konflikte: [], letzter_offen: {json.dumps(offen)}}}; return {{}}; }}",
         "async function netzSync() { AUFRUFE.push(KEINE_ABLAGE ? 'ohne-ablage' : 'ablage'); return null; }",
-        "const githubNochmal = () => {}, netzNochmal = () => {}, STAFFEL = [], SERVERFEHLER_AB = 500;",
-        *zeilen, block(js, "async function githubSync("), block(js, "async function letzterSync("), block(js, "async function letzterNachholen("),
+        "const githubNochmal = () => {}, netzNochmal = () => {}, STAFFEL = [], SERVERFEHLER_AB = 500; let GITHUB_AUTO = null, AUSSTEHEND = false;",
+        *zeilen, block(js, "async function githubSync("), block(js, "function githubAutomatisch("), block(js, "async function letzterSync("), block(js, "async function letzterNachholen("),
         block(js, "function netzZurueck("), block(js, "async function syncStart("),
         f"(async () => {{ await {aufruf}; await new Promise(r => setTimeout(r, 0)); console.log(JSON.stringify(AUFRUFE)); }})();"])
     lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")

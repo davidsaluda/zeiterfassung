@@ -3,7 +3,7 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-const VERSUCHE = 60, TAKT_MS = 200;
+const VERSUCHE = 150, TAKT_MS = 200;
 
 // Gibt den Anschluss des Chrome mit dem Profil zurück (wartet bis VERSUCHE × TAKT_MS); wirft, wenn Chrome ihn nicht nennt.
 export async function chromeAnschluss(profil) {

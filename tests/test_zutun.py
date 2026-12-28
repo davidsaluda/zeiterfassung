@@ -354,6 +354,34 @@ class TageFehlen(unittest.TestCase):
         self._ab(db, date(2032, 1, 2))
         self.assertEqual(zutun.fehlende_tage(db, date(2032, 1, 7)), [date(2032, 1, 2), date(2032, 1, 5)])
 
+    def test_tage_unter_der_laufenden_uhr_fehlen_nicht(self):
+        """Die Uhr läuft seit Mo 30.11.2026, 08:00: Die Zeit steht in der Uhr, Nachtragen lehnt das Speichern ab. Es bleibt nur stempel-offen."""
+        db = frisch()
+        arbeit(db, date(2026, 11, 2), date(2026, 11, 27))
+        db.stempel_setzen("dst", datetime(2026, 11, 30, 8, 0))
+        kennungen = ids(zutun.eintraege(db, datetime(2026, 12, 1, 10, 0), {}))
+        self.assertIn("stempel-offen", kennungen)
+        self.assertNotIn("tage-fehlen", kennungen)
+        self.assertNotIn("stempel-vergessen", kennungen)
+        self.assertEqual(zutun.fehlende_tage(db, date(2026, 12, 3)), [])         # auch die Tage nach dem Beginn liegen unter der Uhr
+
+    def test_tage_vor_der_laufenden_uhr_fehlen_weiter(self):
+        """Uhr seit Fr 02.01.2032 (über den Jahreswechsel): Di 30.12. davor fehlt weiter, der 02.01. nicht; eine Uhr von heute ändert nichts."""
+        db = frisch()
+        arbeit(db, date(2031, 12, 22), date(2031, 12, 29))
+        db.stempel_setzen("ho", datetime(2032, 1, 2, 8, 0))
+        self.assertEqual(self._fehlen(db, datetime(2032, 1, 5, 9, 0))["text"], "1 Arbeitstag ohne Eintrag (seit 30.12.)")
+        db.stempel_setzen("ho", datetime(2032, 1, 5, 8, 0))
+        self.assertEqual(zutun.fehlende_tage(db, date(2032, 1, 5)), [date(2031, 12, 30), date(2032, 1, 2)])
+
+    def test_uhr_ohne_modul_stempel_verschweigt_keinen_tag(self):
+        """Modul Stempeluhr aus: Die Uhr ist nirgends zu sehen, kein anderer Hinweis nennt den Tag, also meldet ihn tage-fehlen weiter."""
+        db = frisch()
+        arbeit(db, date(2026, 11, 2), date(2026, 11, 27))
+        db.stempel_setzen("dst", datetime(2026, 11, 30, 8, 0))
+        konfig.aendern({"module_aus": ["stempel"]}, "rueckwirkend")
+        self.assertEqual(self._fehlen(db, datetime(2026, 12, 1, 10, 0))["text"], "1 Arbeitstag ohne Eintrag (seit 30.11.)")
+
     def test_modul_monat_aus(self):
         db = frisch()
         db.tag_setzen(date(2031, 6, 2), 0, 480, "", "")

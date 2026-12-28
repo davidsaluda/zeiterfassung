@@ -162,7 +162,6 @@ def befuellen(db, heute: date, samen=None):
             d += timedelta(days=1)
         return d
 
-    db.jahr_setzen(heute.year, float(r["urlaub_tage"]), [])
     ab = heute - timedelta(days=ZEITRAUM_TAGE)               # „Erfassung gültig ab“ = erster Demo-Tag
     start = (_startwerte(db, zufall, r, ab, werktag, min(soll, obergrenze)) if ab.year == heute.year
              else dict.fromkeys(("ho_min", "dst_min", *START_TAGE_MAX), 0))   # ab im Vorjahr: der Stand davor bleibt leer

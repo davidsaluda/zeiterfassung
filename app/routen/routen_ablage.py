@@ -140,8 +140,9 @@ class AblageRouten:
             if self.nur_ablage and partner_angekommen(name):     # eben gekoppelt: die Daten des neuen Geräts gleich holen, ohne auf Knopf oder Automatik zu warten
                 threading.Thread(target=self._ablage_synchronisieren, args=(self.daten_ordner,), daemon=True).start()   # eigener Faden: das neue Gerät hält gerade _SCHLOSS
             return {"ok": True}
-        except OSError:
-            raise Fehler(sicherung.ZIEL_WEG, 503)
+        except OSError as e:
+            protokoll.melden(f"ablage {type(e).__name__}", f"Speicherort {p}: {protokoll.fehler_text(e)}")
+            raise Fehler(sicherung.ziel_fehler(e), 503)
 
     def _ablage_warten(self, m: str, ziel) -> dict:
         """GET /api/ablage/warten?seit=<Kennzeichen> (Sofort-Sync, Entscheidung des Entwicklers 16.12.2026): antwortet, sobald sich die Liste der Ablage

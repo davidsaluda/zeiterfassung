@@ -41,6 +41,7 @@ def melden(stempel, jetzt_ms: int, huelle: str = "rec") -> dict:
         f"Date.now = () => {jetzt_ms};",
         f"let stempelDaten = {json.dumps(stempel)};",
         "const pauseHeute = () => false, pauseGemerkt = () => null, uhrMeldungAn = () => true;",   # Pause und Schalter prüft test_widget_pause_android
+        "const wandZeitpunkt = Date.parse, wanduhrAbweichung = () => null;",   # Dienst in derselben Zone; Reise prüft test_zeitzone_reisen_oberflaeche
         sekunden, widget,
         "let fehler = '';",
         "try { widgetMelden(!!(stempelDaten && stempelDaten.laeuft)); } catch (e) { fehler = String(e); }",
@@ -175,7 +176,8 @@ class NurFesteTexteImWidget(unittest.TestCase):
         self.assertTrue(aufrufe)
         for a in aufrufe:
             with self.subTest(wert=a):
-                self.assertTrue(a.startswith("c.getString(R.string.") or a == "dauer", a)
+                # fuss: nur aus Zahlen der Seite und festen Texten gebaut (Widget.fuss), nie aus Text der Seite
+                self.assertTrue(a.startswith("c.getString(") and "R.string." in a or a in ("dauer", "fuss"), a)
 
     def test_ort_nur_als_index_in_feste_liste(self):
         """Der gemerkte Ort wird nur als Index in ORTE benutzt und gespeichert wird nur ein Wert aus ORTE, nie der übergebene Text."""
@@ -186,7 +188,6 @@ class NurFesteTexteImWidget(unittest.TestCase):
     def test_seit_format_hat_zwei_platzhalter(self):
         texte = _lesen(HAUPT, "res", "values", "strings.xml")
         self.assertIn('<string name="widget_seit">%1$s seit %2$s</string>', texte)
-        self.assertIn("%1$s", re.search(r'<string name="widget_dauer_name">([^<]+)<', texte).group(1))
 
     def test_sichtbar_buero_statt_dienststelle(self):
         """Sichtbar überall „Büro“ statt „Dienststelle“ (CLAUDE.md)."""

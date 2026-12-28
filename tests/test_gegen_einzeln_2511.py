@@ -47,8 +47,9 @@ def kurz(z: dict) -> list:
 
 
 def ohne_eintraege(antwort: dict) -> dict:
-    """Antwort ohne die Felder der Einträge und ohne „achse“ (Wanduhr-Sprung an Tagen einer Zeitumstellung, seit 30.11.2026) für den Vergleich der Summen."""
-    return {**antwort, "tage": [{k: v for k, v in z.items() if k not in EINTRAG_FELDER and k != "achse"} for z in antwort["tage"]]}
+    """Antwort ohne die Felder der Einträge, ohne „achse“ (Wanduhr-Sprung an Tagen einer Zeitumstellung, seit 30.11.2026) und ohne „stand“ (Fingerabdruck des Tages,
+    Durchgang 10) für den Vergleich der Summen."""
+    return {**antwort, "tage": [{k: v for k, v in z.items() if k not in EINTRAG_FELDER and k not in ("achse", "stand")} for z in antwort["tage"]]}
 
 
 class Grenzfaelle(unittest.TestCase):

@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from daten import sync  # noqa: E402
 from daten import konfig  # noqa: E402
 import server  # noqa: E402
+import urheber  # noqa: E402
 from daten import sicherung  # noqa: E402
 from routen import kopplung  # noqa: E402
 from daten.db import Db  # noqa: E402
@@ -97,6 +98,11 @@ class Ablage(unittest.TestCase):
         db = Db(os.path.join(ordner, "zeiterfassung.db"), sicherung.geraet_lesen(ordner)["geraet"])
         sicherung.passwort_setzen(ordner, PASSWORT)
         return db, ordner
+
+    def test_version_nennt_stempel_und_namen(self):
+        """GET /api/version: „version“ bleibt der Stempel (Maschinenfeld), „name“ ist der Anzeigename aus urheber.VERSIONSNAME."""
+        antwort = json.loads(self.anfrage("GET", "/api/version")[2])
+        self.assertEqual((urheber.VERSION, urheber.VERSIONSNAME), (antwort["version"], antwort["name"]))
 
     def test_1_ablage_nimmt_nur_sync_dateien(self):
         self.assertEqual(json.loads(self.anfrage("GET", "/api/ablage")[2]), {"dateien": []})

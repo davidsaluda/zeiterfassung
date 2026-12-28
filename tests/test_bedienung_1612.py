@@ -180,7 +180,7 @@ class ZutunOben(unittest.TestCase):
 
     def test_wegnehmen_zaehlt_beide_karten(self):
         rumpf = block(lesen("seiten/start.js"), "function zutunWeg(")
-        self.assertIn('querySelectorAll(".zutun li")', rumpf)
+        self.assertIn('querySelectorAll(".zutun li[data-zutun]")', rumpf)
         self.assertNotIn('$("#zutun").remove()', rumpf)
 
 

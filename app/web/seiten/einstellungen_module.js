@@ -57,13 +57,13 @@ function modulStandZeigen() {
 async function modulSchalten(an, e) {
   const n = e.dataset.name, aus = (KONFIG.module_aus || []).filter(x => x !== n).concat(an ? [] : [n]);
   try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; seitenCacheLeeren(); navAnpassen(); modulStandZeigen(); if (n === MODUL_SYNC && !an && MIT_SYNC.includes(PLATTFORM)) await letzterSync(); syncSymbolLaden(); }
-  catch (err) { e.checked = !an; $("#mo-fehler").innerHTML = meldung(err.message); }
+  catch (err) { e.checked = !an; kastenFehler($("#mo-fehler"), err.message); }
 }
 // Wendet eine Voreinstellung an (U9): setzt nur module_aus, die Module aus MODUL_BLEIBT behalten ihren Stand; zeichnet danach neu.
 async function modulVorlage(name) {
   const aus = MODUL_VORLAGEN[name].concat(MODUL_BLEIBT.filter(n => !modulAn(n)));
   try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; }
-  catch (err) { $("#mo-fehler").innerHTML = meldung(err.message); return; }
+  catch (err) { kastenFehler($("#mo-fehler"), err.message); return; }
   seitenCacheLeeren(); navAnpassen(); toast(`Voreinstellung „${name}“ angewendet.`); zeigen();
 }
 let PROFILE = [];
@@ -71,7 +71,7 @@ let PROFILE = [];
 async function profilAnwenden(i) {
   const x = PROFILE[i]; if (!x) return;
   if (!(await frage(`Profil „${x.name}“ anwenden?\n\nDie Regeln gelten dann ab heute. Frühere Tage bleiben, wie sie sind.${x.akzent || x.farbe ? "\nDie Darstellung (Akzentfarbe, Hell oder Dunkel) wird auf die des Profils gestellt." : ""}`, "Profil anwenden"))) return;
-  try { const r = await api("PUT", "/konfig", {modus: "ab_heute", werte: x.werte}); KONFIG = r.werte; } catch (e) { $("#pf-meldung").innerHTML = meldung(e.message); return; }
+  try { const r = await api("PUT", "/konfig", {modus: "ab_heute", werte: x.werte}); KONFIG = r.werte; } catch (e) { kastenFehler($("#pf-meldung"), e.message); return; }
   if (x.akzent) speicher.s("ho_akzent", x.akzent);
   if (x.farbe) speicher.s("ho_farbe", x.farbe);
   if (x.akzent || x.farbe) darstellung();
@@ -79,7 +79,7 @@ async function profilAnwenden(i) {
 }
 // Schickt eine Profil-Aktion an den Server, zeigt die Meldung und zeichnet neu.
 async function profilSenden(pfad, werte, text) {
-  try { await api("POST", pfad, werte); } catch (e) { $("#pf-meldung").innerHTML = meldung(e.message); return; }
+  try { await api("POST", pfad, werte); } catch (e) { kastenFehler($("#pf-meldung"), e.message); return; }
   seitenCacheLeeren(); toast(text); zeigen();
 }
 // Speichert die aktuellen Regeln als eigenes Profil (auf Wunsch mit der Darstellung).
@@ -144,7 +144,7 @@ async function werkseinstellungen() {
     seitenCacheLeeren();
     location.hash = "#/start";
     nachDemLaden(`Zurückgesetzt. Der Stand davor ist gesichert. Du kannst ihn unter ${weg("sicherung")} → Wiederherstellen herunterladen.`);
-  } catch (e) { $("#ws-fehler").innerHTML = meldung(e.message); }
+  } catch (e) { kastenFehler($("#ws-fehler"), e.message); }
 }
 // Unterseite „Module und Profile“: lädt Regeln und Profile; Module nicht über die freigegebene Oberfläche, Werkseinstellungen ganz unten.
 async function einstModule() {

@@ -764,17 +764,18 @@ class Teile(unittest.TestCase):
 # 16.12.2026 (Notiz Heute): start/heute-notiz-leer, start/heute-notiz-offen, start/heute-notiz-gespeichert
 # 19.12.2026 (Folgepunkte Tag-Spalte): tag/daneben-fehler-schrift130, tag/daneben-fehler-schrift200 (Fokus und Meldung in der rollenden Karte)
 # 24.12.2026 („Gehen vergessen?“ als Modul): start/gehen-vergessen-spaeter („Später“ gilt für die ganze Uhr, um 10:00 keine zweite Frage)
+# 26.12.2026 (Durchgang 4 Rechenkern): start/stempel-beginn-kuenftig (Blatt der Uhr mit Beginn an einem künftigen Tag)
 PHASEN_VOR_DER_TEILUNG = {
     "leer": """
 leer/start leer/tag leer/woche leer/monat leer/horest leer/jahr leer/urlaub leer/krank leer/sondertage leer/monatsnachweis leer/export leer/steuer
 leer/sicherung leer/sync leer/einstellungen leer/hilfe leer/sync-passwort-zu-kurz leer/sync-passwort-gesetzt leer/sync-passwort-feld-fokus
 leer/sync-passwort-neu-offen leer/sync-passwort-neu-zu-kurz leer/sync-abgeglichen leer/sync-automatisch-an leer/sync-status-andere-offen leer/sync-status-rot
-leer/sync-status-aktiv-oben start/seitenleiste-gruppen leiste/passt start/kopf-symbole start/kopf-lange-titel start/banner-einzeilig leiste/abstand start/tab-name-einzeilig
+leer/sync-status-aktiv-oben start/seitenleiste-gruppen start/seitenleiste-statusleiste start/tableiste-schrift-200 leiste/passt start/kopf-symbole start/kopf-lange-titel start/banner-einzeilig leiste/abstand start/tab-name-einzeilig
 leer/einstellungen-person leer/einstellungen-person-mail leer/einstellungen-geraete-leer leer/einstellungen-geraet-entfernen-rueckfrage leer/einstellungen-sitzungen-liste leer/einstellungen-sitzungen-leer
 leer/einstellungen-sitzungen-abmelden-rueckfrage leer/einstellungen-sitzungen-fehler leer/einstellungen-arbeitszeit
 einstellungen/arbeitszeit-vorlage leer/einstellungen-module leer/einstellungen-module-daten einstellungen/module-gruppe-offen einstellungen/module-vorlage
 leer/einstellungen-demo leer/einstellungen-mit-sync einstellungen/regeln-kind-krank-limit einstellungen/regeln-kind-krank-folgejahr
-einstellungen/regeln-kind-krank-wechsel einstellungen/arbeitszeit-kappzeit einstellungen/arbeitszeit-mitternacht-kapp einstellungen/arbeitszeit-folgejahr
+einstellungen/regeln-kind-krank-wechsel einstellungen/arbeitszeit-kappzeit einstellungen/arbeitszeit-alarmrecht einstellungen/arbeitszeit-mitternacht-kapp einstellungen/arbeitszeit-folgejahr
 einstellungen/regeln-zusatzurlaub einstellungen/regeln-elternzeit-kuerzen einstellungen/regeln-gleitzeit-grenzen einstellungen/regeln-gleitzeit-grenzen-null
 einstellungen/regeln-gleitzeit-grenzen-fehler einstellungen/regeln-ab-datum-fehler einstellungen/arbeitszeit-leiste einstellungen/arbeitszeit-rueckfrage
 einstellungen/arbeitszeit-gueltigkeiten einstellungen/regeln-dienstverhaeltnis einstellungen/regeln-dienstverhaeltnis-fehler
@@ -826,7 +827,7 @@ start/beginn-korrigieren start/beginn-korrigieren-fehler start/beginn-korrigiere
 monat/tag-blatt-blaettern monat/tag-blatt-zurueck monat/tag-kommen-gehen monat/tag-fehler monat/tag-speichern-speicher-voll monat/tag-speichern-ohne-netz monat/tag-bloecke
 monat/tag-bloecke-fehler monat/tag-krank-attest monat/tag-angespart monat/tag-ueber-10 monat/tag-notiz-fokus monat/tag-ho-fokus monat/lange-notiz monat/kalender
 monat/tag-sprung monat/kennzahlen-gerollt monat/kennzahlen-passt monat/gewischt monat/heute tag/laufende-uhr-ho-375 tag/gleitzeit-verlauf tag/zeitumstellung
-tag/geleert-papierkorb-link tag/dienstbefreiung-gekappt tag/fehler-am-feld tag/eingabe-kurzform tag/enter-naechstes-feld tag/nachtrag-weiter tag/blatt-blaettern tag/blatt
+tag/geleert-papierkorb-link tag/dienstbefreiung-gekappt tag/fehler-am-feld tag/eingabe-kurzform tag/enter-naechstes-feld tag/nachtrag-weiter tag/nachtrag-notiz-fokus tag/blatt-neuer-stand tag/blatt-aenderung-rueckfrage tag/blatt-blaettern tag/blatt
 tag/blatt-schliessen-daumen tag/daneben tag/daneben-mit-abmelden tag/daneben-fehler tag/daneben-fehler-schrift130 tag/daneben-fehler-schrift200 tag/daneben-verwerfen tag/daneben-zuruecksetzen-fragt
 tag/daneben-breitenwechsel tag/blaettern tag/stempel-laeuft-live tag/mehrere-eintraege tag/eintrag-blatt tag/eintrag-blatt-tastatur tag/eintrag-ohne-uhrzeit
 tag/eintrag-laufende-uhr tag/tagesgrenze-9h tag/tagesgrenze-930 tag/leer-heute tag/leer-anderer-tag tag/neuer-eintrag tag/gleitzeit-verlauf-abstand
@@ -834,7 +835,7 @@ tag/leer-drei-zahlen woche/andere-woche-leer monat/leer-zukunft monat/gleitzeit-
 tag/alter-tag-kein-werktag tag/fehler-zeichnen tag/vor-erfassungsbeginn woche/alter-tag-kein-werktag monat/alter-tag-kein-werktag urlaub/planen-alter-tag urlaub/planen-alter-tag-gewaehlt woche/tag-sprung
 urlaub/erweitert urlaub/zusatzurlaub urlaub/mit-planung urlaub/planung-link urlaub/ohne-planung urlaub/ohne-gleittage urlaub/planen-blatt urlaub/planen-monatswahl urlaub/planen-monatswahl-gewaehlt urlaub/planen-bleiben
 urlaub/planen-aufteilung urlaub/brueckentage urlaub/brueckentage-top3 urlaub/brueckentage-alle urlaub/brueckentage-eingetragen urlaub/brueckentage-alle-geplant
-urlaub/bruecke-tippen-planen urlaub/brueckentage-resturlaub urlaub/krank-und-sondertage-aus
+urlaub/bruecke-tippen-planen urlaub/brueckentage-resturlaub urlaub/anspruch-von-hand urlaub/anspruch-wieder-nach-regel urlaub/krank-und-sondertage-aus
 urlaub/krank-aus urlaub/planung-eingetragen-rueckgaengig urlaub/resturlaub-behalten
 urlaub/brueckentage-sortiert urlaub/planung-feiertag urlaub/blatt-esc urlaub/bruecke-rueckfrage urlaub/resturlaub-frist einstellungen/aussehen
 einstellungen/aussehen-akzent-blau einstellungen/aussehen-akzent-orange einstellungen/aussehen-zurueck einstellungen/aussehen-schalter-zeile
@@ -853,7 +854,7 @@ monat/zaehler-ohne-gleittage monat/tableiste-ueber-prognose monat/quote-ampel-gr
 start/quote-spalten-ohne-ampel-jahr start/quote-spalten-ohne-ring-monat start/quote-spalten-eigene-folge start/quote-grosse-schrift start/stempel-laeuft-quote start/hauptkarte start/heute-notiz-leer start/heute-notiz-offen start/heute-notiz-gespeichert
 start/stempel-pause start/pause-offen start/stempel-pause-knopf start/pause-stempeltaste start/kuerzel-pause start/kuerzel-uebersicht start/kuerzel-fusszeile
 start/kommen-blatt start/stempel-stopp-symbol start/stempel-ausgebucht start/gehen-rueckgaengig start/kommen-rueckgaengig start/hauptknopf-ein-ort-kommen start/hauptknopf-ein-ort-gehen start/hauptknopf-zwei-orte start/gehen-vergessen-abend
-start/gehen-vergessen start/gehen-vergessen-spaeter start/gleittag-heute start/wochenende-arbeit start/frei-wochenende start/frei-feiertag start/frei-teilzeit start/urlaub-bis
+start/gehen-vergessen start/stempel-beginn-kuenftig start/gehen-vergessen-spaeter start/gleittag-heute start/wochenende-arbeit start/frei-wochenende start/frei-feiertag start/frei-teilzeit start/urlaub-bis
 start/heute-arten
 start/frei-uhr-laeuft start/gleitzeit-aus start/abmelden-frage start/abmelden-frage-menue start/neue-version
 start/fehler-laden start/fehler-anmeldung-abgelaufen start/fehler-ohne-netz-letzter-stand start/freizeit-kachel sync/demo-meldung sync/demo-einrichten
@@ -875,7 +876,7 @@ sicherung/pruefen-funde sicherung/pruefen-ignoriert sicherung/pruefen-ignorierte
 sicherung/pruefen-laufende-uhr sicherung/wiederherstellen-laedt sicherung/handy-passwort-laedt sicherung/handy-laedt sicherung/handy-passwort-gespeichert sicherung/reiter-breite sicherung/app-pruefen start/jahreswechsel
 start/jahreswechsel-teilweise start/stempel-aus-zutun hilfe/suche-treffer hilfe/suche-umlaut hilfe/treffer-gleiche-adresse hilfe/haeufige-fragen hilfe/alle-zu
 hilfe/suche hilfe/suche-leer hilfe/aus-seite hilfe/kind-krank hilfe/rundgang hilfe/erste-schritte-knopf hilfe/lizenzen hilfe/lizenztext hilfe/was-ist-neu
-hilfe/widget-android hilfe/wiederherstellen hilfe/zutun-liste hilfe/notiz suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/zeitraum
+hilfe/widget-android hilfe/wiederherstellen hilfe/zutun-liste hilfe/notiz hilfe/fusszeile-ohne-hilfe suche suche/treffer suche/demo suche/adresse suche/keine-treffer suche/laedt suche/tastatur suche/zeitraum
 suche/keine-treffer-zeitraum suche/tippen suche/fehler start/kombi woche/kombi monat/kombi horest/kombi jahr/kombi urlaub/kombi urlaub/planen-alter-tag/kombi
 urlaub/planen-alter-tag-gewaehlt/kombi krank/kombi export/kombi hilfe/kombi monat/alter-tag-kein-werktag/kombi start/kanten tag/kanten monat/kanten
 einstellungen/kanten tag/blatt/kanten tag/daneben/kanten start/hintergrund-erkennbar einstellungen/hintergrund-erkennbar
@@ -3634,3 +3635,30 @@ class ZeitformatOhneSprung(unittest.TestCase):
         self.assertIn("Math.abs(knopf) > 2", zustand)
         self.assertIn("Knopf auf dem Schirm um", zustand)
         self.assertIn("Seitenhöhe", zustand)
+
+
+class RuhigNenntDenGrund(unittest.TestCase):
+    """Durchgang 2 (25.12.2026): Der Befund „laden: Seite kommt nicht zur Ruhe“ nannte nie, worauf __ruhig wartete (offene Anfrage oder Planungs-Vorschau),
+    deshalb ließ sich urlaub/elternzeit-gekuerzt unter Volllast nicht erklären. Jetzt trägt die Meldung die Adressen der offenen Anfragen."""
+
+    QUELLE = pathlib.Path(__file__).parent.parent.joinpath("werkzeuge", "pruefen", "pruef_design.mjs").read_text(encoding="utf-8")
+
+    def test_anfragen_werden_mit_adresse_gemerkt_und_freigegeben(self):
+        self.assertIn("__offenUrl.push(url)", self.QUELLE)
+        self.assertIn("__offenUrl.splice(__offenUrl.indexOf(url), 1)", self.QUELLE)
+
+    def test_befund_traegt_den_grund(self):
+        self.assertRegex(self.QUELLE, r'"laden", `Seite kommt nicht zur Ruhe \(Anfragen laufen länger als 5 s; \$\{await js\("return __ruhigGrund\(\);"\)\}\)`')
+
+    def _grund(self, urls, vorschau_offen):
+        """Führt die Zeile `window.__ruhigGrund = …` aus der Quelle mit Attrappen für Seite und Anfrageliste in Node aus und liefert den Text."""
+        zeile = next(z for z in self.QUELLE.splitlines() if z.strip().startswith("window.__ruhigGrund ="))
+        skript = ("const window = {}; const __offenUrl = %s; const document = {querySelector: () => %s};\n%s\nconsole.log(window.__ruhigGrund());"
+                  % (json.dumps(urls), "({})" if vorschau_offen else "null", zeile.strip()))
+        return subprocess.run(["node", "-e", skript], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+    def test_grund_nennt_adressen_und_vorschau(self):
+        self.assertEqual(self._grund(["/api/a", "/api/b"], False), "offen: /api/a, /api/b")
+        self.assertEqual(self._grund([], True), "Planungs-Vorschau nicht fertig")
+        self.assertEqual(self._grund(["/api/a"], True), "offen: /api/a; Planungs-Vorschau nicht fertig")
+        self.assertEqual(self._grund([], False), "keine offene Anfrage mehr (Zeit abgelaufen)")

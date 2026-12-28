@@ -29,18 +29,21 @@ import unittest
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 QUELLE = os.path.dirname(HIER)
+sys.path.insert(0, QUELLE)
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(QUELLE, "werkzeuge", "bauen"))
 from test_pruef_design import BROWSER  # noqa: E402
 
 try:
     import web_bauen  # noqa: E402
+    from werkzeuge.workflow_neu import haupt_wurzel  # noqa: E402
 except ImportError:                                          # Weitergabe-Kopie ohne Bauwerkzeuge
     web_bauen = None
 
 FAELLE = ("kontrolle", "a", "b", "c", "d")
 LAUF_MAX_S = 240                                            # ein Fall braucht höchstens rund 90 s (zwei Starts plus Frist); danach gilt er als hängend
-LAGER = os.environ.get("HO_PYODIDE_LAGER") or (web_bauen and os.path.join(QUELLE, "build", "pyodide-" + web_bauen.PYODIDE)) or ""
+# Arbeitskopien (git worktree) haben kein eigenes Lager: dann gilt das im Haupt-Repo, sonst liefen dort alle Browser-Tests still nicht
+LAGER = os.environ.get("HO_PYODIDE_LAGER") or (web_bauen and os.path.join(haupt_wurzel(QUELLE), "build", "pyodide-" + web_bauen.PYODIDE)) or ""
 
 
 def _fehlt() -> str:
@@ -207,7 +210,7 @@ function githubAntwort(req) {
 // Verbindet mit Chrome (Browser-Sitzung), hängt sich an die Seite und an jeden Arbeitsfaden, den sie startet, und fängt dort alle Anfragen an api.github.com ab.
 async function verbinden() {
   let port;
-  for (let i = 0; i < 100 && !port; i++) { try { port = readFileSync(join(PROFIL, "DevToolsActivePort"), "utf-8").split("\n")[0]; } catch { await warte(100); } }
+  for (let i = 0; i < 300 && !port; i++) { try { port = readFileSync(join(PROFIL, "DevToolsActivePort"), "utf-8").split("\n")[0]; } catch { await warte(100); } }
   if (!port) throw new Error("Chrome nennt seinen Anschluss nicht");
   const browser = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl;
   ws = new WebSocket(browser);

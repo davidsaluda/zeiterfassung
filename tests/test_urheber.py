@@ -181,14 +181,40 @@ class Pruefversion(unittest.TestCase):
 
     def test_anzeige_verstaendlich(self):
         """Die Prüfversion erscheint als verständlicher Satz, eine echte Version als Nummer; App (grundlage.js) und Exporte nutzen denselben Text."""
-        self.assertEqual("Prüfversion (vor dem Release)", urheber.version_text(urheber.PRUEFVERSION))
-        self.assertEqual("20261201.1742", urheber.version_text("20261201.1742"))
+        with mock.patch.object(urheber, "VERSION", urheber.PRUEFVERSION):   # gilt auch im gestempelten Stand (Kopie-Tests im Release)
+            self.assertEqual(f"{urheber.VERSIONSNAME} Prüfversion (vor dem Release)", urheber.version_text(urheber.PRUEFVERSION))
+        self.assertEqual("20261201.1742", urheber.version_text("20261201.1742"))   # fremde Version: keine Namen
         with open(os.path.join(WURZEL, "app", "web", "grundlage.js"), encoding="utf-8") as f:
             js = f.read()
         self.assertIn(f'const PRUEFVERSION = "{urheber.PRUEFVERSION}", PRUEFVERSION_TEXT = "{urheber.PRUEFVERSION_TEXT}";', js)
         for datei in ("anlauf.js", "seiten/einstellungen_ueber.js", "seiten/hilfe.js", "darstellung.js"):   # Karte „Neue Version“ seit 09.12.2026 unter „Über die App“
             with open(os.path.join(WURZEL, "app", "web", *datei.split("/")), encoding="utf-8") as f:
                 self.assertIn("versionText(", f.read(), datei)
+
+    def test_name_nur_vor_der_eigenen_version(self):
+        """Der Anzeigename (Entscheidung des Entwicklers 26.12.2026) steht nur vor der eigenen Version, nie vor einer fremden; Stempel, Vergleich
+        und Prüfversion bleiben unberührt: „1.1 20261228.0300“."""
+        self.assertEqual("1.1", urheber.VERSIONSNAME)
+        with mock.patch.object(urheber, "VERSION", "20261228.0300"):
+            self.assertEqual("1.1 20261228.0300", urheber.version_text("20261228.0300"))
+            self.assertEqual("20261227.0300", urheber.version_text("20261227.0300"))
+        self.assertEqual("pruefversion", urheber.PRUEFVERSION)
+
+    def test_oberflaeche_liest_den_namen_aus_der_antwort(self):
+        """grundlage.js führt keinen eigenen Namen: APP_NAME kommt aus api/version (anlauf.js); versionText setzt ihn nur vor APP_VERSION."""
+        with open(os.path.join(WURZEL, "app", "web", "grundlage.js"), encoding="utf-8") as f:
+            js = f.read()
+        with open(os.path.join(WURZEL, "app", "web", "anlauf.js"), encoding="utf-8") as f:
+            self.assertIn("APP_NAME = d.name", f.read())
+        zeile = re.search(r"function versionText\(v\) \{.*?\n\}", js, re.S)[0]
+        pruef = "const PRUEFVERSION = 'pruefversion', PRUEFVERSION_TEXT = 'P'; let APP_VERSION = '20261228.0300', APP_NAME = '1.1';\n" + zeile
+        for ausdruck, soll in (("versionText('20261228.0300')", "1.1 20261228.0300"), ("versionText('20261227.0300')", "20261227.0300"),
+                               ("versionText('pruefversion')", "P")):
+            lauf = subprocess.run(["node", "-e", pruef + f"\nconsole.log({ausdruck})"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+            self.assertEqual(soll, lauf.stdout.strip(), lauf.stderr)
+        lauf = subprocess.run(["node", "-e", pruef.replace("APP_NAME = '1.1'", "APP_NAME = ''") + "\nconsole.log(versionText('20261228.0300'))"],
+                              capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual("20261228.0300", lauf.stdout.strip())   # Name unbekannt (offline, alte Antwort): nur der Stempel
 
 
 class UrheberSichtbar(unittest.TestCase):
@@ -199,7 +225,7 @@ class UrheberSichtbar(unittest.TestCase):
         self.assertNotIn(ZEICHEN, fuss)
         self.assertNotIn("KI", fuss)
         self.assertIn('Version <span id="app-version">', fuss)
-        self.assertIn('<a href="#/hilfe">Über die App</a><span class="fuss-strich"> · </span><a id="datenschutz-link" href="#/hilfe/datenschutz">Datenschutz</a>', fuss)
+        self.assertIn('<a href="#/hilfe" data-modul="hilfe">Über die App</a><span class="fuss-strich" data-modul="hilfe"> · </span><a id="datenschutz-link" href="#/hilfe/datenschutz" data-modul="hilfe">Datenschutz</a>', fuss)
 
     def test_exporte_ohne_urheber(self):
         """FUSS (Seitenfuß) und VERMERK (Zeile am Ende) der Exporte nennen nur App und Version."""

@@ -33,7 +33,7 @@ SCHALTTAG = "2028-02-29T12:00:00"
 START = "#/start"
 JAHR_GRENZEN = "const ZEIT_JAHR_MIN = 1970, ZEIT_JAHR_MAX = 2200;"
 # Teile von app.js, die die Jahreswahl in zeigen() braucht; mitgeladen wird nur, was es gibt.
-JAHR_TEILE = ("JAHRESSEITEN", "PLAN_VORLAUF_MONAT", "planungsjahre", "adressJahr")
+JAHR_TEILE = ("JAHRESSEITEN", "PLAN_VORLAUF_MONAT", "planungsjahre", "adressJahr", "JAHR_PLANUNG", "adressJahrWahl")
 JAHR_ZEILE = re.compile(r"^\s*(?:if \(.*\) )?jahr = .*$", re.M)                 # Zeilen in zeigen(), die das Jahr setzen
 ALTER_HILFESATZ = "Ab 1.11. starten Urlaub und Sondertage im Folgejahr"
 ALTER_DESIGNFEHLER = "Urlaub startet nicht im Folgejahr"

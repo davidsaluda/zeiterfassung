@@ -14,9 +14,39 @@ const dateiNameAmStueck = name => String(name).replace(/(\d)-(?=\d)/g, "$1\u2011
 // Bedienung ohne Inline-Handler (die Seite erlaubt keine eingebetteten Skripte): kl("name", …) schreibt die Aktion als Daten an das Element,
 // die zentrale Behandlung am Ende der Datei ruft die gleichnamige Funktion aus AKTIONEN auf.
 const kl = (name, ...args) => `data-klick="${name}"` + (args.length ? ` data-arg="${esc(JSON.stringify(args))}"` : "");
-const heute = new Date();
+// Wanduhr des Rechenkerns (Entscheidung des Entwicklers 27.12.2026): Der Dienst nennt in jeder Antwort der Stempeluhr den Versatz seiner Wanduhr zur Weltzeit
+// (versatz_min, mit der nächsten Zeitumstellung versatz_wechsel [ms, Minuten]; bei einer Uhr aus einer anderen Zone die Zone ihrer Buchung). Die Seite zeigt und
+// sendet diese Uhrzeit statt der des Browsers, sonst buchte ein Browser in anderer Zone verschoben. Ohne Angabe oder bei gleichem Versatz ändert sich nichts.
+let ZEIT_VERSATZ = null;
+// Merkt den Versatz (und die nächste Umstellung) aus einer Antwort der Stempeluhr; Antworten ohne Versatz ändern nichts.
+function versatzMerken(antwort) {
+  if (Number.isFinite(antwort?.versatz_min)) ZEIT_VERSATZ = {min: antwort.versatz_min, wechsel: antwort.versatz_wechsel || null};
+}
+// Versatz der Wanduhr des Rechenkerns zur Weltzeit in Minuten zum Zeitpunkt jetzt (null, solange der Dienst ihn nicht genannt hat).
+function wanduhrVersatz(jetzt = new Date()) {
+  const v = ZEIT_VERSATZ;
+  return !v ? null : v.wechsel && jetzt.getTime() >= v.wechsel[0] ? v.wechsel[1] : v.min;
+}
+// Date, dessen lokale Werte (getHours, getDate …) die Wanduhr des Rechenkerns zum Zeitpunkt jetzt zeigen. Shortcut: Liegt eine Umstellung des Browsers
+// zwischen jetzt und der verschobenen Zeit, weicht die Anzeige um diese Stunde ab; nur bei einer Reise, nur für Minuten rund um die Umstellung.
+function wanduhr(jetzt = new Date()) {
+  const dienst = wanduhrVersatz(jetzt);
+  const abstand = dienst === null ? 0 : dienst + jetzt.getTimezoneOffset();   // Minuten, um die die Wanduhr des Dienstes vor der des Browsers liegt
+  return abstand ? new Date(jetzt.getTime() + abstand * 60000) : jetzt;
+}
+// Weicht die Wanduhr des Rechenkerns von der Zone des Browsers (und damit des Geräts) ab? Dann: ihr Versatz in Minuten, sonst null.
+function wanduhrAbweichung() {
+  const v = wanduhrVersatz();
+  return v === null || v === -new Date().getTimezoneOffset() ? null : v;
+}
+// Zeitpunkt (ms seit 1970) einer Wanduhr-Zeit des Rechenkerns wie „2026-12-07T17:30:00“: in der Zone des Rechenkerns, nicht der des Browsers; NaN, wenn unlesbar.
+function wandZeitpunkt(text) {
+  const v = wanduhrAbweichung();
+  return v === null ? Date.parse(text) : Date.parse(`${text}${v < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(v) / MINUTEN_JE_STUNDE))}:${pad(Math.abs(v) % MINUTEN_JE_STUNDE)}`);
+}
+const heute = wanduhr();
 // Stellt heute auf den Kalendertag von jetzt (App über Mitternacht offen, F24); true nur beim Wechsel des Tages.
-function heuteNachziehen(jetzt = new Date()) {
+function heuteNachziehen(jetzt = wanduhr()) {
   if (jetzt.toDateString() === heute.toDateString()) return false;
   heute.setTime(jetzt.getTime());
   return true;
@@ -76,6 +106,7 @@ window.addEventListener("error", e => fehlerMerken(e.message || FEHLER_SKRIPT));
 window.addEventListener("unhandledrejection", e => { if (!e.reason?.status && !e.reason?.ohneNetz) fehlerMerken(e.reason?.message || FEHLER_SKRIPT); });
 
 const KEINE_VERBINDUNG = "Keine Verbindung zur App. Deine Eingabe ist nicht gespeichert. Bitte die Verbindung prüfen und es noch einmal versuchen.";
+const ANTWORT_UNLESBAR = "Die Antwort der App war unvollständig. Ob deine Eingabe gespeichert wurde, ist unklar. Bitte die Seite neu laden und nachsehen.";   // Schreibzugriff: nie ein stiller Erfolg ohne Beleg
 const KEINE_VERBINDUNG_LADEN = "Keine Verbindung zur App. Die Seite lässt sich gerade nicht laden. Bitte die Verbindung prüfen und es noch einmal versuchen.";   // Lesen: es ging keine Eingabe verloren
 // Version der geladenen Oberfläche (aus der Adresse des ersten Skripts mit ?v=…, alle tragen dieselbe). Meldet der Dienst eine andere, läuft im Tab noch die alte Oberfläche.
 const GELADEN = ((document.querySelector('script[src*="?v="]') || {}).src || "").split("v=")[1] || "";
@@ -115,14 +146,18 @@ async function api(methode, pfad, body) {
   if (person) { try { MAIL = mail ? decodeURIComponent(mail) : ""; } catch (e) { MAIL = mail; } }   // jede Antwort, damit eine geänderte oder entfernte Adresse sofort gilt
   const version = r.headers.get("X-Version");
   if (version && GELADEN && version !== GELADEN && !NEUE_VERSION) neueVersionMelden();
-  const d = await r.json().catch(() => ({}));
+  let unlesbar = false;
+  const d = await r.json().catch(() => { unlesbar = true; return {}; });
   if (r.status >= SERVERFEHLER_AB && r.status !== NICHT_BEREIT_STATUS) fehlerMerken(`Serverfehler ${r.status} bei ${methode} ${pfad.split(/[/?]/)[1] || ""}`);   // nie der Text des Dienstes, nur Status und Bereich
   if (!r.ok) {
     eigeneZurueck();
-    const e = new Error(d.fehler || ("Fehler " + r.status)); e.status = r.status; e.kennung = d.kennung;                   // Status für Rückfragen (409 beim Koppeln)
+    const e = new Error(d.fehler || ("Fehler " + r.status)); e.status = r.status; e.kennung = d.kennung; e.stand = d.stand; e.uebernommen = d.uebernommen || 0;                   // Status für Rückfragen (409 beim Koppeln)
     e.anmelden = r.status === 401 && r.headers.get(KOPF_DIENST) === DIENST_ANMELDUNG;               // Anmeldung abgelaufen: die Fehlerseite führt zur Anmeldung
+    if (e.uebernommen) uebernommenZeigen();                                                         // Stand der anderen Geräte ist schon da, nur das Hochladen scheiterte
     throw e;
   }
+  if (unlesbar && schreibt) { eigeneZurueck(); throw new Error(ANTWORT_UNLESBAR); }
+  if (pfad === "/stempel") versatzMerken(d);
   if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();
   if (speichert) { eingabeGespeichert(); EIGENE_AENDERUNG_BIS = Date.now() + EIGENE_GILT_MS; }
   return d;
@@ -288,20 +323,48 @@ const NEUER_STAND_BAND = `<div class="demo-band neuer-stand" role="status"><span
 function eingabeOffen() {
   return blattOffen() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") || !!$("#inhalt").dataset.geaendert;
 }
+// Weicht dieses Feld vom geladenen Stand ab? Maßstab ist das HTML beim Zeichnen (defaultValue …), bei der Notiz des Tages der gespeicherte Text.
+// shortcut: ein Feld, das ein Skript nach dem Zeichnen setzt, gilt als geändert, sobald irgendeine Eingabe den Merker setzt; bei Bedarf data-gespeichert setzen.
+function feldAbweichend(f) {
+  if (f.matches(OHNE_MERKER) || f.type === "hidden") return false;
+  if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
+  if (f.tagName === "SELECT") return [...f.options].some(o => o.selected !== o.defaultSelected);
+  return f.value !== (f.dataset.gespeichert ?? f.defaultValue);
+}
+// Steht auf der Seite eine ungespeicherte Eingabe, die wirklich vom geladenen Stand abweicht (Merker „geaendert“ und ein Feld mit anderem Wert)?
+// Davor fragt der Seitenwechsel; ein zurückgetippter Wert, Suchfelder und Schalter, die sofort speichern, fragen nie.
+function eingabeAbweichend() {
+  const inhalt = $("#inhalt");
+  return !!inhalt.dataset.geaendert && [...inhalt.querySelectorAll("input, select, textarea")].some(feldAbweichend);
+}
 // Neuer Stand bei offener Eingabe: statt Neuzeichnen der Hinweis „Neuer Stand“, aber nur bei ungespeicherter Eingabe oder anstelle eines überholten
 // Bands „Keine Verbindung“; bloßer Fokus (etwa auf einem Schalter, der schon gespeichert hat) bekommt keins, sonst springt die Seite unter dem Finger.
 function neuerStandHinweis() {
+  const imBlatt = blattOffen() && blattStandHinweis();
   const alt = $("#inhalt .ohne-netz"); alt?.remove();
-  if ((alt || $("#inhalt").dataset.geaendert) && !$("#inhalt .neuer-stand")) $("#inhalt").insertAdjacentHTML("afterbegin", NEUER_STAND_BAND);
+  if ((imBlatt || alt || $("#inhalt").dataset.geaendert) && !$("#inhalt .neuer-stand")) $("#inhalt").insertAdjacentHTML("afterbegin", NEUER_STAND_BAND);
 }
-// Nach einer Übernahme im Hintergrund die offene Seite neu zeichnen, aber nie über eine Eingabe hinweg (dann nur der Hinweis „Neuer Stand“) und nie im Export.
+// Offenes Blatt: Das Band der Seite läge hinter dem Blatt. Darum ein Satz im Statusbereich unter dem Kopf; die Eingabe bleibt. „Neu laden“ gibt es erst
+// im Band dahinter (neuerStandHinweis setzt es auch dann), sichtbar nach dem Schließen. Nur Blätter mit Speichern haben den Bereich (blattVorlage);
+// Rückgabe: true, wenn der Satz im Blatt steht. Sonst (Menü, Hilfe, Stempel, Rückfrage) gilt das Band der Seite allein.
+function blattStandHinweis() {
+  const bereich = $("#blatt-inh .blatt-stand");
+  if (blattZuRueck) blattStandGemeldet = true;                          // Rückfrage über einem Blatt: der Satz steht dort, sobald es zurückkommt (frage in blatt.js)
+  if (!bereich) return false;
+  if (!blattStandGemeldet || !bereich.textContent) bereich.innerHTML = BLATT_STAND_TEXT;   // nicht erneut setzen: Screenreader sagen den Bereich sonst bei jedem Sync wieder an
+  blattStandGemeldet = true;
+  return true;
+}
+// Holt die Regeln von heute neu nach KONFIG; ohne Verbindung bleiben die zuletzt geladenen. Das Promise scheitert nie.
+const regelnHolen = () => api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {});
+// Nach einer Übernahme im Hintergrund die offene Seite neu zeichnen, aber nie über eine Eingabe hinweg (dann nur der Hinweis „Neuer Stand“ und ein offenes Planen-Blatt mit neuer Vorschau) und nie im Export.
 // Rückgabe: true, wenn neu gezeichnet wird. Die Regeln holt sie immer: Ein per Sync abgeschaltetes Modul (etwa „Gehen vergessen?“ mit dem Alarm der
 // Android-Hülle) gilt sonst erst beim nächsten Seitenwechsel; ohne Neuzeichnen zieht navAnpassen es nach, ohne die Seite anzufassen.
 function neuZeichnen() {
   seitenCacheLeeren();
-  const regeln = api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {});
+  const regeln = regelnHolen();
   if (["export", "sicherung", "sync"].includes(seitenName())) { regeln.finally(() => navAnpassen()); return; }
-  if (eingabeOffen()) { neuerStandHinweis(); regeln.finally(() => navAnpassen()); return; }
+  if (eingabeOffen()) { const plan = planBlattNachziehen(); plan ? plan.then(neuerStandHinweis) : neuerStandHinweis(); regeln.finally(() => navAnpassen()); return; }   // ein offenes Planen-Blatt rechnet seine Vorschau mit dem neuen Stand
   regeln.finally(() => zeigen(false, true)); return true;
 }
 // Nach einem Sync, der etwas übernommen hat: die Stempeluhr neu holen (sie wandert seit Sync-Format 13 mit), dann die Seite; Rückgabe wie neuZeichnen.
@@ -394,12 +457,19 @@ async function beimZurueckkommen(stand = null) {
   seiteAktuellHalten(s);
   if (seitenName() !== "start") zutunZahlLaden();          // Zahl am Symbol; der Live-Stand fragt selbst
 }
+// Offene Seite Synchronisieren: zeichnet die Karte neu, wenn der Hintergrund-Sync Lauf, Konflikte oder Geräte geändert hat (sonst widerspräche die
+// Statuszeile der Wolke); nie über eine Eingabe hinweg. neuZeichnen lässt diese Seite aus, deshalb hier. s: Antwort von GET /abgleich.
+function syncKarteAuffrischen(s) {
+  const box = seitenName() === "sync" && $("#sync-karte"), alt = syncStatusStand;
+  if (!box || karteInArbeit(box) || (alt && alt.letzter?.zeit === s.letzter?.zeit && alt.konflikte.length === s.konflikte.length && alt.geraete_aktiv === s.geraete_aktiv)) return;
+  syncKarte(s);
+}
 // Fragt, ob sich der Datenstand geändert hat (Sync im Hintergrund), und zeichnet die Seite dann neu. stand: eben geholte Antwort von GET /abgleich,
 // sonst fragt es selbst.
 async function seiteAktuellHalten(stand = null) {
   if (document.hidden || !modulAn("abgleich")) return;
   try {
-    const s = stand || await api("GET", "/abgleich"); syncSymbol(s);
+    const s = stand || await api("GET", "/abgleich"); syncSymbol(s); syncKarteAuffrischen(s);
     const neu = STAND !== null && s.stand !== STAND, eigene = Date.now() < EIGENE_AENDERUNG_BIS;
     if (s.stand !== STAND) EIGENE_AENDERUNG_BIS = 0;
     if (neu && !eigene && !uebernommenZeigen()) return;                            // auch bei offenem Blatt: „Gehen“ auf einem anderen Gerät löscht die Erinnerung der Android-Hülle; erst als gesehen merken, wenn neu gezeichnet ist
@@ -468,15 +538,18 @@ async function seiteNeuPruefen() { await serverListePruefen(); seiteAktuellHalte
 let STAFFEL = [];
 // Plant nach einem Fehlschlag aufgabe nach dem nächsten Schritt der Staffel (höchstens ein Zeitgeber); nach dem letzten Schritt übernimmt der normale
 // Takt. Ein Erfolg oder ein Fehler, der ein Eingreifen braucht (fehlgeschlagen false), setzt die Staffel zurück. Nur nach einem echten Versuch aufrufen.
+// Rückgabe: Funktion (fehlgeschlagen, staffel); .wartet() sagt, ob gerade ein Zeitgeber der Staffel läuft (nach dem Ablauf und nach dem Ende: nein).
 function wiederholer(aufgabe) {
   let n = 0, zeitgeber = 0;
-  return (fehlgeschlagen, staffel) => {
-    clearTimeout(zeitgeber);
+  const plan = (fehlgeschlagen, staffel) => {
+    clearTimeout(zeitgeber); zeitgeber = 0;
     if (!fehlgeschlagen) { n = 0; return; }
-    if (n < staffel.length) zeitgeber = setTimeout(aufgabe, staffel[n++] * 1000);
+    if (n < staffel.length) zeitgeber = setTimeout(() => { zeitgeber = 0; aufgabe(); }, staffel[n++] * 1000);
   };
+  plan.wartet = () => zeitgeber !== 0;
+  return plan;
 }
-const githubNochmal = wiederholer(() => githubSync());                 // ohne Argument: gilt als Automatik
+const githubNochmal = wiederholer(() => githubAutomatisch());                 // ohne Argument: gilt als Automatik
 // Kennung der Antwort, wenn der Fehlschlag von selbst vergeht (routen_sync.WIEDERHOLEN_KENNUNG); auch „Jetzt synchronisieren“ beginnt dann die Staffel.
 const WIEDERHOLEN_KENNUNG = "wiederholen";
 // Web-App: „Automatisch synchronisieren“ gilt je Gerät (Speicher des Browsers), Voreinstellung an. Von Hand („Jetzt synchronisieren“, Wolke) geht es immer.
@@ -509,18 +582,36 @@ function syncBald() {
   clearTimeout(BALD);
   BALD = setTimeout(syncNachAenderung, SYNC_BALD_MS);
 }
+// Sync nach einer Änderung, der gerade läuft (Zeiger auf sein Versprechen), und eine Änderung, die weder er noch ein wartender Staffelversuch trägt.
+let GITHUB_AUTO = null, AUSSTEHEND = false;
 // Sync nach einer Änderung; solange Rückgängig offen ist, später noch einmal (wie die Automatik von Desktop und Server: kein Stand geht hinaus, den Rückgängig zurücknimmt).
 // verborgen: true auch bei verborgener Seite (vorDemVerbergen).
 function syncNachAenderung(verborgen = false) {
   BALD = 0;
   if (rueckId) return syncBald();
-  githubSync(false, verborgen === true); if (!KEINE_ABLAGE) netzSync();
+  // Wartet die Staffel (GitHub antwortet nicht) oder läuft schon ein Sync, hielte ein weiterer den Rechenkern nach jeder Änderung bis zur Frist (15 s) auf:
+  // die Änderung geht dann mit dem Staffelversuch bzw. nach dem Ende des laufenden Syncs hinaus. Vor dem Verbergen sofort, weil der Browser Zeitgeber im Hintergrund anhält.
+  if (verborgen !== true && (githubNochmal.wartet() || GITHUB_AUTO)) AUSSTEHEND = true;
+  else { AUSSTEHEND = false; githubAutomatisch(verborgen === true); }
+  if (!KEINE_ABLAGE) netzSync();
 }
-// Web-App wird verborgen (Handy gesperrt, andere App) oder verlassen: Eine wartende Änderung oder ein offenes Rückgängig geht sofort hinaus. Im Hintergrund
+// Startet einen automatischen Sync (nach einer Änderung, beim Öffnen, im Takt, bei der Rückkehr, nach der Staffel) und merkt sich, dass einer läuft; danach geht eine
+// inzwischen verpasste Änderung mit einem neuen hinaus, sofern keine Staffel mehr wartet (sonst trägt sie diese). Ohne Argument und mit verborgen gilt githubSync.
+function githubAutomatisch(verborgen) {
+  // Nur der zuletzt gestartete Sync löscht den Zeiger; ein früherer, der später endet, ließe sonst den laufenden zweiten unbemerkt.
+  // Dieser Sync trägt alle Änderungen bis jetzt: trug er sie (Rückgabe true), kommt kein überflüssiger zweiter; sonst bleiben sie ausstehend.
+  const vorher = AUSSTEHEND; AUSSTEHEND = false;
+  const dieser = GITHUB_AUTO = githubSync(false, verborgen).then(ok => { if (ok !== true) AUSSTEHEND = AUSSTEHEND || vorher; }).finally(() => {
+    if (GITHUB_AUTO !== dieser) return;
+    GITHUB_AUTO = null;
+    if (AUSSTEHEND && !githubNochmal.wartet()) syncBald();
+  });
+}
+// Web-App wird verborgen (Handy gesperrt, andere App) oder verlassen: Eine wartende oder übersprungene Änderung oder ein offenes Rückgängig geht sofort hinaus. Im Hintergrund
 // hält der Browser Zeitgeber an; „Gehen“ vor dem Sperren erreichte die anderen Geräte sonst erst beim nächsten Öffnen. Rückgängig endet dafür
 // (das Ende erfährt der Dienst vor dem Sync, sonst wartete er). ev: visibilitychange oder pagehide (dort ist die Seite manchmal noch sichtbar).
 async function vorDemVerbergen(ev) {
-  if (PLATTFORM !== "browser" || !autoLokal() || !(ev?.type === "pagehide" || document.hidden) || !(BALD || rueckId)) return;
+  if (PLATTFORM !== "browser" || !autoLokal() || !(ev?.type === "pagehide" || document.hidden) || !(BALD || rueckId || AUSSTEHEND)) return;
   clearTimeout(BALD); BALD = 0;
   if (rueckId) await rueckSchliessen(true);
   syncNachAenderung(true);
@@ -528,9 +619,9 @@ async function vorDemVerbergen(ev) {
 // Eigenständige Web-App: Gleicht beim Öffnen, alle 10 Minuten und beim Zurückkehren in die App mit GitHub ab.
 function githubAutomatik() {
   if (PLATTFORM !== "browser") return;
-  githubSync();
-  setInterval(githubSync, SYNC_TAKT);
-  zurueckGedrosselt(githubSync);                                         // ruft ohne Argument: Das Ereignis gälte sonst als „manuell“
+  githubAutomatisch();
+  setInterval(githubAutomatisch, SYNC_TAKT);                             // setInterval übergibt kein Argument: githubAutomatisch gilt immer als Automatik
+  zurueckGedrosselt(githubAutomatisch);                                  // ruft ohne Argument: Das Ereignis gälte sonst als „manuell“
 }
 // ---- Web-App ohne Server, ausgeliefert vom eigenen Server (…/mobil/): synchronisiert selbst mit dessen Ablage (../api/ablage liegt außerhalb der App,
 // das Dienst-Skript lässt die Anfrage ins Netz). Von GitHub Pages geladen gibt es keine Ablage; dann bleibt der Austausch über Dateien.
@@ -665,7 +756,7 @@ function netzZurueck() {
   if (PLATTFORM !== "browser") { ZURUECK_ZULETZT = 0; beimZurueckkommen(); return; }
   if (!modulAn("abgleich")) { letzterNachholen(); return; }
   if (!autoLokal() || rueckId) return;                                   // wie der Takt: nicht bei offenem Rückgängig
-  githubSync(); if (!KEINE_ABLAGE) netzSync();
+  githubAutomatisch(); if (!KEINE_ABLAGE) netzSync();
 }
 const netzNochmal = wiederholer(() => { if (autoLokal() && !rueckId) netzSync(); });   // wie der Takt: nicht bei offenem Rückgängig
 // Eigenständige Web-App: Gleicht mit der Ablage des Servers beim Öffnen, alle 10 Minuten und beim Zurückkehren in die App ab.
@@ -683,11 +774,14 @@ async function netzAutomatik() {
 let ZUTUN_IDS = [];                                                     // Einträge der letzten Antwort: Der Live-Stand lässt weg, was die Karte schon sagt
 let zeigenZaehler = 0;
 // ---- Demo-Modus: eigene Datenbank mit Beispieldaten; der Browser merkt sich das per Cookie (damit auch Downloads die Demo-Daten bekommen)
-let DEMO = null, APP_VERSION = "";
+let DEMO = null, APP_VERSION = "", APP_NAME = "";   // APP_NAME: Anzeigename der eigenen Version aus api/version (urheber.VERSIONSNAME)
 // Stand vor dem Release: dieselbe feste Prüfversion (app/urheber.py PRUEFVERSION, PRUEFVERSION_TEXT; Plan 8a)
 const PRUEFVERSION = "pruefversion", PRUEFVERSION_TEXT = "Prüfversion (vor dem Release)";
-// Anzeige einer Version: die Prüfversion als verständlicher Text, sonst die Nummer (wie urheber.version_text).
-function versionText(v) { return v === PRUEFVERSION ? PRUEFVERSION_TEXT : v; }
+// Anzeige einer Version: die Prüfversion als verständlicher Text, sonst die Nummer; die eigene Version mit Namen davor (wie urheber.version_text).
+function versionText(v) {
+  const text = v === PRUEFVERSION ? PRUEFVERSION_TEXT : v;
+  return APP_NAME && v && v === APP_VERSION ? APP_NAME + " " + text : text;
+}
 // Beim Start eine Abfrage für Symbol, Konflikte und Datenstand (vorher drei gleiche Abfragen hintereinander)
 async function syncStart() {
   let s = null;
@@ -747,9 +841,10 @@ function aufPages() {
   return PLATTFORM === "browser" && location.hostname.endsWith(".github.io");
 }
 const DATENSCHUTZ_SEITE = "datenschutz.html";     // Datenschutzerklärung der Pages-Seite (weitergabe_bauen.py)
-// Link „Datenschutz“ der Fußzeile: zeigt ab Werk auf den Hilfe-Eintrag, auf GitHub Pages auf die eigene Datenschutzerklärung.
+// Link „Datenschutz“ der Fußzeile: zeigt ab Werk auf den Hilfe-Eintrag (fällt mit dem Modul Hilfe weg), auf GitHub Pages auf die eigene
+// Datenschutzerklärung (die bleibt auch ohne das Modul).
 function datenschutzLink() {
-  const a = $("#datenschutz-link"); if (aufPages() && a) a.href = DATENSCHUTZ_SEITE;
+  const a = $("#datenschutz-link"); if (aufPages() && a) { a.href = DATENSCHUTZ_SEITE; a.removeAttribute("data-modul"); }
 }
 // Beendet die Desktop-App nach Rückfrage und zeigt dann eine Abschlussseite.
 async function appBeenden() {
@@ -887,6 +982,9 @@ const planungsjahre = d => d.getMonth() + 1 >= PLAN_VORLAUF_MONAT ? [d.getFullYe
 // Jahr aus der Adresse einer Jahresseite (#/jahr/2019, #/urlaub/2028, #/urlaub/2027/planung; Testdaten-Lauf 30.11.2026: der Link zeigte das laufende Jahr), sonst null
 // (auch „#/urlaub/planung“, Jahre außerhalb 1970 bis 2200). Monat, Woche und Tag lesen ihre Adresse selbst (zeitnavi.js).
 const adressJahr = (name, teil) => JAHRESSEITEN.includes(name) && /^\d{4}$/.test(teil || "") && +teil >= ZEIT_JAHR_MIN && +teil <= ZEIT_JAHR_MAX ? +teil : null;
+const JAHR_PLANUNG = "planung";                                                   // gültiger zweiter Teil ohne Jahr: #/urlaub/planung
+// Jahr nach dem Ankommen über eine Adresse: das der Adresse; bei Unsinn auf einer Jahresseite das laufende (wie Monat und Woche: ungültig heißt heute); sonst bleibt aktuell.
+const adressJahrWahl = (name, teil, aktuell) => adressJahr(name, teil) ?? (JAHRESSEITEN.includes(name) && teil && teil !== JAHR_PLANUNG ? heute.getFullYear() : aktuell);
 // Jahr-Leiste ‹ Jahr › Heute: auf den Jahresseiten und unter Einstellungen › Arbeitszeit; dort reicht sie höchstens bis zum letzten Planungsjahr.
 // „Heute“ ist nur im laufenden Jahr hervorgehoben, sonst sähe ein anderes Jahr wie das heutige aus.
 function jahrLeiste(name, unter) {
@@ -905,14 +1003,36 @@ const seitenName = () => Object.hasOwn(SEITEN, hashTeile()[0]) && !navWeg(hashTe
 function demoVorLaden(name) {
   return DEMO || name === "start" ? null : api("GET", "/demo").then(d => { DEMO = d; }, () => { DEMO = {}; });
 }
+// Wo der Fokus in #inhalt steht, als Suchausdruck für das neu gezeichnete Gegenstück: Kennung, sonst Aktion samt Wert, sonst Art und Klassen des Elements,
+// jeweils nur wenn der Ausdruck in #inhalt genau ein Element trifft. null ohne Fokus in #inhalt, "" ohne eindeutigen Ausdruck.
+function fokusMarke(inhalt) {
+  const e = document.activeElement;
+  if (!e || e === inhalt || !inhalt.contains(e)) return null;
+  const aktion = e.dataset.klick, klassen = [...e.classList].map(k => "." + CSS.escape(k)).join("");
+  const attribut = (name, wert) => "[" + name + '="' + CSS.escape(wert) + '"]';      // keine Vorlage: ein Selektor ist kein HTML (Wächter test_innerhtml_esc)
+  const kandidaten = [e.id && "#" + CSS.escape(e.id), aktion && attribut("data-klick", aktion) + (e.dataset.arg ? attribut("data-arg", e.dataset.arg) : ""),
+    klassen && e.tagName.toLowerCase() + klassen];
+  return kandidaten.find(k => k && inhalt.querySelectorAll(k).length === 1) || "";
+}
+// Gibt den Fokus nach dem Neuzeichnen zurück: an das Gegenstück zur marke, sonst (nur bei Bedienung, nicht im Hintergrund) an die Überschrift wie nach einem
+// Seitenwechsel. Ohne das fiele er mit dem ersetzten Knopf auf den Seitenkörper, Tab finge oben an und der Screenreader sagte nichts.
+function fokusZurueck(inhalt, marke, hintergrund) {
+  if (marke === null) return;
+  const ziel = marke ? inhalt.querySelector(marke) : null;
+  if (hintergrund && ziel?.matches(TEXTFELD)) return;                    // Einfügemarke und Auswahl des neuen Felds wären leer: dann lieber nichts anfassen
+  ziel?.focus({preventScroll: true});
+  if (document.activeElement !== ziel && !hintergrund) $("#titel").focus({preventScroll: true});   // Gegenstück fehlt oder ist verborgen (Leiste „Regeln speichern“)
+}
 // Schreibt html in #inhalt und beschriftet es. nurBeiAenderung: Ist html gleich dem zuletzt geschriebenen und hat seitdem niemand den Inhalt ersetzt
 // (erstes Kind dasselbe; Band „Neuer Stand“, Platzhalter und Fehlerseite ersetzen es), bleibt die Seite stehen: kein Neuaufbau, Fokus, Scroll und Auswahl
-// bleiben. Rückgabe: true, wenn geschrieben.
+// bleiben. Der Fokus in #inhalt bleibt auch beim Neuaufbau am Gegenstück (fokusZurueck). Rückgabe: true, wenn geschrieben.
 function inhaltSetzen(html, nurBeiAenderung) {
   const inhalt = $("#inhalt");
   if (nurBeiAenderung && html === inhaltSetzen.html && inhaltSetzen.erstes && inhalt.firstChild === inhaltSetzen.erstes) return false;
+  const marke = fokusMarke(inhalt);
   inhalt.innerHTML = html; beschriften(inhalt);
   inhaltSetzen.html = html; inhaltSetzen.erstes = inhalt.firstChild;
+  fokusZurueck(inhalt, marke, nurBeiAenderung);
   return true;
 }
 // Baut die Seite zur aktuellen Adresse (#/seite/…): Titel, Navigation, sofort die gemerkte Fassung, dann mit frischen Daten. Nur die jüngste Anforderung
@@ -926,7 +1046,7 @@ async function zeigen(nurVorschau = false, nurBeiAenderung = false) {
   const teile = hashTeile(), name = seitenName();
   if (name !== "export") exportWahl = null;                           // Export: beim Öffnen heute, aus dem Monat dessen Monat (#/export/JJJJ/M)
   else if (teile[1] && !exportWahl) exportWahl = {j: +teile[1], m: Math.min(12, Math.max(1, +teile[2] || 1)), nj: +teile[1]};
-  if (location.hash !== zeigen.letzte) jahr = adressJahr(name, teile[1]) ?? jahr;   // nur beim Ankommen: ‹ › blättern danach frei
+  if (location.hash !== zeigen.letzte) jahr = adressJahrWahl(name, teile[1], jahr);   // nur beim Ankommen: ‹ › blättern danach frei
   jahrLeiste(name, teile[1]);
   const b = bereichVon(name)[0];
   reiterZeichnen(name);
@@ -961,7 +1081,7 @@ async function zeigen(nurVorschau = false, nurBeiAenderung = false) {
   }
   quoteLiveStand = null;                                             // jede Seite meldet selbst, was sie live zeigt (bausteine/quote_ampel.js)
   if (nurVorschau) return;
-  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; vorschauEnde(); if (inhaltSetzen(baender() + reiterHuelle(html), nurBeiAenderung)) { delete $("#inhalt").dataset.geaendert; LAUFEND_STAND = ""; scrollTo(0, y); seiteMerken(merk, demoBanner() + html); } else if (!speicher.l(merk, "")) seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
+  try { if (demoLaden) await demoLaden; window.nachher = null; const html = await SEITEN[name](), nachher = window.nachher; window.nachher = null; if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; vorschauEnde(); if (inhaltSetzen(baender() + reiterHuelle(html), nurBeiAenderung)) { delete $("#inhalt").dataset.geaendert; LAUFEND_STAND = ""; scrollTo(0, y); seiteMerken(merk, demoBanner() + html); } else if (!speicher.l(merk, "")) seiteMerken(merk, demoBanner() + html); if (nachher) { nachher(); window.nachher = null; } }
   catch (e) {
     if (mein !== zeigenZaehler) return;
     if (!e.ohneNetz && !e.status) fehlerMerken(e.message);          // Fehler beim Zeichnen der Seite (Meldungen des Dienstes tragen einen Status)
@@ -1139,7 +1259,7 @@ const KOPF_NAMEN = {tag: ["Vorheriger Tag", "Nächster Tag", "Tag", ""], woche: 
 // Kopf ‹ Titel › mit Kalender und „Heute“ (Tag, Woche, Monat, Spielraum): titel fertiges HTML, kalId Id des Datumsfelds, wert sein Datum (ISO), a die Aktionen
 // (a.kuerzel: Taste für „Heute“ nur dort, wo sie wirkt, zeitTaste und anlauf.js; U14 nur in title und aria-keyshortcuts).
 const kopfHtml = (einheit, titel, kalId, wert, a = KOPF_ZEIT) => { const [zurueck, vor, kal, klasse] = KOPF_NAMEN[einheit]; return `<div class="kopf"><button ${a.blaettern(-1)} aria-label="${zurueck}">‹</button><h2${klasse ? ` class="${klasse}"` : ""}>${titel}</h2>
-    <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
+    <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" data-navigation tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
 // Ist eine Seite abgeschaltet (Modus, Modul oder in dieser Fassung ohne Sync)?
 const navWeg = n => (n === "horest" && !mitGrenze()) || (n === "steuer" && hoModus() === "kein") || !modulAn(SEITE_MODUL[n] || "") || (n === "sync" && !MIT_SYNC.includes(PLATTFORM)) || (n === "sondertage" && !SONDERTAGE_MODULE.some(modulAn));
 // Blendet ganz abgeschaltete Bereiche in Seitenleiste und Tableiste aus und setzt ihre Namen (hängen an Homeoffice-Modus und Modulen).
@@ -1147,6 +1267,7 @@ function navAnpassen() {
   document.body.dataset.ohne = (KONFIG.module_aus || []).join(" ");
   stempelAnzeige();                                                   // Symbol und Beschriftung der Stempel-Taste
   document.querySelectorAll("#seitennav a[data-t], #nav a[data-t]").forEach(a => { a.style.display = bereichWeg(a.dataset.t) ? "none" : ""; navBeschriften(a); });
+  navPasst();
 }
 
 // Knopf sperren, bis seine Aktion fertig ist: Ein Doppeltipp (Kommen, Speichern, Eintragen) schickte sonst alles zweimal.

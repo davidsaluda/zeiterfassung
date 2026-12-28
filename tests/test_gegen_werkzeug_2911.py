@@ -166,7 +166,7 @@ class ScheinUhrSchwaechtNichts(unittest.TestCase):
         self.assertIn("function waechterStellen(netzphase, frist = START_WAECHTER_MS)", self.fall.start)   # ab Werk die Frist des Folgestarts
 
     def test_vergessenes_loeschen_wird_rot(self):
-        ende = "    await (frueh || oberflaecheLaden());\n    clearTimeout(waechter);\n    tafel.remove();"
+        ende = "    await (frueh || oberflaecheLaden());\n    clearTimeout(waechter);\n    seiteSperren(false);"
         self.assertIn(ende, self.fall.start)
         self.fall.start = self.fall.start.replace(ende, ende.replace("    clearTimeout(waechter);\n", ""))
         p = self.fall.lauf(fertig="p.entfernt")

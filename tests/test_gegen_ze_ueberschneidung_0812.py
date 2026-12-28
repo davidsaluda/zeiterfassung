@@ -29,6 +29,7 @@ from tests import vorlage
 
 TAG = date(2030, 3, 5)                                       # ein Dienstag
 SCHALTTAG = date(2028, 2, 29)
+WERKTAG = date(2024, 2, 27)                                  # Dienstag ohne Feiertag; „vorgestern“ wäre am 26.12. Heiligabend und selbst ein Befund
 FEIERTAG = date(2030, 12, 25)
 HERBST = date(2026, 10, 25)                                  # Sommerzeit endet 03:00 MESZ
 HEUTIGE_FUNDE = {eintraege_pruefen.GEHEN_VOR_KOMMEN, eintraege_pruefen.DOPPELT, eintraege_pruefen.FEIERTAG, eintraege_pruefen.URLAUB}
@@ -350,12 +351,10 @@ class SyncMeldetUeberschneidung(unittest.TestCase):
         self.assertTrue(zutun_kennungen(ueber) - zutun_kennungen(kontrolle), "Zu tun meldet die Überschneidung")
 
     def test_ohne_laufende_uhr_kein_befund(self):
-        vor = date.today() - timedelta(days=2)
-        self.assertEqual(funde(self.holen(vor, "09:00", "11:00")), set())
+        self.assertEqual(funde(self.holen(WERKTAG, "09:00", "11:00")), set())
 
     def test_beruehren_kein_befund(self):
-        vor = date.today() - timedelta(days=2)
-        self.assertEqual(funde(self.holen(vor, "08:00", "10:00", wand(10, 0, vor))), set())
+        self.assertEqual(funde(self.holen(WERKTAG, "08:00", "10:00", wand(10, 0, WERKTAG))), set())
 
     def test_mitternacht_vortag_bis_nach_null_uhr(self):
         """Uhr seit 00:15; der Vortag kam mit Gehen 24:45."""

@@ -32,6 +32,7 @@ sys.path.insert(0, HIER)                                                      # 
 from webtext import WEB, block, lesen, ohne_kommentare, roh, skripte, stile  # noqa: E402
 from tests import apptext  # noqa: E402
 from tests.vorlage import SERVER_TAKT  # noqa: E402
+from tests.testhilfen import WANDUHR_OHNE_VERSATZ  # noqa: E402
 
 
 def alle_skripte() -> str:
@@ -149,7 +150,7 @@ class PlusTasteBuchtAus(unittest.TestCase):
         self.assertIn("meldungOben(", m)
 
     def test_ein_tipp_bucht_aus(self):
-        self.assertIn('$("#fab").onclick = plusTaste;', self.js)
+        self.assertIn('$("#fab").onclick = gesperrt(plusTaste);', self.js)
         p = self.stueck("function plusTaste(")
         self.assertIn("schnellGehen()", p)
         g = self.stueck("async function schnellGehen(")
@@ -168,10 +169,13 @@ class KurzbefehleAmAppSymbol(unittest.TestCase):
         """Liest app.js."""
         self.js = lesen("app.js")
 
-    def lauf(self, kennung, laeuft=False, ort="", stempel_an=True, konfig_fehlt=False, pause=False, nachtragen=False):
-        """Führt kurzbefehl(kennung) mit node aus; alle Aufrufe nach außen sind Attrappen. Rückgabe: Liste der Aufrufe in Reihenfolge."""
+    def lauf(self, kennung, laeuft=False, ort="", stempel_an=True, konfig_fehlt=False, pause=False, nachtragen=False, wache=None):
+        """Führt kurzbefehl(kennung) mit node aus; alle Aufrufe nach außen sind Attrappen. Rückgabe: Liste der Aufrufe in Reihenfolge.
+        wache: None = kein Blatt mit ungespeicherten Eingaben offen, sonst die Antwort der Rückfrage „Änderungen verwerfen?“ (True = verwerfen)."""
         attrappen = f"""
 const log = [];
+let blattWache = {json.dumps(None if wache is None else True)};
+const eingabenVerwerfenFrage = async () => {{ log.push(["frage"]); return {json.dumps(bool(wache))}; }};
 let KONFIG = {{}}, stempelDaten = null;
 const api = async (m, pfad) => {{ log.push(["api", m, pfad]); if ({json.dumps(konfig_fehlt)}) throw new Error("weg");
   return {{werte: {{module_aus: {json.dumps([] if stempel_an else ["stempel"])}}}}}; }};
@@ -206,6 +210,13 @@ const weg = (s, u) => "Einstellungen → Module und Profile";"""
         self.assertEqual(self.lauf("weiter")[-1], ["stempelBlatt"])
         self.assertEqual(self.lauf("weiter", laeuft=True)[-1], ["stempelBlatt"])
         self.assertEqual(self.lauf("pause", laeuft=True, stempel_an=False)[-1][0], "meldungOben")
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_offenes_blatt_mit_eingaben_fragt_vor_dem_buchen(self):
+        """Durchgang 12 Android: Bei einem Blatt mit ungespeicherten Eingaben fragt der Kurzbefehl zuerst; nein heißt: nichts geschieht, ja: gebucht wie sonst."""
+        self.assertEqual(self.lauf("kommen_ho", wache=False), [["api", "GET", "/konfig"], ["frage"]])
+        self.assertEqual(self.lauf("kommen_ho", wache=True)[-1], ["kommenMit", "ho"])
+        self.assertNotIn(["frage"], self.lauf("kommen_ho"))                    # ohne Eingaben keine Frage
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_erst_regeln_und_uhr_holen(self):
@@ -294,6 +305,7 @@ class GehenVergessen(unittest.TestCase):
         attrappen = f"""
 const log = [], EIGEN = "";
 Date.now = () => {self.JETZT_MS};
+const heute = new Date();
 let KONFIG = {{pausen: [[360, 30], [540, 45]], module_aus: {json.dumps([] if stempel_an else ["stempel"])}}};
 let stempelDaten = {json.dumps(daten)}, DEMO = null;
 const $ = s => s === "#einrichtung" && {json.dumps(einrichtung)} ? {{}} : null;
@@ -304,9 +316,9 @@ const modulAn = n => !(KONFIG.module_aus || []).includes(n);
 const blattOffen = () => {json.dumps(blatt_offen)};
 const hashTeile = () => ["start", {json.dumps(ziel)}].filter(Boolean);
 const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
-        teile = [js_auszug(self.js, n) for n in ("pad", "iso", "hhmm", "pauseAuto", "STEMPEL_VERGESSEN_S", "GEHEN_HINWEIS_VORGABE_MIN", "gehenGrenzeS", "gehenStufe", "gehenSchluessel", "stempelFrueher", "stempelSekunden",
+        teile = [js_auszug(self.js, n) for n in ("pad", "iso", "hhmm", "pauseAuto", "STEMPEL_VERGESSEN_S", "GEHEN_HINWEIS_VORGABE_MIN", "gehenGrenzeS", "gehenStufe", "gehenSchluessel", "stempelFrueher", "beginnKuenftig", "zeitHeuteIso", "stempelSekunden",
                                                   "GEHEN_SPAETER", "MODUL_GEHEN", "sitzung", "minuten", "KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE", "kappRegeln", "nachRegelzeit", "gehenVergessen", "liveErreicht", "gehenVorschlag", "gehenSoll", "gehenVergessenPruefen")]
-        prog = "\n".join([attrappen, 'let gehenGefragt = "";', *teile,
+        prog = "\n".join([attrappen, WANDUHR_OHNE_VERSATZ, 'let gehenGefragt = "";', *teile,
                           f"(async () => {{ const wert = await ({aufruf}); console.log(JSON.stringify({{log, wert}})); }})();"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
         if lauf.returncode:
@@ -415,7 +427,7 @@ const gehenVergessenBlatt = soll => log.push(["blatt", soll]);"""
         """Wie lauf, aber mit Feld #gv-ende (Wert feld), Regeln konfig und Attrappen für formFehler, gehenSenden und api (GET /stempel scheitert)."""
         attrappen = f"""
 const log = [], EIGEN = "", KONFIG = {json.dumps(konfig or {})};
-let stempelDaten = {json.dumps(daten)}, gehenGefragt = "x";
+let stempelDaten = {json.dumps(daten)}, stempelStandNr = 0, gehenGefragt = "x";
 const feld = {{value: {json.dumps(feld)}, dataset: {json.dumps(dataset or {})}}};
 const $ = s => s === "#gv-ende" ? feld : {{id: s}};
 const zeitNorm = t => t.trim();
@@ -425,7 +437,7 @@ const api = async () => {{ throw new Error("weg"); }};
 const stempelAnzeige = () => log.push(["anzeige"]);
 const gehenVergessenPruefen = async () => log.push(["pruefen", gehenGefragt, stempelDaten && stempelDaten.laeuft]);"""
         teile = [js_auszug(self.js, n) for n in ("pad", "iso", "minuten", "stempelFrueher", "GEHEN_UM", "stempelZurueck", "stempelAuffrischen", "gehenVergessenBuchen", "gehenAm")]
-        prog = "\n".join([attrappen, *teile, f"(async () => {{ const wert = await ({aufruf}); console.log(JSON.stringify({{log, wert}})); }})();"])
+        prog = "\n".join([attrappen, WANDUHR_OHNE_VERSATZ, *teile, f"(async () => {{ const wert = await ({aufruf}); console.log(JSON.stringify({{log, wert}})); }})();"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
         if lauf.returncode:
             raise AssertionError(lauf.stderr)
@@ -483,7 +495,7 @@ class AblageWeistDateiAb(unittest.TestCase):
 let ABLAGE_FEHLER = "", NETZ = false, netzLaeuft = false, KEINE_ABLAGE = false, LETZTER_OFFEN = false, wolke = null, rueckId = null;
 let NETZ_NOCHMAL = false, NETZ_EIGENE = "", NETZ_LISTE = ""; const ablageAbgelaufen = () => false, ablageAbdruck = () => "", syncSymbolLaden = async () => {{}}, ABLAGE_ANMELDUNG = "x";   // seit 16.12.2026 (Web-Sync)
 const autoLokal = () => true;
-var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
+var aufPages = () => false, githubNochmal = Object.assign(() => {{}}, {{wartet: () => false}}), netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const PLATTFORM = "browser", EIGEN = true, ABLAGE = "../api/ablage", syncErlaubt = () => true, neuZeichnen = () => {{}};
 const speicher = {{l: (k, v) => v, s: () => {{}}}}, dateiBase64 = async () => "QQ==", hexSumme = async () => {json.dumps("gleich" if summe_gleich else "neu")};
 const APP = {{passwort: true, konflikte: [], letzter: {{ok: true, zeit: "2026-11-22T10:00:00", uebernommen: 0}}}};
@@ -534,16 +546,16 @@ class WebAppSyncAutomatik(unittest.TestCase):
         attrappen = f"""
 const PLATTFORM = "browser", LETZTER_OFFEN = false, SYNC_TAKT = 900000, syncErlaubt = () => true, neuZeichnen = () => {{}}, syncSymbol = () => {{}};
 let KEINE_ABLAGE = false, NETZ = false, rueckId = null, UHR = null;
-var aufPages = () => false, githubNochmal = () => {{}}, netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
+var aufPages = () => false, githubNochmal = Object.assign(() => {{}}, {{wartet: () => false}}), netzNochmal = () => {{}}, STAFFEL = [], SERVERFEHLER_AB = 500, WIEDERHOLEN_KENNUNG = "wiederholen";   // Debugging 29.11.2026 (syncwdh): Staffel nach Fehlschlag
 const GEMERKT = {{ho_abgleich_auto: {json.dumps(auto)}}}, speicher = {{l: (k, v) => GEMERKT[k] ?? v, s: () => {{}}}};
 const HOERER = {{}}, document = {{hidden: false, addEventListener: (t, f) => {{ HOERER[t] = f; }}}};
 const SPUR = [], api = async (m, p, b) => {{ SPUR.push([m, p, b]); return m === "GET" ? {{github: true, passwort: true}} : {{letzter: null}}; }};
 const netzSync = async (...a) => {{ SPUR.push(["netz", a]); }};
 const setInterval = () => 0, setTimeout = f => {{ UHR = f; return 1; }}, clearTimeout = () => {{ UHR = null; }};
 const ruhe = () => new Promise(r => setImmediate(r));"""
-        teile = [js_auszug(js, n) for n in ("SYNC_BALD_MS", "ZURUECK_ABSTAND_MS", "ohneNetz", "SICHT_AUFGABEN", "beimSichtwechsel", "zurueckGedrosselt", "autoLokal", "githubSync", "syncNachAenderung", "syncBald", "githubAutomatik")
+        teile = [js_auszug(js, n) for n in ("SYNC_BALD_MS", "ZURUECK_ABSTAND_MS", "ohneNetz", "SICHT_AUFGABEN", "beimSichtwechsel", "zurueckGedrosselt", "autoLokal", "githubSync", "githubAutomatisch", "syncNachAenderung", "syncBald", "githubAutomatik")
                  if f"function {n}(" in js or f"const {n} = " in js]
-        prog = "\n".join([attrappen, "let BALD = 0;", *teile, f"(async () => {{ {schluss}; await ruhe(); console.log(JSON.stringify(SPUR)); }})();"])
+        prog = "\n".join([attrappen, "let BALD = 0, GITHUB_AUTO = null, AUSSTEHEND = false;", *teile, f"(async () => {{ {schluss}; await ruhe(); console.log(JSON.stringify(SPUR)); }})();"])
         with tempfile.TemporaryDirectory() as ordner:
             datei = os.path.join(ordner, "sync.js")
             with open(datei, "w", encoding="utf-8") as f:
@@ -829,8 +841,8 @@ class EingabenBleibenBeimNeuzeichnen(unittest.TestCase):
     def neu_zeichnen(self, geaendert: bool, fokus: str = "BODY") -> dict:
         """Ruft neuZeichnen() mit einem Formular in #inhalt auf (geaendert: ungespeicherte Eingabe, fokus: Tag des fokussierten Elements) und meldet,
         ob neu gezeichnet wurde und welches Band kam."""
-        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
-        vorab = f"""let gezeichnet = 0, band = "", KONFIG = {{}};
+        teile = [js_auszug(self.GRUNDLAGE, n) for n in ("NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "regelnHolen", "neuZeichnen")]
+        vorab = f"""let gezeichnet = 0, band = "", KONFIG = {{}}; const planBlattNachziehen = () => {{}};
 const kl = n => `data-klick="${{n}}"`, seitenCacheLeeren = () => {{}}, navAnpassen = () => {{}}, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
 const api = async () => ({{werte: {{}}}});
 const inhalt = {{dataset: {json.dumps({"geaendert": "1"} if geaendert else {})}, querySelector: () => null, insertAdjacentHTML: (o, h) => {{ band += h; }}}};
@@ -849,6 +861,7 @@ globalThis.document = {{activeElement: {{tagName: "{fokus}"}}}};"""
         """Prüfer 09.12.: Kommt das Netz bei offener Eingabe zurück, darf „Keine Verbindung“ nicht stehen bleiben; dafür kommt „Neuer Stand“."""
         teile = [js_auszug(self.GRUNDLAGE, n) for n in ("NEUER_STAND_BAND", "neuerStandHinweis")]
         vorab = """let band = "", weg = 0;
+const blattOffen = () => false;
 const kl = n => `data-klick="${n}"`, inhalt = {insertAdjacentHTML: (o, h) => { band += h; }};
 const $ = s => ({"#inhalt": inhalt, "#inhalt .ohne-netz": {remove: () => { weg++; }}})[s] ?? null;"""
         e = self.node("\n".join([vorab, *teile, "neuerStandHinweis(); console.log(JSON.stringify({weg, band}));"]))
@@ -888,8 +901,8 @@ const ziel = {{matches: s => s.split(/,\\s*/).some(t => {json.dumps(list(kennzei
     def speichern_dann_zeichnen(self, methode: str, pfad: str, status: int) -> dict:
         """Getippte Eingabe (Merker gesetzt), dann api(methode, pfad) mit Antwort status, dann neuZeichnen(): Merker danach, neu gezeichnet?"""
         teile = [js_auszug(self.GRUNDLAGE, n) for n in ("KEINE_VERBINDUNG", "KEINE_VERBINDUNG_LADEN", "RUECKGAENGIG_ENDE", "VORSCHAU_ENDE", "eingabeGespeichert", "api",
-                                                         "NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "neuZeichnen")]
-        vorab = f"""let SCHREIBEN_OFFEN = 0, gezeichnet = 0, KONFIG = {{}}, EIGENE_AENDERUNG_BIS = 0; const SERVERFEHLER_AB = 500, NICHT_BEREIT_STATUS = 503, EIGENE_GILT_MS = 10000;
+                                                         "NEUER_STAND_BAND", "eingabeOffen", "neuerStandHinweis", "regelnHolen", "neuZeichnen")]
+        vorab = f"""const planBlattNachziehen = () => {{}}; let SCHREIBEN_OFFEN = 0, gezeichnet = 0, KONFIG = {{}}, EIGENE_AENDERUNG_BIS = 0; const SERVERFEHLER_AB = 500, NICHT_BEREIT_STATUS = 503, EIGENE_GILT_MS = 10000;
 const abmeldenKnopf = () => {{}}, syncBald = () => {{}}, fehlerMerken = () => {{}}, seitenCacheLeeren = () => {{}}, navAnpassen = () => {{}}, blattOffen = () => false;
 const kl = n => `data-klick="${{n}}"`, seitenName = () => "einstellungen", zeigen = () => {{ gezeichnet++; }};
 const inhalt = {{dataset: {{geaendert: "1"}}, querySelector: () => null, insertAdjacentHTML: () => {{}}}}, $ = s => s === "#inhalt" ? inhalt : null;
@@ -1626,7 +1639,7 @@ class DemoZustandVorDerSeite(unittest.TestCase):
 
     def test_erst_demo_zustand_dann_seite(self):
         skript = lesen("app.js")
-        self.assertIn("try { if (demoLaden) await demoLaden; const html = await SEITEN[name]();", skript)
+        self.assertIn("try { if (demoLaden) await demoLaden; window.nachher = null; const html = await SEITEN[name](),", skript)
         self.assertNotIn("const html = await SEITEN[name](); if (demoLaden) await demoLaden;", skript)
 
 
@@ -1882,10 +1895,10 @@ class DatenschutzSeite(unittest.TestCase):
         js = alle_skripte()
         self.assertIn('return PLATTFORM === "browser" && location.hostname.endsWith(".github.io");', block(js, "function aufPages("))
         link = block(js, "function datenschutzLink(")
-        self.assertIn('const a = $("#datenschutz-link"); if (aufPages() && a) a.href = DATENSCHUTZ_SEITE;', link)
+        self.assertIn('if (aufPages() && a) { a.href = DATENSCHUTZ_SEITE; a.removeAttribute("data-modul"); }', link)
         self.assertIn('const DATENSCHUTZ_SEITE = "datenschutz.html";', js)
         self.assertIn("datenschutzLink();", lesen("anlauf.js"))
-        self.assertIn('<a id="datenschutz-link" href="#/hilfe/datenschutz">Datenschutz</a>', lesen("index.html"))
+        self.assertIn('<a id="datenschutz-link" href="#/hilfe/datenschutz" data-modul="hilfe">Datenschutz</a>', lesen("index.html"))
 
 class WeitergabeMitWebApp(unittest.TestCase):
     """Die Web-App kommt als Ordner „docs“ in die Weitergabe (GitHub Pages), aber nur ein Bau der aktuellen Version."""
@@ -2482,7 +2495,7 @@ class AbstandNachEingabe(unittest.TestCase):
         self.assertIn('${einOrt() ? festerOrt("e-ort") :', js)                                     # Tag bearbeiten: Kommen–Gehen ohne Ortswahl
         self.assertIn("if (einOrt()) return null;", js)                                           # Quote-Ampeln und Live-Zahlen nur mit zwei Orten (Auftrag 14.12.2026)
         self.assertIn('(n === "horest" && !mitGrenze()) || (n === "steuer" && hoModus() === "kein")', js)
-        self.assertIn('...hoRegel($("#r-hm").value, +$("#r-ho").value)', js)
+        self.assertIn('...hoRegel($("#r-hm").value, zahlFeld("#r-ho"))', js)
         self.assertIn('if (modus === "grenze" && grenze <= 0) modus = "kein";', js)              # Meldung vom 17.11.2026: 0 % eintippen heißt kein Homeoffice
         self.assertIn("ho_grenze: Math.min(100, Math.max(1,", js)                                 # gespeichert bleibt 1–100 (ältere Fassungen beim Sync)
         self.assertIn("min-height:0;line-height:calc(var(--h) - 2px)", lesen("style.css"))                     # iOS: Datum mittig im Feld
@@ -2535,7 +2548,8 @@ class ReviewAchtzehnterNovember(unittest.TestCase):
         self.assertIn("seiteAktuellHalten(s);", rumpf)
 
     def test_zurueck_taste_ueber_rueckfrage(self):
-        self.assertIn('window.addEventListener("hashchange", () => { if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); } blattZuOhneFrage(); seiteImVerlauf(); zeigen(); });', self.js)
+        self.assertIn('window.addEventListener("hashchange", seiteGewechselt);', self.js)
+        self.assertIn("if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); }\n  blattZuOhneFrage(); seiteImVerlauf();", self.js)
 
     def test_demo_texte(self):
         self.assertIn("zufälligen Beispieltagen, passend zu deinen Regeln", self.js)
@@ -2785,7 +2799,7 @@ class ZuTunKarte(unittest.TestCase):
         def karte(ziel):
             """Liefert das HTML der Zu-tun-Karte mit einem Update-Hinweis auf das Ziel."""
             eintrag = {"id": "update-da", "stufe": "info", "text": "Neu", "knopf": "Zum Download", "ziel": ziel}
-            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "ZUTUN_DRINGEND", "zutunStufe", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunSichtbar", "zutunErlaubnis", "zutunKarte"],
+            return js_ausfuehren(["ZUTUN_STUFEN", "ZUTUN_ZIEL", "ZUTUN_RELEASE", "ZUTUN_RELEASE_DATEIEN", "ZUTUN_TAG_ISO", "ZUTUN_TAG_WT", "ZUTUN_DRINGEND", "zutunStufe", "zutunTage", "zutunKnopf", "zutunMehr", "zutunGemerkt", "zutunSichtbar", "zutunMitVersion", "zutunErlaubnis", "zutunKarte"],
                                  'const speicher = {l: () => ""};', f"zutunKarte({{eintraege: [{json.dumps(eintrag)}]}})")
         self.assertIn(f'href="{update.RELEASE_SEITE}" target="_blank" rel="noopener noreferrer"', karte(update.RELEASE_SEITE))
         self.assertIn('href="#/hilfe">', karte("#/hilfe"))
@@ -2809,7 +2823,7 @@ class ZuTunKarte(unittest.TestCase):
         self.assertIn('stepper("r-zs", zutunSicherungTage(k)', karte)
         self.assertIn('stepper("r-zg", zutunSaldoGrenze(k)', karte)
         speichern = block(self.js, "function regelnFormWerte(") + block(self.js, "function regelnStandard(")
-        for regel in ('zutun_sicherung_tage: +$("#r-zs").value', 'zutun_saldo_grenze: +$("#r-zg").value', '$("#r-zs").value = zutunSicherungTage(s)'):
+        for regel in ('zutun_sicherung_tage: zahlFeld("#r-zs")', 'zutun_saldo_grenze: zahlFeld("#r-zg")', '$("#r-zs").value = zutunSicherungTage(s)'):
             self.assertIn(regel, speichern)
         self.assertIn('zutun: () => modulAn("zutun")', self.js)                           # Bedingung des Hilfe-Abschnitts (HILFE_GILT, Runde 2.7)
 
@@ -3012,7 +3026,17 @@ class FolgejahrZumJahresende(unittest.TestCase):
         aufruf = "[" + ",".join(f"adressJahr({json.dumps(n)}, {json.dumps(t)})" for n, t in faelle) + "]"
         self.assertEqual(js_ausfuehren(["JAHRESSEITEN", "adressJahr"], "const ZEIT_JAHR_MIN = 1970, ZEIT_JAHR_MAX = 2200;", aufruf),
                          [2019, 2028, 2020, 2024, 2025, None, None, None, None, None, None])
-        self.assertIn("if (location.hash !== zeigen.letzte) jahr = adressJahr(name, teile[1]) ?? jahr;", self.js)
+        self.assertIn("if (location.hash !== zeigen.letzte) jahr = adressJahrWahl(name, teile[1], jahr);", self.js)
+
+    @unittest.skipUnless(shutil.which("node"), "node fehlt")
+    def test_adresse_mit_unsinn_zeigt_das_laufende_jahr(self):
+        """Durchgang 11, 27.12.2026: #/jahr/abc blieb auf dem zuletzt gezeigten Jahr (etwa 1970); wie Monat und Woche gilt bei Unsinn heute.
+        Ohne Teil, „planung“ und Seiten ohne Jahr behalten das gewählte Jahr."""
+        faelle = [("jahr", "abc", 1970), ("urlaub", "20x9", 1970), ("krank", "1969", 1970), ("steuer", "2201", 1970), ("jahr", "2019", 1970),
+                  ("jahr", None, 2024), ("urlaub", "planung", 2024), ("monat", "abc", 2024)]
+        aufruf = "[" + ",".join(f"adressJahrWahl({json.dumps(n)}, {json.dumps(t)}, {j})" for n, t, j in faelle) + "]"
+        vorab = "const ZEIT_JAHR_MIN = 1970, ZEIT_JAHR_MAX = 2200; const heute = new Date(2026, 11, 27, 12);"
+        self.assertEqual(js_ausfuehren(["JAHRESSEITEN", "adressJahr", "JAHR_PLANUNG", "adressJahrWahl"], vorab, aufruf), [2026, 2026, 2026, 2026, 2019, 2024, 2024, 2024])
 
     def test_kein_sprung_ins_folgejahr(self):
         """Auftrag 05.12.2026: Urlaub und Sondertage öffnen nicht mehr ab November im Folgejahr; beim Seitenwechsel ändert nur eine Adresse
@@ -3020,7 +3044,7 @@ class FolgejahrZumJahresende(unittest.TestCase):
         self.assertNotIn("FOLGEJAHR_SEITEN", self.js)
         self.assertNotIn("startJahr", self.js)
         zeigen = block(self.js, "async function zeigen(")
-        self.assertEqual(re.findall(r"\bjahr = [^;]*;", zeigen), ["jahr = adressJahr(name, teile[1]) ?? jahr;"])
+        self.assertEqual(re.findall(r"\bjahr = [^;]*;", zeigen), ["jahr = adressJahrWahl(name, teile[1], jahr);"])
 
     @unittest.skipUnless(shutil.which("node"), "node fehlt")
     def test_jahr_bleibt_beim_seitenwechsel(self):
@@ -3030,9 +3054,9 @@ class FolgejahrZumJahresende(unittest.TestCase):
 const feld = {"#j-anzeige": knopf(), "#j-vor": knopf(), "#j-heute": knopf()}; const $ = s => feld[s];
 const document = {querySelector: () => ({style: {}})}; const ZEIT_JAHR_MIN = 1970, ZEIT_JAHR_MAX = 2200; let heute, jahr;
 const wechsel = (d, adressen) => { heute = new Date(d + "T12:00:00"); jahr = heute.getFullYear();
-  return adressen.map(a => { const [name, teil] = a.split("/"); jahr = adressJahr(name, teil) ?? jahr; jahrLeiste(name, teil); return jahr; }); };"""
+  return adressen.map(a => { const [name, teil] = a.split("/"); jahr = adressJahrWahl(name, teil, jahr); jahrLeiste(name, teil); return jahr; }); };"""
         tage = ("2026-11-01", "2026-12-15", "2026-12-31", "2027-01-01")
-        r = js_ausfuehren(["JAHRESSEITEN", "PLAN_VORLAUF_MONAT", "planungsjahre", "adressJahr", "jahrLeiste"], vorab,
+        r = js_ausfuehren(["JAHRESSEITEN", "PLAN_VORLAUF_MONAT", "planungsjahre", "adressJahr", "JAHR_PLANUNG", "adressJahrWahl", "jahrLeiste"], vorab,
                           "[" + ",".join(f'wechsel("{t}", ["urlaub", "jahr", "urlaub", "sondertage", "krank", "steuer"])' for t in tage) + ","
                           ' wechsel("2026-12-15", ["urlaub/2027", "jahr", "urlaub"]), wechsel("2026-12-15", ["urlaub/2027/planung", "urlaub/planung"])]')
         self.assertEqual(r, [[2026] * 6, [2026] * 6, [2026] * 6, [2027] * 6, [2027, 2027, 2027], [2027, 2027]])
@@ -3089,7 +3113,7 @@ const lauf = (d, j, name, unter) => { heute = new Date(d + "T12:00:00"); jahr = 
         vorab = """const el = {"#kk-dienst": {value: "gesetzlich"}, "#kk-max": {value: "15"}, "#kk-gilt": {textContent: ""}}; const $ = s => el[s];
 const KIND_KRANK_EIGEN = "eigen"; let feiertagDaten = {u: {jahr: 2026, kind_krank_dienst: "gesetzlich", kind_krank_max: 15, kind_krank_vorgaben: {gesetzlich: 15, beamte_by: 12}}};
 const lauf = d => { el["#kk-dienst"].value = d; kindKrankWahl(); return [el["#kk-max"].value, el["#kk-gilt"].textContent]; };"""
-        r = js_ausfuehren(["kindKrankText", "kindKrankSatz", "kindKrankWahl", "kindKrankZahl"], vorab,
+        r = js_ausfuehren(["zahlFeld", "kindKrankText", "kindKrankSatz", "kindKrankWahl", "kindKrankZahl"], vorab,
                           '[lauf("beamte_by"), lauf("gesetzlich"), lauf("eigen"), (el["#kk-dienst"].value = "beamte_by", el["#kk-max"].value = "20", kindKrankZahl(), [el["#kk-dienst"].value, el["#kk-gilt"].textContent])]')
         self.assertEqual(r[0][0], 12)
         self.assertTrue(r[0][1].startswith("Gilt 2026: 12 Tage „Kind krank“ (noch nicht gespeichert)."), r[0][1])
@@ -3099,6 +3123,9 @@ const lauf = d => { el["#kk-dienst"].value = d; kindKrankWahl(); return [el["#kk
         self.assertIn("noch nicht gespeichert", r[2][1])
         self.assertEqual(r[3][0], "eigen")
         self.assertIn("Gilt 2026: 20 Tage", r[3][1])
+        leer = js_ausfuehren(["zahlFeld", "kindKrankText", "kindKrankSatz"], vorab,
+                             '(el["#kk-max"].value = "", kindKrankSatz(), el["#kk-gilt"].textContent)')
+        self.assertIn("Gilt 2026: 15 Tage „Kind krank“.", leer)                         # leeres Feld: kein Satz mit Lücke
         self.assertIn('"kk-dienst": ["change", kindKrankWahl]', block(self.js, "async function einstArbeitszeit("))
 
 

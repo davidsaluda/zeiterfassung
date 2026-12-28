@@ -52,7 +52,7 @@ class BerichtRouten:
             if g[3]:
                 self._senden(200, dokument.monat_pdf(db, j, mo, konfig.CFG["zeitformat"]), "application/pdf", kopf)
                 return None
-            return stempel.mit_eintraegen(db, bericht.monat(db, j, mo, konfig.CFG["zeitformat"]), konfig.CFG["zeitformat"], jetzt=stempel.jetzt())
+            return stempel.mit_eintraegen(db, bericht.monat(db, j, mo, konfig.CFG["zeitformat"]), konfig.CFG["zeitformat"], jetzt=stempel.jetzt_der_uhr(db, stempel.jetzt()))
         if p == "/api/buero":
             if m not in BUERO_METHODEN:
                 raise Fehler(METHODE_NICHT_ERLAUBT, 405)
@@ -84,7 +84,7 @@ class BerichtRouten:
             jahr, monat = (_jahr(g[1]), int(g[2])) if g[1] else (None, None)
             if monat is not None and not 1 <= monat <= 12:
                 raise Fehler("Monat 1 bis 12")
-            return bericht.quote_ampel(db, datetime.now().replace(microsecond=0), konfig.CFG["zeitformat"], jahr, monat)
+            return bericht.quote_ampel(db, stempel.jetzt_der_uhr(db, stempel.jetzt()).replace(tzinfo=None), konfig.CFG["zeitformat"], jahr, monat)   # Uhr aus anderer Zone: ihre Wanduhr
         if m == "GET" and p == "/api/zutun":                 # Karte „Zu tun“ (18.11.2026); in der Demo nichts, sie soll die Übersicht zeigen, nicht mahnen
             return {"eintraege": [] if demo_an else zutun.markieren(db, zutun.eintraege(db, datetime.now(), self._zutun_stand()), date.today())}
         if m == "POST" and p == "/api/zutun/ausblenden":     # „Später“ oder „Nicht mehr zeigen“: {"id": Kennung, "art": "spaeter"|"aus", "bis": JJJJ-MM-TT (nur Übernahme alter Merker)}; wandert mit dem Sync
@@ -97,7 +97,7 @@ class BerichtRouten:
                 raise Fehler(str(e))
             return {"ok": True}
         # Tag-Blatt: „Speichern und weiter“ zum nächsten fehlenden Tag, auch ohne Weg über „Zu tun“ (16.12.2026). Anders als die Karte (_luecken) mit dem
-        # Tag, den „Gehen vergessen“ meldet, und ohne Modul „monat“: Das Blatt bietet jeden Tag ohne Eintrag an, es mahnt nicht.
+        # Tag, den „Gehen vergessen“ meldet, und ohne Modul „monat“: Das Blatt bietet jeden Tag ohne Eintrag an (außer unter der laufenden Uhr), es mahnt nicht.
         if m == "GET" and p == "/api/zutun/fehlend":
             return {"tage": [d.isoformat() for d in zutun.fehlende_tage(db, date.today())]}
         g = re.fullmatch(r"/api/jahr/(\d{4})(\.pdf)?", p)

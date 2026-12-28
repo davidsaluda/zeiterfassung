@@ -739,7 +739,7 @@ class DesignD4Leiste(unittest.TestCase):
         css = norm(alle_stile())
         self.assertIn("body[data-design=web]{--leiste-breite:248px;", css)
         self.assertIn("@media(min-width:1440px){body[data-design]{--leiste-breite:272px}}", css)
-        self.assertIn("padding:22pxvar(--leiste-innen)", "".join(bloecke(css, "body[data-design=web]#seite")))
+        self.assertIn("padding:calc(22px+var(--sicher-oben))var(--leiste-innen)22px", "".join(bloecke(css, "body[data-design=web]#seite")))   # oben unter der Statusleiste (Durchgang 10b)
         self.assertNotIn("--seite-b", css)
 
     def test_kachel_am_handy_ohne_doppelten_rand(self):

@@ -116,17 +116,18 @@ class VerlaufZukunftSonstiges(unittest.TestCase):
 
 
 # Stubs für die echten Aktionen der Stempeluhr; zeigen() zählt, formFehler und toastFehler merken den Fehler (dann wäre der Test ungültig).
-# formFehler schreibt wie das Original in die Box (ohne Box ein TypeError); apiFehler lässt api scheitern, keine Vorschau (vorschauMeldet).
+# formFehler meldet wie das Original ohne Box als Toast; nie ein offenes Blatt (blattOffen); apiFehler lässt api scheitern, keine Vorschau (vorschauMeldet).
 AKTION_STUBS = """
+const wanduhr = (jetzt = new Date()) => jetzt;   // Dienst ohne eigenen Versatz
 let gezeigt = 0, fehler = "", seite = "woche", apiFehler = "", getoastet = "";
 const quoteAmpelLaufend = () => {};   // Quote-Karte nach der Aktion (Auftrag 14.12.2026), zeichnet die Seite nicht neu
-let stempelDaten = {laeuft: true, art: "ho", start_text: "08:00", start_datum: "2026-11-18"};
+let stempelDaten = {laeuft: true, art: "ho", start_text: "08:00", start_datum: "2026-11-18"}, stempelStandNr = 0;
 const api = async (m, u, k) => { if (apiFehler) throw new Error(apiFehler);
   return {laeuft: ["start", "beginn"].includes(k.aktion), art: "ho", start_text: "08:00", start_datum: "2026-11-18", gebucht: "01:00", pause_min: 0}; };
 const vorschauMeldet = () => false, toastFehler = m => { getoastet = String(m); };
 const zeigen = async () => { gezeigt++; }, seitenName = () => seite, blattZu = () => {}, blattZuOhneFrage = () => {}, stempelAnzeige = () => {};
 const jetztZeit = () => "09:00", pad = n => String(n).padStart(2, "0"), gesperrt = f => f, rueckgaengigZeigen = () => true, meldungOben = () => {}, toast = () => {};
-const formFehler = (el, m) => { el.innerHTML = m; fehler = String(m); }, $ = () => null, stempelBlatt = async () => {}, stempelFrueher = () => false;
+const formFehler = (el, m) => { if (!el) return toastFehler(m); el.innerHTML = m; fehler = String(m); }, $ = () => null, blattOffen = () => false, stempelBlatt = async () => {}, stempelFrueher = () => false;
 const speicher = {s() {}, l() { return ""; }}, gehenText = () => "", zeitText = () => "", minuten = () => 0, STEMPEL_PAUSE = "Pause", PAUSE_MERKER = "ho_pause";
 """
 

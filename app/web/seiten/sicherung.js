@@ -307,7 +307,7 @@ function zsichErlauben() {
 // Schickt eine geänderte Einstellung der verschlüsselten Sicherung an die App und zeichnet die Karte neu.
 async function handySetzen(werte) {
   try { handySicherung(await api("PUT", "/handysicherung", werte)); }
-  catch (e) { await handySicherung(); if ($("#hs-meldung")) $("#hs-meldung").innerHTML = meldung(e.message); }
+  catch (e) { await handySicherung(); kastenFehler($("#hs-meldung"), e.message); }
 }
 // Schaltet die automatische verschlüsselte Sicherung an oder aus.
 function handyAuto(an) { handySetzen({auto: an}); }
@@ -377,6 +377,7 @@ function dateiWaehlen() { $("#wh-datei").click(); }
 // Zeigt den Namen der gewählten Sicherungsdatei; das Passwortfeld erscheint nur bei einer verschlüsselten Sicherung (.zsich).
 function dateiNameZeigen(wert, feld) {
   const d = feld.files[0];
+  $("#wh-fehler").innerHTML = "";                                   // Meldung zur vorigen Datei gilt nicht mehr
   $("#wh-name").textContent = d ? d.name.replace(DATUM_BINDESTRICH, "$1\u2011") : "keine Datei gewählt";   // Datum „2026-11-18“ bleibt zusammen
   document.querySelectorAll(".wh-pw").forEach(e => { e.hidden = !istZsich(d); });
 }

@@ -97,7 +97,9 @@ public class MainActivity extends Activity {
      *  exportiert, jede App könnte sie starten; ein Kurzbefehl zählt darum nur, wenn der Intent über diesen Alias kam. */
     static final String KURZBEFEHL_ZIEL = "de.zeiterfassung.app.Kurzbefehl";
     /** Schlüssel im gesicherten Zustand: Adresse der Datei, deren Speicherort gerade gewählt wird (Fund 7). */
-    private static final String ZU_SPEICHERN = "zu_speichern";
+    private static final String ZU_SPEICHERN = "zu_speichern", KURZBEFEHL_OFFEN = "kurzbefehl_offen", KURZBEFEHL_ZEIT = "kurzbefehl_zeit";
+    /** Ein wartender Kurzbefehl gilt so lange nach dem Tipp (ms). Später bucht er nicht mehr: Er buchte sonst die Zeit der Rückkehr. */
+    private static final long KURZBEFEHL_FRIST_MS = 120_000;
     private static final String SPEICHER_NAME = "Zeiterfassung";     // Name im Speichern-Dialog, wenn die Seite keinen vorschlägt
     /** So lange wartet ein Speichern nach Neuaufbau oder Prozesstod auf den Start des Dienstes (Sekunden); danach „nicht gespeichert“. */
     private static final long SPEICHERN_WARTEN_S = 60;
@@ -113,6 +115,7 @@ public class MainActivity extends Activity {
     private final CountDownLatch dienstBereit = new CountDownLatch(1);   // offen, bis zugang gesetzt ist (Speichern nach einem Neuaufbau wartet darauf)
     private volatile PyObject start;                    // erst gesetzt, wenn der Dienst läuft; bis dahin übernimmt der Start-Faden die Ordnerwahl
     private String kurzbefehlOffen;                     // wartet auf die geladene Seite; immer eine Konstante aus KURZBEFEHLE
+    private long kurzbefehlZeit;                        // Zeitpunkt des Tipps (Wanduhr, übersteht Prozessende und Neustart)
     private boolean seiteGeladen;
     private boolean seiteGemeldet;                     // „Seite geladen“ steht nur einmal im Log
     private boolean verlaufGeleert;                    // die Ladeseite fällt einmal aus dem Verlauf, beim ersten Eintrag der eigenen Seite
@@ -139,6 +142,8 @@ public class MainActivity extends Activity {
         super.onCreate(zustand);
         if (zustand != null) {
             zuSpeichern = zustand.getString(ZU_SPEICHERN);      // der Speichern-Dialog war offen, als Android die Activity neu aufbaute
+            kurzbefehlOffen = festerKurzbefehl(zustand.getString(KURZBEFEHL_OFFEN));    // ein noch wartender Kurzbefehl (etwa nach „Erneut versuchen“) geht nicht verloren
+            kurzbefehlZeit = zustand.getLong(KURZBEFEHL_ZEIT);
         }
         fensterNacht = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         deutschEinstellen();
@@ -146,7 +151,12 @@ public class MainActivity extends Activity {
             webViewMeldung();
             return;
         }
-        web = new WebView(this);
+        try {
+            web = new WebView(this);
+        } catch (RuntimeException keineWebView) {          // WebView deaktiviert oder gerade in Aktualisierung: Meldung statt Absturz
+            webViewMeldung();
+            return;
+        }
         setContentView(mitRand(web));
         einrichten();
         Update.anzeigen(this);
@@ -436,6 +446,25 @@ public class MainActivity extends Activity {
                 }
             }
 
+            /** Die Wanduhr, in der die Seite die Uhr zeigt (Versatz zur Weltzeit in Minuten), wenn sie von der Zone des Geräts abweicht (fest = true); sonst
+             *  gilt die Zone des Geräts. Meldung, Widget und Erinnerung zeigen damit dieselbe Uhrzeit wie die App. Die Seite meldet es vor jedem uhrMelden. */
+            @android.webkit.JavascriptInterface
+            public void uhrZone(boolean fest, int minuten) {
+                if (!eigeneSeite()) {
+                    return;
+                }
+                Widget.zoneSetzen(getApplicationContext(), fest, minuten);
+            }
+
+            /** Tagessoll und Ist von heute für die Fußzeile des Widgets (Minuten, die Seite hat gerechnet): soll 0 = freier Tag, -1 = unbekannt; ist -1 = mit laufender
+             *  Uhr oder unbekannt. Nur von der eigenen Seite; Widget.tagSetzen prüft die Grenzen. */
+            @android.webkit.JavascriptInterface
+            public void tagMelden(long soll, long ist) {
+                if (eigeneSeite()) {
+                    Widget.tagSetzen(getApplicationContext(), soll, ist);
+                }
+            }
+
             /** Hinweis, dass der Sync eine Uhr eines anderen Geräts übernommen hat (einmal je Uhr, die Seite entscheidet wann). Uhrzeit und Name
              *  prüft Uhrmeldung.fremd selbst; ohne Schalter oder Recht kommt nichts. */
             @android.webkit.JavascriptInterface
@@ -517,6 +546,20 @@ public class MainActivity extends Activity {
                 }
             }
 
+            /** Fehlt der App das Recht „Alarme und Erinnerungen“ (ab Android 12)? Nur ein Wahrheitswert; die Seite zeigt dann den Hinweis zur Erinnerung. */
+            @android.webkit.JavascriptInterface
+            public boolean alarmRechtFehlt() {
+                return eigeneSeite() && Erinnerung.genauFehlt(getApplicationContext());
+            }
+
+            /** Öffnet die Systemseite „Alarme und Erinnerungen“ der eigenen App (nur auf Tipp auf den Knopf, nie von selbst). */
+            @android.webkit.JavascriptInterface
+            public void alarmRechtOeffnen() {
+                if (eigeneSeite()) {
+                    runOnUiThread(() -> MainActivity.this.alarmRechtOeffnen());
+                }
+            }
+
             /** Thema, das die Seite gerade zeigt („hell“ oder „dunkel“, auch bei „Automatisch“ der angewendete Wert); jeder andere Text wird übergangen.
              *  Ab Android 15 liegt die Seite hinter den Leisten, deren Symbole und der Fenstergrund folgen darum der Wahl in der App (leistenNachThema). */
             @android.webkit.JavascriptInterface
@@ -551,13 +594,20 @@ public class MainActivity extends Activity {
             public void onPermissionRequest(PermissionRequest anfrage) {      // nur die eigene Oberfläche, nur die Kamera (QR-Code beim Koppeln)
                 boolean kamera = java.util.Arrays.asList(anfrage.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
                 if (!kamera || !(anfrage.getOrigin().toString().replaceAll("/$", "") + "/").equals(eigeneAdresse)) {
-                    anfrage.deny();
+                    kameraAntworten(anfrage, false);
                 } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    anfrage.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    kameraAntworten(anfrage, true);
                 } else {
+                    if (kameraAnfrage != null) kameraAntworten(kameraAnfrage, false);   // eine noch offene Anfrage nicht unbeantwortet lassen
                     kameraAnfrage = anfrage;
                     requestPermissions(new String[]{Manifest.permission.CAMERA}, KAMERA);
                 }
+            }
+
+            /** Der WebView hat die offene Anfrage selbst beendet (Seite neu geladen, Kamera-Strom abgebrochen): sie darf nicht mehr beantwortet werden. */
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest anfrage) {
+                if (kameraAnfrage == anfrage) kameraAnfrage = null;
             }
 
             /** Öffnet die Dateiauswahl des Geräts: zum Öffnen (zum Beispiel „Wiederherstellen“) den Öffnen-Dialog, zum Speichern (showSaveFilePicker)
@@ -581,7 +631,10 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 dateiwahl = antwort;
-                startActivityForResult(wahl, DATEI_WAEHLEN);
+                if (!auswahlStarten(wahl, DATEI_WAEHLEN)) {
+                    dateiwahl = null;
+                    antwort.onReceiveValue(null);
+                }
                 return true;
             }
         });
@@ -597,7 +650,9 @@ public class MainActivity extends Activity {
             Intent ziel = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(typ == null || typ.isEmpty() ? "application/octet-stream" : typ)
                     .putExtra(Intent.EXTRA_TITLE, URLUtil.guessFileName(adresse, inhaltsangabe, typ));
-            startActivityForResult(ziel, DATEI_SPEICHERN);
+            if (!auswahlStarten(ziel, DATEI_SPEICHERN)) {
+                zuSpeichern = null;
+            }
         });
     }
 
@@ -658,6 +713,8 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle zustand) {
         super.onSaveInstanceState(zustand);
         zustand.putString(ZU_SPEICHERN, zuSpeichern);
+        zustand.putString(KURZBEFEHL_OFFEN, kurzbefehlOffen);
+        zustand.putLong(KURZBEFEHL_ZEIT, kurzbefehlZeit);
     }
 
     /** Fund 6: gibt den WebView samt Renderer frei, statt ihn bis zur Speicherbereinigung hängen zu lassen. */
@@ -687,6 +744,7 @@ public class MainActivity extends Activity {
         super.onConfigurationChanged(neu);
         if (web != null) {                                       // der WebView übernimmt fontScale nur beim Anlegen (Emulator: zur Laufzeit blieb die Schrift gleich)
             web.getSettings().setTextZoom(Math.round(neu.fontScale * PROZENT));
+            web.evaluateJavascript("dispatchEvent(new Event('resize'))", null);   // das Fenster bleibt gleich groß, die Seite misst die Tableiste nur bei „resize“ (navPasst)
         }
         int nacht = neu.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         if (nacht == fensterNacht) {
@@ -811,20 +869,35 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) {                    // kaputtes Paket einer fremden App
             return;
         }
-        for (String fest : KURZBEFEHLE) {
-            if (fest.equals(wert)) {
-                kurzbefehlOffen = fest;
-            }
+        String fest = festerKurzbefehl(wert);
+        if (fest != null) {
+            kurzbefehlOffen = fest;
+            kurzbefehlZeit = System.currentTimeMillis();
         }
     }
 
-    /** Ruft in der geladenen Seite kurzbefehl("<id>") auf, genau einmal je gemerktem Kurzbefehl. Fehlt die Funktion in der Oberfläche, passiert nichts. */
+    /** Die Konstante aus KURZBEFEHLE, die gleich wert ist, sonst null (nie wird ein Text von außen weitergereicht). */
+    private static String festerKurzbefehl(String wert) {
+        for (String fest : KURZBEFEHLE) {
+            if (fest.equals(wert)) {
+                return fest;
+            }
+        }
+        return null;
+    }
+
+    /** Ruft in der geladenen Seite kurzbefehl("<id>") auf, genau einmal je gemerktem Kurzbefehl. Liegt der Tipp länger als
+     *  KURZBEFEHL_FRIST_MS zurück (Prozess beendet, Seite lud nicht), sagt ein Hinweis, dass nichts gebucht ist. Fehlt die Funktion in der Oberfläche, passiert nichts. */
     private void kurzbefehlAusfuehren() {
         if (kurzbefehlOffen == null || !seiteGeladen) {
             return;
         }
         String fest = kurzbefehlOffen;
         kurzbefehlOffen = null;
+        if (Math.abs(System.currentTimeMillis() - kurzbefehlZeit) > KURZBEFEHL_FRIST_MS) {
+            Toast.makeText(this, R.string.kurzbefehl_zu_alt, Toast.LENGTH_LONG).show();
+            return;
+        }
         web.evaluateJavascript("typeof kurzbefehl === \"function\" && kurzbefehl(\"" + fest + "\")", null);
     }
 
@@ -869,6 +942,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Öffnet die Seite „Alarme und Erinnerungen“ dieser App (ab Android 12); fehlt sie auf dem Gerät, gehen die Einstellungen der App auf. */
+    void alarmRechtOeffnen() {
+        if (android.os.Build.VERSION.SDK_INT < 31) {
+            return;
+        }
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.fromParts("package", getPackageName(), null)));
+        } catch (ActivityNotFoundException e) {
+            einstellungenOeffnen();
+        }
+    }
+
+    /** Beantwortet eine Kamera-Anfrage des WebView. Eine schon beantwortete oder abgebrochene Anfrage wirft IllegalStateException: sie bleibt ohne Folgen. */
+    private static void kameraAntworten(PermissionRequest anfrage, boolean erlaubt) {
+        try {
+            if (erlaubt) {
+                anfrage.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            } else {
+                anfrage.deny();
+            }
+        } catch (IllegalStateException schonErledigt) {
+            Log.w(TAG, "Kamera-Anfrage schon beendet");
+        }
+    }
+
     /** Gibt die Kamera frei oder lehnt ab, je nach Antwort der Person; ein erteiltes Recht für Benachrichtigungen holt eine fällige Erinnerung nach;
      *  die Antwort zum eigenen Netz geht als Wahrheitswert an die Seite. */
     @Override
@@ -876,9 +974,9 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(anfrage, rechte, ergebnis);
         if (anfrage == KAMERA && kameraAnfrage != null) {
             if (ergebnis.length > 0 && ergebnis[0] == PackageManager.PERMISSION_GRANTED) {
-                kameraAnfrage.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                kameraAntworten(kameraAnfrage, true);
             } else {
-                kameraAnfrage.deny();
+                kameraAntworten(kameraAnfrage, false);
             }
             kameraAnfrage = null;
         }
@@ -894,7 +992,19 @@ public class MainActivity extends Activity {
 
     /** Öffnet die Ordnerauswahl des Geräts für den Cloud-Ordner. */
     private void ordnerWaehlen() {
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), ORDNER_WAEHLEN);
+        auswahlStarten(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), ORDNER_WAEHLEN);
+    }
+
+    /** Startet eine Dateiauswahl des Geräts. Gibt es keine (Dateien-App abgeschaltet, Kiosk), kommt ein Hinweis statt eines Absturzes.
+     *  @return true, wenn die Auswahl offen ist */
+    private boolean auswahlStarten(Intent wahl, int anfrage) {
+        try {
+            startActivityForResult(wahl, anfrage);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.keine_dateiauswahl, Toast.LENGTH_LONG).show();
+            return false;
+        }
     }
 
     /** Verarbeitet die Antworten der Auswahl: Datei zum Öffnen, Ziel zum Speichern oder Cloud-Ordner (wird gemerkt und an Python gemeldet). */
@@ -1131,7 +1241,7 @@ public class MainActivity extends Activity {
         if (kann && zurueck == null) {
             android.window.OnBackInvokedCallback schritt = () -> {
                 if (kannZurueck()) {
-                    web.goBack();
+                    seiteZurueck();
                 }
                 zurueckAktualisieren();
             };
@@ -1154,11 +1264,17 @@ public class MainActivity extends Activity {
         return vorher >= 0 && String.valueOf(verlauf.getItemAtIndex(vorher).getUrl()).startsWith(eigeneAdresse);
     }
 
+    /** Ein Schritt zurück im Verlauf der Seite, als Skript (history.back). WebView.goBack überspringt Einträge, die die Seite im popstate ohne Tipp
+     *  anlegt (Chromium gegen Zurück-Fallen): Nach der Rückfrage „Änderungen verwerfen?“ blieb die Taste tot, obwohl kannZurueck() sie annahm. */
+    private void seiteZurueck() {
+        web.evaluateJavascript("history.back()", null);
+    }
+
     /** Zurück-Taste bis Android 12: erst im WebView zurück, sonst die App verlassen. */
     @Override
     public void onBackPressed() {
         if (kannZurueck()) {
-            web.goBack();
+            seiteZurueck();
         } else {
             super.onBackPressed();
         }

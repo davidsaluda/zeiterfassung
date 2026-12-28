@@ -3,6 +3,7 @@
 <resources>
     <color name="widget_flaeche">#F2F7F7F9</color>
     <color name="widget_text">#1C1C1E</color>
+    <color name="widget_text_leise">#5C5C63</color>
     <color name="widget_knopf">#0062CC</color>
     <style name="WidgetKnopf">
         <item name="android:layout_width">0dp</item>

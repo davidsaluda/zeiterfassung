@@ -401,13 +401,20 @@ class SynchronisierenImDienst(unittest.TestCase):
         self.assertEqual(ergebnis[0][0], 200, ergebnis)
 
     def test_abmeldung_hat_eine_gesamtfrist(self):
-        """Nach ABMELDEN_GESAMT Sekunden werden keine weiteren Ziele mehr angefragt, das Zurücksetzen läuft weiter."""
+        """Nach ABMELDEN_GESAMT Sekunden werden keine weiteren Ziele mehr angefragt, das Zurücksetzen läuft weiter. Die Uhr stellt der Test:
+        Mit echter Zeit lief die Frist unter Last schon vor dem ersten Ziel ab."""
         self.sync_einrichten()
         sicherung.geraet_aendern(self.ordner, github_repo="konto/repo", github_token="t" * 40)
-        gesehen = []
+        gesehen, uhr = [], unittest.mock.Mock(wraps=time)
+        uhr.monotonic.return_value = 0.0
+
+        def dauert(db, ordner, ziel, *a):
+            """Wie ein Ziel, das die ganze Frist verbraucht."""
+            gesehen.append(ziel)
+            uhr.monotonic.return_value += sync.ABMELDEN_GESAMT + 1
         with (unittest.mock.patch.object(routen_sync, "netz_ziel", return_value=None),
-              unittest.mock.patch.object(sync, "ABMELDEN_GESAMT", 0.05),
-              unittest.mock.patch.object(sync, "_synchronisieren", side_effect=lambda db, o, z, *a: gesehen.append(z) or time.sleep(0.1))):
+              unittest.mock.patch.object(sync, "time", uhr),
+              unittest.mock.patch.object(sync, "_synchronisieren", side_effect=dauert)):
             status, antwort = self.js("POST", "/api/werkseinstellungen", {"bestaetigt": True})
         self.assertEqual(status, 200, antwort)
         self.assertEqual(len(gesehen), 1)
@@ -1823,7 +1830,7 @@ class SyncKernPruefwege1612(unittest.TestCase):
         from routen.eingabe import Fehler
         from routen.routen_einstellungen import EinstellungenRouten
         with mock.patch.object(konfig, "speichern", side_effect=konfig.KonfigFehler(konfig.REGELN_ZU_LANG)), self.assertRaises(Fehler) as fall:
-            EinstellungenRouten._konfig_speichern(mock.Mock(), self.db, {}, {})
+            EinstellungenRouten._regeln_speichern(mock.Mock(), self.db, lambda: konfig.aendern({"urlaub_tage": 28}))
         self.assertEqual(str(fall.exception), konfig.REGELN_ZU_LANG)
 
 

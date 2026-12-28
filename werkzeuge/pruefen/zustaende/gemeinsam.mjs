@@ -166,6 +166,13 @@ export const SONDER_LAUF = `const k = window.__kombi || {}, frames = () => new P
       for (const [w, lage] of [[vorher, rot ? "über der Grenze" : "im Rahmen"], [nachher, rot ? "im Rahmen" : "über der Grenze"]]) {
         if (!/\\d/.test(w) || !/\\d/.test(bahnRing)) { fund("Ring " + lage + ": Farbe nicht messbar (" + w + " gegen " + bahnRing + ")"); continue; }
         const wert = kontrast(w, bahnRing); if (wert < 3) fund("Ring " + lage + ": Fortschritt gegen Bahn nur " + wert.toFixed(2) + ":1"); } }
+    // Fokus auf dem gewählten Eintrag der Leiste: Sein Umriss allein unterscheidet sich kaum vom Umriss „gewählt“, die Fläche muss wechseln (3:1)
+    const gewaehlt = [...document.querySelectorAll("#nav a[aria-current=page], #seitennav a[aria-current=page]")].find(sichtbar);
+    if (!gewaehlt) { if (sichtbar(document.querySelector("#seitennav"))) fund("kein gewählter Eintrag der Navigation"); }   // am Handy stehen Einstellungen, Export und Hilfe nur im Menü
+    else if (blattOffen()) { /* hinter einem offenen Blatt nimmt die Leiste keinen Fokus an */ }
+    else { const grund = () => { const w = getComputedStyle(gewaehlt).backgroundColor; return /^rgba\\(.*,\\s*0\\)$/.test(w) ? leinwand : w; }, ohne = grund();
+      gewaehlt.focus({focusVisible: true}); await frames(); const wert = kontrast(ohne, grund()); gewaehlt.blur();
+      if (wert < 3) fund("Navigation: Fokus auf dem gewählten Eintrag nur " + wert.toFixed(2) + ":1 gegen ohne Fokus"); }
     for (const sel of ['.kz[class*=" t-"]', ".prognose", ".demo-band"]) for (const e of document.querySelectorAll(sel))
       if (sichtbar(e) && getComputedStyle(e).borderTopStyle !== "solid") fund(sel + " ohne Rand (Fläche fällt im Kontrastmodus weg)"); }
   if (k.mehrKontrast) {   // D17: „Mehr Kontrast“ allein hebt Linien, Knopfrand und dritte Schrift; Vergleich mit denselben Token bei abgeschaltetem Block

@@ -30,7 +30,7 @@ const leer = () => new Proxy(function () {}, {get: (z, k) => k === Symbol.toPrim
 const FEST = new Date(2030, 2, 6, 10, 15, 20).getTime();          // Mittwoch 06.03.2030, 10:15
 class FestDatum extends Date { constructor(...a) { a.length ? super(...a) : super(FEST); } static now() { return FEST; } }
 const ctx = vm.createContext({console, Date: FestDatum, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-  requestAnimationFrame: () => 0, addEventListener() {}, removeEventListener() {}, getComputedStyle: leer(), CSS: leer(), performance: {now: () => 0},
+  requestAnimationFrame: () => 0, addEventListener() {}, removeEventListener() {}, getComputedStyle: leer(), ResizeObserver: leer(), CSS: leer(), performance: {now: () => 0},
   document: leer(), window: leer(), navigator: leer(), localStorage: leer(), sessionStorage: leer(), location: leer(), history: leer(), matchMedia: leer(), fetch: leer()});
 for (const d of JSON.parse(dateienJson)) vm.runInContext(fs.readFileSync(path.join(web, d), "utf8"), ctx, {filename: d});
 const log = [];

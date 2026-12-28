@@ -136,6 +136,38 @@ class EinzelneEintraege(unittest.TestCase):
         self.assertEqual(z["ho"], "03:00")
         self.assertEqual([(e["kommen"], e["dauer"]) for e in z["eintraege"]], [("", "02:00"), ("13:00", "01:00")])
 
+    def test_rueckgaengig_nach_gehen_behaelt_die_eintraege(self):
+        # Der dritte Eintrag zieht die Pflichtpause an sich und ändert die Minuten der früheren: Rückgängig muss auch die alte Liste zurückholen
+        from daten import rueckgaengig
+        from routen.routen_zeiten import ausbuchen, einbuchen
+        schluessel = stempel.EINTRAEGE_META.format(TAG.isoformat())
+        for art, kommen, gehen in (("ho", (8, 0), (12, 0)), ("ho", (12, 10), (15, 0)), ("dst", (15, 10), (17, 30))):
+            einbuchen(self.db, {"aktion": "start", "art": art}, datetime(2030, 3, 5, *kommen))
+            vorher = self.db.meta_lesen(schluessel)
+            r = ausbuchen(self.db, {"aktion": "stop"}, datetime(2030, 3, 5, *gehen))
+            gebucht = tag_aus(woche(self.db))
+            rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+            self.assertEqual(self.db.meta_lesen(schluessel), vorher)
+            ausbuchen(self.db, {"aktion": "stop"}, datetime(2030, 3, 5, *gehen))
+            self.assertEqual(tag_aus(woche(self.db)), gebucht)
+        self.assertEqual((gebucht["ho"], gebucht["dst"]), ("06:50", "02:10"))
+        self.assertEqual([(e["kommen"], e["gehen"]) for e in gebucht["eintraege"]], [("08:00", "12:00"), ("12:10", "15:00"), ("15:10", "17:30")])
+
+    def test_rueckgaengig_nach_gehen_ueber_mitternacht_behaelt_die_eintraege(self):
+        # Gebucht wird auf den Tag des Beginns: dessen Liste kommt zurück, nicht die des Tages, an dem „Gehen“ kam
+        from daten import rueckgaengig
+        from routen.routen_zeiten import ausbuchen, einbuchen
+        schluessel = stempel.EINTRAEGE_META.format(TAG.isoformat())
+        stempeln(self.db, "ho", datetime(2030, 3, 5, 14, 0), datetime(2030, 3, 5, 18, 0))
+        stempeln(self.db, "ho", datetime(2030, 3, 5, 18, 10), datetime(2030, 3, 5, 21, 0))
+        vorher = self.db.meta_lesen(schluessel)
+        einbuchen(self.db, {"aktion": "start", "art": "dst"}, datetime(2030, 3, 5, 21, 10))
+        r = ausbuchen(self.db, {"aktion": "stop"}, datetime(2030, 3, 6, 0, 20))
+        self.assertNotEqual(self.db.meta_lesen(schluessel), vorher)
+        rueckgaengig.anwenden(self.db, r["rueckgaengig"]["id"])
+        self.assertEqual(self.db.meta_lesen(schluessel), vorher)
+        self.assertEqual(len(tag_aus(woche(self.db))["eintraege"]), 2)
+
     def test_von_hand_ohne_uhrzeit_mit_gleichen_minuten_keine_eintraege(self):
         # Tag ohne Uhrzeit (lange Lücke) von Hand neu gespeichert, gleiche Minuten: die gemerkte Liste beschreibt ihn nicht mehr
         from routen.routen_zeiten import tag_speichern
@@ -676,13 +708,14 @@ class FormularBloecke(unittest.TestCase):
         self.assertEqual((r["dstMin"], r["kapp"]), (30, 390))
 
     def test_umstellungstag_prueft_der_dienst(self):
-        """Herbstnacht (Debugging 29.11.2026): Am Tag der Zeitumstellung (Zone des Browsers) läuft die Wanduhr eines Eintrags rückwärts
+        """Herbstnacht (Debugging 29.11.2026): Am Tag der Zeitumstellung (Feld achse des Dienstes, nicht die Zone des Browsers) läuft die Wanduhr eines Eintrags rückwärts
         (02:45 Sommerzeit bis 02:15 Winterzeit); Gehen nach Kommen und Überschneidung prüft dann der Dienst, an anderen Tagen bleibt die Prüfung."""
         liste = [block_von("dst", "02:45", "02:15"), block_von("ho", "02:20", "03:20")]
         def mit_zone(datum):
-            """Rechnet die Blöcke am Datum in Berliner Zeit ohne Achse des Dienstes und liefert das Ergebnis."""
+            """Rechnet die Blöcke am Datum; nur am 31.10.2027 meldet der Dienst die Umstellung (Achse [180, 60])."""
             aufruf = f"bloeckeRechnen({json.dumps(liste)}, {json.dumps(datum)}, false)"
-            return json.loads(js_bloecke(f"process.env.TZ = 'Europe/Berlin'; console.log(JSON.stringify({aufruf}))"))
+            achse = "ACHSE_TAGE['2027-10-31'] = [180, 60]; "
+            return json.loads(js_bloecke(f"process.env.TZ = 'Europe/Berlin'; {achse}console.log(JSON.stringify({aufruf}))"))
         self.assertNotIn("fehler", mit_zone("2027-10-31"))
         self.assertIn("fehler", mit_zone("2027-11-02"))
 
@@ -921,7 +954,7 @@ class Anbindung(unittest.TestCase):
 
     def test_eintrag_blatt(self):
         f = block(lesen("bausteine/tagblatt.js"), "async function eintragBearbeiten(")
-        for teil in ("eintragDaten(z, i,", "blockZeileHtml(", '"PUT", "/tag"', "rueckgaengigZeigen(", "formFehler(", "zeitVerwerfenOk()", "tagBearbeiten(datum)"):
+        for teil in ("eintragDaten(z, i,", "blockZeileHtml(", "tagPut(datum, daten, z)", "rueckgaengigZeigen(", "formFehler(", "zeitVerwerfenOk()", "tagBearbeiten(datum)"):
             self.assertIn(teil, f)
 
     def test_hinweis_pause_leer_nur_bei_leerer_pause(self):

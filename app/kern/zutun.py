@@ -105,7 +105,8 @@ def eintraege(db, heute: date, stand: dict) -> list:
     if an({"monat"}):
         r += _luecken(db, _tag(heute), vergessen)
     if an({"stempel"}):
-        r += (_stempel(db, heute) if an({MODUL_GEHEN}) else []) + _laufende_uhr(db, heute) + _uhr_verworfen(db) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
+        uhr_heute = _wanduhr_der_uhr(db, heute)
+        r += (_stempel(db, uhr_heute) if an({MODUL_GEHEN}) else []) + _uhr_kuenftig(db, _tag(uhr_heute)) + _laufende_uhr(db, heute) + _uhr_verworfen(db) + _vergessen(vergessen, _tag(heute)) + _stempel_mitternacht(db, _tag(heute))
     if an({"krank"}):
         r += _attest(db, _tag(heute))
     if an({"urlaub", "angespart"}):
@@ -354,7 +355,8 @@ def sync_fehler_text(stand: dict, letzter: dict) -> str:
 
 def fehlende_tage(db, heute: date) -> list:
     """Arbeitstage (Regeln, Feiertage, eigene freie Tage, Abschnitte) seit dem ersten Eintrag und nicht vor „Erfassung gültig ab“ (R6),
-    höchstens LUECKE_TAGE zurück, bis gestern, an denen nichts eingetragen ist. Urlaub, Krank und jede andere Art zählen als eingetragen, eine Anmerkung allein nicht."""
+    höchstens LUECKE_TAGE zurück, bis gestern, an denen nichts eingetragen ist. Urlaub, Krank und jede andere Art zählen als eingetragen, eine Anmerkung allein nicht.
+    Läuft die Stempeluhr seit einem früheren Tag, nur bis zum Tag vor ihrem Beginn (_letzter_ohne_uhr)."""
     alle = db.tage_alle()
     if not alle:
         return []
@@ -363,12 +365,19 @@ def fehlende_tage(db, heute: date) -> list:
     sw = db.startwerte_lesen()
     von = max(alle[0].datum, heute - timedelta(days=LUECKE_TAGE), sw.ab if sw else date.min)
     r = []
-    for d in regeln.tage_im_zeitraum(von, heute - timedelta(days=1)):
+    for d in regeln.tage_im_zeitraum(von, _letzter_ohne_uhr(db, heute)):
         if d.year not in eigene:
             eigene[d.year] = set(db.jahr_einstellung(d.year)["eigene_frei"])
         if d not in eingetragen and regeln.ist_soll_tag(d, eigene[d.year], abschnitte):
             r.append(d)
     return r
+
+
+def _letzter_ohne_uhr(db, heute: date) -> date:
+    """Gestern oder, wenn die Stempeluhr schon vorher begann, der Tag vor ihrem Beginn: Ab dann steht die Zeit in der Uhr, Nachtragen lehnt
+    das Speichern ab (stempel.neben_der_uhr). Ohne Modul Stempeluhr immer gestern, sonst nennte kein Hinweis diese Tage."""
+    s = db.stempel_lesen() if "stempel" not in konfig.fuer(heute)["module_aus"] else None
+    return min(heute, s["start"].date() if s else heute) - timedelta(days=1)
 
 
 def _luecken(db, heute: date, vergessen=None) -> list:
@@ -400,6 +409,11 @@ def _uhr_verworfen(db) -> list:
     return [_eintrag(f["id"], "rot", f["text"], "Tag ändern", f["ziel"]) for f in eintraege_pruefen.uhr_verworfen(db) if f["schluessel"] not in ignoriert]
 
 
+def _wanduhr_der_uhr(db, heute):
+    """heute in der Wanduhr der laufenden Uhr (Reise: andere Zone als der Rechenkern), damit Beginn und heute dieselbe Uhrzeit meinen; ein reines Datum bleibt."""
+    return stempel.jetzt_der_uhr(db, heute) if isinstance(heute, datetime) else heute
+
+
 def _stempel(db, heute) -> list:
     """stempel-offen: Die Stempeluhr läuft seit einem Tag vor heute oder (mit Uhrzeit) länger als die Dauer „Gehen vergessen nach“ (gehen_hinweis_min,
     ab Werk 09:55, wie die Frage der Oberfläche; nach „Später“ steht der Hinweis so sofort hier). Wer über Mitternacht arbeitet, sieht ihn ab 00:00."""
@@ -414,14 +428,21 @@ def _stempel(db, heute) -> list:
                      "#/start/stempel")]
 
 
+def _uhr_kuenftig(db, heute: date) -> list:
+    """stempel-kuenftig (rot): Die Stempeluhr beginnt an einem Tag nach heute (Synchronisieren von einem Gerät mit falschem Datum). Sie steht dann auf 0
+    und lässt sich nicht ausbuchen; der Knopf öffnet ihr Blatt mit „Beginn korrigieren“."""
+    s = db.stempel_lesen()
+    if not s or s["start"].date() <= heute:
+        return []
+    return [_eintrag("stempel-kuenftig", "rot", f"Die Stempeluhr beginnt erst am {s['start']:%d.%m.}, {s['start']:%H:%M} Uhr: Beginn korrigieren.",
+                     "Beginn korrigieren", "#/start/stempel")]
+
+
 def vergessener_tag(db, heute: date):
     """Der letzte Soll-Tag vor heute, wenn dort nichts eingetragen ist (fehlende_tage: ab erstem Eintrag und „Erfassung gültig ab“) und keine
-    Stempeluhr läuft, die an oder vor ihm begann; sonst None."""
+    Stempeluhr läuft, die an oder vor ihm begann (auch das prüft fehlende_tage); sonst None."""
     fehlen = fehlende_tage(db, heute)
-    if not fehlen or _soll_tag_davor(db, heute) != fehlen[-1]:
-        return None
-    s = db.stempel_lesen()
-    return None if s and s["start"].date() <= fehlen[-1] else fehlen[-1]
+    return fehlen[-1] if fehlen and _soll_tag_davor(db, heute) == fehlen[-1] else None
 
 
 def _soll_tag_davor(db, heute: date):
@@ -628,7 +649,7 @@ def _update(stand: dict) -> list:
     neu = _neuere_version(stand.get("update_neueste"))
     if neu:
         knopf, ziel, hinweis = _update_knopf(stand, ("Zum Download", update.RELEASE_SEITE))
-        r.append({**_eintrag("update-da", "info", f"Version {neu} ist erschienen. Du hast {urheber.VERSION}.{hinweis}", knopf, ziel), "version": neu, "auto": auto})
+        r.append({**_eintrag("update-da", "info", f"Version {neu} ist erschienen. Du hast {urheber.version_text(urheber.VERSION)}.{hinweis}", knopf, ziel), "version": neu, "auto": auto})
     neu = _neuere_version(stand.get("sync_app_neueste"))
     if neu:
         sonst = ("Aktualisieren", update.RELEASE_SEITE if stand.get("plattform") in UPDATE_PLATTFORMEN else "#/hilfe")

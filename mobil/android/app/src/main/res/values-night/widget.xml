@@ -3,6 +3,7 @@
 <resources>
     <color name="widget_flaeche">#F21C1C1E</color>
     <color name="widget_text">#F2F2F7</color>
+    <color name="widget_text_leise">#A8A8B0</color>
     <!-- heller als im Hellen: 3:1 zur dunklen Fläche über Schwarz und Weiß, weiße Schrift bleibt über 4,5:1 -->
     <color name="widget_knopf">#1E72DC</color>
 </resources>

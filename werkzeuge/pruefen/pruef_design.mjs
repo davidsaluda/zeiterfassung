@@ -299,6 +299,7 @@ const AUSWAHL_ZU_BREIT = [
 const auswahlAusnahme = ([feld, name, platz, breite]) => [new RegExp(`abgeschnitten: Auswahlfeld zu schmal: select#${feld} `),
   `Auswahlfeld ${feld} in ganzer Karten- bzw. Blattbreite: „${name}“ braucht bei 200 % Schrift ${breite} px, Platz ${platz} px; die Auswahlliste zeigt ihn ganz`, /schrift200/];
 const ERLAUBT_ALLE = [
+  [/^tag\/blatt-aenderung-rueckfrage[ -].*konsole: Failed to load resource: the server responded with a status of 409 /, "Gewollte Ablehnung 409 (Kennung tag_geaendert) beim Speichern eines inzwischen geänderten Tages: Der Browser meldet jede Antwort ab 400 so, die Rückfrage im Blatt ist die Behandlung"],
   [/tipp: 52×32 input[#.\w-]*\[type=checkbox\] /, "Schalter (nur Haken-Felder): sichtbar 52 × 32 px, die Tippfläche reicht über ::before auf 44 px Höhe (die Messung sieht nur den Kasten)"],
   [/^(leer\/|rot\/)?jahr(\/[^|]*)?( \|)? tipp: \d+×\d+ a „\p{L}+: Quote /u, "Monatsbalken der Jahresübersicht (nur Seite Jahr samt Stil-Kombis „jahr/kombi <Stil>“, nur die Monats-Links „<Monat>: Quote …“): zwölf Balken mit 44 px passen nicht nebeneinander, dieselben Monate öffnet die Tabelle darunter"],
   [/tipp: 3[46]×4[46] input#u-(anspruch|uebertrag)/, "Zahl im Zähler bei 375 px (vorher 34 × 44, mit dem Umriss nach innen 2 px größer): Plus und Minus sind 44 px breit, für ein breiteres Feld fehlt neben dem Etikett der Platz"],
@@ -623,14 +624,16 @@ const SCHRIFT_RUNDEN = 5;                                    // __schriftRuhig: 
 const IN_DER_SEITE = `(() => {
   const fest = new Date(2026, 10, 18, 10, 30).getTime(), D = Date;
   window.Date = class extends D { constructor(...a) { a.length ? super(...a) : super(fest); } static now() { return fest; } };
-  window.__offen = 0; const holen = window.fetch;
+  window.__offen = 0; window.__offenUrl = []; const holen = window.fetch;   // __offenUrl: Adressen der offenen Anfragen, nur für den Grund in __ruhigGrund
   // __schreibt: Adressen, an denen der Dienst eine Änderung angenommen hat (frisch() setzt dann zurück), mit der Aktion aus dem Inhalt
   // („/api/stempel:start“): Nur Kommen und Verwerfen stellt STEMPEL_AUS wieder her. Die Vorschau der Planung und von „Krank eintragen“ fragt per POST und schreibt nichts.
   const aktion = o => { try { return JSON.parse(o?.body || "{}").aktion; } catch { return undefined; } };
-  window.fetch = (...a) => { if (${WARTE_ANFRAGE}.test(String(a[0]))) return holen(...a); __offen++; const schreibt = (a[1]?.method || "GET") !== "GET" && !["planung/vorschau", "krank/vorschau"].some(w => String(a[0]).includes(w)), was = aktion(a[1]);
-    return holen(...a).then(r => { if (schreibt && r.ok) (window.__schreibt = window.__schreibt || new Set()).add(new URL(r.url).pathname + (was ? ":" + was : "")); return r; }).finally(() => setTimeout(() => __offen--, 0)); };
+  window.fetch = (...a) => { if (${WARTE_ANFRAGE}.test(String(a[0]))) return holen(...a); __offen++; const url = String(a[0]); __offenUrl.push(url); const schreibt = (a[1]?.method || "GET") !== "GET" && !["planung/vorschau", "krank/vorschau"].some(w => String(a[0]).includes(w)), was = aktion(a[1]);
+    return holen(...a).then(r => { if (schreibt && r.ok) (window.__schreibt = window.__schreibt || new Set()).add(new URL(r.url).pathname + (was ? ":" + was : "")); return r; }).finally(() => setTimeout(() => { __offen--; __offenUrl.splice(__offenUrl.indexOf(url), 1); }, 0)); };
   window.__ruhig = async (max = 5000) => { const t = performance.now(); let still = 0;
     while (performance.now() - t < max) { await new Promise(r => setTimeout(r, 40)); if (__offen === 0 && !document.querySelector("#pl-vorschau:not([data-fertig])")) { if (++still >= 3) return true; } else still = 0; } return false; };   // die Planungs-Vorschau ruft erst nach einer Pause ab
+  // Warum __ruhig falsch war (Befund „laden“): offene Anfragen mit Adresse oder die Planungs-Vorschau ohne Kennzeichen; so lässt sich eine Ursache messen statt raten.
+  window.__ruhigGrund = () => [__offenUrl.length ? "offen: " + __offenUrl.join(", ") : "", document.querySelector("#pl-vorschau:not([data-fertig])") ? "Planungs-Vorschau nicht fertig" : ""].filter(Boolean).join("; ") || "keine offene Anfrage mehr (Zeit abgelaufen)";
   window.confirm = () => true; window.alert = () => {}; window.print = () => {}; window.showSaveFilePicker = undefined;
   const da = e => e.getClientRects().length > 0;
   // Knopftexte tragen zwischen Zahl und Einheit ein geschütztes Leerzeichen („30 h“); beide Seiten gleich behandeln
@@ -1170,7 +1173,7 @@ const ERNEUERN_VERSUCHE = 4;                                 // --erneuern: so v
 // dieses Rechtecks statt der ganzen Seite (aufnehmen()).
 async function messen(k, zustand, bild = k.bilder, ausschnitt = null) {
   ort = `${k.name} ${zustand}`;
-  if (!await js(`return await __ruhig();`)) melden(k, zustand, "laden", "Seite kommt nicht zur Ruhe (Anfragen laufen länger als 5 s)");
+  if (!await js(`return await __ruhig();`)) melden(k, zustand, "laden", `Seite kommt nicht zur Ruhe (Anfragen laufen länger als 5 s; ${await js("return __ruhigGrund();")})`);
   await js(`document.querySelector("#toast:not(.oben)")?.classList.remove("an");   // Meldungen unten blenden aus (Bilder vergleichbar), die Meldung oben gehört zum Zustand
      document.querySelectorAll("#app-version:not([data-version-zeigen]), .app-version:not([data-version-zeigen]), .geraet-version").forEach(e => { e.textContent = "Prüfung"; });   // keine Version (eigene, Fußzeile, Geräteliste) ändert ein Bild, gestempelt oder nicht (Plan 8a); data-version-zeigen: Zustand zeigt die Prüfversion selbst
      document.documentElement.style.caretColor = "transparent"; ${k.schrift ? `__schrift(${k.schrift});` : ""}`);
@@ -1627,7 +1630,7 @@ async function zustand(k, p, [name, seite, skript, schalter = {}]) {
   try {
     await frisch(k, p, seite, schalter.vorher, schalter);
     // Tastatur-Fokus nur, wo der Zustand ihn misst (:focus-visible greift sonst nie); alle anderen Bilder bleiben wie sie sind
-    if (!p.anmeldedienst) await fokusEmulieren(!!VORLESEN || !!schalter.fokus || k.bewegung === "normal");   // Vorlesen: Fokus gehört zur Ansage
+    if (!p.anmeldedienst) await fokusEmulieren(!!VORLESEN || !!schalter.fokus || k.bewegung === "normal" || !!k.hochkontrast);   // Vorlesen: Fokus gehört zur Ansage; Hochkontrast: SONDER_LAUF misst den Fokus in der Leiste
     const ergebnis = await gestoppt("skript", () => js(`window.__kombi = ${JSON.stringify({glasAus: k.glasAus, bewegung: k.bewegung, druck: k.druck, hochkontrast: k.hochkontrast, mehrKontrast: k.mehrKontrast})};\n${skript}\n${schalter.druecke ? "await __ruhig(); " : ""}return "";`));
     if (ergebnis === "entfaellt") { entfallen++; return; }
     for (const [wo, art, text] of ergebnis?.funde || []) melden(k, `${name} ${wo}`, art, text);

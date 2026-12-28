@@ -378,7 +378,7 @@ class NeuerEintragFormular(unittest.TestCase):
       globalThis.getComputedStyle = () => __leer(); globalThis.scrollY = 0; globalThis.innerHeight = 800;
       const GEFANGEN = []; blatt = h => { GEFANGEN.push(h); throw new Error("__blatt__"); };
       const fang = async f => { const n = GEFANGEN.length; try { await f(); } catch (e) { if (e.message !== "__blatt__") throw e; } return GEFANGEN.length > n ? GEFANGEN.at(-1) : null; };
-      await seiteZeichnen(seiteTag); baue('<div id="tag-daneben"></div>', BODY);   // die Spalte steht in index.html immer da (zeitVerwerfenOk)
+      document.body.setAttribute("data-seite", "tag"); await seiteZeichnen(seiteTag); baue('<div id="tag-daneben"></div>', BODY);   // die Spalte steht in index.html immer da (zeitVerwerfenOk)
       const bearbeiten = await fang(() => tagBearbeiten(__D__));
       const neu = await fang(() => eintragNeu(__D__));
       return {bearbeiten, neu};

@@ -363,7 +363,7 @@ class VerwerfenMitRueckgaengig(unittest.TestCase):
 
     def test_route_nutzt_den_weg(self):
         with open(os.path.join(os.path.dirname(HIER), "app", "routen", "routen_zeiten.py"), encoding="utf-8") as f:
-            self.assertIn("return verwerfen_mit_rueckgaengig(db, jetzt)", f.read())
+            self.assertIn("r = verwerfen_mit_rueckgaengig(db, jetzt)", f.read())
 
 
 

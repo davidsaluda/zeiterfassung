@@ -187,7 +187,7 @@ class EinstellungenArbeitszeit(unittest.TestCase):
 
     def test_put_urlaub_verliert_nichts(self):
         f = funktion(self.az, "einmaligSetzen")
-        self.assertIn('api("PUT", "/urlaub", {jahr: u.jahr, anspruch: u.erholung, eigene_frei: liste})', f)
+        self.assertIn('api("PUT", "/urlaub", {jahr: u.jahr, eigene_frei: liste})', f)             # ohne Anspruch: der Server behält den gespeicherten
         anlegen = funktion(self.az, "feiertagAnlegen")
         self.assertIn("...u.eigene_frei", anlegen)                              # volle Liste: die vorhandenen Tage behalten Datum und Namen
 
@@ -259,7 +259,7 @@ class EinstellungenArbeitszeit(unittest.TestCase):
         self.assertIn('stepper("r-zg", zutunSaldoGrenze(k), 1, 0', r)                 # 0 = kein Hinweis (23.11.2026)
         self.assertIn("0 = kein Hinweis", r)
         self.assertNotIn("wie Plus", r)
-        self.assertIn('zutun_saldo_minus: +$("#r-zm").value', funktion(self.az, "regelnFormWerte"))
+        self.assertIn('zutun_saldo_minus: zahlFeld("#r-zm")', funktion(self.az, "regelnFormWerte"))
         self.assertIn("const zutunSaldoMinus = k => k.zutun_saldo_minus ?? zutunSaldoGrenze(k);", lesen("grundlage.js"))   # Regeln und Hilfe
 
     def test_stempeluhr_ueber_mitternacht(self):

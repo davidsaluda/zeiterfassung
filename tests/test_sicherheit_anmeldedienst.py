@@ -915,7 +915,7 @@ class AnmeldedienstProxyHinweisTest(unittest.TestCase):
         ausgabe.assert_not_called()
 
 AD_FREMDER_HOST = "boese.example"
-AD_GROSSER_KOERPER = 2 * 1024 * 1024                       # über OHNE_SITZUNG_MAX, unter MAX_BODY: ohne Schlüssel 413, ohne den Körper zu lesen
+AD_GROSSER_KOERPER = 2 * 1024 * 1024                       # über OHNE_SITZUNG_MAX, unter MAX_BODY: ohne Schlüssel 401, ohne den Körper zu lesen
 AD_ABLEHNUNGEN = 30                                        # so oft: unter Windows zeigte sich vorher der Abbruch statt der Antwort
 AD_ABLAGE_DATEI = "/api/ablage/abgleich-" + "a" * 16 + ".zsich"
 AD_FALSCHER_SCHLUESSEL = "x" * 43
@@ -1010,29 +1010,47 @@ class AnmeldedienstInternerAnschlussTest(AnmeldedienstBasis):
 
 
 class AnmeldedienstAblehnungKommtAnTest(AnmeldedienstBasis):
-    """Große Anfragen ohne gültigen Schlüssel oder Sitzung lehnt der Anmeldedienst mit 413 ab, ohne den Körper zu lesen. Die Antwort muss
-    trotzdem ankommen: Ungelesene Daten beim Schließen ergeben ein RST, und der Client sähe einen Verbindungsabbruch statt 413."""
+    """Große Anfragen ohne gültigen Schlüssel oder Sitzung lehnt der Anmeldedienst ab, ohne den Körper zu lesen: auf Wegen der App mit 401
+    (seit 25.12.2026, vorher 413 „zu groß“), sonst mit 413. Die Antwort muss trotzdem ankommen: Ungelesene Daten beim Schließen ergeben ein
+    RST, und der Client sähe einen Verbindungsabbruch statt der Antwort."""
 
-    def ablehnung(self, pfad: str, kopf: dict) -> int:
-        """PUT mit AD_GROSSER_KOERPER -> Status oder 0 bei Verbindungsabbruch."""
+    def ablehnung(self, pfad: str, kopf: dict) -> tuple:
+        """PUT mit AD_GROSSER_KOERPER -> (Status, Kopf des Dienstes) oder (0, None) bei Verbindungsabbruch."""
         v = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         try:
             v.request("PUT", pfad, body=b"x" * AD_GROSSER_KOERPER, headers={"Content-Type": "application/json", **kopf})
             r = v.getresponse()
             r.read()
-            return r.status
+            return r.status, r.headers.get(anmeldedienst.KOPF_DIENST)
         except (OSError, http.client.HTTPException):
-            return 0
+            return 0, None
         finally:
             v.close()
 
-    def test_viele_ablehnungen_jedes_mal_413(self):
-        """Falscher Geräte-Schlüssel auf der Ablage und Anfrage ohne Sitzung: jedes Mal genau 413, nie ein Abbruch."""
+    def test_viele_ablehnungen_jedes_mal_401(self):
+        """Falscher Geräte-Schlüssel auf der Ablage und Anfrage ohne Sitzung: jedes Mal genau 401 mit dem Grund, nie ein Abbruch. Mit 413
+        meldete die App beim Wiederherstellen nach Ablauf der Sitzung „zu groß“ statt „Bitte neu anmelden.“"""
         self.starten("anna")
         stati = [self.ablehnung(AD_ABLAGE_DATEI, {"Authorization": anmeldedienst.BEARER + AD_FALSCHER_SCHLUESSEL})
                  for _ in range(AD_ABLEHNUNGEN)]
         stati += [self.ablehnung("/api/tag", {}) for _ in range(AD_ABLEHNUNGEN)]
-        self.assertEqual(stati, [413] * (2 * AD_ABLEHNUNGEN))
+        self.assertEqual(stati, [(401, anmeldedienst.KOPF_GERAET_UNGUELTIG)] * AD_ABLEHNUNGEN + [(401, anmeldedienst.KOPF_ANMELDUNG)] * AD_ABLEHNUNGEN)
+
+    def test_abgelaufene_sitzung_beim_wiederherstellen(self):
+        """Sicherung über 64 KB mit abgelaufener Sitzung: 401 „Bitte neu anmelden.“, der Kopf führt die App zur Anmeldung."""
+        self.starten("anna")
+        kopf = {"Cookie": f"{anmeldedienst.SITZUNG_COOKIE}=abgelaufen"}
+        self.assertEqual(self.ablehnung("/api/wiederherstellen", kopf), (401, anmeldedienst.KOPF_ANMELDUNG))
+
+    def test_grenzen_bleiben(self):
+        """Ohne Sitzung bleiben die eigenen Seiten bei 413, ein fremder Host bei 421; über MAX_BODY gilt überall 413."""
+        self.starten("anna")
+        self.assertEqual(self.ablehnung("/anmelden", {})[0], 413)
+        self.assertEqual(self.ablehnung("/api/tag", {"Host": AD_FREMDER_HOST})[0], 421)
+        for pfad in ("/api/tag", AD_ABLAGE_DATEI):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=30) as s:
+                s.sendall(f"PUT {pfad} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {anmeldedienst.MAX_BODY + 1}\r\n\r\n".encode())
+                self.assertRegex(s.recv(4096)[:20], rb"^HTTP/1\.[01] 413", pfad)
 
     def test_verwerfen_begrenzt(self):
         """Nach der Ablehnung liest der Anmeldedienst höchstens NACHLESEN_FRIST lang nach: Wer nichts mehr schickt, hält keinen Platz."""
@@ -1044,7 +1062,7 @@ class AnmeldedienstAblehnungKommtAnTest(AnmeldedienstBasis):
             while stueck := s.recv(4096):
                 antwort += stueck
             dauer = time.monotonic() - beginn
-        self.assertRegex(antwort[:20], rb"^HTTP/1\.[01] 413")
+        self.assertRegex(antwort[:20], rb"^HTTP/1\.[01] 401")
         self.assertIn(b"Connection: close", antwort)
         self.assertLess(dauer, anmeldedienst.NACHLESEN_FRIST + 2)
 

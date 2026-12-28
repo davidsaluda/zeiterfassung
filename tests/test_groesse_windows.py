@@ -343,9 +343,10 @@ class SqliteVonSqliteOrg(unittest.TestCase):
 
 
 class OpensslAusCpythonBinDeps(unittest.TestCase):
-    """06.12.2026 (Entscheidung des Entwicklers): Die Windows-Fassung bringt OpenSSL 3.5.10 statt der 3.5.9 aus Python 3.15.2 mit.
-    libssl-3.dll und libcrypto-3.dll kommen aus cpython-bin-deps (Bau des CPython-Projekts, gleiche Namen und Einstellungen wie in Python).
-    Der Bau lädt nichts: Die DLLs liegen in einer Ablage außerhalb des Repos und werden bei jedem Bau gegen ihre SHA-256 geprüft."""
+    """06.12.2026 (Entscheidung des Entwicklers): Die Windows-Fassung bringt OpenSSL 3.5.10 statt der 3.5.9 aus Python 3.15.2 mit; seit 26.12.2026
+    mit den Korrekturen für CVE-2026-120664 und CVE-2026-95690 aus dem eigenen Bau (openssl_eigen_bauen.py windows, gleiche Namen und Einstellungen wie
+    die DLLs in cpython-bin-deps), weil 3.5.11 nicht veröffentlicht war. Der Bau lädt nichts: Die DLLs liegen in einer Ablage außerhalb des Repos und
+    werden bei jedem Bau gegen ihre SHA-256 geprüft."""
 
     def setUp(self):
         """Bauskript laden und eine leere Ablage anlegen, auf die OPENSSL_ORT zeigt."""
@@ -363,13 +364,13 @@ class OpensslAusCpythonBinDeps(unittest.TestCase):
                 f.write(daten)
 
     def test_feste_fassung_und_summen(self):
-        """Fassung, Herkunft (fester Commit) und je DLL die SHA-256 stehen fest im Bauskript."""
+        """Fassung, Herkunft (eigener Bau) und je DLL die SHA-256 stehen fest im Bauskript; die zwei Korrekturen sind genannt."""
         self.assertEqual(self.bau.OPENSSL, "3.5.10")
-        self.assertIn("python/cpython-bin-deps", self.bau.OPENSSL_QUELLE)
-        self.assertIn("ef8a8d56d8eb5285bef39a1c6c9887f48b9b9d58", self.bau.OPENSSL_QUELLE)
+        self.assertIn("openssl_eigen_bauen.py windows", self.bau.OPENSSL_QUELLE)
+        self.assertEqual(self.bau.OPENSSL_KORREKTUREN, ("CVE-2026-120664", "CVE-2026-95690"))
         self.assertEqual(self.bau.OPENSSL_DLLS, {
-            "libcrypto-3.dll": "2e9c9fc7863e9eeb8bc5a75b6e149425fe89e55bd6215928daeedba495baa01a",
-            "libssl-3.dll": "bb341d208efc9bd568ee39200c7fe590057a4ffc08f1553978e11cd740e0caa9"})
+            "libcrypto-3.dll": "88605c579f8693198dd9fb78edfb1f10359e142be042a3329618c1a25ac9e030",
+            "libssl-3.dll": "30f14ddfabefab2625d36c7559f284cc687be0930410493bdca88d1a5fddc89b"})
 
     def test_fehlende_ablage_bricht_ab(self):
         """Fehlt eine DLL, bricht der Bau mit Hinweis auf Quelle und Ablage ab, statt still die DLL von Python zu nehmen."""
@@ -411,16 +412,16 @@ class OpensslAusCpythonBinDeps(unittest.TestCase):
         return fall
 
     def test_ablage_ohne_umgebungsvariable_in_der_hauptarbeitskopie(self):
-        """Ohne OPENSSL_ORT gilt build/openssl-<Fassung> dieser Arbeitskopie, sonst der Hauptarbeitskopie (git-common-dir):
+        """Ohne OPENSSL_ORT gilt build/openssl-<Fassung>-korr dieser Arbeitskopie, sonst der Hauptarbeitskopie (git-common-dir):
         Release und Team-Arbeitskopien finden so dieselbe Ablage, ohne dass jemand eine Umgebungsvariable setzt."""
         haupt = os.path.join(self.ablage, "haupt")
         os.makedirs(os.path.join(haupt, ".git"))
         self.bau.QUELLE = os.path.join(self.ablage, "arbeitskopie")
         with mock.patch.dict(os.environ, {self.bau.OPENSSL_ORT: ""}),              mock.patch.object(self.bau, "git_gemeinsam", return_value=os.path.join(haupt, ".git")):
-            self.assertEqual(self.bau.openssl_ablagen(), [os.path.join(self.bau.QUELLE, "build", "openssl-3.5.10"),
-                                                          os.path.join(haupt, "build", "openssl-3.5.10")])
+            self.assertEqual(self.bau.openssl_ablagen(), [os.path.join(self.bau.QUELLE, "build", "openssl-3.5.10-korr"),
+                                                          os.path.join(haupt, "build", "openssl-3.5.10-korr")])
             with mock.patch.object(self.bau, "git_gemeinsam", return_value=""):       # kein Git (etwa die Weitergabe-Kopie)
-                self.assertEqual(self.bau.openssl_ablagen(), [os.path.join(self.bau.QUELLE, "build", "openssl-3.5.10")])
+                self.assertEqual(self.bau.openssl_ablagen(), [os.path.join(self.bau.QUELLE, "build", "openssl-3.5.10-korr")])
         self.assertEqual(self.bau.openssl_ablagen(), [self.ablage])                    # die Umgebungsvariable übersteuert
 
     def test_erste_vollstaendige_ablage_gilt(self):

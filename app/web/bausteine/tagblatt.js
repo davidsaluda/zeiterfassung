@@ -99,19 +99,20 @@ const blockPauseLesbar = t => !t || BLOCK_PAUSE_FORM.test(t);
 // Rechnet Blöcke [{art, kommen, gehen, pause}] am Tag datum (ISO) wie stempel.bloecke mit der Tagesrechnung (tagRechnen; freigabe: über der Tagesgrenze
 // freigegeben). Gehen nach Mitternacht nur mit der Regel „Stempeluhr über Mitternacht erlauben“ (wie der Dienst). Stunden ohne Uhrzeit ({art, dauer})
 // zählen dazu, ohne Pausenregel. Rückgabe {hoMin, dstMin, pause, kapp} (Pause ohne Lücken, Kappzeit in Minuten) oder {fehler}.
+// Der Aufrufer führt vorher achseMerken(Tag) aus, sonst gilt der Tag als gewöhnlich.
 function bloeckeRechnen(liste, datum = "", freigabe = false) {
   const ohne = liste.filter(x => "dauer" in x);
   if (ohne.some(x => !(minuten(x.dauer) > 0 && minuten(x.dauer) < BLOCK_TAG_MIN))) return {fehler: BLOCK_DAUER_FEHLER};
   if (!liste.every(x => blockPauseLesbar(x.pause))) return {fehler: BLOCK_PAUSE_FEHLER_FORM};
   const b = liste.filter(x => !("dauer" in x)).map(x => ({...x, k: minuten(x.kommen), g: minuten(x.gehen), p: handEintrag(x.pause)})).sort((a, c) => a.k - c.k);
   const nachts = !!KONFIG.stempel_mitternacht, grenze = nachts ? Infinity : BLOCK_TAG_MIN;
-  // Tag einer Zeitumstellung (laut Browser nicht 24 Stunden lang): Die Wanduhr kann dort rückwärts laufen; Gehen nach Kommen, Überschneidung und
-  // Pause prüft dann nur der Dienst in echten Minuten (stempel.bloecke), die Vorschau bleibt in der Wanduhr
-  const tag0 = new Date(datum + "T00:00"), tag1 = new Date(tag0), wanduhr = !datum || (tag1.setDate(tag1.getDate() + 1), tag1 - tag0 === 864e5);
-  if (b.some(x => !x.kommen || !x.gehen || x.k >= BLOCK_TAG_MIN || (wanduhr && x.g <= x.k) || x.g >= grenze)) return {fehler: BLOCK_ZEIT_FEHLER + (nachts ? BLOCK_NACHT_BEISPIEL : blockEndeAmTag())};
-  const ueber = wanduhr ? b.findIndex((x, i) => i && x.k < b[i - 1].g) : -1;
+  // Tag einer Zeitumstellung (laut Dienst, Feld achse des Tages, nicht laut Browser, dessen Zone eine andere sein kann): Die Wanduhr kann dort rückwärts
+  // laufen; Gehen nach Kommen, Überschneidung und Pause prüft dann nur der Dienst in echten Minuten (stempel.bloecke), die Vorschau bleibt in der Wanduhr
+  const sprung = ACHSE_TAGE[datum], ohneUmstellung = !datum || !sprung || sprung[0] >= BLOCK_TAG_MIN;   // der Tag davor trägt den Sprung der Nacht (nach 24:00): er zählt noch als gewöhnlicher Tag
+  if (b.some(x => !x.kommen || !x.gehen || x.k >= BLOCK_TAG_MIN || (ohneUmstellung && x.g <= x.k) || x.g >= grenze)) return {fehler: BLOCK_ZEIT_FEHLER + (nachts ? BLOCK_NACHT_BEISPIEL : blockEndeAmTag())};
+  const ueber = ohneUmstellung ? b.findIndex((x, i) => i && x.k < b[i - 1].g) : -1;
   if (ueber > 0) { const [a, c] = [b[ueber - 1], b[ueber]]; return {fehler: `Die Blöcke ${a.kommen}–${a.gehen} und ${c.kommen}–${c.gehen} überschneiden sich.`}; }
-  if (wanduhr && b.some(x => x.p > x.g - x.k)) return {fehler: BLOCK_PAUSE_FEHLER};
+  if (ohneUmstellung && b.some(x => x.p > x.g - x.k)) return {fehler: BLOCK_PAUSE_FEHLER};
   const ohneMin = art => ohne.reduce((s, x) => s + (!art || x.art === art ? minuten(x.dauer) : 0), 0);
   const {kapp, pause} = tagRechnen(b, ohneMin(), datum, freigabe), ort = art => b.reduce((s, x) => s + (x.art === art ? x.m : 0), 0) + ohneMin(art);
   return {hoMin: ort("ho"), dstMin: ort("dst"), pause, kapp};
@@ -279,7 +280,10 @@ function blocklisteBinden($, w, datum, kg, geaendert) {
   // Hinweis unter der Liste: Arbeitszeit und Pause wie der Dienst sie rechnet, oder der Fehler; die Stunden HO und Büro folgen den Blöcken.
   const blockHinweis = () => {
     const l = bloeckeVoll(), r = l.length ? bloeckeRechnen(l, datum, $("#e-frei").checked) : null;
-    if (!r) { $("#e-kg").textContent = "Trag je Block Kommen und Gehen ein. Die Lücke zwischen den Blöcken ist keine Pause."; return; }
+    if (!r) {   // ohne ausgefüllte Zeile folgen die gesperrten Stunden der leeren Liste, sonst bliebe ein gelöschter Block als Stunden ohne Uhrzeit stehen
+      $("#e-ho").value = $("#e-dst").value = "";
+      $("#e-kg").textContent = "Trag je Block Kommen und Gehen ein. Die Lücke zwischen den Blöcken ist keine Pause."; return;
+    }
     if (r.fehler) { $("#e-kg").innerHTML = meldung(r.fehler); return; }
     $("#e-ho").value = r.hoMin ? hhmm(r.hoMin) : ""; $("#e-dst").value = r.dstMin ? hhmm(r.dstMin) : "";
     $("#e-kg").textContent = `Arbeitszeit ${zeitText(r.hoMin + r.dstMin)} Std. in ${l.length} ${l.length === 1 ? "Block" : "Blöcken"}, Pause ${zeitText(r.pause)} (Lücken zählen an)${r.kapp ? `, Kappzeit ${zeitText(r.kapp)} Std.` : ""}`;
@@ -320,6 +324,12 @@ function blocklisteBinden($, w, datum, kg, geaendert) {
   };
   return {aktiv: () => blockModus, hinweis: blockHinweis, zeigen: blockZeigen, an: blockAn, daten: blockDaten};
 }
+// Lädt die Spalte am Rechner neu, wenn sie sichtbar ist und nichts Ungesichertes enthält (nach Kommen/Gehen/Pause). Mit Eingabe bleibt sie stehen;
+// „Speichern“ fragt dann über die Stand-Prüfung nach.
+async function tagSpalteAuffrischen() {
+  const s = document.querySelector("#tag-daneben");
+  if (zeitDaneben() && s && !s.hidden && !s.dataset.geaendert) await tagBearbeiten(s.dataset.d);
+}
 // Blatt zum Eintragen und Ändern eines Tages (Entscheidung 26.11.2026) mit zwei Karten: „Art des Tages“ (Knöpfe Homeoffice, Büro, Krank und „Mehr“ mit dem
 // Auswahlfeld aller Arten, dazu Attest, Konto und Hinweis je Art) und „Zeiten“ (Tageserfassung mit den Stunden, Einzelerfassung mit Kommen–Gehen–Pause und Blöcken,
 // Freigabe über der Tagesgrenze nur bei Bedarf, Anmerkung). Ein Knopf belegt nur vor; gespeichert wird mit PUT /tag erst über „Speichern“, danach steht die
@@ -336,7 +346,7 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   const $ = s => w.querySelector(s);                     // alle Feldzugriffe über die Wurzel des Formulars: Spalte und Blatt stören sich nie
   // Der Tag kommt aus der zuletzt gezeigten Monats- oder Wochenseite. Kennt die ihn nicht (Aufruf vom Live-Stand, anderer Monat, andere Woche),
   // wird sein Monat geholt: sonst öffnete sich nichts oder ein leeres Formular über einem Tag, der schon Einträge hat.
-  let z = ((window.monatDaten || {}).tage || []).find(x => x.datum === datum);
+  let z = SEITEN_MIT_TAGEN.includes(document.body.dataset.seite) ? ((window.monatDaten || {}).tage || []).find(x => x.datum === datum) : null;   // andere Seiten (Start …) lassen window.monatDaten alt
   if (!z) {
     try { const m = await api("GET", `/monat/${+datum.slice(0, 4)}/${+datum.slice(5, 7)}`); window.famAktiv = m.familientage_aktiv; z = m.tage.find(x => x.datum === datum); }
     catch (e) { toastFehler(e.message); return; }
@@ -451,14 +461,15 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   const blockliste = blocklisteBinden($, w, datum, kg, geaendert);
   // Liste gleich offen mit mehreren Einträgen, davon einer mit Uhrzeit (nur Stunden ohne Uhrzeit bleiben in den Feldern „Stunden“ oben)
   if ((z.eintraege?.length || 0) > 1 && z.eintraege.some(e => e.kommen)) { blockliste.an(); blockliste.zeigen(bloeckeAusTag(z)); } else kg();
-  if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (!ziel) blattWache = null; }   // der leere Block ist im Blatt noch keine Änderung
+  if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (ziel) delete ziel.dataset.geaendert; else blattWache = null; }   // der leere Block ist weder im Blatt noch in der Spalte eine Änderung
   // Speichert den Tag, schließt das Blatt, bietet Rückgängig an (text: Meldung der Leiste), zeichnet neu und setzt den Fokus zurück auf den Tag.
   // knopf: der sendende Knopf, an dem eine Meldung ohne Feld hängt (formFehler). Rückgabe true, wenn gespeichert; bei einem Fehler bleiben Blatt und Eingaben.
   const senden = async (daten, text = "Gespeichert.", knopf = $("#e-ok"), korb = false) => {
+    const seite = location.hash;                                           // wer währenddessen die Seite wechselt, bekommt dort keine Spalte und kein Blatt
     try {
-      const r = await api("PUT", "/tag", {datum, ...daten}); if (!ziel) blattZuOhneFrage();
+      const r = await tagPut(datum, daten, z); if (!ziel) blattZuOhneFrage();
       rueckgaengigZeigen(r, text, korb) || toast(text); await zeigen();
-      if (ziel) await tagBearbeiten(datum);                                  // die Spalte zeigt den gespeicherten Stand
+      if (ziel && location.hash === seite) await tagBearbeiten(datum);   // die Spalte zeigt den gespeicherten Stand
       const tag = [...document.querySelectorAll(`#inhalt [data-d="${datum}"]`)].find(e => e.offsetParent);
       tag?.focus({preventScroll: true}); rueckFreiRollen(tag, document.querySelector("#tag-knoepfe"));   // Tastatur und Screenreader bleiben beim Tag, die Leiste verdeckt weder ihn noch seine Knöpfe
       vorBeginnFragen(r, datum);
@@ -678,7 +689,7 @@ async function eintragBearbeiten(datum, i) {
     const daten = eintragDaten(z, i, block), fehler = daten.eintraege && bloeckeRechnen(daten.eintraege, datum).fehler;   // wie im Formular: Fehler schon vor dem Senden
     if (fehler) { formFehler($("#ei-fehler"), fehler, {feld: zeile.querySelector("input")}); return; }
     try {
-      const r = await api("PUT", "/tag", {datum, ...daten}); blattZuOhneFrage();
+      const r = await tagPut(datum, daten, z); blattZuOhneFrage();
       rueckgaengigZeigen(r, text, korb) || toast(text); await zeigen();
       if (zeitDaneben()) await tagBearbeiten(datum);                       // die Spalte daneben zeigt den gespeicherten Stand
       vorBeginnFragen(r, datum);
@@ -687,6 +698,25 @@ async function eintragBearbeiten(datum, i) {
   $("#ei-ok").onclick = gesperrt(() => senden(blockLesen(zeile), "Eintrag gespeichert."));
   weg.onclick = gesperrt(() => senden(null, "Eintrag gelöscht.", true));
   $("#ei-zu").onclick = blattZu;
+}
+const SEITEN_MIT_TAGEN = ["monat", "woche", "tag"];   // Seiten, die window.monatDaten bei jedem Besuch neu laden
+const TAG_GEAENDERT_KENNUNG = "tag_geaendert";
+const TAG_GEAENDERT_FRAGE = "Der Tag hat sich geändert\n\nSeit das Blatt offen ist, wurde dieser Tag woanders geändert, zum Beispiel beim Synchronisieren. Speichern ersetzt diese Änderung durch deine Eingabe.\n\nFür den neuen Stand: zurück zum Blatt, es schließen und den Tag neu öffnen.";
+const STATUS_SPEICHER_VOLL = 507;              // Antwort der Web-App ohne Server, wenn der Browser nicht dauerhaft speichern kann (mobil/web/kern.js)
+const TAG_GEAENDERT_JA = "Meine Eingabe speichern", TAG_GEAENDERT_NEIN = "Zurück zum Blatt";
+// Speichert den Tag mit PUT /tag. Der „stand“ des Tages beim Öffnen (z.stand) geht mit; hat der Dienst den Tag inzwischen anders, fragt eine Rückfrage, ob
+// die eigene Eingabe ihn ersetzen soll. Ja: nochmal mit dem neuen Stand (ändert er sich wieder, fragt es wieder). Nein: der Fehler geht an den Aufrufer.
+// Blatt und Eingaben bleiben in beiden Fällen, bis das Speichern gelungen ist.
+async function tagPut(datum, daten, z) {
+  let stand = z.stand;
+  for (;;) {
+    try { return await api("PUT", "/tag", {datum, ...daten, ...(stand ? {stand} : {})}); }
+    catch (e) {
+      if (e.status === STATUS_SPEICHER_VOLL) z.stand = "";      // der Arbeitsspeicher hat den Tag schon, nur das Festschreiben fehlte: der Stand beim Öffnen gilt nicht mehr, die Wiederholung wäre sonst ein falscher Streit
+      if (e.kennung !== TAG_GEAENDERT_KENNUNG || !e.stand || !(await frage(TAG_GEAENDERT_FRAGE, TAG_GEAENDERT_JA, false, null, TAG_GEAENDERT_NEIN, true))) throw e;
+      stand = e.stand;
+    }
+  }
 }
 const VOR_BEGINN_FRAGE = "Der {tag} liegt vor dem Erfassungsbeginn ({ab}) und zählt nicht.\n\nGespeichert ist er trotzdem. Beginn vorverlegen?";
 const VOR_BEGINN_JA = "Zu den Startwerten", VOR_BEGINN_NEIN = "Nicht jetzt";

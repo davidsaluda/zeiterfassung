@@ -64,6 +64,12 @@ export const LEER_OHNE_ANGESPART = [
     if (!document.querySelector("#pl-vorschau")?.innerText.includes("Arbeitstage")) throw new Error("Vorschau ohne Arbeitstage");
     if (document.querySelector("#pl-angespart")) throw new Error("Feld Davon Angesparter Urlaub ohne Konto");`],
 ];
+// Seite Urlaub (Erweitert) erst nach Regel, dann mit eigenem Anspruch 25; __regel(): Knopf „Wieder nach Regel“ oder null
+const ANSPRUCH_VON_HAND = `${URLAUB_START({ansicht: "erweitert"})} const __regel = () => document.querySelector('#inhalt [data-klick="anspruchNachRegel"]');
+    if (__regel()) throw new Error("„Wieder nach Regel“ ohne eigenen Wert");
+    document.querySelector("#u-anspruch").value = "25"; document.querySelector('[data-klick="anspruchSpeichern"]').click(); await __ruhig();
+    if (!__regel() || !document.querySelector("#inhalt").innerText.includes("von Hand")) throw new Error("Eigener Anspruch nicht erkennbar");
+    if (document.documentElement.clientWidth < 768 && __regel().getBoundingClientRect().height < 44) throw new Error("„Wieder nach Regel“ unter 44 px");`;
 export const DEMO_PLANUNG = [
   // Gate 24.11.2026: „Heute“ der Jahr-Leiste ist nur im laufenden Jahr hervorgehoben, in anderen Jahren schlicht
   ["urlaub/erweitert", "urlaub", `${URLAUB_START({ansicht: "erweitert"})} if (document.querySelector("#j-heute").classList.contains("anderes-jahr") !== (jahr !== heute.getFullYear())) throw new Error("Heute der Jahr-Leiste falsch hervorgehoben");`],
@@ -218,6 +224,15 @@ export const DEMO_PLANUNG = [
     zeigen(); await __ruhig(); ${BRUECKEN_KARTE}
     const z = __karte.querySelector(":scope > .bruecke"); if (!z?.textContent.includes("mehr als dein Rest an Erholungsurlaub") || z.tagName !== "BUTTON") throw new Error("Hinweis Rest an Erholungsurlaub fehlt oder nicht antippbar");
     __karte.scrollIntoView({block: "start"});`],
+  // Jahresanspruch nach Regel oder von Hand (26.12.2026, Wegwerf-Daten der Demo): „Wieder nach Regel“ steht nur beim eigenen Wert und lässt sich zurücknehmen
+  ["urlaub/anspruch-von-hand", "urlaub", `rueckWarten = () => {}; ${ANSPRUCH_VON_HAND}
+    document.querySelector("#u-anspruch").closest(".card").scrollIntoView({block: "center"});`],
+  ["urlaub/anspruch-wieder-nach-regel", "urlaub", `rueckWarten = () => {}; ${ANSPRUCH_VON_HAND}
+    __regel().click(); await __ruhig();
+    if (__regel() || window.urlaubDaten.anspruch_hand || window.urlaubDaten.erholung !== window.urlaubDaten.anspruch_regel) throw new Error("Jahr folgt nicht der Regel");
+    const zurueck = () => document.querySelector("#rueck:not([hidden]) [data-klick=rueckgaengig]"); if (!zurueck()) throw new Error("Rückgängig fehlt");
+    zurueck().click(); await __ruhig(); if (!__regel() || window.urlaubDaten.erholung !== 25) throw new Error("Rückgängig stellt den eigenen Anspruch nicht wieder her");
+    __regel().click(); await __ruhig(); document.querySelector("#u-anspruch").closest(".card").scrollIntoView({block: "center"});`],
   // Beide Module aus (seit 29.11.2026 auch das Freizeitkonto, seit 09.12.2026 die Dienstbefreiung, beide haben eine Karte unter Sondertage): nur der Reiter Urlaub
   // bleibt, darum keine Reiterleiste (aufbau.md 12)
   ["urlaub/krank-und-sondertage-aus", "urlaub", `${URLAUB_START({aus: ["krank", "sonderurlaub", "kind_krank", "dienstbefreiung", "freizeit"]})}

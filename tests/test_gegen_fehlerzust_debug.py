@@ -123,8 +123,9 @@ def antwort_kern(methode: str, festschreiben_scheitert: bool, status_python: int
               else '(laden, fertig) => fertig(null)')
     prog = "\n".join([
         'console.error = () => {};',
-        f'const py = {{FS: {{syncfs: {syncfs}}}}};',
+        f'const py = {{FS: {{syncfs: {syncfs}, filesystems: {{IDBFS: {{quit() {{}}}}}}}}}};',
         f'const anfrage = () => ({{toJs: () => [{status_python}, [["Content-Type", "application/json"]], new TextEncoder().encode(\'{{"x": 1}}\')], destroy() {{}}}});',
+        "const self = {}; let githubOkBis = 0;",
         *(js_auszug(KERN, n) for n in ("SPEICHER_VOLL", "SPEICHER_VOLL_STATUS", "dateisystemSichern", "speicherVoll", "beantworten")),
         f'beantworten({{methode: "{methode}", pfad: "/tag"}}).then(a => console.log(JSON.stringify({{status: a.status,'
         ' inhalt: JSON.parse(new TextDecoder().decode(a.koerper))})), e => console.log(JSON.stringify({geworfen: String(e)})));'])

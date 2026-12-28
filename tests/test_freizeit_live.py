@@ -16,7 +16,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.join(HIER, "..", "app"))
 from webtext import block, lesen  # noqa: E402
-from tests.testhilfen import node_json  # noqa: E402
+from tests.testhilfen import WANDUHR_OHNE_VERSATZ, node_json  # noqa: E402
 from daten import stempel  # noqa: E402
 from kern import woche  # noqa: E402
 from kern.regeln import Abschnitt  # noqa: E402
@@ -146,7 +146,7 @@ def freizeit_js(st: dict, jetzt: datetime) -> int:
         f"let stempelDaten = {json.dumps(st)}; stempelDaten.t0 = Date.now();",
         *[z for z in darst.splitlines() if z.startswith(("const pad ", "const iso "))],
         block(navi, "function zeitHeuteIso("), block(navi, "function datumZuIso("),
-        block(uhr, "function stempelFrueher("), *[z for z in uhr.splitlines() if z.startswith(("const stempelHeute ", "function stempelSekunden(", "const stempelMinuten ",
+        WANDUHR_OHNE_VERSATZ, block(uhr, "function stempelFrueher("), *[z for z in uhr.splitlines() if z.startswith(("const stempelHeute ", "function stempelSekunden(", "const stempelMinuten ",
                                                                                               "const laufendeFreizeit "))],
         block(uhr, "function stueckWert("),
         "console.log(JSON.stringify(laufendeFreizeit()));"])
@@ -177,7 +177,7 @@ def anzeige_js(st: dict, jetzt: datetime, min_: int, zeitformat: str) -> dict:
         block(lesen("bausteine/dauer.js"), "function zeitText("),
         *[z for z in lesen("bausteine/gleitzeit_verlauf.js").splitlines() if z.startswith("const gzSaldo ")],
         block(navi, "function zeitHeuteIso("), block(navi, "function datumZuIso("),
-        block(uhr, "function stempelFrueher("), *[z for z in uhr.splitlines() if z.startswith(("const stempelHeute ", "function stempelSekunden(", "const stempelMinuten ",
+        WANDUHR_OHNE_VERSATZ, block(uhr, "function stempelFrueher("), *[z for z in uhr.splitlines() if z.startswith(("const stempelHeute ", "function stempelSekunden(", "const stempelMinuten ",
                                                                                               "const laufendeFreizeit "))],
         block(uhr, "function stueckWert("), block(uhr, "function freizeitStand("), block(uhr, "function saldoLaufend("), block(uhr, "function freizeitLaufend("), ANZEIGE_JS])
     return node_json(prog)

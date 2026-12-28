@@ -79,7 +79,7 @@ def zahl_laden(antworten: dict, vorab: str = "") -> list:
     """Führt zutunZahlLaden() mit den Bausteinen und quote_ampel.js in Node aus; antworten beantwortet api (Schlüssel Pfad, fehlt er: Fehler).
     Liefert [Zahl am Symbol oder 0, gefragte Pfade]."""
     from test_bereiche import BAUSTEINE, PLATZHALTER
-    links = """const links = [0].map(() => ({attr: {}, kinder: [], setAttribute(k, v) { this.attr[k] = String(v); }, removeAttribute(k) { delete this.attr[k]; },
+    links = """const links = [0].map(() => ({attr: {}, kinder: [], setAttribute(k, v) { this.attr[k] = String(v); }, removeAttribute(k) { delete this.attr[k]; }, hasAttribute(k) { return k in this.attr; }, closest() { return null; },
       querySelector() { return this.kinder[0] || null; }, insertAdjacentHTML(o, h) { this.kinder = [{html: h, remove: () => { this.kinder = []; }}]; }}));
       document.querySelectorAll = () => links;"""
     api = f"""var PLATTFORM = "app", gefragt = [], ANTWORT = {json.dumps(antworten)};
@@ -135,7 +135,7 @@ class ZuTunKompakt(unittest.TestCase):
         start = lesen("seiten/start.js")
         konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const ZUTUN_DRINGEND"))]
         konst += [z for z in lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
-        teile = [block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
+        teile = [block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunMitVersion(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
 
     def test_ein_hauptknopf_rest_im_menue(self):
@@ -168,6 +168,26 @@ class ZuTunKompakt(unittest.TestCase):
         html = self.karte([info])
         self.assertIn('<span class="sr">Hinweis: </span>', html)
         self.assertNotIn("zt-stufe", html)
+
+    def test_erlaubniszeile_zaehlt_nicht_und_geht_mit_der_letzten_version(self):
+        """Die Zeile „Erlaubnis fehlt“ hat kein data-zutun (zählt nicht am Symbol); Einträge mit Version tragen data-version, damit zutunWeg sie mit dem letzten entfernt."""
+        konst = "globalThis.updateErlaubnisFehlt = () => true; globalThis.UPDATE_ERLAUBNIS_FEHLT = \"x\"; globalThis.wikiLink = () => \"\";"
+        neu = dict(GELB, id="v", version="9", auto=True)
+        html = self.karte_mit(konst, [GELB, neu])
+        self.assertIn("update-erlaubnis", html)
+        self.assertEqual(html.count("data-zutun="), 2)
+        self.assertEqual(html.count("data-version"), 1)
+        weg = block(lesen("seiten/start.js"), "function zutunWeg(")
+        self.assertIn('li[data-zutun]', weg)
+        self.assertIn('li[data-version]', weg)
+
+    def karte_mit(self, vorspann, eintraege):
+        """Wie karte, mit eigenem Vorspann (Stellvertreter für die Erlaubnis aus darstellung.js)."""
+        start = lesen("seiten/start.js")
+        konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const ZUTUN_DRINGEND", "const ZUTUN_VERSION"))]
+        konst += [z for z in lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
+        teile = [block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunMitVersion(", "function zutunErlaubnis(", "function zutunKarte(")]
+        return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([vorspann, *konst, *teile]))
 
     def test_fokus_nach_dem_entfernen_auch_auf_das_menue(self):
         self.assertIn('querySelector("a, button, summary")', block(lesen("seiten/start.js"), "function zutunWeg("))

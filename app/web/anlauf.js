@@ -17,7 +17,7 @@ const navHaelfte = bs => `<div class="nav-haelfte">${bs.map(navLink).join("")}</
 $("#nav").innerHTML = navHaelfte(HANDY_NAV.slice(0, NAV_MITTE)) + FAB + navHaelfte(HANDY_NAV.slice(NAV_MITTE + 1));
 $("#reiter").onclick = reiterKlick;
 $("#reiter").onkeydown = reiterTaste;
-$("#fab").onclick = plusTaste;
+$("#fab").onclick = gesperrt(plusTaste);
 $("#menue").onclick = menueBlatt;
 const KOPF = "#huelle > header";
 // Merkt das Kopfende (Abstand vom Seitenanfang) als --kopf-unten: Die Tag-Spalte am Rechner beginnt dort und endet so bei Bildlauf 0 im Fenster,
@@ -88,7 +88,7 @@ neuErsterStart(speicher.l("ho_appv", ""));                  // vor dem Merken de
 // Web-App: Solange der Rechenkern lädt, steht die gemerkte Seite von heute schon da (nach Person und Version, damit nichts Fremdes aufblitzt).
 if (kernLaedt()) zeigen(true).catch(() => {});
 nachErsterSeite(glasVorwaermen);   // nach der ersten echten Seite wie Sync und Update-Prüfung: der Start (sichtbar, bedienbar) bleibt frei
-fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "") !== d.version) { seitenCacheLeeren(); speicher.s("ho_appv", d.version); } APP_VERSION = d.version; versionZeigen(); if (d.plattform === "desktop" && !d.fern) beendenKnopf();
+fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "") !== d.version) { seitenCacheLeeren(); speicher.s("ho_appv", d.version); } APP_VERSION = d.version; APP_NAME = d.name || ""; speicher.s("ho_appn", APP_NAME); versionZeigen(); if (d.plattform === "desktop" && !d.fern) beendenKnopf();
   PLATTFORM = d.plattform || "server"; FERN = !!d.fern; if (MIT_SYNC.includes(PLATTFORM)) syncStart(); voreinstellungUebernehmen();
   // erst zeichnen, dann ins Netz (Befund „Start hängt“); GitHub erst nach der Ablage: Vom eigenen Server (NETZ) geht GitHub nicht, githubSync lässt es dann
   nachErsterSeite(() => { netzAutomatik().finally(githubAutomatik); versionBeobachten(); });
@@ -98,7 +98,7 @@ fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "
   if (PLATTFORM === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (PLATTFORM === "browser" && seitenName() === "start" && sichernFaellig()) zeigen();
   datenschutzLink();                                     // nur auf GitHub Pages (aufPages)
-}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); versionZeigen(); }).finally(() => plattformGemeldet());
+}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); APP_NAME = speicher.l("ho_appn", ""); versionZeigen(); }).finally(() => plattformGemeldet());
 // Erster Start auf diesem Gerät (noch keine Farbe und kein Hell/Dunkel gewählt): Darstellung des Voreinstellungs-Profils übernehmen.
 // Wer schon etwas gewählt hat, behält es; die Regeln ändert das nicht.
 async function voreinstellungUebernehmen() {
@@ -117,7 +117,7 @@ window.addEventListener("offline", () => { if (PLATTFORM !== "browser" && !einga
 // Jede Eingabe gilt als ungespeichert, bis ein Schreibzugriff gelingt (eingabeGespeichert) oder die Seite neu gezeichnet wird: Sync und Netzwechsel
 // zeichnen dann nicht darüber (eingabeOffen), auch bei Auswahl und Haken vor einem eigenen „Speichern“. Ausgenommen: Suchfelder (filtern nur) und
 // Schalter, die gleich nur im Gerät speichern (data-nur-geraet: ohne Schreibzugriff löschte nichts den Merker, und das Band „Neuer Stand“ käme ohne Grund).
-const OHNE_MERKER = "[type=search], [type=file], [data-nur-geraet]";
+const OHNE_MERKER = "[type=search], [type=file], [data-nur-geraet], [data-navigation]";   // data-navigation: Datumsfeld im Kopf, das nur zur Seite springt
 // Setzt den Merker „geaendert“ für eine Eingabe in #inhalt (außer auf der Seite Suche und bei OHNE_MERKER).
 function eingabeMerken(ev) {
   if (seitenName() !== "suche" && !ev.target.matches(OHNE_MERKER)) $("#inhalt").dataset.geaendert = 1;
@@ -143,7 +143,7 @@ $("#sync-symbol").onclick = syncSymbolTippen;
 $("#zu-heute").onclick = zumHeutigenTag;
 // Seitenwechsel bei offenem Blatt (Link im Menü, Sprung nach dem Speichern): eine Rückfrage gilt als abgebrochen, und auch das Blatt darunter schließt
 // (sonst bliebe es über der neuen Seite). Zurück bei offenem Blatt schließt nur das Blatt (blattVerlauf).
-window.addEventListener("hashchange", () => { if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); } blattZuOhneFrage(); seiteImVerlauf(); zeigen(); });
+window.addEventListener("hashchange", seiteGewechselt);
 window.addEventListener("popstate", blattVerlauf);
 document.addEventListener("click", blattKlickMerken, true);     // Auslöser eines Blatts auch ohne Fokus (Safari, bausteine/blatt.js)
 document.addEventListener("focusin", blattFokusGewechselt);
@@ -151,12 +151,17 @@ if (!history.state) history.replaceState({tiefe: 0}, "");          // erster Ein
 verlaufMerken();
 const OHNE_SPERRE = ["syncScannen"];                                // derselbe Knopf beendet das Lesen des QR-Codes
 // Neuer Kalendertag bei sichtbarer App: gemerkte Seiten verwerfen, Stempel-Taste, Pausen-Band und Seite neu zeichnen, damit alles den neuen Tag
-// zeigt. Über eine offene Eingabe wird die Seite nicht gezeichnet (sie ginge verloren); die nächste Seite zeigt den neuen Tag.
+// zeigt. Die Regeln kommen vorher neu: Eine Regel „ab diesem Datum“ kann heute beginnen. Über eine offene Eingabe wird
+// die Seite nicht gezeichnet (sie ginge verloren); die nächste Seite zeigt den neuen Tag.
 function tagWechselPruefen() {
-  if (document.hidden || !heuteNachziehen()) return;
+  if (document.hidden) return;
+  const gestern = zeitHeuteIso();
+  if (!heuteNachziehen()) return;
+  zeitNachziehen(gestern);
   seitenCacheLeeren();
   stempelAnzeige();
-  if (!eingabeOffen()) zeigen();
+  planBlattNachziehen();
+  regelnHolen().then(() => eingabeOffen() ? navAnpassen() : zeigen());   // erst danach prüfen: Inzwischen kann eine Eingabe begonnen haben
 }
 // Sekundentakt: erst der Tageswechsel, sonst steht ohne laufende Uhr alles still (den Wechsel beim Kommen und Gehen zeichnet stempelAnzeige). Bei
 // verborgener App nur die Prüfung der Regelarbeitszeit; gezeichnet wird wieder mit dem ersten Takt nach dem Zurückkommen. Die laufenden Werte zählen in
@@ -180,6 +185,7 @@ if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     //
 // Zurück in der App (alle Fassungen): Stand der Uhr neu holen und, wenn „Gehen“ vergessen scheint, noch einmal fragen
 beimSichtwechsel(() => { if (!document.hidden) { tagWechselPruefen(); quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
 beimSichtwechsel(lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
+beimSichtwechsel(alarmRechtPruefen);            // zurück aus der Systemseite „Alarme und Erinnerungen“: Hinweis zur Erinnerung weg (darstellung.js)
 beimSichtwechsel(updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
 beimSichtwechsel(vorDemVerbergen);             // Web-App: wartende Änderung vor dem Verbergen hinaus (grundlage.js)
 addEventListener("pagehide", vorDemVerbergen);
@@ -188,6 +194,7 @@ addEventListener("pagehide", vorDemVerbergen);
 // etwa „Alle Vorschläge“ der Brückentage); data-auf ruft beim Aufklappen diese Aktion (etwa die Liste der Lizenzen, die erst dann lädt).
 document.addEventListener("toggle", ev => { const d = ev.target, k = d.dataset?.merken, f = d.open && AKTIONEN[d.dataset?.auf]; if (d.classList?.contains("jp-auf")) { jpOffen = d.open; monatKlebt(); } if (k) speicher.s(k, d.open ? "1" : ""); if (f) f(); }, true);
 addEventListener("resize", monatKlebt);
+addEventListener("resize", navPasst);
 // Ein Feld im Blatt, das den Fokus bekommt, ganz in den sichtbaren Bereich holen (große Schrift: sonst lag es am unteren Rand halb verdeckt; Befund der Design-Prüfung 17.11.2026)
 $("#blatt-inh").addEventListener("focusin", e => {                     // nur das Blatt scrollen, nie die Seite dahinter
   const inh = e.currentTarget; if (e.target === inh) return;
@@ -233,10 +240,10 @@ document.addEventListener("keydown", e => {
 });
 
 
-api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; der Live-Stand fragt selbst
+regelnHolen().finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; der Live-Stand fragt selbst
 
-const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, ueberallAbmelden, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminSitzungenBeenden, adminPasswort, adminSperren, adminSperreAufheben, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminEinladung, adminPasswortRegeln, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, plusTaste, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
-const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, uhrMeldungSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
+const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, ueberallAbmelden, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminSitzungenBeenden, adminPasswort, adminSperren, adminSperreAufheben, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminEinladung, adminPasswortRegeln, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, plusTaste, pauseMachen, beginnKorrigieren, uebertragAuto, anspruchNachRegel, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, alarmRechtOeffnen, updateJetzt};
+const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, uhrMeldungSchalten, mitternachtKappHinweis, alarmRechtZeigen, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
 document.addEventListener("click", ev => {
   const e = ev.target.closest && ev.target.closest("[data-klick]");
   if (!e || e.disabled || beschaeftigt(e)) return;

@@ -211,7 +211,7 @@ class AdressenUmstellen(unittest.TestCase):
 class ZahlAmSymbol(unittest.TestCase):
     """aufbau.md 5: Zahl der sichtbaren Zu-tun-Einträge an „Live-Stand“ in Leiste und Seitenleiste, nur als Zahl, mit Text für den Screenreader."""
 
-    LINKS = """const links = [0, 1].map(() => ({attr: {}, kinder: [], setAttribute(k, v) { this.attr[k] = String(v); }, removeAttribute(k) { delete this.attr[k]; },
+    LINKS = """const links = [0, 1].map(() => ({attr: {}, kinder: [], setAttribute(k, v) { this.attr[k] = String(v); }, removeAttribute(k) { delete this.attr[k]; }, hasAttribute(k) { return k in this.attr; }, closest() { return null; },
       querySelector() { return this.kinder[0] || null; }, insertAdjacentHTML(o, h) { this.kinder = [{html: h, remove: () => { this.kinder = []; }}]; }}));
     document.querySelectorAll = () => links;
     const lesen = () => links.map(a => [a.attr["aria-label"] ?? null, a.kinder.map(k => k.html).join("")]);"""
@@ -309,7 +309,7 @@ class ZahlAmSymbol(unittest.TestCase):
     def test_aufrufe(self):
         start = webtext.lesen("seiten/start.js")
         self.assertIn("zutunZahl(ztSicht)", webtext.block(start, "async function seiteStart("))
-        self.assertIn('zutunZahlSetzen(document.querySelectorAll(".zutun li").length)', webtext.block(start, "function zutunWeg("))
+        self.assertIn('zutunZahlSetzen(document.querySelectorAll(".zutun li[data-zutun]").length)', webtext.block(start, "function zutunWeg("))
         for name in ("zutunGemerkt", "zutunLaden", "zutunMerkerUebernehmen", "zutunZahl"):
             self.assertNotRegex(start, rf"(function|const) {name}\b", name)                               # liegen im Baustein, die Grundlage ruft sie
 
@@ -536,11 +536,12 @@ const history = {get state() { return eintraege[pos].state; }, pushState(s, t, h
 function laufen() { while (schritte.length) { const alt = location.href; pos = Math.max(0, pos + schritte.shift()); blattVerlauf();
   if (location.href !== alt) { if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); } blattZuOhneFrage(); seiteImVerlauf(); } } }
 function gehen(href) { eintraege.splice(pos + 1, Infinity, {href, state: null}); pos++; blattZu(); seiteImVerlauf(); }
-const knoten = () => ({innerHTML: "", attr: {}, childNodes: [], classList: {on: new Set(), add(k) { this.on.add(k); }, remove(k) { this.on.delete(k); }, contains(k) { return this.on.has(k); }},
+class ResizeObserver { observe() {} disconnect() {} }
+const knoten = () => ({innerHTML: "", attr: {}, childNodes: [], style: {setProperty() {}, removeProperty() {}}, querySelectorAll: () => [], classList: {on: new Set(), add(k) { this.on.add(k); }, remove(k) { this.on.delete(k); }, contains(k) { return this.on.has(k); }},
   setAttribute(k, v) { this.attr[k] = v; }, getAttribute(k) { return this.attr[k]; }, removeAttribute(k) { delete this.attr[k]; }, querySelector: () => null,
   focus() { document.activeElement = this; }, contains(e) { return e === this; }, replaceChildren() { this.innerHTML = "alt"; }});   // Fokus: nur das Element selbst zählt als darin
 const DOM = {"#blatt": knoten(), "#blatt-inh": knoten(), "#frage-ja": knoten(), "#frage-nein": knoten()};
-const $ = s => DOM[s], document = {activeElement: null, body: {children: []}}, beschriften = () => {}, esc = t => t, rueckNachBlatt = () => {};
+const $ = s => DOM[s], document = {activeElement: null, body: {children: []}, querySelector: () => null}, beschriften = () => {}, esc = t => t, rueckNachBlatt = () => {};
 const stand = () => [location.href, DOM["#blatt"].classList.contains("auf")];
 """
 
@@ -599,7 +600,7 @@ class ZurueckSchliesstBlatt(unittest.TestCase):
     def test_anlauf_hoert_auf_popstate(self):
         anlauf = webtext.lesen("anlauf.js")
         self.assertIn('window.addEventListener("popstate", blattVerlauf);', anlauf)
-        self.assertIn("blattZuOhneFrage(); seiteImVerlauf(); zeigen();", anlauf)   # ein Seitenwechsel fragt nicht über der neuen Seite
+        self.assertIn("blattZuOhneFrage(); seiteImVerlauf();", webtext.lesen("bausteine/blatt.js"))   # ein Seitenwechsel fragt nicht über der neuen Seite
         self.assertIn("else if (verlauf.tiefe > 0) history.back(); else location.hash = ADRESSE_START;", anlauf)
         self.assertNotIn("history.length", anlauf)
 

@@ -41,9 +41,9 @@ class VorDemVerbergen(unittest.TestCase):
         """Liest grundlage.js."""
         self.g = lesen("grundlage.js")
 
-    def programm(self, plattform="browser", bald=7, rueck="r1", hidden=True, typ="visibilitychange", auto=True):
+    def programm(self, plattform="browser", bald=7, rueck="r1", hidden=True, typ="visibilitychange", auto=True, ausstehend=False):
         """Ruft vorDemVerbergen mit Attrappen auf und liefert Aufrufe und BALD danach."""
-        return lauf(f"const aufrufe = []; let PLATTFORM = {json.dumps(plattform)}, BALD = {bald}, rueckId = {json.dumps(rueck)};",
+        return lauf(f"const aufrufe = []; let PLATTFORM = {json.dumps(plattform)}, BALD = {bald}, rueckId = {json.dumps(rueck)}, AUSSTEHEND = {json.dumps(ausstehend)};",
                     f"const document = {{hidden: {json.dumps(hidden)}}}; const autoLokal = () => {json.dumps(auto)};",
                     "const clearTimeout = () => aufrufe.push('stopp');",
                     "const rueckSchliessen = async m => { aufrufe.push('ende:' + m); rueckId = null; };",
@@ -56,6 +56,11 @@ class VorDemVerbergen(unittest.TestCase):
         self.assertEqual(self.programm(), {"aufrufe": ["stopp", "ende:true", "sync:true"], "BALD": 0})
 
     @MIT_NODE
+    def test_uebersprungene_aenderung_geht_vor_dem_verbergen_hinaus(self):
+        """Eine Änderung, die ein laufender oder wartender Sync nicht trug (AUSSTEHEND), geht vor dem Verbergen sofort hinaus."""
+        self.assertEqual(self.programm(bald=0, rueck=None, ausstehend=True)["aufrufe"], ["stopp", "sync:true"])
+
+    @MIT_NODE
     def test_nur_wartende_aenderung(self):
         self.assertEqual(self.programm(rueck=None)["aufrufe"], ["stopp", "sync:true"])
 
@@ -65,7 +70,7 @@ class VorDemVerbergen(unittest.TestCase):
 
     @MIT_NODE
     def test_nichts_ohne_grund(self):
-        for fall in ({"bald": 0, "rueck": None}, {"hidden": False}, {"plattform": "server"}, {"auto": False}):
+        for fall in ({"bald": 0, "rueck": None, "ausstehend": False}, {"hidden": False}, {"plattform": "server"}, {"auto": False}):
             with self.subTest(fall=fall):
                 self.assertEqual(self.programm(**fall)["aufrufe"], [])
 
@@ -82,9 +87,9 @@ class VorDemVerbergen(unittest.TestCase):
 
     @MIT_NODE
     def test_sync_nach_aenderung_reicht_verborgen_durch(self):
-        r = lauf("const aufrufe = []; let BALD = 9, rueckId = null, KEINE_ABLAGE = false;",
-                 "const githubSync = (m, v) => aufrufe.push(['github', m, v]); const netzSync = () => aufrufe.push(['netz']); const syncBald = () => aufrufe.push(['bald']);",
-                 funktion(self.g, "syncNachAenderung"),
+        r = lauf("const aufrufe = []; let BALD = 9, rueckId = null, KEINE_ABLAGE = false, GITHUB_AUTO = null, AUSSTEHEND = false;",
+                 "const githubNochmal = {wartet: () => false}; const githubSync = async (m, v) => { aufrufe.push(['github', m, v]); }; const netzSync = () => aufrufe.push(['netz']); const syncBald = () => aufrufe.push(['bald']);",
+                 funktion(self.g, "syncNachAenderung"), funktion(self.g, "githubAutomatisch"),
                  "syncNachAenderung(true); console.log(JSON.stringify({aufrufe, BALD}));")
         self.assertEqual(r, {"aufrufe": [["github", False, True], ["netz"]], "BALD": 0})
 
@@ -227,7 +232,7 @@ class ListeAlle90Sekunden(unittest.TestCase):
 INHALT_ATTRAPPE = """
 let geschrieben = 0;
 const inhalt = {_h: "", firstChild: null, get innerHTML() { return this._h; }, set innerHTML(v) { this._h = v; this.firstChild = {}; geschrieben++; }};
-const $ = () => inhalt; const beschriften = () => {};
+const $ = () => inhalt; const beschriften = () => {}; const document = {activeElement: null};
 """
 
 
@@ -237,11 +242,40 @@ class NurBeiNeuemHtml(unittest.TestCase):
     @MIT_NODE
     def test_gleiches_html_bleibt_stehen(self):
         g = lesen("grundlage.js")
-        r = lauf(INHALT_ATTRAPPE, funktion(g, "inhaltSetzen"),
+        r = lauf(INHALT_ATTRAPPE, funktion(g, "fokusMarke"), funktion(g, "fokusZurueck"), funktion(g, "inhaltSetzen"),
                  "const a = inhaltSetzen('<p>1</p>', true), b = inhaltSetzen('<p>1</p>', true), c = inhaltSetzen('<p>2</p>', true);",
                  "inhalt.firstChild = {}; const d = inhaltSetzen('<p>2</p>', true); const e = inhaltSetzen('<p>2</p>', false);",
                  "console.log(JSON.stringify({a, b, c, d, e, geschrieben}));")
         self.assertEqual(r, {"a": True, "b": False, "c": True, "d": True, "e": True, "geschrieben": 4})
+
+    @MIT_NODE
+    def test_fokus_bleibt_beim_neuzeichnen_am_gegenstueck(self):
+        """Der Fokus in #inhalt geht an das neu gezeichnete Gegenstück (Kennung oder Aktion), sonst an die Überschrift, im Hintergrund an keine."""
+        g = lesen("grundlage.js")
+        attrappe = """
+const CSS = {escape: s => String(s)}; const TEXTFELD = "textfeld";
+const gesucht = []; let fokus = [];
+const el = (extra = {}) => ({dataset: {}, id: "", classList: [], tagName: "DIV", focus() { if (!this.verborgen) { fokus.push(this.name); document.activeElement = this; } }, ...extra});
+const titel = el({name: "titel"}); const ziel = el({name: "ziel", matches: () => ziel.textfeld}), verborgen = el({name: "verborgen", verborgen: true});
+const inhalt2 = {contains: e => e && e.im, querySelectorAll: s => s === "#mehrfach" ? [1, 2] : [1], querySelector(s) { gesucht.push(s); return s === "#ok" || s === "button.prim.pl-neu" || s === '[data-klick="plan"][data-arg="[1]"]' ? ziel : s === "#leiste" ? verborgen : null; }};
+"""
+        lauf_ = lambda aktiv, hintergrund, vorher="": lauf(attrappe, funktion(g, "fokusMarke"), funktion(g, "fokusZurueck"),
+            f"const $ = s => s === '#titel' ? titel : inhalt2; const document = {{activeElement: {aktiv}}}; {vorher} const m = fokusMarke(inhalt2); fokusZurueck(inhalt2, m, {hintergrund});"
+            "console.log(JSON.stringify({m, fokus, gesucht}));")
+        self.assertEqual(lauf_("el({im: true, id: 'ok'})", "false")["fokus"], ["ziel"])                                 # Kennung
+        r = lauf_("el({im: true, dataset: {klick: 'plan', arg: '[1]'}})", "false")
+        self.assertEqual((r["m"], r["fokus"]), ('[data-klick="plan"][data-arg="[1]"]', ["ziel"]))                          # Aktion mit Wert
+        r = lauf_("el({im: true, tagName: 'BUTTON', classList: ['prim', 'pl-neu']})", "false")
+        self.assertEqual((r["m"], r["fokus"]), ("button.prim.pl-neu", ["ziel"]))                                           # nur Art und Klassen (Knopf ohne Kennung)
+        self.assertEqual(lauf_("el({im: true, id: 'mehrfach'})", "false")["m"], "")                                        # mehrdeutig: kein Ausdruck
+        self.assertEqual(lauf_("el({im: true, id: 'weg'})", "false")["fokus"], ["titel"])                                  # Gegenstück fehlt: Überschrift
+        self.assertEqual(lauf_("el({im: true, id: 'leiste'})", "false")["fokus"], ["titel"])                              # Gegenstück verborgen: Überschrift
+        self.assertEqual(lauf_("el({im: true, id: 'weg'})", "true")["fokus"], [])                                          # Hintergrund: nie Fokus nehmen
+        self.assertEqual(lauf_("el({im: true, id: 'ok'})", "true")["fokus"], ["ziel"])                                     # Hintergrund, Knopf: Fokus bleibt am Gegenstück
+        self.assertEqual(lauf_("el({im: true, id: 'ok'})", "true", "ziel.textfeld = true;")["fokus"], [])                  # Hintergrund, Textfeld: Einfügemarke ginge verloren, nichts anfassen
+        self.assertEqual(lauf_("el({im: true, id: 'ok'})", "false", "ziel.textfeld = true;")["fokus"], ["ziel"])          # bei Bedienung: Textfeld bekommt den Fokus
+        self.assertEqual(lauf_("el({im: true})", "false")["fokus"], ["titel"])                                             # Element ohne Kennung und Aktion: Überschrift
+        self.assertEqual(lauf_("el({im: false})", "false")["fokus"], [])                                                   # Fokus außerhalb von #inhalt
 
     def test_neu_zeichnen_nutzt_es(self):
         g = lesen("grundlage.js")

@@ -186,21 +186,44 @@ def bezuege_gemerkt(modul):
     return _BEZUEGE_GEMERKT[schluessel]
 
 
-def testklassen(modul):
-    """Testklassen einer Datei mit den Methoden, die einzeln laufen dürfen: Klassen auf oberster Ebene, die (auch über Klassen derselben Datei)
-    von einem TestCase erben. Einzeln nur bei Klassen direkt von TestCase ohne GEMEINSAMER_AUFBAU, sonst leer (geerbte Tests, geteilter Zustand)."""
+def klassen_der_datei(modul):
+    """Syntaxbaum einer Testdatei und ihre Klassen auf oberster Ebene -> (Baum, [ClassDef])."""
     with open(os.path.join(REPO, TESTORDNER, modul + ".py"), encoding="utf-8") as f:
         baum = ast.parse(f.read())
-    klassen = [k for k in baum.body if isinstance(k, ast.ClassDef)]
-    # Basisklassen aus anderen Testdateien (from tests.test_x import Basis) erben von TestCase; sonst fehlten ihre Erben beim Teilen
-    # auch ohne Paketnamen (from test_x import Basis), wie die meisten Testdateien importieren; Hilfsmodule (tests.speicherziel) liefern keine Tests
-    tests = {a.asname or a.name for k in baum.body if isinstance(k, ast.ImportFrom)
-             and (k.module or "").removeprefix(TESTORDNER + ".").startswith("test_") for a in k.names}
-    # ebenso Basisklassen über ein eingebundenes Testmodul (import test_x as ts; class K(ts.Basis)), sonst fehlte K beim Teilen
-    module = {a.asname or a.name for k in baum.body if isinstance(k, ast.Import) for a in k.names if a.name.startswith("test_")}
-    fremd = lambda b: isinstance(b, ast.Attribute) and isinstance(b.value, ast.Name) and b.value.id in module
+    return baum, [k for k in baum.body if isinstance(k, ast.ClassDef)]
+
+
+def ist_hilfsklasse(modul, klasse):
+    """Ob die Klasse in dieser Testdatei steht, dort aber von keinem TestCase erbt (etwa eine verstellbare Uhr). Fehlt die Datei oder reicht sie
+    die Klasse nur weiter, False: Lieber eine Klasse zu viel starten als einen Test auslassen."""
+    if not os.path.isfile(os.path.join(REPO, TESTORDNER, modul + ".py")):
+        return False
+    return any(k.name == klasse for k in klassen_der_datei(modul)[1]) and klasse not in testklassen(modul)
+
+
+def fremde_testbasen(baum, klassen):
+    """Basisklassen (Schreibweise wie in der Datei) aus anderen Testdateien, die von TestCase erben; sonst fehlten ihre Erben beim Teilen.
+    Hilfsmodule (tests.speicherziel) und Hilfsklassen anderer Testdateien liefern keine Tests."""
+    # mit und ohne Paketnamen (from tests.test_x import Basis, from test_x import Basis), wie die meisten Testdateien importieren
+    herkunft = {a.asname or a.name: (k.module.removeprefix(TESTORDNER + "."), a.name) for k in baum.body if isinstance(k, ast.ImportFrom)
+                and (k.module or "").removeprefix(TESTORDNER + ".").startswith(TEST_PRAEFIX) for a in k.names}
+    # ebenso über ein eingebundenes Testmodul (import test_x as ts oder from tests import test_x as ts; class K(ts.Basis))
+    module = {a.asname or a.name: a.name for k in baum.body if isinstance(k, ast.Import) or isinstance(k, ast.ImportFrom) and k.module == TESTORDNER
+              for a in k.names if a.name.startswith(TEST_PRAEFIX)}
+    for b in (b for k in klassen for b in k.bases if isinstance(b, ast.Attribute) and isinstance(b.value, ast.Name) and b.value.id in module):
+        herkunft[ast.unparse(b)] = (module[b.value.id], b.attr)
+    basen = {ast.unparse(b) for k in klassen for b in k.bases}
+    return {b for b in basen & herkunft.keys() if not ist_hilfsklasse(*herkunft[b])}
+
+
+def testklassen(modul):
+    """Testklassen einer Datei mit den Methoden, die einzeln laufen dürfen: Klassen auf oberster Ebene, die (auch über Klassen derselben oder
+    einer anderen Testdatei) von einem TestCase erben. Einzeln nur bei Klassen direkt von TestCase ohne GEMEINSAMER_AUFBAU, sonst leer
+    (geerbte Tests, geteilter Zustand)."""
+    baum, klassen = klassen_der_datei(modul)
+    tests = fremde_testbasen(baum, klassen)
     while True:
-        neu = {k.name for k in klassen if any(ast.unparse(b).endswith(TESTCASE) or ast.unparse(b) in tests or fremd(b) for b in k.bases)} - tests
+        neu = {k.name for k in klassen if any(ast.unparse(b).endswith(TESTCASE) or ast.unparse(b) in tests for b in k.bases)} - tests
         if not neu:
             return {k.name: einzeln_startbar(k) for k in klassen if k.name in tests}
         tests |= neu

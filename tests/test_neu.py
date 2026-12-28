@@ -750,6 +750,31 @@ class KrankOhneAttest(unittest.TestCase):
         self.assertFalse(any(e.get("hinweis") for e in k["liste"]))
         self.assertEqual(bericht.steuer(db, 2033)["krank_zeitraeume"][0]["attest_text"], bericht.ATTEST_TEILWEISE.format(mit=1, alle=5))
 
+    def attest_zahlen(self, db, j):
+        """(mit Attest, ohne Attest) eines Jahres; prüft, dass Seite Krank, Kennzahl der Übersicht und Zeiträume dieselbe Zahl nennen."""
+        k, s = bericht.krank(db, j), bericht.steuer(db, j)
+        self.assertEqual((k["attest"], s["krank_attest"]), (sum(z["attest_tage"] for z in s["krank_zeitraeume"]),) * 2)
+        return k["attest"], k["ohne_attest"]
+
+    def test_abgabedatum_an_der_art_krank_zaehlt_als_attest(self):
+        """Fund 27.12.2026: Art „Krank“ mit Abgabedatum zeigte „mit Attest 0“, die Tabelle der Übersicht aber „1 von 5 Tagen“."""
+        db = frisch()
+        for t in range(2, 7):                                      # Mo bis Fr
+            db.tag_setzen(date(2026, 11, t), 0, 0, "krank", "", attest="2026-11-05" if t == 5 else "")
+        self.assertEqual(self.attest_zahlen(db, 2026), (1, 4))
+        self.assertIn(["davon mit Attest", 1], [list(z) for z in bericht.uebersicht_zeilen(bericht.steuer(db, 2026))])
+
+    def test_abgabedatum_zaehlt_nur_an_kranktagen_des_jahres(self):
+        """Grenzfälle: Jahreswechsel je Jahr getrennt, freier Tag der Teilzeit und „Krank im Dienst“ zählen auch mit Abgabedatum nicht."""
+        db = frisch()
+        db.abschnitt_speichern(Abschnitt(date(2032, 1, 1), date(2032, 1, 31), 32.0, "teilzeit", "Mo,Di,Mi,Do"))
+        db.tag_setzen(date(2031, 12, 30), 0, 0, "krank", "", attest="2031-12-30")      # Di
+        db.tag_setzen(date(2032, 1, 2), 0, 0, "krank", "", attest="2032-01-02")        # Fr, frei laut Abschnitt
+        db.tag_setzen(date(2032, 1, 5), 0, 0, "krank", "")                             # Mo
+        db.tag_setzen(date(2032, 1, 7), 0, 0, "krank_dienst", "", attest="2032-01-07")
+        self.assertEqual(self.attest_zahlen(db, 2031), (1, 0))
+        self.assertEqual(self.attest_zahlen(db, 2032), (0, 1))
+
 
 class Fasching(unittest.TestCase):
     """Prüft, dass der Faschingsdienstag ein halbes Soll hat."""

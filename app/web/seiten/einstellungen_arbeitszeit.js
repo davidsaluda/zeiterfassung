@@ -26,8 +26,9 @@ const DIENST_FEHLER_FELD = [["Frist", "#dv-frist"], ["Rest nach", "#dv-ansparen"
 const FEIERTAG_FEHLER_FELD = [["Bitte ein Datum", "#ft-datum"], ["Am ", "#ft-datum"], ["Eigene Feiertage: Name", "#ft-name"], ["Eigene Feiertage", "#ft-datum"]];
 // Kurztext der HO-Regel (Grenze in Prozent oder Modus).
 const hoText = w => !w.ho_modus || w.ho_modus === "grenze" ? `${w.ho_grenze} % HO` : HO_MODI[w.ho_modus];
-// 0 % = kein Homeoffice, 100 % = ohne Grenze. Gespeichert wird immer eine Grenze von 1 bis 100: Ältere Fassungen kennen nur diese und verwürfen sonst beim Sync alle Regeln.
+// 0 % = kein Homeoffice, 100 % = ohne Grenze (ein leeres Feld gilt nicht als 0). Gespeichert wird immer eine Grenze von 1 bis 100: Ältere Fassungen kennen nur diese und verwürfen sonst beim Sync alle Regeln.
 function hoRegel(modus, grenze) {
+  if (modus === "grenze" && grenze === "") return {ho_modus: modus, ho_grenze: grenze};   // leer ist keine 0: der Dienst nennt das Feld, das Homeoffice bleibt an
   if (modus === "grenze" && grenze <= 0) modus = "kein";
   else if (modus === "grenze" && grenze >= 100) modus = "ohne";
   return {ho_modus: modus, ho_grenze: Math.min(100, Math.max(1, Math.round(grenze) || KONFIG.ho_grenze))};
@@ -124,10 +125,12 @@ const gueltigkeitZeile = (x, i, v) => `<div class="zeile"><span>${x.ab === "0001
 // Karte „Regeln“ in eingeklappten Gruppen mit Kurzwerten (U7), darunter wann die Änderung gilt und die angeheftete Leiste „Regeln speichern“, die erst
 // bei einer Änderung erscheint (regelnGeaendert); dazu je mit eigenem Speichern die Karten Dienstverhältnis, Kind krank und Übernahme der Gleitzeit
 // sowie die Liste der Gültigkeiten; u: Urlaub des Jahres (Dienstverhältnis, Kind krank); kj: Kappung des gewählten Jahres (GET /api/kappung/<J>).
+// Nebenwirkung: merkt den Tag des Zeichnens in regelnTag (Vergleich beim Speichern: ist über Nacht ein neuer Tag, fragt regelnSpeichern nach, REGELN_NEUER_TAG).
 function regelnKarte(kf, u, kj) {
   const k = KONFIG, v = kf.versionen;
   window.konfigStandard = kf.standard;
-  const heuteIso = datumZuIso(new Date());
+  const heuteIso = datumZuIso(wanduhr());
+  regelnTag = heuteIso;
   return `<div class="card" id="regeln-karte"><h2>Regeln</h2>
     ${arbeitszeitGruppe(k)}${homeofficeGruppe(k)}${urlaubGruppe(k)}${regelnGruppe("Kappung der Gleitzeit", kappungKurz(k), kappungTeil(k), md("gleitzeit"))}${pauseGruppe(k)}${hinweiseGruppe(k)}
     <label id="r-modus-name">Wann soll die Änderung gelten?</label>
@@ -160,12 +163,14 @@ function kappzeitTeil(k) {
   return `<h3 class="unter" id="kappzeit-regeln">Regelarbeitszeit und Tagesgrenze</h3>
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
     <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" data-zeit="uhr" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" data-zeit="uhr" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
-    <div${md("stempel")}><div data-modul="gehen_vergessen"><div class="zeile"><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
+    <div${md("stempel")}><div data-modul="gehen_vergessen"><div class="zeile"><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}" data-wechsel="alarmRechtZeigen"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
     <label for="r-gm">Gehen vergessen nach (Stunden)</label><input id="r-gm" data-zeit="stunden" inputmode="numeric" placeholder="09:55" value="${esc(hhmm(k.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE))}">
-      <p class="hinweis">So lange darf die Stempeluhr laufen, bevor die App „Gehen vergessen?“ fragt (ab Werk 09:55). Liegt die Dauer unter 10:00, fragt sie nach 10:00 ein letztes Mal. Nach „Später“ fragt sie für diese Uhr nicht mehr; unter „Zu tun“ steht der Hinweis ab dieser Dauer, spätestens ab Mitternacht. Seit einem früheren Tag fragt sie immer. Ganz abschalten: Modul „Gehen vergessen?“.</p></div></div>
+      <p class="hinweis">So lange darf die Stempeluhr laufen, bevor die App „Gehen vergessen?“ fragt (ab Werk 09:55). Liegt die Dauer unter 10:00, fragt sie nach 10:00 ein letztes Mal. Nach „Später“ fragt sie für diese Uhr nicht mehr; unter „Zu tun“ steht der Hinweis ab dieser Dauer, spätestens ab Mitternacht. Seit einem früheren Tag fragt sie immer. Ganz abschalten: Modul „Gehen vergessen?“.</p><div id="alarm-recht-zeile"${k.gehen_hinweis_regelzeit !== false ? "" : " hidden"}>${alarmRechtHinweis()}</div></div></div>
     <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
     <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || TAGESGRENZE_VORGABE)}">`;
 }
+// Schalter „An Gehen erinnern“ umgelegt: Hinweis auf das Recht für genaue Alarme sofort ein- oder ausblenden.
+function alarmRechtZeigen(an) { $("#alarm-recht-zeile").hidden = !an; }
 const GEHEN_HINWEIS_VORGABE = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
 // Hinweis unter „Stempeluhr über Mitternacht erlauben“ (Entscheidung des Entwicklers vom 26.11.2026): mit Regelarbeitszeit kappt die App auch nachts ab deren Ende.
@@ -190,14 +195,14 @@ function kappzeitFelder(s) {
 // Werte des Formulars „Regeln“ für PUT /konfig und die Vorschau.
 function regelnFormWerte() {
   const fa = $("#r-fa").value.trim();
-  return {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: +$("#r-ut").value, zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: +$("#r-zt").value, elternzeit_kuerzen: $("#r-ek").checked,
+  return {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: zahlFeld("#r-ut"), zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: zahlFeld("#r-zt"), elternzeit_kuerzen: $("#r-ek").checked,
     wochenstunden: $("#r-ws").value, arbeitstage: [...document.querySelectorAll("#r-tage input:checked")].map(e => e.value).join(","),
-    fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, +$("#r-ho").value), gleittage_max: +$("#r-gt").value, familientage_max: +$("#r-ft").value,
-    ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: +$("#r-zs").value, zutun_saldo_grenze: +$("#r-zg").value, zutun_saldo_minus: +$("#r-zm").value, stempel_mitternacht: $("#r-sm").checked,
+    fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, zahlFeld("#r-ho")), gleittage_max: zahlFeld("#r-gt"), familientage_max: zahlFeld("#r-ft"),
+    ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: zahlFeld("#r-zs"), zutun_saldo_grenze: zahlFeld("#r-zg"), zutun_saldo_minus: zahlFeld("#r-zm"), stempel_mitternacht: $("#r-sm").checked,
     pausen: [0, 1, 2, 3].filter(i => $(`#r-pa${i}`)).map(i => [stundenNorm($(`#r-pa${i}`).value), dauerNorm($(`#r-pp${i}`).value)]).filter(([a, b]) => a || b)};
 }
 // Ändert das Speichern vergangene Tage (U15)? Bei „Rückwirkend“ und bei einem Datum vor heute.
-const regelnRueckwirkend = (modus, ab) => modus === "rueckwirkend" || (modus === "ab_datum" && ab < datumZuIso(new Date()));
+const regelnRueckwirkend = (modus, ab) => modus === "rueckwirkend" || (modus === "ab_datum" && ab < datumZuIso(wanduhr()));
 // Text der Rückfrage mit den Zahlen der Vorschau v (Tage mit anderem Gleitzeit-Saldo, Änderung des Gleitzeit-Kontos).
 function regelnFolgeText(koerper, v) {
   const ab = koerper.modus === "rueckwirkend" ? "rückwirkend für alle Zeiträume" : `ab ${de(koerper.ab)}`;
@@ -210,10 +215,15 @@ async function regelnFolgeFragen(koerper) {
   const v = await api("POST", "/konfig/vorschau", koerper);
   return frage(regelnFolgeText(koerper, v), "Regeln rückwirkend speichern");
 }
+// Tag, an dem die Karte „Regeln“ gezeichnet wurde: Bleibt das Formular über Mitternacht offen, zeigt es noch die Werte dieses Tages.
+let regelnTag = "";
+const REGELN_NEUER_TAG = "Neuer Tag seit dem Öffnen\n\nHeute können andere Regeln gelten als beim Öffnen. „Ab heute“ ersetzt sie durch die Werte hier. Deine Eingaben bleiben stehen, wenn du abbrichst.";
 // Speichert die Regeln (für alle Jahre, ab heute oder ab einem Datum) beim Server und zeichnet neu; ändert das vergangene Tage, fragt es vorher (U15).
+// „Ab heute“ nach Mitternacht fragt ebenfalls: Eine Regel, die heute beginnt, würde sonst durch die alten Werte des Formulars aufgehoben.
 async function regelnSpeichern() {
   const modus = document.querySelector("input[name=r-modus]:checked").value;
   try {
+    if (modus === "ab_heute" && regelnTag && regelnTag !== datumZuIso(wanduhr()) && !(await frage(REGELN_NEUER_TAG, "Trotzdem speichern"))) return;
     const koerper = {modus, ab: modus === "ab_datum" ? $("#r-ab").value : "", werte: regelnFormWerte()};
     if (regelnRueckwirkend(modus, koerper.ab) && !(await regelnFolgeFragen(koerper))) return;
     const r = await api("PUT", "/konfig", koerper);
@@ -256,7 +266,7 @@ const KIND_KRANK_EIGEN = "eigen";                                // wie konfig.K
 const kindKrankText = (u, tage = u.kind_krank_max, offen = false) => `Gilt ${u.jahr}: ${anzahl(tage, "Tag", "Tage")} „Kind krank“${offen ? " (noch nicht gespeichert)" : ""}. Die Vorgabe folgt dem Gesetz des Jahres; beim eigenen Wert gilt die Zahl daneben.`;
 // Zieht den Satz unter der Wahl nach Vorgabe und Zahl im Formular nach (Text, kein HTML).
 function kindKrankSatz() {
-  const u = feiertagDaten.u, dienst = $("#kk-dienst").value, tage = +$("#kk-max").value;
+  const u = feiertagDaten.u, dienst = $("#kk-dienst").value, eingabe = zahlFeld("#kk-max"), tage = eingabe === "" ? u.kind_krank_max : eingabe;   // leeres Feld: Satz bleibt beim Gespeicherten
   $("#kk-gilt").textContent = kindKrankText(u, tage, dienst !== u.kind_krank_dienst || tage !== u.kind_krank_max);
 }
 // Wechsel der Vorgabe: Das Feld zeigt die Tage der Vorgabe im gewählten Jahr (GET /api/urlaub/<J>, Feld kind_krank_vorgaben); „Eigener Wert“ lässt die Zahl stehen.
@@ -270,7 +280,7 @@ function kindKrankZahl() { $("#kk-dienst").value = KIND_KRANK_EIGEN; kindKrankSa
 // Speichert Dienstverhältnis und eigenen Wert ab dem 1.1. des gewählten Jahres für alle folgenden Versionen; bei einem Fehler bleiben die Eingaben.
 async function kindKrankSpeichern() {
   try {
-    KONFIG = (await api("PUT", "/konfig", {modus: "ab_datum_folgend", ab: `${jahr}-01-01`, werte: {kind_krank_dienst: $("#kk-dienst").value, kind_krank_max: +$("#kk-max").value}})).werte;
+    KONFIG = (await api("PUT", "/konfig", {modus: "ab_datum_folgend", ab: `${jahr}-01-01`, werte: {kind_krank_dienst: $("#kk-dienst").value, kind_krank_max: zahlFeld("#kk-max")}})).werte;
     toast(`Kind krank ab ${jahr} gespeichert.`); seitenCacheLeeren(); zeigen();
   } catch (e) { formFehler($("#kk-fehler"), e.message, {felder: KIND_KRANK_FEHLER_FELD}); }
 }
@@ -319,7 +329,9 @@ function uebernahmeKarte(kj) {
       <div class="knoepfe"><button type="button" class="prim" id="kp-speichern">Übernahme ${jahr} speichern</button></div></div>`;
 }
 // Felder der Regel für PUT /konfig (Grenze in ganzen Minuten).
-const kappungWerte = () => ({gleitzeit_kappung: $("#r-kp").value, kappung_stichtag: kappungStichtag($("#r-ks").value), kappung_grenze_min: Math.round(+$("#r-kg").value * 60), kappung_ab_jahr: +$("#r-ka").value});
+// Stunden aus einem Zahlenfeld in Minuten; ein leeres oder unlesbares Feld bleibt, wie es ist.
+const stundenInMinuten = h => typeof h === "number" ? Math.round(h * 60) : h;
+const kappungWerte = () => ({gleitzeit_kappung: $("#r-kp").value, kappung_stichtag: kappungStichtag($("#r-ks").value), kappung_grenze_min: stundenInMinuten(zahlFeld("#r-kg")), kappung_ab_jahr: zahlFeld("#r-ka")});
 // Trägt die Regel aus der Voreinstellung s in die Felder ein.
 function kappungFelder(s) { $("#r-kp").value = s.gleitzeit_kappung; $("#r-ks").value = kappungTag(s.kappung_stichtag); $("#r-kg").value = Math.round(s.kappung_grenze_min / 60); $("#r-ka").value = s.kappung_ab_jahr; }
 // Speichert die genehmigte Übernahme des gewählten Jahres; leer = 0. Bei einem Fehler bleibt die Eingabe.
@@ -427,16 +439,16 @@ function feiertageKarte(liste) {
 async function feiertageRegelSetzen(werte) {
   KONFIG = (await api("PUT", "/konfig", {modus: "ab_datum_folgend", ab: `${jahr}-01-01`, werte})).werte;
 }
-// Schreibt die einmaligen freien Tage des Jahres: Jahr, geltender Anspruch und die volle Liste, weil PUT /api/urlaub das ganze Jahr schreibt.
+// Schreibt die einmaligen freien Tage des Jahres: nur Jahr und volle Liste. Der Anspruch geht nicht mit, sonst überschriebe ein alter Stand der Seite den gespeicherten.
 // Vorhandene Tage gehen als Datum mit, so behält der Server ihre Namen. Fehler wirft weiter.
 async function einmaligSetzen(liste) {
   const u = feiertagDaten.u;
-  await api("PUT", "/urlaub", {jahr: u.jahr, anspruch: u.erholung, eigene_frei: liste});
+  await api("PUT", "/urlaub", {jahr: u.jahr, eigene_frei: liste});
 }
 // Führt eine Änderung der Feiertage aus und zeichnet neu; bei einem Fehler steht die Meldung in der Karte und die Eingaben bleiben.
 async function feiertagAendern(schritt, text) {
   try { await schritt(); toast(text); seitenCacheLeeren(); zeigen(); }
-  catch (e) { $("#ft-fehler").innerHTML = meldung(e.message); }
+  catch (e) { kastenFehler($("#ft-fehler"), e.message); }
 }
 // Legt einen eigenen Feiertag an (nur in diesem Jahr oder jedes Jahr); ein Tag, der schon frei ist, wird abgelehnt.
 async function feiertagAnlegen() {

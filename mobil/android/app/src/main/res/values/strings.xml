@@ -9,7 +9,9 @@
     <string name="ordner_verbunden">Ordner verbunden</string>
     <string name="ordner_fehler">Dieser Ordner kann nicht dauerhaft verbunden werden. Bitte einen anderen wählen.</string>
     <string name="kein_browser">Kein Browser gefunden. Die Seite lässt sich auf diesem Gerät nicht öffnen.</string>
+    <string name="keine_dateiauswahl">Keine Dateiauswahl gefunden. Bitte die Dateien-App des Geräts einschalten.</string>
     <string name="kein_kalender">Keine Kalender-App gefunden. Bitte „Kalender (.ics)“ wählen und die Datei speichern.</string>
+    <string name="kurzbefehl_zu_alt">Nichts gebucht: Der Tipp ist zu lange her. Bitte noch einmal tippen.</string>
     <!-- Kurzbefehle am App-Symbol (res/xml/shortcuts.xml); der kurze Text hat höchstens 10 Zeichen. -->
     <string name="kurzbefehl_kommen_ho">Kommen Homeoffice</string>
     <string name="kurzbefehl_kommen_ho_kurz">Homeoffice</string>
@@ -26,10 +28,19 @@
     <string name="widget_ort_ho">HO</string>
     <string name="widget_ort_dst">Büro</string>
     <string name="widget_seit">%1$s seit %2$s</string>
-    <string name="widget_dauer_name">Läuft seit %1$s Stunden</string>
     <!-- %1$s ist die Uhrzeit (von einem anderen Tag mit Datum), gerechnet von der Seite (Pause der Stempeluhr, soll_erreicht_um von GET /api/stempel). -->
     <string name="widget_pause_seit">Pause seit %1$s</string>
+    <!-- Feste Beschriftung der Dauer für TalkBack; die Zahl steht nie darin (sie wäre im Sparmodus sofort veraltet). -->
+    <string name="widget_dauer_beschriftung">Dauer</string>
     <string name="widget_soll">Soll um %1$s</string>
+    <string name="widget_kopf">Zeiterfassung</string>
+    <string name="widget_zustand_laeuft">läuft</string>
+    <string name="widget_zustand_pause">Pause</string>
+    <string name="widget_zustand_aus"></string>
+    <string name="widget_fuss_soll">Soll %1$s</string>
+    <string name="widget_fuss_erreicht">erreicht um %1$s</string>
+    <string name="widget_fuss_ist">Heute %1$s von %2$s</string>
+    <string name="widget_fuss_frei">Kein Arbeitstag</string>
     <!-- Benachrichtigung, solange die Uhr läuft (Uhrmeldung.java): eigener, leiser Kanal. -->
     <string name="uhrmeldung_kanal">Stempeluhr läuft</string>
     <!-- Hinweis, wenn der Sync eine auf einem anderen Gerät gestartete Uhr übernimmt (Uhrmeldung.fremd): %1$s Beginn hh:mm, %2$s Name des Geräts. -->

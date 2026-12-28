@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Nur damit die Erinnerung „Gehen vergessen?“ nach einem Neustart des Geräts wieder geplant ist (Erinnerung.neuPlanen); kein Netz, keine Daten. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Nur damit die Erinnerung „Gehen vergessen?“ auch bei tief schlafendem Gerät pünktlich kommt (Entscheidung des Entwicklers 27.12.2026). Die Person erlaubt es selbst
+         unter „Alarme und Erinnerungen“; die App fragt nie von selbst. Ohne Erlaubnis bleibt es bei den zwei ungenauen Alarmen. Das Recht für Wecker- und Kalender-Apps nimmt die App nicht. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Selbst-Update (Auftrag 08.12.2026): Die App übergibt die geprüfte APK des neuesten Release an Android (Update.java). Einmal muss die Person
          „Unbekannte Apps installieren“ erlauben. Ab Android 12 ohne Rückfrage nur mit dem zweiten Recht (Beleg doku/update-beleg-0812), darunter fragt Android jedes Mal. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -64,13 +67,14 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
         </receiver>
-        <!-- Erinnerung „Gehen vergessen?“: nicht exportiert, nur der eigene Alarm und das System (Neustart, neue Version) erreichen sie; kein exakter Alarm. -->
+        <!-- Erinnerung „Gehen vergessen?“: nicht exportiert, nur der eigene Alarm und das System (Neustart, neue Version, erteiltes Recht für genaue Alarme) erreichen sie. -->
         <receiver
             android:name=".Erinnerung"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
         <!-- Ergebnis der Update-Installation: nicht exportiert, nur der eigene PendingIntent des PackageInstallers erreicht ihn. -->

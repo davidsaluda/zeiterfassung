@@ -444,7 +444,7 @@ class UpdateOberflaeche(unittest.TestCase):
 
     def test_zu_tun_ohne_automatik_ohne_erlaubnis_zeile(self):
         """Nachbessern Runde 4: Auch die Zeile unter „Zu tun“ nur bei eingeschalteter Automatik; der Server liefert dafür auto an den Update-Einträgen."""
-        self.assertIn('liste.some(e => "version" in e && e.auto !== false) || !updateErlaubnisFehlt()', self.start)
+        self.assertIn('liste.some(zutunMitVersion) || !updateErlaubnisFehlt()', self.start)
 
 
 class ZuTunUpdateAuto(unittest.TestCase):
@@ -516,7 +516,7 @@ class FundWolkeFremdEntfernt(unittest.TestCase):
 
     def test_fremde_lokal_entfernt_wird_im_ordner_geloescht(self):
         bedingung = ('else if (SYNC_DATEI.matcher(name).matches() && !hier.containsKey(name)'
-                     ' && e.getValue()[1].equals(merker.getString("ab:" + name, null)))')    # Sicherungen anderer Geräte bleiben unberührt
+                     ' && unveraendert(e.getValue()[1], merker.getString("ab:" + name, null)))')    # Sicherungen anderer Geräte bleiben unberührt
         self.assertIn(bedingung, self.rumpf)
         zweig = self.rumpf[self.rumpf.index(bedingung) + len(bedingung):]
         self.assertLess(zweig.index("DocumentsContract.deleteDocument(r, quelle)"), zweig.index("else if"))

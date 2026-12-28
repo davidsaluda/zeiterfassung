@@ -426,8 +426,10 @@ class Handler(SitzungenSeiten, PersonenSeiten, MailSeiten, BetriebSeiten, Weiter
         geraet = not person and self._bearer() is not None and self._ablage_weg()     # eine gültige Sitzung gewinnt, der Schlüssel zählt dann nicht
         if geraet:
             person = self.pf.geraet_person(self._bearer())
-        laenge = self._laenge(MAX_BODY if person else OHNE_SITZUNG_MAX)
+        laenge = self._laenge(MAX_BODY)
         gross = laenge > OHNE_SITZUNG_MAX
+        if gross and not person:
+            self._gross_ablehnen(geraet)
         if gross and not self.pf.gross.acquire(timeout=GROSS_WARTEN):
             self._verwerfen(laenge)
             raise Eingabefehler(TEXT_BESCHAEFTIGT, 503)
@@ -446,6 +448,17 @@ class Handler(SitzungenSeiten, PersonenSeiten, MailSeiten, BetriebSeiten, Weiter
         finally:
             if gross:
                 self.pf.gross.release()
+
+    def _gross_ablehnen(self, geraet: bool) -> None:
+        """Großer Körper ohne gültige Sitzung und ohne gültigen Schlüssel: immer Eingabefehler, bevor etwas vom Körper gelesen ist. Auf Wegen der
+        App 401 wie bei kleinen Anfragen (sonst hieße es beim Wiederherstellen nach Ablauf der Sitzung „zu groß“ statt „neu anmelden“), sonst 413."""
+        if geraet:
+            self._geraet_weiterleiten(None)
+        self._host_pruefen()
+        if self.path.startswith("/api/"):
+            raise Eingabefehler(TEXT_KEINE_SITZUNG, 401)
+        raise Eingabefehler(TEXT_ZU_GROSS, 413)
+
     def _host_pruefen(self) -> None:
         """Gegen DNS-Rebinding, wie der Dienst der App: Mit HO_HOSTS gilt nur die Liste, ohne Liste nur IP-Adressen und localhost. Sonst 421."""
         host = (self.headers.get("Host") or "").strip().lower()

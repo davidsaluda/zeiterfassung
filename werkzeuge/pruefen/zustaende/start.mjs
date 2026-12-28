@@ -156,6 +156,8 @@ export const LEER_SICHERUNG = [
   ["start/sicherung-gelb", "start", SICHERUNG_KARTE("gelb"), {vorher: NIE_GESICHERT(61)}],
   ["start/sicherung-rot", "start", SICHERUNG_KARTE("rot"), {vorher: NIE_GESICHERT(181)}],
 ];
+const STATUSLEISTE_PX = 24;   // Höhe der Statusleiste eines Tablets bei 160 dpi (Android: 24 dp), die die Hülle als --rand-oben meldet
+const TABLEISTE_SCHMAL_PX = 260;   // px: schmaler als der Inhalt der Tableiste bei Schrift 200 % (am Gerät 411 dp, Kurznamen reichen dort nicht)
 export const LEER_LEISTE = [
   // Plan 09.12.2026 (D15, Skizze Main): Seitenleiste so breit wie das Token --leiste-breite (ganze Pixel), Logo in einer Flucht mit den Symbolen der
   // Navigation (Fund 8), Linie über „Daten“ (Untergruppe Daten, Einstellungen, Hilfe), mit Abmelden kein zweites Symbol
@@ -167,6 +169,24 @@ export const LEER_LEISTE = [
     if (getComputedStyle(s.querySelector('[data-t="daten"]'), "::before").height !== "1px") throw new Error("Keine Linie über „Daten“");
     if (document.querySelector("#abmelden-knopf").offsetWidth) throw new Error("Abmelden doppelt: Symbol im Kopf und Eintrag in der Leiste");`,
     {leiste: true, nur: "web", vorher: EINGERICHTET}],
+  // Durchgang 10b Android: Tablet quer (Design web) mit Statusleiste: die Hülle gibt --rand-oben an die Seite; Logo und Name der Seitenleiste dürfen
+  // nicht unter der Statusleiste (Uhr, Symbole) liegen
+  ["start/seitenleiste-statusleiste", "start", `if (innerWidth < 700) return "entfaellt"; document.documentElement.style.setProperty("--rand-oben", "${STATUSLEISTE_PX}px"); await __ruhig();
+    const logo = document.querySelector("#seite .marke img").getBoundingClientRect();
+    if (logo.top < ${STATUSLEISTE_PX}) throw new Error(\`Logo der Seitenleiste bei \${logo.top} px, die Statusleiste reicht bis ${STATUSLEISTE_PX} px\`);`,
+    {leiste: true, nur: "web", vorher: EINGERICHTET}],
+  // Durchgang 10b Android (Nacharbeit): Schrift 200 % am Handy (am Gerät 411 dp; __schrift bildet die Breite am Gerät nicht ganz nach, darum eine schmale Leiste): die Tableiste passt in die Breite (zu breit: nur Symbole, der Name bleibt
+  // für den Screenreader), und die Uhrzeit im Band der laufenden Uhr bricht nicht mitten in der Zahl
+  ["start/tableiste-schrift-200", "start", `${STEMPEL_START} await __ruhig(); await __schriftRuhig(2); document.querySelector("#nav").style.maxWidth = "${TABLEISTE_SCHMAL_PX}px"; await __ruhig(); navAnpassen(); await __ruhig();
+    const n = document.querySelector("#nav"), links = [...n.querySelectorAll("a")].filter(a => a.offsetParent);
+    if (n.scrollWidth > n.clientWidth + 1) throw new Error("Tableiste " + n.scrollWidth + " px in " + n.clientWidth + " px");
+    for (const a of links) { const r = a.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5) throw new Error("Eintrag ragt über den Rand: " + a.dataset.t);
+      if (r.width < 44 || r.height < 44) throw new Error("Tippfläche unter 44 px: " + a.dataset.t + " " + Math.round(r.width) + "x" + Math.round(r.height));
+      if (!a.getAttribute("aria-label") && !a.innerText.trim()) throw new Error("Eintrag ohne Namen: " + a.dataset.t); }
+    const s = document.querySelector("#b-korrektur span").firstChild, uhrzeit = s.textContent.slice(-5), v = document.createRange();
+    v.setStart(s, s.length - uhrzeit.length); v.setEnd(s, s.length);
+    if (new Set([...v.getClientRects()].map(r => Math.round(r.top))).size > 1) throw new Error("Uhrzeit im Band bricht mitten in der Zahl: " + uhrzeit);`,
+    {nur: "handy", kombi: /^handy-(390|430)-(dunkel|hell)$/}],   // über 375 px gilt der Kurzname nicht mehr (411 dp am Gerät)
   // Seitenleiste am Rechner mit allen Einträgen (auch „Person“ hinter dem Anmeldedienst) passt ohne Rollen ins Fenster; Befund, wenn sie rollt oder die Schrift unter 12 px fällt
   ["leiste/passt", "start", `if (innerWidth < 700) return "entfaellt"; abmeldenKnopf("Anna%20Beispiel"); await __ruhig();
     const s = document.querySelector("#seite"), klein = [...s.querySelectorAll("a, .gruppe, button")].filter(e => e.offsetParent && parseFloat(getComputedStyle(e).fontSize) < 12);
@@ -861,6 +881,14 @@ export const DEMO_PLUS = [
     if (document.querySelector("#gv-ende").value !== "16:00") throw new Error("Gehen um nicht vorbelegt");
     if (!document.querySelector("#blatt-inh").contains(document.activeElement)) throw new Error("Fokus nicht im Blatt");
     const r = document.querySelectorAll("#blatt-inh .knoepfe"); if (r.length !== 1 || [...r[0].children].map(b => b.id).join() !== "gv-buchen,gv-mehr,gv-spaeter") throw new Error("Knöpfe nicht in einer Reihe: buchen, mehr, später");`, {fokus: true}],
+  // Beginn an einem künftigen Tag (Uhr von einem Gerät mit falschem Datum, 26.12.2026): Das Blatt verweist auf den Beginn, ohne „Gehen vergessen?“ und „Pause“.
+  ["start/stempel-beginn-kuenftig", "start", `const g = new Date(heute); g.setDate(g.getDate() + 1); const t = iso(g.getFullYear(), g.getMonth() + 1, g.getDate());
+    stempelDaten = {laeuft: true, art: "ho", start: t + "T08:00:00", start_text: "08:00", start_datum: t, sekunden: 0, heute: {}, live: [], t0: Date.now()}; stempelAnzeige();
+    if (gehenVergessen()) throw new Error("Gehen vergessen? bei einem Beginn in der Zukunft");
+    await stempelBlatt(); await __ruhig();
+    const blatt = document.querySelector("#blatt-inh"), knoepfe = [...blatt.querySelectorAll(".knoepfe button")].map(b => b.textContent).join();
+    if (!blatt.innerText.includes("also in der Zukunft") || blatt.innerText.includes("vergessen?")) throw new Error("Hinweis auf den Beginn fehlt");
+    if (knoepfe !== "Gehen,Beginn korrigieren") throw new Error("Knöpfe: " + knoepfe);`],
   // „Später“ bei der ersten Frage (09:55) gilt für die ganze Uhr (24.12.2026): Blatt zu, um 10:00 keine zweite Frage; Bild: Live-Stand ohne Blatt.
   ["start/gehen-vergessen-spaeter", "start", `const t = iso(heute.getFullYear(), heute.getMonth() + 1, heute.getDate()), zehn = STEMPEL_VERGESSEN_S;
     const uhr = {laeuft: true, art: "ho", start: t + "T07:30:00", start_text: "07:30", start_datum: t, heute: {}, live: []};

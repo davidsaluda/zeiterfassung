@@ -254,7 +254,7 @@ def web(programm: str) -> dict:
         " if (FEHLER) throw FEHLER; return ANTWORT; }",
         *[z for z in js.splitlines() if z.startswith(("const syncOk", "const FEHLER_SPEICHER", "const WIEDERHOLEN_KENNUNG"))],
         block(js, "function wiederholer("), *[z for z in js.splitlines() if z.startswith("const githubNochmal")],
-        block(js, "async function githubSync("),
+        block(js, "async function githubSync("), "let GITHUB_AUTO = null, AUSSTEHEND = false;", block(js, "function githubAutomatisch("),
         programm])
     lauf = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8")
     if lauf.returncode:

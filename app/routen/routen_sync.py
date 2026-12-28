@@ -10,7 +10,7 @@ import re
 import time
 
 from daten import demo
-from daten import konfig
+from daten import konfig, protokoll
 from daten import sync
 from daten import wecker
 from routen import anschluesse
@@ -160,12 +160,14 @@ class SyncRouten:
                     sync.entscheiden(self.db, _text(b.get("art"), "Art"), _text(b.get("schluessel"), "Schlüssel"), b.get("wahl"))
             else:
                 raise Fehler("Nicht gefunden", 404)
-        except OSError:
-            raise Fehler(sicherung.ZIEL_WEG, 503)
+        except OSError as e:                                  # Ziel weg oder Speicher des Geräts voll (ziel_fehler unterscheidet sie)
+            protokoll.melden(f"sync {type(e).__name__}", f"Synchronisieren {p}: {protokoll.fehler_text(e)}")
+            raise Fehler(sicherung.ziel_fehler(e), 503)
         except konfig.Meldung as e:                           # SicherungFehler, SyncFehler; andere ValueError: allgemeine Meldung (server)
             wiederholen = getattr(e, "wiederholen", False)
             von_selbst = wiederholen and b.get("automatik") is True       # nur die Automatik: „Jetzt synchronisieren“ meldet wie bisher (400), mit Kennung
-            raise Fehler(str(e), NICHT_ERREICHBAR if von_selbst else 400, WIEDERHOLEN_KENNUNG if wiederholen else "")   # die Web-App versucht es nach der Staffel wieder
+            uebernommen = getattr(e, "uebernommen", 0)          # Stand der anderen Geräte schon da, erst das Hochladen scheiterte: die Seite zeichnet sich neu
+            raise Fehler(str(e), NICHT_ERREICHBAR if von_selbst else 400, WIEDERHOLEN_KENNUNG if wiederholen else "", {"uebernommen": uebernommen} if uebernommen else None)   # die Web-App versucht es nach der Staffel wieder
         self.antworten.clear()
         self.gepackt.clear()
         return {"ok": True, **self._sync_stand(), **({"unerreicht": True} if unerreicht else {}), **({"hinweis": hinweis} if hinweis else {}),
@@ -305,13 +307,18 @@ class SyncRouten:
         ziele = self._sync_ziele(pruefen=automatik, melden=not automatik)
         if not ziele and not automatik:                  # ohne Ordner, Server, Freigabe und GitHub meldet der Sync, dass nichts eingerichtet ist
             sync.synchronisieren(self.db, ordner, None, passwort)
-        fehler = None
+        fehler, uebernommen = None, 0
         for ziel in ziele:                               # ein Ziel, das scheitert, hält die dahinter nicht auf; gemeldet wird der erste Fehler
             try:
-                sync.synchronisieren(self.db, ordner, ziel, passwort)
+                uebernommen += sync.synchronisieren(self.db, ordner, ziel, passwort)["uebernommen"]
             except konfig.Meldung as e:
+                uebernommen += getattr(e, "uebernommen", 0)
                 fehler = fehler or e
         if fehler:
+            sync.uebernommen_nachtragen(fehler, uebernommen)
+            if uebernommen:                              # Der Stand hat sich geändert, wie im Erfolgsweg
+                self.antworten.clear()
+                self.gepackt.clear()
             raise fehler
         # Modul aus: Ging der letzte Sync an jedes eingerichtete Ziel hinaus, wissen die anderen Geräte jetzt Bescheid
         sync.abmelden_nach(ordner, self._ziel())
@@ -383,8 +390,9 @@ class SyncRouten:
         name = sicherung.sync_name(sicherung.geraet_lesen(self.daten_ordner)["geraet"])
         try:
             self._senden(200, self._eigene_syncdatei(name, demo_an), "application/octet-stream", {"Content-Disposition": f'attachment; filename="{name}"'})
-        except OSError:
-            raise Fehler(sicherung.ZIEL_WEG, 503)
+        except OSError as e:
+            protokoll.melden(f"sync {type(e).__name__}", f"Sync-Datei lesen: {protokoll.fehler_text(e)}")
+            raise Fehler(sicherung.ziel_fehler(e), 503)
 
     def _dateien_da(self, wege: list) -> bool:
         """Liegen an einem der Speicherorte wege (Schlüssel von WEG_ZIELE) schon Sync-Dateien anderer Geräte? Für die Überschrift von Schritt 3 der

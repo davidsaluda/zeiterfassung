@@ -98,12 +98,18 @@ class KnopfRollen(unittest.TestCase):
             self.assertNotIn("prim", knopf(js, aktion))
 
 
+def formfehler_js() -> str:
+    """Quelltext von formFehler mit der Prüfung, ob der Kasten zu sehen ist (fehlerKastenDa)."""
+    js = lesen("darstellung.js")
+    return next(z for z in js.splitlines() if z.startswith("const fehlerKastenDa")) + "\n" + funktion(js, "formFehler")
+
+
 class Formularfehler(unittest.TestCase):
     """Speichern mit Eingabefeld: der Fehler steht am Feld (formFehler), das Feld bekommt den Fokus."""
 
     @MIT_NODE
     def test_formfehler_setzt_fokus_aufs_feld(self):
-        js = funktion(lesen("darstellung.js"), "formFehler")
+        js = formfehler_js()
         prog = "\n".join([
             "const meldung = t => `<div class=\"fehler\" role=\"alert\">${t}</div>`, zahlVorProzentFest = () => {}, $ = () => null;",
             "let fokus = 0; const document = {activeElement: null};",
@@ -117,12 +123,12 @@ class Formularfehler(unittest.TestCase):
 
     def zuletzt_gerollt(self) -> list:
         """Führt formFehler mit Feld in Node aus und liefert die Reihenfolge, in der Kasten und Feld ins Bild gerollt wurden, und ob das Feld den Fokus hat."""
-        js = funktion(lesen("darstellung.js"), "formFehler")
+        js = formfehler_js()
         prog = "\n".join([
             "const meldung = t => t, zahlVorProzentFest = () => {}, $ = () => null, gerollt = [];",
             "const document = {activeElement: null};",
             "const feld = {setAttribute() {}, addEventListener() {}, closest: () => null, focus() { document.activeElement = feld; }, scrollIntoView() { gerollt.push(\"feld\"); }};",
-            "const box = {id: \"e-fehler\", innerHTML: \"\", closest: () => ({}), scrollIntoView() { gerollt.push(\"kasten\"); }};",
+            "const box = {id: \"e-fehler\", innerHTML: \"\", closest: s => s === \"#blatt\" ? null : {}, scrollIntoView() { gerollt.push(\"kasten\"); }};",
             js, "formFehler(box, \"Stunden HO: zu viel\", {feld});",
             "console.log(JSON.stringify({gerollt, fokus: document.activeElement === feld}));"])
         lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
@@ -262,7 +268,7 @@ def speichern_gesendet(name: str) -> list:
     from test_ui_abwesenheit import node
     darst = lesen("darstellung.js")
     felder = {k: ({"checked": v} if isinstance(v, bool) else {"value": v}) for k, v in REGEL_FELDER.items()}
-    vorher = "\n".join([f"const FELD = {json.dumps(felder)};", "const $ = s => FELD[s] || null;",
+    vorher = "\n".join([f"heute = new Date(); const FELD = {json.dumps(felder)};", "const $ = s => FELD[s] || null;",
                         "const document = {querySelector: s => s === 'input[name=r-modus]:checked' ? {value: 'ab_datum'} : null,",
                         "  querySelectorAll: s => s === '#r-tage input:checked' ? [{value: 'Mo'}, {value: 'Di'}, {value: 'Mi'}] : []};",
                         "const toast = () => {}, zeigen = () => {}, seitenCacheLeeren = () => {}, formFehler = (b, t) => { throw new Error(t); }, frage = async () => true;",

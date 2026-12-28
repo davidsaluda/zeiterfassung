@@ -148,6 +148,8 @@ GEWOLLT_NEUE_REGELN = {**dict.fromkeys(("zusatzurlaub_art", "zusatzurlaub_tage")
                                             "ältere Geräte überspringen sie und reichen sie weiter",
                        "elternzeit_kuerzen": "Kürzung bei Elternzeit (Debugging 29.11.2026): neue Regel ab Werk aus, rechnet also wie bisher; wandert im Satz "
                                              "„konfig“ (Sync-Format 9)",
+                       **dict.fromkeys(("anspruch_hand", "anspruch_regel"), "Anspruch nach Regel (26.12.2026): Der Urlaubsstand nennt, ob der Anspruch "
+                                       "eingetragen ist, und den Wert der Regel"),
                        "elternzeit_kuerzung": "Kürzung bei Elternzeit (Debugging 29.11.2026): Urlaubsstand nennt die Kürzung, ohne Regel 0",
                        konfig.MONATSNACHWEIS_UMGESTELLT: "Monatsnachweis ab Werk nur bei „Nur Büro“ (Entscheidung des Entwicklers 16.12.2026): Kennung umgestellter "
                                                          "Regeln, wandert im Satz „konfig“; ältere Geräte überspringen sie und reichen sie weiter"}
@@ -226,6 +228,8 @@ GEWOLLT_NEU[("GET", "/api/abgleich")]["andere_geraete"] = GERAETE_LISTE
 LETZTER_ORT = "Bedienung 16.12.2026: Ort wie zuletzt gebucht für den Knopf Kommen"
 for _m in ("GET", "POST"):
     GEWOLLT_NEU[(_m, "/api/stempel")]["letzter_ort"] = LETZTER_ORT
+# Entscheidung des Entwicklers 26.12.2026: GET /api/version nennt den Anzeigenamen des Release (urheber.VERSIONSNAME); „version“ bleibt der Stempel
+GEWOLLT_NEU[("GET", "/api/version")] = {"name": "Entscheidung des Entwicklers 26.12.2026: Anzeigename vor dem Stempel (Version 1.1)"}
 # Debugging 29.11.2026 (fehlerprotokoll): /health nennt Alter der jüngsten Nachtsicherung und freien Platz, nur Zahlen, ohne Pfade und Namen
 HEALTH_AUSFUEHRLICH = "Debugging 29.11.2026: /health ausführlich für die Überwachung (routen_oberflaeche.alter_nachtsicherung, platz_frei)"
 GEWOLLT_NEU[("GET", "/health")] = dict.fromkeys(("alter_nachtsicherung_stunden", "platz_frei_prozent"), HEALTH_AUSFUEHRLICH)
@@ -238,6 +242,9 @@ GEWOLLT_NEU[("POST", "/api/stempel")]["ende"] = "Debugging 29.11.2026: gebuchtes
 # Pausen sichtbar (Entscheidung des Entwicklers 05.12.2026): die laufende Stempeluhr nennt je Stufe der Pausenregel, ab wann die Pflichtpause abgeht
 for _m in ("GET", "POST"):
     GEWOLLT_NEU[(_m, "/api/stempel")]["pflichtpause"] = "Pausen sichtbar 05.12.2026: Hinweis zur Pflichtpause der laufenden Uhr (stempel._pflicht_stufen)"
+# Zeitzone auf Reisen (Entscheidung des Entwicklers 27.12.2026): die Seite zeigt die Wanduhr des Rechenkerns oder der Uhr
+for _m in ("GET", "POST"):
+    GEWOLLT_NEU[(_m, "/api/stempel")].update(dict.fromkeys(("versatz_min", "versatz_wechsel"), "Zeitzone 27.12.2026: Versatz der Wanduhr (stempel.versatz_angaben)"))
 GEWOLLT_NEU[("POST", "/api/stempel")]["leer"] = "Abnahme 30.11.2026: Kommen und Gehen in derselben Minute, nichts gebucht (routen_zeiten.NICHTS_GEBUCHT)"
 # Fund 09.12.2026: Wiederherstellen (und Werkseinstellungen, gleicher Weg db.wiederherstellen) nennt den Beginn einer dabei beendeten Stempeluhr
 UHR_BEENDET = "Fund 09.12.2026: Wiederherstellen nennt die beendete Stempeluhr (db._laufende_uhr), sonst ginge die Zeit still verloren"
@@ -269,6 +276,7 @@ GEWOLLT_NEU_TIEF["ende_offen"] = "Entscheidung der Leitung 17.12.2026: Prognose 
 # Seit 25.11.2026 (Wunsch): GET /api/woche liefert für die Seite Tag jeden Eintrag eines Tages einzeln, auch einen und Stunden ohne Uhrzeit.
 # Nur in Tageszeilen (mit „datum“); „eintraege“ von /api/zutun ist etwas anderes und bleibt.
 GEWOLLT_TAG_NEU = {**dict.fromkeys(("eintraege", "eintraege_pause", "eintraege_summe"), "Einträge einzeln auf der Seite Tag (25.11.2026)"),
+                   "stand": "Fingerabdruck des Tages gegen stilles Überschreiben beim Speichern (Durchgang 10, 26.12.2026)",
                    "kein_werktag": "Hinweis an alten Tagen mit Urlaub o. Ä. ohne Werktag (29.11.2026)",
                    "ohne_stunden_urlaub": "Hinweis an alten Urlaubstagen in Abschnitten ohne Stunden (Debugging 29.11.2026, ezurlaub, brueckenez)"}
 # Auftrag 26.11.2026: Die Karten des HO-Spielraums zeigen den Quote-Ring der Seite Monat; nur in den Blöcken von GET /api/horest (mit „rest_min“).
@@ -745,7 +753,10 @@ class Browser1825(unittest.TestCase):
 # Seit 02.12.2026 Format 11 (Pause von Hand 0 je Eintrag, regeln.PAUSE_AUS): Format 10 verwarf solche Einträge still.
 # Seit 09.12.2026 Format 12 (Dienstbefreiung: Art dienstbefreiung_tag, Tag-Feld befreit): Format 11 lehnte beides ab.
 # Seit 16.12.2026 Format 13 (laufende Stempeluhr stempel_laufend, Pause-Merker, verdrängte Uhr): Format 12 lehnte die unbekannten Schlüssel ab.
-GEWOLLT_SYNC_FORMAT = (b'{"format":5,', b'{"format":13,')
+# Seit 26.12.2026 Format 14 (Anspruch eines Jahres leer = Regel, Entscheidung des Entwicklers): Der Prüfdatensatz trägt für 2025 nur einen Übertrag ein;
+# bis Format 13 schrieb das den Wert der Regel als eigenen Anspruch fest. Das Jahr 2023 mit eingetragenem Anspruch bleibt Byte für Byte gleich.
+GEWOLLT_SYNC_FORMAT = (b'{"format":5,', b'{"format":14,')
+GEWOLLT_ANSPRUCH_NACH_REGEL = (b'"schluessel":"2025","wert":{"anspruch":30.0,', b'"schluessel":"2025","wert":{"anspruch":null,')
 # Seit 09.12.2026 trägt jeder Tag das Feld befreit (Minuten stundenweise Dienstbefreiung); im Prüfdatensatz überall 0, sonst bleibt jedes Byte gleich.
 GEWOLLT_SYNC_BEFREIT = "befreit"
 # Seit 23.11.2026 (Hinweis-Grenze 0 = kein Hinweis, im selben Format 7): Der Bezug hat Minus 0 im alten Sinn „wie Plus“ (40); konfig._saldo_minus_alt
@@ -793,7 +804,7 @@ class SyncDatei(unittest.TestCase):
     def _wie_im_bezug(self, name: str, neu: bytes) -> None:
         """Erst die obersten Schlüssel (lesbare Meldung), dann jedes Byte."""
         with open(os.path.join(ALTSTAND, name), "rb") as f:
-            erwartet = f.read().replace(*GEWOLLT_SYNC_FORMAT, 1).replace(*GEWOLLT_SALDO_MINUS).replace(*GEWOLLT_SYNC_VERMERK)
+            erwartet = f.read().replace(*GEWOLLT_SYNC_FORMAT, 1).replace(*GEWOLLT_SALDO_MINUS).replace(*GEWOLLT_SYNC_VERMERK).replace(*GEWOLLT_ANSPRUCH_NACH_REGEL)
         neu = ohne_eintraege(neu)
         self.assertEqual(sorted(json.loads(neu)), sorted(json.loads(erwartet)))
         self.assertEqual(neu, erwartet)

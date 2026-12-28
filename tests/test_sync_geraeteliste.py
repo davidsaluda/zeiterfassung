@@ -106,6 +106,7 @@ class AngabenInDerSyncDatei(ZweiGeraete):
     def test_kein_formatsprung_aeltere_leser_uebersehen_das_feld(self):
         """Der Leser bis 01.12.2026 (paket_lesen) liest nur „format“ und „saetze“: Er übersieht „angaben“; deshalb sprang FORMAT dafür nicht
         (es blieb 9; Format 10 kam erst mit den ignorierten Befunden von „Daten prüfen“)."""
+        self.a.jahr_setzen(2033, None, [])                           # Anspruch nach Regel: Nur dann trägt die Datei das neueste Format
         with mock.patch.dict(os.environ, {"HO_PLATTFORM": "android", "HO_GERAET": "Fairphone 5"}):
             roh = sync.paket(self.a)
         d = json.loads(roh)
@@ -188,6 +189,13 @@ class GeraetGrob(unittest.TestCase):
                              (FIREFOX_LINUX, "Firefox · Linux"), (SAFARI_MAC, "Safari · Mac"), ("", ""), ("<script>", "")):
             with self.subTest(ua=ua):
                 self.assertEqual(sync.geraet_aus_ua(ua), erwartet)
+
+    def test_edge_mobil_heisst_edge(self):
+        """Edge für Android (EdgA/) und iOS (EdgiOS/) enthält auch Chrome/ bzw. Safari/ und darf nicht so heißen."""
+        android = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36 EdgA/130.0.0.0"
+        iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 EdgiOS/130.0.0.0 Mobile/15E148 Safari/605.1.15"
+        self.assertEqual(sync.geraet_aus_ua(android), "Edge · Android")
+        self.assertEqual(sync.geraet_aus_ua(iphone), "Edge · iPhone")
 
     def test_windows_app_heisst_windows(self):
         with mock.patch.dict(os.environ, {"HO_PLATTFORM": "desktop", "HO_GERAET": ""}), mock.patch.object(sync.sys, "platform", "win32"):

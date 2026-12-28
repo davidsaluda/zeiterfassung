@@ -7,7 +7,7 @@ const ZUTUN_VERSION = /^\d{8}\.\d{4}$/;   // Form der Versionsnummer (update.VER
 const ZUTUN_TAG_ISO = /^\d{4}-\d{2}-\d{2}$/;   // nur so wird ein Wert aus „fehlend“ Teil der Adresse #/tag/<datum>/bearbeiten
 const ZUTUN_TAG_WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const ZUTUN_TAGE_SICHTBAR = 8;   // mehr fehlende Tage machen die Karte am Handy sehr hoch (22 Tage = 11 Zeilen); die älteren klappt „Alle Tage“ auf
-// Fehlende Tage (e.fehlend, ISO-Daten): je Tag ein Link zum Nachtragen; ohne eigene Listenpunkte, weil zutunWeg „.zutun li“ für die Zahl am Symbol zählt.
+// Fehlende Tage (e.fehlend, ISO-Daten): je Tag ein Link zum Nachtragen; ohne eigene Listenpunkte, weil zutunWeg „.zutun li[data-zutun]“ für die Zahl am Symbol zählt.
 // Über ZUTUN_TAGE_SICHTBAR Tagen sind nur die letzten sichtbar, die älteren stehen verborgen davor, dahinter der Knopf „Alle Tage“.
 function zutunTage(e) {
   const tage = (Array.isArray(e.fehlend) ? e.fehlend : []).filter(t => typeof t === "string" && ZUTUN_TAG_ISO.test(t));
@@ -64,24 +64,29 @@ function zutunKarte(antwort, id = ZUTUN_ID) {
   const liste = zutunSichtbar(antwort);
   if (!liste.length) return "";
   const erstRot = liste.find(e => e.stufe === "rot");
-  const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"><p>${zutunStufe(e.stufe)}${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
+  const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"${zutunMitVersion(e) ? " data-version" : ""}><p>${zutunStufe(e.stufe)}${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
     + `${zutunKnopf(e, e === erstRot)}${zutunMehr(e)}</div></li>`;
   return `<section class="card kachel breit zutun" id="${esc(id)}" aria-labelledby="${esc(id)}-titel"><h2 id="${esc(id)}-titel">${id === ZUTUN_ID ? ZUTUN_TITEL : ZUTUN_HINWEISE_TITEL}</h2><ul>${liste.map(zeile).join("")}${zutunErlaubnis(liste)}</ul></section>`;
 }
+// Eintrag zu einer neuen Version, bei der die App selbst installieren will („Updates automatisch installieren“ an).
+function zutunMitVersion(e) { return "version" in e && e.auto !== false; }
 // Eigene Zeile unter „Zu tun“, solange eine neue Version ansteht (Einträge mit version), „Updates automatisch installieren“ an ist (Feld auto)
 // und der Android-App „Unbekannte Apps installieren“ fehlt: einmal, auch bei mehreren solchen Einträgen; ohne „Ausblenden“, sie verschwindet
 // mit der Erlaubnis (updateErlaubnisPruefen in darstellung.js).
 function zutunErlaubnis(liste) {
-  if (!liste.some(e => "version" in e && e.auto !== false) || !updateErlaubnisFehlt()) return "";
+  if (!liste.some(zutunMitVersion) || !updateErlaubnisFehlt()) return "";
   return `<li class="zt-info update-erlaubnis"><p>${zutunStufe("info")}${UPDATE_ERLAUBNIS_FEHLT}</p>`
     + `<div class="knoepfe"><button type="button" ${kl("updateErlaubnisOeffnen")}>Einstellung öffnen</button></div></li>`;
 }
-// Nimmt einen Eintrag aus seiner Karte (ohne Neuladen), den letzten samt Karte; der Fokus geht zum nächsten Eintrag. Die Zahl am Symbol sinkt ohne neue Anfrage.
+// Nimmt einen Eintrag aus seiner Karte (ohne Neuladen), den letzten samt Karte; der Fokus geht zum nächsten Eintrag. Die Zahl am Symbol sinkt ohne neue Anfrage;
+// die Zeile „Erlaubnis fehlt“ zählt nicht mit und geht mit dem letzten Versions-Eintrag.
 function zutunWeg(id) {
-  const li = [...document.querySelectorAll(".zutun li")].find(x => x.dataset.zutun === id); if (!li) return;
-  const naechster = li.nextElementSibling || li.previousElementSibling, karte = li.closest(".zutun");
+  const li = [...document.querySelectorAll(".zutun li[data-zutun]")].find(x => x.dataset.zutun === id); if (!li) return;
+  const nachbar = li.nextElementSibling || li.previousElementSibling, karte = li.closest(".zutun");
   li.remove();
-  zutunZahlSetzen(document.querySelectorAll(".zutun li").length);
+  if (!karte.querySelector("li[data-version]")) karte.querySelector(".update-erlaubnis")?.remove();
+  zutunZahlSetzen(document.querySelectorAll(".zutun li[data-zutun]").length);
+  const naechster = nachbar?.isConnected ? nachbar : karte.querySelector("li[data-zutun]");
   if (naechster) naechster.querySelector("a, button, summary").focus(); else { karte.remove(); $("#titel").focus({preventScroll: true}); }
 }
 // „Später“ (7 Tage) oder „Nicht mehr zeigen“ (art "spaeter" bzw. "aus"): merkt der Dienst und synchronisiert es mit den anderen Geräten; bei Fehler bleibt der Eintrag.
@@ -152,6 +157,7 @@ const freiOhneArbeit = t => !t.ist_min && !(stempelDaten?.laeuft && stempelDaten
 // mit Modul Gleitzeit. Gearbeitet und Saldo zählen mit der laufenden Uhr, an Arbeitstagen auch der Balken zum Tagessoll (Skizze 09.12.2026); der Balken
 // zählt wie Saldo und Satz mit Auffüllung „Krank im Dienst“ und Dienstbefreiung (ist_soll_min).
 function heuteKachel(t, z) {
+  widgetTagMelden(t);
   const gz = modulAn("gleitzeit");
   let wert, zeilen;
   if (tagAbwesend(t)) [wert, zeilen] = [`<span class="k-art" data-stil="--zeichen:${laengstesStueck(t.art)}">${artGross(t.art)}</span>`, [z?.abwesend_bis ? `bis ${esc(z.abwesend_bis)}` : "", naechsterZeile(z)]];
@@ -200,9 +206,9 @@ const HEUTE_NOTIZ = "Notiz", HEUTE_NOTIZ_NAME = "Notiz zu heute", HEUTE_NOTIZ_GE
 // Symbol (Stift) am Knopf der Notiz; nur Bild, der Name steht im Text.
 const NOTIZ_SYMBOL = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>`;
 const HEUTE_NOTIZ_IM_BLATT = "Diesen Tag mit Homeoffice und Büro in einem Kommen–Gehen änderst du im Tag-Blatt.";
-// GET /woche der laufenden Kalenderwoche (Live-Stand und Notiz von heute).
-function heuteWocheLaden() {
-  const [kwJ, kw] = kwJahr(heute);
+// GET /woche der Kalenderwoche von tag, ab Werk heute (Live-Stand und Notiz von heute).
+function heuteWocheLaden(tag = heute) {
+  const [kwJ, kw] = kwJahr(tag);
   return api("GET", `/woche/${kwJ}/${kw}`);
 }
 // Nutzlast für PUT /tag: Tag z aus GET /woche wie gespeichert, dazu die neue Anmerkung. Wie im Tag-Blatt geht ein einzelnes Kommen–Gehen als Uhrzeiten und
@@ -223,7 +229,7 @@ function heuteNotizHtml(t) {
   const notiz = t.notiz || "", kurz = notiz.split("\n")[0].trim();
   const name = kurz ? `${HEUTE_NOTIZ_NAME}: ${esc(kurz)}. Ändern` : `${HEUTE_NOTIZ_NAME} schreiben`;
   return `<div class="hk-notiz"><button type="button" class="leise" id="hk-notiz-knopf"${notizNurImBlatt(t) ? " data-blatt" : ""} aria-label="${name}">${NOTIZ_SYMBOL}<span>${kurz ? esc(kurz) : HEUTE_NOTIZ}</span></button>
-      <div id="hk-notiz-form" role="group" aria-labelledby="hk-notiz-titel" hidden><label for="hk-notiz-text" id="hk-notiz-titel">${HEUTE_NOTIZ_NAME}</label><input type="text" id="hk-notiz-text" autocomplete="off" maxlength="${NOTIZ_MAX}" value="${esc(notiz)}" data-gespeichert="${esc(notiz)}">
+      <div id="hk-notiz-form" role="group" aria-labelledby="hk-notiz-titel" hidden><label for="hk-notiz-text" id="hk-notiz-titel">${HEUTE_NOTIZ_NAME}</label><input type="text" id="hk-notiz-text" autocomplete="off" maxlength="${NOTIZ_MAX}" value="${esc(notiz)}" data-gespeichert="${esc(notiz)}" data-datum="${esc(t.datum)}">
       <div id="hk-notiz-fehler"></div><div class="knoepfe"><button id="hk-notiz-ok">Speichern</button><button type="button" class="leise" id="hk-notiz-zu">Abbrechen</button></div></div></div>`;
 }
 // Bindet Knopf und Feld der Notiz nach dem Zeichnen: Tipp öffnet (bei einem Tag nur fürs Tag-Blatt das Blatt), Enter speichert, Escape und Abbrechen verwerfen.
@@ -238,23 +244,35 @@ function heuteNotizBinden() {
     else if (e.key === "Escape") heuteNotizZeigen(false);
   };
 }
-// Öffnet das Feld (Fokus hinein) oder schließt es ohne Speichern: Text zurück auf den gespeicherten, Meldung weg, Fokus auf den Knopf.
-function heuteNotizZeigen(auf) {
+// Öffnet das Feld (mit fokus: Fokus hinein) oder schließt es ohne Speichern: Text zurück auf den gespeicherten, Meldung weg, Fokus auf den Knopf.
+function heuteNotizZeigen(auf, fokus = true) {
   const knopf = $("#hk-notiz-knopf"), feld = $("#hk-notiz-text");
   knopf.hidden = auf; $("#hk-notiz-form").hidden = !auf;
-  if (auf) { feld.focus(); return; }
+  if (auf) { if (fokus) feld.focus(); return; }
   feld.value = feld.dataset.gespeichert; $("#hk-notiz-fehler").replaceChildren(); delete $("#inhalt").dataset.geaendert;
   knopf.focus();
 }
+// Die offene, geänderte Notiz der Karte Heute {datum, text, fokus} oder null (fokus: Das Feld hatte den Fokus): Sie überlebt das Neuzeichnen der Seite (Kommen, Gehen, Sync während des Tippens).
+function heuteNotizOffen() {
+  const feld = $("#hk-notiz-text");
+  return feld && !$("#hk-notiz-form").hidden && feld.value !== feld.dataset.gespeichert ? {datum: feld.dataset.datum, text: feld.value, fokus: document.activeElement === feld} : null;
+}
+// Öffnet das Feld nach dem Neuzeichnen wieder mit dem getippten Text, wenn es noch derselbe Tag ist.
+function heuteNotizWiederOeffnen(offen) {
+  if (!offen || $("#hk-notiz-text")?.dataset.datum !== offen.datum) return;
+  heuteNotizZeigen(true, offen.fokus); $("#hk-notiz-text").value = offen.text; $("#inhalt").dataset.geaendert = 1;   // Neuzeichnen löschte das Merkmal, kein Eingabeereignis setzt es neu
+}
 // Speichert die Notiz von heute mit dem frischen Stand des Tages (GET /woche): Kommen, Gehen oder ein Sync seit dem Zeichnen bleiben erhalten.
+// Es gilt der Tag des Felds (data-datum): Über Mitternacht begonnen, bekäme sonst der neue Tag die Notiz.
 // Rückgängig wie im Tag-Blatt; Fehler stehen am Feld, die Eingabe bleibt. Rückgabe true, wenn gespeichert.
 async function heuteNotizSpeichern() {
-  const feld = $("#hk-notiz-text"), datum = zeitHeuteIso();
+  const feld = $("#hk-notiz-text"), {datum} = feld.dataset;
   try {
-    const z = (await heuteWocheLaden()).tage.find(x => x.datum === datum);
+    const z = (await heuteWocheLaden(isoZuDatum(datum))).tage.find(x => x.datum === datum);
     if (notizNurImBlatt(z)) { formFehler($("#hk-notiz-fehler"), HEUTE_NOTIZ_IM_BLATT, {feld}); return false; }
     const r = await api("PUT", "/tag", heuteNotizDaten(z, feld.value));
     rueckgaengigZeigen(r, HEUTE_NOTIZ_GESPEICHERT) || toast(HEUTE_NOTIZ_GESPEICHERT);
+    feld.dataset.gespeichert = feld.value; // sonst hielte das Neuzeichnen die Notiz für ungespeichert und öffnete das Feld wieder
     await zeigen();
     $("#hk-notiz-knopf")?.focus({preventScroll: true});
     return true;
@@ -372,7 +390,7 @@ function einrichtungInhalt(schritt) {
     <p class="hinweis">Teilzeit mit Stunden je Tag stellst du später unter ${weg("einstellungen", "arbeitszeit")} ein.</p>`];
   if (schritt === 4) return ["Wie hoch ist deine Homeoffice-Grenze?", `<label for="ei-grenze">Höchstens so viel Prozent der Arbeitszeit im Homeoffice</label>${stepper("ei-grenze", Number(w("ho_grenze")) || EI_GRENZE, 1, 1)}`];
   if (schritt === 6) return ["Seit wann erfasst du hier?", einrichtungSeitHtml(w("seit") || EI_SEIT_VORGABE)];
-  return ["Wie viele Urlaubstage hast du im Jahr?", `<label for="ei-ut">Urlaubstage pro Jahr</label>${stepper("ei-ut", Number(w("urlaub_tage") ?? EI_URLAUBSTAGE), 1, 0)}`];
+  return ["Wie viele Urlaubstage hast du im Jahr?", `<label for="ei-ut">Urlaubstage pro Jahr</label>${stepper("ei-ut", w("urlaub_tage") === "" ? "" : Number(w("urlaub_tage") ?? EI_URLAUBSTAGE), 1, 0)}`];
 }
 // Teile der Startwerte für den Hinweis in Schritt 6, nur bei eingeschaltetem Modul (leer: immer).
 const EI_STARTWERTE_TEILE = [["", "Zeiten"], ["urlaub", "Urlaub"], ["krank", "Kranktage"]];
@@ -409,8 +427,8 @@ function einrichtungMerken() {
   if ($("#ei-bl")) w.bundesland = $("#ei-bl").value;
   if ($("#ei-ws")) { w.wochenstunden = $("#ei-ws").value.trim(); w.arbeitstage = [...document.querySelectorAll("#ei-tage input:checked")].map(x => x.value).join(","); }
   if ($("#ei-dv")) w.dienstverhaeltnis = $("#ei-dv").value;
-  if ($("#ei-grenze")) w.ho_grenze = +$("#ei-grenze").value;
-  if ($("#ei-ut")) w.urlaub_tage = +$("#ei-ut").value;
+  if ($("#ei-grenze")) w.ho_grenze = zahlFeld("#ei-grenze");
+  if ($("#ei-ut")) w.urlaub_tage = zahlFeld("#ei-ut");
   if ($("#ei-seit")) w.seit = $("#ei-seit input:checked")?.value || EI_SEIT_VORGABE;
 }
 // Zeigt einen anderen Schritt: nur die Karte neu, Fokus auf ihre Überschrift (Screenreader sagt den Schritt an).
@@ -493,6 +511,8 @@ const krankKachelZusatz = kr => [kr.krank_start > 0 ? `${kr.krank_start} aus Sta
 // Seite Live-Stand: holt die Werte aller Kacheln gleichzeitig vom Dienst und baut daraus die Karten; eine überholte Anforderung liefert leer.
 async function seiteStart() {
   const mein = zeigenZaehler;                                         // Anforderung von zeigen(): eine überholte setzt DEMO nicht mehr
+  let notizOffen = heuteNotizOffen();
+  const notizMerken = () => { notizOffen = heuteNotizOffen(); };   // nach jedem Warten neu lesen: was bis dahin getippt wurde, geht mit
   const j = heute.getFullYear(), m = heute.getMonth() + 1;
   const kw = kwJahr(heute)[1];
   // Gleichzeitig mit den anderen (Tempo C), fängt Fehler selbst ab. Beim allerersten Start (Einrichtung offen) ist die Abfrage einmal umsonst;
@@ -503,12 +523,13 @@ async function seiteStart() {
     api("GET", "/jahreswechsel").catch(() => null), gleitzeitVerlauf("woche", zeitHeuteIso(), true),   // nur Zusatz: ohne sie bleibt der Live-Stand
     api("GET", "/demo").catch(() => DEMO)]);   // jedes Mal neu: nach dem ersten Eintrag stimmen Demo-Karte und Einrichtung
   if (mein !== zeigenZaehler) return "";                              // zeigen() verwirft die Seite ohnehin
+  notizMerken();
   DEMO = dm;
   const stempelZiel = hashTeile()[1] === "stempel";                    // Ziel „Gehen nachtragen“ aus „Zu tun“
-  const nachherSeite = () => { gzVerlaufEinpassen(); heuteNotizBinden(); if (stempelZiel) { history.replaceState(history.state, "", "#/start"); stempelBlatt(); } };
-  window.nachher = nachherSeite;
-  stempelDaten = st; stempelDaten.t0 = Date.now(); stempelAnzeige();
+  const nachherSeite = () => { gzVerlaufEinpassen(); heuteNotizBinden(); heuteNotizWiederOeffnen(notizOffen); if (stempelZiel) { history.replaceState(history.state, "", "#/start"); stempelBlatt(); } };
+  stempelStandNr++; stempelDaten = st; stempelDaten.t0 = Date.now(); stempelAnzeige();   // ein neuer Stand: eine späte Antwort von stempelAuffrischen darf ihn nicht überschreiben
   const wahl = await einrichtungHtml();
+  notizMerken();
   const stand = uebersichtLesen();
   const tagHeute = wo.tage.find(x => x.datum === iso(j, m, heute.getDate())) || {datum: iso(j, m, heute.getDate())};   // Kachel und Karte Heute
   const langes = heute.toLocaleDateString("de-DE", {weekday: "long", day: "numeric", month: "long"});
@@ -517,8 +538,9 @@ async function seiteStart() {
   const angebot = dm?.angebot ? `<div class="card kachel breit demo-angebot"><span>Noch keine Einträge</span><div><b class="gross">Erst einmal ausprobieren?</b><small>Die Demo füllt eine getrennte Beispiel-Datenbank mit zufälligen Beispieltagen, passend zu deinen Regeln. Deine echten Daten bleiben leer und unberührt.</small></div>
       <div class="knoepfe"><button class="prim" ${kl("demoStart")}>Mit Beispieldaten ausprobieren</button><a class="btn" href="#/einstellungen/arbeitszeit">Eigene Regeln einrichten</a></div></div>` : "";
   // Erster Start (UX-Prüfung 05.12.2026): vor der Einrichtung nur sie, das Demo-Angebot und die Karte Heute; Salden, Ampeln und Zu tun verunsicherten nur.
-  if (wahl) { zutunZahlSetzen(0); return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`; }
+  if (wahl) { zutunZahlSetzen(0); window.nachher = nachherSeite; return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`; }
   const qa = await qaLaden, qd = startQuoteDaten(qa, mo, ho, ja);
+  notizMerken();
   // Takt erst nach dem Einsetzen der Seite (window.nachher), sonst schriebe er noch ins alte DOM
   window.nachher = () => { nachherSeite(); if (!einOrt() && mein === zeigenZaehler) quoteLiveSetzen(j, m, qa, q => startQuoteTeile(startQuoteDaten(q, mo, ho, ja))); };
   const ztSicht = zutunOhneAmpel(zt, ampelnWarnend(qa, stand.aus));

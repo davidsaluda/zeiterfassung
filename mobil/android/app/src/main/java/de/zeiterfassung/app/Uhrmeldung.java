@@ -48,7 +48,7 @@ final class Uhrmeldung {
         Intent app = new Intent(c, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, kanal(c, m)) : new Notification.Builder(c).setPriority(Notification.PRIORITY_LOW);
         b.setSmallIcon(R.drawable.meldung_symbol)
-                .setContentTitle(c.getString(R.string.widget_seit, c.getString(Widget.ORT_TEXTE[ort]), Widget.seit(beginn)))
+                .setContentTitle(c.getString(R.string.widget_seit, c.getString(Widget.ORT_TEXTE[ort]), Widget.seit(c, beginn)))
                 .setWhen(beginn).setShowWhen(true).setUsesChronometer(true)
                 .setOngoing(true).setOnlyAlertOnce(true)
                 .setContentIntent(PendingIntent.getActivity(c, OEFFNEN, app, PendingIntent.FLAG_IMMUTABLE))
@@ -56,7 +56,7 @@ final class Uhrmeldung {
                 .addAction(knopf(c, R.string.kurzbefehl_pause, Widget.kurzbefehl(c, PAUSE, "pause")));
         long soll = Widget.soll(c);
         if (soll > 0) {
-            b.setContentText(c.getString(R.string.widget_soll, Widget.seit(soll)));
+            b.setContentText(c.getString(R.string.widget_soll, Widget.seit(c, soll)));
         }
         m.notify(MELDUNG_ID, b.build());
     }

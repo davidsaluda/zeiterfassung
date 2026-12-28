@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur im Emulator-Bau (-Pemulator, siehe build.gradle): Einstieg für die Prüfung der OpenSSL-Bibliotheken im Prozess der App. Er läuft nur mit
+     „am instrument“ (Shell oder Entwicklerrechte), braucht keine Berechtigung und fehlt in jeder anderen APK. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation
+        android:name="de.zeiterfassung.app.EmulatorMessung"
+        android:targetPackage="de.zeiterfassung.app"
+        android:label="Emulator-Prüfung" />
+</manifest>

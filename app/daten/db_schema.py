@@ -12,10 +12,12 @@ from kern.regeln import NOTIZ_MAX, STEUERZEICHEN, notiz_bereinigen
 from daten import konfig, stempel
 
 
-SCHEMA = """
+# anspruch leer = Regel „Urlaubstage pro Jahr“ (seit 26.12.2026, Sync-Format 14), ein Wert = von der Person eingetragen; vorher war er Pflicht
+JAHR_TABELLE = "CREATE TABLE IF NOT EXISTS jahr (jahr INTEGER PRIMARY KEY, anspruch REAL, eigene_frei TEXT NOT NULL DEFAULT '[]', uebertrag REAL)"
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS tag (datum TEXT PRIMARY KEY, ho INTEGER NOT NULL DEFAULT 0, dst INTEGER NOT NULL DEFAULT 0,
                                 art TEXT NOT NULL DEFAULT '', notiz TEXT NOT NULL DEFAULT '', konto INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS jahr (jahr INTEGER PRIMARY KEY, anspruch REAL NOT NULL, eigene_frei TEXT NOT NULL DEFAULT '[]');
+{JAHR_TABELLE};
 CREATE TABLE IF NOT EXISTS abschnitt (id INTEGER PRIMARY KEY AUTOINCREMENT, von TEXT NOT NULL, bis TEXT NOT NULL,
                                       wochenstunden REAL NOT NULL, art TEXT NOT NULL, arbeitstage TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS konto (herkunft INTEGER PRIMARY KEY, tage REAL NOT NULL);
@@ -92,6 +94,7 @@ TAG_FELDER = ("ho", "dst", "art", "notiz", "konto", "attest", "freigabe", "komme
 # Spalten vermerk und geprueft alter Versionen (bis 26.11.2026) bleiben in der Datei, werden aber nicht mehr gelesen noch geschrieben
 UHR_SPALTEN = (("kommen", "INTEGER NOT NULL DEFAULT -1"), ("gehen", "INTEGER NOT NULL DEFAULT -1"), ("pause", "INTEGER NOT NULL DEFAULT 0"))
 ABSCHNITT_FELDER = ("von", "bis", "wochenstunden", "art", "arbeitstage", "tagesminuten")
+ABSCHNITT_ORDNUNG = f"{', '.join(ABSCHNITT_FELDER)}, id"        # nach Inhalt: Die Nummer (id) ist je Gerät anders und entscheidet nie, welcher Abschnitt gilt
 TAGESMINUTEN_SPALTE = ("tagesminuten", "TEXT NOT NULL DEFAULT ''")
 BEFREIT_SPALTE = ("befreit", "INTEGER NOT NULL DEFAULT 0")     # Minuten stundenweise Dienstbefreiung (seit 09.12.2026)
 # Spalten, die spätere Versionen alten Dateien anfügen; Kommen, Gehen, Pause seit 20261116 (alte Tage bleiben „ohne Uhrzeit“)
@@ -123,6 +126,7 @@ class SchemaTeil:
                 umstellen = sichern and ((mit_tagen and ("stand" not in tabellen or any(n not in spalten for n, _ in (*UHR_SPALTEN, BEFREIT_SPALTE)) or bool(unsauber))) or profile_alt)
                 umstellen = umstellen or (sichern and (_abschnitte_ohne_tagesminuten(c, tabellen) or ("jahr" in tabellen and bool(_frei_als_text(c)))))
                 umstellen = umstellen or (sichern and mit_tagen and "papierkorb" not in tabellen)     # Papierkorb für Tage (A7, 25.11.2026)
+                umstellen = umstellen or (sichern and _anspruch_pflicht(c) and (mit_tagen or c.execute("SELECT 1 FROM jahr LIMIT 1").fetchone() is not None))
                 # Nachweis-Kopf und Namen freier Tage mit Zeichen, die erst seit der Härtung 14.12.2026 als Steuerzeichen gelten: wie die Anmerkungen bereinigen
                 nachweis_unsauber = _nachweis_unsauber(c) if "meta" in tabellen else []
                 umstellen = umstellen or (sichern and (bool(nachweis_unsauber) or ("jahr" in tabellen and bool(_frei_namen_unsauber(c)))))
@@ -141,6 +145,7 @@ class SchemaTeil:
                 weg1 = _abschnitte_weg1(c)                       # vor dem Anlegen der Spalte: so kommt die Meldung genau einmal
                 if _spalte_ergaenzen(c, "abschnitt", *TAGESMINUTEN_SPALTE) and weg1:
                     print(WEG1_MELDUNG.format(weg1), flush=True)
+                _anspruch_darf_leer_sein(c)                      # nach allen neuen Spalten: übernimmt den Übertrag und hält ab hier die Schreibsperre
                 for jahr, alt, neu in _frei_als_text(c):         # ohne Protokoll (wie _profile_umstellen): zwei Geräte mit denselben alten Daten bleiben gleich
                     c.execute("UPDATE jahr SET eigene_frei=? WHERE jahr=? AND eigene_frei=?", (neu, jahr, alt))
                 for jahr, neu in _frei_namen_unsauber(c):         # nach _frei_als_text: das bereinigt dieselben Zeilen; vermerkt wie die Anmerkungen
@@ -236,6 +241,25 @@ def _spalte_ergaenzen(c, tabelle: str, name: str, typ: str) -> bool:
             raise
         return False
     return True
+
+
+def _anspruch_pflicht(c) -> bool:
+    """True, wenn die Tabelle jahr noch einen Anspruch verlangt (Stand bis Sync-Format 13); ohne Tabelle False."""
+    return any(name == "anspruch" and pflicht for _, name, _, pflicht, *_ in c.execute("PRAGMA table_info(jahr)"))
+
+
+def _anspruch_darf_leer_sein(c) -> None:
+    """Baut die Tabelle jahr alter Datenbanken neu auf, damit der Anspruch leer sein darf (SQLite kann NOT NULL nicht einzeln entfernen). Jede Zeile
+    behält ihren Wert: Ob ihn die Person eingetragen hat, ist nicht mehr zu erkennen. Alles in einer Transaktion: Endet die App mittendrin, steht
+    die alte Tabelle unverändert da. Geprüft wird darin noch einmal, falls ein zweiter Prozess schneller war."""
+    if not _anspruch_pflicht(c):
+        return
+    c.execute("BEGIN IMMEDIATE")                             # sqlite3 öffnet für DROP und CREATE von selbst keine Transaktion
+    if _anspruch_pflicht(c):
+        zeilen = [tuple(r) for r in c.execute("SELECT jahr, anspruch, eigene_frei, uebertrag FROM jahr")]
+        c.execute("DROP TABLE jahr")
+        c.execute(JAHR_TABELLE)
+        c.executemany("INSERT INTO jahr (jahr,anspruch,eigene_frei,uebertrag) VALUES (?,?,?,?)", zeilen)
 
 
 def _abschnitte_weg1(c) -> int:

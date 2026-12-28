@@ -484,8 +484,8 @@ class SyncNeueFelder(Basis):
         self.assertEqual(db.abschnitte()[0].tagesminuten, "Mo:480,Di:360,Mi:240")
 
     def test_format_11(self):
-        # rechenkern.md 0: Geräte mit Format 10 bis 3 melden „bitte aktualisieren“ statt „ungültig“ (6: Unterschrift des Monatsnachweises, 7: Resturlaub behalten und Kappung der Gleitzeit, Zusatzurlaub, 8: Einträge je Tag, 9: Kürzung bei Elternzeit, 10: ignorierte Befunde von „Daten prüfen“, 11: Pause von Hand 0 je Eintrag, 12: Dienstbefreiung, 13: laufende Stempeluhr)
-        self.assertEqual(self.sync.FORMAT, 13)
+        # rechenkern.md 0: Geräte mit Format 10 bis 3 melden „bitte aktualisieren“ statt „ungültig“ (6: Unterschrift des Monatsnachweises, 7: Resturlaub behalten und Kappung der Gleitzeit, Zusatzurlaub, 8: Einträge je Tag, 9: Kürzung bei Elternzeit, 10: ignorierte Befunde von „Daten prüfen“, 11: Pause von Hand 0 je Eintrag, 12: Dienstbefreiung, 13: laufende Stempeluhr, 14: Urlaubsanspruch nach Regel, nur mit so einem Jahr in der Datei)
+        self.assertEqual(self.sync.FORMAT, 14)
         self.assertEqual(json.loads(self.sync.paket(self.a))["format"], 13)
 
     def test_felder_wandern_mit(self):
@@ -2018,9 +2018,9 @@ class StempelZeitumstellung(Basis):
         self.assertEqual((t.kommen, t.gehen, t.pause), (480, 735, 0))
 
     def test_uhr_zurueckgestellt_ohne_ende(self):
-        # „Gehen“ mit einer Uhr, die vor dem Beginn am Vortag steht: Fehler „Ende vor dem Beginn“, kein Absturz; die Zeit läuft weiter
+        # „Gehen“ mit einer Uhr, die vor dem Beginn am Vortag steht: Fehler „Beginn in der Zukunft“ mit dem Weg zur Korrektur, kein Absturz; die Zeit läuft weiter
         stempel.start(self.db, "dst", datetime(2026, 3, 29, 10, 0, tzinfo=SOMMER))
-        with self.assertRaisesRegex(stempel.StempelFehler, "vor dem Beginn"):
+        with self.assertRaisesRegex(stempel.StempelFehler, "Bitte den Beginn korrigieren"):
             stempel.stop(self.db, datetime(2026, 3, 28, 10, 0, tzinfo=WINTER))
         self.assertIsNotNone(self.db.stempel_lesen())
 

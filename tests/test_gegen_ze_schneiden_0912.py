@@ -527,7 +527,7 @@ class SyncFehlerwege(SyncGrundlage):
     def test_neuere_app_nichts_zusammengefuehrt_rueckgabe_ohne_stand(self):
         """ZU_NEU: nichts zusammenführen, nichts ablegen, nichts als gelesen merken; die Rückgabe trägt hier (heute) keinen Datenstand."""
         self.a.tag_setzen(NEUJAHR, 0, 0, "urlaub", "")
-        with mock.patch.object(sync, "FORMAT", sync.FORMAT + 1):                    # a legt eine Datei im Format einer neueren App ab
+        with mock.patch.multiple(sync, FORMAT=sync.FORMAT + 1, FORMAT_OHNE_LEEREN_ANSPRUCH=sync.FORMAT + 1):                    # a legt eine Datei im Format einer neueren App ab
             self.lauf(self.a, self.oa)
         self.ziel.abgelegt.clear()
         vorher = sicherung.geraet_lesen(self.ob)["abgleich_gelesen"]

@@ -51,6 +51,7 @@ SICHERE_FUNKTIONEN = {
     "planHerkunftHtml": "Konten über esc",
     "stempelOrt": "fest „HO“ oder „Büro“",
     "heuteNotizHtml": "Anmerkung über esc, sonst feste Texte (start.js)",
+    "nachtragenHinweisHtml": "feste Sätze, Datum über esc (stempeluhr.js)",
     "feierabendHtml": "Teile über esc",
     "grenzeKachelHtml": "Teile über esc",
     "lokalesNetzHinweis": "fester Text",
@@ -69,6 +70,7 @@ EINGEBAUT = {
 # (Name: Grund). Neue offene Platzhalter in ihren Rümpfen fängt die Grundliste (test_vorlagen_wie_grundliste).
 BAUSTEINE = {
     "baender": "feste Bänder; KONFLIKTE ist die Zahl der Konflikte (Länge einer Liste)",
+    "alarmRechtHinweis": "feste Konstanten und ein fester Aktionsname, keine Daten",
     "kl": "Aktionsname ist fest im Code, Argumente laufen über esc",
     "sym": "festes SVG aus der Tabelle SYM",
     "gesichertText": "fester Satz mit einer Zahl",

@@ -77,13 +77,13 @@ function updateGithubErgebnis(r) {
 async function updateSchalten(feld) {
   const an = feld.checked;
   try { await api("PUT", "/update", {an}); toast(an ? "Update-Prüfung an." : "Update-Prüfung aus."); zeigen(); }
-  catch (e) { feld.checked = !an; $("#up-fehler").innerHTML = meldung(e.message); }
+  catch (e) { feld.checked = !an; kastenFehler($("#up-fehler"), e.message); }
 }
 // Schaltet „Updates automatisch installieren“; aus verwirft ein geladenes Paket. Bei einem Fehler springt der Schalter zurück.
 async function updateAutoSchalten(feld) {
   const auto = feld.checked;
   try { await api("PUT", "/update", {auto}); toast(auto ? "Updates werden automatisch installiert." : "Updates nur mit Hinweis."); zeigen(); }
-  catch (e) { feld.checked = !auto; $("#up-fehler").innerHTML = meldung(e.message); }
+  catch (e) { feld.checked = !auto; kastenFehler($("#up-fehler"), e.message); }
 }
 // „Jetzt installieren“: Windows beendet sich, das Hilfsprogramm tauscht und startet die neue Version; Android übergibt an die Hülle (Brücke updateInstallieren).
 async function updateInstallieren() {
@@ -91,7 +91,7 @@ async function updateInstallieren() {
     const r = await api("POST", "/update/installieren", {});
     if (r.huelle) window.ZeiterfassungHuelle?.updateInstallieren?.();
     else toast("Die App beendet sich und startet gleich in der neuen Version.");
-  } catch (e) { $("#up-fehler").innerHTML = meldung(e.message); }
+  } catch (e) { kastenFehler($("#up-fehler"), e.message); }
 }
 // Karte „Fehlerprotokoll“: Hinweis, Liste (neueste zuerst) mit „Kopieren“ und „Leeren“, sonst der Leer-Text.
 function fehlerKarte(liste) {
@@ -104,7 +104,7 @@ function fehlerZeile(f) {
   return `<div class="zeile"><span class="bez">${esc(f.text)}<small>${esc(zeitpunktText(f.zeit))} · Seite ${esc(NAMEN[f.seite] || f.seite || "–")} · Version ${esc(versionText(f.version) || "–")} · ${esc(FASSUNG_NAMEN[f.fassung] || f.fassung)}</small></span></div>`;
 }
 // Das Protokoll als Text, eine Zeile je Fehler (zum Weitergeben).
-const fehlerText = liste => liste.map(f => [zeitpunktText(f.zeit), f.seite, f.text, f.version, f.fassung].join(" · ")).join("\n");
+const fehlerText = liste => liste.map(f => [zeitpunktText(f.zeit), f.seite, f.text, versionText(f.version), f.fassung].join(" · ")).join("\n");
 // „Kopieren“: in die Zwischenablage; ohne Zugriff (Seite nicht über HTTPS) wird die Liste markiert, damit man selbst kopiert.
 async function fehlerKopieren() {
   try { await navigator.clipboard.writeText(fehlerText(fehlerListe())); toast("Fehlerprotokoll kopiert."); }

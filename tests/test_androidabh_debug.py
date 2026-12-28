@@ -35,7 +35,7 @@ class WidgetManifest(unittest.TestCase):
         # Entscheidung des Entwicklers 30.11.2026, tests/test_lokales_netz_android.py), nicht zum Widget.
         self.assertEqual(re.findall(r'<uses-permission android:name="([^"]+)"', self.manifest),
                          ["android.permission.INTERNET", "android.permission.ACCESS_LOCAL_NETWORK", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS",
-                          "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.REQUEST_INSTALL_PACKAGES",
+                          "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.SCHEDULE_EXACT_ALARM", "android.permission.REQUEST_INSTALL_PACKAGES",
                           "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"])     # Selbst-Update (Auftrag 08.12.2026, tests/test_android_update_0812.py)
 
     def test_kein_regelmaessiger_takt(self):
@@ -46,7 +46,7 @@ class WidgetManifest(unittest.TestCase):
 
 
 class WidgetKlasse(unittest.TestCase):
-    """Widget.java: nur feste Kurzbefehle, unveränderliche PendingIntents, kein Netz, Minutentakt nur bei laufender Uhr, ohne Wecken."""
+    """Widget.java: nur feste Kurzbefehle, unveränderliche PendingIntents, kein Netz, einmaliger Alarm bei 24 Stunden nur bei laufender Uhr, ohne Wecken."""
 
     def setUp(self):
         """Liest Widget.java einmal roh und einmal ohne Kommentare."""
@@ -71,12 +71,12 @@ class WidgetKlasse(unittest.TestCase):
         """Tipp auf die Fläche wie auf das App-Symbol (MAIN/LAUNCHER): eine offene App kommt nach vorn, statt eine zweite Activity zu stapeln."""
         self.assertIn("setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)", self.java)
 
-    def test_minutentakt_ohne_wecken(self):
+    def test_grenzalarm_ohne_wecken(self):
         self.assertIn("AlarmManager.RTC,", self.java)
         self.assertNotIn("RTC_WAKEUP", self.java)
         self.assertNotIn("ELAPSED_REALTIME_WAKEUP", self.java)
         self.assertNotIn("setExact", self.java)
-        self.assertIn(".cancel(", self.java)                                    # ohne laufende Uhr kein Takt
+        self.assertIn(".cancel(", self.java)                                    # ohne laufende Uhr kein Alarm
 
     def test_stand_nur_gepruefte_werte(self):
         setzen = _rumpf(self.java, "static void uhrSetzen(Context c, long beginn, String art, long pause, long soll, boolean meldung) {")
@@ -119,6 +119,11 @@ class WidgetDoku(unittest.TestCase):
 
     def test_readme(self):
         self.assertIn("Widget", _lesen(WURZEL, "mobil", "README.md"))
+
+    def test_hilfe_nennt_keine_einschraenkung_im_akku_sparmodus_mehr(self):
+        """Durchgang 11: Die Dauer zählt der Startbildschirm selbst (TextClock), auch im Akku-Sparmodus; der alte Hinweis „zeigt sie erst wieder“ ist weg."""
+        js = _lesen(WURZEL, "app", "web", "seiten", "hilfe.js")
+        self.assertNotIn("Sparmodus", js[js.index("widget: {titel"):js.index("\n", js.index("widget: {titel"))])
 
 
 if __name__ == "__main__":

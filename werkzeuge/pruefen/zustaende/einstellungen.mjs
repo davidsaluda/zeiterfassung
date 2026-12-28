@@ -121,6 +121,13 @@ export const LEER_PERSON = [
   ["einstellungen/arbeitszeit-kappzeit", "einstellungen/arbeitszeit", `const h = document.querySelector("#kappzeit-regeln"); if (!h) throw new Error("Abschnitt Regelarbeitszeit fehlt"); ${AUF("#kappzeit-regeln")} h.scrollIntoView();
     if (document.querySelector("#r-rb").value !== "06:00" || document.querySelector("#r-re").value !== "20:00" || document.querySelector("#r-tm").value !== "10:00") throw new Error("Voreinstellung der Kappzeit falsch");
     if (!document.querySelector("#r-rz").checked || !document.querySelector("#r-tg").checked) throw new Error("Regelarbeitszeit oder Tagesgrenze ab Werk aus");`],
+  // Recht für genaue Alarme (27.12.2026): Android ohne „Alarme und Erinnerungen“ zeigt unter „Gehen vergessen nach“ Hinweis und Knopf (mind. 44 px hoch); mit Recht ist er nach der Rückkehr weg
+  ["einstellungen/arbeitszeit-alarmrecht", "einstellungen/arbeitszeit", `PLATTFORM = "android"; let fehlt = true; window.ZeiterfassungHuelle = {alarmRechtFehlt: () => fehlt, alarmRechtOeffnen() {}}; await zeigen(); ${AUF("#r-gm")}
+    const knoepfe = document.querySelectorAll("#inhalt [data-klick=alarmRechtOeffnen]"); if (knoepfe.length !== 1) throw new Error("Knopf „Pünktlich erinnern erlauben“ fehlt oder steht doppelt");
+    if (knoepfe[0].getBoundingClientRect().height < 44) throw new Error("Knopf niedriger als 44 px");
+    document.querySelector(".alarm-recht").scrollIntoView({block: "center"});
+    fehlt = false; document.dispatchEvent(new Event("visibilitychange")); if (document.querySelector(".alarm-recht")) throw new Error("Hinweis bleibt trotz Recht");
+    fehlt = true; await zeigen(); ${AUF("#r-gm")} document.querySelector(".alarm-recht").scrollIntoView({block: "center"});`],
   // Hinweis #r-sm-kapp (26.11.2026): „über Mitternacht“ an und Regelarbeitszeit an -> Zeit nach deren Ende verfällt auch nachts
   ["einstellungen/arbeitszeit-mitternacht-kapp", "einstellungen/arbeitszeit", `const s = document.querySelector("#r-sm"); if (!s) throw new Error("Schalter über Mitternacht fehlt");
     if (s.checked) throw new Error("über Mitternacht ab Werk an"); ${AUF("#r-sm")} s.click(); await __ruhig();
@@ -262,7 +269,7 @@ export const LEER_PERSON = [
   ["einstellungen/ueber-pruefversion", "einstellungen/ueber", `APP_VERSION = neuVorher = PRUEFVERSION; speicher.s(NEU_VERSION, PRUEFVERSION); versionZeigen(); speicher.s("ho_fehlerprotokoll", "[]");
     await zeigen(); if (blattOffen()) blattZu();
     const orte = [...document.querySelectorAll("#inhalt .app-version, #app-version")];
-    if (orte.length !== 2 || orte.some(e => e.textContent !== PRUEFVERSION_TEXT)) throw new Error("Prüfversion nicht verständlich angezeigt");
+    if (orte.length !== 2 || orte.some(e => !APP_NAME || e.textContent !== APP_NAME + " " + PRUEFVERSION_TEXT)) throw new Error("Name und Prüfversion nicht verständlich angezeigt");
     orte.forEach(e => { e.dataset.versionZeigen = ""; });`],
   // Zuerst ein echter Fehler über den Fänger in grundlage.js: genau ein Eintrag, ohne die Uhrzeit; danach feste Einträge für ein ruhiges Bild
   ["einstellungen/ueber-fehler", "einstellungen/ueber", `speicher.s("ho_fehlerprotokoll", "[]"); window.dispatchEvent(new ErrorEvent("error", {message: "Probe 08:15"}));

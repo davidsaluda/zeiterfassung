@@ -141,6 +141,9 @@ main{padding:14px 16px 96px;max-width:1180px;margin:0 auto}
 /* Kurznamen der Tableiste bis 375 px (design.md F-NV1, seit 21.11.2026; vorher unter 360 px: bei 375 px brauchten „Homeoffice“ und „Abwesenheit“ 140 px, die Hälfte hatte 139,6,
    breitere Gerätschrift schob den Mittelknopf aus der Mitte), nur wo es einen gibt: „Live-Stand“ und „Zeit“ behalten ihren Namen (sonst leere Pille). Der Name bricht nie um, auch nicht am Bindestrich von „Live-Stand“ */
 .nav-lang{white-space:nowrap}.nav-kurz{display:none}@media (max-width:375px){#nav .nav-lang:has(+ .nav-kurz:not(:empty)){display:none}#nav .nav-kurz{display:inline}}
+/* Nur Symbole (navPasst, Schrift 200 %): keine Namen sichtbar (der Link trägt sie als aria-label); Höhe mindestens 44 px */
+#nav.nur-symbole :is(.nav-lang,.nav-kurz),#nav.nur-symbole .nav-lang:has(+ .nav-kurz:not(:empty)){display:none}
+#nav.nur-symbole a{padding-block:10px}
 /* Zahl am Symbol (3.17): feste rote Fläche in beiden Modi; nur in den Leisten, damit eine spätere .zahl anderswo nicht verrutscht */
 :is(#nav,#seitennav) a{position:relative}
 :is(#nav,#seitennav) .zahl{position:absolute;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-pille);background:var(--zahl-grund);color:#fff;
@@ -284,8 +287,11 @@ body[data-design=web] #blatt .inh{max-width:520px;height:auto;height:calc-size(a
 #blatt .blatt-fuss{position:sticky;bottom:calc(-1 * var(--blatt-unten));z-index:1;margin:var(--a-4) calc(-1 * var(--blatt-rand)) calc(-1 * var(--blatt-unten));padding:var(--blatt-fuss-innen) var(--blatt-rand) var(--blatt-unten);background:var(--pop);border-top:1px solid var(--line)}
 #blatt .blatt-fuss>:is(button,.btn){flex:1 1 0;min-width:min(100%,max-content);padding-inline:var(--blatt-knopf-innen)}   /* Schließen und Speichern gleich breit (Vorlage Blatt): gleicher Innenabstand, sonst ist der Hauptknopf um sein breiteres Polster breiter; passt ein langer Knopf nicht, bricht die Reihe um statt den Text zu quetschen */
 #blatt .blatt-fuss>#e-weiter{flex-basis:100%;order:-1}   /* „Speichern und weiter“ (Nachtragen aus Zu tun) als eigene Zeile über Speichern und Schließen: zu dritt nebeneinander brach er in 4 Zeilen um (Fund D5); Schließen bleibt ganz unten */
-#blatt .inh:has(.blatt-fuss){scroll-padding-bottom:calc(var(--h) + var(--blatt-fuss-platz))}   /* ein fokussiertes Feld rollt über den festen Fuß, nicht dahinter */
-#blatt .inh:has(.blatt-kopf){scroll-padding-top:calc(var(--blatt-oben) + var(--blatt-kopf-platz))}   /* und unter den festen Kopf (Titel und Zeile darunter), etwa nach einer Fehlermeldung */
+#blatt .inh:has(.blatt-fuss){scroll-padding-bottom:var(--blatt-fuss-hoehe,calc(var(--h) + var(--blatt-fuss-platz)))}   /* ein fokussiertes Feld rollt über den festen Fuß, nicht dahinter */
+#blatt .inh:has(.blatt-kopf){scroll-padding-top:var(--blatt-kopf-hoehe,calc(var(--blatt-oben) + var(--blatt-kopf-platz)))}   /* und unter den festen Kopf (Titel und Zeile darunter), etwa nach einer Fehlermeldung */
+@media (max-height:300px),(max-height:400px) and (max-width:559px){#blatt .blatt-kopf,#blatt .blatt-fuss{position:static}#blatt .inh:has(.blatt-fuss),#blatt .inh:has(.blatt-kopf){scroll-padding:0}}   /* Querformat am Handy, 400 % Zoom, Bildschirmtastatur: Kopf und Fuß fest ließen bei 256 px Höhe 14 px für die Felder (Durchgang 9); sie rollen mit, der Fuß steht am Ende */
+/* Querformat am Handy (667 x 375, 844 x 390, 740 x 360, Höhen bis 480; Entscheidung des Entwicklers 27.12.2026): Kopf und Fuß bleiben fest, aber knapp (Titelrand 12 px, Fuß ohne eigene Zeile für „Speichern und weiter“), sonst blieben 104 px für die Felder; links und rechts Abstand zu Kerbe und Leisten. Nach Breite statt orientation: Hochkant mit Bildschirmtastatur ist das Fenster auch breiter als hoch */
+@media (max-height:480px) and (min-width:560px){#blatt{padding-inline:env(safe-area-inset-left,0px) env(safe-area-inset-right,0px)}body[data-design] #blatt #blatt-inh{--blatt-oben:12px;--blatt-fuss-innen:8px}#blatt .blatt-fuss>#e-weiter{flex-basis:auto;order:0}}
 .reihe>*{flex:1}
 .reihe>div[hidden]{display:none!important}   /* versteckte Felder (z. B. Startwerte nach Homeoffice-Modus) schlagen die display-Regeln der Reihe */
 .knoepfe{display:flex;gap:var(--a-2);flex-wrap:wrap;margin-top:14px}
@@ -348,7 +354,7 @@ body[data-design=handy] #blatt .inh::before{content:"";position:absolute;top:8px
 body[data-design=handy] #blatt h3{text-align:center;font-size:var(--schrift-7);font-weight:600;margin-bottom:6px}
 #blatt .frage-text{font-size:var(--schrift-5);color:var(--tx-2);margin:var(--a-2) 0 0}   /* Folgen einer Rückfrage sind ihr Haupttext, keine Fußnote wie .hinweis (D38) */
 body[data-design=handy] #blatt .frage-text{text-align:center}   /* mittig wie der Titel */
-#blatt .blatt-kopf+.blatt-fuss{margin-top:0;border-top:0}   /* Rückfrage nur mit Titel: eine Linie unter dem Kopf, kein leerer Streifen bis zur zweiten (Sichtung 13.12.2026) */
+#blatt :is(.blatt-kopf,.blatt-kopf+.blatt-stand:empty)+.blatt-fuss{margin-top:0;border-top:0}   /* Rückfrage nur mit Titel: eine Linie unter dem Kopf, kein leerer Streifen bis zur zweiten (Sichtung 13.12.2026) */
 body[data-design=handy] #blatt .blatt-kopf{--blatt-kopf-spalten:44px minmax(0,1fr) 44px;--blatt-titel-spalte:2;--blatt-x-spalte:3;text-align:center}   /* Titel bleibt mittig neben dem X (Token, D25) */
 body[data-design=handy] .frage-knoepfe{flex-direction:column}   /* Rückfrage: zerstörend oben, der sichere Knopf unten am Daumen */
 body[data-design=handy] .frage-knoepfe>button{width:100%}
@@ -374,7 +380,7 @@ body[data-design=web]{--leiste-breite:248px;--kopf-farbe:inline-flex;--kopf-heut
    padding-left: Fenster minus Leiste kann ungerade sein (ungerade Fensterbreite), Kopf und Inhalt stünden mittig auf einem halben Pixel; dort zeichnete
    Chrome die Glas-Kante von .jahr je Bild anders (Fleck am Knopf „Heute“, 02.12.2026). Ein Pixel links hält die Hülle gerade breit. */
 body[data-design=web] #huelle{display:flow-root;padding-left:mod(100%,2px);box-shadow:-1px 0 0 var(--rand),calc(-1 * var(--leiste-breite)) 0 0 var(--card)}   /* flow-root: der Rand der Fußzeile bleibt in der Hülle */
-body[data-design=web] #seite{width:var(--leiste-breite);padding:22px var(--leiste-innen);background:none;-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz)}
+body[data-design=web] #seite{width:var(--leiste-breite);padding:calc(22px + var(--sicher-oben)) var(--leiste-innen) 22px;background:none;-webkit-backdrop-filter:var(--glas);backdrop-filter:var(--glas);box-shadow:var(--glanz)}
 /* Seitenleiste und Tableiste aus Glas. Aktive Seite in beiden (Entscheidung des Entwicklers 30.11.2026, vorher weiße Pille bzw. Kreis): flache Pille in
    Akzent-Tönung um Symbol und Text, beide in --acc-fg. 34 % Akzent (--nav-toenung), dunkel mit leicht aufgehelltem Rest (--nav-hebung): Der blaue
    Verlauf schluckte eine reine Akzent-Tönung, erst die Aufhellung hebt die Pille sichtbar ab. In der Tableiste ist der Rest deckend (--leiste-hebung): Inhalt rollt dort hinter das Glas und drückte
@@ -626,6 +632,8 @@ button:disabled{opacity:.45}button[aria-busy="true"]{opacity:.6;cursor:progress}
 
 
 /* ===== Freizeitausgleich und Demo-Modus ===== */
+.blatt-stand:empty{margin:0;padding:0}
+.blatt-stand{margin:0 0 var(--a-3);padding:8px 12px;border-radius:var(--rr,12px);background:color-mix(in srgb,#ff9500 20%,var(--card-fest));color:var(--tx);font-size:var(--schrift-4)}   /* Hinweis im offenen Blatt (neuerStandHinweis) */
 .demo-band{display:flex;align-items:center;justify-content:space-between;gap:var(--a-3);flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border-radius:var(--rr,12px);
   background:color-mix(in srgb,#ff9500 20%,var(--card-fest));border:1px solid color-mix(in srgb,#ff9500 55%,transparent);color:var(--tx);font-size:var(--schrift-4)}   /* deckend: auf dem Verlauf wurde das Orange sonst graubraun */
 .demo-band.rot{background:var(--rotbg-fest);border-color:color-mix(in srgb,var(--rot) 55%,transparent)}   /* Sicherung über der Rot-Grenze */
@@ -862,6 +870,8 @@ button.rund{flex:none}
    ohne Strich in eigener Zeile. Die Grenze misst die Fußzeile in Zeichen ihrer Schrift (ch), nicht das Fenster: So stimmt sie auch bei großer Schrift. */
 .fuss{container:fuss/inline-size}
 .fuss-zwei{white-space:nowrap}
+body[data-ohne~="hilfe"] .fuss-kuerzel .fuss-strich{display:none}   /* ohne Hilfe steht nichts davor, der Strich bliebe verwaist */
+body[data-design][data-ohne~="hilfe"] .fuss button.link{margin-top:0}   /* ohne die Links steht der Knopf allein unter der Version: seine Tippfläche läge sonst auf ihr */
 @container fuss (max-width:28ch){.fuss-zwei{white-space:normal}.fuss-strich{display:none}body .fuss .fuss-zwei a{display:block}}
 /* 320 px: Auf Unterseiten (Zurück-Pfeil) schob die Jahreswahl den Menü-Knopf 14 px aus dem Bild */
 @media (max-width:339px){body[data-design=handy] .jahr .heute-knopf{padding:0 7px!important}}
@@ -874,7 +884,7 @@ button.rund{flex:none}
    Erst unter etwa 560 px Höhe reicht das nicht mehr, dann lässt sie sich rollen. Unter 700 px Breite bleibt die Leiste mit Symbolen (eigener Block oben). */
 body[data-design=web] #seite{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 @media (min-width:700px){
-  body[data-design=web] #seite{padding-top:round(up,clamp(8px,1.6vh,22px),1px);padding-bottom:round(up,clamp(4px,1vh,22px),1px)}
+  body[data-design=web] #seite{padding-top:calc(round(up,clamp(8px,1.6vh,22px),1px) + var(--sicher-oben));padding-bottom:round(up,clamp(4px,1vh,22px),1px)}
   body[data-design=web] .marke{margin-bottom:round(up,clamp(12px,1.6vh,18px),1px)}   /* mindestens 12 px über der Navigation (F-SL1) */
   body[data-design=web] #seitennav{flex:1 1 auto;min-height:0;gap:0}
   body[data-design=web] #seitennav :is(a,button){flex:0 1 46px;min-height:22px;padding-top:0;padding-bottom:0;font-size:round(up,clamp(13px,1.5vh,15px),1px);--symbol:round(up,clamp(16px,2vh,20px),1px)}
@@ -987,7 +997,7 @@ body:has(#blatt.auf) #rueck{display:none}
 /* Blockliste im Bearbeiten-Formular: Blöcke mit Abstand und Trennlinie, Ort breit neben „Löschen“, Knöpfe mit 44 px Tippfläche */
 .e-block{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
 /* Der erste Abschnitt direkt unter dem klebenden Kopf zeichnet keine eigene Linie: die Linie des Kopfs trennt schon (sonst zwei Linien 16 px übereinander, D7 12.12.) */
-#blatt .blatt-kopf+:is(.tb-karte,.e-block){margin-top:0;padding-top:var(--a-3);border-top:0}
+#blatt :is(.blatt-kopf,.blatt-kopf+.blatt-stand:empty)+:is(.tb-karte,.e-block){margin-top:0;padding-top:var(--a-3);border-top:0}
 /* in engen Spalten (Web 360 px) rutscht „Löschen“ unter den Ort, damit „Homeoffice“ ganz lesbar bleibt */
 .e-kopf{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}.e-kopf>div{flex:1 1 11em;min-width:0}.e-kopf>div>label{display:block;margin-bottom:6px}
 .e-kopf>button{flex:none;margin-left:auto}
@@ -1049,11 +1059,15 @@ body[data-design] .card.leer{display:flex;flex-direction:column;align-items:cent
   button:not(.link,:where(#seitennav,.menue) *){outline:1px solid ButtonText;outline-offset:-1px}
   :is(.seg>button,.farben>button,.varianten>button,.auto-knopf):is(.on,.gew,[aria-pressed=true]),.schnellwahl>[aria-pressed=true],[role=tab][aria-selected=true],:is(#nav,#seitennav) [aria-current=page],
     .tage-wahl label:has(input:checked){outline:2px solid Highlight;outline-offset:-2px}
+  /* Notiz-Knopf der Karte Heute: ohne Innenabstand läge Symbol und Text auf dem Umriss des Knopfs */
+  :root .hk-notiz>#hk-notiz-knopf{padding-inline:var(--a-2)}
   .zeile>input[type=checkbox]{forced-color-adjust:none;border:2px solid ButtonText;background:ButtonFace}
   .zeile>input[type=checkbox]::after{top:3px;left:3px;width:22px;height:22px;background:ButtonText;box-shadow:none}
   .zeile>input[type=checkbox]:checked{background:Highlight;border-color:Highlight}
   .zeile>input[type=checkbox]:checked::after{background:HighlightText}
-  :focus-visible{outline-style:solid!important;outline-width:3px!important;outline-color:Highlight!important}
+  :focus-visible{outline:3px solid var(--fokus-farbe,Highlight)!important}
+  /* Fokus auf dem gewählten Eintrag: Umriss 2 px gewählt gegen 3 px fokussiert unterschied nur 1 px; mit Fokus füllt sich die Fläche (3:1), der Umriss wechselt auf CanvasText */
+  :is(.on,.gew,[aria-pressed=true],[aria-selected=true],[aria-current=page]):focus-visible{--fokus-farbe:CanvasText;forced-color-adjust:none;background:Highlight!important;color:HighlightText!important}
   /* D17: Was Bedeutung über Farbe trägt, bekommt Systemfarben (sonst färbt der Browser alles gleich oder nimmt Flächen weg): Ring und Verlauf
      als Zeichnung, Säulen als Fläche; Zellen und Hinweisblöcke einen Rand, weil Hintergrund und innerer Schatten wegfallen. */
   .ring svg,.gz-verlauf,.balken i{forced-color-adjust:none}

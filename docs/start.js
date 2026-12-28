@@ -13,16 +13,19 @@
   const NICHT_BEREIT = "Die App ist nicht bereit. Bitte die Seite neu laden.";
   // Merker an <html>, solange der Rechenkern lädt: Die Oberfläche zeigt dann die gemerkte Seite als Vorschau (grundlage.js KERN_LAEDT).
   const KERN_LAEDT = "laedt";
-  const TAFEL_AUS = "aus";                    // Starttafel ausgeblendet, nicht entfernt: halt() und der Start-Wächter schreiben noch hinein
+  const TAFEL_AUS = "aus";                    // Starttafel bis zum Start ausgeblendet, nicht entfernt: halt() und der Start-Wächter schreiben noch hinein; nach dem Start entfernt, halt() hängt sie bei Bedarf wieder an
+  const TAFEL_FEHLER = "fehler";              // Klasse der Tafel bei einer Meldung; blatt.js (blattSperre) liest sie, damit ein Blatt die Sperre nicht aufhebt
   const WARTET = "wartet";                    // an das Dienst-Skript (sw.js): Der Rechenkern lädt noch
   const PERSON_MUSTER = /^[0-9a-z-]{1,40}$/;                 // IDs des Anmeldedienstes; dasselbe Muster prüft kern.js
   const MERKER_ANMELDUNG = "ho_mit_anmeldung";
   const MERKER_ALT = "ho_person";                            // merkt sich die Oberfläche (grundlage.js) schon länger: Geräte von vor dem Update haben nur diesen
   const WEITER = "weiter";                                   // Bitte an ein wartendes Dienst-Skript, zu übernehmen (sw.js)
   const UEBERNAHME_MS = 8000;
+  const LADEN_HOECHSTENS_MS = 5000, LADERUHE_MS = 300;       // siehe geladen()
   // Ein Folgestart dauert sonst wenige Sekunden. Hängt er (Netz ohne Antwort), stünde die Person ohne Ausweg vor der Starttafel.
   const START_WAECHTER_MS = 25000;
   const START_ZU_LANG = "Der Start dauert zu lange. Bitte neu laden.";
+  const KERN_ABGESTUERZT = "Die App ist abgestürzt. Bitte neu laden.";
   // Erster Start nach dem Einrichten des Dienst-Skripts: Pyodide ohne Code-Cache, app.zip und Import. Am PC rund 18 s, auf schwachen Handys
   // deutlich länger; mit der Frist des Folgestarts liefe dort ein gesunder Start ins Neuladen und in die rote Meldung.
   const ERSTSTART_MS = 120000;
@@ -31,6 +34,7 @@
   // Ein einmaliger Hänger (Fehler 19.12.2026: Web-App 180 s ohne Übersicht, einzeln wiederholt grün) löst sich mit einem neuen Laden. Der Start lädt
   // deshalb einmal selbst neu (auch ohne Person am Gerät); der Merker in der Sitzung verhindert eine Schleife, beim zweiten Hänger kommt die Meldung.
   const MERKER_NEU_GELADEN = "ho_start_neu";
+  const MERKER_KERN_ABSTURZ = "ho_kern_absturz", KERN_NEULADEN_FRIST_MS = 30000;   // Zeitpunkt des letzten Neuladens nach einem Absturz des Rechenkerns
   const REGISTER_MS = 15000;                 // register() lädt beim ersten Start nur sw.js (wenige KB): Antwortet das Netz nicht, melden statt warten
   let waechter = 0;
   const tafel = document.createElement("div");
@@ -38,15 +42,19 @@
   tafel.setAttribute("role", "status");
   tafel.innerHTML = '<img src="icon.svg" alt="" width="84" height="84"><b>Zeiterfassung</b><p id="start-text">wird gestartet …</p><div id="start-knopf"></div>';
   document.body.appendChild(tafel);
+  // Sperrt die Seite hinter der Starttafel (inert), solange eine Meldung davor steht: Sonst erreichen Tab und Screenreader die verdeckte Seite.
+  const seiteSperren = an => { for (const k of document.body.children) if (k !== tafel) k.inert = an; };
   // Setzt den Text auf der Starttafel.
   const text = t => { tafel.querySelector("#start-text").textContent = t; };
   // Zeigt einen Fehler auf der Starttafel mit einem Knopf (ohne Angabe „Neu laden“, sonst Beschriftung und Aktion); knopf === false lässt ihn weg.
   function halt(meldung, knopf = "Neu laden", aktion = () => location.reload()) {
     clearTimeout(waechter);                                  // eine genauere Meldung bleibt stehen
     tafel.classList.remove(TAFEL_AUS);                       // auch über einer Vorschau: sonst stünde sie ohne Ausweg gesperrt
-    tafel.classList.add("fehler");
+    if (!tafel.isConnected) document.body.appendChild(tafel);   // nach dem Start ist sie entfernt: Ein Absturz des Rechenkerns zeigte sonst nichts
+    tafel.classList.add(TAFEL_FEHLER);
+    seiteSperren(true);
     text(meldung);
-    if (knopf !== false) knopfSetzen(knopf, aktion);
+    if (knopf !== false) { knopfSetzen(knopf, aktion); tafel.querySelector("button").focus(); }   // Tastatur und Screenreader: sonst bliebe der Fokus auf der verdeckten Seite
   }
   // Setzt den einen Knopf der Starttafel mit Beschriftung und Aktion.
   function knopfSetzen(knopf, aktion) {
@@ -62,15 +70,25 @@
   function anKern(nachricht, weitergeben) {
     return new Promise(ok => { const n = ++nr; offen.set(n, ok); kern.postMessage({ nr: n, ...nachricht }, weitergeben || []); });
   }
+  // Fehler im Rechenkern nach dem Start: höchstens einmal je KERN_NEULADEN_FRIST_MS neu laden (Eingaben gehen sonst verloren, ein wiederkehrender Fehler
+  // wäre eine Schleife), sonst die Meldung mit Knopf.
+  function kernAbgestuerzt() {
+    try {
+      const zuletzt = Number(sessionStorage.getItem(EIGEN + MERKER_KERN_ABSTURZ));
+      if (!zuletzt || Date.now() - zuletzt > KERN_NEULADEN_FRIST_MS) { sessionStorage.setItem(EIGEN + MERKER_KERN_ABSTURZ, String(Date.now())); return location.reload(); }
+    } catch (e) {}
+    halt(KERN_ABGESTUERZT);
+  }
   // Startet den Rechenkern als Arbeitsfaden (kern.js) mit dem Datenordner der Person ("" ohne Anmeldedienst);
-  // fertig, sobald er „bereit“ meldet, Fehler bei „fehler“.
+  // fertig, sobald er „bereit“ meldet, Fehler bei „fehler“. Stürzt er danach ab, bliebe jede wartende Anfrage ohne Antwort: die Seite lädt neu.
   function kernStarten(person) {
     return new Promise((ok, fehler) => {
+      let gestartet = false;
       kern = new Worker("kern.js?v=" + VERSION + (person ? "&p=" + person : ""), { type: "module" });
-      kern.onerror = e => fehler(new Error(e.message || "Der Rechenkern lässt sich nicht laden."));
+      kern.onerror = e => gestartet ? kernAbgestuerzt() : fehler(new Error(e.message || "Der Rechenkern lässt sich nicht laden."));
       kern.onmessage = ev => {
         const d = ev.data;
-        if (d.art === "bereit") return ok(d.ms);
+        if (d.art === "bereit") { gestartet = true; return ok(d.ms); }
         if (d.art === "fehler") return fehler(new Error(d.text));
         const fertig = offen.get(d.nr);
         offen.delete(d.nr);
@@ -148,11 +166,13 @@
     // Folgestart: Das eigene Dienst-Skript steuert die Seite schon. register() prüft dabei auf ein Update und hängt bei schlechtem Netz;
     // deshalb nur anstoßen, nicht darauf warten.
     if (hatte) { navigator.serviceWorker.register("sw.js").then(updateBeobachten, () => {}); return; }
-    const neu = (await Promise.race([navigator.serviceWorker.register("sw.js"), new Promise((_, fehler) =>
-      setTimeout(() => fehler(new Error("Das Dienst-Skript antwortet nicht.")), REGISTER_MS))])).installing;
+    const reg = await Promise.race([navigator.serviceWorker.register("sw.js"), new Promise((_, fehler) =>
+      setTimeout(() => fehler(new Error("Das Dienst-Skript antwortet nicht.")), REGISTER_MS))]);
+    const neu = reg.installing;
     // Scheitert das erste Einrichten (Netz weg, Datei beschädigt), verwirft der Browser das Dienst-Skript, und „ready“ käme nie: melden statt endlos warten.
     await Promise.race([navigator.serviceWorker.ready, new Promise((_, fehler) => neu && neu.addEventListener("statechange", () => neu.state === "redundant" &&
       fehler(new Error("Die App wurde nicht vollständig geladen. Bitte die Verbindung prüfen und neu laden."))))]);
+    updateBeobachten(reg);                                   // auch ein Update, das noch in dieser ersten Sitzung scheitert, zeigt die Leiste
     if (!eigenerDienst()) {                                  // erster Besuch: warten, bis das eigene Dienst-Skript diese Seite übernimmt
       await new Promise(ok => { navigator.serviceWorker.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, UEBERNAHME_MS); });
       if (!eigenerDienst()) { location.reload(); await new Promise(() => {}); }
@@ -172,11 +192,18 @@
     leiste.append(t, b);
     document.body.appendChild(leiste);
   }
+  // Wartet, bis die Seite samt Dateien geladen ist und kurz Ruhe herrscht, höchstens LADEN_HOECHSTENS_MS. Warum: Holt sie während der Übernahme noch Dateien, startet Chrome
+  // das alte Dienst-Skript neu und hält die Übernahme auf; nach UEBERNAHME_MS lief dann die alte Version weiter (27.12.2026 unter Last: 11 von 36 Läufen, mit Warten 0).
+  async function geladen() {
+    if (document.readyState !== "complete") await new Promise(ok => { window.addEventListener("load", ok, { once: true }); setTimeout(ok, LADEN_HOECHSTENS_MS); });
+    await new Promise(ok => setTimeout(ok, LADERUHE_MS));
+  }
   // Beim Start läuft noch nichts (kein Rechenkern, keine Eingabe): Wartet ein neues Dienst-Skript (geladen, während die App offen war),
   // übernimmt es jetzt. Rückgabe true, wenn es übernommen hat (dann neu laden); ohne Wechsel binnen UEBERNAHME_MS false, damit die Seite nie endlos neu lädt.
   async function wartendeUebernehmen() {
     const wartend = eigenerDienst() && (await navigator.serviceWorker.getRegistration())?.waiting;
     if (!wartend) return false;
+    await geladen();
     const uebernommen = new Promise(ok => { navigator.serviceWorker.addEventListener("controllerchange", () => ok(true), { once: true }); setTimeout(() => ok(false), UEBERNAHME_MS); });
     wartend.postMessage(WEITER);
     return uebernommen;
@@ -255,7 +282,7 @@
     if (!selbsttest) document.documentElement.dataset.kern = KERN_LAEDT;
     const frueh = selbsttest ? null : oberflaecheLaden();
     // Steht die gemerkte Seite schon da (Vorschau), weicht die Tafel; sonst bleibt sie bis „bereit“ wie bisher.
-    frueh?.then(() => { if (document.body.dataset.vorschau !== undefined) tafel.classList.add(TAFEL_AUS); }, () => {});
+    frueh?.then(() => { if (document.body.dataset.vorschau !== undefined && !tafel.classList.contains(TAFEL_FEHLER)) tafel.classList.add(TAFEL_AUS); }, () => {});   // eine Fehlertafel bleibt sichtbar
     if (!erst) await dienstAnmelden();
     const kernMs = await bereit;
     delete document.documentElement.dataset.kern;
@@ -269,6 +296,7 @@
     }
     await (frueh || oberflaecheLaden());
     clearTimeout(waechter);
+    seiteSperren(false);                                     // eine Meldung des Wächters („dauert länger“) darf den späten Start nicht gesperrt lassen
     tafel.remove();
     try { sessionStorage.removeItem(EIGEN + MERKER_NEU_GELADEN); } catch (e) {}   // gelungen: ein späterer Hänger darf wieder einmal selbst neu laden
   }

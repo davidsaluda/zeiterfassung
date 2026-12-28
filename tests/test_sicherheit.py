@@ -67,6 +67,23 @@ class Schutz(unittest.TestCase):
         s, h, b = self.roh(methode, pfad, json.dumps(daten).encode() if daten is not None else None, kopf)
         return s, json.loads(b)
 
+    def test_tag_speichern_mit_altem_stand_gibt_409_ohne_interna(self):
+        """Durchgang 10 (26.12.2026): PUT /api/tag mit „stand“ eines inzwischen geänderten Tages: 409, Kennung, neuer Stand, Text ohne Interna, nichts
+        überschrieben; ein ungültiges Feld ist 400; ohne das Feld gilt der alte Weg."""
+        tag = "2033-06-07"
+        self.addCleanup(self.js, "PUT", "/api/tag", {"datum": tag})
+        self.assertEqual(self.js("PUT", "/api/tag", {"datum": tag, "ho": "4:00"})[0], 200)
+        monat = lambda: next(z for z in self.js("GET", "/api/monat/2033/6")[1]["tage"] if z["datum"] == tag)   # noqa: E731
+        alt = monat()["stand"]
+        self.assertEqual(self.js("PUT", "/api/tag", {"datum": tag, "ho": "5:00"})[0], 200)      # fremde Änderung
+        s, antwort = self.js("PUT", "/api/tag", {"datum": tag, "ho": "7:00", "stand": alt})
+        self.assertEqual((s, antwort["kennung"], antwort["stand"]), (409, "tag_geaendert", monat()["stand"]))
+        for interna in ("Traceback", "sqlite", ".py"):
+            self.assertNotIn(interna, antwort["fehler"])
+        self.assertEqual(monat()["ist_min"], 300)
+        self.assertEqual(self.js("PUT", "/api/tag", {"datum": tag, "ho": "7:00", "stand": ["x"]})[0], 400)
+        self.assertEqual(self.js("PUT", "/api/tag", {"datum": tag, "ho": "6:00"})[0], 200)
+
     def test_fehlende_tage_fuer_das_tagesblatt(self):
         """Fund 6 (16.12.2026): GET /api/zutun/fehlend liefert dem Tag-Blatt die fehlenden Tage aus zutun.fehlende_tage (ISO, ältester zuerst),
         nur lesend; der Browser rechnet sie nicht selbst. Hängt vom Datum ab, also nie aus dem Zwischenspeicher."""
@@ -146,7 +163,7 @@ class Schutz(unittest.TestCase):
         gefunden am 16.11.2026 beim Durchprüfen der Android-App). Nach der Wochenseite öffnete sich für Tage anderer Wochen ein leeres Formular."""
         text = webtext.lesen("app.js")
         self.assertNotIn("window.monatDaten.tage.find", text)                   # nie ungeprüft auf die Daten der letzten Seite zugreifen
-        self.assertIn('let z = ((window.monatDaten || {}).tage || []).find(x => x.datum === datum);', text)
+        self.assertIn('((window.monatDaten || {}).tage || []).find(x => x.datum === datum)', text)
         self.assertIn('const m = await api("GET", `/monat/${+datum.slice(0, 4)}/${+datum.slice(5, 7)}`)', text)
         s, m = self.js("GET", f"/api/monat/{date.today().year}/{date.today().month}")       # die Angaben, die das Formular braucht
         heute = next(t for t in m["tage"] if t["datum"] == date.today().isoformat())
@@ -377,13 +394,21 @@ class Schutz(unittest.TestCase):
         self.js("PUT", "/api/tag", {"datum": "2027-03-03"})
 
     def test_urlaub_ohne_anspruch_nimmt_den_geltenden_wert(self):
-        """Fehlt anspruch, gilt der Wert des Jahres (eigener oder Regel), nie ein eingebauter; null bleibt ein Fehler ohne interne Details."""
+        """Fehlt anspruch, gilt der Wert des Jahres (eigener oder Regel), nie ein eingebauter. Nur null (seit 26.12.2026) heißt „wieder nach Regel“;
+        alles andere, was keine Zahl ist, bleibt ein Fehler ohne interne Details und ändert nichts."""
         self.assertEqual(self.js("PUT", "/api/urlaub", {"jahr": 2092, "anspruch": 12})[0], 200)
         self.assertEqual(self.js("PUT", "/api/urlaub", {"jahr": 2092, "uebertrag": 1})[0], 200)
         self.assertEqual(self.db.jahr_einstellung(2092)["anspruch"], 12.0)
-        s, d = self.js("PUT", "/api/urlaub", {"jahr": 2092, "anspruch": None})
-        self.assertEqual(s, 400)
-        self.assertNotIn("Traceback", json.dumps(d))
+        for schlecht in ("", "nach Regel", False, [], {}, -1, 1e9, "NaN", "Infinity"):
+            with self.subTest(anspruch=schlecht):
+                s, d = self.js("PUT", "/api/urlaub", {"jahr": 2092, "anspruch": schlecht})
+                self.assertEqual((s, "Traceback" in json.dumps(d)), (400, False))
+                self.assertEqual(self.db.eigener_anspruch(2092), 12.0)
+        for kopf in ({"Content-Type": "text/plain"}, {"Content-Type": "application/json", "Sec-Fetch-Site": "cross-site"}):      # der Knopf ist ein Schreibzugriff wie jeder andere
+            self.assertIn(self.js("PUT", "/api/urlaub", {"jahr": 2092, "anspruch": None}, kopf)[0], (403, 415))
+        self.assertEqual(self.db.eigener_anspruch(2092), 12.0)
+        self.assertEqual(self.js("PUT", "/api/urlaub", {"jahr": 2092, "anspruch": None})[0], 200)
+        self.assertEqual((self.db.eigener_anspruch(2092), self.db.jahr_einstellung(2092)["uebertrag"]), (None, 1.0))
 
     def test_zu_grosse_anfrage(self):
         s, _, _ = self.roh("POST", "/api/tage", None, {"Content-Type": "application/json", "Content-Length": str(server.MAX_BODY + 1)})
@@ -825,6 +850,13 @@ class Schutz(unittest.TestCase):
             self.assertNotIn(intern, b)
         self.assertFalse(any(t.datum == vor for t in self.db.tage(vor.year)))
 
+    def test_wiederherstellen_leere_datei_sagt_leer(self):
+        """Eine leere Datei heißt „leer“, nicht „Keine Datei gewählt“ (deren Name stand ja daneben)."""
+        for daten, meldung in (("", "Die Datei ist leer"), (None, "Keine Datei gewählt")):
+            with self.subTest(daten=daten):
+                s, r = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": daten})
+                self.assertEqual((400, meldung), (s, r["fehler"]))
+
     def test_laufende_uhr_nach_sync_und_wiederherstellen(self):
         """Plan 08.12.2026 A1 (E5): Ein Tag, den das Synchronisieren neben die laufende Uhr schreibt (tag_setzen), meldet GET /api/pruefen als Befund
         mit fester Meldung (nur Datum und Uhrzeiten hh:mm), „Nicht mehr anzeigen“ nimmt seinen Schlüssel an. POST /api/sicherung/wiederherstellen
@@ -862,6 +894,24 @@ class Schutz(unittest.TestCase):
         self.assertEqual(s, 200, r)
         self.assertIsNone(self.db.meta_lesen(stempel.PAUSE_META))
         self.assertIsNone(self.db.meta_lesen(stempel.VERWORFEN_META))
+
+    def test_abgelehntes_wiederherstellen_fasst_den_bestand_nie_an(self):
+        """Debug-Lauf 25.12.2026: Scheitert die Umstellung der eingespielten Datei, ist die Datenbank Byte für Byte die alte und im Ordner „sicherung“
+        liegt kein Stand davor: Umgestellt wird die Wegwerf-Kopie, erst dann ersetzt sie den Bestand. Antwort 400 ohne Einzelheiten."""
+        import base64
+        daten = base64.b64encode(self.db.sicherung_bytes()).decode()
+        with open(self.db.pfad, "rb") as f:
+            vorher = f.read()
+        ordner = os.path.join(os.path.dirname(self.db.pfad), "sicherung")
+        kopien = sorted(os.listdir(ordner)) if os.path.isdir(ordner) else []
+        with mock.patch.object(dbmod.Db, "_neu_stempeln", side_effect=ValueError("geheim-marke")), \
+                mock.patch.object(dbmod.Db, "_eingespielt_umstellen", side_effect=ValueError("geheim-marke")):
+            s, r = self.js("POST", "/api/sicherung/wiederherstellen", {"bestaetigt": True, "daten": daten})
+        self.assertEqual(s, 400, r)
+        self.assertNotIn("geheim-marke", json.dumps(r))
+        with open(self.db.pfad, "rb") as f:
+            self.assertEqual(f.read(), vorher)
+        self.assertEqual(sorted(os.listdir(ordner)) if os.path.isdir(ordner) else [], kopien)
 
     def test_papierkorb_ganzer_tag_nur_am_werktag(self):
         """Debugging 29.11.2026: Wiederherstellen aus dem Papierkorb prüft ganze Tage wie das Speichern. Ein Gleittag am Fr 13.03.2037,
@@ -2075,6 +2125,20 @@ class Server3Pruefung(unittest.TestCase):
         for kopf in ({"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}, {"Origin": f"http://127.0.0.1:{self.port}"}, {}):
             with self.subTest(kopf=kopf):
                 self.assertEqual(self._roh("PUT", "/api/tag", b"{}", {**json_kopf, **kopf})[0], 400)
+
+    def test_abgewiesener_import_laesst_die_eintraege_stehen(self):
+        """Sammel-Import ohne Uhrzeit nimmt die alten Einträge eines Tages weg: nie von fremder Seite (403), nie, wenn ein anderer Tag abgelehnt ist (400)."""
+        vorlage.server_klasse_starten(type(self))
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        kopf = {"Content-Type": "application/json"}
+        block = {"art": "ho", "kommen": "07:13", "gehen": "10:13", "pause": ""}
+        self.assertEqual(self._roh("PUT", "/api/tag", json.dumps({"datum": "2024-03-05", "art": "", "eintraege": [block]}).encode(), kopf)[0], 200)
+        neu, kaputt = {"datum": "2024-03-05", "art": "", "ho": "3:00"}, {"datum": "2024-03-06", "art": "gibt es nicht"}
+        for tage, zusatz, erwartet, bleibt in (([neu], {"Sec-Fetch-Site": "cross-site"}, 403, True), ([neu, kaputt], {}, 400, True), ([neu], {}, 200, False)):
+            with self.subTest(erwartet=erwartet):
+                self.assertEqual(self._roh("POST", "/api/tage", json.dumps({"tage": tage}).encode(), {**kopf, **zusatz})[0], erwartet)
+                self.assertEqual("07:13" in self._roh("GET", "/api/woche/2024/10", None, {})[1], bleibt)
 
     def test_ablage_mit_kaputten_dateien_ohne_internes(self):
         """Server: Ablage und Koppeln mit Dateien, die nur wie die App beginnen, mit kaputtem Base64, falschen Typen und übergroßen Zeitangaben

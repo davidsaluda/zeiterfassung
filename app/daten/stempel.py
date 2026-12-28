@@ -10,6 +10,8 @@ Kommt „jetzt“ mit Zeitzonen-Versatz (die Route nimmt jetzt()), rechnet die U
 Am Tag einer Zeitumstellung stehen Kommen und Gehen in echten Minuten ab Mitternacht (Achse, _achse), gespeichert mit dem Merkmal ECHT (auch am Tag davor,
 dessen Einträge über Mitternacht reichen können: liste_text); gezeigt wird die Wanduhr (_wand), die Grenzen der Regelarbeitszeit (Wanduhr)
 bildet achse_von auf die Achse ab. Wo die Zone die Uhr umstellt, sagt nur _ortszeit."""
+import dataclasses
+import hashlib
 import json
 import re
 import secrets
@@ -54,18 +56,22 @@ PAUSE_BIS_MAX = regeln.GEHEN_MAX_MIN + 60                  # Ende auf der Achse:
 UHR_START = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?:[+-]\d{2}:\d{2})?", re.ASCII)
 DATUM_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 UHRZEIT_TEXT = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d", re.ASCII)   # der Merker kann aus einer eingespielten .db kommen: nur echte Uhrzeiten, nur ASCII-Ziffern
+STAND_LAENGE = 16                                          # Zeichen des Fingerabdrucks eines Tages (tag_stand)
 EINTRAEGE_MAX = 48                                         # mehr Kommen und Gehen an einem Tag gilt als kaputter Wert
 EINTRAEGE_TEXT_MAX = 4096                                  # 48 Einträge brauchen rund 1600 Zeichen; Längeres nehmen Synchronisieren und Wiederherstellen nicht an
 # Stunden ohne Uhrzeit als eigener Eintrag [Ort, OHNE, OHNE, 0, Minuten] (seit 25.11.2026): sonst verschmolz „Gehen“ nach von Hand gebuchten Stunden alles zu einer Zeile
 OHNE = regeln.OHNE_UHRZEIT
 BLOCK_DAUER = "Block {n}: Stunden ohne Uhrzeit von 00:01 bis 23:59 (hh:mm), ohne Kommen und Gehen"
 ORTE = ("ho", "dst")
+VERSATZ_VORAUS_H = 48                                   # so weit schaut versatz_angaben auf die nächste Zeitumstellung
+MINUTEN_JE_STUNDE = 60
 ZUKUNFT_TOLERANZ = timedelta(minutes=3)                 # Uhren von Handy und Server weichen ab; so weit voraus gilt eine Uhrzeit als „jetzt“
 ZEIT_TEXT_MAX = 5                                       # „hh:mm“; Längeres wird ohne Echo der Eingabe abgelehnt
 ECHT = 1                                                # 6. Feld eines gespeicherten Eintrags: Kommen und Gehen in echten Minuten ab Mitternacht (Tag einer Zeitumstellung und Tag davor)
 ENDE_AM_STARTTAG = "Die Stempeluhr endet spätestens um 23:59 am Tag des Beginns. Über Mitternacht unter Einstellungen → Arbeitszeit und Regeln erlauben."
 NUR_HEUTE = "Den Beginn kannst du nur korrigieren, wenn die Uhr heute gestartet wurde. Bitte erst „Gehen“ nachtragen."
 BEGINN_FEHLT = "Bitte den Beginn als Uhrzeit eintragen (hh:mm)"
+BEGINN_KUENFTIG = "Der Beginn liegt am {tag}, also in der Zukunft. Bitte den Beginn korrigieren."       # gleich im Blatt der Stempeluhr (nachtragenHinweisHtml)
 BEGINN_FORMAT = "Beginn: Uhrzeit hh:mm, zum Beispiel 07:30"
 UEBERSCHNEIDUNG = "Der Beginn überschneidet sich mit schon gebuchter Zeit ({von} bis {bis} Uhr)"
 GEHEN_UEBERSCHNEIDUNG = ("Die laufende Zeit überschneidet sich mit schon gebuchter Zeit ({von} bis {bis} Uhr). Bitte Beginn oder Ende korrigieren "
@@ -93,10 +99,68 @@ def _ortszeit(wand: datetime) -> datetime:
     return wand.astimezone()
 
 
+def _im_ort(t: datetime) -> datetime:
+    """Der Zeitpunkt t (mit Versatz) in der Ortszeit des Betriebssystems."""
+    return t.astimezone()
+
+
+def _minuten(versatz: timedelta) -> int:
+    """Versatz zur Weltzeit in ganzen Minuten."""
+    return int(versatz.total_seconds() // 60)
+
+
+def _fremd(t: datetime) -> bool:
+    """Hat t einen Versatz, den die Ortszeit des Betriebssystems zu diesem Zeitpunkt nicht hat (Reise, Uhr von einem anderen Gerät)? Sommer- und Winterzeit der eigenen Zone nicht."""
+    return bool(t.tzinfo) and _im_ort(t).utcoffset() != t.utcoffset()
+
+
+def _zone_der_uhr(db):
+    """Zone (fester Versatz), in der die laufende Uhr gebucht wurde, wenn sie von der Ortszeit des Betriebssystems zu dieser Zeit abweicht (Reise in eine andere
+    Zeitzone, Uhr von einem anderen Gerät); sonst None. Die Sommer- und Winterzeit der eigenen Zone zählt nicht als Abweichung (_im_ort kennt sie)."""
+    s = db.stempel_lesen() if db else None
+    return s["start"].tzinfo if s and _fremd(s["start"]) else None
+
+
 def jetzt() -> datetime:
     """Jetzt als Ortszeit mit Versatz, ohne Mikrosekunden: für die Route der Stempeluhr, damit „Gehen“ über die Zeitumstellung echte Minuten zählt
     (in der doppelten Herbststunde unterscheidet datetime.now sie über fold). Keine Fehler."""
     return _ortszeit(datetime.now().replace(microsecond=0))
+
+
+def _start_zu(start: datetime, jetzt) -> datetime:
+    """Beginn der Uhr in der Form von jetzt, wenn die Uhr in einer anderen Zone gebucht wurde (jetzt kommt dann aus jetzt_der_uhr: ihre Wanduhr ohne Versatz);
+    sonst der Beginn, wie er ist (Verhalten wie vor der Reise-Regelung, auch an Tagen der Zeitumstellung)."""
+    return _angleichen(start, jetzt) if jetzt is not None and _fremd(start) else start
+
+
+def jetzt_der_uhr(db, echt: datetime) -> datetime:
+    """Der Zeitpunkt echt (aus jetzt; ohne Versatz gilt die Ortszeit des Betriebssystems) für die Rechnung mit der laufenden Uhr: Wurde sie in einer anderen Zone gebucht (Reise), die Wanduhr dieser Zone
+    ohne Versatz, die Uhr zeigt und rechnet dann überall mit der Uhrzeit ihrer Buchung (Entscheidung des Entwicklers 27.12.2026); die Minuten bleiben
+    echt. Sonst echt selbst. Shortcut: Eine Umstellung der Sommerzeit in der Zone der Buchung mitten in der Uhr zählt nicht mit, ein fester Versatz kennt sie nicht."""
+    zone = _zone_der_uhr(db)
+    if zone is None:
+        return echt
+    return (echt if echt.tzinfo else _ortszeit(echt)).astimezone(zone).replace(tzinfo=None)
+
+
+def versatz_angaben(db, echt: datetime) -> dict:
+    """Wanduhr, die die Seite zeigen soll, für die Antworten der Stempeluhr: versatz_min = Versatz zur Weltzeit in Minuten (die der laufenden Uhr, wenn sie in
+    einer anderen Zone gebucht wurde, sonst die Zone des Rechenkerns), dazu versatz_wechsel = [Zeitpunkt in ms seit 1970, neuer Versatz in Minuten] der nächsten
+    Zeitumstellung in VERSATZ_VORAUS_H Stunden (nur bei der Zone des Rechenkerns, damit die Seite zwischen zwei Antworten mitzieht). echt: jetzt als Zeitpunkt."""
+    zone = _zone_der_uhr(db)
+    if zone is not None:
+        return {"versatz_min": _minuten(zone.utcoffset(None))}
+    ort = _im_ort(echt)
+    jetzt_min = _minuten(ort.utcoffset())
+    for stunde in range(1, VERSATZ_VORAUS_H + 1):
+        if _minuten(_im_ort(echt + timedelta(hours=stunde)).utcoffset()) == jetzt_min:
+            continue
+        for minute in range(1, MINUTEN_JE_STUNDE + 1):                      # die Minute des Wechsels innerhalb dieser Stunde
+            t = echt + timedelta(hours=stunde - 1, minutes=minute)
+            neu = _minuten(_im_ort(t).utcoffset())
+            if neu != jetzt_min:
+                return {"versatz_min": jetzt_min, "versatz_wechsel": [int(t.timestamp() * 1000), neu]}
+    return {"versatz_min": jetzt_min}
 
 
 def _angleichen(t: datetime, bezug: datetime) -> datetime:
@@ -372,9 +436,10 @@ def tagesziel(db, jetzt, tag: date) -> tuple:
     b = s["start"].replace(tzinfo=None) if s else None
     if b is None or b.date() != tag:
         return None, 0, ""
-    jetzt = _angleichen(jetzt or datetime.combine(tag, datetime.now().time()), s["start"])
-    live = _live(db, s["start"], s["art"])
-    i = max(0, int((jetzt.replace(second=0, microsecond=0) - s["start"].replace(second=0, microsecond=0)).total_seconds() // 60))   # echte Minuten wie die Oberfläche
+    start = _start_zu(s["start"], jetzt)
+    jetzt = _angleichen(jetzt or datetime.combine(tag, datetime.now().time()), start)
+    live = _live(db, start, s["art"])
+    i = max(0, int((jetzt.replace(second=0, microsecond=0) - start.replace(second=0, microsecond=0)).total_seconds() // 60))   # echte Minuten wie die Oberfläche
     von, wert, steigung = next(x for x in reversed(live["live"]) if x[0] <= i)
     return b, wert + steigung * (i - von), live["soll_erreicht_um"][11:16]
 
@@ -385,7 +450,8 @@ def gehen_jetzt(db, jetzt: datetime, tag: date):
     s = db.stempel_lesen()
     if not s or s["start"].date() != tag:
         return None
-    alt, (k, g) = _tag_von(db, tag), _am_tag(tag, s["start"], _angleichen(jetzt, s["start"]))   # wie stop, auch über die Zeitumstellung
+    start = _start_zu(s["start"], jetzt)
+    alt, (k, g) = _tag_von(db, tag), _am_tag(tag, start, _angleichen(jetzt, start))   # wie stop, auch über die Zeitumstellung
     g = max(k, g)
     liste, _ = regeln.tag_rechnen(_bisher(db, alt) + _laufend(_gebucht_um(db, tag), s["art"], k, g), tag, bool(alt and alt.freigabe), achse_von(tag))
     return _je_ort(liste)
@@ -452,23 +518,29 @@ def gehen_erlaubt(gehen: int, tag: date) -> bool:
 
 def beginn_korrigieren(db, jetzt: datetime, beginn) -> dict:
     """Setzt nur den Beginn der laufenden Uhr auf die Uhrzeit „beginn“ (hh:mm) am Tag ihres Beginns, früher oder später; der Ort bleibt.
-    Nur, wenn die Uhr heute gestartet wurde, außer die Regel stempel_mitternacht ist an. Nie in der Zukunft (bis ZUKUNFT_TOLERANZ gilt jetzt),
+    Nur, wenn die Uhr heute gestartet wurde, außer die Regel stempel_mitternacht ist an; ein Beginn an einem künftigen Tag (Uhr von einem Gerät mit
+    falschem Datum) kommt auf heute. Nie in der Zukunft (bis ZUKUNFT_TOLERANZ gilt jetzt),
     nie überschneidend mit schon gebuchter Zeit des Tages. Rückgabe: neuer Zustand wie status. Fehler: StempelFehler (die Uhr bleibt, wie sie war)."""
     s = db.stempel_lesen()
     if not s:
         raise StempelFehler("Es läuft keine Zeit")
     alt = _angleichen(s["start"], jetzt)
-    if alt.date() != jetzt.date() and not ueber_mitternacht(jetzt.date()):
+    if alt.date() < jetzt.date() and not ueber_mitternacht(jetzt.date()):
         raise StempelFehler(NUR_HEUTE)
     if beginn is None or (isinstance(beginn, str) and not beginn.strip()):
         raise StempelFehler(BEGINN_FEHLT)
     if not isinstance(beginn, str) or len(beginn.strip()) > ZEIT_TEXT_MAX:
         raise StempelFehler(BEGINN_FORMAT)
     try:
-        b = _nicht_in_der_zukunft(_uhrzeit(beginn, alt, jetzt), jetzt)
+        b = _uhrzeit(beginn, alt, jetzt)
+        if alt.date() > jetzt.date() and b - jetzt > ZUKUNFT_TOLERANZ:      # kurz vor Mitternacht meint „00:01“ gleich, nicht den Anfang von heute
+            b = _uhrzeit(beginn, jetzt, jetzt)
+        b = _nicht_in_der_zukunft(b, jetzt)
     except konfig.Meldung as e:
         raise StempelFehler(str(e))
-    ohne_ueberschneidung(db, alt.date(), b, jetzt)
+    ohne_ueberschneidung(db, b.date(), b, jetzt)
+    if b.tzinfo is None and s["start"].tzinfo:              # Wanduhr der Zone, in der die Uhr gebucht wurde (jetzt): die Uhr behält ihre Zone
+        b = b.replace(tzinfo=s["start"].tzinfo)
     db.stempel_setzen(s["art"], b)
     return status(db, jetzt)
 
@@ -546,6 +618,7 @@ def uhr_schnitt(db, tag: date, spannen: list, jetzt: datetime) -> dict:
     s = db.stempel_lesen()
     if not s:
         return {}
+    jetzt = jetzt_der_uhr(db, jetzt) if _fremd(s["start"]) else jetzt      # die Wege ohne Route (Speichern, Papierkorb …) geben die Ortszeit oder die Weltzeit
     beginn = _angleichen(s["start"], jetzt)
     von, bis = _am_tag(tag, beginn, _angleichen(jetzt, beginn))   # jetzt kann in Weltzeit kommen (Rückgängig): die Achse zählt den Zeitpunkt
     treffer = _schnitt(spannen, von, bis)
@@ -562,13 +635,13 @@ def _ortstag(t: datetime) -> date:
 def tage_an_der_uhr(db, jetzt: datetime) -> list:
     """Gespeicherte Tage, deren Einträge die laufende Uhr bis jetzt schneiden (Synchronisieren übernimmt sie, Entscheidung des Entwicklers
     08.12.2026): [(Datum, Treffer aus uhr_schnitt)] nach Datum. Geprüft werden der Tag vor dem Beginn (Gehen nach Mitternacht) bis zum Tag von jetzt
-    in Ortszeit (Db.uhr liefert Weltzeit). Ohne laufende Uhr leer."""
+    in Ortszeit (Db.uhr liefert Weltzeit) oder in der Wanduhr der Uhr, wenn die dem Rechenkern voraus ist (Uhr aus einer östlichen Zone). Ohne laufende Uhr leer."""
     s = db.stempel_lesen()
     if not s:
         return []
     jetzt = jetzt.astimezone() if jetzt.tzinfo else jetzt
     erster = _ortstag(s["start"]) - timedelta(days=1)
-    letzter = max(erster, _ortstag(jetzt))
+    letzter = max(erster, _ortstag(jetzt), jetzt_der_uhr(db, jetzt).date())
     tage = {t.datum: t for j in range(erster.year, letzter.year + 1) for t in db.tage(j)}
     r = []
     for n in range((letzter - erster).days + 1):
@@ -645,12 +718,22 @@ def ueber_grenze_text(tag: date, minuten: int) -> str:
     return UEBER_GRENZE.format(grenze=stunden, ist=fmt_hhmm(minuten))
 
 
+def _uhr_voraus(beginn: datetime, jetzt: datetime, ende: str) -> bool:
+    """Beginnt die Uhr bis ZUKUNFT_TOLERANZ nach jetzt (die Uhren zweier Geräte weichen ab), und ist ende leer oder eine Uhrzeit höchstens so weit
+    vor dem Beginn? Die Knöpfe „Gehen“ und „Pause“ schicken die Uhrzeit ihres Geräts immer mit. Um Mitternacht zählt ende am Tag von jetzt oder
+    des Beginns. Fehler: konfig.Meldung bei unlesbarem ende."""
+    null = timedelta(0)
+    if not null < beginn - jetzt <= ZUKUNFT_TOLERANZ:
+        return False
+    return not ende or any(null <= beginn - _uhrzeit(ende, tag, jetzt) <= ZUKUNFT_TOLERANZ for tag in (jetzt, beginn))
+
+
 def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", freigabe: bool = False, ende_min=None, als_pause: bool = False) -> dict:
     """Beendet die Uhr und bucht die Zeit auf den Tag des Beginns (Ende, Pause von Hand in Minuten, Art und Freigabe sind optional); „Pause“ an
     der Stempeluhr ist dasselbe Gehen. pause_min None = Pflichtpause nach Regel, 0 = keine Pflichtpause für diesen Eintrag (hand_eintrag). Der ganze Tag wird neu gerechnet (regeln.tag_rechnen: Kappzeit, Pflichtpause vom letzten Eintrag rückwärts).
     Gibt den Zustand mit dem Zuwachs des Tagesist (gebucht_min), der Pause des Tages (pause_min), dem gebuchten Ende (ende, ISO) und „leer“ (Kommen
-    und Gehen in derselben Minute: nichts gebucht) zurück; StempelFehler
-    bei Zukunft, negativer Zeit, mehr als 24 Stunden am Tag oder über der Grenze ohne Freigabe (tag_pruefen). ende_min (echte Minuten nach dem Beginn, vom
+    und Gehen in derselben Minute oder Beginn bis ZUKUNFT_TOLERANZ nach jetzt: nichts gebucht) zurück; StempelFehler
+    bei Beginn an einem künftigen Tag, Ende in der Zukunft, negativer Zeit, mehr als 24 Stunden am Tag oder über der Grenze ohne Freigabe (tag_pruefen). ende_min (echte Minuten nach dem Beginn, vom
     Vorschlag „Gehen vergessen?“) wählt bei einer doppelten Uhrzeit den Durchlauf, nur wenn er genau die Uhrzeit ende ergibt (_ende_genau).
     als_pause (Knopf „Pause“): merkt die Pause für „Weiter“ (pause_merken); gebucht wird dasselbe."""
     s = db.stempel_lesen()
@@ -660,10 +743,18 @@ def stop(db, jetzt: datetime, ende: str = "", pause_min=None, art: str = "", fre
     beginn = _angleichen(s["start"], jetzt)
     frueher = beginn.date() != jetzt.date()
     mitternacht = ueber_mitternacht(jetzt.date())
-    if not ende and frueher and (not mitternacht or jetzt - beginn > timedelta(minutes=regeln.MAX_TAG_MIN)):     # „Gehen“ vergessen: nie die Nacht mitbuchen
+    try:
+        voraus = _uhr_voraus(beginn, jetzt, ende)
+    except konfig.Meldung as ex:
+        raise StempelFehler(str(ex))
+    if beginn.date() > jetzt.date() and beginn - jetzt > ZUKUNFT_TOLERANZ:     # hier hilft kein Ende, nur ein anderer Beginn
+        raise StempelFehler(BEGINN_KUENFTIG.format(tag=beginn.strftime("%d.%m.%Y")))
+    if voraus:
+        ende = ""                                   # Gehen gilt dann zur Minute des Beginns
+    if not ende and frueher and not voraus and (not mitternacht or jetzt - beginn > timedelta(minutes=regeln.MAX_TAG_MIN)):     # „Gehen“ vergessen: nie die Nacht mitbuchen
         raise StempelFehler(f"Die Zeit läuft seit dem {beginn.strftime('%d.%m.%Y, %H:%M')} Uhr. Bitte das Ende als Uhrzeit eintragen oder die Zeit verwerfen.")
     try:
-        e = _uhrzeit(ende, beginn, jetzt) if ende else jetzt.replace(second=0, microsecond=0)   # Minute des Gehens (K4); ein Ende von Hand gilt für den Tag des Beginns …
+        e = _uhrzeit(ende, beginn, jetzt) if ende else beginn if voraus else jetzt.replace(second=0, microsecond=0)   # Minute des Gehens (K4); ein Ende von Hand gilt für den Tag des Beginns …
         if ende and e < beginn and frueher:
             if not mitternacht:
                 raise StempelFehler(ENDE_AM_STARTTAG)
@@ -736,8 +827,10 @@ def hand_eintrag(pause) -> int:
 
 def _nichts_gebucht(db, jetzt: datetime, tag: date, e: datetime) -> dict:
     """Kommen und Gehen in derselben Minute (Abnahme 30.11.2026): hält die Uhr an, ohne den Tag anzufassen (kein leerer Eintrag von–bis gleich).
-    Rückgabe wie stop mit gebucht_min 0 und „leer“ True."""
+    Rückgabe wie stop mit gebucht_min 0 und „leer“ True. Eine gemerkte Pause gilt mit diesem Gehen als beendet (sonst fragt die Stempeluhr
+    später „Pause nicht beendet“)."""
     db.stempel_loeschen()
+    db.meta_loeschen(PAUSE_META)
     r = status(db, jetzt)
     r.update({"pause_min": 0, "gebucht_min": 0, "gebucht": fmt_hhmm(0), "gebucht_datum": tag.isoformat(),
               "ende": e.isoformat(timespec="seconds"), "leer": True})
@@ -1221,6 +1314,15 @@ def ueber_umstellung(t, sprung: list) -> bool:
     return bool(t and sprung and t.kommen >= 0) and (tageslaenge(t.datum) != regeln.TAG_MIN or t.gehen > sprung[0])
 
 
+def tag_stand(db, datum: date, t) -> str:
+    """Fingerabdruck des Tages datum (gespeichert als t oder None): alle Felder des Tages und die gemerkte Liste seiner Einträge. Die Oberfläche merkt ihn
+    beim Öffnen des Tag-Blatts und schickt ihn beim Speichern zurück (PUT /api/tag, Feld „stand“); der Dienst lehnt ab, wenn der Tag inzwischen
+    ein anderer ist (Synchronisieren, anderes Fenster). Ein Tag ohne Eintrag hat auch einen. Keine Fehler."""
+    felder = dataclasses.astuple(t) if t else None   # alle Felder des Tages, auch künftige
+    roh = json.dumps([datum.isoformat(), felder, db.meta_lesen(EINTRAEGE_META.format(datum.isoformat()), "")], ensure_ascii=False, default=str)
+    return hashlib.sha256(roh.encode("utf-8")).hexdigest()[:STAND_LAENGE]
+
+
 def mit_eintraegen(db, antwort: dict, zeitformat: str, seite_tag: bool = False, jetzt: datetime = None) -> dict:
     """Antwort von bericht.woche oder bericht.monat, je Tag mit mindestens zwei Einträgen (einzeln; Monat, Nachweis und Exporte) bzw. mit seite_tag
     (GET /woche für die Seite Tag, Woche zeigt nur die Tageszeile) ab einem Eintrag samt Stunden ohne Uhrzeit (bestand) ergänzt um „eintraege“ ([{art, kommen, gehen, dauer, pause, hand}],
@@ -1242,6 +1344,7 @@ def mit_eintraegen(db, antwort: dict, zeitformat: str, seite_tag: bool = False, 
         t, sprung = tage.get(tag), wandsprung(tag)
         z = {**z, "achse": sprung} if sprung else z
         z = {**z, "zeitumstellung": True} if ueber_umstellung(t, sprung) else z
+        z = {**z, "stand": tag_stand(db, tag, t)}
         liste = bestand(db, t) if seite_tag else einzeln(db, t)
         liste, pausen, ausgleich, gerechnet = _mit_uhr(db, tag, t, liste, uhr, jetzt)
         # gerechnet ist nur mit laufender Uhr eine neue Liste; ohne Uhr prüfen, ob die Rechnung zum gespeicherten Tag passt
@@ -1276,7 +1379,8 @@ def _mit_uhr(db, tag: date, t, liste: list, s, jetzt) -> tuple:
     nur_uhr = not liste and not (t and t.ho + t.dst)
     if not (s and jetzt and (liste or nur_uhr)) or s["start"].date() != tag:
         return liste, regeln.pausen_je_eintrag(liste, tag, frei, achse) if liste else [], 0, liste
-    k, g = _am_tag(tag, s["start"], _angleichen(jetzt, s["start"]))
+    start = _start_zu(s["start"], jetzt)
+    k, g = _am_tag(tag, start, _angleichen(jetzt, start))
     n, mit = len(liste), liste + _laufend(_gebucht_um(db, tag), s["art"], k, max(k, g))
     gerechnet, pausen = regeln.tag_rechnen(mit, tag, frei, achse)[0], regeln.pausen_je_eintrag(mit, tag, frei, achse)
     return gerechnet[:n], pausen[:n], sum(e[4] for e in gerechnet[:n]) - sum(e[4] for e in liste), mit

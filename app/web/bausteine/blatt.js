@@ -14,8 +14,10 @@ function blattFokusGewechselt() { blattGeklickt = null; }
 const blattAusloeser = () => blattGeklickt?.isConnected ? blattGeklickt : document.activeElement;
 // Nie gesperrt: das Blatt selbst und die Meldungen (toast, Rückgängig), sonst fehlten sie im Barrierefreiheits-Baum und der Screenreader sagte sie nicht an.
 const BLATT_FREI = ["blatt", "toast", "rueck"];
-// Sperrt die Seite hinter dem Blatt (inert), solange das Blatt offen ist.
-function blattSperre(offen) { for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
+// Klasse der Starttafel bei einer Absturzmeldung; dieselbe setzt mobil/web/start.js (Test test_absturzmeldung_bleibt_gesperrt hält beide gleich).
+const TAFEL_FEHLER = "fehler";
+// Sperrt die Seite hinter dem Blatt (inert), solange das Blatt offen ist. Steht die Absturzmeldung (#start.fehler) davor, bleibt ihre Sperre unberührt.
+function blattSperre(offen) { if (document.querySelector("#start." + TAFEL_FEHLER)) return; for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
 // ---- Blattvorlage (Plan 09.12.2026, D22): Jedes Blatt beginnt mit seinem Titel (h3) und endet mit seiner Knopfreihe (.knoepfe). Daraus wird ein fester
 // Kopf (Titel, eine Zeile .blatt-unter darunter, Knöpfe .blatt-kopf-knopf, Schließen-X) und ein fester Fuß; die Aufrufer bleiben, wie sie sind. Aussehen nur über Klassen und Token.
 const BLATT_X_NAME = "Schließen";
@@ -37,6 +39,17 @@ function blattVorlage(inh) {
     }
   }
   if (fuss?.classList.contains("knoepfe")) fuss.classList.add("blatt-fuss");
+  if (fuss?.querySelector(".prim") && !fuss.classList.contains("frage-knoepfe")) (inh.querySelector(":scope>.blatt-kopf") || inh.firstChild)?.after(blattStandBereich());   // schon da, damit Screenreader den späteren Text ansagen; nicht in einer Rückfrage
+}
+// Satz im Statusbereich eines Blatts bei „Neuer Stand“ (blattStandHinweis, grundlage.js).
+const BLATT_STAND_TEXT = "<b>Neuer Stand</b> · Ein anderes Gerät hat etwas geändert. Beim Speichern fragt die App nach.";
+// Gilt für das offene Blatt: Neuzeichnen (Monat wechseln, Tag blättern) behält den Hinweis; Schließen setzt es zurück.
+let blattStandGemeldet = false;
+// Statusbereich eines Blatts mit Speichern, leer oder (nach „Neuer Stand“, auch nach dem Neuzeichnen) mit dem Satz.
+function blattStandBereich() {
+  const p = document.createElement("p"); p.className = "blatt-stand"; p.setAttribute("role", "status");
+  if (blattStandGemeldet) p.innerHTML = BLATT_STAND_TEXT;
+  return p;
 }
 // Verlauf (Zurück im Browser, Wischgeste, Android-Taste, Alt+←): Das offene Blatt hat einen eigenen Eintrag mit derselben Adresse, Zurück schließt nur das Blatt.
 // Ohne ihn sprang Zurück zur Seite davor, meist zum Live-Stand (Fehlermeldung 22.11.2026). verlauf: Adresse, Art und Tiefe des Eintrags, auf dem die Seite steht.
@@ -46,8 +59,46 @@ let verlauf = {adresse: location.href, blatt: false, tiefe: 0};
 function verlaufMerken() { verlauf = {adresse: location.href, blatt: !!history.state?.blatt, tiefe: history.state?.tiefe || 0}; }
 // Seitenwechsel (hashchange): Ein neuer Eintrag hat noch keinen Zustand und bekommt die Tiefe der Seite davor plus eins; ein Schritt im Verlauf trifft einen gezählten.
 function seiteImVerlauf() {
-  if (!history.state) history.replaceState({tiefe: verlauf.tiefe + 1}, "");
+  if (!history.state) history.replaceState({tiefe: seiteStand.tiefe + 1}, "");   // nicht verlauf: Chrome meldet auch hier popstate, da steht schon der neue Eintrag ohne Tiefe
   verlaufMerken();
+}
+// Die zuletzt gezeichnete Seite im Verlauf (Adresse und Tiefe): Dorthin geht „Weiter bearbeiten“ zurück, wenn der Seitenwechsel schon geschehen ist.
+let seiteStand = {adresse: location.href, tiefe: history.state?.tiefe || 0};
+let seiteZurueck = null;                                   // wartet auf das hashchange des eigenen Schritts zurück (zeichnet nichts)
+const SEITE_ZURUECK_WARTE_MS = 1000;                        // der Browser meldet den Schritt zurück zügig; danach geht es auch ohne Meldung weiter
+// Geht im Verlauf zurück auf die gezeichnete Seite (ein neuer Eintrag ohne Zustand: einen Schritt, sonst der Unterschied der Tiefen); bei gleicher
+// Tiefe (Eintrag eines Blatts) wird nur die Adresse ersetzt. Das Versprechen endet nach dem hashchange dieses Schritts.
+function seiteZurueckGehen() {
+  const neu = history.state?.tiefe, schritt = neu === undefined ? -1 : seiteStand.tiefe - neu;
+  return new Promise(fertig => {
+    if (!schritt) { history.replaceState(history.state, "", seiteStand.adresse); return fertig(); }
+    const frist = setTimeout(() => { seiteZurueck = null; fertig(); }, SEITE_ZURUECK_WARTE_MS);
+    seiteZurueck = () => { clearTimeout(frist); fertig(); };
+    history.go(schritt);
+  });
+}
+// Seitenwechsel mit ungespeicherter Eingabe: erst zurück auf die alte Seite (Eingaben, Adresse und Fokus bleiben stehen), dann die Rückfrage.
+// „Weiter bearbeiten“ lässt es dabei; „Änderungen verwerfen“ löscht den Merker und öffnet das Ziel neu (hashchange zeichnet).
+async function seiteVerlassenFragen() {
+  const ziel = location.hash, fokus = document.activeElement;
+  await seiteZurueckGehen();
+  if (!(await eingabenVerwerfenFrage())) { if (fokus?.isConnected) fokus.focus({preventScroll: true}); return; }
+  delete $("#inhalt").dataset.geaendert;
+  location.hash = ziel;
+}
+// Zurück über den Eintrag des Blatts hinaus: Chrome überspringt Einträge, auf denen die Person nichts getippt hat, das zweite Zurück nach der Rückfrage
+// landet so auf der Seite davor. Hat das Blatt ungespeicherte Eingaben, geht es wieder vor, und dann gilt dasselbe wie bei Zurück (blattVerlauf).
+async function blattBehalten() {
+  await seiteZurueckGehen();
+  blattZu(); if (blattOffen()) blattEintrag();
+}
+// Seitenwechsel (hashchange, auch von „?“): eigener Schritt zurück zeichnet nichts, eine abweichende Eingabe fragt, sonst wird die neue Seite gezeichnet.
+function seiteGewechselt() {
+  if (seiteZurueck) { const r = seiteZurueck; seiteZurueck = null; r(); return; }
+  if (blattOffen() && (blattWache || blattZuRueck) && history.state?.tiefe < seiteStand.tiefe) { blattBehalten(); return; }
+  if (eingabeAbweichend()) { seiteVerlassenFragen(); return; }
+  if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); }
+  blattZuOhneFrage(); seiteImVerlauf(); seiteStand = {adresse: location.href, tiefe: history.state?.tiefe || 0}; zeigen();
 }
 // Legt den Eintrag des Blatts an (gleiche Adresse und Tiefe, kein hashchange).
 function blattEintrag() { history.pushState({blatt: true, tiefe: verlauf.tiefe}, ""); verlaufMerken(); }
@@ -84,6 +135,20 @@ function enterImBlatt(e) {
   if (weiter) weiter.focus(); else { feld.blur(); prim.click(); }
   return true;
 }
+// Kopf und Fuß des Blatts kleben; ihre Höhen gehen als Rollrand ins CSS (scroll-padding): Ein fokussiertes Feld rollt so über einen höheren Fuß
+// (dritte Zeile „Speichern und weiter“, Querformat) und nicht dahinter; die feste Schätzung im CSS gilt nur, solange es nichts zu messen gibt.
+// Der Beobachter meldet jede Änderung der Höhe (Drehen, Tastatur, spätere Zeilen), auch wenn das Blatt schon gezeichnet ist.
+const blattRandBeobachter = new ResizeObserver(() => {
+  const inh = $("#blatt-inh"), mass = e => e ? e.offsetHeight + "px" : "";
+  inh.style.setProperty("--blatt-fuss-hoehe", mass(inh.querySelector(".blatt-fuss")));
+  inh.style.setProperty("--blatt-kopf-hoehe", mass(inh.querySelector(".blatt-kopf")));
+});
+// Beobachtet Kopf und Fuß des eben gezeichneten Blatts (die alten Elemente sind weg).
+function blattRandMerken() {
+  blattRandBeobachter.disconnect();
+  ["--blatt-fuss-hoehe", "--blatt-kopf-hoehe"].forEach(n => $("#blatt-inh").style.removeProperty(n));   // ohne Kopf oder Fuß gilt wieder die Schätzung im CSS
+  $("#blatt-inh").querySelectorAll(".blatt-kopf, .blatt-fuss").forEach(e => blattRandBeobachter.observe(e));
+}
 // Öffnet das Blatt (Dialog) mit dem gegebenen HTML; der Fokus geht ins Blatt. Eine offene Rückfrage endet dabei mit nein.
 function blatt(html) {
   rueckfrageBeenden();
@@ -92,7 +157,7 @@ function blatt(html) {
   inh.innerHTML = html; blattVorlage(inh); beschriften(inh);
   blattWache = null; inh.oninput = null;                    // neuer Inhalt: wer Eingaben schützt, meldet sich danach mit blattWachen an
   inh.setAttribute("aria-label", inh.querySelector("h3")?.textContent || "Eingabe");
-  $("#blatt").classList.add("auf"); blattSperre(true);
+  $("#blatt").classList.add("auf"); blattSperre(true); blattRandMerken();
   if (!warOffen && !verlauf.blatt) blattEintrag();          // ein per Knopf geschlossenes Blatt hinterlässt seinen Eintrag: wieder benutzen
   // das Blatt selbst, kein Feld: am Handy soll die Tastatur nicht aufspringen. Auch bei offenem Blatt, wenn der fokussierte Knopf mit dem alten Inhalt verschwand
   if (!inh.contains(document.activeElement)) inh.focus({preventScroll: true});
@@ -116,7 +181,8 @@ const FRAGE_SPERRE_MS = 350;
 // Rückfrage als Blatt; liefert ein Versprechen: true bei Bestätigen, false bei nein (sicherer Knopf, Esc, Tipp daneben, Zurück).
 // ja: Text des Knopfs, der handelt; gefahr: zerstörend (rot, mit Tippsperre); nein: Text des sicheren Knopfs.
 // haken (optional, {text, merken}) zeigt ein Ankreuzfeld; merken() läuft nur, wenn es angekreuzt ist und die Person bestätigt.
-function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN) {
+// blattBleibt: Auch bei „ja“ kommt das Blatt darunter samt Eingaben zurück; der Aufrufer schließt es, wenn sein Vorgang gelungen ist.
+function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN, blattBleibt = false) {
   rueckfrageBeenden();                                      // vor dem Merken: sonst käme bei nein die alte Rückfrage statt des Blatts darunter zurück
   return new Promise(ok => {
     // Steht schon ein Blatt offen (Stempeluhr, Abschnitt), bleibt es bei nein samt Eingaben stehen: Knoten merken statt neu zeichnen
@@ -126,19 +192,22 @@ function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN) {
       <div class="knoepfe frage-knoepfe"><button type="button" class="${gefahr ? "gef" : "prim"}" id="frage-ja">${esc(ja)}</button><button type="button" id="frage-nein">${esc(nein)}</button></div>`);
     inh.setAttribute("role", "alertdialog");
     if (rest.length) inh.setAttribute("aria-describedby", rest.map((x, i) => "frage-text-" + i).join(" "));   // mit dem Titel liest der Screenreader auch die Folgen vor
-    // Beendet die Rückfrage mit der Antwort; bei „nein“ kommt ein zuvor offenes Blatt samt Eingaben zurück (liefert true, wenn es offen bleibt).
+    // Beendet die Rückfrage mit der Antwort; bei „nein“ (mit blattBleibt immer) kommt ein zuvor offenes Blatt samt Eingaben zurück (liefert true, wenn es offen bleibt).
     const ende = antwort => {
       blattZuRueck = null; inh.setAttribute("role", "dialog"); inh.removeAttribute("aria-describedby");
-      if (vorher && !antwort) {
+      const zurueck = !!vorher && (!antwort || blattBleibt);
+      if (zurueck) {
         inh.replaceChildren(...vorher.knoten); inh.setAttribute("aria-label", vorher.name || "Eingabe"); blattWache = vorher.wache; inh.oninput = vorher.eingabe;
+        blattRandMerken();                                               // der Beobachter hing an Kopf und Fuß der Rückfrage
+        if (blattStandGemeldet) blattStandHinweis();                      // „Neuer Stand“ kam, während die Rückfrage offen war (grundlage.js)
         if (vorher.fokus?.isConnected) vorher.fokus.focus({preventScroll: true});
       }
       ok(antwort);
-      return !!vorher && !antwort;                                        // true: das Blatt bleibt offen
+      return zurueck;                                                     // true: das Blatt bleibt offen
     };
     blattZuRueck = () => ende(false);
     const frei = Date.now() + (gefahr ? FRAGE_SPERRE_MS : 0);
-    $("#frage-ja").onclick = e => { if (e?.detail && Date.now() < frei) return; if (haken && $("#frage-haken").checked) haken.merken(); ende(true); blattZu(); };
+    $("#frage-ja").onclick = e => { if (e?.detail && Date.now() < frei) return; if (haken && $("#frage-haken").checked) haken.merken(); if (!ende(true)) blattZu(); };
     $("#frage-nein").onclick = () => blattZu();
     $("#frage-nein").focus({preventScroll: true});
   });
@@ -152,7 +221,7 @@ function blattZu() {
   if (!$("#blatt").classList.contains("auf")) return;
   if (rueckfrageBeenden()) return;
   if (blattWache) { blattWache(); return; }                // die Rückfrage schließt bei ja selbst (blattZu ohne Wache), bei nein kommt die Wache zurück
-  $("#blatt").classList.remove("auf"); blattSperre(false);
+  $("#blatt").classList.remove("auf"); blattSperre(false); blattStandGemeldet = false;
   if (blattVon?.isConnected) blattVon.focus({preventScroll: true});
   blattVon = blattGeklickt = null;                         // ein Tipp im Blatt gilt nie als Auslöser des nächsten
   rueckNachBlatt();

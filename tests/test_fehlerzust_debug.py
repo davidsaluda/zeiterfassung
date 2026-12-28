@@ -21,8 +21,9 @@ def antwort_bei_vollem_speicher(methode: str) -> dict:
     """Führt beantworten() aus kern.js mit node aus; das Festschreiben in den Browser-Speicher (syncfs) schlägt fehl wie bei vollem Speicher.
     Liefert Status und Inhalt der Antwort an die Seite, oder {"geworfen": Text}, wenn beantworten() wirft."""
     prog = "\n".join([
-        'const py = {FS: {syncfs: (laden, fertig) => fertig(new DOMException("voll", "QuotaExceededError"))}};',
+        'const py = {FS: {syncfs: (laden, fertig) => fertig(new DOMException("voll", "QuotaExceededError")), filesystems: {IDBFS: {quit() {}}}}};',
         'const anfrage = () => ({toJs: () => [200, [["Content-Type", "application/json"]], new TextEncoder().encode("{}")], destroy() {}});',
+        "const self = {}; let githubOkBis = 0;",
         *(js_auszug(KERN, n) for n in ("SPEICHER_VOLL", "SPEICHER_VOLL_STATUS", "dateisystemSichern", "speicherVoll", "beantworten")),
         f'beantworten({{methode: "{methode}", pfad: "/tag"}}).then(a => console.log(JSON.stringify({{status: a.status, kopf: a.kopf,'
         ' inhalt: JSON.parse(new TextDecoder().decode(a.koerper))})), e => console.log(JSON.stringify({geworfen: String(e)})));'])

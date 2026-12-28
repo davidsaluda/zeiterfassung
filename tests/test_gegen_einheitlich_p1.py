@@ -21,6 +21,7 @@ sys.path.insert(0, HIER)
 sys.path.insert(0, os.path.dirname(HIER))
 from webtext import lesen  # noqa: E402
 from test_ui_abwesenheit import DATUM_ZU_ISO  # noqa: E402
+from testhilfen import WANDUHR_OHNE_VERSATZ  # noqa: E402
 from test_einheitlich_p1 import SYNC_FASSUNGEN, sync_html  # noqa: E402  (nur der Aufbau der Seite in Node, keine Erwartungen)
 from tests.vorlage import SERVER_TAKT  # noqa: E402
 from daten import konfig  # noqa: E402
@@ -51,7 +52,7 @@ let frage = async () => true;                            // Rückfrage vor einer
 def seite_lauf(skript: str, aufruf: str, fehler: str = "", vorgabe: dict = None, nachher: str = "") -> dict:
     """Lädt darstellung.js und skript in die kleine Seite, ruft aufruf auf (api scheitert mit fehler, wenn gesetzt) und liefert Fokus, Zeichnen,
     Gesendetes und alle Felder (Wert, Merkmale, Inhalt) als Wörterbuch."""
-    prog = "\n".join([f"const FEHLER = {json.dumps(fehler)}, VORGABE = {json.dumps(vorgabe or {})};", SEITE, DATUM_ZU_ISO, lesen("darstellung.js"), lesen("bausteine/dauer.js"), lesen(skript), "toast = () => {};", nachher,
+    prog = "\n".join([f"const FEHLER = {json.dumps(fehler)}, VORGABE = {json.dumps(vorgabe or {})};", SEITE, WANDUHR_OHNE_VERSATZ, DATUM_ZU_ISO, lesen("darstellung.js"), lesen("bausteine/dauer.js"), lesen(skript), "toast = () => {};", nachher,
                       f"(async () => {{ await {aufruf}; await new Promise(r => setTimeout(r, 0)); console.log(JSON.stringify({{FOKUS, ZEIGEN, KARTE_NEU, GESENDET,",
                       "  felder: Object.fromEntries(Object.entries(FELD).map(([k, e]) => [k, {wert: e.value, a: e.a, html: e.innerHTML}]))})); })();"])
     lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")

@@ -32,6 +32,22 @@ class GanzeZahlStreng(unittest.TestCase):
         self.assertEqual(konfig.pruefen({"urlaub_tage": "28"}), {"urlaub_tage": 28})
 
 
+class FaschingNull(unittest.TestCase):
+    """Faschingsdienstag: 0 in jeder Schreibweise schaltet den verkürzten Tag ab (None)."""
+
+    def test_null_als_zahl_oder_text_ist_kein_verkuerzter_tag(self):
+        """Die Oberfläche schickt „0“ und „0,0“ als Text: wie leer, nicht abgelehnt."""
+        for wert in (0, 0.0, "0", "0,0", "0.00", ""):
+            with self.subTest(wert=wert):
+                self.assertEqual(konfig.pruefen({"fasching_std": wert}), {"fasching_std": None})
+
+    def test_ueber_null_bleibt_gueltig_und_zu_gross_wird_abgelehnt(self):
+        """„4,5“ zählt; über der Grenze bleibt die Meldung."""
+        self.assertEqual(konfig.pruefen({"fasching_std": "4,5"}), {"fasching_std": 4.5})
+        with self.assertRaises(konfig.KonfigFehler):
+            konfig.pruefen({"fasching_std": "13"})
+
+
 class GanzeZahlUeberDieSchnittstelle(unittest.TestCase):
     """PUT /api/konfig: Kommazahl und true geben 400 mit klarer Meldung, nie 500 und nichts wird gespeichert."""
 

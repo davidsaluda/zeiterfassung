@@ -15,7 +15,7 @@ const planDatum = d => `${d.slice(8)}.${d.slice(5, 7)}.`;
 // Zeitraum als Text (ein Tag oder „von–bis“, ohne Leerzeichen wie auf der Seite Krank).
 const planBereich = z => z.von === z.bis ? de(z.von) : `${planDatum(z.von)}–${de(z.bis)}`;
 // Heutiges Datum als JJJJ-MM-TT in Ortszeit.
-const planHeute = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const planHeute = () => datumZuIso(wanduhr());   // frisch gelesen, nicht der Merker heute: das Blatt öffnet im Monat von jetzt, auch direkt nach einem Tageswechsel
 // Datum n Tage nach iso (JJJJ-MM-TT).
 const planTagPlus = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
 // Gesperrter Tag im Raster: beim Planen vergangene Tage, bei Krank Tage nach heute + KRANK_VORAUS (der Server prüft dasselbe).
@@ -157,6 +157,12 @@ async function planBlattZeichnen() {
   if (planNeuOffen) { planNeuOffen = false; $("#pl-monate [aria-pressed=true]")?.focus({preventScroll: true}); }
   planVorschau();
 }
+// Neuer Kalendertag bei offenem Blatt (anlauf.js tagWechselPruefen): Raster und Monatswahl rechnen „heute“ neu (gesperrte Tage), die Auswahl und die Eingaben bleiben.
+// Ein inzwischen vergangener Tag in der Auswahl zeigt gleich die Meldung des Servers, statt erst beim Eintragen.
+function planBlattNachziehen() {
+  if (!$("#blatt #pl-ok")) return;
+  planMonate = {}; return planBlattZeichnen();   // das Versprechen endet nach dem Neuzeichnen; der Hinweis „Neuer Stand“ kommt erst danach (grundlage.js)
+}
 // Schließen verwirft nie ungefragt (blattWachen): Mit gewähltem Tag oder Attest-Datum fragt das Blatt gleich, denn ein Tipp ins Raster ist keine Eingabe
 // und blatt() setzt die Wache bei jedem Neuzeichnen zurück; sonst ab der ersten Eingabe. „Änderungen verwerfen“ leert die Auswahl.
 function planWachen() {
@@ -207,7 +213,7 @@ async function planEintragen() {
   try {
     const r = await api("POST", ...planAnfrage(false));
     planVon = planBis = planAttest = ""; planAngespart = 0; blattZuOhneFrage(); planErgebnis(r);
-  } catch (e) { $("#pl-fehler").innerHTML = meldung(e.message); }
+  } catch (e) { kastenFehler($("#pl-fehler"), e.message); }
 }
 // Hebt die Auswahl im Blatt auf; „Urlaub planen“ stellt die Art auf Erholungsurlaub ohne Angesparten Urlaub, „Krank eintragen“ bleibt Krank ohne Attest.
 function planZuruecksetzen() { planVon = planBis = planAttest = ""; planArt = planArt === PLAN_KRANK ? PLAN_KRANK : "urlaub"; planAngespart = 0; return planBlattZeichnen(); }

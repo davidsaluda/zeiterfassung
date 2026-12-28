@@ -129,7 +129,7 @@ class SichererRandImCss(unittest.TestCase):
 
     def test_env_nur_noch_in_den_variablen(self):
         css = lesen(CSS)
-        self.assertEqual(len(re.findall(r"env\(safe-area-inset-", css)), 2)
+        self.assertEqual(len(re.findall(r"env\(safe-area-inset-(?:top|bottom)", css)), 2)   # links und rechts nutzt nur das Tag-Blatt im Querformat
         self.assertGreaterEqual(css.count("var(--sicher-oben)"), 4)
         self.assertGreaterEqual(css.count("var(--sicher-unten)"), 4)
 

@@ -343,5 +343,88 @@ class RechteTest(KleinBasis):
         self.assertEqual(os.stat(person["ordner"]).st_mode & 0o077, 0)
 
 
+class WacheTest(KleinBasis):
+    """Dauer-Debug 25.12.2026: Die Wache lässt einen inzwischen ersetzten Dienst in Ruhe und überlebt einen misslungenen Neustart."""
+
+    def port_von(self, benutzer: str) -> int:
+        """Der Anschluss der Person in der Liste."""
+        return next(p["port"] for p in anmeldedienst.personen_lesen(self.liste) if p["benutzer"] == benutzer)
+
+    def test_entsperren_in_der_neustart_pause_behaelt_den_dienst(self):
+        """Dienst abgestürzt, Admin sperrt und entsperrt während der Pause der Wache: Der neue Dienst behält seinen Anschluss. Vorher hielt die
+        alte Wache ihn für fremd belegt, trug einen anderen ein und die Person bekam bis zum nächsten Neustart nur 502."""
+        self.starten("anna", "ben")
+        ben, pause_da, weiter = self.ids["ben"], threading.Event(), threading.Event()
+
+        def pause(_dauer):
+            """Ersatz für halt.wait: hält die Wache an, bis der Test sie weiterlässt."""
+            pause_da.set()
+            weiter.wait(30)
+            return False
+        with mock.patch.object(self.pf.halt, "wait", pause):
+            self.pf.prozesse[ben].kill()
+            self.assertTrue(pause_da.wait(30))
+            self.pf.sperren(ben, True)
+            self.pf.sperren(ben, False)
+        ende = time.monotonic() + 30
+        while not self.pf.dienst_laeuft(self.pf.person_aktuell(ben)):
+            self.assertLess(time.monotonic(), ende, "Der neue Dienst startet nicht")
+            time.sleep(0.05)
+        port, faeden = self.port_von("ben"), threading.active_count()
+        weiter.set()
+        while threading.active_count() >= faeden and time.monotonic() < ende and self.port_von("ben") == port:
+            time.sleep(0.05)                                # die alte Wache endet (oder trägt, vor der Behebung, einen anderen Anschluss ein)
+        self.assertEqual(self.port_von("ben"), port)
+        self.assertTrue(self.pf.dienst_laeuft(self.pf.person_aktuell(ben)))
+
+    def test_misslungener_neustart_wird_wiederholt(self):
+        """Scheitert ein Neustart (OSError, etwa Datenträger voll oder zu viele Prozesse), versucht die Wache es nach der nächsten Pause wieder."""
+        self.starten("anna")
+        anna, echt, fehler = self.ids["anna"], self.pf._starten, [OSError(errno.ENOSPC, "voll")]
+        alt = self.pf.prozesse[anna]
+
+        def starten(*args, **kw):
+            """Scheitert beim ersten Aufruf, danach wie immer."""
+            if fehler:
+                raise fehler.pop()
+            return echt(*args, **kw)
+        with mock.patch.object(self.pf, "_starten", starten), mock.patch.object(threading, "excepthook", lambda _: None):
+            alt.kill()
+            ende = time.monotonic() + 15
+            while self.pf.prozesse[anna] is alt and time.monotonic() < ende:
+                time.sleep(0.05)
+        self.assertEqual(fehler, [])
+        self.assertIsNot(self.pf.prozesse[anna], alt)
+
+
+class StoppenSchreibfehlerTest(KleinBasis):
+    """Dauer-Debug 25.12.2026: Lässt sich die Sitzungsdatei nicht schreiben (Datenträger voll), bleibt beim Sperren und Löschen kein Dienst
+    ohne Aufsicht zurück."""
+
+    def setUp(self):
+        """Zwei Personen mit laufenden Diensten; ben ist angemeldet (nur dann schreibt das Beenden die Sitzungsdatei)."""
+        super().setUp()
+        self.starten("anna", "ben")
+        self.ben = self.ids["ben"]
+        self.assertTrue(self.anmelden("ben"))
+        self.prozess = self.pf.prozesse[self.ben]
+        self.addCleanup(self.prozess.wait)
+        self.addCleanup(self.prozess.kill)
+
+    def test_sperren_beendet_den_dienst(self):
+        """Der Fehler geht hoch, der Prozess ist trotzdem beendet: Die Person steht schon als gesperrt in der Liste."""
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "sitzungen_schreiben", side_effect=OSError), self.assertRaises(OSError):
+            self.pf.sperren(self.ben, True)
+        self.assertIsNotNone(self.prozess.poll())
+
+    def test_loeschen_startet_den_dienst_wieder(self):
+        """Das Löschen bricht ab: Die Person bleibt in der Liste, und genau ein Dienst läuft wieder für sie."""
+        with mock.patch.object(anmeldedienst.anmelde_sitzungen, "sitzungen_schreiben", side_effect=OSError), self.assertRaises(OSError):
+            self.pf.loeschen(self.ben)
+        self.assertIsNotNone(self.prozess.poll())
+        self.assertIn(self.ben, [p["kennung"] for p in anmeldedienst.personen_lesen(self.liste)])
+        self.assertIn(self.ben, self.pf.prozesse)
+
+
 if __name__ == "__main__":
     unittest.main()

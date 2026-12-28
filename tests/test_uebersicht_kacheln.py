@@ -17,7 +17,7 @@ sys.path.insert(0, HIER)
 from webtext import block, lesen  # noqa: E402
 from test_ui_abwesenheit import _helfer  # noqa: E402
 from test_design import alle_stile, bloecke  # noqa: E402
-from tests.testhilfen import node_json  # noqa: E402
+from tests.testhilfen import WANDUHR_OHNE_VERSATZ, node_json  # noqa: E402
 
 MIT_NODE = unittest.skipUnless(shutil.which("node"), "node fehlt")
 # Tag aus GET /woche: Mittwoch mit Soll 8:00, gebucht 5:12, Saldo −2:48
@@ -51,7 +51,7 @@ def node(aufruf: str, konfig: dict = None, stempel: dict = None, lauf_min: int =
         *_zeilen(lesen("grundlage.js"), "const orteText ", "const NOTIZ_MAX "), *_zeilen(lesen("bausteine/gleitzeit_verlauf.js"), "const WOCHE_GLEITZEIT "),
         lesen("bausteine/dauer.js"), lesen("bausteine/kennzahl.js"), lesen("bausteine/pausenleiste.js"),
         block(zeitnavi, "function isoZuDatum("), block(zeitnavi, "function datumZuIso("), block(zeitnavi, "function zeitHeuteIso("),
-        ATTRAPPE, lesen("stempeluhr.js"), lesen("seiten/start.js"),
+        ATTRAPPE, WANDUHR_OHNE_VERSATZ, lesen("stempeluhr.js"), lesen("seiten/start.js"),
         f"stempelDaten = {json.dumps(stempel)}; if (stempelDaten) stempelDaten.t0 = Date.now();",
         f"laufendeMinuten = () => {int(lauf_min)};" if stempel and lauf_min is not None else "",
         f"Promise.resolve({aufruf}).then(r => console.log(JSON.stringify(r)));"])
@@ -436,6 +436,7 @@ class BeginnKorrigieren(unittest.TestCase):
         self.assertTrue(node("beginnKorrigierbar()", stempel=laeuft()))
         self.assertFalse(node("beginnKorrigierbar()", stempel=laeuft(datum="2026-11-17", sekunden=20 * 3600)))
         self.assertTrue(node("beginnKorrigierbar()", stempel=laeuft(datum="2026-11-17", sekunden=20 * 3600), konfig={"stempel_mitternacht": True}))
+        self.assertTrue(node("beginnKorrigierbar()", stempel=laeuft(datum="2026-11-19", sekunden=0)))      # Beginn an einem künftigen Tag (Gerät mit falschem Datum)
         self.assertFalse(node("beginnKorrigierbar()"))
 
     def test_blatt_und_senden(self):
@@ -481,6 +482,20 @@ class Gehen(unittest.TestCase):
         self.assertTrue(node("gehenNachtragen()", stempel=lang, konfig={"stempel_mitternacht": True}))
         self.assertFalse(node("gehenNachtragen()", stempel=laeuft(sekunden=11 * 3600)))       # seit heute: kein Nachtragen
         self.assertIn("const vergessen = gehenNachtragen();", block(lesen("stempeluhr.js"), "async function stempelBlatt("))
+
+    def test_beginn_an_kuenftigem_tag(self):
+        """Uhr von einem Gerät mit falschem Datum: Die Frage „Gehen vergessen?“ kommt nicht, das Blatt verweist auf den Beginn. Das Ende bleibt leer und
+        „Pause“ fehlt wie bei einem früheren Tag, auch mit „über Mitternacht“ (jetzt läge vor dem Beginn)."""
+        kuenftig, frueher = laeuft(datum="2026-11-19", sekunden=0), laeuft(datum="2026-11-17", sekunden=3600)
+        for regel in (False, True):
+            with self.subTest(mitternacht=regel):
+                self.assertEqual(node("[gehenVergessen(), gehenNachtragen(), nachtragenHinweisHtml()]", stempel=kuenftig,
+                                      konfig={"stempel_mitternacht": regel}),
+                                 [False, True, '<p class="hinweis" role="status">Der Beginn liegt am 19.11.2026, also in der Zukunft. Bitte den Beginn korrigieren.</p>'])
+        self.assertTrue(node("gehenVergessen()", stempel=frueher))
+        self.assertIn("vergessen?</b> Die Zeit läuft seit dem 17.11.2026.", node("nachtragenHinweisHtml()", stempel=frueher))
+        self.assertEqual(node("nachtragenHinweisHtml()", stempel=laeuft()), "")
+        self.assertIn("${nachtragenHinweisHtml()}", block(lesen("stempeluhr.js"), "async function stempelBlatt("))
 
     def test_beginn_vor_dem_uebernehmen(self):
         """Die Meldung braucht nichts aus stempelDaten (nach stempelUebernehmen läuft keine Uhr mehr): sie kommt nur aus der Antwort."""

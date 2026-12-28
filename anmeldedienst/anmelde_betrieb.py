@@ -75,6 +75,7 @@ LOG_RECHTE_OHNE_SICHERUNG = ("Anmeldedienst: Rechte nicht auf nur Besitzer umges
                              "Nichts geändert, nächster Versuch beim nächsten Start.")
 LOG_RECHTE_TEILWEISE = ("Anmeldedienst: Rechte auf nur Besitzer umgestellt, {anzahl} Datei(en) oder Ordner nicht ({fehler}). "
                         "Nächster Versuch beim nächsten Start.")
+LOG_NEUSTART_FEHLER = "Anmeldedienst: Neustart des Dienstes von {kennung} fehlgeschlagen ({fehler}), nächster Versuch folgt"
 LOG_RECHTE_FERTIG = "Anmeldedienst: Datenordner, Datenbanken und Sicherungen nur noch für den Besitzer lesbar (Sicherung vorher geprüft)."
 
 
@@ -175,7 +176,8 @@ class BetriebTeil:
 
     def _wache(self, person: dict) -> None:
         """Wartet auf das Ende des Unterprozesses und startet ihn neu; stürzt er schnell wieder ab, wird die Pause länger.
-        Endet, sobald der Dienst gestoppt oder ersetzt ist."""
+        Endet, sobald der Dienst gestoppt oder ersetzt ist, auch während der Pause. Scheitert ein Neustart (OSError, z. B. Datenträger voll),
+        folgt nach der nächsten Pause ein neuer Versuch."""
         kennung, pause = person["kennung"], self.neustart_pause
         while not self.halt.is_set() and (prozess := self._prozess(kennung)) is not None:
             beginn = time.monotonic()
@@ -184,9 +186,13 @@ class BetriebTeil:
                 return
             pause = self.neustart_pause if time.monotonic() - beginn >= STABIL else min(pause * 2, HOECHSTE_PAUSE)
             print(f"Anmeldedienst: Dienst von {kennung} beendet, Neustart in {pause:g} s", flush=True)
-            if self.halt.wait(pause):
+            # nach der Pause erneut prüfen: den Anschluss eines inzwischen neu gestarteten Dienstes hielte _anschluss_sichern für fremd belegt
+            if self.halt.wait(pause) or self._prozess(kennung) is not prozess:
                 return
-            self._starten(person, prozess, neu_waehlen=not prozess.gebunden.is_set())
+            try:
+                self._starten(person, prozess, neu_waehlen=not prozess.gebunden.is_set())
+            except OSError as e:
+                print(LOG_NEUSTART_FEHLER.format(kennung=kennung, fehler=type(e).__name__), flush=True)
 
     def dienst_starten(self, person: dict) -> None:
         """Nimmt die Person zu den laufenden und startet ihren Dienst (neu angelegt, wiederhergestellt, entsperrt); läuft er schon, nichts.
@@ -205,16 +211,19 @@ class BetriebTeil:
 
     def dienst_stoppen(self, kennung: str) -> None:
         """Stoppt den Dienst und den internen Anschluss der Person und beendet ihre Sitzungen (gesperrt, gelöscht). Wartet, bis der Prozess
-        beendet ist, damit seine Dateien frei sind."""
+        beendet ist, damit seine Dateien frei sind. Lässt sich die Sitzungsdatei nicht schreiben (OSError), enden Dienst und Anschluss trotzdem:
+        Aus prozesse ist er schon heraus, niemand beendete ihn sonst noch."""
         with self.lock:
             self.personen = [p for p in self.personen if p["kennung"] != kennung]
             prozess, intern = self.prozesse.pop(kennung, None), self.intern.pop(kennung, None)
-        self.sitzungen_beenden(kennung)
-        if intern:
-            intern.shutdown()
-            intern.server_close()
-        if prozess:
-            _prozesse_beenden([prozess])
+        try:
+            self.sitzungen_beenden(kennung)
+        finally:
+            if intern:
+                intern.shutdown()
+                intern.server_close()
+            if prozess:
+                _prozesse_beenden([prozess])
 
     def aufraeumen(self) -> None:
         """Entfernt abgelaufene wartende Anlagen aus der Liste (nur wenn es welche gibt: sonst kein Schreiben)."""

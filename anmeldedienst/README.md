@@ -169,7 +169,7 @@ Ein Gerät meldet sich einmal mit Benutzername oder E-Mail-Adresse und Passwort 
   Höchstens 10 je Person, das älteste fällt weg.
 - `Authorization: Bearer <schluessel>` gilt nur für `GET /api/ablage`, `GET /api/ablage/abgleich-<16 hex>.zsich` sowie `PUT` und `DELETE` auf denselben Namen (`DELETE` seit 22.11.2026: ein Gerät entfernen)
   (Pfad genau so, ohne Umwege). Alles andere mit nur einem Schlüssel: 401. Eine gültige Sitzung geht vor, der Schlüssel zählt dann nicht.
-  Mit gültigem Schlüssel gilt die Grenze von 8 MB, sonst die Grenze ohne Sitzung (64 KB); darüber 413. Nach dem Lesen des Körpers prüft der Anmeldedienst den Schlüssel noch einmal.
+  Mit gültigem Schlüssel gilt die Grenze von 8 MB, sonst die Grenze ohne Sitzung (64 KB); darüber 401 wie bei kleinen Anfragen, ohne den Körper zu lesen (über 8 MB 413). Nach dem Lesen des Körpers prüft der Anmeldedienst den Schlüssel noch einmal.
 - Weitergeleitet wird an den Dienst der Person ohne `Authorization` und ohne Cookies, ohne die Personen-Köpfe. `Authorization` geht auch sonst nie an einen Dienst.
 - Falsche Schlüssel: 401 `geraet-ungueltig`, sie zählen nicht in die Sperre je Adresse (256 Bit Zufall sind nicht zu raten; ein abgemeldetes Gerät,
   das jede Minute fragt, würde sonst die ganze Adresse aussperren). Die Hashes liegen im Speicher, die Liste wird nur nach einer Änderung neu gelesen.
@@ -316,7 +316,7 @@ Es gibt keine Brücke: Variablen mit dem früheren Namen werden nicht mehr geles
 Grenzen gegen Überlast: höchstens 64 gleichzeitige Verbindungen je Anschluss (weitere schließt der Anmeldedienst sofort); sind nur noch 16 oder weniger frei,
 höchstens 8 je Gegenstelle (nicht für `ANMELDEDIENST_PROXY`); höchstens 32 davon für Warte-Anfragen des Sofort-Syncs (`WARTE_GRENZE`, siehe oben). Anfragezeile und Kopf zusammen höchstens 10 s, 60 s je Lese- oder Schreibschritt, ein ganzer Körper höchstens 30 s (über 64 KB 300 s),
 höchstens 2 große Körper (über 64 KB) zugleich, sonst nach 30 s 503. Ein Körper über der Grenze (8 MB mit Sitzung oder gültigem Geräte-Schlüssel, sonst 64 KB)
-bekommt 413; den ungelesenen Rest liest der Anmeldedienst danach höchstens 1 s lang und verwirft ihn, damit die Antwort ankommt. Im Vorschlag zusätzlich `mem_limit` und `pids_limit`.
+bekommt 413, auf den Wegen der App (`/api/…`, Ablage) ohne Sitzung oder gültigen Schlüssel bis 8 MB 401; den ungelesenen Rest liest der Anmeldedienst danach höchstens 1 s lang und verwirft ihn, damit die Antwort ankommt. Im Vorschlag zusätzlich `mem_limit` und `pids_limit`.
 
 ## Einrichtung
 

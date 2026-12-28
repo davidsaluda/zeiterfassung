@@ -372,7 +372,9 @@ class Abschnitt:
 
 
 def abschnitt_fuer(d: date, abschnitte):
-    """Gültiger Abschnitt für den Tag (bei Überschneidung der mit dem spätesten Beginn), sonst None = Standardarbeitszeit (Einstellung, Voreinstellung 40 h Mo–Fr)."""
+    """Gültiger Abschnitt für den Tag, sonst None = Standardarbeitszeit (Einstellung, Voreinstellung 40 h Mo–Fr).
+
+    Bei Überschneidung gilt der mit dem spätesten Beginn, bei gleichem Beginn der erste der Liste (Reihenfolge: db_schema.ABSCHNITT_ORDNUNG)."""
     treffer = [a for a in abschnitte if a.von <= d <= a.bis]
     return max(treffer, key=lambda a: a.von) if treffer else None
 
@@ -562,7 +564,7 @@ def ganzen_tag_pruefen(d: date, art: str, minuten: int, eigene, abschnitte, arte
             raise konfig.Meldung(NUR_ARBEITSTAGE.format(name=ARTEN[art]))
         if minuten:
             raise konfig.Meldung(OHNE_ARBEITSZEIT.format(name=ARTEN[art]))
-    if art in LIMIT_NAMEN:
+    if art in LIMIT_NAMEN and not (startwerte and d < startwerte.ab):     # Tage vor „Erfassung gültig ab“ zählen nicht, der Startwert enthält sie schon
         grenze = {"gleittag": gleittage_max, "familientag": familientage_max, KIND_KRANK: kind_krank_max}[art](d.year)
         bisher = limit_bisher(d, art, arten, eigene, abschnitte, startwerte)
         if bisher >= grenze:
@@ -606,6 +608,12 @@ def zaehlt_als_krank(d: date, art: str, eigene, abschnitte) -> bool:
     Arbeitstag laut Abschnitt (ist_soll_tag): der freie Freitag bei Teilzeit Mo–Do, Wochenende, Feiertag und Elternzeit mit 0 h zählen nicht.
     „Krank im Dienst“ ist ein Arbeitstag und zählt nie. Keine Fehler."""
     return art in KRANK and ist_soll_tag(d, eigene, abschnitte)
+
+
+def mit_attest(t) -> bool:
+    """Zählregel „mit Attest“ eines Kranktags, gleich für Kennzahl, Krank-Seite und Zeiträume der Übersicht: Art „Krank mit Attest“ (Abgabedatum
+    freiwillig) oder ein Abgabedatum. Eingabe: Eintrag; ob der Tag als Kranktag zählt, sagt zaehlt_als_krank. Keine Fehler."""
+    return t.art == KRANK_ATTEST or bool(t.attest)
 
 
 def unterbricht_krank(d: date, eigene, abschnitte) -> bool:
@@ -740,7 +748,7 @@ def summe(tage, eigene, abschnitte, von: date, bis: date, stichtag=None, ab=None
             r[WERKTAG_ZAEHLER[art]] += 1
         if zaehlt_als_krank(d, art, eigene, abschnitte):
             r["krank"] += 1
-            r["krank_attest"] += art == KRANK_ATTEST
+            r["krank_attest"] += mit_attest(t)
         if ist_soll_tag(d, eigene, abschnitte):
             vor_soll = soll_ab is not None and d < soll_ab
             r["soll_tage"] += not vor_soll

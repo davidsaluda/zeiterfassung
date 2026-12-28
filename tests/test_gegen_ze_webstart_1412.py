@@ -28,6 +28,7 @@ import web_bauen  # noqa: E402
 import buendel  # noqa: E402
 import pruefdaten  # noqa: E402
 import server  # noqa: E402
+import urheber  # noqa: E402
 from daten import konfig  # noqa: E402
 from tests import testhilfen, vorlage  # noqa: E402
 
@@ -219,7 +220,7 @@ class StartBleibtVollstaendig(unittest.TestCase):
     def test_erste_anfrage_direkt_nach_dem_start(self):
         """Die erste Anfrage ohne Aufwärmen liefert die Version der Plattform „browser“ (nichts wird erst später nachgeladen)."""
         browser_frisch(self)
-        self.assertEqual(browser_js("GET", "/api/version"), (200, {"version": server.VERSION, "plattform": "browser", "fern": False}))
+        self.assertEqual(browser_js("GET", "/api/version"), (200, {"version": server.VERSION, "name": urheber.VERSIONSNAME, "plattform": "browser", "fern": False}))
 
     def test_zweiter_start_aendert_nichts(self):
         """starten() ein zweites Mal (auch mit anderem Ordner) behält Dienst und Daten."""

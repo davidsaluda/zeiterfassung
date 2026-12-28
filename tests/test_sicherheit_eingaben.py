@@ -4,6 +4,7 @@ import contextlib
 import base64
 import hashlib
 import http.client
+import io
 import json
 import os
 import tempfile
@@ -33,6 +34,46 @@ from tests import vorlage  # noqa: E402
 from daten import konfig  # noqa: E402
 from routen.routen_oberflaeche import SELBSTTEST_LAEUFT  # noqa: E402
 from tests import testhilfen  # noqa: E402
+
+
+class RegelnBeiSpeicherfehler(unittest.TestCase):
+    """Dauer-Debug 25.12.2026: Scheitert das Schreiben der Regeln (Speicher voll), meldet der Dienst 503 und rechnet mit den alten Regeln
+    weiter. Vorher galten die neuen bis zum nächsten Start, obwohl sie nicht gespeichert waren."""
+
+    def setUp(self):
+        """Eigener Dienst mit einer zweiten Regel-Version ab 2031."""
+        self.httpd, self.db = server.erstellen(tempfile.mkdtemp(), 0)
+        self.port = self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, kwargs=SERVER_TAKT, daemon=True).start()
+        self.addCleanup(server.konfig.zuruecksetzen)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+        self.assertEqual(self.js("PUT", "/api/konfig", {"werte": {"wochenstunden": 30}, "modus": "ab_datum", "ab": "2031-01-01"})[0], 200)
+
+    def js(self, methode, pfad, daten=None):
+        """Anfrage mit JSON -> (Status, Antwort)."""
+        return testhilfen.json_anfrage(self.port, methode, pfad, daten, timeout=10)
+
+    def test_alte_regeln_gelten_weiter(self):
+        """Ändern und Löschen einer Version: 503, danach dieselben Regeln im Speicher und in der Antwort; ein neuer Versuch gelingt."""
+        vorher, echt = json.dumps(konfig.VERSIONEN), self.db.meta_setzen
+
+        def voll(schluessel, *args, **kw):
+            """Nur das Schreiben der Regeln scheitert."""
+            if schluessel == "konfig":
+                raise sqlite3.OperationalError("database or disk is full")
+            return echt(schluessel, *args, **kw)
+        aendern = {"werte": {"wochenstunden": 20}, "modus": "rueckwirkend"}
+        for methode, pfad, daten in (("PUT", "/api/konfig", aendern), ("DELETE", "/api/konfig/2031-01-01", None)):
+            with self.subTest(methode):
+                antwort = self.js("GET", "/api/konfig")
+                with mock.patch.object(self.db, "meta_setzen", voll), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(self.js(methode, pfad, daten)[0], 503)
+                self.assertEqual(json.dumps(konfig.VERSIONEN), vorher)
+                self.assertEqual(self.js("GET", "/api/konfig"), antwort)
+        self.assertEqual(self.js("DELETE", "/api/konfig/2031-01-01")[0], 200)
+        self.assertEqual(len(konfig.VERSIONEN), 1)
+        self.assertEqual(len(json.loads(self.db.meta_lesen("konfig"))["versionen"]), 1)
 
 
 class ProfilWahlUndDemo(unittest.TestCase):

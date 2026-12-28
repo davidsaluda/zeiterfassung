@@ -38,6 +38,8 @@ final class Wolke {
     static final String TEIL = ".teil";
     /** Größte Datei aus dem Ordner (Sicherheitsfund S2): gleicher Wert wie MAX_DATEI in app/daten/sicherung.py, größere füllten nur den Speicher. */
     static final long MAX_DATEI = 65L * 1024 * 1024;
+    /** Merker für „Anbieter nennt keine Änderungszeit“ (null oder 0, beides erlaubt COLUMN_LAST_MODIFIED): gilt nie als unverändert, damit ein neuer Stand eines anderen Geräts trotzdem ankommt. Kompromiss: solche Dateien werden jeden Lauf neu geladen (bis MAX_DATEI), und ein lokal entferntes Gerät wird im Ordner nie gelöscht und kehrt zurück. */
+    private static final String UNBEKANNT = "?";
 
     /** Nur statische Hilfen, keine Objekte. */
     private Wolke() {
@@ -103,6 +105,11 @@ final class Wolke {
         }
     }
 
+    /** Ist die Datei seit dem Herunterladen unverändert (gleiche, bekannte Änderungszeit)? */
+    private static boolean unveraendert(String zeit, String gemerkt) {
+        return !UNBEKANNT.equals(zeit) && zeit.equals(gemerkt);
+    }
+
     /** Holt eine Datei eines anderen Geräts aus dem Ordner: erst fertig schreiben, dann umbenennen. Höchstens MAX_DATEI Bytes; bei einem Fehler
      *  bleibt keine Teil-Datei liegen. Fehler: IOException (zu groß, nicht lesbar, nicht ablegbar). */
     private static void herunterladen(ContentResolver r, Uri quelle, File ziel) throws IOException {
@@ -117,6 +124,17 @@ final class Wolke {
         } catch (IOException | RuntimeException e) {
             teil.delete();
             throw e;
+        }
+    }
+
+    /** Hat ein anderes Gerät seine Sync-Datei aus dem Ordner entfernt (die wir einmal geholt haben), verschwindet auch die lokale Kopie; sonst bliebe das
+     *  Gerät hier in der Liste. */
+    private static void fremdeEntfernte(Map<String, File> hier, Map<String, String[]> fern, SharedPreferences merker, SharedPreferences.Editor neu) {
+        for (Map.Entry<String, File> e : hier.entrySet()) {
+            String name = e.getKey();
+            if (SYNC_DATEI.matcher(name).matches() && !fern.containsKey(name) && merker.contains("ab:" + name) && e.getValue().delete()) {
+                neu.remove("ab:" + name);
+            }
         }
     }
 
@@ -139,13 +157,20 @@ final class Wolke {
             SharedPreferences.Editor neu = merker.edit();
             Map<String, String[]> fern = new HashMap<>();            // Name -> {Dokument-Kennung, Änderungszeit}
             try (Cursor z = r.query(DocumentsContract.buildChildDocumentsUriUsingTree(baum, DocumentsContract.getTreeDocumentId(baum)),
-                    new String[]{Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED}, null, null, null)) {
-                while (z != null && z.moveToNext()) {
+                    new String[]{Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_SIZE}, null, null, null)) {
+                if (z == null) {                                    // Anbieter antwortet nicht (App aus, abgestürzt): nicht als „Ordner leer“ werten
+                    throw new IOException("Ordner nicht lesbar");
+                }
+                while (z.moveToNext()) {
                     String name = z.getString(1);
                     if (name != null && name.endsWith(TEIL) && eigene(name.substring(0, name.length() - TEIL.length()), geraet)) {
                         DocumentsContract.deleteDocument(r, DocumentsContract.buildDocumentUriUsingTree(baum, z.getString(0)));    // Rest eines abgebrochenen Hochladens
                     } else if (name != null && (SICHERUNG.matcher(name).matches() || SYNC_DATEI.matcher(name).matches())) {
-                        fern.put(name, new String[]{z.getString(0), String.valueOf(z.getLong(2))});
+                        if (!z.isNull(3) && z.getLong(3) > MAX_DATEI) {      // eine fremde Riesendatei hielte sonst Sicherung und Synchronisieren bei jedem Lauf auf (herunterladen bräche ab)
+                            Log.w(TAG, "Zu große Datei im Ordner übersprungen");
+                            continue;
+                        }
+                        fern.put(name, new String[]{z.getString(0), z.isNull(2) || z.getLong(2) == 0 ? UNBEKANNT : String.valueOf(z.getLong(2))});
                     }
                 }
             }
@@ -173,13 +198,16 @@ final class Wolke {
                         DocumentsContract.deleteDocument(r, quelle);    // lokal aufgeräumt: auch im Ordner entfernen
                         neu.remove("auf:" + name);
                     }
-                } else if (SYNC_DATEI.matcher(name).matches() && !hier.containsKey(name) && e.getValue()[1].equals(merker.getString("ab:" + name, null))) {
+                } else if (SYNC_DATEI.matcher(name).matches() && !hier.containsKey(name) && unveraendert(e.getValue()[1], merker.getString("ab:" + name, null))) {
                     DocumentsContract.deleteDocument(r, quelle);    // lokal entfernt (Gerät entfernen), seit dem Herunterladen unverändert: auch im Ordner
                     neu.remove("ab:" + name);
-                } else if (!hier.containsKey(name) || !e.getValue()[1].equals(merker.getString("ab:" + name, ""))) {
+                } else if (!hier.containsKey(name) || !unveraendert(e.getValue()[1], merker.getString("ab:" + name, ""))) {
                     herunterladen(r, quelle, new File(lokal, name));
                     neu.putString("ab:" + name, e.getValue()[1]);
                 }
+            }
+            if (!fern.isEmpty()) {                                // ein leerer Ordner kann auch eine leere Antwort sein: dann nichts löschen
+                fremdeEntfernte(hier, fern, merker, neu);
             }
             neu.apply();
             return true;

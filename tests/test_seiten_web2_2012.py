@@ -16,13 +16,13 @@ class FamilientageSchalterFehler(unittest.TestCase):
         from tests.testhilfen import node_json
         from tests.webtext import block, lesen
         js = lesen("seiten/urlaub.js")
-        echte_meldung = [z for z in lesen("darstellung.js").splitlines() if re.match(MELDUNG_ZEILEN, z)]
+        echte_meldung = [z for z in lesen("darstellung.js").splitlines() if re.match(MELDUNG_ZEILEN, z) or z.startswith("const fehlerKastenDa")]
         prog = r"""
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
-const jahr = 2026, haken = {checked: true}, fehlerBox = {innerHTML: ""};
+const jahr = 2026, haken = {checked: true}, fehlerBox = {innerHTML: "", closest: () => null};
 const $ = s => s === "#fam-fehler" ? fehlerBox : s === "[data-wechsel=familientageSchalten]" ? haken : null;
 const api = async () => { throw new Error("Nicht erreichbar."); }, zeigen = () => {};
-""" + "\n".join(echte_meldung + [block(js, "async function familientageSchalten(")]) + """
+""" + "\n".join(echte_meldung + [block(lesen("darstellung.js"), "function kastenFehler("), block(js, "async function familientageSchalten(")]) + """
 (async () => { await familientageSchalten(true); console.log(JSON.stringify({an: haken.checked, box: fehlerBox.innerHTML})); })();"""
         erg = node_json(prog)
         self.assertFalse(erg["an"])

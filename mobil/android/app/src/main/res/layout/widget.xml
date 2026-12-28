@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget: oben Stand der Uhr („HO seit 07:30“ und die Dauer, darunter „Soll um 16:30“) oder „Pause seit 12:00“, unten Kommen (Homeoffice, Büro),
-     Pause und Gehen oder Weiter. Knöpfe mindestens 48 dp hoch. -->
+<!-- Widget wie die Kachel „Heute“: Kopfzeile „Zeiterfassung“ mit Zustand, Stand der Uhr („HO seit 07:30“ und die Dauer) oder „Pause seit 12:00“, Kommen
+     (Homeoffice, Büro), Pause und Gehen oder Weiter, Fußzeile („Soll 08:00 · erreicht um 16:30“). Knöpfe mindestens 48 dp hoch; Kopf- und Fußzeile blendet Widget.ansicht
+     bei kleiner Höhe aus. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget"
     android:layout_width="match_parent"
@@ -9,6 +10,32 @@
     android:gravity="center_vertical"
     android:padding="12dp"
     android:background="@drawable/widget_hintergrund">
+
+    <LinearLayout
+        android:id="@+id/widget_kopf"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="2dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:text="@string/widget_kopf"
+            android:textColor="@color/widget_text_leise"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/widget_zustand"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="@color/widget_text_leise"
+            android:textSize="12sp" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -27,8 +54,24 @@
             android:textColor="@color/widget_text"
             android:textSize="16sp" />
 
-        <TextView
+        <!-- Dauer unter 24 Stunden: die Uhr des Startbildschirms zählt selbst weiter, die Zeitzone setzt Widget.dauerZone (Beginn der Uhr) -->
+        <TextClock
             android:id="@+id/widget_dauer"
+            android:contentDescription="@string/widget_dauer_beschriftung"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:format12Hour="HH:mm"
+            android:format24Hour="HH:mm"
+            android:textColor="@color/widget_text"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- ab 24 Stunden (die Uhr ginge auf 00:00 zurück): Chronometer des Systems, h:mm:ss -->
+        <Chronometer
+            android:id="@+id/widget_dauer_lang"
+            android:contentDescription="@string/widget_dauer_beschriftung"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
@@ -37,16 +80,6 @@
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/widget_soll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:textColor="@color/widget_text"
-        android:textSize="14sp"
-        android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -84,4 +117,15 @@
             android:text="@string/kurzbefehl_weiter"
             android:visibility="gone" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_fuss"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:textColor="@color/widget_text_leise"
+        android:textSize="12sp"
+        android:visibility="gone" />
 </LinearLayout>

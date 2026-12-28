@@ -20,7 +20,7 @@ Das Zip der Fassung „Server (Docker)“ und der Server enthalten nur den eigen
 | Teil | Version | Lizenz | Wofür | Quelle | Text |
 |------|---------|--------|---------|--------|------|
 | Python | 3.15.3 | PSF-2.0 (dazu Teile unter eigenen Lizenzen) | Führt die App aus (Rechenkern, Datenbank, Server) | python.org, Windows-Installer | `Python-LICENSE.txt`, `Python-Anerkennungen.txt` |
-| OpenSSL (libcrypto-3, libssl-3) | 3.5.10 | Apache-2.0 | Verschlüsselung für Synchronisieren und Sicherung | DLLs aus github.com/python/cpython-bin-deps (Bau des CPython-Projekts, statt der von Python), beim Bau mit Prüfsumme geprüft | `Apache-2.0.txt` |
+| OpenSSL (libcrypto-3, libssl-3) | 3.5.10 | Apache-2.0 | Verschlüsselung für Synchronisieren und Sicherung | DLLs aus eigenem Bau (`werkzeuge/bauen/openssl_eigen_bauen.py windows`): Quelltext 3.5.10 von github.com/openssl/openssl plus die zwei Korrekturen für CVE-2026-120664 und CVE-2026-95690, gleiche Einstellungen wie die DLLs in github.com/python/cpython-bin-deps, statt der von Python, beim Bau mit Prüfsumme geprüft | `Apache-2.0.txt` |
 | SQLite (sqlite3.dll) | 3.55.0 | gemeinfrei | Datenbank der Zeiten | DLL von sqlite.org (statt der von Python), beim Bau mit Prüfsumme geprüft | – |
 | libffi (libffi-8.dll) | 8 (Dateiname) | MIT | Ruft Systemfunktionen aus Python auf | mit Python für Windows | `Python-LICENSE.txt` |
 | Microsoft-Laufzeit (VCRUNTIME140.dll) | – | Microsoft Distributable Code | Grundlage, die Python unter Windows braucht | mit Python für Windows | Bedingungen in `Python-LICENSE.txt` („Additional Conditions for this Windows binary build“) |
@@ -42,7 +42,7 @@ Das Zip der Fassung „Server (Docker)“ und der Server enthalten nur den eigen
 |------|---------|--------|---------|--------|------|
 | Chaquopy | 17.2.0 | MIT | Führt Python in der Android-App aus | github.com/chaquo/chaquopy | `Chaquopy-LICENSE.txt` |
 | Python (Chaquopy) | 3.15.0 | PSF-2.0 (dazu Teile unter eigenen Lizenzen) | Führt die App aus (Rechenkern, Datenbank) | Chaquopy (`com.chaquo.python:target:3.15.0-0`) | `Python-LICENSE.txt`, `Python-Anerkennungen.txt` |
-| OpenSSL (libcrypto, libssl) | 3.5.9 | Apache-2.0 | Verschlüsselung für Synchronisieren und Sicherung | mit Python von Chaquopy | `Apache-2.0.txt` |
+| OpenSSL (libcrypto, libssl) | 3.5.10 | Apache-2.0 | Verschlüsselung für Synchronisieren und Sicherung | Bibliotheken `libcrypto_python.so` und `libssl_python.so`, eigener Bau (`werkzeuge/bauen/openssl_eigen_bauen.py android`): Quelltext 3.5.10 von github.com/openssl/openssl plus die zwei Korrekturen für CVE-2026-120664 und CVE-2026-95690, Rezept von github.com/beeware/cpython-android-source-deps (Tag `openssl-3.5.10-0`), statt der von Chaquopy, beim Bau mit Prüfsumme geprüft | `Apache-2.0.txt` |
 | SQLite | 3.53.4 | gemeinfrei | Datenbank der Zeiten | mit Python von Chaquopy | – |
 | bzip2, libffi, zlib, expat, Zstandard | – | eigene Lizenzen | Packen von Dateien, Lesen von XML, Aufruf von Systemfunktionen in Python | mit Python von Chaquopy | `Python-LICENSE.txt`, `Python-Anerkennungen.txt` |
 | xz (liblzma, Modul `_lzma`) | – | 0BSD, ältere Fassungen gemeinfrei | Packen von Dateien in Python | mit Python von Chaquopy | `xz-COPYING.txt` |

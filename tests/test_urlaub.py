@@ -7,6 +7,7 @@ from daten import konfig
 from kern import planung
 from kern import urlaub as ur
 from routen import routen_urlaub, routen_zeiten
+from routen.eingabe import Fehler
 from kern.regeln import Abschnitt
 from kern.urlaub import ERHOLUNG_VORGABE, Konto, erholung_rest, angespart_verfuegbar, buchbar, naechstes_konto, pruefe_konto
 from kern.zeit import fmt_zahl
@@ -81,6 +82,15 @@ class UrlaubstageAusDerRegel(unittest.TestCase):
         routen_urlaub.urlaub_speichern(self.db, {"jahr": 2038, "anspruch": 25})
         routen_urlaub.urlaub_speichern(self.db, {"jahr": 2038, "uebertrag": 2})
         self.assertEqual((self.anspruch(2038), self.db.jahr_einstellung(2038)["uebertrag"]), (25.0, 2.0))
+
+    def test_leerer_uebertrag_ist_ein_fehler_und_laesst_den_wert_stehen(self):
+        """Übertrag "" (leeres Feld) lehnt der Dienst ab wie beim Anspruch; nur null heißt automatisch. Der Wert von Hand bleibt."""
+        routen_urlaub.urlaub_speichern(self.db, {"jahr": 2038, "uebertrag": 3})
+        with self.assertRaises(Fehler):
+            routen_urlaub.urlaub_speichern(self.db, {"jahr": 2038, "uebertrag": ""})
+        self.assertEqual(self.db.jahr_einstellung(2038)["uebertrag"], 3.0)
+        routen_urlaub.urlaub_speichern(self.db, {"jahr": 2038, "uebertrag": None})
+        self.assertIsNone(self.db.jahr_einstellung(2038)["uebertrag"])
 
     def test_regelversion_ab_jahresanfang_im_schaltjahr(self):
         """Regel 28 ab 01.01.2040 (Schaltjahr): 2039 bleibt bei 30, 2040 hat 28."""

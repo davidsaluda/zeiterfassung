@@ -69,7 +69,7 @@ class BlattVorlage(unittest.TestCase):
     def test_erster_abschnitt_ohne_zweite_linie(self):
         """D7 (Auftrag 12.12.): Die Linie des klebenden Kopfs trennt schon; der erste Abschnitt direkt darunter (Tag-Blatt .tb-karte,
         Eintrag-Blatt .e-block) zeichnet sonst eine zweite Linie 16 px tiefer."""
-        erster = regel("#blatt .blatt-kopf+:is(.tb-karte,.e-block)")
+        erster = regel("#blatt :is(.blatt-kopf,.blatt-kopf+.blatt-stand:empty)+:is(.tb-karte,.e-block)")
         self.assertIn("border-top:0", erster)
         self.assertIn("margin-top:0", erster)
 
@@ -427,8 +427,8 @@ class NacharbeitCode(unittest.TestCase):
     def test_blatt_platz_als_token(self):
         self.assertIn("--blatt-fuss-platz:", regel("#blatt .inh"))
         self.assertIn("--blatt-kopf-platz:", regel("#blatt .inh"))
-        self.assertEqual("scroll-padding-bottom:calc(var(--h)+var(--blatt-fuss-platz))", regel("#blatt .inh:has(.blatt-fuss)"))
-        self.assertEqual("scroll-padding-top:calc(var(--blatt-oben)+var(--blatt-kopf-platz))", regel("#blatt .inh:has(.blatt-kopf)"))
+        self.assertEqual("scroll-padding-bottom:var(--blatt-fuss-hoehe,calc(var(--h)+var(--blatt-fuss-platz)))", regel("#blatt .inh:has(.blatt-fuss)"))
+        self.assertEqual("scroll-padding-top:var(--blatt-kopf-hoehe,calc(var(--blatt-oben)+var(--blatt-kopf-platz)))", regel("#blatt .inh:has(.blatt-kopf)"))
 
     @MIT_NODE
     def test_zaehler_ohne_abgeschaltetes_modul(self):

@@ -129,7 +129,7 @@ ARBEITSZEIT_SEITE = "seiten/einstellungen_arbeitszeit.js"
 # Was die Karte „Regeln“ zum Zeichnen außerdem braucht (in der App aus grundlage.js und darstellung.js)
 REGELN_UMFELD = """const BUNDESLAENDER = {BY: "Bayern", BE: "Berlin"}, HO_MODI = {grenze: "mit Grenze", ohne: "ohne Grenze", kein: "kein Homeoffice", nur: "nur Homeoffice"},
   ZUSATZURLAUB_ARTEN = {keiner: "Keiner"}, KIND_KRANK_DIENSTE = {gesetzlich: "gesetzlich"};
-const weg = () => "Abwesenheit → Urlaub", zutunSicherungTage = k => k.zutun_sicherung_tage, zutunSaldoGrenze = k => k.zutun_saldo_grenze, zutunSaldoMinus = k => k.zutun_saldo_minus,
+const weg = () => "Abwesenheit → Urlaub", alarmRechtHinweis = () => "", zutunSicherungTage = k => k.zutun_sicherung_tage, zutunSaldoGrenze = k => k.zutun_saldo_grenze, zutunSaldoMinus = k => k.zutun_saldo_minus,
   kappungTag = mt => `${String(mt).slice(3)}.${String(mt).slice(0, 2)}.`,
   pausenText = (stufen = KONFIG.pausen || []) => stufen.length ? stufen.map(([ab, p]) => `über ${zeitText(ab)} Std. ${zeitText(p)} Pause`).join(", ") : "keine Pause";"""
 REGELN_GRUPPEN = ["Arbeitszeit", "Homeoffice", "Urlaub und Gleittage", "Kappung der Gleitzeit", "Pause und Kappzeit", "Hinweise"]
@@ -255,7 +255,7 @@ class RueckwirkendFragt(unittest.TestCase):
         with open(os.path.join(HIER, "..", "app", "web", "seiten", "einstellungen_arbeitszeit.js"), encoding="utf-8") as f:
             text = f.read()
         self.assertNotIn("getTimezoneOffset", text)
-        self.assertIn("datumZuIso(new Date())", text)
+        self.assertIn("datumZuIso(wanduhr())", text)
 
 
 

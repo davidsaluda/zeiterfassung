@@ -1,6 +1,6 @@
 "use strict";
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
-// Rückgängig-Leiste (#rueck, funktionen.md 1): nach Speichern, Leeren, Planen, Kommen und Gehen eine Stufe zurück, per Knopf oder Strg+Z / ⌘+Z.
+// Rückgängig-Leiste (#rueck, funktionen.md 1): nach Speichern, Leeren, Planen, Kommen, Gehen und „Wieder nach Regel“ (Urlaub) eine Stufe zurück, per Knopf oder Strg+Z / ⌘+Z.
 // Sie bleibt 15 s; solange Maus oder Fokus darin sind, wartet sie (WCAG 2.2.1) und läuft danach 5 s weiter, nach 55 s schließt sie immer
 // (der Dienst nimmt Rückgängig bis 60 s an). Beim Schließen erfährt der Dienst das Ende, damit das Synchronisieren nicht wartet.
 // Ein offenes Blatt verdeckt sie (grundlage.css), ihre Uhr wartet dann bis höchstens 55 s; nach dem Schließen des Blatts steht sie noch 15 s, damit man sie sicher sieht.

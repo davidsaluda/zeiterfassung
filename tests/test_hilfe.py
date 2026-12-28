@@ -71,7 +71,7 @@ def in_node(schluss: str, konfig: dict = None, plattform: str = "server", handy:
         f"const location = {{hostname: {json.dumps(glob['HOST'])}, pathname: '/', hash: {json.dumps(glob['HASH'])}}}, window = globalThis;",
         f"const history = {{state: {json.dumps({'hilfeVon': glob['RUECK']} if glob['RUECK'] else None)}, replaceState() {{}}}};",
         "const hashTeile = () => (location.hash.replace(/^#\\/?/, '') || 'start').split('/'), RUECK_MS = 15000, VERSION_TAKT = 900000;",
-        "const SEITEN = {}, zeigen = () => {};",
+        "const SEITEN = {}, zeigen = () => {}; class ResizeObserver { observe() {} disconnect() {} }",
         "const BUNDESLAENDER = {BY: 'Bayern', NW: 'Nordrhein-Westfalen'};",
         "const zeitText =m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');",
         "const zutunSicherungTage = k => k.zutun_sicherung_tage, zutunSaldoGrenze = k => k.zutun_saldo_grenze, zutunSaldoMinus = k => k.zutun_saldo_minus;",
@@ -924,7 +924,7 @@ def startwerte_karte(modus: str) -> str:
     """Karte „Erfassung gültig ab“ (einstellungen_person.js) im Homeoffice-Modus modus, in Node gezeichnet."""
     person = webtext.lesen("seiten/einstellungen_person.js")
     untergrenze = [z for z in person.splitlines() if z.startswith("const STARTWERTE_FRUEHESTENS ")]
-    return in_node("\n".join(["const md = n => ` data-modul=\"${n}\"`;", *untergrenze, webtext.block(person, "const startwertFeld"), webtext.block(person, "function startwerteKarte("),
+    return in_node("\n".join(["const md = n => ` data-modul=\"${n}\"`, zeitHeuteIso = () => datumZuIso(heute);", *untergrenze, webtext.block(person, "const startwertFeld"), webtext.block(person, "function startwerteKarte("),
                               "console.log(JSON.stringify(startwerteKarte({ab: '', stand_bis: '', ho: '', dst: '', urlaub: 0, gleittage: 0, krank: 0, kind_krank: 0, gleitzeit: ''})));"]),
                    konfig={"ho_modus": modus})
 
@@ -1491,7 +1491,7 @@ class KurzeSaetze1612(unittest.TestCase):
         self.assertIn("Sobald Tage eingetragen sind, sichert der Server jede Nacht um 03:10 Uhr in seinen Datenordner. "
                       "Fällt eine Sicherung aus, holt er sie beim Start nach. Er behält die letzten sieben Sicherungen.",
                       abschnitt(hilfe(plattform="server")["html"], "sicherung"))
-        self.assertIn("Sobald Tage eingetragen sind, sichert die App beim ersten Start eines Tages in den Datenordner. Sie behält die letzten sieben Sicherungen.",
+        self.assertIn("Sobald Tage eingetragen sind, sichert die App beim ersten Start eines Tages in den Datenordner. Bleibt sie über Mitternacht offen, sichert sie am neuen Tag. Sie behält die letzten sieben Sicherungen.",
                       abschnitt(hilfe(plattform="desktop")["html"], "sicherung"))
         self.assertIn("Sobald Tage eingetragen sind, sichert die Web-App beim ersten Start eines Tages in den Speicher des Browsers. Sie behält die letzten sieben Sicherungen.",
                       abschnitt(hilfe(plattform="browser")["html"], "sicherung"))

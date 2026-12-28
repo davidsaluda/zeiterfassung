@@ -78,7 +78,7 @@ class AndroidKurzbefehle(unittest.TestCase):
         self.assertIn("for (String fest : KURZBEFEHLE)", self.java)
         # Hauptregel: kurzbefehlOffen bekommt nur die Konstante aus der Liste oder null, nie den Wert aus dem Intent
         zuweisungen = {rechts.strip() for rechts in re.findall(r"kurzbefehlOffen\s*=(?!=)([^;]+);", self.java)}
-        self.assertEqual(zuweisungen, {"fest", "null"})
+        self.assertEqual(zuweisungen, {"fest", "null", "festerKurzbefehl(zustand.getString(KURZBEFEHL_OFFEN))"})   # Neuaufbau: auch der gesicherte Wert geht durch die Liste
         merken = _rumpf(self.java, "private void kurzbefehlMerken(Intent i) {")
         self.assertEqual(len(re.findall(r"\bwert\b", merken)), 3)               # Deklaration, getStringExtra, fest.equals(wert)
         self.assertIn("!KURZBEFEHL.equals(i.getAction())", merken)              # nur die eigene Action

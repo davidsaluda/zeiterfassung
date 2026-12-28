@@ -15,7 +15,7 @@ from daten import sicherung
 from daten.db import sicherung_stand
 from kern import zutun
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _text, plattform
-from urheber import VERSION
+from urheber import VERSION, VERSIONSNAME
 
 # eine Demo-Datenbank, einmal befüllt: Die Seite schickt beim Laden viele Anfragen auf einmal, ohne Schloss legte jede ihre eigene an und befüllte sie
 _DEMO_SCHLOSS = threading.RLock()                          # RLock: POST /api/demo hält es und ruft darin _demo_db
@@ -60,7 +60,7 @@ class OberflaecheRouten:
         if m == "POST" and p == "/api/selbsttest":            # POST: Herkunftsprüfung wie jeder Schreibzugriff, eine fremde Seite löst ihn nicht aus
             return self._selbsttest()
         if m == "GET" and p == "/api/version":
-            return {"version": VERSION, "plattform": plattform(), "fern": self.fern}
+            return {"version": VERSION, "name": VERSIONSNAME, "plattform": plattform(), "fern": self.fern}
         if p == "/api/desktop/browser" and m in ("GET", "PUT"):    # in welchem Browser die Desktop-Fassung ihr Fenster öffnet
             if plattform() != "desktop" or self.fern or not self.daten_ordner or os.environ.get("HO_FENSTER") == "app":   # eigenes App-Fenster: keine Browser-Wahl
                 if m == "GET":

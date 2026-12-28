@@ -31,6 +31,7 @@ def melden(stempel, speicher=None, huelle: str = "rec") -> dict:
         f"const zeitHeuteIso = () => {json.dumps(HEUTE)};",
         f"const SPEICHER = {json.dumps(speicher or {})}; const speicher = {{l: (k, v) => k in SPEICHER ? SPEICHER[k] : v}};",
         f"let stempelDaten = {json.dumps(stempel)}; if (stempelDaten) stempelDaten.t0 = Date.now();",
+        "const wandZeitpunkt = Date.parse, wanduhrAbweichung = () => null;",   # Dienst in derselben Zone; Reise prüft test_zeitzone_reisen_oberflaeche
         *zeilen, webtext.block(js, "function widgetMelden("),
         "const zwei = n => String(n).padStart(2, '0'), lokal = z => { if (!z) return 0; const d = new ECHT(z); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())} ${zwei(d.getHours())}:${zwei(d.getMinutes())}`; };",
         "let fehler = '';",
@@ -81,6 +82,46 @@ class WidgetMeldenSeite(unittest.TestCase):
             self.assertEqual(melden(LAUFEND, huelle=huelle)["fehler"], "", huelle)
 
 
+def tag_melden(tag, laeuft=False, huelle: str = "rec") -> dict:
+    """Führt widgetTagMelden(tag) aus stempeluhr.js in Node aus (tagAbwesend nachgebaut: Art gesetzt). Rückgabe: {"aufrufe": [[soll, ist]], "fehler": str}."""
+    js = webtext.lesen("stempeluhr.js")
+    huellen = {"rec": "{tagMelden(...a) { aufrufe.push(a); }}", "keine": "undefined", "wirft": "{tagMelden() { throw new Error('kaputt'); }}"}
+    prog = "\n".join([
+        "const aufrufe = []; const window = {ZeiterfassungHuelle: " + huellen[huelle] + "};",
+        "const tagAbwesend = t => !!t.art;",
+        f"let stempelDaten = {json.dumps({'laeuft': laeuft})};",
+        webtext.block(js, "function widgetTagMelden("),
+        "let fehler = '';",
+        f"try {{ widgetTagMelden({json.dumps(tag)}); }} catch (e) {{ fehler = String(e); }}",
+        "console.log(JSON.stringify({aufrufe, fehler}));"])
+    with tempfile.TemporaryDirectory() as ordner:
+        datei = os.path.join(ordner, "tag.js")
+        with open(datei, "w", encoding="utf-8") as f:
+            f.write(prog)
+        aus = subprocess.run(["node", datei], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if aus.returncode:
+        raise AssertionError(aus.stderr)
+    return json.loads(aus.stdout)
+
+
+class WidgetTagMelden(unittest.TestCase):
+    """Was die Seite für die Fußzeile des Widgets meldet: Tagessoll und Ist von heute (Minuten), Grenzfälle 0 und Abwesenheit."""
+
+    def test_arbeitstag_ohne_und_mit_uhr(self):
+        tag = {"soll_min": 480, "arbeit_min": 456, "ist_min": 252}
+        self.assertEqual(tag_melden(tag)["aufrufe"], [[456, 252]])
+        self.assertEqual(tag_melden(tag, laeuft=True)["aufrufe"], [[456, -1]])
+
+    def test_freier_tag_null_minuten_und_abwesenheit(self):
+        self.assertEqual(tag_melden({"soll_min": 0, "arbeit_min": 0, "ist_min": 0})["aufrufe"], [[0, 0]])
+        self.assertEqual(tag_melden({"soll_min": 480, "arbeit_min": 480})["aufrufe"], [[480, 0]])
+        self.assertEqual(tag_melden({"art": "urlaub", "soll_min": 0, "ist_min": 0})["aufrufe"], [[-1, 0]])
+
+    def test_ohne_huelle_kein_fehler(self):
+        for huelle in ("keine", "wirft"):
+            self.assertEqual(tag_melden({"soll_min": 480, "arbeit_min": 480}, huelle=huelle)["fehler"], "", huelle)
+
+
 class KurzbefehlPauseWeiter(unittest.TestCase):
     """kurzbefehl("pause") und kurzbefehl("weiter") buchen nur, wenn die Lage passt, auf denselben Wegen wie die Karte Heute; sonst öffnet sich das Blatt."""
 
@@ -125,15 +166,15 @@ class WidgetHuelle(unittest.TestCase):
         self.assertIn("Uhrmeldung.zeichnen(c)", setzen)
 
     def test_knoepfe_und_zeilen(self):
-        for knopf in ("widget_pause", "widget_weiter", "widget_soll"):
+        for knopf in ("widget_pause", "widget_weiter", "widget_fuss"):
             self.assertIn(f'android:id="@+id/{knopf}"', self.layout)
-        zeichnen = _rumpf(self.java, "static void zeichnen(Context c) {")
-        self.assertIn('knopf(c, v, R.id.widget_pause, "pause")', zeichnen)
-        self.assertIn('knopf(c, v, R.id.widget_weiter, "weiter")', zeichnen)
-        self.assertIn("R.string.widget_pause_seit", zeichnen)
-        self.assertIn("R.string.widget_soll", zeichnen)
+        ansicht = _rumpf(self.java, "private static RemoteViews ansicht(Context c, int hoehe) {")
+        self.assertIn('knopf(c, v, R.id.widget_pause, "pause")', ansicht)
+        self.assertIn('knopf(c, v, R.id.widget_weiter, "weiter")', ansicht)
+        self.assertIn("R.string.widget_pause_seit", ansicht)
+        self.assertIn("R.string.widget_fuss_erreicht", _rumpf(self.java, "static String fuss(Context c, boolean laeuft, long soll) {"))
         self.assertIn('<string name="widget_pause_seit">Pause seit %1$s</string>', self.texte)
-        self.assertIn('<string name="widget_soll">Soll um %1$s</string>', self.texte)
+        self.assertIn('<string name="widget_fuss_erreicht">erreicht um %1$s</string>', self.texte)
         self.assertIn('<string name="kurzbefehl_pause">Pause</string>', self.texte)
         self.assertIn('<string name="kurzbefehl_weiter">Weiter</string>', self.texte)
 
@@ -178,7 +219,7 @@ class UhrmeldungHuelle(unittest.TestCase):
     def test_kein_neues_recht_und_kein_dienst(self):
         rechte = re.findall(r'<uses-permission android:name="([^"]+)"', self.manifest)
         self.assertEqual(rechte, ["android.permission.INTERNET", "android.permission.ACCESS_LOCAL_NETWORK", "android.permission.CAMERA",
-                                  "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED",
+                                  "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.SCHEDULE_EXACT_ALARM",
                                   "android.permission.REQUEST_INSTALL_PACKAGES", "android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"])
         self.assertNotIn("<service", self.manifest)
 
@@ -238,7 +279,7 @@ class UhrmeldungWiki(unittest.TestCase):
 
     def test_widget_mit_pause_weiter_und_soll(self):
         text = self.abschnitte[self.ziel["widget"]]
-        for wort in ("**Pause**", "**Weiter**", "Soll um", "Pause seit"):
+        for wort in ("**Pause**", "**Weiter**", "erreicht um", "Pause seit"):
             with self.subTest(wort):
                 self.assertIn(wort, text)
 

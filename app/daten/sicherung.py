@@ -131,13 +131,14 @@ FALSCHES_PASSWORT = "Das Passwort passt nicht zu dieser Sicherung."
 PASSWORT_NOETIG = "Für diese Sicherung wird das Passwort gebraucht, mit dem sie angelegt wurde."
 KEIN_PASSWORT = "Erst ein Passwort für die Sicherung festlegen."
 KEIN_ZIEL = "Auf diesem Gerät ist kein Sicherungsziel eingerichtet."
-ORDNER_WEG = "Der gewählte Ordner wurde nicht gefunden (Laufwerk getrennt oder Cloud-Programm beendet?). Es wurde nichts abgelegt. Die Daten in der App sind unverändert."
-ZIEL_WEG = "Das Sicherungsziel ist nicht erreichbar. Es wurde nichts gesichert. Die Daten in der App sind unverändert."
-GITHUB_WEG = "GitHub ist von diesem Gerät aus nicht erreichbar (Netz, Namensauflösung oder Zeitüberschreitung). Es wurde nichts gesichert. Die Daten in der App sind unverändert."
+UNVERAENDERT = " Die Daten in der App sind unverändert."   # Schluss der Meldungen bei Sicherungen; beim Synchronisieren ersetzt es sync.UEBERNOMMEN_HINWEIS, wenn schon übernommen ist
+ORDNER_WEG = "Der gewählte Ordner wurde nicht gefunden (Laufwerk getrennt oder Cloud-Programm beendet?). Es wurde nichts abgelegt." + UNVERAENDERT
+ZIEL_WEG = "Das Sicherungsziel ist nicht erreichbar. Es wurde nichts gesichert." + UNVERAENDERT
+GITHUB_WEG = "GitHub ist von diesem Gerät aus nicht erreichbar (Netz, Namensauflösung oder Zeitüberschreitung). Es wurde nichts gesichert." + UNVERAENDERT
 GITHUB_TOKEN_NEIN = "GitHub lehnt das Token ab oder es darf in dieses Repo nicht schreiben. Das Token braucht für dieses Repo die Berechtigung „Contents: Read and write“ und darf nicht abgelaufen sein."
-GITHUB_ZU_GROSS = f"Die Antwort von GitHub ist größer als {MAX_KLAR // (1024 * 1024)} MB. Die App übernimmt sie nicht. Die Daten in der App sind unverändert."
-ZIEL_VOLL = "Im Sicherungsziel ist kein Speicherplatz mehr frei. Es wurde nichts gesichert. Die Daten in der App sind unverändert."
-OHNE_AES = "Auf diesem Gerät fehlt die Verschlüsselung AES. Es wurde nichts gesichert und nichts gelesen. Die Daten in der App sind unverändert."
+GITHUB_ZU_GROSS = f"Die Antwort von GitHub ist größer als {MAX_KLAR // (1024 * 1024)} MB. Die App übernimmt sie nicht." + UNVERAENDERT
+ZIEL_VOLL = "Es ist kein Speicherplatz mehr frei (Gerät oder Sicherungsziel). Es wurde nichts gesichert." + UNVERAENDERT
+OHNE_AES = "Auf diesem Gerät fehlt die Verschlüsselung AES. Es wurde nichts gesichert und nichts gelesen." + UNVERAENDERT
 ANMELDUNG_NOETIG = "Der Server verlangt eine Anmeldung: Benutzername oder E-Mail und Passwort eintragen"
 ANMELDUNG_FALSCH = "Benutzername/E-Mail oder Passwort falsch. Neues Konto? Dann das Passwort zuerst im Browser am Server festlegen."
 ANMELDUNG_GESPERRT = "Zu viele Versuche. Die Anmeldung ist für eine Weile gesperrt. Bitte später noch einmal versuchen."
@@ -686,15 +687,19 @@ def _ratenlimit(status: int, kopf) -> int:
 
 
 MS_JE_SEKUNDE = 1000
+BROWSER_GITHUB_TOT = "GITHUB_TOT"                          # vom Rechenkern der Web-App (kern.js) gesetzt: GitHub antwortet gerade nicht, nicht erst senden
+BROWSER_NETZFEHLER = "GITHUB_NETZFEHLER"                   # hier gesetzt: die Anfrage scheiterte am Netz, kern.js fragt GitHub danach wieder selbst
 
 
 def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: float, antwort_kopf: dict = None) -> tuple:
     """Web-App im Browser (Pyodide): Python hat dort kein Netz, die Anfrage geht über den Browser. Im Arbeitsfaden darf sie warten,
     aber höchstens warten Sekunden (Zeitlimit der Anfrage). Fehler und Abbruch werden zu OSError, eine Antwort über MAX_KLAR zu GitHubFehler.
     antwort_kopf: erhält den ETag (GitHub gibt ihn für CORS frei); mit eigenem If-None-Match reicht der Browser eine 304 durch, ohne Zwischenspeicher."""
+    import js
     try:
-        from js import XMLHttpRequest
-        x = XMLHttpRequest.new()
+        if getattr(js, BROWSER_GITHUB_TOT, False):         # kern.js hat vorab (asynchron) festgestellt, dass GitHub nicht antwortet: gleicher Fehler wie ohne Verbindung, ohne zu warten
+            raise OSError("keine Verbindung")
+        x = js.XMLHttpRequest.new()
         x.open(methode, adresse, False)
         x.timeout = int(warten * MS_JE_SEKUNDE)            # sonst wartet der Rechenkern ohne Netz unbegrenzt und mit ihm jede Anfrage der Oberfläche; Abbruch wirft hier
         for name, wert in kopf.items():
@@ -704,6 +709,7 @@ def _browser_anfrage(methode: str, adresse: str, kopf: dict, koerper, warten: fl
         if antwort_kopf is not None:
             antwort_kopf[ETAG] = x.getResponseHeader(ETAG)
     except Exception:                                       # ohne Verbindung wirft der Browser einen eigenen Fehler
+        setattr(js, BROWSER_NETZFEHLER, True)
         raise OSError("keine Verbindung") from None
     if len(text) > MAX_KLAR:                                # dieselbe Grenze wie _lesen_mit_frist; der Browser selbst liest ohne Grenze
         raise GitHubFehler(GITHUB_ZU_GROSS)
@@ -924,6 +930,14 @@ def nur_besitzer(pfad: str) -> None:
             os.chmod(pfad, NUR_BESITZER)
         except OSError:
             pass
+
+
+def wegwerf_ordner() -> str:
+    """Der Ordner für Wegwerf-Dateien (Kopien zum Prüfen und Sichern), bei Bedarf neu angelegt. Android räumt bei Platzmangel den Zwischenspeicher
+    der App samt Temp-Ordner weg; ohne ihn scheitert jede Sicherung, bis die App neu startet. Rückgabe: Pfad des Ordners."""
+    ordner = tempfile.gettempdir()
+    os.makedirs(ordner, exist_ok=True)
+    return ordner
 
 
 def rechte_schuetzen(daten_ordner: str) -> None:
@@ -1150,7 +1164,7 @@ def wiederherstellen(db, daten_ordner: str, roh: bytes, passwort: str = None) ->
         raise SicherungFehler(PASSWORT_NOETIG)
     if kopf["art"] != "sqlite":
         raise SicherungFehler("Diese Datei ist keine Sicherung des Datenbestands.")
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:
         quelle = os.path.join(t, "sicherung.db")
         with open(quelle, "wb") as f:
             f.write(inhalt)

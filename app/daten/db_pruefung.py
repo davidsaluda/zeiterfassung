@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 from kern.regeln import ABSCHNITT_ARTEN, ARTEN, befreit_gueltig, JAHR_MAX, JAHR_MIN, STEUERZEICHEN, URLAUB_MAX, WOCHENSTUNDEN_MAX, WT, notiz_bereinigen, tageszeit_gueltig, uhrzeiten_gueltig, zahl_gueltig
 from daten import konfig, stempel
-from daten.sicherung import MAX_KLAR
+from daten.sicherung import MAX_KLAR, wegwerf_ordner
 from daten.db_schema import (
     SCHEMA, ZAEHLER_AB, ZAEHLER_AB_FORM, ZAEHLER_AB_MAX, ABSCHNITTE, NACHWEIS_FELDER, NACHWEIS_WAHL, NACHWEIS_MAX, NACHWEIS_META, JAHRESWECHSEL_META,
     ERLEDIGT, ANSPAREN_AUTO_META, RESTURLAUB_BEHALTEN_META, KAPPUNG_UEBERNAHME_META, PRUEFEN_IGNORIERT_META, ZUTUN_AUS_META, ZUTUN_SPAETER_META, EINTRAEGE_SCHLUESSEL, SYNC_META,
@@ -111,9 +111,9 @@ def _jahreszahl(w) -> bool:
 
 
 def _jahr_gueltig(r: dict) -> bool:
-    """Prüft eine Zeile der Tabelle jahr aus einer Sicherung (Jahr, Anspruch, freie Tage, Übertrag)."""
+    """Prüft eine Zeile der Tabelle jahr aus einer Sicherung (Jahr, Anspruch oder leer = Regel, freie Tage, Übertrag)."""
     frei, uebertrag = json.loads(r["eigene_frei"]), r.get("uebertrag")     # die Spalte „uebertrag“ fehlt in alten Sicherungen
-    return (_jahreszahl(r["jahr"]) and zahl_gueltig(r["anspruch"], 0, URLAUB_MAX) and isinstance(frei, list) and len(frei) <= 366
+    return (_jahreszahl(r["jahr"]) and (r["anspruch"] is None or zahl_gueltig(r["anspruch"], 0, URLAUB_MAX)) and isinstance(frei, list) and len(frei) <= 366
             and all(_frei_eintrag_gueltig(x) for x in frei) and (uebertrag is None or zahl_gueltig(uebertrag, -URLAUB_MAX, URLAUB_MAX)))
 
 
@@ -268,7 +268,7 @@ def _frische_db(pfad: str):
 def _heutige_spalten() -> frozenset:
     """{(Tabelle, Spalte)} einer frisch angelegten Datenbank: So viel hat jede eingespielte Datei nach der Umstellung mindestens
     (aus einer frischen Datei, nicht aus dem Bestand, der aus einer alten Umstellung eine Spalte mehr haben kann)."""
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:
         return frozenset(_frische_db(os.path.join(t, "soll.db"))._spalten())
 
 
@@ -276,7 +276,7 @@ def _heutige_spalten() -> frozenset:
 def _heutige_indizes() -> frozenset:
     """{(Name, Tabelle, SQL)} der Indizes einer frisch angelegten Datenbank (nur die automatischen der Primärschlüssel, SQL leer):
     das Maß für _pruefe_aufbau. Ältere Stände haben dieselben oder weniger, weil der Primärschlüssel jeder Tabelle gleich geblieben ist."""
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:
         pfad = os.path.join(t, "soll.db")
         _frische_db(pfad)
         con = sqlite3.connect(pfad)
@@ -369,7 +369,7 @@ def _pruefregeln(sql: str):
 @functools.cache
 def _heutige_form() -> dict:
     """{Tabelle: (Primärschlüssel, CHECK-Regeln, {Spalte: Typ-Affinität})} einer frisch angelegten Datenbank: das Maß für _pruefe_form."""
-    with tempfile.TemporaryDirectory() as t:
+    with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:
         pfad = os.path.join(t, "soll.db")
         _frische_db(pfad)
         con = sqlite3.connect(pfad)

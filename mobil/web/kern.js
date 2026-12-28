@@ -19,10 +19,45 @@ const PERSON_MUSTER = /^[0-9a-z-]{1,40}$/;
 const PERSON = new URL(self.location.href).searchParams.get("p") || "";
 if (PERSON && !PERSON_MUSTER.test(PERSON)) throw new Error("Ungültige Person");
 const DATEN = PERSON ? "/daten-" + PERSON : "/daten", APP = "/app";
-let py, anfrage, schlange = Promise.resolve();
+let py, anfrage, githubNoetig, schlange = Promise.resolve();
+
+// GitHub-Vorprüfung: Die Anfrage, mit der Python GitHub fragt, ist synchron und hielte den Rechenkern bis zur Frist an (15 s), wenn GitHub nie antwortet.
+// Darum fragt dieser Faden vor jeder Anfrage, die mit GitHub spricht, asynchron nach (außerhalb der Schlange, andere Anfragen laufen weiter). Keine Antwort in
+// GITHUB_FRIST_MS: Python bekommt den Merker GITHUB_TOT und wirft sofort denselben Fehler wie ohne Verbindung. Jede HTTP-Antwort, auch 403 oder 404, heißt erreichbar.
+// Die Namen der Merker stehen auch in sicherung.py (BROWSER_GITHUB_TOT, BROWSER_NETZFEHLER).
+const GITHUB_ADRESSE = ERLAUBT[1] + "/", GITHUB_FRIST_MS = 8000, GITHUB_GUELTIG_MS = 60000, GITHUB_KOERPER_MAX = 65536;
+let githubOkBis = 0, githubFrage = null;
+
+// Antwortet GitHub? Ohne Token und ohne Zwischenspeicher; eine gelungene Prüfung gilt GITHUB_GUELTIG_MS, gleichzeitig Wartende teilen sich eine Frage.
+function githubErreichbar() {
+  if (performance.now() < githubOkBis) return Promise.resolve(true);
+  githubFrage ||= fetch(GITHUB_ADRESSE, { cache: "no-store", signal: AbortSignal.timeout(GITHUB_FRIST_MS) })
+    .then(r => { r.body?.cancel(); githubOkBis = performance.now() + GITHUB_GUELTIG_MS; return true; }, () => false)
+    .finally(() => { githubFrage = null; });
+  return githubFrage;
+}
+
+// Muss diese Anfrage vorab prüfen und antwortet GitHub nicht? true = Python soll GitHub als nicht erreichbar behandeln. Ein Fehler hier ändert nichts am Ablauf.
+async function githubTot(d) {
+  try {
+    await bereit;
+    if (d.art === "selbsttest" || d.methode === "GET") return false;
+    const koerper = d.koerper && d.koerper.byteLength <= GITHUB_KOERPER_MAX ? new Uint8Array(d.koerper) : new Uint8Array(0);   // große Körper (Sicherung) sind nie eine GitHub-Angabe
+    return githubNoetig(d.methode, d.pfad, koerper) && !(await githubErreichbar());
+  } catch (e) { return false; }
+}
 
 // Gleicht den Ordner /daten mit dem Speicher des Browsers (IndexedDB) ab: true = aus dem Gerät holen, false = ins Gerät schreiben.
-const dateisystemSichern = laden => new Promise((ok, fehler) => py.FS.syncfs(laden, e => e ? fehler(e) : ok()));
+// Scheitert es, ist oft nur die Verbindung zur IndexedDB abgerissen (Speicher vom Browser geräumt, am iPhone nach dem Hintergrund). Pyodide behält die tote
+// Verbindung und schriebe bis zum Neuladen nie wieder: Verbindungen schließen und genau einmal mit einer neuen versuchen (nochmal).
+function dateisystemSichern(laden, nochmal = true) {
+  return new Promise((ok, fehler) => py.FS.syncfs(laden, e => {
+    if (!e) return ok();
+    if (!nochmal) return fehler(e);
+    py.FS.filesystems.IDBFS.quit();
+    ok(dateisystemSichern(laden, false));
+  }));
+}
 // Antwort, wenn das Festschreiben scheitert (Speicher des Browsers voll oder gesperrt). Kein 503: Das hieße „Neu laden“ und verwürfe die Änderung.
 const SPEICHER_VOLL = "Nicht dauerhaft gespeichert: Der Speicher des Browsers ist voll oder gesperrt. Bitte Platz schaffen und die Eingabe noch einmal speichern.";
 const SPEICHER_VOLL_STATUS = 507;
@@ -53,15 +88,24 @@ async function starten() {
   phase("app_zip");
   py.runPython(`import sys; sys.path.insert(0, "${APP}"); import web_start; web_start.starten("${DATEN}")`);
   anfrage = py.runPython(`lambda m, p, t, c, k: web_start.anfrage(m, p, t, c, k.to_bytes())`);
+  githubNoetig = py.runPython(`lambda m, p, k: web_start.github_noetig(m, p, k.to_bytes())`);
   phase("python");
-  await dateisystemSichern(false);                                   // erster Start: Datenbank und Geräte-Kennung festschreiben
+  // Datenbank und Geräte-Kennung (erster Start) und Tagessicherung festschreiben. Bei vollem Speicher trotzdem starten: Sonst käme die Person nicht mehr an
+  // ihre Einträge und könnte sie nicht sichern; die nächste Änderung meldet SPEICHER_VOLL.
+  await dateisystemSichern(false).catch(e => console.error("Festschreiben beim Start:", e));
   phase("festschreiben");
   return Math.round(performance.now() - t0);
 }
 
 // Gibt eine Anfrage der Seite an Python und liefert Status, Kopfzeilen und Inhalt; nach jeder schreibenden Anfrage wird dauerhaft gespeichert.
-async function beantworten(d) {
-  const ergebnis = anfrage(d.methode, d.pfad, d.typ || "", d.cookie || "", new Uint8Array(d.koerper || 0));
+async function beantworten(d, githubWeg) {
+  self.GITHUB_TOT = githubWeg;
+  let ergebnis;
+  try { ergebnis = anfrage(d.methode, d.pfad, d.typ || "", d.cookie || "", new Uint8Array(d.koerper || 0)); }
+  finally {
+    self.GITHUB_TOT = false;
+    if (self.GITHUB_NETZFEHLER) { githubOkBis = 0; self.GITHUB_NETZFEHLER = false; }   // nach einem Netzfehler im Sync gilt die letzte gelungene Prüfung nicht mehr
+  }
   const [status, kopf, inhalt] = ergebnis.toJs();
   ergebnis.destroy();
   if (d.methode !== "GET") {                                         // erst dauerhaft speichern, dann „gespeichert“ melden
@@ -76,16 +120,17 @@ const bereit = starten().then(ms => self.postMessage({ art: "bereit", ms }), e =
 // Nimmt Nachrichten der Seite entgegen (Anfrage oder Selbsttest) und arbeitet sie nacheinander ab.
 self.onmessage = ev => {
   const d = ev.data;
-  // Eine Anfrage nach der anderen: Python rechnet in einem Faden, und das Speichern gehört zur Anfrage davor.
-  schlange = schlange.then(async () => {
+  // Eine Anfrage nach der anderen: Python rechnet in einem Faden, und das Speichern gehört zur Anfrage davor. Eine Anfrage, die auf die GitHub-Prüfung wartet,
+  // wird erst danach eingereiht; die Prüfung selbst steht nicht in der Schlange.
+  githubTot(d).then(githubWeg => { schlange = schlange.then(async () => {
     try {
       await bereit;
       if (d.art === "selbsttest") { self.postMessage({ nr: d.nr, text: py.runPython("web_start.selbsttest()") }); return; }
-      const a = await beantworten(d);
+      const a = await beantworten(d, githubWeg);
       self.postMessage({ nr: d.nr, ...a }, [a.koerper]);
     } catch (e) {
       console.error("Rechenkern:", e);
       self.postMessage({ nr: d.nr, fehler: "Die App konnte die Anfrage nicht bearbeiten. Bitte die Seite neu laden." });
     }
-  });
+  }); });
 };

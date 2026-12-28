@@ -1,16 +1,21 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Kleine Hilfen, die viele Tests brauchen (vorher je Datei kopiert): Dateien des Repos lesen, JavaScript in Node ausführen, freien Anschluss holen."""
+import contextlib
 import functools
+import hashlib
 import http.client
 import json
 import os
+import random
 import socket
+import sqlite3
 import subprocess
 import time
 import urllib.error
 import urllib.request
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WANDUHR_OHNE_VERSATZ = "function wanduhr(jetzt = new Date()) { return jetzt; }"     # für Node-Auszüge: Wanduhr des Dienstes = Uhr des Geräts, kein Versatz bekannt
 WEB = ("app", "web")
 
 
@@ -119,3 +124,39 @@ def geraet_anlegen(basis: str, name: str, passwort: str, dateiname: str) -> tupl
     db = Db(os.path.join(ordner, dateiname), sicherung.geraet_lesen(ordner)["geraet"])
     sicherung.passwort_setzen(ordner, passwort)
     return db, ordner
+
+
+def pruefsumme(db) -> str:
+    """Prüfsumme aller Tabellen der Datenbank (Zeilen in fester Reihenfolge, unabhängig von der Ablage), um „Bestand unverändert“ zu belegen."""
+    h = hashlib.sha256()
+    with contextlib.closing(sqlite3.connect(db.pfad)) as c:
+        for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").fetchall():
+            h.update(name.encode())
+            h.update(repr(sorted(c.execute(f'SELECT * FROM "{name}"').fetchall(), key=repr)).encode())
+    return h.hexdigest()
+
+
+def mutieren(rng: random.Random, roh: bytes) -> bytes:
+    """Eine wiederholbare Beschädigung: Bits kippen, abschneiden, Zufallsbytes einfügen, Bereich nullen, Stück doppeln, Teile vertauschen."""
+    n = len(roh)
+    art = rng.randrange(7)
+    if art == 0:
+        b = bytearray(roh)
+        for _ in range(rng.randint(1, 8)):
+            b[rng.randrange(n)] ^= 1 << rng.randrange(8)
+        return bytes(b)
+    if art == 1:
+        return roh[:rng.randrange(n)]
+    if art == 2:
+        k = rng.randrange(n)
+        return roh[:k] + rng.randbytes(rng.randint(1, 200)) + roh[k:]
+    if art == 3:
+        k = rng.randrange(n)
+        return roh[:k] + b"\x00" * rng.randint(1, 4096) + roh[k + rng.randint(0, 64):]
+    if art == 4:
+        k = rng.randrange(n)
+        return roh[:k] + roh[k:k + rng.randint(1, 512)] * rng.randint(2, 20) + roh[k:]
+    if art == 5:
+        k, m = sorted((rng.randrange(n), rng.randrange(n)))
+        return roh[:k] + roh[m:] + roh[k:m]
+    return roh[:rng.randrange(n)] + rng.randbytes(rng.randint(0, 64))

@@ -46,5 +46,33 @@ class StopKnopfPrueftPause(unittest.TestCase):
         self.assertIn("pauseMinuten($(\"#s-pause\").value)", rumpf)
 
 
+def pause_nutzlast(angaben):
+    """Nutzlast, die pauseMachen(angaben) (stempeluhr.js) an /stempel sendet; Uhr: Ort „ho“, jetzt 11:00."""
+    prog = "\n".join(["let gesendet = null, stempelDaten = {art: 'ho'};", "const jetztZeit = () => '11:00';",
+                      "const api = async (m, u, k) => { gesendet = k; return {}; };",
+                      "const stempelUebernehmen = () => {}, gehenText = () => '', rueckgaengigZeigen = () => true, toast = () => {};",
+                      "const STEMPEL_PAUSE = 'Pause', $ = () => ({}), formFehler = () => {}, STEMPEL_ZEITFELDER = [];",
+                      block(lesen("stempeluhr.js"), "async function pauseMachen("),
+                      f"pauseMachen({json.dumps(angaben) if angaben else ''}).then(() => console.log(JSON.stringify(gesendet)));"])
+    return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+
+
+@MIT_NODE
+class PauseKnopfNimmtBlattwerte(unittest.TestCase):
+    """Fund 27.12.2026: „Pause“ im Blatt verwarf Ort, Ende und Freigabe; jetzt gehen sie wie bei „Gehen“ an den Dienst."""
+
+    def test_blattwerte_kommen_an(self):
+        n = pause_nutzlast({"art": "dst", "ende": "12:00", "freigabe": True})
+        self.assertEqual((n["art"], n["ende"], n["freigabe"], n["als_pause"]), ("dst", "12:00", True, True))
+
+    def test_ohne_angaben_wie_bisher(self):
+        n = pause_nutzlast(None)
+        self.assertEqual((n["art"], n["ende"], n["freigabe"]), ("ho", "11:00", False))
+
+    def test_handler_reicht_blatt_weiter(self):
+        rumpf = block(lesen("stempeluhr.js"), "async function stempelBlatt(")
+        self.assertIn('pauseMachen({art: artWert("s-art"), ende: jetztOderFeld($("#s-ende")), freigabe: $("#s-frei").checked})', rumpf)
+
+
 if __name__ == "__main__":
     unittest.main()

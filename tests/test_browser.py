@@ -14,6 +14,7 @@ import web_start  # noqa: E402
 
 import pruefdaten  # noqa: E402
 import server  # noqa: E402
+import urheber  # noqa: E402
 
 SICHERUNG_ALT_TAGE = 61                         # wie in pruef_webapp.mjs: über jeder Grenze, ab der „Zu tun“ die Sicherung mahnt
 UMGEBUNG = ("HO_PLATTFORM", "HO_DATEN", "HO_SICHERUNG_ZIEL", "HO_SICHERUNG_ART")
@@ -44,7 +45,7 @@ class Browser(unittest.TestCase):
         return status, json.loads(inhalt)
 
     def test_version_nennt_die_plattform(self):
-        self.assertEqual(self.js("GET", "/api/version"), (200, {"version": server.VERSION, "plattform": "browser", "fern": False}))
+        self.assertEqual(self.js("GET", "/api/version"), (200, {"version": server.VERSION, "name": urheber.VERSIONSNAME, "plattform": "browser", "fern": False}))
 
     def test_tag_eintragen_und_lesen(self):
         self.assertEqual(self.js("PUT", "/api/tag", {"datum": "2027-01-04", "ho": "7:45", "dst": "", "art": "", "notiz": "x"})[0], 200)

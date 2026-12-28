@@ -24,6 +24,7 @@ from daten import sync
 from kern import urlaub as ur
 from kern import woche
 from daten.db import Db, Vormerkung
+from daten.db_schema import EINTRAEGE_VORSILBE
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _datum, _ganze_zahl, _text
 from kern.regeln import ARTEN, notiz_bereinigen
 from kern.zeit import fmt_hhmm, parse_hhmm
@@ -33,6 +34,9 @@ ERST_AB = "Angesparter Urlaub aus {herkunft} ist erst ab {ab} nutzbar (bis zur F
 ORTE = ("ho", "dst", "beides")
 # Texte der Rückgängig-Leiste (funktionen.md 1)
 GESPEICHERT, GELEERT, GELOESCHT = "Gespeichert.", "Tag geleert.", "Zeitraum gelöscht."
+TAG_GEAENDERT = "Der Tag wurde inzwischen geändert, zum Beispiel beim Synchronisieren."
+TAG_GEAENDERT_KENNUNG = "tag_geaendert"      # daran erkennt die Oberfläche den Fall und fragt, statt den Text zu vergleichen
+STAND_MAX = 64                              # Zeichen des Felds „stand“ (stempel.STAND_LAENGE ist kürzer)
 EINGETRAGEN = "{teile} eingetragen{zusatz}."
 UEBERSPRUNGEN_TEIL = ", {n} {tage} übersprungen"                # nur bei Krank: dort bleiben belegte Tage, die Leiste nennt ihre Zahl
 EINGETRAGEN_TEIL = "{n} {tage} {art}"
@@ -303,11 +307,12 @@ def _befreit(p: dict, d: date, gearbeitet: int, art: str, db: Db, bisher: int) -
 
 def _papierkorb_pruefen(db: Db, iso: str, vorher: dict) -> None:
     """Zählregel-Prüfung vor dem Wiederherstellen aus dem Papierkorb: prüft den abgelegten Stand wie tag_speichern im Vormerk-Modus, also ohne zu
-    schreiben. Uhrzeiten bleiben weg, sie waren beim Ablegen schon geprüft; Art, Minuten und Konto zählen. Fehler: PapierkorbFehler 400 mit dem Text des Speicherns."""
+    schreiben. Uhrzeiten und stundenweise Dienstbefreiung bleiben weg, sie waren beim Speichern schon geprüft (die Dienstbefreiung darf seitdem über dem
+    Tagessoll liegen, gezählt wird gekappt: regeln.befreit_min); Art, Minuten und Konto zählen. Fehler: PapierkorbFehler 400 mit dem Text des Speicherns."""
     p = {f: vorher[f] for f in ("art", "notiz", "konto", "attest", "freigabe")}
     try:
-        befreit = {"befreit": fmt_hhmm(vorher["befreit"])} if vorher.get("befreit") else {}
-        tag_speichern(db, {**p, **befreit, "datum": iso, "ho": fmt_hhmm(vorher["ho"]), "dst": fmt_hhmm(vorher["dst"])}, buendel=Vormerkung())
+        ho, dst = (fmt_hhmm(min(vorher[ort], regeln.TAG_MIN - 1)) for ort in ("ho", "dst"))      # ganze 24 Stunden kennt die Eingabe hh:mm nicht
+        tag_speichern(db, {**p, "datum": iso, "ho": ho, "dst": dst}, buendel=Vormerkung())
     except Fehler as e:
         raise papierkorb.PapierkorbFehler(str(e), 400)
 
@@ -318,7 +323,7 @@ papierkorb.pruefung_anmelden(_papierkorb_pruefen)
 def aus_papierkorb(db: Db, nr) -> dict:
     """POST /api/papierkorb/wiederherstellen: holt den Tag zurück (papierkorb.wiederherstellen) und setzt bei einem Kranktag mit Attest das Attest
     wieder für die ganze Krankheitsphase, wie beim Speichern (attest_fuer_phase). Rückgabe und Fehler wie papierkorb.wiederherstellen."""
-    with db.lock:                                          # Wiederherstellen und Attest der Phase am Stück
+    with db.aufnahme():                                    # eine Transaktion: Endet die App mittendrin, trüge sonst nur ein Teil der Phase das Attest
         r = papierkorb.wiederherstellen(db, nr)
         t = _tag_von(db, date.fromisoformat(r["datum"]))
         if t and t.art in regeln.KRANK and t.attest:
@@ -391,8 +396,15 @@ def tage_import(db: Db, p: dict, jetzt: datetime = None) -> dict:
         gruende = [_import_grund(*a) for a in abgelehnt[:IMPORT_GRUENDE_MAX]]
         raise Fehler(IMPORT_ABGELEHNT.format(n=len(abgelehnt), alle=len(liste), erster=gruende[0]["grund"]), kennung=IMPORT_KENNUNG,
                      zusatz={"anzahl_abgelehnt": len(abgelehnt), "abgelehnt": gruende})
-    db.tage_setzen(buendel)
-    return {"ok": True, "tage": len(buendel)}
+    mit_uhrzeit = {t.datum: t.kommen >= 0 for t in db.tage_alle()}
+    # Ohne Uhrzeit prüft stempel.eintraege nur die Minuten je Ort: Alte Uhrzeiten passten sonst zum neuen Tag. War der Tag schon ohne, bleibt die Liste.
+    ohne_uhrzeit = {d for d, kommen in {zeile[0]: zeile[8] for zeile in buendel}.items() if kommen < 0 and mit_uhrzeit.get(d, True)}
+    veraltet = {stempel.EINTRAEGE_META.format(d.isoformat()) for d in ohne_uhrzeit} & db.meta_mit(EINTRAEGE_VORSILBE).keys()
+    with db.aufnahme():
+        db.tage_setzen(buendel)
+        for schluessel in veraltet:
+            db.meta_loeschen(schluessel)
+    return {"ok": True, "tage": len({zeile[0] for zeile in buendel})}      # ein doppeltes Datum bleibt ein Tag (der spätere Eintrag gilt)
 
 
 def _merken(db: Db, text: str, aufnahme: dict, stempel_alt: dict = None, meta: dict = None):
@@ -407,16 +419,32 @@ def _tag_von(db: Db, d: date):
     return next((t for t in db.tage(d.year) if t.datum == d), None)
 
 
+def _stand_pruefen(db: Db, p: dict, d: date) -> None:
+    """Prüft das freie Feld „stand“ der Anfrage (Fingerabdruck des Tages beim Öffnen, stempel.tag_stand) gegen den Tag d. Läuft in der Aufnahme von
+    tag_mit_rueckgaengig, also unter dem Schloss: zwischen Prüfung und Speichern ändert sich nichts. Ohne „stand“ keine Prüfung (alte Aufrufe).
+    Fehler 400 bei einem Wert, der kein kurzer Text ist; Fehler 409 (Kennung „tag_geaendert“, dazu der aktuelle „stand“), wenn der Tag inzwischen anders ist."""
+    if "stand" not in p:
+        return
+    stand = p["stand"]
+    if not isinstance(stand, str) or len(stand) > STAND_MAX:
+        raise Fehler("Stand des Tages ungültig")
+    aktuell = stempel.tag_stand(db, d, _tag_von(db, d))
+    if stand != aktuell:
+        raise Fehler(TAG_GEAENDERT, 409, TAG_GEAENDERT_KENNUNG, {"stand": aktuell})
+
+
 def tag_mit_rueckgaengig(db: Db, p: dict) -> dict:
     """PUT /api/tag: speichert den Tag wie tag_speichern und merkt das Rückgängig (samt den Einträgen des Tages), auch für die Tage der Krank-Phase,
     deren Attest mitgeändert wurde.
     Hat das Speichern den Tag geleert oder einen Eintrag entfernt, kommt der Stand davor in den Papierkorb (papierkorb.ablegen).
     Rückgabe: wie tag_speichern, dazu "rueckgaengig" ({"id", "text"} oder None) und, wenn der gespeicherte Tag vor „Erfassung gültig ab“ liegt
     und dadurch nicht zählt, "vor_beginn" (ab als JJJJ-MM-TT; die Oberfläche bietet dann an, den Beginn vorzuverlegen).
+    Mit „stand“ (der Tag beim Öffnen des Blatts) wird nur gespeichert, wenn der Tag noch so ist (_stand_pruefen), sonst Fehler 409.
     Fehler 400 wie tag_speichern; dann ist nichts gemerkt."""
     d = _datum(p.get("datum"))
     schluessel = stempel.EINTRAEGE_META.format(d.isoformat())
     with db.aufnahme() as aufnahme:
+        _stand_pruefen(db, p, d)
         eintraege, liste_vorher = stempel.eintraege(db, _tag_von(db, d)), db.meta_lesen(schluessel)
         r = tag_speichern(db, p)
         vorher, nachher = aufnahme.get(d.isoformat(), (None, None))
@@ -432,8 +460,8 @@ def planen(db: Db, art: str, vorschau: dict, angespart: int = 0, attest: str = "
     """POST /api/planung und POST /api/krank: trägt die Tage der Vorschau in einer Transaktion ein (scheitert ein Tag, ist nichts geschrieben) und
     merkt ein Rückgängig für alle. Die ersten „angespart“ Tage werden Angesparter Urlaub (Konto wie in der Vorschau: tag_speichern bucht das älteste
     freie), der Rest die Art. attest (nur bei Krank, JJJJ-MM-TT, schon geprüft): die Tage werden „Krank mit Attest“ (so auch in der Leiste); danach setzt
-    _attest_fuer_phasen das Attest für alle Tage jeder Krankphase der neuen Tage (auch ältere Kranktage der Phase) mit einzelnen Schreibvorgängen (attest_fuer_phase, wie
-    beim Speichern eines Tages), nicht in derselben Transaktion, aber im selben Schloss (db.aufnahme), also auch im Rückgängig. Bei Krank nennt
+    _attest_fuer_phasen das Attest für alle Tage jeder Krankphase der neuen Tage (auch ältere Kranktage der Phase; attest_fuer_phase, wie
+    beim Speichern eines Tages), in derselben Transaktion (db.aufnahme), also auch im Rückgängig. Bei Krank nennt
     der Text der Leiste die Zahl der übersprungenen Tage.
     Rückgabe: {"ok", "eingetragen", "uebersprungen", "rueckgaengig"}. Fehler 400 aus tag_speichern."""
     buendel, notiz = Vormerkung(), {t.datum.isoformat(): t.notiz for t in db.tage_alle() if t.notiz}     # Plan-Tage tragen höchstens eine Notiz, die bleibt
@@ -498,14 +526,17 @@ def zeitraum_loeschen(db: Db, von: date, bis: date, art: str) -> dict:
 
 
 def ausbuchen(db: Db, b: dict, jetzt: datetime) -> dict:
-    """POST /api/stempel mit „stop“: bucht die laufende Zeit (stempel.stop) und merkt das Rückgängig samt der alten Stempeluhr.
+    """POST /api/stempel mit „stop“: bucht die laufende Zeit (stempel.stop) und merkt das Rückgängig samt der alten Stempeluhr
+    und den Einträgen des gebuchten Tages (die Pflichtpause ändert auch die Minuten früherer Einträge; ohne die alte Liste gingen sie verloren).
     Rückgabe: wie stempel.stop, dazu "rueckgaengig". Fehler: StempelFehler, ValueError (die Route meldet sie als 400)."""
     uhr = db.stempel_lesen()
     pause = None if b.get("pause") in (None, "") else _ganze_zahl(b["pause"], "Pause (Minuten)")
     with db.aufnahme() as aufnahme:
+        listen_vorher = db.meta_mit(EINTRAEGE_VORSILBE)
         r = stempel.stop(db, jetzt, str(b.get("ende") or ""), pause, b.get("art") or "", bool(b.get("freigabe")), b.get("ende_min"),
                          b.get("als_pause") is True)
-    return {**r, "rueckgaengig": _merken(db, gehen_text(r, b.get("als_pause") is True), aufnahme, uhr)}
+    meta = {k: listen_vorher.get(k) for k in map(stempel.EINTRAEGE_META.format, aufnahme)}       # gebucht wird auf den Tag des Beginns
+    return {**r, "rueckgaengig": _merken(db, gehen_text(r, b.get("als_pause") is True), aufnahme, uhr, meta)}
 
 
 def gehen_text(r: dict, als_pause: bool = False) -> str:
@@ -560,30 +591,36 @@ class ZeitenRouten:
             return suche.suchen(db.tage_alle(), **_suche_kriterien(self.path.partition("?")[2]), zeitformat=konfig.CFG["zeitformat"])
         # Stempeluhr
         if p == "/api/stempel":
-            jetzt = stempel.jetzt()                         # mit Versatz: „Gehen“ zählt über die Zeitumstellung echte Minuten
+            echt = stempel.jetzt()                          # mit Versatz: „Gehen“ zählt über die Zeitumstellung echte Minuten
+            jetzt = stempel.jetzt_der_uhr(db, echt)                 # Uhr aus einer anderen Zone (Reise): Wanduhr ihrer Buchung
             if m == "GET":
-                return {**stempel.status(db, jetzt), **sync.fremde_uhr(db, self.daten_ordner)}   # Uhr von einem anderen Gerät: Hinweis einmal je Uhr
+                return {**stempel.status(db, jetzt), **sync.fremde_uhr(db, self.daten_ordner), **stempel.versatz_angaben(db, echt)}   # Uhr von einem anderen Gerät: Hinweis einmal je Uhr
             if m == "POST":
                 b = self._body()
                 aktion = b.get("aktion")
                 try:
                     if aktion == "start":
-                        return einbuchen(db, b, jetzt)
-                    if aktion == "stop":
-                        return ausbuchen(db, b, jetzt)
-                    if aktion == "beginn":
-                        return beginn_korrigieren(db, b, jetzt)
-                    if aktion == "verwerfen":
-                        return verwerfen_mit_rueckgaengig(db, jetzt)
+                        r = einbuchen(db, b, jetzt)
+                    elif aktion == "stop":
+                        r = ausbuchen(db, b, jetzt)
+                    elif aktion == "beginn":
+                        r = beginn_korrigieren(db, b, jetzt)
+                    elif aktion == "verwerfen":
+                        r = verwerfen_mit_rueckgaengig(db, jetzt)
+                    else:
+                        r = None
+                    if r is not None:
+                        return {**r, **stempel.versatz_angaben(db, echt)}   # nach der Buchung: die Seite zeigt die Wanduhr der laufenden Uhr oder des Geräts
                 except konfig.Meldung as e:                 # StempelFehler und Meldungen des Rechenkerns
                     raise Fehler(str(e))
                 raise Fehler("Unbekannte Aktion der Stempeluhr. Möglich: start, stop, beginn, verwerfen")
         # Wochenansicht und Gleitzeit-Konto
         g = re.fullmatch(r"/api/woche/(\d{4})/(\d{1,2})", p)
         if m == "GET" and g:
+            jetzt_uhr = stempel.jetzt_der_uhr(db, stempel.jetzt())
+            tagesziel_jetzt = jetzt_uhr if jetzt_uhr.tzinfo is None else None      # nur bei einer Uhr aus anderer Zone (ihre Wanduhr); sonst wie bisher die Uhr des Rechners
             try:
-                return stempel.mit_eintraegen(db, bericht.woche(db, int(g[1]), int(g[2]), konfig.CFG["zeitformat"]), konfig.CFG["zeitformat"], seite_tag=True,
-                                             jetzt=stempel.jetzt())   # Seite Tag: jeder Eintrag für sich; laufende Uhr wie „Gehen“ jetzt
+                return stempel.mit_eintraegen(db, bericht.woche(db, int(g[1]), int(g[2]), konfig.CFG["zeitformat"], jetzt=tagesziel_jetzt), konfig.CFG["zeitformat"], seite_tag=True, jetzt=jetzt_uhr)   # Seite Tag: jeder Eintrag für sich; laufende Uhr wie „Gehen“ jetzt
             except konfig.Meldung as e:
                 raise Fehler(str(e))
         if p == "/api/gleitzeit":

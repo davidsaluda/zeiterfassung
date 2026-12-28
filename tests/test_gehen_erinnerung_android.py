@@ -1,7 +1,7 @@
 # Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 """Benachrichtigung „Gehen vergessen?“ der Android-Fassung (Debugging 29.11.2026, Entscheidung des Entwicklers): dieselbe Regel wie die Rückfrage der
 Web-App (nachRegelzeit). Die Seite meldet der Hülle nur den Zeitpunkt, ab dem die Uhr nach dem Ende der Regelarbeitszeit läuft (0 = nichts planen);
-die Hülle plant den Alarm ohne Recht für exakte Alarme (Fenster 10 Minuten, im Tiefschlaf ungenau) und zeigt feste Texte aus strings.xml."""
+die Hülle plant den Alarm genau, wenn das Recht für exakte Alarme besteht, sonst im Fenster von 10 Minuten plus einem ungenauen Alarm und zeigt feste Texte aus strings.xml."""
 import importlib.util
 import json
 import os
@@ -23,7 +23,7 @@ LAUFEND = {"laeuft": True, "art": "ho", "start_text": "07:30", "sekunden": 3600}
 def melden(heute: str, stempel, konfig=None, demo=None, module_aus=(), huelle: str = "rec", geladen: bool = True) -> dict:
     """Führt erinnerungMelden aus stempeluhr.js in Node (Zeitzone Europe/Berlin) aus, mit den echten Regeln aus darstellung.js (kappRegeln).
     heute: Datum des Geräts; stempel: stempelDaten oder None; geladen: Regeln (GET /konfig, liefert den Schalter immer) und Demo-Stand schon da. Rückgabe: {"aufrufe": [lokale Zeit „JJJJ-MM-TT hh:mm“ oder 0, ...], "fehler": str}."""
-    js, darstellung = webtext.lesen("stempeluhr.js"), webtext.lesen("darstellung.js")
+    js, darstellung, grundlage = webtext.lesen("stempeluhr.js"), webtext.lesen("darstellung.js"), webtext.lesen("grundlage.js")
     huellen = {"rec": "{erinnerungMelden(z) { aufrufe.push(z); }}", "keine": "undefined", "wirft": "{erinnerungMelden() { throw new Error('kaputt'); }}"}
     prog = "\n".join([
         "const aufrufe = []; const window = {ZeiterfassungHuelle: " + huellen[huelle] + "};",
@@ -33,7 +33,8 @@ def melden(heute: str, stempel, konfig=None, demo=None, module_aus=(), huelle: s
         f"let stempelDaten = {json.dumps(stempel)};",
         *(re.search(rf"^const {n} = .*$", darstellung, re.M).group(0) for n in ("KAPPZEIT_AB", "REGELZEIT_VORGABE", "TAGESGRENZE_VORGABE")), re.search(r"^const kappRegeln = .*$", darstellung, re.M).group(0),
         re.search(r"^const minuten = .*$", darstellung, re.M).group(0),
-        re.search(r"^const MODUL_GEHEN = .*$", js, re.M).group(0), webtext.block(js, "function stempelFrueher("), webtext.block(js, "function regelzeitEnde("), webtext.block(js, "function erinnerungMelden("),
+        re.search(r"^const MODUL_GEHEN = .*$", js, re.M).group(0), re.search(r"^const MINUTEN_JE_STUNDE = .*$", webtext.lesen("bausteine/dauer.js"), re.M).group(0), "let ZEIT_VERSATZ = null;", *(webtext.block(grundlage, f"function {n}(") for n in ("wanduhrVersatz", "wanduhr", "wanduhrAbweichung", "wandZeitpunkt")), re.search(r"^const pad = .*$", darstellung, re.M).group(0),
+        webtext.block(js, "function stempelFrueher("), webtext.block(js, "function regelzeitEnde("), webtext.block(js, "function erinnerungMelden("),
         "const zwei = n => String(n).padStart(2, '0'), lokal = z => { const d = new ECHT(z); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())} ${zwei(d.getHours())}:${zwei(d.getMinutes())}`; };",
         "let fehler = '';",
         "try { erinnerungMelden(); } catch (e) { fehler = String(e); }",
@@ -126,7 +127,7 @@ class ErinnerungSeite(unittest.TestCase):
 
 
 class ErinnerungManifest(unittest.TestCase):
-    """Empfänger nur für die App selbst, nur das Recht für Benachrichtigungen, kein Recht für exakte Alarme."""
+    """Empfänger nur für die App selbst, nur die Rechte für Benachrichtigungen, Neustart und genaue Alarme (SCHEDULE_EXACT_ALARM, nie USE_EXACT_ALARM)."""
 
     def setUp(self):
         """Liest AndroidManifest.xml."""
@@ -138,15 +139,17 @@ class ErinnerungManifest(unittest.TestCase):
         self.assertEqual(len(empfaenger), 1)
         self.assertIn('android:exported="false"', empfaenger[0])
         self.assertEqual(re.findall(r'<action android:name="([^"]+)"', empfaenger[0]),
-                         ["android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"])
+                         ["android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED",
+                          "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"])
 
     def test_rechte(self):
-        """Benachrichtigungen und Start nach dem Neustart (Entscheidung des Entwicklers 29.11.2026), aber kein exakter Alarm."""
+        """Benachrichtigungen und Start nach dem Neustart (Entscheidung des Entwicklers 29.11.2026); genaue Alarme nur mit SCHEDULE_EXACT_ALARM
+        (Entscheidung des Entwicklers 27.12.2026), nie USE_EXACT_ALARM (das wäre ohne Rückfrage und nur für Wecker und Kalender erlaubt)."""
         rechte = re.findall(r'<uses-permission android:name="([^"]+)"', self.manifest)
         self.assertIn("android.permission.POST_NOTIFICATIONS", rechte)
         self.assertIn("android.permission.RECEIVE_BOOT_COMPLETED", rechte)
-        for exakt in ("SCHEDULE_EXACT_ALARM", "USE_EXACT_ALARM"):
-            self.assertNotIn(exakt, self.manifest)
+        self.assertIn("android.permission.SCHEDULE_EXACT_ALARM", rechte)
+        self.assertNotIn("USE_EXACT_ALARM", self.manifest)
 
 
 class ErinnerungHuelle(unittest.TestCase):
@@ -268,7 +271,7 @@ class ErinnerungNachSync(unittest.TestCase):
     def _lauf(self, stand_alt, stand_neu, zeichnen_klappt):
         """Führt seiteAktuellHalten (grundlage.js) in Node mit Attrappen aus. Rückgabe: wie oft die Uhr neu geholt wurde."""
         prog = "\n".join([
-            "let geholt = 0; const document = {hidden: false}; const modulAn = () => true, syncSymbol = () => {};",
+            "let geholt = 0; const document = {hidden: false}; const modulAn = () => true, syncSymbol = () => {}, syncKarteAuffrischen = () => {};",
             f"let STAND = {json.dumps(stand_alt)}; const api = async () => ({{stand: {json.dumps(stand_neu)}}});",
             f"const neuZeichnen = () => {json.dumps(zeichnen_klappt)}; const stempelAuffrischen = async () => {{ geholt++; }};",
             *(z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const uebernommenZeigen", "let EIGENE_AENDERUNG_BIS"))),   # holt die Uhr (seit Sync-Format 13 für jeden Sync-Weg)

@@ -11,7 +11,7 @@ function kartenFehler(feld, text) {
 // Schaltet die Familientage des Jahres; bei einem Fehler springt der Haken zurück (er zeigt sonst einen Stand, den der Dienst nicht hat).
 async function familientageSchalten(an) {
   try { await api("PUT", "/familientage", {jahr, aktiv: an}); zeigen(); }
-  catch (e) { const haken = $("[data-wechsel=familientageSchalten]"); if (haken) haken.checked = !an; $("#fam-fehler").innerHTML = meldung(e.message); }
+  catch (e) { const haken = $("[data-wechsel=familientageSchalten]"); if (haken) haken.checked = !an; kastenFehler($("#fam-fehler"), e.message); }
 }
 // Links aus „Zu tun“ (#/urlaub/planung): zum Knopf „Urlaub planen“ in der Karte Erholungsurlaub scrollen und ihn fokussieren (die Liste „Geplant“ hat keinen Knopf).
 // Nur einmal je Verlaufseintrag (Laden der App, neue Adresse), nicht bei jedem Neuzeichnen nach Speichern: sonst nähme es den Fokus aus der Bedienung.
@@ -99,7 +99,8 @@ async function urlaubKarten() {
   }
   const verlauf = u.verlauf.map(v => `<tr><td>${v.monat.slice(0, 3)}</td><td>${v.genommen || ""}</td><td${md("angespart")}>${v.angespart || ""}</td><td${md("gleittage")}>${v.gleittage || ""}</td><td>${komma(v.rest_nach)}</td></tr>`).join("");
   return `${umschalter}${karteMitTitel("ur-erh-t", `Erholungsurlaub ${jahr}`, `
-    <div class="zeile"><span class="bez">Jahresanspruch<small>Tage pro Jahr</small></span><span class="eingabe">${stepper("u-anspruch", u.erholung, 1, 0, "Jahresanspruch in Tagen")}<button ${kl("anspruchSpeichern", jahr)}>Speichern</button></span></div>
+    <div class="zeile"><span class="bez">Jahresanspruch<small>${u.anspruch_hand ? "von Hand" : "nach Regel"}</small></span><span class="eingabe">${stepper("u-anspruch", u.erholung, 1, 0, "Jahresanspruch in Tagen")}<button ${kl("anspruchSpeichern", jahr)}>Speichern</button></span></div>
+    ${u.anspruch_hand ? `<div class="zeile"><span><small>Nach Regel wären ${esc(tage(u.anspruch_regel))}</small></span><button ${kl("anspruchNachRegel", jahr)}>Wieder nach Regel</button></div>` : ""}
     ${zusatzZeile(u, (t, v) => wertZeile(bezUnter("Zusatzurlaub", "aus den Regeln, zählt zum Anspruch"), v))}
     <div class="zeile"><span class="bez">Übertrag aus ${jahr - 1}<small>${u.uebertrag_hand ? "von Hand" : "automatisch"}</small></span>
       <span class="eingabe">${stepper("u-uebertrag", u.uebertrag, 1, 0, "Resturlaub aus dem Vorjahr in Tagen")}<button ${kl("uebertragSpeichern", jahr)}>Speichern</button></span></div>
@@ -223,14 +224,14 @@ function urlaubBinden() {
 }
 // Wechselt die Ansicht der Urlaubsseite (einfach oder erweitert).
 function urlaubAnsicht(a) { speicher.s("ho_urlaub_ansicht", a); zeigen(); }
-// Speichert Anspruch, freie Tage und die übergebenen Änderungen des Urlaubs für das Jahr und zeichnet neu. Steht nur die gemerkte Seite da
-// (ho_seite_…), stammt der gezeichnete Stand womöglich aus einem anderen Jahr: dann holt es den Stand des Jahres selbst, sonst landeten dessen
-// freie Tage im falschen Jahr. `kartenJahr` ist das Jahr der Karte, aus der die Eingabe stammt (Knopf trägt es); passt es nicht zu `jahr`,
-// bricht es ohne Anfrage ab, denn die gemerkte Seite #/urlaub trägt kein Jahr. Fehler (auch ohne Verbindung) gehen an den Aufrufer.
+// Speichert nur die übergebenen Änderungen des Urlaubs für das Jahr und zeichnet neu; der Dienst behält alles andere. Der Anspruch geht nur nach einer
+// Eingabe mit, sonst folgte das Jahr nicht mehr der Regel. Rückgabe: Antwort des Dienstes. `kartenJahr` ist das
+// Jahr der Karte, aus der die Eingabe stammt (Knopf trägt es); passt es nicht zu `jahr`, bricht es ohne Anfrage ab,
+// denn die gemerkte Seite #/urlaub trägt kein Jahr. Fehler (auch ohne Verbindung) gehen an den Aufrufer.
 async function urlaubPut(extra, kartenJahr = jahr) {
   if (kartenJahr !== jahr) throw new Error(SEITE_LAEDT_NOCH);
-  const u = window.urlaubDaten?.jahr === jahr ? window.urlaubDaten : await api("GET", `/urlaub/${jahr}`);
-  await api("PUT", "/urlaub", {jahr, anspruch: u.erholung, eigene_frei: u.eigene_frei, ...extra}); zeigen();
+  const r = await api("PUT", "/urlaub", {jahr, ...extra}); zeigen();
+  return r;
 }
 // Speichert eine Änderung des Urlaubs und meldet das Ergebnis; Fehler erscheinen in der Karte des Feldes.
 const urlaubSetzen = async (feld, extra, gespeichert = "Gespeichert.", kartenJahr = jahr) => { try { await urlaubPut(extra, kartenJahr); toast(gespeichert); } catch (e) { kartenFehler(feld, e.message); } };
@@ -238,9 +239,19 @@ const urlaubSetzen = async (feld, extra, gespeichert = "Gespeichert.", kartenJah
 const uebertragSpeichern = j => urlaubSetzen("#u-uebertrag", {uebertrag: $("#u-uebertrag").value}, undefined, j);
 // Setzt den Übertrag wieder auf automatisch.
 const uebertragAuto = j => urlaubSetzen("#u-uebertrag", {uebertrag: null}, undefined, j);
-// Speichert den Jahresanspruch.
-const anspruchSpeichern = j => urlaubSetzen("#u-anspruch", {anspruch: +$("#u-anspruch").value}, undefined, j);
+// Speichert den Jahresanspruch. Der Text geht roh hinaus: Ein leeres Feld lehnt der Dienst ab, als Zahl wären es 0 Tage.
+const anspruchSpeichern = j => urlaubSetzen("#u-anspruch", {anspruch: $("#u-anspruch").value}, undefined, j);
+// „Wieder nach Regel“: Der eigene Anspruch fällt weg, das Jahr folgt der Regel „Urlaubstage pro Jahr“; danach steht die Rückgängig-Leiste da.
+async function anspruchNachRegel(j) {
+  try { const r = await urlaubPut({anspruch: null}, j); if (!rueckgaengigZeigen(r)) toast("Gespeichert."); } catch (e) { kartenFehler("#u-anspruch", e.message); }
+}
+const KONTO_TAGE_FEHLER = "Tage: mehr als 0 bis 15";
 // Speichert ein Konto für angesparten Urlaub (Herkunftsjahr und Tage).
-async function kontoSpeichern(j) { try { await urlaubPut({konten: [{herkunft: +$("#k-jahr").value, tage: +$("#k-tage").value}]}, j); toast("Gespeichert."); } catch (e) { $("#k-fehler").innerHTML = meldung(e.message); } }
+// Leere oder 0 Tage lehnt sie ab: Der Dienst löschte damit ein Konto ohne Rückfrage, Löschen geht nur über ✕.
+async function kontoSpeichern(j) {
+  const tage = zahlFeld("#k-tage");
+  if (!(tage > 0)) return kastenFehler($("#k-fehler"), KONTO_TAGE_FEHLER);
+  try { await urlaubPut({konten: [{herkunft: zahlFeld("#k-jahr"), tage}]}, j); toast("Gespeichert."); } catch (e) { kastenFehler($("#k-fehler"), e.message); }
+}
 // Löscht das Konto eines Herkunftsjahrs, nach Rückfrage.
 async function kontoLoeschen(h, j) { if ((await frage(`Konto aus ${h} löschen?`, "Konto löschen", true))) await urlaubSetzen("#k-jahr", {konten: [{herkunft: h, tage: 0}]}, "Konto gelöscht.", j); }

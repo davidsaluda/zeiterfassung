@@ -41,7 +41,7 @@ AUFRUF = re.compile(r"(?<![\w.$])frage\(")
 KONSTANTE = re.compile(r"^const [A-ZÄÖÜ_][A-ZÄÖÜ0-9_]*\s*=")
 
 # ---- Ersatz-DOM und eigene Uhr für Node. Absichtlich ohne "use strict": frage-Aufrufe laufen in with(), damit fremde Variablen „X“ werden.
-VORSPANN = r"""
+VORSPANN = r"""globalThis.ResizeObserver = class { observe() {} disconnect() {} };
 const SOFORT = setImmediate;
 const ruhe = async () => { for (let i = 0; i < 5; i++) await new Promise(r => SOFORT(r)); };
 let JETZT = 1000000, UHR_NR = 0; const UHREN = [];
@@ -74,6 +74,7 @@ function knoten(id, tag = "div") {
     toggleAttribute(k, an) { if (an === undefined) an = !(k in this._attr); an ? this.setAttribute(k, "") : this.removeAttribute(k); return an; },
     addEventListener(t, f) { (this._hoerer[t] ||= []).push(f); },
     removeEventListener(t, f) { this._hoerer[t] = (this._hoerer[t] || []).filter(g => g !== f); },
+    style: {setProperty() {}, removeProperty() {}},
     focus() { AKTIV = this; }, blur() { if (AKTIV === this) AKTIV = null; }, click() { klick(this); },
     get isConnected() { return istDa(this); },
     closest() { return null; }, matches() { return false; }, contains(x) { return x === this; },

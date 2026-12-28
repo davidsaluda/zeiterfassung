@@ -2,6 +2,10 @@
 // Zeiterfassung. © 2026 David Saluda. Lizenz: PolyForm Noncommercial 1.0.0 (siehe LICENSE). Erstellt mit Unterstützung von KI (Claude, Anthropic).
 // Fehlerkasten für Meldungen (role=alert, der Text wird maskiert).
 const meldung = t => `<div class="fehler" role="alert">${esc(festText(t))}</div>`;   // Angaben („1970 bis 2200“, „11:30–13:00“) bleiben je eine Zeile
+// Ist der Kasten box zu sehen? Nicht nach einem Seitenwechsel und nicht in einem geschlossenen Blatt, dessen Inhalt im Dokument stehen bleibt.
+const fehlerKastenDa = box => !!box && box.isConnected !== false && (!box.closest("#blatt") || blattOffen());
+// Zeigt den Fehler text im Kasten box, sonst (während der Anfrage Blatt geschlossen oder Seite gewechselt) als Meldung unten: Er geht nie verloren.
+function kastenFehler(box, text) { if (fehlerKastenDa(box)) box.innerHTML = meldung(text); else toastFehler(text); }
 // Formularfehler (WCAG 3.3.1): zeigt text im Kasten box (role=alert, braucht eine id) und verbindet ihn über aria-describedby mit dem Feld, um das es geht;
 // das Feld gilt bis zur nächsten Eingabe als fehlerhaft (aria-invalid) und bekommt den Fokus, damit man gleich verbessern kann. Der Dienst nennt das Feld
 // nur im Text („Wochenstunden: …“): felder ordnet Textanfänge Feldern zu. Ohne Feld hängt der Kasten am Knopf, der gesendet hat (er behält den Fokus),
@@ -9,6 +13,7 @@ const meldung = t => `<div class="fehler" role="alert">${esc(festText(t))}</div>
 // ihn weg), bekommt ihn knopf, sonst bliebe er in einem Feld, das der Bildlauf zur Meldung aus dem Bild schiebt (Design-Lauf 09.12.2026).
 // zeitfelder (CSS-Auswahl): lehnt der Dienst eine Zeit ab, ohne ein Feld zu nennen (ZEIT_UNGUELTIG_ANFANG), gilt das erste Zeitfeld daraus, dessen Zeit sich nicht lesen lässt, und die Meldung bekommt seinen Namen davor (UX-Prüfung 05.12.2026). Nennt der Dienst das Zeitfeld selbst und das Format (hh:mm), kommt die Kurzform dazu. Mit feld dazu bekommt feld den Fokus.
 function formFehler(box, text, {feld = null, felder = [], zeitfelder = "", knopf = null} = {}) {
+  if (!fehlerKastenDa(box)) { toastFehler(text); return; }
   const treffer = (felder.find(([anfang]) => text.startsWith(anfang)) || [])[1], zeitfeld = !treffer && zeitfelder && text.startsWith(ZEIT_UNGUELTIG_ANFANG) ? zeitFeldFalsch(document, zeitfelder) : null;
   if (zeitfeld) text = mitKurzform(zeitfeld, mitFeldName(zeitfeld, text));
   else if (treffer) text = kurzformBeiFormat($(treffer), text);
@@ -44,9 +49,18 @@ const zeitFeldFalsch = (wurzel, auswahl) => [...wurzel.querySelectorAll(auswahl)
 const stilSetzen = e => { e.style.cssText = e.dataset.stil; };
 // Felder ohne verknüpfte Beschriftung bekommen den Text des davorstehenden <label> als Namen (für Screenreader)
 const TIPPBAR = ".tag[data-d], .kz[data-d], tr.klick, #stempel-banner";          // Zeilen, Kacheln und das Band der Stempeluhr, die sich antippen lassen
+// Ein abgeschalteter Bereich (Modul aus, Seite weg) hat kein Ziel mehr: Ein Link darauf (Quote-Karte, Säulen des Jahres, Krankheitsphase) landete still auf
+// dem Live-Stand. Knöpfe zu ihm fallen ganz weg (hidden schlüge die display-Regel von .btn nicht), andere Links bleiben als Text stehen (ohne href kein Link, nicht mit Tab erreichbar).
+function linksAufAbgeschaltetes(wurzel) {
+  wurzel.querySelectorAll('a[href^="#/"]').forEach(a => {
+    if (!navWeg(a.getAttribute("href").slice(2).split("/")[0])) return;
+    if (a.classList.contains("btn")) a.remove(); else a.removeAttribute("href");
+  });
+}
 // Barrierefreiheit: Tippbare Zeilen und Kacheln werden per Tab erreichbar (role=button), Felder ohne verknüpfte Beschriftung bekommen den Text des davorstehenden
 // <label> als aria-label, Gruppen aus mehreren Feldern role=group bzw. radiogroup. Auswahlknöpfe melden ihren Zustand über aria-pressed.
 function beschriften(wurzel) {
+  linksAufAbgeschaltetes(wurzel);
   wurzel.querySelectorAll(TIPPBAR).forEach(e => {                 // auch mit der Tastatur erreichbar (Tab, dann Enter oder Leertaste)
     if (e.tabIndex >= 0) return;
     e.tabIndex = 0;
@@ -462,6 +476,8 @@ function schritt(id, d, min) {
   e.value = v; e.dispatchEvent(new Event("input", {bubbles: true}));
 }
 
+// Zahl aus dem Feld sel; ein leeres Feld bleibt leer, damit der Dienst das Feld nennt („ganze Zahl“), statt still 0 zu speichern. Komma gilt als Punkt.
+const zahlFeld = sel => { const t = String($(sel).value).trim().replace(",", "."); return t === "" || isNaN(+t) ? t : +t; };
 // ---- Verschlüsselte Sicherung der Handy-App und der eigenständigen Web-App (HO_PLATTFORM=android|browser; die Web-App auf einem Server hat diese Karte nicht)
 const HANDY_ZIEL = {drive: "Google Drive", lokal: "Ordner auf diesem Gerät", browser: "Speicher dieser App im Browser"};
 // Zeitpunkt auf Deutsch (TT.MM.JJJJ, hh:mm) oder „noch nie“.
@@ -727,6 +743,22 @@ function lokalesNetzHinweiseWeg() { document.querySelectorAll(".lokales-netz").f
 // Zurück in der App (etwa aus den Einstellungen): Ist das Recht jetzt da, verschwinden die Hinweise.
 function lokalesNetzPruefen() { if (!document.hidden && !lokalesNetzFehlt()) lokalesNetzHinweiseWeg(); }
 
+// ---- Genaue Alarme der Android-App (27.12.2026): Ohne „Alarme und Erinnerungen“ kommt „Gehen vergessen?“ bei tief schlafendem Gerät später. Nur die Hülle
+// kennt das Recht; die App fragt nie von selbst, der Hinweis steht nur in den Einstellungen der Erinnerung.
+const ALARM_RECHT_HINWEIS = "Damit die Erinnerung auch bei schlafendem Handy pünktlich kommt, erlaube der Zeiterfassung „Alarme und Erinnerungen“. Ohne die Erlaubnis kommt sie später.";
+const ALARM_RECHT_KNOPF = "Pünktlich erinnern erlauben";
+// Fehlt der Android-App das Recht? Windows, Server, Browser und Android vor 12 haben die Brücke oder die Frage nicht (dann nie ein Hinweis).
+function alarmRechtFehlt() { return window.ZeiterfassungHuelle?.alarmRechtFehlt?.() === true; }
+// Hinweis mit Knopf, solange das Recht fehlt; leer, wo es nicht gilt.
+function alarmRechtHinweis() {
+  if (!alarmRechtFehlt()) return "";
+  return `<div class="alarm-recht"><p class="hinweis">${ALARM_RECHT_HINWEIS}</p><div class="knoepfe"><button type="button" ${kl("alarmRechtOeffnen")}>${ALARM_RECHT_KNOPF}</button></div></div>`;
+}
+// Öffnet die Systemseite „Alarme und Erinnerungen“ der eigenen App (Brücke der Hülle).
+function alarmRechtOeffnen() { window.ZeiterfassungHuelle?.alarmRechtOeffnen?.(); }
+// Zurück in der App (aus der Systemseite): Ist das Recht jetzt da, verschwindet der Hinweis, ohne die Seite neu zu zeichnen.
+function alarmRechtPruefen() { if (!document.hidden && !alarmRechtFehlt()) document.querySelectorAll(".alarm-recht").forEach(e => e.remove()); }
+
 // ---- Selbst-Update der Android-App (Schnittstelle U, A6): Ohne „Unbekannte Apps installieren“ installiert die Hülle nie, darum ein Hinweis mit Weg dorthin.
 const UPDATE_ERLAUBNIS_FEHLT = "Für automatische Updates einmal „Unbekannte Apps installieren“ für die Zeiterfassung erlauben.";
 const UPDATE_SEITE = "#/einstellungen/ueber";   // dort steht die Karte „Neue Version“ mit dem Fehler des letzten Versuchs (U11, 09.12.2026)
@@ -852,11 +884,11 @@ function heimBand() {
 function neueVersionBand() {
   return `<div class="demo-band" id="neu-version"><span><b>Neue Version bereit</b><span class="band-lang"> · In diesem Fenster läuft noch die alte Fassung</span></span><button ${kl("neuLaden")}>Neu laden</button></div>`;
 }
-// Hinweisbänder über jeder Seite: Demo, „Als App ablegen“, Sicherung fällig, neue Version, Konflikte.
+// Hinweisbänder über jeder Seite: Demo, „Als App ablegen“, Sicherung fällig, neue Version, Konflikte (nur, wo die Sync-Seite erreichbar ist: sonst bliebe das Band ohne Ausweg).
 function baender() {
   return demoBanner() + heimBand() + sichernBand()
     + (NEUE_VERSION ? neueVersionBand() : "")
-    + (KONFLIKTE && seitenName() !== "sync" ? `<div class="demo-band"><span><b>${KONFLIKTE === 1 ? "Ein Konflikt" : KONFLIKTE + " Konflikte"} nach dem Synchronisieren</b><span class="band-lang"> · auf zwei Geräten verschieden geändert</span></span><a class="btn" href="#/sync">Entscheiden</a></div>` : "");
+    + (KONFLIKTE && seitenName() !== "sync" && !navWeg("sync") ? `<div class="demo-band"><span><b>${KONFLIKTE === 1 ? "Ein Konflikt" : KONFLIKTE + " Konflikte"} nach dem Synchronisieren</b><span class="band-lang"> · auf zwei Geräten verschieden geändert</span></span><a class="btn" href="#/sync">Entscheiden</a></div>` : "");
 }
 // ---- Rundgang (funktionen.md 6.2, Stand Auftrag 29.11.2026): kurze Seiten im Blatt (vier oder fünf), nach der Einrichtung als Frage mit „Rundgang starten“/„Später“ (start.js rundgangAngebot) und jederzeit aus der Hilfe („Wie fange ich an?“); in der Grundlage, weil
 // die Aktionen (anlauf.js AKTIONEN) ihn von dort öffnen. Seiten zu abgeschalteten Modulen und ohne Homeoffice fallen weg.

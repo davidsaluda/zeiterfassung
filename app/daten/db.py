@@ -23,9 +23,9 @@ from daten.db_schema import (
     EINRICHTUNG_SEIT, KAPPUNG_UEBERNAHME, KAPPUNG_UEBERNAHME_META, UEBERNAHME_FEHLER, PRUEFEN_IGNORIERT_VORSILBE, PRUEFEN_IGNORIERT_META,
     ZUTUN_AUS_VORSILBE, ZUTUN_SPAETER_VORSILBE, ZUTUN_KENNUNG, ZUTUN_AUS_META, ZUTUN_SPAETER_META,
     EINTRAEGE_VORSILBE, EINTRAEGE_SCHLUESSEL, UHR_SCHLUESSEL, SYNC_META, PROFILE_ALT, PROFILE_UNLESBAR, STAND_ARTEN, TAG_FELDER, UHR_SPALTEN,
-    ABSCHNITT_FELDER, TAGESMINUTEN_SPALTE, BEFREIT_SPALTE, NEUE_SPALTEN, WEG1_MELDUNG, _SCHEMA_SCHLOSS, SchemaTeil, _stempel_zeile,
+    ABSCHNITT_FELDER, ABSCHNITT_ORDNUNG, TAGESMINUTEN_SPALTE, BEFREIT_SPALTE, NEUE_SPALTEN, WEG1_MELDUNG, _SCHEMA_SCHLOSS, SchemaTeil, _stempel_zeile,
     _satz_vergessen, _uhr_tabelle, _spalte_ergaenzen, _abschnitte_weg1, _abschnitte_ohne_tagesminuten, _frei_objekte,
-    _nachweis_unsauber, _frei_namen_unsauber, _frei_als_text, _uhr_saetze_unsauber)  # noqa: F401
+    _nachweis_unsauber, _frei_namen_unsauber, _frei_als_text, _uhr_saetze_unsauber, JAHR_TABELLE, _anspruch_pflicht, _anspruch_darf_leer_sein)  # noqa: F401
 from daten.db_pruefung import (
     ERLAUBTE_TABELLEN, SQLITE_KOPF, SQLITE_VERSION_AN, SQLITE_VERSIONEN, SICHERUNG_MAX, SICHERUNG_KEINE_DB, SICHERUNG_FREMD, SICHERUNG_BESCHAEDIGT,
     SICHERUNG_UNLESBAR, SICHERUNG_ZU_GROSS, _tag_gueltig, _pruefe_tage, STAND_GERAET, STAND_GERAETE_MAX, STAND_ZAEHLER_MAX, STAND_ZEIT_MAX,
@@ -38,7 +38,8 @@ from daten.db_sync import SAMMEL, SyncTeil, fassung_kuerzen, vereinen, _abschnit
 from daten.db_sicherung import (
     KOPIEN_BEHALTEN, VOR_WIEDERHERSTELLUNG, SicherungTeil, alte_kopien_loeschen, _neue_datei, sicherung_liste, VERDICHTEN_AB_SEITEN,
     VERDICHTEN_WARTEN_S, SICHERUNG_TEIL, NACHTSICHERUNG, nachtsicherungen, sicherung_stand, _NACHT_VERSUCHE, _PROBEN, _ergebnis_merken, _ergebnis,
-    _fehler_zeit, nacht_versuch_merken, nacht_versuch, nacht_fehler, probe_merken, letzte_probe, probe_fehler)  # noqa: F401
+    _fehler_zeit, nacht_versuch_merken, nacht_versuch, nacht_fehler, probe_merken, letzte_probe, probe_fehler, SQLITE_VOLL)  # noqa: F401
+from daten.sicherung import wegwerf_ordner
 
 LEEREN_TABELLEN = ("tag", "jahr", "abschnitt", "konto", "meta")   # Db.leeren (Demo); die Uhr leert _uhr_tabelle
 LEERER_TAG = {"ho": 0, "dst": 0, "art": "", "notiz": ""}      # so geschrieben, wird ein Tag gelöscht
@@ -62,6 +63,7 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
         self._aenderungen = []                             # (gen, frühester betroffener Tag) der letzten Schreibzugriffe, siehe geaendert_seit
         self._cache = {}                                   # gelesene Daten bis zum nächsten Schreibzugriff
         self._aufnahme = None                              # {iso: (vorher, nachher)} während aufnahme() läuft, sonst None
+        self._offen = None                                 # Verbindung der Transaktion, während aufnahme() läuft, sonst None
         self._rueckgaengig = None                          # das gemerkte Rückgängig (rueckgaengig.py), nur im Speicher: nach Neustart nichts zurückzunehmen
         self.paket_gemerkt = None                          # (Schlüssel, Paket, Abdruck) der zuletzt gebauten eigenen Sync-Datei (sync._eigenes_paket)
         self.lebende = None                                # Kennungen der Geräte mit frischer Sync-Datei (setzt sync), None = unbekannt (fassung_kuerzen)
@@ -69,7 +71,11 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
         self._schema()
 
     def _c(self):
-        """Neue Verbindung zur Datei als Kontext: Schloss halten, bei Erfolg speichern (commit), bei Fehler zurückrollen, am Ende schließen."""
+        """Neue Verbindung zur Datei als Kontext: Schloss halten, bei Erfolg speichern (commit), bei Fehler zurückrollen, am Ende schließen.
+        Während aufnahme() läuft: deren Verbindung; dann speichert oder verwirft erst die Aufnahme."""
+        with self.lock:                                     # andere Fäden warten hier, bis die Aufnahme fertig ist, und sehen ihre Verbindung nie
+            if self._offen is not None:
+                return _Ctx(self._offen, self.lock, in_aufnahme=True)
         con = sqlite3.connect(self.pfad, timeout=10)
         con.row_factory = sqlite3.Row
         return _Ctx(con, self.lock)
@@ -145,13 +151,21 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
     def aufnahme(self):
         """Rekorder für Rückgängig (funktionen.md 1). Liefert {iso: (vorher, nachher)}: je Tag, den die Aktion schreibt, alle TAG_FELDER vor dem ersten
         und nach dem letzten Schreiben (None = kein Eintrag). Hält die ganze Zeit das Schloss, damit kein anderer Faden in die Aufnahme schreibt.
-        Fasst nichts zusammen (eine Transaktion kommt aus tage_setzen). Schlägt die Aktion fehl, steht Zurückgerolltes trotzdem darin: dann nicht merken."""
+        Alles darin ist eine Transaktion: Endet die App mittendrin oder schlägt die Aktion fehl, ist nichts geschrieben (ein geleerter Tag ohne seinen
+        Papierkorb-Eintrag wäre verloren). Bei einem Fehler steht Zurückgerolltes trotzdem in der Aufnahme: dann nicht merken. Nicht verschachteln."""
         with self.lock:
-            self._aufnahme = {}
+            gen = self.gen
             try:
-                yield self._aufnahme
-            finally:
-                self._aufnahme = None
+                with self._c() as c:
+                    self._aufnahme, self._offen = {}, c
+                    try:
+                        yield self._aufnahme
+                    finally:
+                        self._aufnahme = self._offen = None
+            except BaseException:
+                if self.gen != gen:                          # der Zwischenspeicher kann Zurückgerolltes enthalten
+                    self._geaendert()
+                raise
 
     def zuruecksetzen(self, aenderungen: dict, stempel: dict = None, stempel_neu: dict = None, meta: dict = None) -> int:
         """Rückgängig in einer Transaktion: jeden Tag aus „aenderungen“ ({iso: (vorher, nachher)} aus aufnahme) auf „vorher“ setzen und, falls gegeben,
@@ -217,11 +231,28 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
         return self._merken(("jahr", jahr), laden)
 
     def jahr_einstellung(self, jahr: int) -> dict:
-        """Einstellung eines Jahres: anspruch (Urlaubstage; ohne eigenen Wert die Regel „urlaub_tage“), eigene_frei (Liste von Daten, ohne Namen)
+        """Einstellung eines Jahres: anspruch (Urlaubstage; ohne eigenen Wert anspruch_regel), eigene_frei (Liste von Daten, ohne Namen)
         und uebertrag (Tage oder None = automatisch berechnet). Die Namen der eigenen freien Tage liefert eigene_feiertage."""
         e = self._jahr_lesen(jahr)
-        anspruch = e["anspruch"] if e["anspruch"] is not None else float(konfig.fuer_jahr(jahr).get("urlaub_tage", ERHOLUNG_VORGABE))   # Jahr ohne eigenen Wert: Regel „Urlaubstage pro Jahr“
+        anspruch = e["anspruch"] if e["anspruch"] is not None else self.anspruch_regel(jahr)
         return {"anspruch": anspruch, "eigene_frei": [x["datum"] for x in e["frei"]], "uebertrag": e["uebertrag"]}
+
+    @staticmethod
+    def anspruch_regel(jahr: int) -> float:
+        """Anspruch des Jahres nach der Regel „Urlaubstage pro Jahr“ (ohne Kürzung und Zusatzurlaub)."""
+        return float(konfig.fuer_jahr(jahr).get("urlaub_tage", ERHOLUNG_VORGABE))
+
+    def eigener_anspruch(self, jahr: int):
+        """Der von der Person für dieses Jahr eingetragene Anspruch in Tagen; None = das Jahr folgt der Regel."""
+        return self._jahr_lesen(jahr)["anspruch"]
+
+    def anspruch_zurueck(self, jahr: int, wert: float) -> None:
+        """Rückgängig nach „Wieder nach Regel“: trägt den eigenen Anspruch wieder ein, freie Tage und Übertrag bleiben. Wurde inzwischen ein anderer
+        eingetragen (hier oder beim Synchronisieren), InzwischenGeaendert und nichts geändert."""
+        with self.lock:
+            if self.eigener_anspruch(jahr) is not None:
+                raise InzwischenGeaendert("Anspruch")
+            self.jahr_setzen(jahr, wert, self.eigene_frei_tage(jahr))
 
     def eigene_feiertage(self, jahr: int) -> list:
         """Einmalige eigene freie Tage des Jahres mit Namen: [{"datum": date, "name": Text}] nach Datum ("" = ohne Namen, z. B. alte Daten)."""
@@ -251,14 +282,16 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
         self.meta_setzen(KAPPUNG_UEBERNAHME.format(jahr), round(stunden * 60))
 
     def _uebertrag_schreiben(self, c, jahr: int, wert) -> None:
-        """Übertrag des Jahres in der Transaktion „c“ schreiben (None = automatisch) und im Protokoll vermerken."""
+        """Übertrag des Jahres in der Transaktion „c“ schreiben (None = automatisch) und im Protokoll vermerken. Der Anspruch bleibt, wie er ist;
+        ein neues Jahr folgt der Regel."""
         vorhanden = c.execute("SELECT 1 FROM jahr WHERE jahr=?", (jahr,)).fetchone() is not None
-        c.execute("INSERT INTO jahr (jahr,anspruch,eigene_frei,uebertrag) VALUES (?,?,'[]',?) ON CONFLICT(jahr) DO UPDATE SET uebertrag=excluded.uebertrag",
-                  (jahr, float(konfig.fuer_jahr(jahr).get("urlaub_tage", ERHOLUNG_VORGABE)), None if wert is None else float(wert)))
+        c.execute("INSERT INTO jahr (jahr,eigene_frei,uebertrag) VALUES (?,'[]',?) ON CONFLICT(jahr) DO UPDATE SET uebertrag=excluded.uebertrag",
+                  (jahr, None if wert is None else float(wert)))
         self._stempeln(c, "jahr", str(jahr), vorhanden)
 
-    def jahr_setzen(self, jahr: int, anspruch: float, eigene_frei, namen: dict = None):
-        """Anspruch (Tage) und eigene freie Tage (Daten) des Jahres speichern; ein vorhandener Übertrag bleibt.
+    def jahr_setzen(self, jahr: int, anspruch, eigene_frei, namen: dict = None):
+        """Anspruch (Tage; None = nach Regel, nie den Wert der Regel übergeben, sonst folgt das Jahr ihr nicht mehr) und eigene freie Tage (Daten)
+        des Jahres speichern; ein vorhandener Übertrag bleibt.
         namen: {Datum: Name} der eigenen freien Tage; None = die gespeicherten Namen bleibender Tage behalten (Aufrufer ohne Namen löschen sie nicht)."""
         if namen is None:
             namen = {x["datum"]: x["name"] for x in self._jahr_lesen(jahr)["frei"]}
@@ -266,7 +299,7 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
         with self._c() as c:
             vorhanden = c.execute("SELECT 1 FROM jahr WHERE jahr=?", (jahr,)).fetchone() is not None
             c.execute("INSERT INTO jahr (jahr,anspruch,eigene_frei) VALUES (?,?,?) ON CONFLICT(jahr) DO UPDATE SET anspruch=excluded.anspruch, eigene_frei=excluded.eigene_frei",
-                      (jahr, float(anspruch), json.dumps(frei, ensure_ascii=False)))
+                      (jahr, None if anspruch is None else float(anspruch), json.dumps(frei, ensure_ascii=False)))
             self._stempeln(c, "jahr", str(jahr), vorhanden)
         self._geaendert(date(jahr, 1, 1))
 
@@ -277,14 +310,15 @@ class Db(SchemaTeil, SyncTeil, SicherungTeil):
         return Abschnitt(date.fromisoformat(r["von"]), date.fromisoformat(r["bis"]), r["wochenstunden"], r["art"], r["arbeitstage"], r["id"], tagesminuten=r["tagesminuten"])
 
     def abschnitte(self, jahr=None):
-        """Abschnitte nach Beginn sortiert; mit „jahr“ nur die, die sich mit diesem Jahr überschneiden."""
+        """Abschnitte nach Beginn, Ende und übrigem Inhalt sortiert (ABSCHNITT_ORDNUNG, wie db_sync.saetze: Es gilt auf jedem Gerät derselbe, regeln.abschnitt_fuer);
+        mit „jahr“ nur die, die sich mit diesem Jahr überschneiden."""
         def laden():
             """Liest die Abschnitte aus der Datei."""
             with self._c() as c:
                 if jahr is None:
-                    rows = c.execute("SELECT * FROM abschnitt ORDER BY von")
+                    rows = c.execute(f"SELECT * FROM abschnitt ORDER BY {ABSCHNITT_ORDNUNG}")
                 else:
-                    rows = c.execute("SELECT * FROM abschnitt WHERE von<=? AND bis>=? ORDER BY von", (f"{jahr}-12-31", f"{jahr}-01-01"))
+                    rows = c.execute(f"SELECT * FROM abschnitt WHERE von<=? AND bis>=? ORDER BY {ABSCHNITT_ORDNUNG}", (f"{jahr}-12-31", f"{jahr}-01-01"))
                 return [self._abschnitt(r) for r in rows]
         return list(self._merken(("abschnitte", jahr), laden))
 
@@ -648,21 +682,22 @@ def wiederherstell_probe(sicherung: str) -> None:
     """Spielt die Sicherungsdatei „sicherung“ wie „Wiederherstellen“ in eine Wegwerf-Datenbank im Temp-Ordner ein (pruefe_sicherung und Db._einspielen: integrity_check,
     _pruefe_aufbau, Umstellung) und vergleicht danach die Zahl der Tage mit der Sicherung. Die echte Datenbank und der Ordner der Sicherung
     bleiben unberührt; die Wegwerf-Dateien sind danach gelöscht. Fehler: konfig.Meldung (beschädigt, fremd, PROBE_ABWEICHUNG) oder OSError/sqlite3.Error."""
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as t:
+    with tempfile.TemporaryDirectory(dir=wegwerf_ordner(), ignore_cleanup_errors=True) as t:
         quelle = os.path.join(t, "quelle.db")
         _wegwerf_kopie(sicherung, quelle)                   # gezählt wird diese Kopie: die Sicherung selbst öffnet die Probe nie
         pruefe_sicherung(quelle)                             # Weg von Db.wiederherstellen, ohne dessen zweite Kopie
+        tage = _tage_zahl(quelle)                           # vor dem Einspielen: das stellt „quelle“ selbst um
         wegwerf = Db(os.path.join(t, PROBE_DATEI))
         wegwerf._einspielen(quelle, t, probe=True)          # der Stand davor landet im Temp-Ordner, nie im Ordner „sicherung“
-        if _tage_zahl(quelle) != _tage_zahl(wegwerf.pfad):
+        if tage != _tage_zahl(wegwerf.pfad):
             raise konfig.Meldung(PROBE_ABWEICHUNG)
 
 
 class _Ctx:
     """Kontext für eine Datenbankverbindung: hält das Schloss, speichert oder rollt zurück und schließt die Verbindung."""
-    def __init__(self, con, lock):
-        """Merkt sich Verbindung und Schloss."""
-        self.con, self.lock = con, lock
+    def __init__(self, con, lock, in_aufnahme: bool = False):
+        """Merkt sich Verbindung und Schloss. in_aufnahme: Die Verbindung gehört Db.aufnahme, hier wird sie weder gespeichert noch geschlossen."""
+        self.con, self.lock, self.in_aufnahme = con, lock, in_aufnahme
 
     def __enter__(self):
         """Nimmt das Schloss und gibt die Verbindung heraus."""
@@ -671,6 +706,9 @@ class _Ctx:
 
     def __exit__(self, typ, wert, tb):
         """Speichert (kein Fehler) oder rollt zurück, schließt die Verbindung und gibt das Schloss frei. Fehler werden nicht verschluckt."""
+        if self.in_aufnahme:
+            self.lock.release()
+            return False
         try:
             if typ is None:
                 self.con.commit()

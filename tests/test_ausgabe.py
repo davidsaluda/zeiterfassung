@@ -373,7 +373,7 @@ class UpdateHinweis(unittest.TestCase):
     def test_update_da(self):
         e = self._eintrag({"update_neueste": self.NEU}, "update-da")
         self.assertEqual((e["stufe"], e["knopf"], e["ziel"]), ("info", "Zum Download", update.RELEASE_SEITE))
-        self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.VERSION}.")
+        self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.version_text(urheber.VERSION)}.")
 
     def test_gleich_aelter_oder_unsinn_kein_hinweis(self):
         for wert in (urheber.VERSION, "20000101.0000", "<script>", "v29991231.2359", "29991231.2359x", 29991231.2359, None, ""):
@@ -390,7 +390,7 @@ class UpdateHinweis(unittest.TestCase):
             self.assertEqual(update.DOWNLOAD[plattform], ziel)
             e = self._eintrag({"update_neueste": self.NEU, "plattform": plattform}, "update-da")
             self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", ziel), plattform)
-            self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.VERSION}. {hinweise[plattform]}")
+            self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.version_text(urheber.VERSION)}. {hinweise[plattform]}")
             e = self._eintrag({"sync_app_neueste": self.NEU, "plattform": plattform}, "update-anderes-geraet")
             self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", ziel), plattform)
             self.assertEqual(e["text"], f"Ein anderes Gerät nutzt schon Version {self.NEU}. Bitte auch hier aktualisieren. {hinweise[plattform]}")
@@ -398,7 +398,7 @@ class UpdateHinweis(unittest.TestCase):
         self.assertIn("nicht vorher deinstallieren", update.HINWEIS["android"])
         e = self._eintrag({"update_neueste": self.NEU, "plattform": "server"}, "update-da")          # Server (Docker): nur Admins bekommen update_neueste
         self.assertEqual((e["knopf"], e["ziel"]), ("Jetzt aktualisieren", update.RELEASE_SEITE + "/download/Zeiterfassung-Server-Docker.zip"))
-        self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.VERSION}. {update.HINWEIS['server']}")
+        self.assertEqual(e["text"], f"Version {self.NEU} ist erschienen. Du hast {urheber.version_text(urheber.VERSION)}. {update.HINWEIS['server']}")
         self.assertIn("Abschnitt „Neue Version installieren“", update.HINWEIS["server"])
         fern = {"plattform": "desktop", "fern": True}
         self.assertEqual(self._eintrag({**fern, "update_neueste": self.NEU}, "update-da")["ziel"], update.RELEASE_SEITE)

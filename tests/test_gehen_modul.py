@@ -195,8 +195,9 @@ class ModulAusErinnerung(unittest.TestCase):
         for seite, eingabe, erwartet in (("export", False, {"nav": 1, "zeigen": 0}), ("start", True, {"nav": 1, "zeigen": 0}),
                                          ("start", False, {"nav": 0, "zeigen": 1})):
             prog = f"""let KONFIG = {{module_aus: []}}; const r = {{nav: 0, zeigen: 0, aus: []}};
-const seitenCacheLeeren = () => {{}}, seitenName = () => "{seite}", eingabeOffen = () => {json.dumps(eingabe)}, neuerStandHinweis = () => {{}};
+const seitenCacheLeeren = () => {{}}, seitenName = () => "{seite}", eingabeOffen = () => {json.dumps(eingabe)}, neuerStandHinweis = () => {{}}, planBlattNachziehen = () => {{}};
 const api = async () => ({{werte: {{module_aus: ["{MODUL}"]}}}}), navAnpassen = () => {{ r.nav++; r.aus = KONFIG.module_aus; }}, zeigen = () => {{ r.zeigen++; }};
+{js_auszug(lesen("app.js"), "regelnHolen")}
 {js_auszug(lesen("app.js"), "neuZeichnen")}
 neuZeichnen(); setTimeout(() => console.log(JSON.stringify(r)), 20);"""
             lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")

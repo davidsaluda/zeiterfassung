@@ -299,3 +299,40 @@ class HilfeNenntStatuszeile(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def karte_nach_hintergrund_sync(stand_alt: dict, stand_neu: dict, in_arbeit: bool = False, seite: str = "sync") -> int:
+    """Führt seiteAktuellHalten (aus grundlage.js) mit neuem Stand aus; Rückgabe: Zahl der Aufrufe von syncKarte."""
+    js = lesen("grundlage.js")
+    kopf = js[js.index("function syncKarteAuffrischen("):]
+    prog = "\n".join([f"""const window = globalThis; const document = {{hidden: false}}; let aufrufe = 0, STAND = 1, EIGENE_AENDERUNG_BIS = 0;
+const modulAn = () => true, syncSymbol = () => {{}}, uebernommenZeigen = () => true, seitenName = () => {json.dumps(seite)};
+const $ = q => q === "#sync-karte" ? {{}} : null, karteInArbeit = () => {json.dumps(in_arbeit)}, syncKarte = () => {{ aufrufe++; }};
+let syncStatusStand = {json.dumps(stand_alt)}; const api = async () => ({json.dumps(stand_neu)});""", kopf[:kopf.index("\n}", kopf.index("async function seiteAktuellHalten(")) + 2],
+                      "seiteAktuellHalten().then(() => console.log(aufrufe));"])
+    lauf = subprocess.run(["node", "-"], input=prog, capture_output=True, text=True, encoding="utf-8")
+    if lauf.returncode:
+        raise AssertionError(lauf.stderr)
+    return int(lauf.stdout)
+
+
+@MIT_NODE
+class KarteFolgtDemHintergrundSync(unittest.TestCase):
+    """Lesefund 27.12.: Ein Sync im Hintergrund frischt bei offener Seite Synchronisieren die Karte auf, damit Statuszeile und Wolke denselben Stand zeigen."""
+    ALT = {"stand": 1, "letzter": {"ok": True, "zeit": "2026-12-27T10:00:00+00:00"}, "konflikte": [], "geraete_aktiv": 2}
+    NEU = {**ALT, "letzter": {"ok": True, "zeit": "2026-12-27T10:10:00+00:00"}}
+
+    def test_neuer_lauf_zeichnet_karte(self):
+        self.assertEqual(karte_nach_hintergrund_sync(self.ALT, self.NEU), 1)
+
+    def test_neuer_konflikt_zeichnet_karte(self):
+        self.assertEqual(karte_nach_hintergrund_sync(self.ALT, {**self.ALT, "konflikte": [{}]}), 1)
+
+    def test_gleicher_stand_laesst_karte(self):
+        self.assertEqual(karte_nach_hintergrund_sync(self.ALT, self.ALT), 0)
+
+    def test_eingabe_offen_laesst_karte(self):
+        self.assertEqual(karte_nach_hintergrund_sync(self.ALT, self.NEU, in_arbeit=True), 0)
+
+    def test_andere_seite_laesst_karte(self):
+        self.assertEqual(karte_nach_hintergrund_sync(self.ALT, self.NEU, seite="start"), 0)

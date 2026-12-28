@@ -22,7 +22,7 @@ ZEIT_HELFER = "\n".join(webtext.block(webtext.lesen("bausteine/zeitnavi.js"), f"
 # Lokales Datum JJJJ-MM-TT aus zeitnavi.js: In der App steht es vor allen Seiten bereit (index.html), die Seiten rechnen nicht selbst um
 DATUM_ZU_ISO = webtext.block(webtext.lesen("bausteine/zeitnavi.js"), "function datumZuIso(")
 # Einzeilige Helfer der Grundlage, die die Seiten brauchen (werden aus dem Quelltext übernommen, nicht nachgebaut)
-HELFER = ("const esc =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const tage =", "const minusHinweis =", "const de =",
+HELFER = ("const esc =", "const zahlFeld =", "const kl =", "const md =", "const pad =", "const komma =", "const anzahl =", "const tage =", "const minusHinweis =", "const de =",
           "const hhmm =", "const meldung =", "const ZAHL_VOR_PROZENT =", "const ZAHL_VOR_EINHEIT =", "const WERTPAAR =", "const SPANNE =", "const ORDNUNGSZAHL =", "const STUNDEN_GRENZE =", "const festText =", "const PLAN_VORLAUF_MONAT =", "const planungsjahre =", "const MONATE =", "const modulAn =", "const artAn =", "const ART_MODUL =", "const ARTEN =", "const aufzaehlung =",
           "const segHtml =", "const wertZeile =", "const karteMitTitel =", "const tabelleHtml =", "const leerHtml =", "const VOR_ERFASSUNG_SATZ =", "const vorErfassungHtml =", "const auswahlHeute =", "const auffuellZeile =", "const quoteKopfHtml =", "const KOPF_ZEIT =", "const KOPF_SPIELRAUM =",
           "const KOPF_NAMEN =", "const kopfHtml =", "const KONTO_TITEL =", "const kontoKarte =", "const ZEIT_JAHR_MIN =", "const ZEIT_KAL_GRENZEN =",
@@ -57,7 +57,7 @@ def node(seite: str, aufruf: str, api: dict = None, konfig: dict = None, vorher:
     prog = "\n".join([f"let KONFIG = {json.dumps({'ho_grenze': 80, 'ho_modus': 'grenze', **(konfig or {})})};",
                       "const window = globalThis; let jahr = 2026, monat = 11, zeigenZaehler = 0, heute = new Date(2026, 5, 15); const speicher = {l: (k, v) => v, s() {}};",
                       "const hoModus = () => KONFIG.ho_modus; const mitGrenze = () => hoModus() === 'grenze';",
-                      "const einOrt = () => ({kein: 'dst', nur: 'ho'})[hoModus()] || ''; const sym = n => '';",
+                      "const einOrt = () => ({kein: 'dst', nur: 'ho'})[hoModus()] || ''; const sym = n => ''; const wanduhr = () => heute;",
                       "const ring = () => '<i class=\"ring\"></i>'; const stepper = (id, wert, schritt, min, name) => `<input id=\"${id}\" type=\"number\" value=\"${wert}\"${name ? ` aria-label=\"${name}\"` : \"\"}>`;",
                       f"const ANTWORT = {json.dumps(api or {})}; const GESENDET = [];",
                       "async function api(m, p, b) { GESENDET.push([m, p, b]); const a = ANTWORT[m + ' ' + p]; if (a === undefined) throw new Error('keine Antwort: ' + m + ' ' + p); return a; }",
@@ -280,7 +280,7 @@ def urlaub_antwort(**mehr) -> dict:
     return {"jahr": 2026, "anspruch": 30, "uebertrag": 4, "genommen": 10, "rest": 24, "gleittage": 1, "gleittage_max": 2, "gleittage_rest": 1,
             "familientage_aktiv": False, "familientage": 0, "familientage_max": 0, "familientage_rest": 0, "sonderurlaub": 2, "kind_krank": 1,
             "kind_krank_max": 10, "kind_krank_rest": 9, "kind_krank_start": 0, "urlaub_start": 0, "gleittage_start": 0, "konten": [],
-            "dienstbefreiung": 0, "befreit_min": 0, "befreit_tage": 0, "eigene_frei": ["2026-12-24"], "verlauf": [], "uebertrag_hand": False, "uebertrag_auto": 4, "angespart_genommen_jahr": 0, "brueckentage": [], **mehr}
+            "dienstbefreiung": 0, "befreit_min": 0, "befreit_tage": 0, "eigene_frei": ["2026-12-24"], "verlauf": [], "uebertrag_hand": False, "uebertrag_auto": 4, "angespart_genommen_jahr": 0, "brueckentage": [], "erholung": 30, "anspruch_hand": False, "anspruch_regel": 30, **mehr}
 
 
 @unittest.skipUnless(shutil.which("node"), "node fehlt")
@@ -353,11 +353,11 @@ class Urlaub(unittest.TestCase):
         self.assertNotIn('id="f-datum"', html)
         self.assertIn('href="#/einstellungen/arbeitszeit/2026"', html)                      # Einstellungen im Jahr der Seite
 
-    def test_put_schickt_eigene_frei_weiter(self):
-        """PUT /api/urlaub schreibt das ganze Jahr: die freien Tage müssen mit, sonst gehen sie verloren (U18)."""
+    def test_put_schickt_nur_die_eingabe(self):
+        """PUT /api/urlaub behält, was fehlt (U18, seit 26.12.2026 im Dienst): Freie Tage und Anspruch gehen nicht ungefragt mit."""
         gesendet = node("seiten/urlaub.js", "(async () => { await urlaubKarten(); await urlaubPut({anspruch: 31}); return GESENDET.at(-1); })()",
                         {"GET /urlaub/2026": urlaub_antwort(), "PUT /urlaub": {"ok": True}}, vorher="const zeigen = () => {};")
-        self.assertEqual(gesendet[2]["eigene_frei"], ["2026-12-24"])
+        self.assertEqual(gesendet[2], {"jahr": 2026, "anspruch": 31})
 
     BRUECKE = {"urlaub": ["2026-05-15"], "von": "2026-05-14", "bis": "2026-05-17", "tage": 1, "frei": 4, "anlass": "<b>Fest</b>",
                "text": "Mit 1 Urlaubstag am Fr 15.05. hast du 4 Tage frei (Do 14.05. bis So 17.05., <b>Fest</b>)",
@@ -500,17 +500,17 @@ class Urlaub(unittest.TestCase):
 
     def test_urlaub_speichern_aus_gemerkter_seite(self):
         """Befund Debugging 05.12.2026 (wie Brückentage): „Übertrag speichern“ und „Konto speichern“ auf der gemerkten Seite lasen window.urlaubDaten,
-        das erst beim Zeichnen entsteht, und zeigten den Skriptfehler in der Karte. Jetzt holt urlaubPut den Stand des Jahres selbst."""
+        das erst beim Zeichnen entsteht, und zeigten den Skriptfehler in der Karte. Seit 26.12.2026 braucht
+        urlaubPut den Stand gar nicht mehr: Nur die Eingabe geht hinaus."""
         r = node("seiten/urlaub.js", "(async () => { await urlaubPut({uebertrag: 2}); return GESENDET.at(-1); })()",
                  {"GET /urlaub/2026": urlaub_antwort(erholung=29), "PUT /urlaub": {"ok": True}}, vorher="const zeigen = () => {};")
-        self.assertEqual(r[:2], ["PUT", "/urlaub"])
-        self.assertEqual((r[2]["jahr"], r[2]["uebertrag"], r[2]["anspruch"], r[2]["eigene_frei"]), (2026, 2, 29, ["2026-12-24"]))
+        self.assertEqual(r, ["PUT", "/urlaub", {"jahr": 2026, "uebertrag": 2}])
 
     def test_urlaub_speichern_nie_mit_stand_eines_anderen_jahres(self):
         """Gemerkte Seite 2026, gezeichnet war zuletzt 2025: urlaubPut darf die freien Tage von 2025 nie nach 2026 schreiben."""
         r = node("seiten/urlaub.js", "(async () => { window.urlaubDaten = {jahr: 2025, erholung: 28, eigene_frei: ['2025-12-24']}; await urlaubPut({uebertrag: 2}); return GESENDET.at(-1); })()",
                  {"GET /urlaub/2026": urlaub_antwort(erholung=30), "PUT /urlaub": {"ok": True}}, vorher="const zeigen = () => {};")
-        self.assertEqual((r[2]["jahr"], r[2]["anspruch"], r[2]["eigene_frei"]), (2026, 30, ["2026-12-24"]))
+        self.assertEqual(r[2], {"jahr": 2026, "uebertrag": 2})
 
     def test_urlaub_speichern_nur_im_jahr_der_karte(self):
         """Nacharbeit F10: Die gemerkte Seite #/urlaub trägt kein Jahr. Steht sie für 2025 da, während `jahr` schon 2026 ist, darf ein in der

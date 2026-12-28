@@ -185,6 +185,17 @@ class SeiteFragtVorDemNetz(unittest.TestCase):
         self.assertEqual([a for a in oeffentlich + eigen if e[a]], oeffentlich)        # nur die öffentlichen gehen ohne das Recht weiter
         self.assertEqual((aus["fragen"], e["gesendet"]), (len(eigen), len(oeffentlich)))
 
+    def test_leere_adresse_entfernt_den_server_ohne_recht(self):
+        """Fund 2712: Eine leere Adresse braucht keinen Netzzugriff; ohne das Recht (Android 17) muss sich der Server trotzdem entfernen lassen."""
+        seite = webtext.lesen("seiten/sync.js")
+        schritte = ("const felder = {}; const $ = w => felder[w]; let gesendet = 0; const syncSenden = () => { gesendet++; return true; };"
+                    + "\n" + "\n".join(re.search(rf"^const {n} = .*$", seite, re.M).group(0) for n in ("EIGENES_NETZ_IP", "EIGENES_NETZ_NAME", "ADRESSE_OHNE_PROTOKOLL"))
+                    + "\n" + webtext.block(seite, "function adresseImEigenenNetz(") + "\n" + webtext.block(seite, "async function syncServer(")
+                    + "\n ergebnis = {}; for (const a of ['', '   ']) { felder['#sync-server'] = {value: a}; ergebnis[a] = !!(await syncServer()); }"
+                    " ergebnis.gesendet = gesendet;")
+        aus = netz_js(GESPERRT, schritte)
+        self.assertEqual((aus["fragen"], aus["ergebnis"]), (0, {"": True, "   ": True, "gesendet": 2}))
+
     def test_github_und_jetzt_fragen_nicht(self):
         js = webtext.ohne_kommentare(webtext.lesen("seiten/sync.js"))
         for kopf in ("function syncGithub(", "async function syncJetzt("):

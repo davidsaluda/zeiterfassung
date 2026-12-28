@@ -578,15 +578,16 @@ class PersonenTeil:
     def loeschen(self, kennung: str, von=None) -> str:
         """Löscht eine Person: Dienst und Sitzungen enden, die ID kommt nach „geloescht“, nie den letzten Admin (LetzterAdmin).
         Ein Datenordner unter ANMELDEDIENST_PERSONEN wandert in den Papierkorb (<JJJJ-MM-TT_HHMM>_<id>); übernommene Ordner bleiben, wo sie sind.
-        Erst die Daten verschieben, dann den Eintrag entfernen: Scheitert das Verschieben (OSError), bleibt die Person und ihr Dienst startet wieder.
+        Erst die Daten verschieben, dann den Eintrag entfernen: Scheitert das Beenden der Sitzungen oder das Verschieben (OSError), bleibt die Person
+        und ihr Dienst startet wieder.
         -> Hinweis für die Antwort (nur der Ordnername, nie ein Pfad) oder leer."""
         with self.liste_lock:
             self._admin_pruefen(von)
             personen = anmelde_grund.personen_lesen(self.liste)
             person = _person(personen, kennung)
             _nicht_letzter_admin(personen, kennung)
-            self.dienst_stoppen(kennung)
             try:
+                self.dienst_stoppen(kennung)
                 hinweis = self._daten_wegraeumen(person)
             except OSError:
                 if not person.get("gesperrt"):

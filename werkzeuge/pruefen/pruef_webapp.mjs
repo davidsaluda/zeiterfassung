@@ -148,9 +148,11 @@ async function leer() {
 
   pruefe("Tag speichern", (await js(`${HOLEN} holen("PUT", "api/tag", {datum: "2027-02-01", ho: "8:00", dst: "", art: "", notiz: ""}).then(a => a[0])`)) === 200);
   await laden("start");
+  await warteAuf("#sichern-band");                            // unter Last zeichnet die Startseite das Band später
   pruefe("Band „Noch nie gesichert“", (await text()).includes("Noch nie gesichert"));
   await js(`localStorage.setItem((o => o === "/" ? "" : o)(location.pathname.replace(/[^/]*$/, "")) + "ho_gesichert", new Date(Date.now() - 61 * 864e5).toISOString()); 1`);
   await laden("start");
+  await warteAuf("#sichern-band");
   pruefe("Band „Seit 61 Tagen nicht gesichert“", (await text()).includes("Seit 61\u00a0Tagen nicht gesichert"));
   await laden("sicherung");
   await warteAuf("#hs-meldung");

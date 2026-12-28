@@ -97,6 +97,19 @@ function navBeschriften(a) {
   if (kurz) a.setAttribute("aria-label", bereichName(b));
   else if (b !== "start") a.removeAttribute("aria-label");
 }
+// Tableiste zu schmal für die Namen (Gerät mit Schrift 200 %, ab 411 dp reichen die Kurznamen nicht): nur noch Symbole, der Name steht dann als aria-label
+// am Link (navVorlesername). Erst alles zeigen, dann messen; läuft nach navAnpassen und bei jeder Größenänderung.
+function navPasst() {
+  const nav = document.getElementById("nav");
+  if (!nav) return;
+  nav.classList.remove("nur-symbole");
+  nav.classList.toggle("nur-symbole", nav.scrollWidth > nav.clientWidth + 1);
+  nav.querySelectorAll("a[data-t]").forEach(a => { navBeschriften(a); navVorlesername(a); });
+}
+// Link der Tableiste ohne sichtbaren Namen (nur-symbole) und ohne eigenen aria-label (Zahl am Live-Stand): sein Name für den Screenreader.
+function navVorlesername(a) {
+  if (a.closest("#nav")?.classList.contains("nur-symbole") && !a.hasAttribute("aria-label")) a.setAttribute("aria-label", bereichName(a.dataset.t));
+}
 
 // ---- Adressen (aufbau.md 2): immer per replaceState, ohne Eintrag im Verlauf, in genau einem Schritt
 // Neue Adresse zu den Teilen einer alten oder leer, wenn sie bleibt: alter Schlüssel (Rest dahinter bleibt), Alias eines Bereichs, unbekannte Unterseite.
@@ -176,7 +189,7 @@ function zahlAmSymbol(n) {
   const zahl = Number(n) > 0 ? Number(n) : 0;
   document.querySelectorAll("#nav a[data-t=start], #seitennav a[data-t=start]").forEach(a => {
     a.querySelector(".zahl")?.remove();
-    if (!zahl) { a.removeAttribute("aria-label"); return; }
+    if (!zahl) { a.removeAttribute("aria-label"); navVorlesername(a); return; }
     a.insertAdjacentHTML("beforeend", `<span class="zahl" aria-hidden="true">${zahl}</span>`);
     a.setAttribute("aria-label", `${bereichName("start")}, ${zahl} ${zahl === 1 ? "Hinweis" : "Hinweise"}`);
   });

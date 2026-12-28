@@ -126,7 +126,7 @@ class ZuTunMerktDieListe(unittest.TestCase):
         start = webtext.lesen("seiten/start.js")
         konst = [z for z in start.splitlines() if z.startswith(("const ZUTUN_ZIEL", "const ZUTUN_RELEASE", "const ZUTUN_TAG", "const ZUTUN_DRINGEND"))]
         konst += [z for z in webtext.lesen("grundlage.js").splitlines() if z.startswith(("const kl =", "const ZUTUN_"))]
-        teile = [webtext.block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunErlaubnis(", "function zutunKarte(")]
+        teile = [webtext.block(start, k) for k in ("function zutunStufe(", "function zutunTage(", "function zutunKnopf(", "function zutunMehr(", "function zutunMitVersion(", "function zutunErlaubnis(", "function zutunKarte(")]
         return rechnen(f"zutunKarte({json.dumps({'eintraege': eintraege})})", "\n".join([*konst, *teile]))
 
     def test_hauptknopf_und_tage_merken(self):
@@ -203,7 +203,8 @@ class TagBlaettern(unittest.TestCase):
         prog = "\n".join(["const log = []; let blattWache = null, antwort = true, seite = \"tag\"; const location = {hash: \"#/tag/2026-12-31\"};",
                           "const hashTeile = () => [seite]; const tagBearbeiten = async d => log.push(\"oeffnen \" + d); const formularFokus = () => log.push(\"fokus\");",
                           "const zeitVerwerfenFrage = async d => { log.push(\"frage \" + d); return antwort; }; const blattZuOhneFrage = () => log.push(\"zu\");",
-                          *(webtext.block(nav, k) for k in ("function isoZuDatum(", "function datumZuIso(", "function zeitBlaetternDatum(")),
+                          *(z for z in nav.splitlines() if z.startswith("const ZEIT_JAHR")),
+                          *(webtext.block(nav, k) for k in ("function isoZuDatum(", "function datumZuIso(", "function kwJahr(", "function zeitBlaetternDatum(")),
                           *teile, webtext.block(js, "function blaetternHtml("), webtext.block(js, "function blaetterKnopf("),
                           webtext.block(js, "async function tagBlaettern("), schritte])
         return node_json(prog)
@@ -503,3 +504,19 @@ class StundenJeTagMeldung(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@MIT_NODE
+class LeereBlockliste(unittest.TestCase):
+    """Fund Lesefunde 27.12.: Bleibt nach „Löschen“ nur eine leere Blockzeile, folgen die gesperrten Stunden der Liste (leer), nicht dem alten Wert."""
+
+    def test_leere_zeile_leert_die_stunden(self):
+        js = webtext.lesen("bausteine/tagblatt.js")
+        prog = "\n".join([
+            'const el = {}; const $ = id => el[id] || (el[id] = {value: "", textContent: ""}); el["#e-ho"] = {value: "08:00"}; el["#e-dst"] = {value: "01:00"};',
+            'const w = {querySelectorAll: () => [{}]}; const blockLesen = () => ({kommen: "", gehen: "", dauer: ""});',
+            'const bloeckeRechnen = () => { throw new Error("nicht gerufen"); }; const blockZeileHtml = () => "";',
+            webtext.block(js, "function blocklisteBinden("),
+            'const bl = blocklisteBinden($, w, "2026-03-11", () => {}, () => {}); bl.hinweis();',
+            'console.log(JSON.stringify([el["#e-ho"].value, el["#e-dst"].value]));'])
+        self.assertEqual(node_json(prog), ["", ""])

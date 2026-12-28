@@ -318,8 +318,8 @@ def selbsttest() -> list:
     """Datensatz A und B in je einer Wegwerf-Datenbank mit den Voreinstellungen rechnen, in einem eigenen Regelstand (konfig.eigener_stand):
     Die Regeln der laufenden App, auch die weitergereichten Werte eines neueren Geräts (konfig.UNBEKANNT), bleiben unberührt, und
     Anfragen in anderen Threads rechnen währenddessen weiter mit ihnen. Rückgabe: die Abweichungen beider Datensätze (leer = alles stimmt)."""
-    from daten import konfig
-    with konfig.eigener_stand(), tempfile.TemporaryDirectory() as ordner:
+    from daten import konfig, sicherung
+    with konfig.eigener_stand(), tempfile.TemporaryDirectory(dir=sicherung.wegwerf_ordner()) as ordner:
         return _rechnen(ordner, "pruef.db", befuellen, ERWARTET) + _rechnen(ordner, "pruef_b.db", befuellen_b, ERWARTET_B)
 
 def geraet_selbsttest() -> str:

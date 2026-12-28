@@ -165,13 +165,15 @@ globalThis.caches = {{open: async () => ({{match: async () => null, put: async (
         p = self.dienst('hoerer.message({data: "irgendwas"}); hoerer.message({data: {art: "weiter"}}); hoerer.message({data: "weiter"})')
         self.assertEqual(p["weiter"], 1)
 
-    def lauf_start(self, wartet: bool, eigener: bool = True, wechsel: bool = True) -> dict:
-        """Führt wartendeUebernehmen() aus start.js mit Attrappen aus."""
-        teil = funktion(self.start, "wartendeUebernehmen", "  ")
+    def lauf_start(self, wartet: bool, eigener: bool = True, wechsel: bool = True, laedt: bool = False) -> dict:
+        """Führt geladen() und wartendeUebernehmen() aus start.js mit Attrappen aus."""
+        teil = funktion(self.start, "geladen", "  ") + "\n" + funktion(self.start, "wartendeUebernehmen", "  ")
         return node(f"""const p = {{post: [], hoerer: 0}};
-const WEITER = "weiter", UEBERNAHME_MS = 100;
+const WEITER = "weiter", UEBERNAHME_MS = 100, LADEN_HOECHSTENS_MS = 1000, LADERUHE_MS = 1;
+const window = {{addEventListener: (n, f) => setTimeout(() => {{ p.geladen = true; f(); }}, 30)}};
+const document = {{readyState: "{'loading' if laedt else 'complete'}"}};
 const eigenerDienst = () => {str(eigener).lower()};
-const w = {{postMessage: m => {{ p.post.push(m); if ({str(wechsel).lower()}) setTimeout(() => sw.f && sw.f(), 5); }}}};
+const w = {{postMessage: m => {{ p.post.push(m); p.beiWeiter = !!p.geladen; if ({str(wechsel).lower()}) setTimeout(() => sw.f && sw.f(), 5); }}}};
 const sw = {{getRegistration: async () => ({{waiting: {"w" if wartet else "null"}}}), addEventListener(n, f) {{ if (n === "controllerchange") {{ this.f = f; p.hoerer++; }} }}}};
 Object.defineProperty(globalThis, "navigator", {{value: {{serviceWorker: sw}}, configurable: true}});
 {teil}
@@ -181,7 +183,12 @@ Object.defineProperty(globalThis, "navigator", {{value: {{serviceWorker: sw}}, c
         self.assertEqual(self.lauf_start(False), {"post": [], "hoerer": 0, "ergebnis": False})
 
     def test_start_uebernimmt_das_wartende(self):
-        self.assertEqual(self.lauf_start(True), {"post": ["weiter"], "hoerer": 1, "ergebnis": True})
+        self.assertEqual(self.lauf_start(True), {"post": ["weiter"], "hoerer": 1, "beiWeiter": False, "ergebnis": True})
+
+    def test_start_bittet_erst_nach_dem_laden(self):
+        """Holt die Seite noch Dateien, hielt Chrome die Übernahme auf, und die alte Version lief weiter (27.12.2026)."""
+        p = self.lauf_start(True, laedt=True)
+        self.assertEqual((p["beiWeiter"], p["ergebnis"]), (True, True))
 
     def test_start_ohne_wechsel_laedt_nicht_neu(self):
         self.assertFalse(self.lauf_start(True, wechsel=False)["ergebnis"])     # sonst liefe die Seite endlos neu

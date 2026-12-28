@@ -38,12 +38,12 @@ function zeitZeitraum(seite, t) {
 }
 // Prüft eine Zeit-Adresse (#/tag/D[/bearbeiten], #/woche/J/KW, #/monat/J/M, #/monatsnachweis/J/M), bevor sie gilt.
 // Eingaben: teile der Adresse (ohne „#/“), heuteIso. Rückgabe {gueltig, bearbeiten, von, bis}; ungültig (auch Jahr außerhalb 1970 bis 2200,
-// KW 53 in einem Jahr ohne KW 53, ein dritter Teil außer „bearbeiten“) liefert den Zeitraum von heute, ohne Fehler und ohne Meldung.
+// ein Tag in KW 1 von 2201 (29. bis 31.12.2200: die Woche des Tages gäbe es nicht), KW 53 in einem Jahr ohne KW 53, ein dritter Teil außer „bearbeiten“) liefert den Zeitraum von heute, ohne Fehler und ohne Meldung.
 function zeitParameter(teile, heuteIso) {
   const [seite, a, b, rest] = teile, ganz = (x, min, max) => /^\d{1,4}$/.test(x || "") && +x >= min && +x <= max;
   const art = seite === "monatsnachweis" ? "monat" : seite;
   let start = null, bearbeiten = false;
-  if (art === "tag" && /^\d{4}-\d\d-\d\d$/.test(a || "") && (b === undefined || b === ZEIT_BEARBEITEN) && rest === undefined && datumZuIso(isoZuDatum(a)) === a && ganz(a.slice(0, 4), ZEIT_JAHR_MIN, ZEIT_JAHR_MAX)) {
+  if (art === "tag" && /^\d{4}-\d\d-\d\d$/.test(a || "") && (b === undefined || b === ZEIT_BEARBEITEN) && rest === undefined && datumZuIso(isoZuDatum(a)) === a && ganz(a.slice(0, 4), ZEIT_JAHR_MIN, ZEIT_JAHR_MAX) && kwJahr(isoZuDatum(a))[0] <= ZEIT_JAHR_MAX) {
     start = a; bearbeiten = b === ZEIT_BEARBEITEN;
   } else if (art === "monat" && rest === undefined && ganz(a, ZEIT_JAHR_MIN, ZEIT_JAHR_MAX) && ganz(b, 1, 12)) {
     start = `${a}-${b.padStart(2, "0")}-01`;
@@ -65,14 +65,19 @@ function zeitDatumFuer(teile, altIso, heuteIso) {
   return drin(altIso) ? altIso : drin(heuteIso) ? heuteIso : p.von;
 }
 // Blättert ein Datum um r (−1 oder +1): Tag ±1 Tag, Woche ±7 Tage, Monat ±1 Monat mit dem Tag auf das Monatsende gekappt (31.01. → 28.02., im Schaltjahr 29.02.).
+// Hinter 2200 und vor 1970 (bei Tag und Woche zählt das KW-Jahr) bleibt t stehen: Die Adresse dorthin wäre ungültig und zeigte heute.
 function zeitBlaetternDatum(seite, t, r) {
   const d = isoZuDatum(t);
+  let neu;
   if (seite === "monat") {
     const ende = new Date(d.getFullYear(), d.getMonth() + r + 1, 0, 12);
-    return datumZuIso(new Date(ende.getFullYear(), ende.getMonth(), Math.min(d.getDate(), ende.getDate()), 12));
+    neu = new Date(ende.getFullYear(), ende.getMonth(), Math.min(d.getDate(), ende.getDate()), 12);
+  } else {
+    d.setDate(d.getDate() + r * (seite === "woche" ? 7 : 1));
+    neu = d;
   }
-  d.setDate(d.getDate() + r * (seite === "woche" ? 7 : 1));
-  return datumZuIso(d);
+  const jahre = [neu.getFullYear(), seite === "monat" ? neu.getFullYear() : kwJahr(neu)[0]];
+  return jahre.some(j => j < ZEIT_JAHR_MIN || j > ZEIT_JAHR_MAX) ? t : datumZuIso(neu);
 }
 // Nur die Nummer der Kalenderwoche (der Monat vergleicht und schreibt sie als Zahl).
 function isoKw(d) {
@@ -84,6 +89,14 @@ function isoKw(d) {
 function zeitHeuteIso() { return iso(heute.getFullYear(), heute.getMonth() + 1, heute.getDate()); }
 // Gewählter Tag im Bereich Zeit (Start heute); geht nur geprüft über zeitParameter hinein.
 let zeitDatum = zeitHeuteIso();
+// Neuer Kalendertag bei offener App: stand der gewählte Tag (und mit ihm Monat und Jahr) auf dem bisherigen heute, rückt er auf das neue heute.
+// Ein anderer gewählter Tag bleibt, damit nichts unter dem Finger wegspringt.
+// Monat und Jahr rücken auch bei einem anderen gewählten Tag mit, solange sie auf dem laufenden Monat stehen (gewollt: der laufende Monat bleibt der laufende).
+// Nicht das Jahr, das die Adresse einer Jahresseite nennt (#/jahr/2026): Die Anzeige muss der Adresse folgen, wie nach einem Neuladen.
+function zeitNachziehen(bisherHeuteIso) {
+  if (zeitDatum === bisherHeuteIso) zeitDatum = zeitHeuteIso();
+  if (adressJahr(seitenName(), hashTeile()[1]) === null && jahr === +bisherHeuteIso.slice(0, 4) && monat === +bisherHeuteIso.slice(5, 7)) { jahr = heute.getFullYear(); monat = heute.getMonth() + 1; }
+}
 // Adresse eines Zeit-Reiters zu einem Datum: #/tag/D, #/woche/<KW-Jahr>/<KW>, #/monat/J/M.
 function zeitAdresse(seite, t) {
   if (seite === "tag") return `#/tag/${t}`;
@@ -122,7 +135,7 @@ function formularFokus() {
 async function zeitBlaettern(r) {
   const seite = document.body.dataset.seite;
   if (!ZEIT_SEITEN.includes(seite) || !(await zeitVerwerfenOk())) return;
-  zeitDatum = zeitBlaetternDatum(seite, zeitDatum, r);
+  zeitDatum = zeitBlaetternDatum(seite, zeitDatumFuer(hashTeile(), zeitDatum, zeitHeuteIso()), r);   // vom gezeigten Zeitraum aus: bei offener Eingabe zog zeitNachziehen zeitDatum schon weiter
   zeitGehen(seite);
 }
 // „Heute“ (Knopf und Taste T): heute im aktuellen Reiter; nur der Monat holt den heutigen Tag in die Mitte.

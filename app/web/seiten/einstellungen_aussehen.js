@@ -45,7 +45,7 @@ async function zeitformatSetzen(knopf) {
     KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {zeitformat: knopf.dataset.v}})).werte; seitenCacheLeeren();
     wahlZeigen(knopf.closest(".seg"), knopf.dataset.v); $("#zf-fehler").textContent = "";
   }
-  catch (e) { $("#zf-fehler").innerHTML = meldung(e.message); }
+  catch (e) { kastenFehler($("#zf-fehler"), e.message); }
 }
 // Karte „Rückfrage“: nur hinter dem Anmeldedienst (Abmelden) und in der Desktop-Fassung (App beenden); dreht „Nicht mehr fragen“ zurück.
 function abmeldeFrageKarte() {

@@ -82,15 +82,16 @@ const p = {entfernt: false, reload: 0, knoepfe: 0, fehler: false};
 const sitzung = MERKER ? {ho_start_neu: "1"} : {};
 globalThis.sessionStorage = {getItem: k => sitzung[k] ?? null, setItem: (k, v) => { sitzung[k] = v; }, removeItem: k => { delete sitzung[k]; }};
 class El {
-  constructor(tag) { this.tag = tag; this.dataset = {}; this.textContent = ""; this.classList = {add: c => { if (c === "fehler") p.fehler = true; }, remove: () => {}}; }
+  constructor(tag) { this.tag = tag; this.dataset = {}; this.textContent = ""; const k = this.klassen = new Set(); this.classList = {add: c => { k.add(c); if (c === "fehler") p.fehler = true; }, remove: c => k.delete(c), contains: c => k.has(c)}; }
   setAttribute() {}
+  focus() {}
   set innerHTML(h) { this.textEl = new El("p"); this.knopfEl = new El("div"); }
   querySelector(s) { return s === "#start-text" ? this.textEl : this.knopfEl; }
   replaceChildren(...k) { p.knoepfe = k.length; p.knopf = k[0] && k[0].textContent; }
   remove() { p.entfernt = true; }
   appendChild(k) { if (k.tag === "script") setTimeout(() => k.onload && k.onload(), 0); }
 }
-const body = new El("body"); body.dataset.skripte = "a.js";
+const body = new El("body"); body.dataset.skripte = "a.js"; body.children = [];   // seiteSperren (start.js) läuft über die Kinder des Körpers
 globalThis.document = {createElement: t => new El(t), body, documentElement: new El("html"), currentScript: {src: "https://x.test/start.js?v=1"}, cookie: ""};
 globalThis.window = globalThis; globalThis.top = globalThis; globalThis.self = globalThis; globalThis.isSecureContext = true; globalThis.indexedDB = {};
 globalThis.location = {href: "https://x.test/", pathname: "/", search: "", reload: () => p.reload++};
@@ -129,7 +130,7 @@ class StartDerWebApp(unittest.TestCase):
         self.assertEqual(self.start.count("waechter = setTimeout("), 1)                 # lauf() stellt genau diesen Wächter auf die Schein-Uhr
 
     def lauf(self, erststart=False, register_haengt=True, kern="bereit", fertig="true", install="", merker=False, verstrichen_ms=None,
-             sitzung="") -> dict:
+             sitzung="", vorschau=False) -> dict:
         """Führt start.js mit Attrappen aus und liefert den Zustand der Starttafel, nachdem der Start-Wächter abgelaufen ist.
         Der Wächter läuft auf einer Schein-Uhr: Erst wenn er gestellt ist und die Bedingung fertig (JS über p, etwa „p.entfernt“) gilt,
         höchstens WARTEN_BIS_S echte Sekunden, läuft seine Frist ab. Warum: Mit echter 100-ms-Frist kam der Wächter unter Last (40 Prozesse
@@ -146,6 +147,7 @@ const waechterUhr = (f, ms) => waechterFristen.push({{f, ms}}) && -waechterFrist
 globalThis.clearTimeout = n => {{ if (n < 0) waechterFristen[-n - 1] = null; else echtLoeschen(n); }};
 {START_UMGEBUNG}
 {SITZUNG_SPERREN.get(sitzung, "")}
+{"body.dataset.vorschau = '';" if vorschau else ""}
 {start}
 const echt = ms => new Promise(ok => setTimeout(ok, ms));
 (async () => {{
@@ -154,7 +156,7 @@ const echt = ms => new Promise(ok => setTimeout(ok, ms));
   p.fristen = waechterFristen.map(w => w && w.ms);
   waechterFristen.forEach(w => w && w.ms <= VERSTRICHEN && w.f());
   await echt(0);
-  p.merker = sitzung.ho_start_neu ?? null; p.text = body.__tafel; console.log(JSON.stringify(p)); process.exit(0);
+  p.merker = sitzung.ho_start_neu ?? null; p.aus = body.__tafel.klassen.has("aus"); p.text = body.__tafel; console.log(JSON.stringify(p)); process.exit(0);
 }})();""".replace(
             "document.body.appendChild(tafel);", "document.body.appendChild(tafel); body.__tafel = tafel;").replace(
             "p.text = body.__tafel;", "p.text = body.__tafel.textEl.textContent;"))
@@ -221,6 +223,18 @@ const echt = ms => new Promise(ok => setTimeout(ok, ms));
         p = self.lauf(register_haengt=False, kern="fehler", fertig="p.fehler")
         self.assertTrue(p["text"].startswith("Die App lässt sich gerade nicht starten."), p["text"])   # nicht „Der Start dauert zu lange“
         self.assertNotIn("kaputt", p["text"])                       # die Technik steht nur in der Konsole (Debugging 29.11.2026, oberflaeche2)
+
+    def test_fehlertafel_bleibt_ueber_der_vorschau_sichtbar(self):
+        """Kommt halt() vor dem Ende des Ladens der Oberfläche, darf die Vorschau-Regel die Fehlertafel nicht wieder ausblenden."""
+        p = self.lauf(register_haengt=False, kern="fehler", fertig="p.fehler", vorschau=True)
+        self.assertEqual((p["fehler"], p["aus"]), (True, False))
+
+    def test_erster_start_beobachtet_das_update_nach_ready(self):
+        """Ein Update, das schon in der Sitzung des allerersten Starts scheitert, zeigt die Leiste: Nach „ready“ hängt dienstAnmelden updateBeobachten an."""
+        kopf = self.start.index("async function dienstAnmelden()")
+        rumpf = self.start[kopf:self.start.index("function leisteZeigen")]
+        self.assertIn("updateBeobachten(reg)", rumpf)
+        self.assertLess(rumpf.index("navigator.serviceWorker.ready"), rumpf.index("updateBeobachten(reg)"))
 
     def test_erststart_waechter_zeigt_nur_knopf(self):
         p = self.lauf(erststart=True, register_haengt=False, install="haengt")      # Netzphase: lädt die ganze App, langsamer Mobilfunk ist kein Fehler
@@ -309,9 +323,14 @@ holen({{mode: "navigate"}}).then(a => console.log(JSON.stringify(a)), e => conso
         self.assertEqual(p, "geladen")
 
     def test_sw_laedt_nur_ueber_holen(self):
-        self.assertEqual(self.sw.count("fetch("), 2)                                    # holen(): Einlagern und Netz-Ersatz haben das Zeitlimit, dazu der Ersatz für Seitenaufrufe                                    # nur in holen(): Einlagern und Netz-Ersatz haben das Zeitlimit
+        self.assertEqual(self.sw.count("fetch("), 2)                                    # nur in holen(): Einlagern und Netz-Ersatz haben das Zeitlimit
         self.assertIn('await holen(BASIS + (datei === "index.html" ? "" : datei), { cache: "no-cache" });', self.sw)
-        self.assertIn(".then(a => a || holen(ev.request)));", self.sw)
+        self.assertIn(".then(a => a || holen(ev.request))).catch(() =>", self.sw)                       # Lücke im Lager ohne Netz: Hinweisseite statt Fehlerseite des Browsers
+        self.assertIn("LAGER_LUECKE", self.sw)
+        self.assertIn("status: 503", self.sw)                                                          # Hinweisseite nur für Seitenaufrufe, sonst Response.error()
+        self.assertIn("Bitte mit Internet verbinden und die Seite neu laden.", self.sw)                # ehrlicher Satz: nichts lädt von selbst neu
+        self.assertNotIn("dann wird sie neu geladen", self.sw)
+        self.assertIn("<!doctype html><html lang=de>", self.sw)                                        # Screenreader: Sprache der Hinweisseite
 
     def einlagern_mit_frist(self, einlagern: str) -> dict:
         """Führt einlagernMitFrist() mit einer Attrappe von einlagern() und 50 ms Frist aus; ein eigener Wächter meldet nach 1 s „haengt“."""
@@ -350,6 +369,7 @@ einlagernMitFrist().then(() => aus({{ok: true}}), e => aus({{fehler: e.message, 
         return node(f"""{zeile(self.sw, "WARTET")}
 const WARTEN_MS = 400, WARTEN_GET_MS = 50, VERGANGEN_MS = 200, uhr = [];
 const setTimeout = (f, ms) => uhr.push({{f, ms}}), clearTimeout = n => {{ if (n) uhr[n - 1].f = null; }};
+const FENSTER_TAKT_MS = 1, setInterval = () => 0, clearInterval = () => {{}};                 // das Fenster bleibt hier immer da
 const echt = ms => new Promise(ok => globalThis.setTimeout(ok, ms));
 {funktion(self.sw, "fragen")}
 const p = {{abgebrochen: false}};

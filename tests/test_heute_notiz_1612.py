@@ -96,7 +96,7 @@ class KnopfInDerKarte(unittest.TestCase):
         js = lesen("seiten/start.js")
         rumpf = js[js.index("async function heuteNotizSpeichern("):]
         rumpf = rumpf[:rumpf.index("\n}\n")]
-        self.assertIn("await heuteWocheLaden()", rumpf)
+        self.assertIn("await heuteWocheLaden(isoZuDatum(datum))", rumpf)
         self.assertIn('api("GET", `/woche/${kwJ}/${kw}`)', js[js.index("function heuteWocheLaden("):])
         self.assertRegex(rumpf, r'api\("PUT", "/tag", heuteNotizDaten\(')
         self.assertIn("rueckgaengigZeigen(", rumpf)

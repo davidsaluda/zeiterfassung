@@ -2,6 +2,8 @@
 """Sicherung und Wiederherstellen: Kopien der Datenbank, Einspielen einer geprüften Sicherung, Nachtsicherung und Verdichten (SicherungTeil),
 dazu der Stand der Nachtsicherungen und Wiederherstell-Proben."""
 import contextlib
+import copy
+import errno
 import os
 import re
 import sqlite3
@@ -9,24 +11,31 @@ import tempfile
 from datetime import datetime
 
 from daten import konfig, protokoll, stempel
-from daten.sicherung import nur_besitzer
+from daten.sicherung import nur_besitzer, wegwerf_ordner
 from daten.db_schema import ZAEHLER_AB, SICHERUNG_ORDNER_RECHTE, _satz_vergessen, _uhr_tabelle
 from daten.db_pruefung import ERLAUBTE_TABELLEN, SICHERUNG_FREMD, _wegwerf_kopie, _heutige_spalten, pruefe_sicherung
 
 
 KOPIEN_BEHALTEN = 5                                        # so viele Kopien je Art (vor Wiederherstellen, Startwerten, Sync) bleiben im Ordner „sicherung“
 VOR_WIEDERHERSTELLUNG = "vor-wiederherstellung-"
+SQLITE_VOLL = "disk is full"                               # Teil der SQLite-Meldung „database or disk is full“
 
 
 class SicherungTeil:
     """Sicherung und Wiederherstellen (Teil von Db; nutzt self.lock, self._c, self.pfad, self._schema, self.saetze, self._geaendert)."""
 
     def _kopieren(self, von: str, nach: str) -> None:
-        """Konsistente Kopie der Datenbank „von“ nach „nach“ mit dem SQLite-Backup; „nach“ ist unter POSIX nur für den Besitzer (nur_besitzer)."""
+        """Konsistente Kopie der Datenbank „von“ nach „nach“ mit dem SQLite-Backup; „nach“ ist unter POSIX nur für den Besitzer (nur_besitzer).
+        Fehler: OSError mit ENOSPC bei vollem Speicher."""
         with self.lock:
             with contextlib.closing(sqlite3.connect(von)) as a, contextlib.closing(sqlite3.connect(nach)) as b:   # scheitert das zweite Öffnen, schließt das erste trotzdem
                 nur_besitzer(nach)                             # vor dem Kopieren: SQLite legt die Datei mit der umask an (Server-App: 0644)
-                a.backup(b)
+                try:
+                    a.backup(b)
+                except sqlite3.OperationalError as e:
+                    if SQLITE_VOLL in str(e):              # sqlite3 meldet vollen Speicher nicht als OSError: so greift die klare Meldung „kein Speicherplatz“
+                        raise OSError(errno.ENOSPC, str(e)) from e
+                    raise
 
     def _kopie(self, vorsilbe: str) -> str:
         """Kopie der Datenbank als <vorsilbe>-<Zeit>.db im Ordner „sicherung“ neben der Datei (nie eine vorhandene überschrieben); von dieser Art bleiben
@@ -41,7 +50,7 @@ class SicherungTeil:
     def sicherung_bytes(self) -> bytes:
         """Konsistente Kopie der Datenbank (für den Download). Räumt vorher den Papierkorb auf (papierkorb_aufraeumen)."""
         self.papierkorb_aufraeumen()
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:
             ziel = os.path.join(t, "k.db")
             self._kopieren(self.pfad, ziel)
             with open(ziel, "rb") as f:
@@ -53,7 +62,7 @@ class SicherungTeil:
         nur vorher gab, als gelöscht) bekommt eine neue eigene Fassung über allem Bekannten, damit das Synchronisieren ihn an die anderen Geräte gibt,
         statt ihren älteren Stand zurückzuholen. Nicht für Werkseinstellungen: sonst gingen Löschmarken für alles hinaus.
         Rückgabe {"tage", "davor", "uhr_beendet"}: Beginn einer Uhr, die vor dem Ersetzen lief (ISO, sonst ""; _laufende_uhr)."""
-        with tempfile.TemporaryDirectory() as t:              # geprüft und eingespielt wird dieselbe Kopie: die Quelle kann sich dazwischen nicht ändern
+        with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:              # geprüft und eingespielt wird dieselbe Kopie: die Quelle kann sich dazwischen nicht ändern
             kopie = os.path.join(t, "pruefung.db")
             _wegwerf_kopie(quelle, kopie)
             pruefe_sicherung(kopie)
@@ -63,34 +72,34 @@ class SicherungTeil:
     def sicherung_pruefen(quelle: str) -> None:
         """Prüft die Sicherung „quelle“ wie wiederherstellen (Wegwerf-Kopie, pruefe_sicherung), ersetzt aber nichts: Die Oberfläche fragt erst danach
         „Alles ersetzen?“. Fehler: konfig.Meldung bei einer fremden, beschädigten oder zu großen Datei."""
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(dir=wegwerf_ordner()) as t:
             kopie = os.path.join(t, "pruefung.db")
             _wegwerf_kopie(quelle, kopie)
             pruefe_sicherung(kopie)
 
     def _einspielen(self, quelle: str, ordner: str, neuester_stand: bool = False, probe: bool = False) -> dict:
         """Die geprüfte Datei „quelle“ als Datenbestand übernehmen (siehe wiederherstellen); der Stand davor kommt nach „ordner“.
+        Umgestellt und neu gestempelt wird „quelle“ selbst (eine Wegwerf-Kopie), erst dann ersetzt eine einzige Kopie den Bestand: Endet der Prozess
+        mittendrin, ist der Bestand ganz der alte oder ganz der neue. Ein eingespielter Stand ohne neue Fassungen verlöre beim nächsten Sync.
         probe: Einspielen in die Wegwerf-Datenbank der Wiederherstell-Probe; dann schreibt es nichts ins Log (das meldet der Aufrufer)."""
         os.makedirs(ordner, mode=SICHERUNG_ORDNER_RECHTE, exist_ok=True)
-        davor = _neue_datei(ordner, f"{VOR_WIEDERHERSTELLUNG}{datetime.now():%Y-%m-%d_%H%M%S}")
         with self.lock:
             zaehler, soll = self._hoechster_zaehler(), _heutige_spalten()
             vorher = self._fassungen() if neuester_stand else None
             uhr = self._laufende_uhr()
-            self._kopieren(self.pfad, davor)
-            self._kopieren(quelle, self.pfad)
+            neu = copy.copy(self)                            # dasselbe Gerät mit derselben Uhr, aber auf der Datei „quelle“
+            neu.pfad, neu._cache = quelle, {}
             try:
-                n = self._eingespielt_umstellen(zaehler, soll)
+                n = neu._eingespielt_umstellen(zaehler, soll)
                 if vorher is not None:
-                    self._neu_stempeln(vorher)
-            except Exception as e:                           # Umstellung gescheitert (z. B. Spaltenname mit gekipptem Bit): sonst bliebe die kaputte Datei der Bestand
+                    neu._neu_stempeln(vorher)
+            except Exception as e:                           # Umstellung gescheitert (z. B. Spaltenname mit gekipptem Bit): der Bestand ist noch unberührt
                 if not probe:                                # sonst klänge die Probe wie ein abgelehntes echtes Wiederherstellen
                     print(f"Wiederherstellen abgelehnt: {protokoll.fehler_text(e)}", flush=True)
-                self._kopieren(davor, self.pfad)
-                os.remove(davor)                             # gleich dem Bestand: ein abgelehntes Einspielen hinterlässt keinen Stand davor
-                self._schema(sichern=False)
-                self._geaendert()
                 raise konfig.Meldung(SICHERUNG_FREMD)
+            davor = _neue_datei(ordner, f"{VOR_WIEDERHERSTELLUNG}{datetime.now():%Y-%m-%d_%H%M%S}")
+            self._kopieren(self.pfad, davor)
+            self._kopieren(quelle, self.pfad)
             self._rueckgaengig = None                        # sonst schriebe ein offenes Rückgängig alte Tage in den eingespielten Bestand (Fund F20)
             self._geaendert()
         alte_kopien_loeschen(ordner, VOR_WIEDERHERSTELLUNG, davor)

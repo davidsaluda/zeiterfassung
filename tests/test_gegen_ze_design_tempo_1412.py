@@ -34,7 +34,9 @@ WARTEZEIT = 120
 # 16.12.2026 (Notiz Heute): lange Anmerkung im Knopf der Karte Heute endet gewollt mit Punkten
 NEUE_AUSNAHMEN = ('  [/^start\\/heute-notiz-gespeichert abgeschnitten: span „Zahnarzt /, "Lange Anmerkung im Knopf der Karte Heute endet gewollt einzeilig mit Punkten (sonst sprengte sie die Karte); ganz steht sie im Namen für den Screenreader und im Feld nach einem Tipp"],',
                   # 16.12.2026 (Sichtung): Programmfehler beim Zeichnen geht mit Absicht in die Konsole (Zustand tag/fehler-zeichnen)
-                  '  [/^tag\\/fehler-zeichnen\\S* konsole: TypeError: Prüffehler beim Zeichnen/, "Der Zustand erzwingt einen Programmfehler beim Zeichnen; die Fehlerseite schreibt die technische Meldung mit Absicht in die Konsole statt auf die Seite (grundlage.seitenFehlerText)"],',)
+                  '  [/^tag\\/fehler-zeichnen\\S* konsole: TypeError: Prüffehler beim Zeichnen/, "Der Zustand erzwingt einen Programmfehler beim Zeichnen; die Fehlerseite schreibt die technische Meldung mit Absicht in die Konsole statt auf die Seite (grundlage.seitenFehlerText)"],',
+                  # 27.12.2026 (Durchgang 10): Die Rückfrage beim Speichern eines inzwischen geänderten Tages beruht auf einer gewollten 409
+                  '  [/^tag\\/blatt-aenderung-rueckfrage[ -].*konsole: Failed to load resource: the server responded with a status of 409 /, "Gewollte Ablehnung 409 (Kennung tag_geaendert) beim Speichern eines inzwischen geänderten Tages: Der Browser meldet jede Antwort ab 400 so, die Rückfrage im Blatt ist die Behandlung"],',)
 
 
 def _git():

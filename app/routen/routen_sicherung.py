@@ -15,7 +15,7 @@ from routen import anschluesse
 from daten import konfig
 from kern import eintraege_pruefen
 from routen import kopplung
-from daten import sicherung
+from daten import protokoll, sicherung
 from daten.db import Db, letzte_probe, nacht_fehler, sicherung_liste, sicherung_stand
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _text, base64_lesen, plattform
 
@@ -89,7 +89,7 @@ class SicherungRouten:
         if not nur_pruefen and b.get("bestaetigt") is not True:
             raise Fehler("Bitte bestätigen: Wiederherstellen ersetzt alle Einträge und Einstellungen")
         ordner = os.path.join(self.daten_ordner, "sicherung")
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory(dir=sicherung.wegwerf_ordner()) as t:
             if b.get("datei"):
                 name = str(b["datei"])
                 if name not in {s["name"] for s in sicherung_liste(ordner)}:       # nur Namen aus der Liste, nie ein Pfad
@@ -98,7 +98,7 @@ class SicherungRouten:
             else:
                 roh = base64_lesen(b.get("daten"), "daten")
                 if not roh:
-                    raise Fehler("Keine Datei gewählt")
+                    raise Fehler("Keine Datei gewählt" if b.get("daten") is None else "Die Datei ist leer")
                 quelle = os.path.join(t, "hochgeladen.db")
                 with open(quelle, "wb") as f:
                     f.write(roh)
@@ -137,7 +137,7 @@ class SicherungRouten:
                 anschluesse.freigabe_schalten(self.__class__, False)
                 anschluesse.oberflaeche_schalten(self.__class__, self.daten_ordner, False)
                 sicherung.geraet_zuruecksetzen(self.daten_ordner)    # leert auch die Merklisten des Syncs und schaltet sein Modul wieder an
-                with tempfile.TemporaryDirectory() as t:         # zuletzt: Scheitert ein Schritt davor, sind die Einträge noch da
+                with tempfile.TemporaryDirectory(dir=sicherung.wegwerf_ordner()) as t:         # zuletzt: Scheitert ein Schritt davor, sind die Einträge noch da
                     leer = os.path.join(t, "leer.db")
                     Db(leer)                                     # legt die leere Datenbank an (keine offene Verbindung)
                     r = self.db.wiederherstellen(leer, os.path.join(self.daten_ordner, "sicherung"))
@@ -192,8 +192,9 @@ class SicherungRouten:
                 return {"ok": True, **r}
             else:
                 raise Fehler("Nicht gefunden", 404)
-        except OSError:                                       # Ziel nicht lesbar: klare Meldung statt „Datenbank nicht schreibbar“
-            raise Fehler(sicherung.ZIEL_WEG, 503)
+        except OSError as e:                                  # Ziel nicht lesbar: klare Meldung statt „Datenbank nicht schreibbar“
+            protokoll.melden(f"sicherung {type(e).__name__}", f"Handysicherung {p}: {protokoll.fehler_text(e)}")
+            raise Fehler(sicherung.ziel_fehler(e), 503)
         except konfig.Meldung as e:                           # SicherungFehler und Meldungen aus der Prüfung der Datenbank; andere ValueError: allgemeine Meldung (server)
             raise Fehler(str(e))
         return {"ok": True, "plattform": plattform(), **sicherung.stand(ordner, ziel)}
@@ -205,5 +206,6 @@ class SicherungRouten:
             if demo_an or ziel is None or name not in ziel.namen():
                 raise Fehler("Nicht gefunden", 404)
             self._senden(200, ziel.lesen(name), "application/octet-stream", {"Content-Disposition": f'attachment; filename="{name}"'})
-        except OSError:
-            raise Fehler(sicherung.ZIEL_WEG, 503)
+        except OSError as e:
+            protokoll.melden(f"sicherung {type(e).__name__}", f"Sicherungsdatei lesen: {protokoll.fehler_text(e)}")
+            raise Fehler(sicherung.ziel_fehler(e), 503)

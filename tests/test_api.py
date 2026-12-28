@@ -407,7 +407,8 @@ class T(unittest.TestCase):
         text = webtext.lesen("app.js")
         self.assertIn('const stempelKnopf = d => d && d.laeuft ? `${STEMPEL_GEHEN} (${jetztZeit()})` : pauseHeute() ? STEMPEL_WEITER : STEMPEL_KOMMEN;', text)   # „Weiter“ nach einer Pause (25.11.2026), Uhrzeit von jetzt (29.11.2026)
         self.assertIn('${esc(stempelKnopf(st))}</button>', text)                  # Knopf der Übersicht kommt aus dem Zustand
-        self.assertIn('if (tagGeaendert || STEMPEL_NEU_ZEICHNEN.includes(seitenName())) zeigen();', text)
+        self.assertIn('if (tagGeaendert) zeigen().then(tagSpalteAuffrischen);', text)
+        self.assertIn('else if (STEMPEL_NEU_ZEICHNEN.includes(seitenName())) zeigen();', text)
         blatt = webtext.block(text, "function stempelBlatt()")
         self.assertEqual(blatt.count("stempelUebernehmen("), 2)                   # Kommen, Verwerfen
         self.assertIn("gehenSenden(", blatt)                                      # Gehen: gemeinsam mit „Gehen vergessen?“
@@ -446,7 +447,7 @@ class ProfilWahlBeimErstenStart(unittest.TestCase):
         k = self.js("GET", "/api/konfig")[1]
         self.assertEqual(k["werte"], {**werte, "zutun_sicherung_tage": server.konfig.sicherung_tage(werte),                 # die Oberfläche bekommt die wirksame Zahl statt der 0
                                       server.konfig.SICHERUNG_ROT_FELD: server.konfig.sicherung_rot_tage(werte)})   # und die Rot-Grenze fürs Band
-        self.assertEqual(k["standard"], werte)                                                 # „Voreinstellung laden“ folgt der Wahl
+        self.assertEqual(k["standard"], {**werte, "zutun_sicherung_tage": server.konfig.sicherung_tage(werte)})   # „Voreinstellung laden“ folgt der Wahl, mit der wirksamen Zahl
         self.assertEqual(len(k["versionen"]), 1)                                               # leere App: gilt für alle Tage
         server.konfig.laden(self.db)
         self.assertEqual(server.konfig.CFG, werte)                                             # gespeichert

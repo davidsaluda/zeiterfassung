@@ -2,7 +2,7 @@
 """Gegentests zum Auftrag „Bausteine aktualisieren“ (09.12.2026, Plan T8), unabhängig vom Bau nur aus Auftrag und Repo geschrieben.
 
 Auftrag: sqlite-web und sqlite-windows 3.54.1 -> 3.55.0, python-windows 3.15.2 -> 3.15.3, node 26.14.0 -> 26.15.0 (nur Prüfwerkzeug);
-openssl-android wartet auf Chaquopy und bleibt. Quellen nur von den offiziellen Adressen aus versionen.json, Summen geprüft; SQLite der
+openssl-android (seit 26.12.2026 3.5.10, nicht mehr aus Chaquopy; die zwei CVEs sind im eigenen Bau behoben). Quellen nur von den offiziellen Adressen aus versionen.json, Summen geprüft; SQLite der
 Web-App heißt eigenen Pyodide-Kern neu bauen (EIGENER_KERN, KERN_SUMMEN, dazu der Patch mit Archiv-Adresse und SHA3-256).
 
 Der Test liest die Bauwerkzeuge nur als Text (kein Import, kein Bau, kein Netz). Grenzfälle Jahreswechsel, Schaltjahr, Feiertage, Teilzeit,
@@ -21,7 +21,7 @@ WURZEL = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, WURZEL)
 
 ZIEL = {"sqlite-web": "3.55.0", "sqlite-windows": "3.55.0", "python-windows": "3.15.3", "node": "26.15.0"}
-OPENSSL_ANDROID = "3.5.9"
+OPENSSL_ANDROID = "3.5.10"       # seit 26.12.2026 fest aus cpython-android-source-deps statt aus Chaquopy (Auftrag OpenSSL Android)
 # Werkzeuge, deren Anheben eine Installation am Bau-Rechner braucht; die Ausnahme beschließt die Leitung, nicht das Bau-Team.
 NUR_INSTALLATION = ("python-windows", "node")
 INSTALLATION_OFFEN = "python-windows 3.15.3 und node 26.15.0 brauchen die Installation am Bau-Rechner (Entscheidung der Leitung offen)"
@@ -90,11 +90,14 @@ class Zielversionen(unittest.TestCase):
         """Python und Node stehen auf der Zielversion; nach der Installation den Skip entfernen."""
         self._zielversionen(NUR_INSTALLATION)
 
-    def test_openssl_android_wartet_weiter(self):
+    def test_openssl_android_eigener_bau_schliesst_die_cves(self):
+        """3.5.10 aus der Ablage, nicht mehr von Chaquopy mitgeliefert; „eigener_bau“ nennt die zwei CVEs (behoben in 3.5.11), die der eigene Bau
+        schon enthält; nichts steht mehr auf der Warteliste."""
         eintrag = _baustein("openssl-android")
         self.assertEqual(eintrag["version"], OPENSSL_ANDROID)
-        self.assertIn("wartet", eintrag)
-        self.assertEqual(eintrag.get("mitgeliefert_von"), "Chaquopy")
+        self.assertNotIn("wartet", eintrag)
+        self.assertEqual(eintrag["eigener_bau"]["behoben"], ["CVE-2026-120664", "CVE-2026-95690"])
+        self.assertNotIn("mitgeliefert_von", eintrag)
 
     def test_quellen_bleiben_offiziell(self):
         erwartet = {"sqlite-web": "www.sqlite.org", "sqlite-windows": "www.sqlite.org", "python-windows": "www.python.org",

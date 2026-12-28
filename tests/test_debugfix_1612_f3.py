@@ -135,7 +135,7 @@ class StartwerteKarteVorschlag(unittest.TestCase):
         """HTML von startwerteKarte(s)."""
         js = lesen("seiten/einstellungen_person.js")
         prog = "\n".join([
-            "const esc = s => String(s); const md = () => ''; const einOrt = () => ''; const datumZuIso = () => '2026-12-16';",
+            "const esc = s => String(s); const md = () => ''; const einOrt = () => ''; const datumZuIso = () => '2026-12-16'; const zeitHeuteIso = () => '2026-12-16';",
             *[z for z in js.splitlines() if z.startswith(("const startwertFeld ", "const STARTWERTE_FRUEHESTENS "))], block(js, "function startwerteKarte("),
             f"console.log(JSON.stringify(startwerteKarte({json.dumps(s)})));"])
         return node_json(prog)

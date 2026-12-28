@@ -262,7 +262,7 @@ class Oberflaeche(MitStand):
         m = json.loads(json.dumps(bericht.monat(self.db, 2026, 11)))
         r = oberflaeche(f"""globalThis.getComputedStyle = () => __leer();
           blatt = html => baue(html, BODY.querySelector("#blatt-inh"));   // Blatt ohne Sperre und Beschriften: das Ersatz-DOM kennt weder TreeWalker noch children
-          baue('<div id="blatt"><div id="blatt-inh"></div></div>', BODY); window.monatDaten = {json.dumps(m)};
+          baue('<div id="blatt"><div id="blatt-inh"></div></div>', BODY); document.body.setAttribute("data-seite", "monat"); window.monatDaten = {json.dumps(m)};
           await tagBearbeiten('{SAMSTAG.isoformat()}');
           return {{fehler: BODY.querySelectorAll('#blatt-inh .fehler').map(text),
                    arten: BODY.querySelectorAll('#e-art option').map(o => o.attrs.value),

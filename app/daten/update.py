@@ -240,9 +240,10 @@ def _fragen(daten: str, heute: date, anfrage):
 
 
 def hinweis(g: dict):
-    """Die neuere Version („JJJJMMTT.HHMM“), wenn die Prüfung an ist und GitHub eine neuere als diese App gemeldet hat, sonst None."""
+    """Die neuere Version („JJJJMMTT.HHMM“), wenn die Prüfung an ist und GitHub eine neuere gemeldet hat, die nicht schon installiert oder
+    abgelehnt ist (_neuer, wie der Knopf), sonst None."""
     neueste = g.get("update_neueste") or ""
-    return neueste if g.get("update_pruefen", True) and VERSION_FORM.fullmatch(neueste) and neueste > eigene() else None
+    return neueste if g.get("update_pruefen", True) and _neuer(neueste, g) else None
 
 
 def schalten(daten: str, an) -> dict:

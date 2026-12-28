@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Startbildschirm-Widget (Widget.java): kein regelmäßiger Takt (updatePeriodMillis 0); die Minute läuft nur, solange die Uhr läuft.
-     minHeight 130dp: Polster 24, Stand 30, „Soll um“ 19, Abstand 8, Knöpfe 48 (vorher ohne „Soll um“ 110dp). -->
+     minHeight 130dp: Polster 24, Stand 30, Abstand 8, Knöpfe 48, Fußzeile 20 (Kopfzeile 18 kommt erst darüber, Widget.ansicht). -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
     android:minHeight="130dp"

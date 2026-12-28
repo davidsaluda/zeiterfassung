@@ -3,6 +3,7 @@
 
 Was sich nur im Browser zeigt (Kontrastmodus, Ansagen, Fokus), misst die Design-Prüfung; hier steht, dass die Bausteine dafür im Code sind."""
 import os
+import re
 import sys
 import unittest
 
@@ -36,6 +37,11 @@ class Kontrastmodus(unittest.TestCase):
         for teil in ("[aria-pressed=true]", "[aria-selected=true]", "[aria-current=page]", ":focus-visible"):
             self.assertIn(teil, self.block)
 
+    def test_fokus_auf_gewaehltem_sichtbar(self):
+        """Gewählt (2 px Highlight innen) und fokussiert (3 px Highlight innen) unterschied nur 1 px (Befund 24.12.2026, untere Leiste am Handy):
+        Mit Fokus füllt sich ein gewählter Eintrag. Gemessen in SONDER_LAUF (Kombination hochkontrast)."""
+        self.assertIn(":is(.on,.gew,[aria-pressed=true],[aria-selected=true],[aria-current=page]):focus-visible{--fokus-farbe:CanvasText;forced-color-adjust:none;background:Highlight!important;color:HighlightText!important}", self.block)
+
     def test_knoepfe_ohne_rand_bekommen_umriss(self):
         self.assertRegex(self.block, r"button:not\(.*?\)\{outline:1pxsolidButtonText")
 
@@ -57,7 +63,7 @@ class Tastatur(unittest.TestCase):
         self.assertEqual(banner.count('<button type="button"'), 2)
         self.assertEqual(banner.count("aria-label="), 2)
         self.assertNotIn('"role", "button"', banner)
-        pause = js[js.index("function pauseBand("):js.index("weiterMachen;", js.index("function pauseBand("))]   # Band der Pause (25.11.2026): ebenso
+        pause = js[js.index("function pauseBand("):js.index("weiterMachen)", js.index("function pauseBand("))]   # Band der Pause (25.11.2026): ebenso
         self.assertEqual((pause.count('<button type="button"'), pause.count("aria-label=")), (2, 2))
 
     def test_jahreszahl_ohne_eigenen_klick(self):
@@ -74,6 +80,15 @@ class Blatt(unittest.TestCase):
     def test_meldungen_nicht_gesperrt(self):
         self.assertRegex(self.js, r'BLATT_FREI = \["blatt", "toast", "rueck"\]')
         self.assertIn("BLATT_FREI.includes(k.id)", funktion(self.js, "blattSperre"))
+
+    def test_absturzmeldung_bleibt_gesperrt(self):
+        """Schließt sich ein Blatt hinter der offenen Absturzmeldung, bleibt die Seite gesperrt; blatt.js und start.js nennen die Klasse der Tafel gleich."""
+        self.assertIn("TAFEL_FEHLER", funktion(self.js, "blattSperre"))
+        klasse = lambda text: re.search(r'const TAFEL_FEHLER = "(\w+)"', text)
+        mobil = open(os.path.join(HIER, "..", "mobil", "web", "start.js"), encoding="utf-8").read()
+        self.assertTrue(klasse(self.js) and klasse(mobil), "Konstante TAFEL_FEHLER fehlt in blatt.js oder start.js")
+        self.assertEqual(klasse(self.js).group(1), klasse(mobil).group(1))
+        self.assertIn("classList.add(TAFEL_FEHLER)", mobil)
 
     def test_menue_mit_schliessen(self):
         menue = funktion(self.js, "menueBlatt")

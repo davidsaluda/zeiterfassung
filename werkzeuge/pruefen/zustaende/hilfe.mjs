@@ -117,6 +117,10 @@ export const DEMO = [
   // Fix-Release 17.12.: „Wozu dient die Notiz?“ offen (wo schreiben, wo sie steht, als Listen)
   ["hilfe/notiz", "hilfe", `${OFFEN("notiz")}
     if (d.querySelectorAll("ul > li").length < 8) throw new Error("Orte der Notiz nicht als Liste"); d.scrollIntoView({block: "start"});`],
+  // Durchgang 6 Web, Nacharbeit: Modul Hilfe aus, die Fußzeile beginnt nicht mit einem Strich vor „Tastenkürzel“
+  ["hilfe/fusszeile-ohne-hilfe", "hilfe", `document.body.dataset.ohne = "hilfe"; await __ruhig();
+    const k = document.querySelector(".fuss-kuerzel .fuss-strich"); if (k && k.offsetParent) throw new Error("Strich vor Tastenkürzel trotz abgeschaltetem Modul Hilfe sichtbar");
+    if (/^\\s*·/.test(document.querySelector("footer.fuss").innerText)) throw new Error("Fußzeile beginnt mit einem Strich");`],
 ];
 // Sonder-Kombinationen (Glas aus, Bewegung, Druck, Kontrast): eine Messung dieser Seite je Kombination (gemeinsam.mjs)
 export const SONDER = [SONDER_ZUSTAND("hilfe")];

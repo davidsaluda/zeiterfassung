@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * Benachrichtigung „Gehen vergessen?“ (Debugging 29.11.2026): Läuft die Stempeluhr nach dem Ende der Regelarbeitszeit, erinnert die App daran, auch wenn
  * sie geschlossen ist. Die Regel rechnet allein die Seite (stempeluhr.js erinnerungMelden, wie die Rückfrage der Web-App); die Hülle plant nur den
- * gemeldeten Zeitpunkt (wecken, ohne Recht für exakte Alarme) und zeigt feste Texte aus strings.xml. Netz nur im kalten Prozess, zu den eigenen Sync-Zielen (vor_erinnerung).
+ * gemeldeten Zeitpunkt (genau mit dem Recht für exakte Alarme, sonst wie bisher ungenau) und zeigt feste Texte aus strings.xml. Netz nur im kalten Prozess, zu den eigenen Sync-Zielen (vor_erinnerung).
  * Je Zeitpunkt zeigt sie einmal (GEZEIGT): Nach Neustart des Geräts oder neuer Version plant sie einen noch nicht gezeigten Zeitpunkt von heute neu,
  * und ein später erteiltes Recht holt eine fällige Erinnerung nach.
  */
@@ -98,7 +98,9 @@ public class Erinnerung extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         String aktion = i.getAction();
-        if (Intent.ACTION_BOOT_COMPLETED.equals(aktion) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(aktion)) {
+        if (AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(aktion)) {
+            neuPlanen(c);                                 // Recht erteilt: GENAU ersetzt das Fenster sofort (Entzug beendet die App und löscht alle Alarme; der nächste Start plant neu)
+        } else if (Intent.ACTION_BOOT_COMPLETED.equals(aktion) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(aktion)) {
             neuPlanen(c);
             Uhrmeldung.zeichnen(c);                       // Neustart und neue Version nehmen Benachrichtigungen weg; die Uhr läuft laut letztem Stand weiter
         } else if (aktion == null && geplanterZeitpunkt(c) > 0 && gezeigt(c) != geplanterZeitpunkt(c) && Widget.beginn(c) > 0 && Widget.ort(c) >= 0) {
@@ -166,16 +168,26 @@ public class Erinnerung extends BroadcastReceiver {
     }
 
     /** Stellt die Erinnerung auf den Zeitpunkt z (30.11.2026; vorher nur setAndAllowWhileIdle, das bis zu einer Stunde später kam).
-     *  GENAU: exakt, wo es ohne Recht geht (bis Android 11) oder das Recht schon besteht (sonst SecurityException), sonst im Fenster FENSTER_MS.
-     *  Das Fenster ruht im Tiefschlaf (Doze), darum zusätzlich RUHE, ungenau, aber auch dann. Der spätere der beiden zeigt nichts (GEZEIGT, onReceive). */
+     *  GENAU: exakt, wo es ohne Recht geht (bis Android 11) oder das Recht SCHEDULE_EXACT_ALARM besteht (27.12.2026; wird es zwischen Abfrage und Stellen
+     *  entzogen, fängt der Rückfall die SecurityException), sonst im Fenster FENSTER_MS.
+     *  Das Fenster ruht im Tiefschlaf (Doze), darum zusätzlich RUHE, ungenau, aber auch dann. Der spätere der beiden zeigt nichts (GEZEIGT, onReceive).
+     *  RUHE steht zuerst, damit er auch bleibt, wenn das Stellen des genauen Alarms scheitert. */
     private static void wecken(Context c, long z) {
         AlarmManager a = c.getSystemService(AlarmManager.class);
-        if (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms()) {
-            a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, z, alarm(c, GENAU));
-        } else {
-            a.setWindow(AlarmManager.RTC_WAKEUP, z, FENSTER_MS, alarm(c, GENAU));
-        }
         a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, z, alarm(c, RUHE));
+        if (Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms()) {
+            try {
+                a.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, z, alarm(c, GENAU));
+                return;
+            } catch (SecurityException e) {              // Recht zwischen Abfrage und Stellen entzogen: Fenster wie ohne Recht
+            }
+        }
+        a.setWindow(AlarmManager.RTC_WAKEUP, z, FENSTER_MS, alarm(c, GENAU));
+    }
+
+    /** Fehlt das Recht für genaue Alarme (nur ab Android 12 gibt es die Frage; davor immer false)? Die Oberfläche zeigt dann den Hinweis in den Einstellungen. */
+    static boolean genauFehlt(Context c) {
+        return Build.VERSION.SDK_INT >= 31 && !c.getSystemService(AlarmManager.class).canScheduleExactAlarms();
     }
 
     /** Ein Alarm der Erinnerung (kennung GENAU oder RUHE): unveränderlich, ohne Action, nur an diesen Empfänger. */
@@ -199,8 +211,8 @@ public class Erinnerung extends BroadcastReceiver {
         }
         int[] orte = {R.string.kurzbefehl_kommen_ho_kurz, R.string.kurzbefehl_kommen_dst_kurz};      // gleiche Folge wie Widget.ORTE
         long ende = geplanterZeitpunkt(c) - MINUTE_MS;
-        String text = c.getString(R.string.erinnerung_text, Widget.seit(Widget.beginn(c)), c.getString(orte[Widget.ort(c)]),
-                new SimpleDateFormat("HH:mm", Locale.GERMANY).format(new Date(ende)));
+        String text = c.getString(R.string.erinnerung_text, Widget.seit(c, Widget.beginn(c)), c.getString(orte[Widget.ort(c)]),
+                Widget.format(c, "HH:mm").format(new Date(ende)));
         // wie das App-Symbol (MAIN/LAUNCHER): eine offene App kommt nach vorn, statt eine zweite Activity zu stapeln
         Intent app = new Intent(c, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         Notification.Builder b = android.os.Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, kanal(c, m)) : new Notification.Builder(c);

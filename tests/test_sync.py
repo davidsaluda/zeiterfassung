@@ -556,8 +556,9 @@ class Eingang(Geraete):
         Format 8 seit 25.11.2026: Einträge je Tag (eintraege_<Datum>); Release 20261125.0025 schreibt Format 7.
         Format 9 seit 29.11.2026: Regel elternzeit_kuerzen (Kürzung bei Elternzeit).
         Format 10 seit 01.12.2026: ignorierte Befunde von „Daten prüfen“ (pruefen_ignoriert_<Schlüssel>).
-        Format 11 seit 02.12.2026: Pause von Hand ausdrücklich 0 je Eintrag (regeln.PAUSE_AUS). Format 12 seit 09.12.2026: Dienstbefreiung."""
-        self.assertEqual(sync.FORMAT, 13)                              # seit 16.12.2026 (laufende Stempeluhr)
+        Format 11 seit 02.12.2026: Pause von Hand ausdrücklich 0 je Eintrag (regeln.PAUSE_AUS). Format 12 seit 09.12.2026: Dienstbefreiung.
+        Format 13 seit 16.12.2026: laufende Stempeluhr. Format 14 seit 26.12.2026: Urlaubsanspruch nach Regel (leer); nur eine Datei mit so einem Jahr trägt es."""
+        self.assertEqual((sync.FORMAT, sync.FORMAT_OHNE_LEEREN_ANSPRUCH), (14, 13))
         self.assertEqual(json.loads(sync.paket(self.a))["format"], 13)
         for alt in (2, 3, 4, 5, 6, 7, 8):                                                    # Format 1 bis 3 bleiben lesbar
             self.assertEqual(sync.paket_lesen(self.datei(self.satz())), sync.paket_lesen(self.datei(self.satz(), format=alt)))
@@ -971,6 +972,7 @@ class GrundregelnNurFuerNeueDatenbank(Geraete):
         del konfig.PROFILE_FEST["Firma"]
         konfig.aendern({"wochenstunden": 30}, "rueckwirkend")
         konfig.speichern(self.a)
+        konfig.laden(self.b)                                                  # b läuft in einem eigenen Prozess: seine Regeln, nicht die von a
         konfig.profil_waehlen(self.b, BUERO_HOMEOFFICE)
         self.assertIsNone(self.b.meta_lesen("konfig"))
         self.holen(self.b, self.a)
@@ -1535,7 +1537,7 @@ class ZweiDurchgaenge(unittest.TestCase):
         self.b.tag_setzen(MO, 480, 0, "", "")
         sync.synchronisieren(self.b, self.ob, self.ziel, PASSWORT)
         c.tag_setzen(DI, 0, 480, "", "")
-        with mock.patch.object(sync, "FORMAT", sync.FORMAT + 1):
+        with mock.patch.multiple(sync, FORMAT=sync.FORMAT + 1, FORMAT_OHNE_LEEREN_ANSPRUCH=sync.FORMAT + 1):
             sync.synchronisieren(c, oc, self.ziel, PASSWORT)
         r = sync.synchronisieren(self.a, self.oa, self.ziel, PASSWORT)
         self.assertEqual((r["ok"], r["fehler"], r["uebernommen"]), (False, sync.ZU_NEU, 0))
@@ -1726,3 +1728,31 @@ class FormatInDerDoku(unittest.TestCase):
         """Die Weitergabe-Doku erklärt die Art Dienstbefreiung (ganzer Tag und stundenweise)."""
         with open(os.path.join(self.WURZEL, self.WEITERGABE), encoding="utf-8") as f:
             self.assertIn("Dienstbefreiung gibt es als ganzen Tag", f.read())
+
+
+class KonfliktTexteAusblendenUndTagesfelder(unittest.TestCase):
+    """Konfliktliste: Ausblenden-Einträge und Tagesfelder haben eigene lesbare Texte (Lesefund 27.12.2026)."""
+    TAG = {"ho": 450, "dst": 0, "art": "", "notiz": "", "konto": 0, "attest": "", "freigabe": 0, "kommen": -1, "gehen": -1, "pause": 0, "befreit": 0}
+
+    def test_titel_ausblenden_nicht_familientage(self):
+        """zutun_aus_, zutun_spaeter_ und pruefen_ignoriert_ fallen nicht auf „Familientage“ zurück."""
+        for k in ("zutun_aus_abc-1", "zutun_spaeter_abc-1", "pruefen_ignoriert_" + "ab" * 8):
+            with self.subTest(k=k):
+                self.assertNotIn("Familientage", sync.titel("meta", k))
+
+    def test_inhalt_ausblenden_lesbar(self):
+        """Ausblenden zeigt Wort und deutsches Datum; ein unlesbares Datum bleibt roh."""
+        self.assertEqual(sync.inhalt_text("meta", "zutun_aus_abc-1", {"v": "1"}), "Nicht mehr zeigen")
+        self.assertEqual(sync.inhalt_text("meta", "zutun_spaeter_abc-1", {"v": "2026-12-30"}), "später ab 30.12.2026")
+        self.assertEqual(sync.inhalt_text("meta", "zutun_spaeter_abc-1", {"v": "kaputt"}), "später ab kaputt")
+        self.assertEqual(sync.inhalt_text("meta", "pruefen_ignoriert_" + "ab" * 8, {"v": "1"}), "ignoriert")
+
+    def test_inhalt_tag_zeigt_abweichende_felder(self):
+        """Freigabe, Uhrzeiten, Pause und Attest machen die Zeilen „hier“ und „dort“ unterscheidbar."""
+        grund = sync.inhalt_text("tag", "2033-05-02", self.TAG)
+        for feld, wert in (("freigabe", 1), ("kommen", 480), ("pause", 30), ("attest", "2033-05-09")):
+            with self.subTest(feld=feld):
+                anders = sync.inhalt_text("tag", "2033-05-02", {**self.TAG, feld: wert, **({"gehen": 960} if feld == "kommen" else {})})
+                self.assertNotEqual(anders, grund)
+        self.assertEqual(grund, "Homeoffice 07:30")
+        self.assertIn("08:00", sync.inhalt_text("tag", "2033-05-02", {**self.TAG, "kommen": 480, "gehen": 960}))

@@ -339,11 +339,7 @@ class EinstellungenRouten:
             return {"profile": konfig.profile(db), "voreinstellung": vor, "gewaehlt": konfig.gewaehlt(db)}
         g = re.fullmatch(r"/api/konfig/(\d{4}-\d{2}-\d{2})", p)
         if m == "DELETE" and g:
-            try:
-                konfig.loeschen(g[1], db.abschnitte())
-            except konfig.KonfigFehler as e:
-                raise Fehler(str(e))
-            konfig.speichern(db)
+            self._regeln_speichern(db, lambda: konfig.loeschen(g[1], db.abschnitte()))
             return self._konfig_antwort(db)
         return NICHT_ZUSTAENDIG
 
@@ -422,10 +418,13 @@ class EinstellungenRouten:
 
     def _konfig_speichern(self, db, werte: dict, b: dict) -> None:
         """PUT /api/konfig ohne das Modul „Sync“: Feiertage und Regeln prüfen, als neue Version speichern. Fehler 400 mit der Meldung der Regel."""
-        self._konfig_aendern(db, werte, b)
+        self._regeln_speichern(db, lambda: self._konfig_aendern(db, werte, b))
+
+    def _regeln_speichern(self, db, aenderung) -> None:
+        """Ändert die Regeln mit aenderung() und speichert sie (konfig.aendern_und_speichern). Fehler 400 mit der Meldung der Regel."""
         try:
-            konfig.speichern(db)
-        except konfig.KonfigFehler as e:                     # zu umfangreich für die anderen Geräte: verständlich statt „Ungültige Eingabe“
+            konfig.aendern_und_speichern(db, aenderung)
+        except konfig.KonfigFehler as e:                     # auch zu umfangreich für die anderen Geräte: verständlich statt „Ungültige Eingabe“
             raise Fehler(str(e))
 
     def _konfig_aendern(self, db, werte: dict, b: dict) -> None:

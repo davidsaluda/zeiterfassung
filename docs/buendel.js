@@ -10,8 +10,29 @@ const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const dateiNameAmStueck = name => String(name).replace(/(\d)-(?=\d)/g, "$1\u2011");
 const kl = (name, ...args) => `data-klick="${name}"` + (args.length ? ` data-arg="${esc(JSON.stringify(args))}"` : "");
-const heute = new Date();
-function heuteNachziehen(jetzt = new Date()) {
+let ZEIT_VERSATZ = null;
+function versatzMerken(antwort) {
+  if (Number.isFinite(antwort?.versatz_min)) ZEIT_VERSATZ = {min: antwort.versatz_min, wechsel: antwort.versatz_wechsel || null};
+}
+function wanduhrVersatz(jetzt = new Date()) {
+  const v = ZEIT_VERSATZ;
+  return !v ? null : v.wechsel && jetzt.getTime() >= v.wechsel[0] ? v.wechsel[1] : v.min;
+}
+function wanduhr(jetzt = new Date()) {
+  const dienst = wanduhrVersatz(jetzt);
+  const abstand = dienst === null ? 0 : dienst + jetzt.getTimezoneOffset();   // Minuten, um die die Wanduhr des Dienstes vor der des Browsers liegt
+  return abstand ? new Date(jetzt.getTime() + abstand * 60000) : jetzt;
+}
+function wanduhrAbweichung() {
+  const v = wanduhrVersatz();
+  return v === null || v === -new Date().getTimezoneOffset() ? null : v;
+}
+function wandZeitpunkt(text) {
+  const v = wanduhrAbweichung();
+  return v === null ? Date.parse(text) : Date.parse(`${text}${v < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(v) / MINUTEN_JE_STUNDE))}:${pad(Math.abs(v) % MINUTEN_JE_STUNDE)}`);
+}
+const heute = wanduhr();
+function heuteNachziehen(jetzt = wanduhr()) {
   if (jetzt.toDateString() === heute.toDateString()) return false;
   heute.setTime(jetzt.getTime());
   return true;
@@ -58,6 +79,7 @@ window.addEventListener("error", e => fehlerMerken(e.message || FEHLER_SKRIPT));
 window.addEventListener("unhandledrejection", e => { if (!e.reason?.status && !e.reason?.ohneNetz) fehlerMerken(e.reason?.message || FEHLER_SKRIPT); });
 
 const KEINE_VERBINDUNG = "Keine Verbindung zur App. Deine Eingabe ist nicht gespeichert. Bitte die Verbindung prüfen und es noch einmal versuchen.";
+const ANTWORT_UNLESBAR = "Die Antwort der App war unvollständig. Ob deine Eingabe gespeichert wurde, ist unklar. Bitte die Seite neu laden und nachsehen.";   // Schreibzugriff: nie ein stiller Erfolg ohne Beleg
 const KEINE_VERBINDUNG_LADEN = "Keine Verbindung zur App. Die Seite lässt sich gerade nicht laden. Bitte die Verbindung prüfen und es noch einmal versuchen.";   // Lesen: es ging keine Eingabe verloren
 const GELADEN = ((document.querySelector('script[src*="?v="]') || {}).src || "").split("v=")[1] || "";
 let SCHREIBEN_OFFEN = 0;                                                // Schreibzugriffe, deren Antwort noch aussteht
@@ -90,14 +112,18 @@ async function api(methode, pfad, body) {
   if (person) { try { MAIL = mail ? decodeURIComponent(mail) : ""; } catch (e) { MAIL = mail; } }   // jede Antwort, damit eine geänderte oder entfernte Adresse sofort gilt
   const version = r.headers.get("X-Version");
   if (version && GELADEN && version !== GELADEN && !NEUE_VERSION) neueVersionMelden();
-  const d = await r.json().catch(() => ({}));
+  let unlesbar = false;
+  const d = await r.json().catch(() => { unlesbar = true; return {}; });
   if (r.status >= SERVERFEHLER_AB && r.status !== NICHT_BEREIT_STATUS) fehlerMerken(`Serverfehler ${r.status} bei ${methode} ${pfad.split(/[/?]/)[1] || ""}`);   // nie der Text des Dienstes, nur Status und Bereich
   if (!r.ok) {
     eigeneZurueck();
-    const e = new Error(d.fehler || ("Fehler " + r.status)); e.status = r.status; e.kennung = d.kennung;                   // Status für Rückfragen (409 beim Koppeln)
+    const e = new Error(d.fehler || ("Fehler " + r.status)); e.status = r.status; e.kennung = d.kennung; e.stand = d.stand; e.uebernommen = d.uebernommen || 0;                   // Status für Rückfragen (409 beim Koppeln)
     e.anmelden = r.status === 401 && r.headers.get(KOPF_DIENST) === DIENST_ANMELDUNG;               // Anmeldung abgelaufen: die Fehlerseite führt zur Anmeldung
+    if (e.uebernommen) uebernommenZeigen();                                                         // Stand der anderen Geräte ist schon da, nur das Hochladen scheiterte
     throw e;
   }
+  if (unlesbar && schreibt) { eigeneZurueck(); throw new Error(ANTWORT_UNLESBAR); }
+  if (pfad === "/stempel") versatzMerken(d);
   if (methode !== "GET" && !pfad.startsWith("/abgleich")) syncBald();
   if (speichert) { eingabeGespeichert(); EIGENE_AENDERUNG_BIS = Date.now() + EIGENE_GILT_MS; }
   return d;
@@ -219,15 +245,35 @@ const NEUER_STAND_BAND = `<div class="demo-band neuer-stand" role="status"><span
 function eingabeOffen() {
   return blattOffen() || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || "") || !!$("#inhalt").dataset.geaendert;
 }
-function neuerStandHinweis() {
-  const alt = $("#inhalt .ohne-netz"); alt?.remove();
-  if ((alt || $("#inhalt").dataset.geaendert) && !$("#inhalt .neuer-stand")) $("#inhalt").insertAdjacentHTML("afterbegin", NEUER_STAND_BAND);
+function feldAbweichend(f) {
+  if (f.matches(OHNE_MERKER) || f.type === "hidden") return false;
+  if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
+  if (f.tagName === "SELECT") return [...f.options].some(o => o.selected !== o.defaultSelected);
+  return f.value !== (f.dataset.gespeichert ?? f.defaultValue);
 }
+function eingabeAbweichend() {
+  const inhalt = $("#inhalt");
+  return !!inhalt.dataset.geaendert && [...inhalt.querySelectorAll("input, select, textarea")].some(feldAbweichend);
+}
+function neuerStandHinweis() {
+  const imBlatt = blattOffen() && blattStandHinweis();
+  const alt = $("#inhalt .ohne-netz"); alt?.remove();
+  if ((imBlatt || alt || $("#inhalt").dataset.geaendert) && !$("#inhalt .neuer-stand")) $("#inhalt").insertAdjacentHTML("afterbegin", NEUER_STAND_BAND);
+}
+function blattStandHinweis() {
+  const bereich = $("#blatt-inh .blatt-stand");
+  if (blattZuRueck) blattStandGemeldet = true;                          // Rückfrage über einem Blatt: der Satz steht dort, sobald es zurückkommt (frage in blatt.js)
+  if (!bereich) return false;
+  if (!blattStandGemeldet || !bereich.textContent) bereich.innerHTML = BLATT_STAND_TEXT;   // nicht erneut setzen: Screenreader sagen den Bereich sonst bei jedem Sync wieder an
+  blattStandGemeldet = true;
+  return true;
+}
+const regelnHolen = () => api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {});
 function neuZeichnen() {
   seitenCacheLeeren();
-  const regeln = api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {});
+  const regeln = regelnHolen();
   if (["export", "sicherung", "sync"].includes(seitenName())) { regeln.finally(() => navAnpassen()); return; }
-  if (eingabeOffen()) { neuerStandHinweis(); regeln.finally(() => navAnpassen()); return; }
+  if (eingabeOffen()) { const plan = planBlattNachziehen(); plan ? plan.then(neuerStandHinweis) : neuerStandHinweis(); regeln.finally(() => navAnpassen()); return; }   // ein offenes Planen-Blatt rechnet seine Vorschau mit dem neuen Stand
   regeln.finally(() => zeigen(false, true)); return true;
 }
 const uebernommenZeigen = () => { if (modulAn("stempel")) stempelAuffrischen(); return neuZeichnen(); };
@@ -299,10 +345,15 @@ async function beimZurueckkommen(stand = null) {
   seiteAktuellHalten(s);
   if (seitenName() !== "start") zutunZahlLaden();          // Zahl am Symbol; der Live-Stand fragt selbst
 }
+function syncKarteAuffrischen(s) {
+  const box = seitenName() === "sync" && $("#sync-karte"), alt = syncStatusStand;
+  if (!box || karteInArbeit(box) || (alt && alt.letzter?.zeit === s.letzter?.zeit && alt.konflikte.length === s.konflikte.length && alt.geraete_aktiv === s.geraete_aktiv)) return;
+  syncKarte(s);
+}
 async function seiteAktuellHalten(stand = null) {
   if (document.hidden || !modulAn("abgleich")) return;
   try {
-    const s = stand || await api("GET", "/abgleich"); syncSymbol(s);
+    const s = stand || await api("GET", "/abgleich"); syncSymbol(s); syncKarteAuffrischen(s);
     const neu = STAND !== null && s.stand !== STAND, eigene = Date.now() < EIGENE_AENDERUNG_BIS;
     if (s.stand !== STAND) EIGENE_AENDERUNG_BIS = 0;
     if (neu && !eigene && !uebernommenZeigen()) return;                            // auch bei offenem Blatt: „Gehen“ auf einem anderen Gerät löscht die Erinnerung der Android-Hülle; erst als gesehen merken, wenn neu gezeichnet ist
@@ -354,13 +405,15 @@ async function seiteNeuPruefen() { await serverListePruefen(); seiteAktuellHalte
 let STAFFEL = [];
 function wiederholer(aufgabe) {
   let n = 0, zeitgeber = 0;
-  return (fehlgeschlagen, staffel) => {
-    clearTimeout(zeitgeber);
+  const plan = (fehlgeschlagen, staffel) => {
+    clearTimeout(zeitgeber); zeitgeber = 0;
     if (!fehlgeschlagen) { n = 0; return; }
-    if (n < staffel.length) zeitgeber = setTimeout(aufgabe, staffel[n++] * 1000);
+    if (n < staffel.length) zeitgeber = setTimeout(() => { zeitgeber = 0; aufgabe(); }, staffel[n++] * 1000);
   };
+  plan.wartet = () => zeitgeber !== 0;
+  return plan;
 }
-const githubNochmal = wiederholer(() => githubSync());                 // ohne Argument: gilt als Automatik
+const githubNochmal = wiederholer(() => githubAutomatisch());                 // ohne Argument: gilt als Automatik
 const WIEDERHOLEN_KENNUNG = "wiederholen";
 const autoLokal = () => speicher.l("ho_abgleich_auto", "1") !== "0";
 async function githubSync(manuell, verborgen) {
@@ -384,22 +437,33 @@ function syncBald() {
   clearTimeout(BALD);
   BALD = setTimeout(syncNachAenderung, SYNC_BALD_MS);
 }
+let GITHUB_AUTO = null, AUSSTEHEND = false;
 function syncNachAenderung(verborgen = false) {
   BALD = 0;
   if (rueckId) return syncBald();
-  githubSync(false, verborgen === true); if (!KEINE_ABLAGE) netzSync();
+  if (verborgen !== true && (githubNochmal.wartet() || GITHUB_AUTO)) AUSSTEHEND = true;
+  else { AUSSTEHEND = false; githubAutomatisch(verborgen === true); }
+  if (!KEINE_ABLAGE) netzSync();
+}
+function githubAutomatisch(verborgen) {
+  const vorher = AUSSTEHEND; AUSSTEHEND = false;
+  const dieser = GITHUB_AUTO = githubSync(false, verborgen).then(ok => { if (ok !== true) AUSSTEHEND = AUSSTEHEND || vorher; }).finally(() => {
+    if (GITHUB_AUTO !== dieser) return;
+    GITHUB_AUTO = null;
+    if (AUSSTEHEND && !githubNochmal.wartet()) syncBald();
+  });
 }
 async function vorDemVerbergen(ev) {
-  if (PLATTFORM !== "browser" || !autoLokal() || !(ev?.type === "pagehide" || document.hidden) || !(BALD || rueckId)) return;
+  if (PLATTFORM !== "browser" || !autoLokal() || !(ev?.type === "pagehide" || document.hidden) || !(BALD || rueckId || AUSSTEHEND)) return;
   clearTimeout(BALD); BALD = 0;
   if (rueckId) await rueckSchliessen(true);
   syncNachAenderung(true);
 }
 function githubAutomatik() {
   if (PLATTFORM !== "browser") return;
-  githubSync();
-  setInterval(githubSync, SYNC_TAKT);
-  zurueckGedrosselt(githubSync);                                         // ruft ohne Argument: Das Ereignis gälte sonst als „manuell“
+  githubAutomatisch();
+  setInterval(githubAutomatisch, SYNC_TAKT);                             // setInterval übergibt kein Argument: githubAutomatisch gilt immer als Automatik
+  zurueckGedrosselt(githubAutomatisch);                                  // ruft ohne Argument: Das Ereignis gälte sonst als „manuell“
 }
 const ABLAGE = "../api/ablage";
 const SYNC_PASSWORT_MIN = 12;                                   // neue Sync-Passwörter (wie sicherung.SYNC_PASSWORT_MIN)
@@ -507,7 +571,7 @@ function netzZurueck() {
   if (PLATTFORM !== "browser") { ZURUECK_ZULETZT = 0; beimZurueckkommen(); return; }
   if (!modulAn("abgleich")) { letzterNachholen(); return; }
   if (!autoLokal() || rueckId) return;                                   // wie der Takt: nicht bei offenem Rückgängig
-  githubSync(); if (!KEINE_ABLAGE) netzSync();
+  githubAutomatisch(); if (!KEINE_ABLAGE) netzSync();
 }
 const netzNochmal = wiederholer(() => { if (autoLokal() && !rueckId) netzSync(); });   // wie der Takt: nicht bei offenem Rückgängig
 async function netzAutomatik() {
@@ -523,9 +587,12 @@ async function netzAutomatik() {
 }
 let ZUTUN_IDS = [];                                                     // Einträge der letzten Antwort: Der Live-Stand lässt weg, was die Karte schon sagt
 let zeigenZaehler = 0;
-let DEMO = null, APP_VERSION = "";
+let DEMO = null, APP_VERSION = "", APP_NAME = "";   // APP_NAME: Anzeigename der eigenen Version aus api/version (urheber.VERSIONSNAME)
 const PRUEFVERSION = "pruefversion", PRUEFVERSION_TEXT = "Prüfversion (vor dem Release)";
-function versionText(v) { return v === PRUEFVERSION ? PRUEFVERSION_TEXT : v; }
+function versionText(v) {
+  const text = v === PRUEFVERSION ? PRUEFVERSION_TEXT : v;
+  return APP_NAME && v && v === APP_VERSION ? APP_NAME + " " + text : text;
+}
 async function syncStart() {
   let s = null;
   try {
@@ -571,7 +638,7 @@ function aufPages() {
 }
 const DATENSCHUTZ_SEITE = "datenschutz.html";     // Datenschutzerklärung der Pages-Seite (weitergabe_bauen.py)
 function datenschutzLink() {
-  const a = $("#datenschutz-link"); if (aufPages() && a) a.href = DATENSCHUTZ_SEITE;
+  const a = $("#datenschutz-link"); if (aufPages() && a) { a.href = DATENSCHUTZ_SEITE; a.removeAttribute("data-modul"); }
 }
 async function appBeenden() {
   if (!(await vorAbmeldenFragen("Die Zeiterfassung beenden?\n\nAlle Eingaben sind gespeichert.", "App beenden"))) return;
@@ -670,6 +737,8 @@ const JAHRESSEITEN = ["jahr", "urlaub", "krank", "sondertage", "steuer"];       
 const PLAN_VORLAUF_MONAT = 11;                                                    // ab diesem Monat bieten Brückentage und Einstellungen auch das Folgejahr an (wie zutun.PLAN_VORLAUF_MONAT)
 const planungsjahre = d => d.getMonth() + 1 >= PLAN_VORLAUF_MONAT ? [d.getFullYear(), d.getFullYear() + 1] : [d.getFullYear()];
 const adressJahr = (name, teil) => JAHRESSEITEN.includes(name) && /^\d{4}$/.test(teil || "") && +teil >= ZEIT_JAHR_MIN && +teil <= ZEIT_JAHR_MAX ? +teil : null;
+const JAHR_PLANUNG = "planung";                                                   // gültiger zweiter Teil ohne Jahr: #/urlaub/planung
+const adressJahrWahl = (name, teil, aktuell) => adressJahr(name, teil) ?? (JAHRESSEITEN.includes(name) && teil && teil !== JAHR_PLANUNG ? heute.getFullYear() : aktuell);
 function jahrLeiste(name, unter) {
   const arbeitszeit = name === "einstellungen" && unter === "arbeitszeit", bis = planungsjahre(heute).at(-1);
   if (arbeitszeit) jahr = Math.min(jahr, bis);
@@ -683,11 +752,29 @@ const seitenName = () => Object.hasOwn(SEITEN, hashTeile()[0]) && !navWeg(hashTe
 function demoVorLaden(name) {
   return DEMO || name === "start" ? null : api("GET", "/demo").then(d => { DEMO = d; }, () => { DEMO = {}; });
 }
+function fokusMarke(inhalt) {
+  const e = document.activeElement;
+  if (!e || e === inhalt || !inhalt.contains(e)) return null;
+  const aktion = e.dataset.klick, klassen = [...e.classList].map(k => "." + CSS.escape(k)).join("");
+  const attribut = (name, wert) => "[" + name + '="' + CSS.escape(wert) + '"]';      // keine Vorlage: ein Selektor ist kein HTML (Wächter test_innerhtml_esc)
+  const kandidaten = [e.id && "#" + CSS.escape(e.id), aktion && attribut("data-klick", aktion) + (e.dataset.arg ? attribut("data-arg", e.dataset.arg) : ""),
+    klassen && e.tagName.toLowerCase() + klassen];
+  return kandidaten.find(k => k && inhalt.querySelectorAll(k).length === 1) || "";
+}
+function fokusZurueck(inhalt, marke, hintergrund) {
+  if (marke === null) return;
+  const ziel = marke ? inhalt.querySelector(marke) : null;
+  if (hintergrund && ziel?.matches(TEXTFELD)) return;                    // Einfügemarke und Auswahl des neuen Felds wären leer: dann lieber nichts anfassen
+  ziel?.focus({preventScroll: true});
+  if (document.activeElement !== ziel && !hintergrund) $("#titel").focus({preventScroll: true});   // Gegenstück fehlt oder ist verborgen (Leiste „Regeln speichern“)
+}
 function inhaltSetzen(html, nurBeiAenderung) {
   const inhalt = $("#inhalt");
   if (nurBeiAenderung && html === inhaltSetzen.html && inhaltSetzen.erstes && inhalt.firstChild === inhaltSetzen.erstes) return false;
+  const marke = fokusMarke(inhalt);
   inhalt.innerHTML = html; beschriften(inhalt);
   inhaltSetzen.html = html; inhaltSetzen.erstes = inhalt.firstChild;
+  fokusZurueck(inhalt, marke, nurBeiAenderung);
   return true;
 }
 async function zeigen(nurVorschau = false, nurBeiAenderung = false) {
@@ -697,7 +784,7 @@ async function zeigen(nurVorschau = false, nurBeiAenderung = false) {
   const teile = hashTeile(), name = seitenName();
   if (name !== "export") exportWahl = null;                           // Export: beim Öffnen heute, aus dem Monat dessen Monat (#/export/JJJJ/M)
   else if (teile[1] && !exportWahl) exportWahl = {j: +teile[1], m: Math.min(12, Math.max(1, +teile[2] || 1)), nj: +teile[1]};
-  if (location.hash !== zeigen.letzte) jahr = adressJahr(name, teile[1]) ?? jahr;   // nur beim Ankommen: ‹ › blättern danach frei
+  if (location.hash !== zeigen.letzte) jahr = adressJahrWahl(name, teile[1], jahr);   // nur beim Ankommen: ‹ › blättern danach frei
   jahrLeiste(name, teile[1]);
   const b = bereichVon(name)[0];
   reiterZeichnen(name);
@@ -729,7 +816,7 @@ async function zeigen(nurVorschau = false, nurBeiAenderung = false) {
   }
   quoteLiveStand = null;                                             // jede Seite meldet selbst, was sie live zeigt (bausteine/quote_ampel.js)
   if (nurVorschau) return;
-  try { if (demoLaden) await demoLaden; const html = await SEITEN[name](); if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; vorschauEnde(); if (inhaltSetzen(baender() + reiterHuelle(html), nurBeiAenderung)) { delete $("#inhalt").dataset.geaendert; LAUFEND_STAND = ""; scrollTo(0, y); seiteMerken(merk, demoBanner() + html); } else if (!speicher.l(merk, "")) seiteMerken(merk, demoBanner() + html); if (window.nachher) { window.nachher(); window.nachher = null; } }
+  try { if (demoLaden) await demoLaden; window.nachher = null; const html = await SEITEN[name](), nachher = window.nachher; window.nachher = null; if (mein !== zeigenZaehler) return; OHNE_NETZ = false; const y = zeigen.y ?? scrollY; zeigen.y = null; vorschauEnde(); if (inhaltSetzen(baender() + reiterHuelle(html), nurBeiAenderung)) { delete $("#inhalt").dataset.geaendert; LAUFEND_STAND = ""; scrollTo(0, y); seiteMerken(merk, demoBanner() + html); } else if (!speicher.l(merk, "")) seiteMerken(merk, demoBanner() + html); if (nachher) { nachher(); window.nachher = null; } }
   catch (e) {
     if (mein !== zeigenZaehler) return;
     if (!e.ohneNetz && !e.status) fehlerMerken(e.message);          // Fehler beim Zeichnen der Seite (Meldungen des Dienstes tragen einen Status)
@@ -848,12 +935,13 @@ const KOPF_ZEIT = {blaettern: r => kl("zeitBlaettern", r), heute: "zeitHeute", d
 const KOPF_SPIELRAUM = {blaettern: r => kl("monatBlaettern", r, false), heute: "zuHeute", datum: "monatDatum", kuerzel: "T"};
 const KOPF_NAMEN = {tag: ["Vorheriger Tag", "Nächster Tag", "Tag", ""], woche: ["Vorherige Woche", "Nächste Woche", "Woche", "kw-kopf"], monat: ["Vorheriger Monat", "Nächster Monat", "Monat", ""]};
 const kopfHtml = (einheit, titel, kalId, wert, a = KOPF_ZEIT) => { const [zurueck, vor, kal, klasse] = KOPF_NAMEN[einheit]; return `<div class="kopf"><button ${a.blaettern(-1)} aria-label="${zurueck}">‹</button><h2${klasse ? ` class="${klasse}"` : ""}>${titel}</h2>
-    <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
+    <div class="kopf-rechts"><span class="kal-wahl"><button type="button" ${kl("zeitKalender", "#" + kalId)} aria-label="${kal} im Kalender wählen">${sym("monat")}</button><input id="${kalId}" type="date" value="${wert}" ${ZEIT_KAL_GRENZEN} data-wechsel="${a.datum}" data-navigation tabindex="-1" aria-hidden="true"></span><button class="heute-knopf" ${kl(a.heute)}${a.kuerzel ? ` title="Zu heute springen (${a.kuerzel})" aria-keyshortcuts="${a.kuerzel}"` : ""}>Heute</button><button ${a.blaettern(1)} aria-label="${vor}">›</button></div></div>`; };
 const navWeg = n => (n === "horest" && !mitGrenze()) || (n === "steuer" && hoModus() === "kein") || !modulAn(SEITE_MODUL[n] || "") || (n === "sync" && !MIT_SYNC.includes(PLATTFORM)) || (n === "sondertage" && !SONDERTAGE_MODULE.some(modulAn));
 function navAnpassen() {
   document.body.dataset.ohne = (KONFIG.module_aus || []).join(" ");
   stempelAnzeige();                                                   // Symbol und Beschriftung der Stempel-Taste
   document.querySelectorAll("#seitennav a[data-t], #nav a[data-t]").forEach(a => { a.style.display = bereichWeg(a.dataset.t) ? "none" : ""; navBeschriften(a); });
+  navPasst();
 }
 
 function sperren(knopf, ergebnis) {
@@ -906,7 +994,10 @@ function monatDatum(iso) {
 // ---- darstellung.js ----
 "use strict";
 const meldung = t => `<div class="fehler" role="alert">${esc(festText(t))}</div>`;   // Angaben („1970 bis 2200“, „11:30–13:00“) bleiben je eine Zeile
+const fehlerKastenDa = box => !!box && box.isConnected !== false && (!box.closest("#blatt") || blattOffen());
+function kastenFehler(box, text) { if (fehlerKastenDa(box)) box.innerHTML = meldung(text); else toastFehler(text); }
 function formFehler(box, text, {feld = null, felder = [], zeitfelder = "", knopf = null} = {}) {
+  if (!fehlerKastenDa(box)) { toastFehler(text); return; }
   const treffer = (felder.find(([anfang]) => text.startsWith(anfang)) || [])[1], zeitfeld = !treffer && zeitfelder && text.startsWith(ZEIT_UNGUELTIG_ANFANG) ? zeitFeldFalsch(document, zeitfelder) : null;
   if (zeitfeld) text = mitKurzform(zeitfeld, mitFeldName(zeitfeld, text));
   else if (treffer) text = kurzformBeiFormat($(treffer), text);
@@ -933,7 +1024,14 @@ const ZEIT_UNGUELTIG_ANFANG = "Ungültige Zeit";                   // Anfang von
 const zeitFeldFalsch = (wurzel, auswahl) => [...wurzel.querySelectorAll(auswahl)].find(f => f.value.trim() && !(GEHEN_FELD.test(f.id) ? ZEIT_FORM_GEHEN : ZEIT_FORM).test(feldWert(f))) || null;
 const stilSetzen = e => { e.style.cssText = e.dataset.stil; };
 const TIPPBAR = ".tag[data-d], .kz[data-d], tr.klick, #stempel-banner";          // Zeilen, Kacheln und das Band der Stempeluhr, die sich antippen lassen
+function linksAufAbgeschaltetes(wurzel) {
+  wurzel.querySelectorAll('a[href^="#/"]').forEach(a => {
+    if (!navWeg(a.getAttribute("href").slice(2).split("/")[0])) return;
+    if (a.classList.contains("btn")) a.remove(); else a.removeAttribute("href");
+  });
+}
 function beschriften(wurzel) {
+  linksAufAbgeschaltetes(wurzel);
   wurzel.querySelectorAll(TIPPBAR).forEach(e => {                 // auch mit der Tastatur erreichbar (Tab, dann Enter oder Leertaste)
     if (e.tabIndex >= 0) return;
     e.tabIndex = 0;
@@ -1234,6 +1332,7 @@ function schritt(id, d, min) {
   e.value = v; e.dispatchEvent(new Event("input", {bubbles: true}));
 }
 
+const zahlFeld = sel => { const t = String($(sel).value).trim().replace(",", "."); return t === "" || isNaN(+t) ? t : +t; };
 const HANDY_ZIEL = {drive: "Google Drive", lokal: "Ordner auf diesem Gerät", browser: "Speicher dieser App im Browser"};
 const zeitpunktText = t => t ? new Date(t).toLocaleString("de-DE", {day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"}) : "noch nie";
 const SYNC_GERAET_NEU = "Nach einer Neuinstallation (zum Beispiel der Web-App am iPhone) zählt das Gerät als neues Gerät mit neuer Kennung. Die alte Kennung bleibt hier stehen, bis du sie entfernst.";
@@ -1434,6 +1533,16 @@ function lokalesNetzHinweis() {
 function lokalesNetzHinweiseWeg() { document.querySelectorAll(".lokales-netz").forEach(e => e.remove()); }
 function lokalesNetzPruefen() { if (!document.hidden && !lokalesNetzFehlt()) lokalesNetzHinweiseWeg(); }
 
+const ALARM_RECHT_HINWEIS = "Damit die Erinnerung auch bei schlafendem Handy pünktlich kommt, erlaube der Zeiterfassung „Alarme und Erinnerungen“. Ohne die Erlaubnis kommt sie später.";
+const ALARM_RECHT_KNOPF = "Pünktlich erinnern erlauben";
+function alarmRechtFehlt() { return window.ZeiterfassungHuelle?.alarmRechtFehlt?.() === true; }
+function alarmRechtHinweis() {
+  if (!alarmRechtFehlt()) return "";
+  return `<div class="alarm-recht"><p class="hinweis">${ALARM_RECHT_HINWEIS}</p><div class="knoepfe"><button type="button" ${kl("alarmRechtOeffnen")}>${ALARM_RECHT_KNOPF}</button></div></div>`;
+}
+function alarmRechtOeffnen() { window.ZeiterfassungHuelle?.alarmRechtOeffnen?.(); }
+function alarmRechtPruefen() { if (!document.hidden && !alarmRechtFehlt()) document.querySelectorAll(".alarm-recht").forEach(e => e.remove()); }
+
 const UPDATE_ERLAUBNIS_FEHLT = "Für automatische Updates einmal „Unbekannte Apps installieren“ für die Zeiterfassung erlauben.";
 const UPDATE_SEITE = "#/einstellungen/ueber";   // dort steht die Karte „Neue Version“ mit dem Fehler des letzten Versuchs (U11, 09.12.2026)
 const UPDATE_NICHT_INSTALLIERT = "Update nicht installiert. Mehr unter";   // danach weg() zu „Über die App“
@@ -1539,7 +1648,7 @@ function neueVersionBand() {
 function baender() {
   return demoBanner() + heimBand() + sichernBand()
     + (NEUE_VERSION ? neueVersionBand() : "")
-    + (KONFLIKTE && seitenName() !== "sync" ? `<div class="demo-band"><span><b>${KONFLIKTE === 1 ? "Ein Konflikt" : KONFLIKTE + " Konflikte"} nach dem Synchronisieren</b><span class="band-lang"> · auf zwei Geräten verschieden geändert</span></span><a class="btn" href="#/sync">Entscheiden</a></div>` : "");
+    + (KONFLIKTE && seitenName() !== "sync" && !navWeg("sync") ? `<div class="demo-band"><span><b>${KONFLIKTE === 1 ? "Ein Konflikt" : KONFLIKTE + " Konflikte"} nach dem Synchronisieren</b><span class="band-lang"> · auf zwei Geräten verschieden geändert</span></span><a class="btn" href="#/sync">Entscheiden</a></div>` : "");
 }
 const aufzaehlung = (teile, bindewort = "und") => { const t = teile.filter(Boolean); return t.length > 1 ? t.slice(0, -1).join(", ") + ` ${bindewort} ` + t.at(-1) : t.join(""); };
 const RUNDGANG_SEITEN = [
@@ -1713,18 +1822,17 @@ const PAUSE_MERKER = "ho_pause";
 const PAUSE_OFFEN = "Pause seit {seit} Uhr am {tag} nicht beendet. Nachtragen?";
 function pauseGemerkt() { const p = stempelDaten?.pause; return p && typeof p === "object" && typeof p.datum === "string" ? p : null; }
 const pauseHeute = () => !(stempelDaten && stempelDaten.laeuft) && pauseGemerkt()?.datum === zeitHeuteIso();
-async function pauseMachen() {
-  const {art} = stempelDaten, seit = jetztZeit();
+async function pauseMachen({art = stempelDaten.art, ende = jetztZeit(), freigabe = false} = {}) {
   try {
-    const r = await api("POST", "/stempel", {aktion: "stop", art, ende: seit, pause: null, freigabe: false, als_pause: true});   // Dienst merkt „Pause um …“
+    const r = await api("POST", "/stempel", {aktion: "stop", art, ende, pause: null, freigabe, als_pause: true});   // Dienst merkt „Pause um …“
     stempelUebernehmen(r, true);
     const text = gehenText(r, STEMPEL_PAUSE);
     rueckgaengigZeigen(r, text) || toast(text);
-  } catch (e) { $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message); }   // aus der Karte Heute ohne Blatt
+  } catch (e) { formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}); }
 }
-function weiterMachen() {
-  const p = pauseGemerkt() || {}, art = einOrt() || p.art || "ho";
-  if (einOrt()) return kommenMit(art);
+function weiterMachen() { return einOrt() ? kommenMit(einOrt()) : weiterBlatt(); }
+function weiterBlatt() {
+  const p = pauseGemerkt() || {}, art = p.art || "ho";
   blatt(`<h3>${STEMPEL_WEITER}</h3><p class="hinweis mitte">Pause seit ${esc(p.seit || "")} Uhr. Beginn jetzt (${jetztZeit()} Uhr).</p>
     ${artWahl("w-art", art, "Wo arbeitest du weiter?")}<div id="s-fehler"></div>
     <div class="knoepfe"><button class="prim" id="w-ok">${STEMPEL_WEITER}</button></div>`);
@@ -1736,7 +1844,7 @@ function pauseBand(b) {
   b.dataset.pause = 1;
   b.innerHTML = `<button type="button" id="b-korrektur" aria-label="${STEMPEL_PAUSE} seit ${seit} Uhr. ${STEMPEL_WEITER}"><i></i><span>${STEMPEL_PAUSE} seit\u00a0${seit}</span></button>`
     + `<button type="button" id="b-gehen" aria-label="${STEMPEL_WEITER_NAME}"><u>${STEMPEL_WEITER} ›</u></button>`;
-  for (const id of ["#b-korrektur", "#b-gehen"]) $(id).onclick = weiterMachen;
+  for (const id of ["#b-korrektur", "#b-gehen"]) $(id).onclick = gesperrt(weiterMachen);
 }
 async function pauseOffenPruefen() {
   const p = pauseOffen();
@@ -1752,10 +1860,12 @@ function pauseOffen() {
   return p && p.datum < zeitHeuteIso() && speicher.l(PAUSE_MERKER, "") !== pauseSchluessel(p) ? p : null;
 }
 const STEMPEL_NEU_ZEICHNEN = ["start", "woche"];
+let stempelStandNr = 0;   // zählt jeden neuen Stand der Uhr: eine späte Antwort mit älterer Nummer wird verworfen
 function stempelUebernehmen(daten, tagGeaendert) {
-  stempelDaten = daten; stempelDaten.t0 = Date.now();
+  stempelStandNr++; stempelDaten = daten; stempelDaten.t0 = Date.now();
   blattZuOhneFrage(); stempelAnzeige();
-  if (tagGeaendert || STEMPEL_NEU_ZEICHNEN.includes(seitenName())) zeigen();
+  if (tagGeaendert) zeigen().then(tagSpalteAuffrischen);            // die Spalte am Rechner zeigt sonst den Stand vor der Buchung
+  else if (STEMPEL_NEU_ZEICHNEN.includes(seitenName())) zeigen();
   else quoteAmpelLaufend(true);                                     // Monat und Jahr: Quote-Karte gleich mit dem neuen Stand der Uhr, nicht erst im 60-s-Takt
 }
 async function stempelLaden() {
@@ -1766,9 +1876,10 @@ const STEMPEL_VERGESSEN_S = 10 * 3600;
 const GEHEN_HINWEIS_VORGABE_MIN = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]: erste Frage 09:55, letzte um 10:00
 const gehenGrenzeS = () => (KONFIG.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE_MIN) * 60;
 function stempelFrueher() {
-  const h = new Date(), d = stempelDaten;
+  const h = wanduhr(), d = stempelDaten;
   return !!(d && d.laeuft && d.start_datum && d.start_datum !== iso(h.getFullYear(), h.getMonth() + 1, h.getDate()));
 }
+const beginnKuenftig = () => stempelFrueher() && stempelDaten.start_datum > zeitHeuteIso();
 const stempelTag = () => stempelDaten.start_datum.split("-").reverse().join(".");
 const stempelSeit = () => stempelFrueher() ? `${stempelTag().slice(0, 6)}, ${stempelDaten.start_text}` : stempelDaten.start_text;
 function stempelSekunden() { return stempelDaten && stempelDaten.laeuft ? stempelDaten.sekunden + (Date.now() - stempelDaten.t0) / 1000 : 0; }
@@ -1884,7 +1995,7 @@ function schnellKommen() {
   $("#k-dst").onclick = gesperrt(() => kommenMit("dst"));
   $("#k-mehr").onclick = () => stempelBlatt();
 }
-async function kommenMit(art, tipp = new Date()) {
+async function kommenMit(art, tipp = wanduhr()) {
   if (vorschauMeldet()) return;
   try {
     const r = await api("POST", "/stempel", {aktion: "start", art, beginn: erneutZeit(tipp) || jetztZeit()});
@@ -1892,12 +2003,12 @@ async function kommenMit(art, tipp = new Date()) {
     const text = `Kommen um ${r.start_text} Uhr gebucht · ${art === "ho" ? "Homeoffice" : "Büro"}.`;
     rueckgaengigZeigen(r, text) || meldungOben(text);
   } catch (e) {
-    if (!$("#s-fehler")) await stempelBlatt();
-    $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message);   // ohne Box (Vorschau, Weiter) als Toast
+    if (!blattOffen()) await stempelBlatt();                          // ein offenes Blatt bleibt samt Eingaben; #s-fehler eines geschlossenen steht noch im Dokument
+    formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER});
     if (e.ohneNetz) erneutAnbieten(art, tipp);
   }
 }
-function erneutZeit(tipp, jetzt = new Date()) {
+function erneutZeit(tipp, jetzt = wanduhr()) {
   return tipp.toDateString() === jetzt.toDateString() && tipp <= jetzt ? uhrzeitVon(tipp) : "";
 }
 function erneutAnbieten(art, tipp) {
@@ -1914,7 +2025,7 @@ async function schnellGehen() {
     stempelUebernehmen(r, true);
     const text = gehenText(r);
     rueckgaengigZeigen(r, text) || meldungOben(`${text} Ändern: oben auf „Heute“ tippen und den Tag öffnen.`);   // ohne Rückgängig: Hinweis, wie man es ändert
-  } catch (e) { await stempelBlatt(); $("#s-fehler") ? formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}) : toastFehler(e.message); }
+  } catch (e) { await stempelBlatt(); formFehler($("#s-fehler"), e.message, {zeitfelder: STEMPEL_ZEITFELDER}); }
 }
 const KURZBEFEHL_ORT = new Map([["kommen_ho", "ho"], ["kommen_dst", "dst"]]);
 const KURZBEFEHL_AKTIONEN = ["gehen", "pause", "weiter"];
@@ -1923,6 +2034,7 @@ async function kurzbefehl(kennung) {
   if (!KURZBEFEHL_AKTIONEN.includes(kennung) && !KURZBEFEHL_ORT.has(kennung)) return;
   try { KONFIG = (await api("GET", "/konfig")).werte; } catch (e) { /* ohne Verbindung gelten die zuletzt geladenen Regeln */ }
   if (!modulAn("stempel")) return meldungOben(STEMPEL_AUS + weg("einstellungen", "module") + ".");
+  if (blattWache && !(await eingabenVerwerfenFrage())) return;   // Buchen und Blatt der Stempeluhr ersetzen das offene Blatt: ungespeicherte Eingaben darin nie ungefragt verwerfen
   await stempelLaden();
   const laeuft = !!(stempelDaten && stempelDaten.laeuft), ort = KURZBEFEHL_ORT.get(kennung);
   if (kennung === "gehen") return laeuft ? schnellGehen() : stempelBlatt();
@@ -1934,11 +2046,16 @@ async function kurzbefehl(kennung) {
 const UHR_MELDUNG = "ho_uhr_meldung", UHR_MELDUNG_AN = "an", UHR_MELDUNG_AUS = "aus";
 const uhrMeldungAn = () => speicher.l(UHR_MELDUNG, UHR_MELDUNG_AN) !== UHR_MELDUNG_AUS;
 function widgetMelden(l) {
-  const p = !l && pauseHeute() ? pauseGemerkt() : null, soll = l ? Date.parse(stempelDaten.soll_erreicht_um || "") : 0;
+  const p = !l && pauseHeute() ? pauseGemerkt() : null, soll = l ? wandZeitpunkt(stempelDaten.soll_erreicht_um || "") : 0, zone = wanduhrAbweichung();
   try {
+    window.ZeiterfassungHuelle?.uhrZone?.(zone !== null, zone ?? 0);   // vor uhrMelden: Meldung und Widget zeigen die Uhrzeit der Buchung wie die App (Reise)
     window.ZeiterfassungHuelle?.uhrMelden?.(l ? Math.round(Date.now() - stempelSekunden() * 1000) : 0, l ? stempelDaten.art : "",
-      p ? Date.parse(p.datum + "T" + p.seit) || 0 : 0, soll || 0, uhrMeldungAn());
+      p ? wandZeitpunkt(p.datum + "T" + p.seit) || 0 : 0, soll || 0, uhrMeldungAn());
   } catch (e) { /* Hülle ohne Widget */ }
+}
+function widgetTagMelden(t) {
+  const soll = tagAbwesend(t) ? -1 : t.soll_min ? t.arbeit_min : 0, ist = stempelDaten?.laeuft ? -1 : t.ist_min || 0;
+  try { window.ZeiterfassungHuelle?.tagMelden?.(soll, ist); } catch (e) { /* Hülle ohne Widget */ }
 }
 const FREMDE_UHR_MERKER = "ho_fremde_uhr", FREMDES_GERAET = "einem anderen Gerät";
 const fremdeUhrText = (seit, name) => "Uhr läuft seit " + seit + " (von " + (name || FREMDES_GERAET) + ")";   // Text für toast (textContent), kein HTML
@@ -1974,7 +2091,7 @@ async function stempelBlatt() {
   const d = stempelDaten || {laeuft: false, heute: {}};
   const heuteText = `Heute schon: ${orteText(d.heute.ho, d.heute.dst)}`;
   const jetzt = jetztZeit();                                  // ein Wert für value und data-jetzt, sonst fallen sie über eine Minutengrenze auseinander
-  if (!d.laeuft && pauseHeute()) return weiterMachen();
+  if (!d.laeuft && pauseHeute()) return weiterBlatt();
   if (!d.laeuft) {
     blatt(`<h3>Stempeluhr</h3><p class="hinweis mitte">${heuteText}</p>
       ${artWahl("s-art", kommenOrt(d), "Wo arbeitest du?")}
@@ -1995,7 +2112,7 @@ async function stempelBlatt() {
     const vergessen = gehenNachtragen();
     blatt(`<h3>Stempeluhr läuft</h3><div class="uhr" id="s-uhr">${uhr(stempelSekunden())}</div>
       <p class="hinweis mitte">Kommen ${esc(stempelSeit())}\u00a0Uhr · ${d.art === "ho" ? "Homeoffice" : "Büro"}<br>${heuteText}${pflichtHinweisHtml("<br>")}</p>
-      ${vergessen ? `<p class="hinweis" role="status"><b>„Gehen“ vergessen?</b> Die Zeit läuft seit dem ${esc(stempelTag())}. Trage ein, wann du aufgehört hast. Gebucht wird auf den ${esc(stempelTag())}.</p>` : ""}
+      ${nachtragenHinweisHtml()}
       ${artWahl("s-art", d.art, "Wo hast du gearbeitet?")}
       <div class="reihe"><div><label for="s-ende">${vergessen ? "Ende <small>(Uhrzeit)</small>" : "Ende <small>(jetzt vorbelegt)</small>"}</label><input id="s-ende" data-zeit="uhr" inputmode="numeric" placeholder="hh:mm" value="${esc(vergessen ? "" : jetzt)}" data-jetzt="${esc(vergessen ? "" : jetzt)}"></div>
       <div><label for="s-pause">Pause von Hand <small>(leer: nur Pflichtpause)</small></label><input id="s-pause" data-zeit="dauer" inputmode="numeric" placeholder="hh:mm"></div></div>
@@ -2005,7 +2122,7 @@ async function stempelBlatt() {
       <p class="hinweis">„Gehen“ zählt die Zeit zum Tag des Beginns dazu, „Pause“ ebenso; danach geht es mit „Weiter“ weiter. Die Pflichtpause (${pausenText()}, anteilig, unter ${esc(weg("einstellungen", "arbeitszeit"))} einstellbar) rechnet die App über den ganzen Tag, Lücken und Pausen von Hand zählen an. Zeit außerhalb der Regelarbeitszeit und über der Tagesgrenze ohne Freigabe verfällt als Kappzeit.</p>
       <button type="button" class="leise gef knopf-weg" id="s-weg">${STEMPEL_VERWERFEN}</button>`);
     artBinden("s-art"); blattWachen(eingabenVerwerfenFrage);   // Schließen, Esc, Tipp daneben und Zurück fragen nach der ersten Eingabe erst
-    if ($("#s-pausieren")) $("#s-pausieren").onclick = gesperrt(pauseMachen);
+    if ($("#s-pausieren")) $("#s-pausieren").onclick = gesperrt(() => pauseMachen({art: artWert("s-art"), ende: jetztOderFeld($("#s-ende")), freigabe: $("#s-frei").checked}));
     $("#s-stop").onclick = gesperrt(() => {
       const pause = pauseMinuten($("#s-pause").value);
       if (Number.isNaN(pause)) { formFehler($("#s-fehler"), PAUSE_UNLESBAR, {feld: $("#s-pause")}); return; }   // nie als 0 senden: das hieße „keine Pflichtpause“
@@ -2019,7 +2136,13 @@ async function stempelBlatt() {
     });
   }
 }
-const gehenNachtragen = () => stempelFrueher() && (!KONFIG.stempel_mitternacht || stempelSekunden() > STEMPEL_VERGESSEN_S);
+const gehenNachtragen = () => stempelFrueher() && (beginnKuenftig() || !KONFIG.stempel_mitternacht || stempelSekunden() > STEMPEL_VERGESSEN_S);
+function nachtragenHinweisHtml() {
+  if (!gehenNachtragen()) return "";
+  const tag = esc(stempelTag());
+  return `<p class="hinweis" role="status">${beginnKuenftig() ? `Der Beginn liegt am ${tag}, also in der Zukunft. Bitte den Beginn korrigieren.`
+    : `<b>„Gehen“ vergessen?</b> Die Zeit läuft seit dem ${tag}. Trage ein, wann du aufgehört hast. Gebucht wird auf den ${tag}.`}</p>`;
+}
 async function gehenSenden(angaben) {
   try {
     const r = await api("POST", "/stempel", {aktion: "stop", ...angaben});
@@ -2031,7 +2154,7 @@ async function gehenSenden(angaben) {
 const STEMPEL_NICHTS = "Nichts gebucht: Kommen und Gehen in derselben Minute.";   // wie routen_zeiten.NICHTS_GEBUCHT
 const gehenText = (r, wort = STEMPEL_GEHEN) => r.leer ? STEMPEL_NICHTS : `${wort} um ${r.ende.slice(11, 16)} Uhr gebucht · ${zeitText(minuten(r.gebucht))} Std.${r.pause_min && wort === STEMPEL_GEHEN ? ` (Pause ${zeitText(r.pause_min)}).` : ""}`;
 
-const beginnKorrigierbar = () => !!(stempelDaten && stempelDaten.laeuft) && (!stempelFrueher() || !!KONFIG.stempel_mitternacht);
+const beginnKorrigierbar = () => !!(stempelDaten && stempelDaten.laeuft) && (!stempelFrueher() || beginnKuenftig() || !!KONFIG.stempel_mitternacht);
 function beginnKorrigieren() {
   if (!beginnKorrigierbar()) return stempelBlatt();
   blatt(`<h3>Beginn korrigieren</h3><p class="hinweis">Die Stempeluhr läuft seit ${esc(stempelSeit())} Uhr (${stempelDaten.art === "ho" ? "Homeoffice" : "Büro"}).</p>
@@ -2063,7 +2186,7 @@ function gehenSpaeter() {
   blattZu();
   if (seitenName() === "start") zeigen(); else zutunZahlLaden();
 }
-function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && (stempelFrueher() || stempelSekunden() > gehenGrenzeS() || nachRegelzeit()); }
+function gehenVergessen() { return !!(stempelDaten && stempelDaten.laeuft) && !beginnKuenftig() && (stempelFrueher() || stempelSekunden() > gehenGrenzeS() || nachRegelzeit()); }
 function regelzeitEnde() {
   const d = stempelDaten;
   if (!(d && d.laeuft) || stempelFrueher() || KONFIG.gehen_hinweis_regelzeit === false) return null;
@@ -2079,7 +2202,7 @@ function nachRegelzeit() {
 function erinnerungMelden() {
   if (KONFIG.gehen_hinweis_regelzeit === undefined || !DEMO) return;
   const ende = modulAn("stempel") && modulAn(MODUL_GEHEN) && !DEMO?.aktiv ? regelzeitEnde() : null, [j, m, t] = ende === null ? [] : stempelDaten.start_datum.split("-");
-  try { window.ZeiterfassungHuelle?.erinnerungMelden?.(ende === null ? 0 : new Date(+j, m - 1, +t, 0, ende + 1).getTime()); } catch (e) { /* Hülle ohne Erinnerung */ }
+  try { window.ZeiterfassungHuelle?.erinnerungMelden?.(ende === null ? 0 : wandZeitpunkt(new Date(Date.UTC(+j, m - 1, +t, 0, ende + 1)).toISOString().slice(0, 19))); } catch (e) { /* Hülle ohne Erinnerung */ }
 }
 function liveErreicht(live, ziel) {
   for (let j = 0; j < live.length; j++) {
@@ -2123,8 +2246,13 @@ async function stempelZurueck() {
   await stempelAuffrischen();
   await gehenVergessenPruefen();
 }
-async function stempelAuffrischen() {
-  try { stempelDaten = await api("GET", "/stempel"); stempelDaten.t0 = Date.now(); stempelAnzeige(); } catch (e) { /* alter Stand bleibt */ }
+async function stempelAuffrischen(wiederholt = false) {
+  const nr = ++stempelStandNr;
+  try {
+    const daten = await api("GET", "/stempel");
+    if (nr !== stempelStandNr) return;                    // inzwischen gebucht oder neuer abgerufen: die späte Antwort zeigte einen alten Stand
+    stempelDaten = daten; stempelDaten.t0 = Date.now(); stempelAnzeige();
+  } catch (e) { if (!wiederholt && nr === stempelStandNr) return stempelAuffrischen(true); /* sonst bleibt der alte Stand */ }
 }
 function gehenVergessenBuchen(art) {
   const feld = $("#gv-ende"), ende = zeitNorm(feld.value), v = feld.dataset || {};
@@ -2138,7 +2266,7 @@ function gehenAm(ende) {
 }
 const nachRegelzeitHtml = () => nachRegelzeit() ? `<p class="hinweis" role="status">Nach ${hhmm(kappRegeln(stempelDaten.start_datum)[0][1])} Uhr (Ende der Regelarbeitszeit) zählt jede weitere Minute als Kappzeit.</p>` : "";
 function gehenVergessenBlatt(sollMin) {
-  const d = stempelDaten, h = new Date(), frueher = stempelFrueher();
+  const d = stempelDaten, h = wanduhr(), frueher = stempelFrueher();
   const bis = frueher ? LETZTE_MINUTE : h.getHours() * 60 + h.getMinutes();
   const vorschlag = gehenVorschlag(minuten(d.start_text), sollMin, bis, d.live || [], d.sprung || []);
   const am = ende => frueher ? ` <small id="gv-am">(am ${esc(gehenAm(ende))})</small>` : "";
@@ -2148,13 +2276,18 @@ function gehenVergessenBlatt(sollMin) {
     <p class="hinweis">Die Pause zieht die App nach der Pausenregel ab (${pausenText()}). Gebucht wird auf den ${esc(stempelTag())}.</p>
     <div id="s-fehler"></div>
     <div class="knoepfe"><button class="prim" id="gv-buchen">Gehen buchen</button><button id="gv-mehr">Mehr</button><button class="leise" id="gv-spaeter">Später</button></div>`);
+  blattWachen(eingabenVerwerfenFrage);                // eine getippte Uhrzeit verwirft Esc oder ein Tipp daneben nie ungefragt
   if (d.sprung && vorschlag) Object.assign($("#gv-ende").dataset, {vorschlag, minuten: liveErreicht(d.live, sollMin)});   // Durchlauf für gehenVergessenBuchen
   $("#gv-ende").onblur = e => {                       // das Datum folgt der Uhrzeit; der Name fürs Vorlesen kommt über label for mit
     if (frueher) $("#gv-am").textContent = `(am ${gehenAm(e.target.value)})`;
   };
   $("#gv-buchen").onclick = gesperrt(() => gehenVergessenBuchen(d.art));
   $("#gv-spaeter").onclick = gehenSpaeter;
-  $("#gv-mehr").onclick = () => stempelBlatt();
+  $("#gv-mehr").onclick = async () => {               // die getippte Uhrzeit wandert als Ende ins ausführliche Blatt
+    const ende = $("#gv-ende").value;
+    await stempelBlatt();
+    if (ende && $("#s-ende")) $("#s-ende").value = ende;
+  };
 }
 const KUERZEL = "ho_kuerzel", KUERZEL_AN = "an", KUERZEL_AUS = "aus";
 const KUERZEL_UEBERSICHT = "uebersicht";
@@ -2193,7 +2326,7 @@ function kuerzelUebersicht() {
     <p class="hinweis">Gilt, solange kein Eingabefeld und kein Blatt offen ist. Abschalten: ${esc(weg("einstellungen", "aussehen"))}.</p>
     <div class="knoepfe"><button class="prim" id="ku-zu" ${kl("blattZu")}>Schließen</button></div>`);
 }
-function jetztZeit() { return uhrzeitVon(new Date()); }
+function jetztZeit() { return uhrzeitVon(wanduhr()); }
 function jetztOderFeld(feld) {
   return feld.dataset.jetzt && feld.value === feld.dataset.jetzt ? jetztZeit() : zeitNorm(feld.value);
 }
@@ -2274,6 +2407,16 @@ function navBeschriften(a) {
   if (kurz) a.setAttribute("aria-label", bereichName(b));
   else if (b !== "start") a.removeAttribute("aria-label");
 }
+function navPasst() {
+  const nav = document.getElementById("nav");
+  if (!nav) return;
+  nav.classList.remove("nur-symbole");
+  nav.classList.toggle("nur-symbole", nav.scrollWidth > nav.clientWidth + 1);
+  nav.querySelectorAll("a[data-t]").forEach(a => { navBeschriften(a); navVorlesername(a); });
+}
+function navVorlesername(a) {
+  if (a.closest("#nav")?.classList.contains("nur-symbole") && !a.hasAttribute("aria-label")) a.setAttribute("aria-label", bereichName(a.dataset.t));
+}
 
 function neueAdresse([schluessel, ...rest]) {
   if (Object.hasOwn(ALTE_ADRESSEN, schluessel)) return "#/" + [ALTE_ADRESSEN[schluessel], ...rest].join("/");
@@ -2330,7 +2473,7 @@ function zahlAmSymbol(n) {
   const zahl = Number(n) > 0 ? Number(n) : 0;
   document.querySelectorAll("#nav a[data-t=start], #seitennav a[data-t=start]").forEach(a => {
     a.querySelector(".zahl")?.remove();
-    if (!zahl) { a.removeAttribute("aria-label"); return; }
+    if (!zahl) { a.removeAttribute("aria-label"); navVorlesername(a); return; }
     a.insertAdjacentHTML("beforeend", `<span class="zahl" aria-hidden="true">${zahl}</span>`);
     a.setAttribute("aria-label", `${bereichName("start")}, ${zahl} ${zahl === 1 ? "Hinweis" : "Hinweise"}`);
   });
@@ -2396,7 +2539,8 @@ function blattKlickMerken(e) { blattGeklickt = e.target?.closest?.(BLATT_AUSLOES
 function blattFokusGewechselt() { blattGeklickt = null; }
 const blattAusloeser = () => blattGeklickt?.isConnected ? blattGeklickt : document.activeElement;
 const BLATT_FREI = ["blatt", "toast", "rueck"];
-function blattSperre(offen) { for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
+const TAFEL_FEHLER = "fehler";
+function blattSperre(offen) { if (document.querySelector("#start." + TAFEL_FEHLER)) return; for (const k of document.body.children) if (!BLATT_FREI.includes(k.id)) k.inert = offen; }
 const BLATT_X_NAME = "Schließen";
 const BLATT_X_SVG = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 function blattVorlage(inh) {
@@ -2415,12 +2559,50 @@ function blattVorlage(inh) {
     }
   }
   if (fuss?.classList.contains("knoepfe")) fuss.classList.add("blatt-fuss");
+  if (fuss?.querySelector(".prim") && !fuss.classList.contains("frage-knoepfe")) (inh.querySelector(":scope>.blatt-kopf") || inh.firstChild)?.after(blattStandBereich());   // schon da, damit Screenreader den späteren Text ansagen; nicht in einer Rückfrage
+}
+const BLATT_STAND_TEXT = "<b>Neuer Stand</b> · Ein anderes Gerät hat etwas geändert. Beim Speichern fragt die App nach.";
+let blattStandGemeldet = false;
+function blattStandBereich() {
+  const p = document.createElement("p"); p.className = "blatt-stand"; p.setAttribute("role", "status");
+  if (blattStandGemeldet) p.innerHTML = BLATT_STAND_TEXT;
+  return p;
 }
 let verlauf = {adresse: location.href, blatt: false, tiefe: 0};
 function verlaufMerken() { verlauf = {adresse: location.href, blatt: !!history.state?.blatt, tiefe: history.state?.tiefe || 0}; }
 function seiteImVerlauf() {
-  if (!history.state) history.replaceState({tiefe: verlauf.tiefe + 1}, "");
+  if (!history.state) history.replaceState({tiefe: seiteStand.tiefe + 1}, "");   // nicht verlauf: Chrome meldet auch hier popstate, da steht schon der neue Eintrag ohne Tiefe
   verlaufMerken();
+}
+let seiteStand = {adresse: location.href, tiefe: history.state?.tiefe || 0};
+let seiteZurueck = null;                                   // wartet auf das hashchange des eigenen Schritts zurück (zeichnet nichts)
+const SEITE_ZURUECK_WARTE_MS = 1000;                        // der Browser meldet den Schritt zurück zügig; danach geht es auch ohne Meldung weiter
+function seiteZurueckGehen() {
+  const neu = history.state?.tiefe, schritt = neu === undefined ? -1 : seiteStand.tiefe - neu;
+  return new Promise(fertig => {
+    if (!schritt) { history.replaceState(history.state, "", seiteStand.adresse); return fertig(); }
+    const frist = setTimeout(() => { seiteZurueck = null; fertig(); }, SEITE_ZURUECK_WARTE_MS);
+    seiteZurueck = () => { clearTimeout(frist); fertig(); };
+    history.go(schritt);
+  });
+}
+async function seiteVerlassenFragen() {
+  const ziel = location.hash, fokus = document.activeElement;
+  await seiteZurueckGehen();
+  if (!(await eingabenVerwerfenFrage())) { if (fokus?.isConnected) fokus.focus({preventScroll: true}); return; }
+  delete $("#inhalt").dataset.geaendert;
+  location.hash = ziel;
+}
+async function blattBehalten() {
+  await seiteZurueckGehen();
+  blattZu(); if (blattOffen()) blattEintrag();
+}
+function seiteGewechselt() {
+  if (seiteZurueck) { const r = seiteZurueck; seiteZurueck = null; r(); return; }
+  if (blattOffen() && (blattWache || blattZuRueck) && history.state?.tiefe < seiteStand.tiefe) { blattBehalten(); return; }
+  if (eingabeAbweichend()) { seiteVerlassenFragen(); return; }
+  if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); }
+  blattZuOhneFrage(); seiteImVerlauf(); seiteStand = {adresse: location.href, tiefe: history.state?.tiefe || 0}; zeigen();
 }
 function blattEintrag() { history.pushState({blatt: true, tiefe: verlauf.tiefe}, ""); verlaufMerken(); }
 const blattOffen = () => $("#blatt").classList.contains("auf");
@@ -2447,6 +2629,16 @@ function enterImBlatt(e) {
   if (weiter) weiter.focus(); else { feld.blur(); prim.click(); }
   return true;
 }
+const blattRandBeobachter = new ResizeObserver(() => {
+  const inh = $("#blatt-inh"), mass = e => e ? e.offsetHeight + "px" : "";
+  inh.style.setProperty("--blatt-fuss-hoehe", mass(inh.querySelector(".blatt-fuss")));
+  inh.style.setProperty("--blatt-kopf-hoehe", mass(inh.querySelector(".blatt-kopf")));
+});
+function blattRandMerken() {
+  blattRandBeobachter.disconnect();
+  ["--blatt-fuss-hoehe", "--blatt-kopf-hoehe"].forEach(n => $("#blatt-inh").style.removeProperty(n));   // ohne Kopf oder Fuß gilt wieder die Schätzung im CSS
+  $("#blatt-inh").querySelectorAll(".blatt-kopf, .blatt-fuss").forEach(e => blattRandBeobachter.observe(e));
+}
 function blatt(html) {
   rueckfrageBeenden();
   const inh = $("#blatt-inh"), warOffen = $("#blatt").classList.contains("auf");
@@ -2454,7 +2646,7 @@ function blatt(html) {
   inh.innerHTML = html; blattVorlage(inh); beschriften(inh);
   blattWache = null; inh.oninput = null;                    // neuer Inhalt: wer Eingaben schützt, meldet sich danach mit blattWachen an
   inh.setAttribute("aria-label", inh.querySelector("h3")?.textContent || "Eingabe");
-  $("#blatt").classList.add("auf"); blattSperre(true);
+  $("#blatt").classList.add("auf"); blattSperre(true); blattRandMerken();
   if (!warOffen && !verlauf.blatt) blattEintrag();          // ein per Knopf geschlossenes Blatt hinterlässt seinen Eintrag: wieder benutzen
   if (!inh.contains(document.activeElement)) inh.focus({preventScroll: true});
 }
@@ -2465,7 +2657,7 @@ let blattZuRueck = null;
 const FRAGE_NEIN = "Abbrechen";
 const FRAGE_ZURUECK = "Zurück";   // sicherer Knopf einer Rückfrage aus einem Blatt mit Eingaben: „Abbrechen“ läse sich wie „Bearbeiten abbrechen“
 const FRAGE_SPERRE_MS = 350;
-function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN) {
+function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN, blattBleibt = false) {
   rueckfrageBeenden();                                      // vor dem Merken: sonst käme bei nein die alte Rückfrage statt des Blatts darunter zurück
   return new Promise(ok => {
     const inh = $("#blatt-inh"), vorher = $("#blatt").classList.contains("auf") ? {knoten: [...inh.childNodes], name: inh.getAttribute("aria-label"), fokus: document.activeElement, wache: blattWache, eingabe: inh.oninput} : null;
@@ -2476,16 +2668,19 @@ function frage(text, ja, gefahr = false, haken = null, nein = FRAGE_NEIN) {
     if (rest.length) inh.setAttribute("aria-describedby", rest.map((x, i) => "frage-text-" + i).join(" "));   // mit dem Titel liest der Screenreader auch die Folgen vor
     const ende = antwort => {
       blattZuRueck = null; inh.setAttribute("role", "dialog"); inh.removeAttribute("aria-describedby");
-      if (vorher && !antwort) {
+      const zurueck = !!vorher && (!antwort || blattBleibt);
+      if (zurueck) {
         inh.replaceChildren(...vorher.knoten); inh.setAttribute("aria-label", vorher.name || "Eingabe"); blattWache = vorher.wache; inh.oninput = vorher.eingabe;
+        blattRandMerken();                                               // der Beobachter hing an Kopf und Fuß der Rückfrage
+        if (blattStandGemeldet) blattStandHinweis();                      // „Neuer Stand“ kam, während die Rückfrage offen war (grundlage.js)
         if (vorher.fokus?.isConnected) vorher.fokus.focus({preventScroll: true});
       }
       ok(antwort);
-      return !!vorher && !antwort;                                        // true: das Blatt bleibt offen
+      return zurueck;                                                     // true: das Blatt bleibt offen
     };
     blattZuRueck = () => ende(false);
     const frei = Date.now() + (gefahr ? FRAGE_SPERRE_MS : 0);
-    $("#frage-ja").onclick = e => { if (e?.detail && Date.now() < frei) return; if (haken && $("#frage-haken").checked) haken.merken(); ende(true); blattZu(); };
+    $("#frage-ja").onclick = e => { if (e?.detail && Date.now() < frei) return; if (haken && $("#frage-haken").checked) haken.merken(); if (!ende(true)) blattZu(); };
     $("#frage-nein").onclick = () => blattZu();
     $("#frage-nein").focus({preventScroll: true});
   });
@@ -2495,7 +2690,7 @@ function blattZu() {
   if (!$("#blatt").classList.contains("auf")) return;
   if (rueckfrageBeenden()) return;
   if (blattWache) { blattWache(); return; }                // die Rückfrage schließt bei ja selbst (blattZu ohne Wache), bei nein kommt die Wache zurück
-  $("#blatt").classList.remove("auf"); blattSperre(false);
+  $("#blatt").classList.remove("auf"); blattSperre(false); blattStandGemeldet = false;
   if (blattVon?.isConnected) blattVon.focus({preventScroll: true});
   blattVon = blattGeklickt = null;                         // ein Tipp im Blatt gilt nie als Auslöser des nächsten
   rueckNachBlatt();
@@ -2911,7 +3106,7 @@ const KRANK_SCHON_ATTEST = "Das Attest für schon eingetragene Kranktage trägst
 const KRANK_HINWEIS = "Tage mit Arbeitszeit, Urlaub oder „Krank im Dienst“ und die Tage der laufenden Uhr bleiben, wie sie sind. Das Attest gilt für die ganze Phase.";
 const planDatum = d => `${d.slice(8)}.${d.slice(5, 7)}.`;
 const planBereich = z => z.von === z.bis ? de(z.von) : `${planDatum(z.von)}–${de(z.bis)}`;
-const planHeute = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const planHeute = () => datumZuIso(wanduhr());   // frisch gelesen, nicht der Merker heute: das Blatt öffnet im Monat von jetzt, auch direkt nach einem Tageswechsel
 const planTagPlus = (iso, n) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
 const planGesperrt = (iso, heute) => planArt === PLAN_KRANK ? iso > planTagPlus(heute, KRANK_VORAUS) : iso < heute;
 const planAnfrage = vorschau => planArt === PLAN_KRANK
@@ -3025,6 +3220,10 @@ async function planBlattZeichnen() {
   if (planNeuOffen) { planNeuOffen = false; $("#pl-monate [aria-pressed=true]")?.focus({preventScroll: true}); }
   planVorschau();
 }
+function planBlattNachziehen() {
+  if (!$("#blatt #pl-ok")) return;
+  planMonate = {}; return planBlattZeichnen();   // das Versprechen endet nach dem Neuzeichnen; der Hinweis „Neuer Stand“ kommt erst danach (grundlage.js)
+}
 function planWachen() {
   const fragen = async () => { if (await eingabenVerwerfenFrage()) { planVon = planBis = planAttest = ""; planAngespart = 0; } };
   blattWachen(fragen);
@@ -3064,7 +3263,7 @@ async function planEintragen() {
   try {
     const r = await api("POST", ...planAnfrage(false));
     planVon = planBis = planAttest = ""; planAngespart = 0; blattZuOhneFrage(); planErgebnis(r);
-  } catch (e) { $("#pl-fehler").innerHTML = meldung(e.message); }
+  } catch (e) { kastenFehler($("#pl-fehler"), e.message); }
 }
 function planZuruecksetzen() { planVon = planBis = planAttest = ""; planArt = planArt === PLAN_KRANK ? PLAN_KRANK : "urlaub"; planAngespart = 0; return planBlattZeichnen(); }
 // ---- bausteine/quote_ampel.js ----
@@ -3329,11 +3528,11 @@ function bloeckeRechnen(liste, datum = "", freigabe = false) {
   if (!liste.every(x => blockPauseLesbar(x.pause))) return {fehler: BLOCK_PAUSE_FEHLER_FORM};
   const b = liste.filter(x => !("dauer" in x)).map(x => ({...x, k: minuten(x.kommen), g: minuten(x.gehen), p: handEintrag(x.pause)})).sort((a, c) => a.k - c.k);
   const nachts = !!KONFIG.stempel_mitternacht, grenze = nachts ? Infinity : BLOCK_TAG_MIN;
-  const tag0 = new Date(datum + "T00:00"), tag1 = new Date(tag0), wanduhr = !datum || (tag1.setDate(tag1.getDate() + 1), tag1 - tag0 === 864e5);
-  if (b.some(x => !x.kommen || !x.gehen || x.k >= BLOCK_TAG_MIN || (wanduhr && x.g <= x.k) || x.g >= grenze)) return {fehler: BLOCK_ZEIT_FEHLER + (nachts ? BLOCK_NACHT_BEISPIEL : blockEndeAmTag())};
-  const ueber = wanduhr ? b.findIndex((x, i) => i && x.k < b[i - 1].g) : -1;
+  const sprung = ACHSE_TAGE[datum], ohneUmstellung = !datum || !sprung || sprung[0] >= BLOCK_TAG_MIN;   // der Tag davor trägt den Sprung der Nacht (nach 24:00): er zählt noch als gewöhnlicher Tag
+  if (b.some(x => !x.kommen || !x.gehen || x.k >= BLOCK_TAG_MIN || (ohneUmstellung && x.g <= x.k) || x.g >= grenze)) return {fehler: BLOCK_ZEIT_FEHLER + (nachts ? BLOCK_NACHT_BEISPIEL : blockEndeAmTag())};
+  const ueber = ohneUmstellung ? b.findIndex((x, i) => i && x.k < b[i - 1].g) : -1;
   if (ueber > 0) { const [a, c] = [b[ueber - 1], b[ueber]]; return {fehler: `Die Blöcke ${a.kommen}–${a.gehen} und ${c.kommen}–${c.gehen} überschneiden sich.`}; }
-  if (wanduhr && b.some(x => x.p > x.g - x.k)) return {fehler: BLOCK_PAUSE_FEHLER};
+  if (ohneUmstellung && b.some(x => x.p > x.g - x.k)) return {fehler: BLOCK_PAUSE_FEHLER};
   const ohneMin = art => ohne.reduce((s, x) => s + (!art || x.art === art ? minuten(x.dauer) : 0), 0);
   const {kapp, pause} = tagRechnen(b, ohneMin(), datum, freigabe), ort = art => b.reduce((s, x) => s + (x.art === art ? x.m : 0), 0) + ohneMin(art);
   return {hoMin: ort("ho"), dstMin: ort("dst"), pause, kapp};
@@ -3461,7 +3660,10 @@ function blocklisteBinden($, w, datum, kg, geaendert) {
   const bloeckeVoll = () => blockZeilen().filter(b => b.kommen || b.gehen || b.dauer);
   const blockHinweis = () => {
     const l = bloeckeVoll(), r = l.length ? bloeckeRechnen(l, datum, $("#e-frei").checked) : null;
-    if (!r) { $("#e-kg").textContent = "Trag je Block Kommen und Gehen ein. Die Lücke zwischen den Blöcken ist keine Pause."; return; }
+    if (!r) {   // ohne ausgefüllte Zeile folgen die gesperrten Stunden der leeren Liste, sonst bliebe ein gelöschter Block als Stunden ohne Uhrzeit stehen
+      $("#e-ho").value = $("#e-dst").value = "";
+      $("#e-kg").textContent = "Trag je Block Kommen und Gehen ein. Die Lücke zwischen den Blöcken ist keine Pause."; return;
+    }
     if (r.fehler) { $("#e-kg").innerHTML = meldung(r.fehler); return; }
     $("#e-ho").value = r.hoMin ? hhmm(r.hoMin) : ""; $("#e-dst").value = r.dstMin ? hhmm(r.dstMin) : "";
     $("#e-kg").textContent = `Arbeitszeit ${zeitText(r.hoMin + r.dstMin)} Std. in ${l.length} ${l.length === 1 ? "Block" : "Blöcken"}, Pause ${zeitText(r.pause)} (Lücken zählen an)${r.kapp ? `, Kappzeit ${zeitText(r.kapp)} Std.` : ""}`;
@@ -3498,12 +3700,16 @@ function blocklisteBinden($, w, datum, kg, geaendert) {
   };
   return {aktiv: () => blockModus, hinweis: blockHinweis, zeigen: blockZeigen, an: blockAn, daten: blockDaten};
 }
+async function tagSpalteAuffrischen() {
+  const s = document.querySelector("#tag-daneben");
+  if (zeitDaneben() && s && !s.hidden && !s.dataset.geaendert) await tagBearbeiten(s.dataset.d);
+}
 async function tagBearbeiten(datum, neu, nachtrag = []) {
   const ziel = zeitDaneben() ? document.querySelector("#tag-daneben") : null, w = ziel || document.querySelector("#blatt-inh");
   const restLaden = nachtrag.length ? Promise.resolve(nachtrag) : nachtragLaden(datum);
   if (!ziel && document.querySelector("#tag-daneben")?.dataset.geparkt) zeitDanebenZu();   // das Blatt ersetzt eine am Handy geparkte Spalte, sonst käme deren älterer Stand am Rechner zurück
   const $ = s => w.querySelector(s);                     // alle Feldzugriffe über die Wurzel des Formulars: Spalte und Blatt stören sich nie
-  let z = ((window.monatDaten || {}).tage || []).find(x => x.datum === datum);
+  let z = SEITEN_MIT_TAGEN.includes(document.body.dataset.seite) ? ((window.monatDaten || {}).tage || []).find(x => x.datum === datum) : null;   // andere Seiten (Start …) lassen window.monatDaten alt
   if (!z) {
     try { const m = await api("GET", `/monat/${+datum.slice(0, 4)}/${+datum.slice(5, 7)}`); window.famAktiv = m.familientage_aktiv; z = m.tage.find(x => x.datum === datum); }
     catch (e) { toastFehler(e.message); return; }
@@ -3603,12 +3809,13 @@ async function tagBearbeiten(datum, neu, nachtrag = []) {
   const geaendert = () => w.oninput?.();                // auch Änderungen ohne Eingabe-Ereignis (Knöpfe, Blöcke) merken Spalte und Blatt
   const blockliste = blocklisteBinden($, w, datum, kg, geaendert);
   if ((z.eintraege?.length || 0) > 1 && z.eintraege.some(e => e.kommen)) { blockliste.an(); blockliste.zeigen(bloeckeAusTag(z)); } else kg();
-  if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (!ziel) blattWache = null; }   // der leere Block ist im Blatt noch keine Änderung
+  if (neu && (z.ho || z.dst)) { $("#e-einzel").open = true; $("#e-plus").click(); if (ziel) delete ziel.dataset.geaendert; else blattWache = null; }   // der leere Block ist weder im Blatt noch in der Spalte eine Änderung
   const senden = async (daten, text = "Gespeichert.", knopf = $("#e-ok"), korb = false) => {
+    const seite = location.hash;                                           // wer währenddessen die Seite wechselt, bekommt dort keine Spalte und kein Blatt
     try {
-      const r = await api("PUT", "/tag", {datum, ...daten}); if (!ziel) blattZuOhneFrage();
+      const r = await tagPut(datum, daten, z); if (!ziel) blattZuOhneFrage();
       rueckgaengigZeigen(r, text, korb) || toast(text); await zeigen();
-      if (ziel) await tagBearbeiten(datum);                                  // die Spalte zeigt den gespeicherten Stand
+      if (ziel && location.hash === seite) await tagBearbeiten(datum);   // die Spalte zeigt den gespeicherten Stand
       const tag = [...document.querySelectorAll(`#inhalt [data-d="${datum}"]`)].find(e => e.offsetParent);
       tag?.focus({preventScroll: true}); rueckFreiRollen(tag, document.querySelector("#tag-knoepfe"));   // Tastatur und Screenreader bleiben beim Tag, die Leiste verdeckt weder ihn noch seine Knöpfe
       vorBeginnFragen(r, datum);
@@ -3779,7 +3986,7 @@ async function eintragBearbeiten(datum, i) {
     const daten = eintragDaten(z, i, block), fehler = daten.eintraege && bloeckeRechnen(daten.eintraege, datum).fehler;   // wie im Formular: Fehler schon vor dem Senden
     if (fehler) { formFehler($("#ei-fehler"), fehler, {feld: zeile.querySelector("input")}); return; }
     try {
-      const r = await api("PUT", "/tag", {datum, ...daten}); blattZuOhneFrage();
+      const r = await tagPut(datum, daten, z); blattZuOhneFrage();
       rueckgaengigZeigen(r, text, korb) || toast(text); await zeigen();
       if (zeitDaneben()) await tagBearbeiten(datum);                       // die Spalte daneben zeigt den gespeicherten Stand
       vorBeginnFragen(r, datum);
@@ -3788,6 +3995,22 @@ async function eintragBearbeiten(datum, i) {
   $("#ei-ok").onclick = gesperrt(() => senden(blockLesen(zeile), "Eintrag gespeichert."));
   weg.onclick = gesperrt(() => senden(null, "Eintrag gelöscht.", true));
   $("#ei-zu").onclick = blattZu;
+}
+const SEITEN_MIT_TAGEN = ["monat", "woche", "tag"];   // Seiten, die window.monatDaten bei jedem Besuch neu laden
+const TAG_GEAENDERT_KENNUNG = "tag_geaendert";
+const TAG_GEAENDERT_FRAGE = "Der Tag hat sich geändert\n\nSeit das Blatt offen ist, wurde dieser Tag woanders geändert, zum Beispiel beim Synchronisieren. Speichern ersetzt diese Änderung durch deine Eingabe.\n\nFür den neuen Stand: zurück zum Blatt, es schließen und den Tag neu öffnen.";
+const STATUS_SPEICHER_VOLL = 507;              // Antwort der Web-App ohne Server, wenn der Browser nicht dauerhaft speichern kann (mobil/web/kern.js)
+const TAG_GEAENDERT_JA = "Meine Eingabe speichern", TAG_GEAENDERT_NEIN = "Zurück zum Blatt";
+async function tagPut(datum, daten, z) {
+  let stand = z.stand;
+  for (;;) {
+    try { return await api("PUT", "/tag", {datum, ...daten, ...(stand ? {stand} : {})}); }
+    catch (e) {
+      if (e.status === STATUS_SPEICHER_VOLL) z.stand = "";      // der Arbeitsspeicher hat den Tag schon, nur das Festschreiben fehlte: der Stand beim Öffnen gilt nicht mehr, die Wiederholung wäre sonst ein falscher Streit
+      if (e.kennung !== TAG_GEAENDERT_KENNUNG || !e.stand || !(await frage(TAG_GEAENDERT_FRAGE, TAG_GEAENDERT_JA, false, null, TAG_GEAENDERT_NEIN, true))) throw e;
+      stand = e.stand;
+    }
+  }
 }
 const VOR_BEGINN_FRAGE = "Der {tag} liegt vor dem Erfassungsbeginn ({ab}) und zählt nicht.\n\nGespeichert ist er trotzdem. Beginn vorverlegen?";
 const VOR_BEGINN_JA = "Zu den Startwerten", VOR_BEGINN_NEIN = "Nicht jetzt";
@@ -3869,7 +4092,7 @@ function zeitParameter(teile, heuteIso) {
   const [seite, a, b, rest] = teile, ganz = (x, min, max) => /^\d{1,4}$/.test(x || "") && +x >= min && +x <= max;
   const art = seite === "monatsnachweis" ? "monat" : seite;
   let start = null, bearbeiten = false;
-  if (art === "tag" && /^\d{4}-\d\d-\d\d$/.test(a || "") && (b === undefined || b === ZEIT_BEARBEITEN) && rest === undefined && datumZuIso(isoZuDatum(a)) === a && ganz(a.slice(0, 4), ZEIT_JAHR_MIN, ZEIT_JAHR_MAX)) {
+  if (art === "tag" && /^\d{4}-\d\d-\d\d$/.test(a || "") && (b === undefined || b === ZEIT_BEARBEITEN) && rest === undefined && datumZuIso(isoZuDatum(a)) === a && ganz(a.slice(0, 4), ZEIT_JAHR_MIN, ZEIT_JAHR_MAX) && kwJahr(isoZuDatum(a))[0] <= ZEIT_JAHR_MAX) {
     start = a; bearbeiten = b === ZEIT_BEARBEITEN;
   } else if (art === "monat" && rest === undefined && ganz(a, ZEIT_JAHR_MIN, ZEIT_JAHR_MAX) && ganz(b, 1, 12)) {
     start = `${a}-${b.padStart(2, "0")}-01`;
@@ -3890,12 +4113,16 @@ function zeitDatumFuer(teile, altIso, heuteIso) {
 }
 function zeitBlaetternDatum(seite, t, r) {
   const d = isoZuDatum(t);
+  let neu;
   if (seite === "monat") {
     const ende = new Date(d.getFullYear(), d.getMonth() + r + 1, 0, 12);
-    return datumZuIso(new Date(ende.getFullYear(), ende.getMonth(), Math.min(d.getDate(), ende.getDate()), 12));
+    neu = new Date(ende.getFullYear(), ende.getMonth(), Math.min(d.getDate(), ende.getDate()), 12);
+  } else {
+    d.setDate(d.getDate() + r * (seite === "woche" ? 7 : 1));
+    neu = d;
   }
-  d.setDate(d.getDate() + r * (seite === "woche" ? 7 : 1));
-  return datumZuIso(d);
+  const jahre = [neu.getFullYear(), seite === "monat" ? neu.getFullYear() : kwJahr(neu)[0]];
+  return jahre.some(j => j < ZEIT_JAHR_MIN || j > ZEIT_JAHR_MAX) ? t : datumZuIso(neu);
 }
 function isoKw(d) {
   return kwJahr(d)[1];
@@ -3903,6 +4130,10 @@ function isoKw(d) {
 
 function zeitHeuteIso() { return iso(heute.getFullYear(), heute.getMonth() + 1, heute.getDate()); }
 let zeitDatum = zeitHeuteIso();
+function zeitNachziehen(bisherHeuteIso) {
+  if (zeitDatum === bisherHeuteIso) zeitDatum = zeitHeuteIso();
+  if (adressJahr(seitenName(), hashTeile()[1]) === null && jahr === +bisherHeuteIso.slice(0, 4) && monat === +bisherHeuteIso.slice(5, 7)) { jahr = heute.getFullYear(); monat = heute.getMonth() + 1; }
+}
 function zeitAdresse(seite, t) {
   if (seite === "tag") return `#/tag/${t}`;
   if (seite === "woche") return "#/woche/" + kwJahr(isoZuDatum(t)).join("/");
@@ -3930,7 +4161,7 @@ function formularFokus() {
 async function zeitBlaettern(r) {
   const seite = document.body.dataset.seite;
   if (!ZEIT_SEITEN.includes(seite) || !(await zeitVerwerfenOk())) return;
-  zeitDatum = zeitBlaetternDatum(seite, zeitDatum, r);
+  zeitDatum = zeitBlaetternDatum(seite, zeitDatumFuer(hashTeile(), zeitDatum, zeitHeuteIso()), r);   // vom gezeigten Zeitraum aus: bei offener Eingabe zog zeitNachziehen zeitDatum schon weiter
   zeitGehen(seite);
 }
 async function zeitHeute() {
@@ -4082,20 +4313,23 @@ function zutunKarte(antwort, id = ZUTUN_ID) {
   const liste = zutunSichtbar(antwort);
   if (!liste.length) return "";
   const erstRot = liste.find(e => e.stufe === "rot");
-  const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"><p>${zutunStufe(e.stufe)}${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
+  const zeile = e => `<li class="zt-${e.stufe}" data-zutun="${esc(e.id)}"${zutunMitVersion(e) ? " data-version" : ""}><p>${zutunStufe(e.stufe)}${esc(e.text)}</p>${zutunTage(e)}<div class="knoepfe">`
     + `${zutunKnopf(e, e === erstRot)}${zutunMehr(e)}</div></li>`;
   return `<section class="card kachel breit zutun" id="${esc(id)}" aria-labelledby="${esc(id)}-titel"><h2 id="${esc(id)}-titel">${id === ZUTUN_ID ? ZUTUN_TITEL : ZUTUN_HINWEISE_TITEL}</h2><ul>${liste.map(zeile).join("")}${zutunErlaubnis(liste)}</ul></section>`;
 }
+function zutunMitVersion(e) { return "version" in e && e.auto !== false; }
 function zutunErlaubnis(liste) {
-  if (!liste.some(e => "version" in e && e.auto !== false) || !updateErlaubnisFehlt()) return "";
+  if (!liste.some(zutunMitVersion) || !updateErlaubnisFehlt()) return "";
   return `<li class="zt-info update-erlaubnis"><p>${zutunStufe("info")}${UPDATE_ERLAUBNIS_FEHLT}</p>`
     + `<div class="knoepfe"><button type="button" ${kl("updateErlaubnisOeffnen")}>Einstellung öffnen</button></div></li>`;
 }
 function zutunWeg(id) {
-  const li = [...document.querySelectorAll(".zutun li")].find(x => x.dataset.zutun === id); if (!li) return;
-  const naechster = li.nextElementSibling || li.previousElementSibling, karte = li.closest(".zutun");
+  const li = [...document.querySelectorAll(".zutun li[data-zutun]")].find(x => x.dataset.zutun === id); if (!li) return;
+  const nachbar = li.nextElementSibling || li.previousElementSibling, karte = li.closest(".zutun");
   li.remove();
-  zutunZahlSetzen(document.querySelectorAll(".zutun li").length);
+  if (!karte.querySelector("li[data-version]")) karte.querySelector(".update-erlaubnis")?.remove();
+  zutunZahlSetzen(document.querySelectorAll(".zutun li[data-zutun]").length);
+  const naechster = nachbar?.isConnected ? nachbar : karte.querySelector("li[data-zutun]");
   if (naechster) naechster.querySelector("a, button, summary").focus(); else { karte.remove(); $("#titel").focus({preventScroll: true}); }
 }
 async function zutunAusblenden(id, art) {
@@ -4138,6 +4372,7 @@ function fortschritt(ist, soll, live) {
 const naechsterZeile = z => z?.naechster ? `Nächster Arbeitstag<br><span class="am-stueck">${esc(z.naechster.tag)} · Soll ${esc(z.naechster.soll)}</span>` : "";
 const freiOhneArbeit = t => !t.ist_min && !(stempelDaten?.laeuft && stempelDaten.start_datum === t.datum);
 function heuteKachel(t, z) {
+  widgetTagMelden(t);
   const gz = modulAn("gleitzeit");
   let wert, zeilen;
   if (tagAbwesend(t)) [wert, zeilen] = [`<span class="k-art" data-stil="--zeichen:${laengstesStueck(t.art)}">${artGross(t.art)}</span>`, [z?.abwesend_bis ? `bis ${esc(z.abwesend_bis)}` : "", naechsterZeile(z)]];
@@ -4175,8 +4410,8 @@ function heuteLage(st, he, t, artInKachel) {
 const HEUTE_NOTIZ = "Notiz", HEUTE_NOTIZ_NAME = "Notiz zu heute", HEUTE_NOTIZ_GESPEICHERT = "Notiz gespeichert.";
 const NOTIZ_SYMBOL = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>`;
 const HEUTE_NOTIZ_IM_BLATT = "Diesen Tag mit Homeoffice und Büro in einem Kommen–Gehen änderst du im Tag-Blatt.";
-function heuteWocheLaden() {
-  const [kwJ, kw] = kwJahr(heute);
+function heuteWocheLaden(tag = heute) {
+  const [kwJ, kw] = kwJahr(tag);
   return api("GET", `/woche/${kwJ}/${kw}`);
 }
 function heuteNotizDaten(z, notiz) {
@@ -4191,7 +4426,7 @@ function heuteNotizHtml(t) {
   const notiz = t.notiz || "", kurz = notiz.split("\n")[0].trim();
   const name = kurz ? `${HEUTE_NOTIZ_NAME}: ${esc(kurz)}. Ändern` : `${HEUTE_NOTIZ_NAME} schreiben`;
   return `<div class="hk-notiz"><button type="button" class="leise" id="hk-notiz-knopf"${notizNurImBlatt(t) ? " data-blatt" : ""} aria-label="${name}">${NOTIZ_SYMBOL}<span>${kurz ? esc(kurz) : HEUTE_NOTIZ}</span></button>
-      <div id="hk-notiz-form" role="group" aria-labelledby="hk-notiz-titel" hidden><label for="hk-notiz-text" id="hk-notiz-titel">${HEUTE_NOTIZ_NAME}</label><input type="text" id="hk-notiz-text" autocomplete="off" maxlength="${NOTIZ_MAX}" value="${esc(notiz)}" data-gespeichert="${esc(notiz)}">
+      <div id="hk-notiz-form" role="group" aria-labelledby="hk-notiz-titel" hidden><label for="hk-notiz-text" id="hk-notiz-titel">${HEUTE_NOTIZ_NAME}</label><input type="text" id="hk-notiz-text" autocomplete="off" maxlength="${NOTIZ_MAX}" value="${esc(notiz)}" data-gespeichert="${esc(notiz)}" data-datum="${esc(t.datum)}">
       <div id="hk-notiz-fehler"></div><div class="knoepfe"><button id="hk-notiz-ok">Speichern</button><button type="button" class="leise" id="hk-notiz-zu">Abbrechen</button></div></div></div>`;
 }
 function heuteNotizBinden() {
@@ -4205,20 +4440,29 @@ function heuteNotizBinden() {
     else if (e.key === "Escape") heuteNotizZeigen(false);
   };
 }
-function heuteNotizZeigen(auf) {
+function heuteNotizZeigen(auf, fokus = true) {
   const knopf = $("#hk-notiz-knopf"), feld = $("#hk-notiz-text");
   knopf.hidden = auf; $("#hk-notiz-form").hidden = !auf;
-  if (auf) { feld.focus(); return; }
+  if (auf) { if (fokus) feld.focus(); return; }
   feld.value = feld.dataset.gespeichert; $("#hk-notiz-fehler").replaceChildren(); delete $("#inhalt").dataset.geaendert;
   knopf.focus();
 }
+function heuteNotizOffen() {
+  const feld = $("#hk-notiz-text");
+  return feld && !$("#hk-notiz-form").hidden && feld.value !== feld.dataset.gespeichert ? {datum: feld.dataset.datum, text: feld.value, fokus: document.activeElement === feld} : null;
+}
+function heuteNotizWiederOeffnen(offen) {
+  if (!offen || $("#hk-notiz-text")?.dataset.datum !== offen.datum) return;
+  heuteNotizZeigen(true, offen.fokus); $("#hk-notiz-text").value = offen.text; $("#inhalt").dataset.geaendert = 1;   // Neuzeichnen löschte das Merkmal, kein Eingabeereignis setzt es neu
+}
 async function heuteNotizSpeichern() {
-  const feld = $("#hk-notiz-text"), datum = zeitHeuteIso();
+  const feld = $("#hk-notiz-text"), {datum} = feld.dataset;
   try {
-    const z = (await heuteWocheLaden()).tage.find(x => x.datum === datum);
+    const z = (await heuteWocheLaden(isoZuDatum(datum))).tage.find(x => x.datum === datum);
     if (notizNurImBlatt(z)) { formFehler($("#hk-notiz-fehler"), HEUTE_NOTIZ_IM_BLATT, {feld}); return false; }
     const r = await api("PUT", "/tag", heuteNotizDaten(z, feld.value));
     rueckgaengigZeigen(r, HEUTE_NOTIZ_GESPEICHERT) || toast(HEUTE_NOTIZ_GESPEICHERT);
+    feld.dataset.gespeichert = feld.value; // sonst hielte das Neuzeichnen die Notiz für ungespeichert und öffnete das Feld wieder
     await zeigen();
     $("#hk-notiz-knopf")?.focus({preventScroll: true});
     return true;
@@ -4302,7 +4546,7 @@ function einrichtungInhalt(schritt) {
     <p class="hinweis">Teilzeit mit Stunden je Tag stellst du später unter ${weg("einstellungen", "arbeitszeit")} ein.</p>`];
   if (schritt === 4) return ["Wie hoch ist deine Homeoffice-Grenze?", `<label for="ei-grenze">Höchstens so viel Prozent der Arbeitszeit im Homeoffice</label>${stepper("ei-grenze", Number(w("ho_grenze")) || EI_GRENZE, 1, 1)}`];
   if (schritt === 6) return ["Seit wann erfasst du hier?", einrichtungSeitHtml(w("seit") || EI_SEIT_VORGABE)];
-  return ["Wie viele Urlaubstage hast du im Jahr?", `<label for="ei-ut">Urlaubstage pro Jahr</label>${stepper("ei-ut", Number(w("urlaub_tage") ?? EI_URLAUBSTAGE), 1, 0)}`];
+  return ["Wie viele Urlaubstage hast du im Jahr?", `<label for="ei-ut">Urlaubstage pro Jahr</label>${stepper("ei-ut", w("urlaub_tage") === "" ? "" : Number(w("urlaub_tage") ?? EI_URLAUBSTAGE), 1, 0)}`];
 }
 const EI_STARTWERTE_TEILE = [["", "Zeiten"], ["urlaub", "Urlaub"], ["krank", "Kranktage"]];
 function einrichtungStartwerteTeile() {
@@ -4331,8 +4575,8 @@ function einrichtungMerken() {
   if ($("#ei-bl")) w.bundesland = $("#ei-bl").value;
   if ($("#ei-ws")) { w.wochenstunden = $("#ei-ws").value.trim(); w.arbeitstage = [...document.querySelectorAll("#ei-tage input:checked")].map(x => x.value).join(","); }
   if ($("#ei-dv")) w.dienstverhaeltnis = $("#ei-dv").value;
-  if ($("#ei-grenze")) w.ho_grenze = +$("#ei-grenze").value;
-  if ($("#ei-ut")) w.urlaub_tage = +$("#ei-ut").value;
+  if ($("#ei-grenze")) w.ho_grenze = zahlFeld("#ei-grenze");
+  if ($("#ei-ut")) w.urlaub_tage = zahlFeld("#ei-ut");
   if ($("#ei-seit")) w.seit = $("#ei-seit input:checked")?.value || EI_SEIT_VORGABE;
 }
 function einrichtungZeigen(schritt) {
@@ -4396,6 +4640,8 @@ const krankKachelZusatz = kr => [kr.krank_start > 0 ? `${kr.krank_start} aus Sta
   .filter(Boolean).map(t => `<span class="am-stueck">${t}</span>`).join("<br>") + ' <span class="am-stueck">(kein Kranktag)</span>';
 async function seiteStart() {
   const mein = zeigenZaehler;                                         // Anforderung von zeigen(): eine überholte setzt DEMO nicht mehr
+  let notizOffen = heuteNotizOffen();
+  const notizMerken = () => { notizOffen = heuteNotizOffen(); };   // nach jedem Warten neu lesen: was bis dahin getippt wurde, geht mit
   const j = heute.getFullYear(), m = heute.getMonth() + 1;
   const kw = kwJahr(heute)[1];
   const qaLaden = quoteAmpelLaden(j, m);
@@ -4404,12 +4650,13 @@ async function seiteStart() {
     api("GET", "/jahreswechsel").catch(() => null), gleitzeitVerlauf("woche", zeitHeuteIso(), true),   // nur Zusatz: ohne sie bleibt der Live-Stand
     api("GET", "/demo").catch(() => DEMO)]);   // jedes Mal neu: nach dem ersten Eintrag stimmen Demo-Karte und Einrichtung
   if (mein !== zeigenZaehler) return "";                              // zeigen() verwirft die Seite ohnehin
+  notizMerken();
   DEMO = dm;
   const stempelZiel = hashTeile()[1] === "stempel";                    // Ziel „Gehen nachtragen“ aus „Zu tun“
-  const nachherSeite = () => { gzVerlaufEinpassen(); heuteNotizBinden(); if (stempelZiel) { history.replaceState(history.state, "", "#/start"); stempelBlatt(); } };
-  window.nachher = nachherSeite;
-  stempelDaten = st; stempelDaten.t0 = Date.now(); stempelAnzeige();
+  const nachherSeite = () => { gzVerlaufEinpassen(); heuteNotizBinden(); heuteNotizWiederOeffnen(notizOffen); if (stempelZiel) { history.replaceState(history.state, "", "#/start"); stempelBlatt(); } };
+  stempelStandNr++; stempelDaten = st; stempelDaten.t0 = Date.now(); stempelAnzeige();   // ein neuer Stand: eine späte Antwort von stempelAuffrischen darf ihn nicht überschreiben
   const wahl = await einrichtungHtml();
+  notizMerken();
   const stand = uebersichtLesen();
   const tagHeute = wo.tage.find(x => x.datum === iso(j, m, heute.getDate())) || {datum: iso(j, m, heute.getDate())};   // Kachel und Karte Heute
   const langes = heute.toLocaleDateString("de-DE", {weekday: "long", day: "numeric", month: "long"});
@@ -4417,8 +4664,9 @@ async function seiteStart() {
   ZUTUN_IDS = (zt?.eintraege || []).map(e => e?.id);
   const angebot = dm?.angebot ? `<div class="card kachel breit demo-angebot"><span>Noch keine Einträge</span><div><b class="gross">Erst einmal ausprobieren?</b><small>Die Demo füllt eine getrennte Beispiel-Datenbank mit zufälligen Beispieltagen, passend zu deinen Regeln. Deine echten Daten bleiben leer und unberührt.</small></div>
       <div class="knoepfe"><button class="prim" ${kl("demoStart")}>Mit Beispieldaten ausprobieren</button><a class="btn" href="#/einstellungen/arbeitszeit">Eigene Regeln einrichten</a></div></div>` : "";
-  if (wahl) { zutunZahlSetzen(0); return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`; }
+  if (wahl) { zutunZahlSetzen(0); window.nachher = nachherSeite; return `<div class="dash">${wahl}${angebot}${heuteOben}</div>`; }
   const qa = await qaLaden, qd = startQuoteDaten(qa, mo, ho, ja);
+  notizMerken();
   window.nachher = () => { nachherSeite(); if (!einOrt() && mein === zeigenZaehler) quoteLiveSetzen(j, m, qa, q => startQuoteTeile(startQuoteDaten(q, mo, ho, ja))); };
   const ztSicht = zutunOhneAmpel(zt, ampelnWarnend(qa, stand.aus));
   zutunZahl(ztSicht);
@@ -4683,7 +4931,7 @@ function kartenFehler(feld, text) {
 }
 async function familientageSchalten(an) {
   try { await api("PUT", "/familientage", {jahr, aktiv: an}); zeigen(); }
-  catch (e) { const haken = $("[data-wechsel=familientageSchalten]"); if (haken) haken.checked = !an; $("#fam-fehler").innerHTML = meldung(e.message); }
+  catch (e) { const haken = $("[data-wechsel=familientageSchalten]"); if (haken) haken.checked = !an; kastenFehler($("#fam-fehler"), e.message); }
 }
 function planenZeigen() {
   if (history.state?.planungGezeigt) return;
@@ -4755,7 +5003,8 @@ async function urlaubKarten() {
   }
   const verlauf = u.verlauf.map(v => `<tr><td>${v.monat.slice(0, 3)}</td><td>${v.genommen || ""}</td><td${md("angespart")}>${v.angespart || ""}</td><td${md("gleittage")}>${v.gleittage || ""}</td><td>${komma(v.rest_nach)}</td></tr>`).join("");
   return `${umschalter}${karteMitTitel("ur-erh-t", `Erholungsurlaub ${jahr}`, `
-    <div class="zeile"><span class="bez">Jahresanspruch<small>Tage pro Jahr</small></span><span class="eingabe">${stepper("u-anspruch", u.erholung, 1, 0, "Jahresanspruch in Tagen")}<button ${kl("anspruchSpeichern", jahr)}>Speichern</button></span></div>
+    <div class="zeile"><span class="bez">Jahresanspruch<small>${u.anspruch_hand ? "von Hand" : "nach Regel"}</small></span><span class="eingabe">${stepper("u-anspruch", u.erholung, 1, 0, "Jahresanspruch in Tagen")}<button ${kl("anspruchSpeichern", jahr)}>Speichern</button></span></div>
+    ${u.anspruch_hand ? `<div class="zeile"><span><small>Nach Regel wären ${esc(tage(u.anspruch_regel))}</small></span><button ${kl("anspruchNachRegel", jahr)}>Wieder nach Regel</button></div>` : ""}
     ${zusatzZeile(u, (t, v) => wertZeile(bezUnter("Zusatzurlaub", "aus den Regeln, zählt zum Anspruch"), v))}
     <div class="zeile"><span class="bez">Übertrag aus ${jahr - 1}<small>${u.uebertrag_hand ? "von Hand" : "automatisch"}</small></span>
       <span class="eingabe">${stepper("u-uebertrag", u.uebertrag, 1, 0, "Resturlaub aus dem Vorjahr in Tagen")}<button ${kl("uebertragSpeichern", jahr)}>Speichern</button></span></div>
@@ -4853,14 +5102,22 @@ function urlaubBinden() {
 function urlaubAnsicht(a) { speicher.s("ho_urlaub_ansicht", a); zeigen(); }
 async function urlaubPut(extra, kartenJahr = jahr) {
   if (kartenJahr !== jahr) throw new Error(SEITE_LAEDT_NOCH);
-  const u = window.urlaubDaten?.jahr === jahr ? window.urlaubDaten : await api("GET", `/urlaub/${jahr}`);
-  await api("PUT", "/urlaub", {jahr, anspruch: u.erholung, eigene_frei: u.eigene_frei, ...extra}); zeigen();
+  const r = await api("PUT", "/urlaub", {jahr, ...extra}); zeigen();
+  return r;
 }
 const urlaubSetzen = async (feld, extra, gespeichert = "Gespeichert.", kartenJahr = jahr) => { try { await urlaubPut(extra, kartenJahr); toast(gespeichert); } catch (e) { kartenFehler(feld, e.message); } };
 const uebertragSpeichern = j => urlaubSetzen("#u-uebertrag", {uebertrag: $("#u-uebertrag").value}, undefined, j);
 const uebertragAuto = j => urlaubSetzen("#u-uebertrag", {uebertrag: null}, undefined, j);
-const anspruchSpeichern = j => urlaubSetzen("#u-anspruch", {anspruch: +$("#u-anspruch").value}, undefined, j);
-async function kontoSpeichern(j) { try { await urlaubPut({konten: [{herkunft: +$("#k-jahr").value, tage: +$("#k-tage").value}]}, j); toast("Gespeichert."); } catch (e) { $("#k-fehler").innerHTML = meldung(e.message); } }
+const anspruchSpeichern = j => urlaubSetzen("#u-anspruch", {anspruch: $("#u-anspruch").value}, undefined, j);
+async function anspruchNachRegel(j) {
+  try { const r = await urlaubPut({anspruch: null}, j); if (!rueckgaengigZeigen(r)) toast("Gespeichert."); } catch (e) { kartenFehler("#u-anspruch", e.message); }
+}
+const KONTO_TAGE_FEHLER = "Tage: mehr als 0 bis 15";
+async function kontoSpeichern(j) {
+  const tage = zahlFeld("#k-tage");
+  if (!(tage > 0)) return kastenFehler($("#k-fehler"), KONTO_TAGE_FEHLER);
+  try { await urlaubPut({konten: [{herkunft: zahlFeld("#k-jahr"), tage}]}, j); toast("Gespeichert."); } catch (e) { kastenFehler($("#k-fehler"), e.message); }
+}
 async function kontoLoeschen(h, j) { if ((await frage(`Konto aus ${h} löschen?`, "Konto löschen", true))) await urlaubSetzen("#k-jahr", {konten: [{herkunft: h, tage: 0}]}, "Konto gelöscht.", j); }
 // ---- seiten/krank.js ----
 "use strict";
@@ -5315,7 +5572,7 @@ function zsichErlauben() {
 }
 async function handySetzen(werte) {
   try { handySicherung(await api("PUT", "/handysicherung", werte)); }
-  catch (e) { await handySicherung(); if ($("#hs-meldung")) $("#hs-meldung").innerHTML = meldung(e.message); }
+  catch (e) { await handySicherung(); kastenFehler($("#hs-meldung"), e.message); }
 }
 function handyAuto(an) { handySetzen({auto: an}); }
 function handyRhythmus(wert) { handySetzen({rhythmus: wert}); }
@@ -5371,6 +5628,7 @@ async function handyWiederDatei() {
 function dateiWaehlen() { $("#wh-datei").click(); }
 function dateiNameZeigen(wert, feld) {
   const d = feld.files[0];
+  $("#wh-fehler").innerHTML = "";                                   // Meldung zur vorigen Datei gilt nicht mehr
   $("#wh-name").textContent = d ? d.name.replace(DATUM_BINDESTRICH, "$1\u2011") : "keine Datei gewählt";   // Datum „2026-11-18“ bleibt zusammen
   document.querySelectorAll(".wh-pw").forEach(e => { e.hidden = !istZsich(d); });
 }
@@ -5459,13 +5717,15 @@ async function syncSenden(methode, pfad, werte, hinweis, feld, eingabe) {
   }
   catch (e) {                                                         // Karte nicht neu zeichnen: getippte Eingaben (Token, Adresse, Code) blieben sonst nicht stehen
     if (PLATTFORM === "browser" && e.kennung === WIEDERHOLEN_KENNUNG) githubNochmal(true, STAFFEL);   // „Jetzt synchronisieren“ gescheitert, vergeht von selbst: Staffel
+    const karte = $("#sync-karte");
+    if (e.uebernommen && karte && !karteInArbeit(karte)) await syncKarte();   // übernommen, nur das Hochladen scheiterte: der neue Stand steht in der Karte, getippte Eingaben bleiben
     const box = syncBox(feld);
     if (!box) { await syncKarte(); return false; }
     formFehler(box, e.message, {feld: eingabe && $(eingabe)}); return false;
   }
 }
 const syncBox = feld => (feld && $(feld)) || $("#sync-meldung");
-function syncDateiWaehlen() { $("#sync-datei").click(); }
+function syncDateiWaehlen() { const feld = $("#sync-datei"); feld.value = ""; feld.click(); }
 async function syncEinlesen() {
   const datei = $("#sync-datei").files[0]; if (!datei) return;
   const pw = $("#sync-pw") ? $("#sync-pw").value : "";
@@ -5482,7 +5742,8 @@ async function syncFreigabe(an) {
   return syncSenden("PUT", "/abgleich", {freigabe: an}, an ? "Dieses Gerät ist jetzt der Speicherort." : "Freigabe beendet.", "#sync-netz-meldung");
 }
 async function syncServer() {
-  if (adresseImEigenenNetz($("#sync-server").value) && !(await lokalesNetzOderHinweis("#sync-srv-meldung"))) return false;
+  const adresse = $("#sync-server").value.trim();
+  if (adresse && adresseImEigenenNetz(adresse) && !(await lokalesNetzOderHinweis("#sync-srv-meldung"))) return false;
   const benutzer = $("#sync-s-benutzer")?.value.trim() || "", passwort = $("#sync-s-passwort")?.value || "";
   return syncSenden("PUT", "/abgleich", {server: $("#sync-server").value.trim(), ...(benutzer || passwort ? {benutzer, passwort} : {})}, benutzer ? "Angemeldet und Adresse gespeichert." : "Adresse gespeichert.", "#sync-srv-meldung", "#sync-server");
 }
@@ -5539,6 +5800,8 @@ async function syncJetzt() {
   if (await syncSenden("POST", "/abgleich/jetzt", {passwort: pw}, ergebnis) && text) toast(text);
 }
 let scanStrom = null;
+const SCAN_FALSCH = "Das ist kein Code dieser App. Bitte den Code am anderen Gerät neu anzeigen oder eintippen.";   // gelesen, aber keine 16 Zeichen
+const SCAN_ZEIT = "Es wurde kein Code erkannt. Bitte den Code eintippen.";                                         // 60 Sekunden ohne Treffer
 function scanStop() { if (scanStrom) { scanStrom.getTracks().forEach(t => t.stop()); scanStrom = null; } const v = $("#sync-video"); if (v) v.hidden = true; }
 async function syncScannen() {
   const box = syncBox("#sync-kp-meldung");
@@ -5561,9 +5824,12 @@ async function syncScannen() {
       try { code = window.ZeiterfassungHuelle.qrLesen(b, h, btoa(text)) || ""; } catch (e) {}
     }
     if (code.replace(/[^A-Za-z0-9]/g, "").length === 16) { scanStop(); $("#sync-code").value = code; syncKoppelnAnnehmen(); return; }
+    if (code) { scanStop(); box.innerHTML = meldung(SCAN_FALSCH); return; }
     await new Promise(r => setTimeout(r, 250));
   }
+  const abgelaufen = !!scanStrom && $("#sync-video") === v;               // nicht, wenn die Person das Lesen selbst beendet oder die Seite gewechselt hat
   scanStop();
+  if (abgelaufen) box.innerHTML = meldung(SCAN_ZEIT);
 }
 async function syncKoppeln() {
   if (!(await lokalesNetzOderHinweis("#sync-kp-meldung"))) return;
@@ -5724,7 +5990,7 @@ function einstBinden(tabelle) {
   const vorher = window.nachher;
   window.nachher = () => {
     if (vorher) vorher();
-    Object.entries(tabelle).forEach(([id, [ereignis, f]]) => { const e = document.getElementById(id); if (e) e["on" + ereignis] = ev => f(ev.currentTarget, ev); });
+    Object.entries(tabelle).forEach(([id, [ereignis, f]]) => { const e = document.getElementById(id), g = ev => f(ev.currentTarget, ev); if (e) e["on" + ereignis] = ereignis === "click" ? gesperrt(g) : g; });   // ein zweiter Tipp während des Speicherns zählt nicht
   };
 }
 // ---- seiten/einstellungen_arbeitszeit.js ----
@@ -5750,6 +6016,7 @@ const DIENST_FEHLER_FELD = [["Frist", "#dv-frist"], ["Rest nach", "#dv-ansparen"
 const FEIERTAG_FEHLER_FELD = [["Bitte ein Datum", "#ft-datum"], ["Am ", "#ft-datum"], ["Eigene Feiertage: Name", "#ft-name"], ["Eigene Feiertage", "#ft-datum"]];
 const hoText = w => !w.ho_modus || w.ho_modus === "grenze" ? `${w.ho_grenze} % HO` : HO_MODI[w.ho_modus];
 function hoRegel(modus, grenze) {
+  if (modus === "grenze" && grenze === "") return {ho_modus: modus, ho_grenze: grenze};   // leer ist keine 0: der Dienst nennt das Feld, das Homeoffice bleibt an
   if (modus === "grenze" && grenze <= 0) modus = "kein";
   else if (modus === "grenze" && grenze >= 100) modus = "ohne";
   return {ho_modus: modus, ho_grenze: Math.min(100, Math.max(1, Math.round(grenze) || KONFIG.ho_grenze))};
@@ -5829,7 +6096,8 @@ const gueltigkeitZeile = (x, i, v) => `<div class="zeile"><span>${x.ab === "0001
 function regelnKarte(kf, u, kj) {
   const k = KONFIG, v = kf.versionen;
   window.konfigStandard = kf.standard;
-  const heuteIso = datumZuIso(new Date());
+  const heuteIso = datumZuIso(wanduhr());
+  regelnTag = heuteIso;
   return `<div class="card" id="regeln-karte"><h2>Regeln</h2>
     ${arbeitszeitGruppe(k)}${homeofficeGruppe(k)}${urlaubGruppe(k)}${regelnGruppe("Kappung der Gleitzeit", kappungKurz(k), kappungTeil(k), md("gleitzeit"))}${pauseGruppe(k)}${hinweiseGruppe(k)}
     <label id="r-modus-name">Wann soll die Änderung gelten?</label>
@@ -5861,12 +6129,13 @@ function kappzeitTeil(k) {
   return `<h3 class="unter" id="kappzeit-regeln">Regelarbeitszeit und Tagesgrenze</h3>
     <div class="zeile"><span>Regelarbeitszeit<br><small>Zeit davor und danach verfällt als Kappzeit, auch mit Freigabe</small></span><input type="checkbox" id="r-rz" aria-label="Regelarbeitszeit" data-wechsel="mitternachtKappHinweis"${k.regelzeit_an !== false ? " checked" : ""}></div>
     <div class="reihe"><div><label for="r-rb">Beginn</label><input id="r-rb" data-zeit="uhr" inputmode="numeric" placeholder="06:00" value="${hhmm(beginn)}"></div><div><label for="r-re">Ende (einschließlich)</label><input id="r-re" data-zeit="uhr" inputmode="numeric" placeholder="20:00" value="${hhmm(ende)}" data-wechsel="mitternachtKappHinweis"></div></div>
-    <div${md("stempel")}><div data-modul="gehen_vergessen"><div class="zeile"><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
+    <div${md("stempel")}><div data-modul="gehen_vergessen"><div class="zeile"><span>${GEHEN_HINWEIS_NAME}<br><small>Läuft die Stempeluhr nach dem Ende, fragt die App „Gehen vergessen?“</small></span><input type="checkbox" id="r-gh" aria-label="${GEHEN_HINWEIS_NAME}" data-wechsel="alarmRechtZeigen"${k.gehen_hinweis_regelzeit !== false ? " checked" : ""}></div>
     <label for="r-gm">Gehen vergessen nach (Stunden)</label><input id="r-gm" data-zeit="stunden" inputmode="numeric" placeholder="09:55" value="${esc(hhmm(k.gehen_hinweis_min || GEHEN_HINWEIS_VORGABE))}">
-      <p class="hinweis">So lange darf die Stempeluhr laufen, bevor die App „Gehen vergessen?“ fragt (ab Werk 09:55). Liegt die Dauer unter 10:00, fragt sie nach 10:00 ein letztes Mal. Nach „Später“ fragt sie für diese Uhr nicht mehr; unter „Zu tun“ steht der Hinweis ab dieser Dauer, spätestens ab Mitternacht. Seit einem früheren Tag fragt sie immer. Ganz abschalten: Modul „Gehen vergessen?“.</p></div></div>
+      <p class="hinweis">So lange darf die Stempeluhr laufen, bevor die App „Gehen vergessen?“ fragt (ab Werk 09:55). Liegt die Dauer unter 10:00, fragt sie nach 10:00 ein letztes Mal. Nach „Später“ fragt sie für diese Uhr nicht mehr; unter „Zu tun“ steht der Hinweis ab dieser Dauer, spätestens ab Mitternacht. Seit einem früheren Tag fragt sie immer. Ganz abschalten: Modul „Gehen vergessen?“.</p><div id="alarm-recht-zeile"${k.gehen_hinweis_regelzeit !== false ? "" : " hidden"}>${alarmRechtHinweis()}</div></div></div>
     <div class="zeile"><span>Tagesgrenze<br><small>Arbeitszeit netto darüber verfällt ohne Freigabe am Tag</small></span><input type="checkbox" id="r-tg" aria-label="Tagesgrenze"${k.tagesgrenze_an !== false ? " checked" : ""}></div>
     <label for="r-tm">Tagesgrenze (Stunden netto)</label><input id="r-tm" data-zeit="stunden" inputmode="numeric" placeholder="10:00" value="${hhmm(k.tagesgrenze_min || TAGESGRENZE_VORGABE)}">`;
 }
+function alarmRechtZeigen(an) { $("#alarm-recht-zeile").hidden = !an; }
 const GEHEN_HINWEIS_VORGABE = 9 * 60 + 55;   // wie konfig.STANDARD[GEHEN_HINWEIS_MIN]
 const GEHEN_HINWEIS_NAME = "Nach der Regelarbeitszeit an Gehen erinnern";   // wie konfig.EINSTELLUNG_NAMEN
 const mitternachtKappText = ende => `Mit Regelarbeitszeit verfällt Zeit nach ${ende} Uhr als Kappzeit, auch über Mitternacht. Regelarbeitszeit anpassen oder abschalten.`;
@@ -5886,13 +6155,13 @@ function kappzeitFelder(s) {
 }
 function regelnFormWerte() {
   const fa = $("#r-fa").value.trim();
-  return {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: +$("#r-ut").value, zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: +$("#r-zt").value, elternzeit_kuerzen: $("#r-ek").checked,
+  return {bundesland: $("#r-bl").value, heiligabend_frei: $("#r-ha").checked, silvester_frei: $("#r-sy").checked, himmelfahrt_frei: $("#r-mh").checked, urlaub_tage: zahlFeld("#r-ut"), zusatzurlaub_art: $("#r-za").value, zusatzurlaub_tage: zahlFeld("#r-zt"), elternzeit_kuerzen: $("#r-ek").checked,
     wochenstunden: $("#r-ws").value, arbeitstage: [...document.querySelectorAll("#r-tage input:checked")].map(e => e.value).join(","),
-    fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, +$("#r-ho").value), gleittage_max: +$("#r-gt").value, familientage_max: +$("#r-ft").value,
-    ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: +$("#r-zs").value, zutun_saldo_grenze: +$("#r-zg").value, zutun_saldo_minus: +$("#r-zm").value, stempel_mitternacht: $("#r-sm").checked,
+    fasching_std: fa === "" ? null : fa, ...hoRegel($("#r-hm").value, zahlFeld("#r-ho")), gleittage_max: zahlFeld("#r-gt"), familientage_max: zahlFeld("#r-ft"),
+    ...kappungWerte(), ...kappzeitWerte(), zutun_sicherung_tage: zahlFeld("#r-zs"), zutun_saldo_grenze: zahlFeld("#r-zg"), zutun_saldo_minus: zahlFeld("#r-zm"), stempel_mitternacht: $("#r-sm").checked,
     pausen: [0, 1, 2, 3].filter(i => $(`#r-pa${i}`)).map(i => [stundenNorm($(`#r-pa${i}`).value), dauerNorm($(`#r-pp${i}`).value)]).filter(([a, b]) => a || b)};
 }
-const regelnRueckwirkend = (modus, ab) => modus === "rueckwirkend" || (modus === "ab_datum" && ab < datumZuIso(new Date()));
+const regelnRueckwirkend = (modus, ab) => modus === "rueckwirkend" || (modus === "ab_datum" && ab < datumZuIso(wanduhr()));
 function regelnFolgeText(koerper, v) {
   const ab = koerper.modus === "rueckwirkend" ? "rückwirkend für alle Zeiträume" : `ab ${de(koerper.ab)}`;
   const konto = v.gleitzeit_min ? `ändert sich um ${v.gleitzeit} Stunden` : "bleibt, wie es ist";
@@ -5902,9 +6171,12 @@ async function regelnFolgeFragen(koerper) {
   const v = await api("POST", "/konfig/vorschau", koerper);
   return frage(regelnFolgeText(koerper, v), "Regeln rückwirkend speichern");
 }
+let regelnTag = "";
+const REGELN_NEUER_TAG = "Neuer Tag seit dem Öffnen\n\nHeute können andere Regeln gelten als beim Öffnen. „Ab heute“ ersetzt sie durch die Werte hier. Deine Eingaben bleiben stehen, wenn du abbrichst.";
 async function regelnSpeichern() {
   const modus = document.querySelector("input[name=r-modus]:checked").value;
   try {
+    if (modus === "ab_heute" && regelnTag && regelnTag !== datumZuIso(wanduhr()) && !(await frage(REGELN_NEUER_TAG, "Trotzdem speichern"))) return;
     const koerper = {modus, ab: modus === "ab_datum" ? $("#r-ab").value : "", werte: regelnFormWerte()};
     if (regelnRueckwirkend(modus, koerper.ab) && !(await regelnFolgeFragen(koerper))) return;
     const r = await api("PUT", "/konfig", koerper);
@@ -5938,7 +6210,7 @@ async function regelnVersionWeg(ab) {
 const KIND_KRANK_EIGEN = "eigen";                                // wie konfig.KIND_KRANK_EIGEN: dann gilt die eigene Zahl
 const kindKrankText = (u, tage = u.kind_krank_max, offen = false) => `Gilt ${u.jahr}: ${anzahl(tage, "Tag", "Tage")} „Kind krank“${offen ? " (noch nicht gespeichert)" : ""}. Die Vorgabe folgt dem Gesetz des Jahres; beim eigenen Wert gilt die Zahl daneben.`;
 function kindKrankSatz() {
-  const u = feiertagDaten.u, dienst = $("#kk-dienst").value, tage = +$("#kk-max").value;
+  const u = feiertagDaten.u, dienst = $("#kk-dienst").value, eingabe = zahlFeld("#kk-max"), tage = eingabe === "" ? u.kind_krank_max : eingabe;   // leeres Feld: Satz bleibt beim Gespeicherten
   $("#kk-gilt").textContent = kindKrankText(u, tage, dienst !== u.kind_krank_dienst || tage !== u.kind_krank_max);
 }
 function kindKrankWahl() {
@@ -5949,7 +6221,7 @@ function kindKrankWahl() {
 function kindKrankZahl() { $("#kk-dienst").value = KIND_KRANK_EIGEN; kindKrankSatz(); }
 async function kindKrankSpeichern() {
   try {
-    KONFIG = (await api("PUT", "/konfig", {modus: "ab_datum_folgend", ab: `${jahr}-01-01`, werte: {kind_krank_dienst: $("#kk-dienst").value, kind_krank_max: +$("#kk-max").value}})).werte;
+    KONFIG = (await api("PUT", "/konfig", {modus: "ab_datum_folgend", ab: `${jahr}-01-01`, werte: {kind_krank_dienst: $("#kk-dienst").value, kind_krank_max: zahlFeld("#kk-max")}})).werte;
     toast(`Kind krank ab ${jahr} gespeichert.`); seitenCacheLeeren(); zeigen();
   } catch (e) { formFehler($("#kk-fehler"), e.message, {felder: KIND_KRANK_FEHLER_FELD}); }
 }
@@ -5983,7 +6255,8 @@ function uebernahmeKarte(kj) {
       <p class="hinweis" id="kp-gilt">${kappungSatz(kj)} Die Übernahme bleibt zusätzlich erhalten, höchstens bis zu deinem Plus.</p><div id="kp-fehler"></div>
       <div class="knoepfe"><button type="button" class="prim" id="kp-speichern">Übernahme ${jahr} speichern</button></div></div>`;
 }
-const kappungWerte = () => ({gleitzeit_kappung: $("#r-kp").value, kappung_stichtag: kappungStichtag($("#r-ks").value), kappung_grenze_min: Math.round(+$("#r-kg").value * 60), kappung_ab_jahr: +$("#r-ka").value});
+const stundenInMinuten = h => typeof h === "number" ? Math.round(h * 60) : h;
+const kappungWerte = () => ({gleitzeit_kappung: $("#r-kp").value, kappung_stichtag: kappungStichtag($("#r-ks").value), kappung_grenze_min: stundenInMinuten(zahlFeld("#r-kg")), kappung_ab_jahr: zahlFeld("#r-ka")});
 function kappungFelder(s) { $("#r-kp").value = s.gleitzeit_kappung; $("#r-ks").value = kappungTag(s.kappung_stichtag); $("#r-kg").value = Math.round(s.kappung_grenze_min / 60); $("#r-ka").value = s.kappung_ab_jahr; }
 async function kappungSpeichern() {
   try {
@@ -6075,11 +6348,11 @@ async function feiertageRegelSetzen(werte) {
 }
 async function einmaligSetzen(liste) {
   const u = feiertagDaten.u;
-  await api("PUT", "/urlaub", {jahr: u.jahr, anspruch: u.erholung, eigene_frei: liste});
+  await api("PUT", "/urlaub", {jahr: u.jahr, eigene_frei: liste});
 }
 async function feiertagAendern(schritt, text) {
   try { await schritt(); toast(text); seitenCacheLeeren(); zeigen(); }
-  catch (e) { $("#ft-fehler").innerHTML = meldung(e.message); }
+  catch (e) { kastenFehler($("#ft-fehler"), e.message); }
 }
 async function feiertagAnlegen() {
   const {liste, u} = feiertagDaten, datum = $("#ft-datum").value, name = $("#ft-name").value.trim() || EIGENER_FREIER_TAG;
@@ -6130,7 +6403,7 @@ const startwertFeld = (id, name, wert, zahl, modul = "", versteckt = false) => `
 function startwerteKarte(s) {
   return `<div class="card" id="startwerte"><h2>Erfassung gültig ab</h2>
     <p class="hinweis">Ab diesem Tag erfasst du in der App. Was davor im Jahr war, trägst du hier als Stand bis zum Vortag ein. Stunden als „8:30“ oder „8,5“.</p>
-    <label for="sw-ab">Erfassung gültig ab</label><input type="date" id="sw-ab" value="${esc(s.ab || s.vorschlag || "")}" min="${STARTWERTE_FRUEHESTENS}" max="${datumZuIso(new Date())}">
+    <label for="sw-ab">Erfassung gültig ab</label><input type="date" id="sw-ab" value="${esc(s.ab || s.vorschlag || "")}" min="${STARTWERTE_FRUEHESTENS}" max="${zeitHeuteIso()}">
     <h3 class="unter" id="sw-bis">Stand bis ${s.stand_bis ? esc(s.stand_bis) : "zum Vortag"}</h3>
     <div class="reihe">${startwertFeld("ho", "HO-Zeit (Stunden)", s.ho, false, "", einOrt() === "dst")}${startwertFeld("dst", "Büro-Zeit (Stunden)", s.dst, false, "", einOrt() === "ho")}</div>
     <div class="reihe">${startwertFeld("urlaub", "Urlaub genommen (Tage)", s.urlaub, true, "urlaub")}${startwertFeld("gleittage", "Gleittage genommen", s.gleittage, true, "gleittage")}</div>
@@ -6168,7 +6441,7 @@ async function startwerteSpeichern() {
 async function startwerteLoeschen() {
   if (!(await frage("Startwerte löschen?\n\nDie App rechnet dann wieder mit allen erfassten Tagen. Gleitzeit- und Freizeitkonto zeigen heute denselben Stand.", "Startwerte löschen", true))) return;
   try { await api("PUT", "/startwerte", {ab: ""}); toast("Startwerte gelöscht."); seitenCacheLeeren(); zeigen(); }
-  catch (e) { $("#sw-fehler").innerHTML = meldung(e.message); }
+  catch (e) { kastenFehler($("#sw-fehler"), e.message); }
 }
 const NACHWEIS_KOPF = [["name", "Name", "name"], ["arbeitgeber", "Arbeitgeber", "organization"], ["personalnummer", "Personalnummer", "off"], ["ort", "Ort", "address-level2"]];
 const NACHWEIS_KOPF_MAX = 80;                                  // wie db.NACHWEIS_MAX
@@ -6184,7 +6457,7 @@ async function nachweisKopfSpeichern() {
   catch (e) { formFehler($("#nk-fehler"), e.message); }
 }
 function kontenKarten(gz) {
-  const heute = datumZuIso(new Date());
+  const heute = zeitHeuteIso();
   return `${kontoKarte("gleitzeit", `${wertZeile("Stand heute", gz.konto, `gross saldo ${saldoKlasse(gz.konto_min)}`, "zeile")}
       <div class="reihe"><div><label for="g-stand">Stand (hh:mm)</label><input id="g-stand" placeholder="z. B. −03:15"></div><div><label for="g-datum">am Ende von</label><input id="g-datum" type="date" value="${heute}"></div></div>
       <div id="g-fehler"></div><div class="knoepfe"><button class="prim" ${kl("gleitzeitSetzen")}>Stand festlegen</button></div>
@@ -6238,7 +6511,7 @@ async function zeitformatSetzen(knopf) {
     KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {zeitformat: knopf.dataset.v}})).werte; seitenCacheLeeren();
     wahlZeigen(knopf.closest(".seg"), knopf.dataset.v); $("#zf-fehler").textContent = "";
   }
-  catch (e) { $("#zf-fehler").innerHTML = meldung(e.message); }
+  catch (e) { kastenFehler($("#zf-fehler"), e.message); }
 }
 function abmeldeFrageKarte() {
   if (!PERSON && !$("#app-beenden")) return "";
@@ -6366,26 +6639,26 @@ function modulStandZeigen() {
 async function modulSchalten(an, e) {
   const n = e.dataset.name, aus = (KONFIG.module_aus || []).filter(x => x !== n).concat(an ? [] : [n]);
   try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; seitenCacheLeeren(); navAnpassen(); modulStandZeigen(); if (n === MODUL_SYNC && !an && MIT_SYNC.includes(PLATTFORM)) await letzterSync(); syncSymbolLaden(); }
-  catch (err) { e.checked = !an; $("#mo-fehler").innerHTML = meldung(err.message); }
+  catch (err) { e.checked = !an; kastenFehler($("#mo-fehler"), err.message); }
 }
 async function modulVorlage(name) {
   const aus = MODUL_VORLAGEN[name].concat(MODUL_BLEIBT.filter(n => !modulAn(n)));
   try { KONFIG = (await api("PUT", "/konfig", {modus: "ueberall", werte: {module_aus: aus}})).werte; }
-  catch (err) { $("#mo-fehler").innerHTML = meldung(err.message); return; }
+  catch (err) { kastenFehler($("#mo-fehler"), err.message); return; }
   seitenCacheLeeren(); navAnpassen(); toast(`Voreinstellung „${name}“ angewendet.`); zeigen();
 }
 let PROFILE = [];
 async function profilAnwenden(i) {
   const x = PROFILE[i]; if (!x) return;
   if (!(await frage(`Profil „${x.name}“ anwenden?\n\nDie Regeln gelten dann ab heute. Frühere Tage bleiben, wie sie sind.${x.akzent || x.farbe ? "\nDie Darstellung (Akzentfarbe, Hell oder Dunkel) wird auf die des Profils gestellt." : ""}`, "Profil anwenden"))) return;
-  try { const r = await api("PUT", "/konfig", {modus: "ab_heute", werte: x.werte}); KONFIG = r.werte; } catch (e) { $("#pf-meldung").innerHTML = meldung(e.message); return; }
+  try { const r = await api("PUT", "/konfig", {modus: "ab_heute", werte: x.werte}); KONFIG = r.werte; } catch (e) { kastenFehler($("#pf-meldung"), e.message); return; }
   if (x.akzent) speicher.s("ho_akzent", x.akzent);
   if (x.farbe) speicher.s("ho_farbe", x.farbe);
   if (x.akzent || x.farbe) darstellung();
   seitenCacheLeeren(); toast(`Profil „${x.name}“ angewendet.`); zeigen();
 }
 async function profilSenden(pfad, werte, text) {
-  try { await api("POST", pfad, werte); } catch (e) { $("#pf-meldung").innerHTML = meldung(e.message); return; }
+  try { await api("POST", pfad, werte); } catch (e) { kastenFehler($("#pf-meldung"), e.message); return; }
   seitenCacheLeeren(); toast(text); zeigen();
 }
 function profilSpeichern() {
@@ -6439,7 +6712,7 @@ async function werkseinstellungen() {
     seitenCacheLeeren();
     location.hash = "#/start";
     nachDemLaden(`Zurückgesetzt. Der Stand davor ist gesichert. Du kannst ihn unter ${weg("sicherung")} → Wiederherstellen herunterladen.`);
-  } catch (e) { $("#ws-fehler").innerHTML = meldung(e.message); }
+  } catch (e) { kastenFehler($("#ws-fehler"), e.message); }
 }
 async function einstModule() {
   const [kf, pr] = await Promise.all([api("GET", "/konfig"), api("GET", "/profile")]);
@@ -6704,7 +6977,7 @@ async function adminNeuAnlegen(offen, einladung) {
 }
 async function adminEinladung() { adminSenden("anmeldedienst/admin/einladung", {}, "Einladungs-Code erzeugt", undefined, "", "", true); }
 async function adminPasswortRegeln() {
-  const regeln = {min: Number($("#ad-pw-min").value)};
+  const regeln = {min: zahlFeld("#ad-pw-min")};
   for (const [k] of PW_ARTEN) regeln[k] = $(`#ad-pw-${k}`).checked;
   adminSenden("anmeldedienst/admin/passwort-regeln", regeln, "Passwort-Regeln gespeichert", undefined, "", "#ad-pw-min");
 }
@@ -6797,19 +7070,19 @@ function updateGithubErgebnis(r) {
 async function updateSchalten(feld) {
   const an = feld.checked;
   try { await api("PUT", "/update", {an}); toast(an ? "Update-Prüfung an." : "Update-Prüfung aus."); zeigen(); }
-  catch (e) { feld.checked = !an; $("#up-fehler").innerHTML = meldung(e.message); }
+  catch (e) { feld.checked = !an; kastenFehler($("#up-fehler"), e.message); }
 }
 async function updateAutoSchalten(feld) {
   const auto = feld.checked;
   try { await api("PUT", "/update", {auto}); toast(auto ? "Updates werden automatisch installiert." : "Updates nur mit Hinweis."); zeigen(); }
-  catch (e) { feld.checked = !auto; $("#up-fehler").innerHTML = meldung(e.message); }
+  catch (e) { feld.checked = !auto; kastenFehler($("#up-fehler"), e.message); }
 }
 async function updateInstallieren() {
   try {
     const r = await api("POST", "/update/installieren", {});
     if (r.huelle) window.ZeiterfassungHuelle?.updateInstallieren?.();
     else toast("Die App beendet sich und startet gleich in der neuen Version.");
-  } catch (e) { $("#up-fehler").innerHTML = meldung(e.message); }
+  } catch (e) { kastenFehler($("#up-fehler"), e.message); }
 }
 function fehlerKarte(liste) {
   return `<div class="card" id="fehler-karte"><h2>Fehlerprotokoll</h2><p class="hinweis">${FEHLER_HINWEIS}</p>
@@ -6819,7 +7092,7 @@ function fehlerKarte(liste) {
 function fehlerZeile(f) {
   return `<div class="zeile"><span class="bez">${esc(f.text)}<small>${esc(zeitpunktText(f.zeit))} · Seite ${esc(NAMEN[f.seite] || f.seite || "–")} · Version ${esc(versionText(f.version) || "–")} · ${esc(FASSUNG_NAMEN[f.fassung] || f.fassung)}</small></span></div>`;
 }
-const fehlerText = liste => liste.map(f => [zeitpunktText(f.zeit), f.seite, f.text, f.version, f.fassung].join(" · ")).join("\n");
+const fehlerText = liste => liste.map(f => [zeitpunktText(f.zeit), f.seite, f.text, versionText(f.version), f.fassung].join(" · ")).join("\n");
 async function fehlerKopieren() {
   try { await navigator.clipboard.writeText(fehlerText(fehlerListe())); toast("Fehlerprotokoll kopiert."); }
   catch (e) { getSelection().selectAllChildren($("#fehler-liste")); toast("Kopieren ging nicht. Die Liste ist markiert, bitte selbst kopieren."); }
@@ -7245,22 +7518,22 @@ const HILFE_TEXTE = {
   uebersicht_karten: {titel: "Was zeigt der Live-Stand?", suchwort: "Übersicht", weg: "{weg_start}", text: `<p>Oben steht die <b>Hauptkachel</b> über die volle Breite. Ihr Hauptknopf heißt [[stempel]]bei laufender Uhr Gehen, sonst Kommen[[sonst]]Heute eintragen[[/]].</p><ul>[[stempel]][[einort]]<li>Der Hauptknopf bucht sofort wie die Stempel-Taste, mit Rückgängig.</li>[[sonst]]<li>Der Hauptknopf öffnet das Blatt der Stempeluhr mit der Wahl des Orts.</li>[[/]]<li>Textknöpfe sind <b>Pause</b>, <b>Beginn korrigieren</b>[[einort]], <b>Stempeluhr</b>[[/]] und <b>Heute eintragen</b>.</li>[[/]]<li>Darunter öffnet <b>Notiz</b> ein Feld in der Hauptkachel. Hat der Tag schon eine Notiz, steht ihre erste Zeile da.</li><li><b>Speichern</b> oder Enter schreibt die Notiz (höchstens 300 Zeichen) wie im Tag-Blatt, mit Rückgängig.</li><li><b>Abbrechen</b> oder Escape verwirft die Eingabe.</li><li>Bei Homeoffice und Büro in einem Kommen–Gehen öffnet der Knopf das Tag-Blatt. Während der Einrichtung fehlt er.</li></ul><p>Darunter stehen Kacheln.[[uebersicht_kacheln]] Das sind etwa {uebersicht_kacheln}.[[/]]</p><ul><li>Am Rechner stehen Heute, Woche und Gleitzeit in einer Reihe.</li><li>Am Handy stehen Heute und Woche nebeneinander, Gleitzeit darunter.</li>[[urlaub+krank]]<li>Urlaub[[freizeit]], Krank und Freizeitkonto[[sonst]] und Krank[[/]] bilden eine Kachel mit Spalten.</li>[[/]][[quote]][[grenze]]<li>Monat und Jahr haben je eine Quote-Kachel. Links steht der Ring in der Farbe der Ampel, mit der Spitze für deine Grenze von {grenze} %.</li><li>Rechts stehen Ampel-Wort, Satz, Zahlen und die Prognose zum Jahresende mit „Luft bis {grenze} %“.</li>[[sonst]]<li>Monat und Jahr zeigen deine Homeoffice-Quote als Ring.</li>[[/]][[/]]<li>Ein Tipp auf eine Kachel öffnet ihre Seite.[[gleitzeit]] „Gleitzeit“ öffnet die Woche gleich beim Gleitzeit-Verlauf.[[/]]</li><li>Folge und Auswahl änderst du mit „Kacheln anpassen“.</li><li>Bei größerer Schrift wachsen die Zahlen der Kacheln mit.</li>[[stempel]]<li>Läuft die Uhr seit heute, steht beim Titel ein kleiner pulsierender Punkt „zählt live mit“.</li><li>Die Zahlen der Seite zählen dann mit der Uhr mit, ebenso auf den Seiten Woche, Monat und Jahr.</li>[[/]]</ul>`},
   uebersicht_anordnen: {titel: "Kann ich die Kacheln anpassen?", weg: "{weg_einstellungen_aussehen} → Kacheln anpassen", text: `<p>Du wählst, welche Kacheln der Live-Stand zeigt und in welcher Folge.</p><ul><li>Die Folge änderst du mit den Pfeilen, am Rechner auch durch Ziehen am Griff links.</li><li>Das gilt nur auf diesem Gerät.</li><li>Die Wahl älterer Versionen bleibt gültig, auch wo zwei frühere Kacheln jetzt eine Kachel sind.</li><li>Die Quote-Ampel steckt in der Quote-Kachel.</li><li>Die Hauptkachel steht immer oben. Ab Werk folgen die Kacheln Heute, Diese Woche und Gleitzeit.</li><li>Danach kommen was zu tun ist[[quote]] und die Quote für Monat und Jahr[[/]].</li>[[zutun]]<li>Blendest du „Zu tun“ aus, ist es ganz aus. Dann stehen keine Einträge auf dem Live-Stand, auch keine dringenden.</li><li>Auch die Zahl am Symbol fehlt dann.</li>[[/]]</ul><p>Schneller hin geht es mit <b>Kacheln anpassen</b> unten auf dem Live-Stand.</p>`},
   uebersicht_heute: {titel: "Was zeigt die Kachel „Heute“?", weg: "{weg_start}", text: `<p>Die Kachel „Heute“ unter der Hauptkachel zeigt, was du heute gearbeitet hast, und dein Tagessoll[[gleitzeit]], dazu den Saldo heute[[/]].</p><ul><li>Darunter steht, wann dein Tagessoll erreicht ist („Bis 16:12“) oder wie viel noch fehlt.</li>[[stempel+tagesgrenze]]<li>Bei laufender Uhr steht dort auch die <span class="am-stueck">{grenze_name}</span>. Pause und gebuchte Zeit sind eingerechnet.</li><li>Das Band der Uhr auf den anderen Seiten nennt beides: „Soll erreicht um 16:30 · {grenze_name} um 18:30“.</li>[[/]]<li>An freien Tagen (Wochenende, Feiertag, freier Teilzeit-Tag) steht „Frei“. Darunter steht der nächste Arbeitstag mit seinem Tagessoll.</li><li>Mit Arbeit oder laufender Uhr steht dort die gearbeitete Zeit mit „Kein Arbeitstag“[[freizeit]] und „zählt zum Freizeitkonto“[[/]].</li><li>An Abwesenheitstagen steht die Art, bis wann sie dauert („bis Fr 18.12.“), und der nächste Arbeitstag.</li></ul>[[woche]]<p>Die Kachel „Diese Woche“ zeigt Ist und den Saldo bis heute mit einem Fortschrittsbalken.</p>[[/]][[gleitzeit]]<p>Die Kachel „Gleitzeit“ zeigt dein Konto und darunter den Gleitzeit-Verlauf der letzten 3 Wochen.</p><ul><li>Links stehen Stunden: Nulllinie, oberste und unterste Stufe, wo Platz ist.</li><li>Unten steht der Zeitraum.</li>[[stempel]]<li>Läuft die Uhr, zählt die Kachel mit.</li>[[/]]</ul>[[/]]`},
-  beginn_korrigieren: {titel: "Wie korrigiere ich den Beginn der Stempeluhr?", weg: "", text: `<p>Läuft die Uhr, ändert <b>Beginn korrigieren</b> nur den Beginn. Den Knopf gibt es in der Hauptkachel, im Blatt der Stempeluhr und im Band oben.</p><ul><li>Der Beginn geht früher oder später, nie in die Zukunft.</li><li>Er darf sich nicht mit anderen Einträgen überschneiden.</li><li><b>Rückgängig</b> stellt ihn wieder her.</li><li>Gehen ist ab Werk bis 23:59 am Tag des Beginns möglich.</li><li>Läuft die Uhr über Mitternacht, fragt die App beim nächsten Öffnen, wann du gegangen bist.</li><li>Wer über Mitternacht stempelt, schaltet unter {weg_einstellungen_arbeitszeit} „Stempeluhr über Mitternacht erlauben“ ein.</li></ul>`},
+  beginn_korrigieren: {titel: "Wie korrigiere ich den Beginn der Stempeluhr?", weg: "", text: `<p>Läuft die Uhr, ändert <b>Beginn korrigieren</b> nur den Beginn. Den Knopf gibt es in der Hauptkachel, im Blatt der Stempeluhr und im Band oben.</p><ul><li>Der Beginn geht früher oder später, nie in die Zukunft.</li><li>Beginnt die Uhr an einem künftigen Tag (etwa nach einer falschen Gerätezeit), setzt Beginn korrigieren den Beginn auf heute.</li><li>Er darf sich nicht mit anderen Einträgen überschneiden.</li><li><b>Rückgängig</b> stellt ihn wieder her.</li><li>Gehen ist ab Werk bis 23:59 am Tag des Beginns möglich.</li><li>Läuft die Uhr über Mitternacht, fragt die App beim nächsten Öffnen, wann du gegangen bist.</li><li>Wer über Mitternacht stempelt, schaltet unter {weg_einstellungen_arbeitszeit} „Stempeluhr über Mitternacht erlauben“ ein.</li></ul>`},
   startwerte: {titel: "Ich fange mitten im Jahr an. Was trage ich ein?", weg: "{weg_einstellungen_person}", text: `<p>Unter „Erfassung gültig ab“ trägst du das Datum ein, ab dem du mit der App erfasst. Dazu kommt dein Stand des Jahres bis zum Tag davor:</p><ul>[[zwei_orte]]<li>„HO-Zeit“ und „Büro-Zeit“</li>[[/]][[kein]]<li>„Büro-Zeit“</li>[[/]][[nur]]<li>„HO-Zeit“</li>[[/]][[start_tage]]<li>schon genommene Tage ({start_tage})</li>[[/]][[gleitzeit]]<li>den „Gleitzeit-Saldo“</li>[[/]]</ul><p>Dann tippst du auf „Startwerte speichern“.</p><ul><li>Soll, Ist und Gleitzeit zählen erst ab dem Datum.</li><li>Tage davor bleiben sichtbar („Vor dem Erfassungsbeginn“), zählen aber nicht.</li><li>Speicherst du so einen Tag, bietet die App an, den Beginn vorzuverlegen („Zu den Startwerten“).</li><li>Jahr, Urlaub, Sondertage, Krank und Steuer zeigen für Zeiträume ganz davor nur „Vor dem Erfassungsbeginn“.[[freizeit]] Auf der Seite Sondertage bleibt das Freizeitkonto.[[/]]</li><li>Monat und Woche zeigen den Hinweis über den Tagen. Diese Tage kannst du dort nachtragen.</li><li>Die Startwerte gelten nur im Jahr des Datums.</li><li>Die Einrichtung fragt am Ende danach.</li><li>Im Einrichtungsjahr erinnert dich außerdem einmal die Kachel „Zu tun“ (abschaltbar).</li></ul>`},
   demo: {titel: "Demo-Modus", weg: "{weg_einstellungen} → Demo-Modus", text: `<p>Mit Beispieldaten probierst du die App aus, ohne deine echten Daten anzufassen. Die Demo nutzt eine eigene Datenbank. Die Beispieltage sind zufällig und passen zu deinen Regeln.</p><ul><li>Die Kachel dafür gibt es nur, solange die App leer ist und nicht synchronisiert.</li><li>„Demo beenden“ führt zurück.</li></ul>`},
   rueckgaengig: {titel: "Kann ich etwas rückgängig machen?", weg: "", text: `<p>Nach dem Speichern zeigt unten eine Leiste {rueck_sekunden} Sekunden lang <b>Rückgängig</b>. Am Rechner geht auch <b>Strg+Z</b> (Mac: ⌘+Z).</p><ul><li>Das gilt für Tage[[planung]] und geplanten Urlaub[[/]].</li>[[stempel]]<li>Es gilt auch für Kommen mit der Stempel-Taste, Gehen, Beginn korrigieren und <b>Laufende Zeit verwerfen</b>.</li>[[/]]<li>Es gibt nur eine Stufe. Der nächste Schritt ersetzt den vorigen.</li>[[sicherung]]<li>Geleerte Tage und gelöschte Einträge holst du 30 Tage lang zurück. Sie liegen unter {weg_sicherung} in <b>Gelöschte Tage (Papierkorb)</b>.</li><li>Nach dem Leeren oder Löschen bringt dich „Papierkorb öffnen“ in der Leiste unten direkt dorthin.</li>[[/]]</ul>`},
   tastatur: {titel: "Bedienung mit der Tastatur", weg: "", text: `<ul><li>Mit <b>Tab</b> erreichst du alle Knöpfe, Felder und Tage. <b>Enter</b> oder die <b>Leertaste</b> öffnet sie.</li><li><b>Esc</b> schließt ein Blatt. Solange es offen ist, bleibt <b>Tab</b> im Blatt.</li><li>Die <b>Pfeiltasten</b> blättern, <b>T</b> springt zu heute, <b>N</b> trägt heute ein.</li>[[stempel]]<li><b>K</b>, <b>G</b> und <b>P</b> öffnen die Stempeluhr für Kommen, Gehen und Pause oder Weiter.</li><li>Gebucht wird erst mit <b>Enter</b> im Blatt.</li>[[/]]<li>Das Fragezeichen (<b>?</b>) zeigt alle Kürzel. Am Rechner tut das auch der Link „Tastenkürzel“ in der Fußzeile.</li><li>Nur bei „Heute“ und „Heute eintragen“ steht das Kürzel im Hinweis am Knopf.</li><li>[[stempel]]K, G, P und [[/]]das Fragezeichen schaltest du unter {weg_einstellungen_aussehen} in der Kachel „Tastenkürzel“ ab.</li><li>Das gilt nur auf diesem Gerät.</li></ul><p>Der erste Druck auf Tab zeigt oben links „Zum Inhalt springen“. Damit überspringst du das Menü.</p>`},
   andere_rechner: {titel: "Gibt es die App auch für andere Rechner?", weg: "", text: `Als eigenes Programm gibt es die App für Windows und Android. Auf allen anderen Rechnern nimmst du die Web-App im Browser. Oder du betreibst sie selbst als Server (Docker), zum Beispiel auf einer NAS.`},
   fehler_melden: {titel: "Wo melde ich Fehler (Android)?", weg: "", text: `Die Android-App kann ich nicht auf echten Geräten testen, nur im Emulator. Fehler, Probleme und Wünsche meldest du bitte als Issue: <a href="${ISSUES}" target="_blank" rel="noopener noreferrer">Issue auf GitHub melden</a>. Issues sind öffentlich, schreib dort bitte keine Zeiten und keine persönlichen Angaben hinein.`},
-  buchen: {titel: "Wie buche ich meine Zeit?", weg: "[[monat]]{weg_monat}[[sonst]]{weg_woche}[[/]]", text: `[[stempel]]<p>Mit der <b>Stempeluhr</b>: Kommen beim Anfangen, Gehen am Ende.</p><ul><li>Am Handy stempelst du mit der Stempel-Taste unten, sonst mit „Kommen“ auf dem Live-Stand.</li>[[einort]]<li>„Kommen“ bucht sofort, mit Rückgängig.</li>[[sonst]]<li>„Kommen“ ist dort mit dem Ort vorbelegt, an dem du zuletzt gebucht hast.</li>[[/]]<li>Gebucht wird auf den Tag des Beginns. Über Mitternacht steht unten.</li></ul><p>Mehrere Einträge an einem Tag:</p><ul><li>Jedes Kommen und Gehen steht unter {weg_tag} einzeln mit Ort, von–bis und Dauer, auch auf deinen anderen Geräten.</li><li>Im Bearbeiten-Formular stehen sie als Blöcke („+ Block“).</li><li>Die Lücke dazwischen zählt auf die Pflichtpause an.</li><li>Der Monatsnachweis mit Beginn und Ende und die CSV haben je Block eine Zeile. Die letzte trägt die Tagessumme.</li></ul><p>Solange die Uhr läuft:</p><ul><li>Der heutige Tag unter {weg_tag} zählt sie in Ist und Saldo mit.</li><li>Die laufende Woche unter {weg_woche} zählt sie genauso mit.</li><li>Sie zählen so, wie „Gehen“ jetzt buchen würde, mit Pflichtpause und Kappzeit.</li><li>An freien Tagen zählt sie zum Freizeitkonto. Eine Uhr seit einem früheren Tag zählt erst nach „Gehen“.</li><li>Unter heute steht eine Zeile „läuft“. Ein Tipp darauf öffnet die Stempeluhr.</li></ul><p>Vergessenes trägst du im Kalender nach, auf einem leeren Tag mit „Für diesen Tag eintragen“. „Heute eintragen“ auf dem Live-Stand öffnet den heutigen Tag.</p>[[sonst]]Die Stempeluhr ist bei dir aus. Du trägst deine Zeit im Tag ein, auf einem leeren Tag mit „Für diesen Tag eintragen“. „Heute eintragen“ auf dem Live-Stand öffnet den heutigen Tag.[[/]]`},
+  buchen: {titel: "Wie buche ich meine Zeit?", weg: "[[monat]]{weg_monat}[[sonst]]{weg_woche}[[/]]", text: `[[stempel]]<p>Mit der <b>Stempeluhr</b>: Kommen beim Anfangen, Gehen am Ende.</p><ul><li>Am Handy stempelst du mit der Stempel-Taste unten, sonst mit „Kommen“ auf dem Live-Stand.</li>[[einort]]<li>„Kommen“ bucht sofort, mit Rückgängig.</li>[[sonst]]<li>„Kommen“ ist dort mit dem Ort vorbelegt, an dem du zuletzt gebucht hast.</li>[[/]]<li>Gebucht wird auf den Tag des Beginns. Über Mitternacht steht unten.</li><li>Auf Reisen in eine andere Zeitzone zeigt die laufende Uhr die Uhrzeit, mit der du sie gestartet hast. Die Minuten zählen echt.</li></ul><p>Mehrere Einträge an einem Tag:</p><ul><li>Jedes Kommen und Gehen steht unter {weg_tag} einzeln mit Ort, von–bis und Dauer, auch auf deinen anderen Geräten.</li><li>Im Bearbeiten-Formular stehen sie als Blöcke („+ Block“).</li><li>Die Lücke dazwischen zählt auf die Pflichtpause an.</li><li>Der Monatsnachweis mit Beginn und Ende und die CSV haben je Block eine Zeile. Die letzte trägt die Tagessumme.</li></ul><p>Solange die Uhr läuft:</p><ul><li>Der heutige Tag unter {weg_tag} zählt sie in Ist und Saldo mit.</li><li>Die laufende Woche unter {weg_woche} zählt sie genauso mit.</li><li>Sie zählen so, wie „Gehen“ jetzt buchen würde, mit Pflichtpause und Kappzeit.</li><li>An freien Tagen zählt sie zum Freizeitkonto. Eine Uhr seit einem früheren Tag zählt erst nach „Gehen“.</li><li>Unter heute steht eine Zeile „läuft“. Ein Tipp darauf öffnet die Stempeluhr.</li></ul><p>Vergessenes trägst du im Kalender nach, auf einem leeren Tag mit „Für diesen Tag eintragen“. „Heute eintragen“ auf dem Live-Stand öffnet den heutigen Tag.</p>[[sonst]]Die Stempeluhr ist bei dir aus. Du trägst deine Zeit im Tag ein, auf einem leeren Tag mit „Für diesen Tag eintragen“. „Heute eintragen“ auf dem Live-Stand öffnet den heutigen Tag.[[/]]`},
   plus_taste: {titel: "Was macht die Stempel-Taste?", weg: "", text: `[[stempel]]<p>Am Handy steht die Stempel-Taste unten in der Mitte. Ihr Symbol zeigt, was als Nächstes kommt. Am Rechner stempelst du mit Kommen und Gehen in der Hauptkachel des Live-Stands.</p><ul>[[einort]]<li>Bei Kommen stempelt schon der erste Tipp, weil es bei dir nur einen Ort gibt.</li>[[sonst]]<li>Bei Kommen zeigt ein Tipp die Wahl Homeoffice oder Büro, der zweite stempelt.</li>[[/]]<li>Ohne Verbindung bucht danach „Mit 07:30 erneut versuchen“ mit der Uhrzeit deines ersten Tipps. Das geht nur am selben Tag.</li><li>Gehen bucht sofort aus. Der Knopf nennt die Uhrzeit von jetzt, etwa „Gehen (14:32)“.</li><li>Seit wann die Uhr läuft, steht in der Hauptkachel, etwa „Homeoffice seit 07:30“. Im Band oben steht kurz „HO seit 07:30“.</li><li>Die Pause kommt aus deiner Pausenregel ({pausenregel}).</li><li>Läuft die Uhr seit einem früheren Tag, öffnet die Taste das Blatt der Stempeluhr. Dort trägst du die echte Endzeit ein.</li><li>Nach einer Pause von heute macht die Taste <b>Weiter</b> wie die Hauptkachel.</li>[[einort]]<li>Kommen und Gehen in der Hauptkachel buchen genauso sofort, weil es nur einen Ort gibt.</li><li>Das Blatt der Stempeluhr (andere Zeit, Verwerfen) öffnet der Textknopf <b>Stempeluhr</b> daneben.</li>[[sonst]]<li>In der Hauptkachel öffnet „Gehen“ das Blatt der Stempeluhr. Die Stempel-Taste bucht sofort aus.</li>[[/]]<li>Bei laufender Uhr hat die Hauptkachel dazu einen Knopf <b>Pause</b>.</li></ul>[[sonst]]Am Handy steht die Stempel-Taste unten in der Mitte. Ihr Symbol zeigt, was als Nächstes kommt. Die Stempeluhr ist bei dir aus, darum öffnet die Taste „Heute eintragen“.[[/]]`},
   gehen_vergessen: {titel: "Ich habe vergessen zu gehen", weg: "", text: `<p>Läuft die Stempeluhr noch von einem früheren Tag oder länger als 09:55 Stunden (einstellbar), fragt die App beim Öffnen nach. Dann trägst du ein, wann du gegangen bist.</p><ul><li>Die Dauer stellst du in den Einstellungen unter „Arbeitszeit“ ein („Gehen vergessen nach“). Liegt sie unter 10:00, fragt die App kurz nach 10:00 ein letztes Mal. Das gilt, wenn du die erste Frage nur geschlossen hast.</li><li>Nach „Später“ fragt sie für diese Uhr nicht mehr, bis du die App neu öffnest. Unter „Zu tun“ steht der Hinweis ab der eingestellten Dauer, spätestens ab Mitternacht. Er verschwindet, sobald du Gehen buchst.</li><li>Nach dem Ende der Regelarbeitszeit (ab Werk 20:00) fragt sie auch bei offener App. Das gilt, wenn die Uhr vor diesem Ende begann.</li><li>Wer erst danach kommt, wird nicht gefragt. Die Zeit nach dem Ende zählt als Kappzeit.</li><li>Die Frage nach der Regelarbeitszeit schaltest du unter {weg_einstellungen_arbeitszeit} ab.</li><li>Ganz abschalten: Modul „Gehen vergessen?“ unter {weg_einstellungen_module}. Dann fragt die App nicht mehr und „Zu tun“ meldet nichts dazu.</li><li>Ohne die Einstellung „Stempeluhr über Mitternacht erlauben“ gilt als Ende höchstens 23:59 am Tag des Beginns.</li><li>Die Uhrzeit ist nach deinem Tagessoll vorbelegt.</li></ul>`},
   kurzbefehle: {titel: "Was machen die Kurzbefehle am App-Symbol (Android)?", weg: "", text: `<p>Drück lange auf das Symbol der App. Es erscheinen <b>Kommen Homeoffice</b>, <b>Kommen Büro</b>, <b>Gehen</b>, <b>Pause</b> und <b>Weiter</b>.</p><ul><li>Das geht ab Android 7.1. Manche Startbildschirme zeigen nur die ersten vier.</li><li>Ein Tipp stempelt wie die Stempel-Taste.</li><li>Passt der Kurzbefehl gerade nicht, bucht die App nichts und öffnet die Stempeluhr.</li></ul>`},
-  gehen_meldung: {titel: "Erinnert mich das Handy, wenn ich das Gehen vergesse (Android)?", weg: "", text: `<p>Ja. Läuft die Stempeluhr nach dem Ende der Regelarbeitszeit (ab Werk 20:00), kommt die Benachrichtigung „Gehen vergessen?“. Das gilt, wenn die Uhr vor diesem Ende begonnen hat, auch bei geschlossener App.</p><ul><li>Ein Tipp öffnet die App zum Nachtragen.</li><li>Beim ersten Kommen fragt Android, ob die App Benachrichtigungen zeigen darf.</li><li>Aus geht sie mit dem Schalter unter {weg_einstellungen_arbeitszeit}.</li><li>Ganz aus ist sie mit dem Modul „Gehen vergessen?“ unter {weg_einstellungen_module}.</li><li>Sie kommt auch nach einem Neustart des Handys.</li><li>Sie kommt nicht, wenn du auf einem anderen Gerät „Gehen“ gebucht hast.</li><li>Ist der Sync ohne Eingabe eingerichtet, synchronisiert die App dafür vorher kurz, auch wenn sie geschlossen war.</li><li>Nach „Beenden erzwingen“ in den Android-Einstellungen kommt sie erst wieder, wenn du die App einmal öffnest.</li></ul>`},
+  gehen_meldung: {titel: "Erinnert mich das Handy, wenn ich das Gehen vergesse (Android)?", weg: "", text: `<p>Ja. Läuft die Stempeluhr nach dem Ende der Regelarbeitszeit (ab Werk 20:00), kommt die Benachrichtigung „Gehen vergessen?“. Das gilt, wenn die Uhr vor diesem Ende begonnen hat, auch bei geschlossener App.</p><ul><li>Ein Tipp öffnet die App zum Nachtragen.</li><li>Beim ersten Kommen fragt Android, ob die App Benachrichtigungen zeigen darf.</li><li>Pünktlich kommt sie bei schlafendem Handy mit der Erlaubnis „Alarme und Erinnerungen“ (Android 12 oder neuer).</li><li>Ohne die Erlaubnis kommt sie später, bis zu etwa einer Stunde.</li><li>Den Knopf „Pünktlich erinnern erlauben“ findest du unter {weg_einstellungen_arbeitszeit}.</li><li>Die App fragt nicht von selbst.</li><li>Aus geht sie mit dem Schalter unter {weg_einstellungen_arbeitszeit}.</li><li>Ganz aus ist sie mit dem Modul „Gehen vergessen?“ unter {weg_einstellungen_module}.</li><li>Sie kommt auch nach einem Neustart des Handys.</li><li>Sie kommt nicht, wenn du auf einem anderen Gerät „Gehen“ gebucht hast.</li><li>Ist der Sync ohne Eingabe eingerichtet, synchronisiert die App dafür vorher kurz, auch wenn sie geschlossen war.</li><li>Nach „Beenden erzwingen“ in den Android-Einstellungen kommt sie erst wieder, wenn du die App einmal öffnest.</li></ul>`},
   laufende_uhr: {titel: "Warum lehnt die App einen Eintrag ab, der in die Zeit der laufenden Stempeluhr fällt?", weg: "", text: `<p>Ein Eintrag darf nicht in der Zeit liegen, in der die Uhr schon läuft. Sonst zählte die Zeit doppelt.</p><ul><li>Speichern, Import, Wiederherstellen aus dem Papierkorb und Rückgängig lehnen ihn deshalb ab.</li><li>Die Meldung heißt „überschneidet sich mit der laufenden Stempeluhr“. Deine Eingabe bleibt stehen.</li><li>Bringt das Synchronisieren so einen Tag oder eine dort gestartete Uhr von einem anderen Gerät, übernimmt die App ihn.</li><li>Sie meldet ihn dann unter <b>Zu tun</b> und in <b>Daten prüfen</b>.</li><li>Ändere dann den Tag, sonst lehnt <b>Gehen</b> die doppelte Zeit ab.</li><li>Nach dem Wiederherstellen aus einer Sicherung läuft keine Stempeluhr mehr. Eine Überschneidung kann es dann nicht geben.</li></ul>`},
-  widget: {titel: "Wie nutze ich das Widget am Startbildschirm (Android)?", weg: "", text: `<p>Drück lange auf eine freie Stelle des Startbildschirms. Tipp auf <b>Widgets</b> und zieh <b>Stempeluhr</b> auf den Bildschirm.</p><ul><li>Es zeigt, seit wann die Uhr läuft und ab wann dein Tagessoll erreicht ist („Soll um 16:30“).</li><li>Zum Kommen bietet es <b>Homeoffice</b> und <b>Büro</b>, bei laufender Uhr <b>Pause</b> und <b>Gehen</b>.</li><li>In einer Pause zeigt es „Pause seit 12:00“ und <b>Weiter</b>.</li><li>Ein Tipp öffnet die App und bucht wie ein Kurzbefehl.</li><li>Den Stand nimmt das Widget aus der App. Wurde auf einem anderen Gerät gebucht, stimmt er erst nach dem Öffnen der App.</li><li>Es braucht kein Netz und weckt das Handy nicht.</li></ul>`},
-  uhr_meldung: {titel: "Zeigt das Handy die laufende Uhr als Benachrichtigung (Android)?", weg: "{weg_einstellungen_aussehen}", text: `<p>Ja. Solange die Stempeluhr läuft, zeigt die App eine leise <b>Benachrichtigung, solange die Uhr läuft</b>.</p><ul><li>Sie zeigt Ort, laufende Zeit, „Soll um“ und die Knöpfe <b>Gehen</b> und <b>Pause</b>.</li><li>Ein Tipp öffnet die App und bucht wie ein Kurzbefehl.</li><li>Sie kommt nur, wenn die App Benachrichtigungen zeigen darf. Android fragt beim ersten Kommen.</li><li>Sie verschwindet mit Gehen oder Pause. Wegwischen lässt sie sich erst ab Android 14.</li><li>Übernimmt der Sync eine Uhr von einem anderen Gerät, kommt dazu einmal eine Meldung.</li><li>Sie lautet etwa „Kommen um 07:45 auf Laptop – die Uhr läuft auch hier“.</li><li>Ohne Gerätenamen steht dort „einem anderen Gerät“.</li><li>Aus geht sie in der Kachel „Benachrichtigung“, nur auf diesem Gerät.</li></ul>`},
-  tag_blatt: {titel: "Wie trage ich einen Tag schnell ein?", weg: "{weg_tag}", text: `<p>Ein Tipp auf einen Tag in Woche oder Monat öffnet die Seite Tag. Am Rechner steht der Tag dort rechts daneben, am Handy öffnet ein Tipp auf den Tag das Blatt.</p><ul><li>Oben steht das Datum, darunter Soll, Ist und Saldo des Tages. Rechts steht das X zum Schließen.</li><li><b>‹</b> und <b>›</b> neben dem Datum blättern zum Vortag und Folgetag. Mit nicht gespeicherten Eingaben fragt die App vorher nach.</li><li><b>Schließen</b> und <b>Speichern</b> bleiben unten immer sichtbar. <b>Tag leeren</b> steht abgesetzt darüber.</li><li>Fehlen weitere Arbeitstage ohne Eintrag, gibt es <b>Speichern und weiter</b> mit ihrer Zahl. Es öffnet gleich den nächsten fehlenden Tag.</li></ul><p>Einträge am Tag:</p><ul><li>Jeder Eintrag steht für sich. Antippen ändert oder löscht nur diesen.</li><li>„+ neuer Eintrag“ öffnet dasselbe Formular wie <b>Bearbeiten</b> am Handy, mit einem leeren Block dazu.</li><li>Das geht auch an einem Tag mit Zeit, nie über schon gebuchte Zeit oder die laufende Stempeluhr.</li><li>Stunden ohne Uhrzeit sind ein eigener Eintrag.</li><li>Ein leerer Tag zeigt als Hauptknopf „Für diesen Tag eintragen“, auch vorab oder rückwirkend.</li><li>Heute heißt er „Heute eintragen“[[stempel]], daneben steht „Stempeluhr“[[/]].</li><li>„+ neuer Eintrag“ erscheint erst, wenn der Tag einen Eintrag hat[[stempel]] oder die Stempeluhr läuft[[/]].</li></ul><p><b>Bearbeiten</b> öffnet am Handy den ganzen Tag:</p><ul><li>Im Abschnitt <b>Art des Tages</b> füllt ein Tipp auf {schnellwahl} das Formular nur vor.</li><li>Arbeit füllt es mit deinem Tagessoll.</li><li>„Mehr“ klappt die Liste aller Arten auf. Ein ganzer Tag wie Urlaub leert dabei Stunden und Uhrzeiten.</li><li>„–“ darin nimmt eine Art weg. Gespeichert wird erst mit „Speichern“.</li><li>Der Abschnitt <b>Zeiten</b> hat die Tageserfassung (Stunden) und die Einzelerfassung (Kommen, Gehen, Pause[[zwei_orte]], der gemischte Tag[[/]]).</li><li>Dazu kommt das Feld <b>Notiz</b>.</li><li>Der Haken „Über … Stunden freigegeben“ erscheint erst an der Tagesgrenze und heißt wie sie. Ab Werk heißt er „Über 10 Stunden freigegeben“.</li></ul><p>Am Rechner steht der Tag rechts daneben.</p><ul><li>Enter springt zum nächsten Feld und speichert im letzten. Strg+Enter speichert immer.</li><li>Sind Eingaben noch nicht gespeichert, fragen <b>Schließen</b>, Esc, Tipp daneben und Zurück erst nach.</li><li>Am Rechner heißt der Knopf dafür <b>Änderungen verwerfen</b>.</li><li>In der Herbstnacht der Zeitumstellung zählt die doppelte Stunde mit.</li></ul>`},
+  widget: {titel: "Wie nutze ich das Widget am Startbildschirm (Android)?", weg: "", text: `<p>Drück lange auf eine freie Stelle des Startbildschirms. Tipp auf <b>Widgets</b> und zieh <b>Stempeluhr</b> auf den Bildschirm.</p><ul><li>Es sieht aus wie die Kachel „Heute“. Oben steht klein „Zeiterfassung“ mit dem Zustand („läuft“ oder „Pause“). Darunter stehen Ort, Beginn und Dauer.</li><li>Mit laufender Uhr steht unten „Soll 08:00 · erreicht um 16:30“. Ohne Uhr steht dort „Heute 04:12 von 08:00“, an einem freien Tag „Kein Arbeitstag“. Hast du die App heute noch nicht geöffnet, kann die Zeile fehlen.</li><li>In einem niedrigen Widget fällt zuerst die obere, dann die untere Zeile weg. Bei sehr großer Systemschrift fehlen beide.</li><li>Zum Kommen bietet es <b>Homeoffice</b> und <b>Büro</b>, bei laufender Uhr <b>Pause</b> und <b>Gehen</b>.</li><li>In einer Pause zeigt es „Pause seit 12:00“ und <b>Weiter</b>.</li><li>Ein Tipp öffnet die App und bucht wie ein Kurzbefehl.</li><li>Den Stand nimmt das Widget aus der App. Wurde auf einem anderen Gerät gebucht, stimmt er erst nach dem Öffnen der App.</li><li>Es braucht kein Netz und weckt das Handy nicht.</li></ul>`},
+  uhr_meldung: {titel: "Zeigt das Handy die laufende Uhr als Benachrichtigung (Android)?", weg: "{weg_einstellungen_aussehen}", text: `<p>Ja. Solange die Stempeluhr läuft, zeigt die App eine leise <b>Benachrichtigung, solange die Uhr läuft</b>.</p><ul><li>Sie zeigt Ort, laufende Zeit, „Soll um“ und die Knöpfe <b>Gehen</b> und <b>Pause</b>.</li><li>Auch in einer anderen Zeitzone zeigt sie dieselbe Uhrzeit wie die App.</li><li>Ein Tipp öffnet die App und bucht wie ein Kurzbefehl.</li><li>Sie kommt nur, wenn die App Benachrichtigungen zeigen darf. Android fragt beim ersten Kommen.</li><li>Sie verschwindet mit Gehen oder Pause. Wegwischen lässt sie sich erst ab Android 14.</li><li>Übernimmt der Sync eine Uhr von einem anderen Gerät, kommt dazu einmal eine Meldung.</li><li>Sie lautet etwa „Kommen um 07:45 auf Laptop – die Uhr läuft auch hier“.</li><li>Ohne Gerätenamen steht dort „einem anderen Gerät“.</li><li>Aus geht sie in der Kachel „Benachrichtigung“, nur auf diesem Gerät.</li></ul>`},
+  tag_blatt: {titel: "Wie trage ich einen Tag schnell ein?", weg: "{weg_tag}", text: `<p>Ein Tipp auf einen Tag in Woche oder Monat öffnet die Seite Tag. Am Rechner steht der Tag dort rechts daneben, am Handy öffnet ein Tipp auf den Tag das Blatt.</p><ul><li>Oben steht das Datum, darunter Soll, Ist und Saldo des Tages. Rechts steht das X zum Schließen.</li><li><b>‹</b> und <b>›</b> neben dem Datum blättern zum Vortag und Folgetag. Mit nicht gespeicherten Eingaben fragt die App vorher nach.</li><li><b>Schließen</b> und <b>Speichern</b> bleiben unten immer sichtbar. <b>Tag leeren</b> steht abgesetzt darüber.</li><li>Fehlen weitere Arbeitstage ohne Eintrag, gibt es <b>Speichern und weiter</b> mit ihrer Zahl. Es öffnet gleich den nächsten fehlenden Tag.</li><li>Wurde ein Tag geändert, während sein Blatt offen ist (zum Beispiel beim Synchronisieren), fragt die App beim Speichern nach: <b>Meine Eingabe speichern</b> oder <b>Zurück zum Blatt</b>. Deine Eingaben bleiben dabei stehen.</li></ul><p>Einträge am Tag:</p><ul><li>Jeder Eintrag steht für sich. Antippen ändert oder löscht nur diesen.</li><li>„+ neuer Eintrag“ öffnet dasselbe Formular wie <b>Bearbeiten</b> am Handy, mit einem leeren Block dazu.</li><li>Das geht auch an einem Tag mit Zeit, nie über schon gebuchte Zeit oder die laufende Stempeluhr.</li><li>Stunden ohne Uhrzeit sind ein eigener Eintrag.</li><li>Ein leerer Tag zeigt als Hauptknopf „Für diesen Tag eintragen“, auch vorab oder rückwirkend.</li><li>Heute heißt er „Heute eintragen“[[stempel]], daneben steht „Stempeluhr“[[/]].</li><li>„+ neuer Eintrag“ erscheint erst, wenn der Tag einen Eintrag hat[[stempel]] oder die Stempeluhr läuft[[/]].</li></ul><p><b>Bearbeiten</b> öffnet am Handy den ganzen Tag:</p><ul><li>Im Abschnitt <b>Art des Tages</b> füllt ein Tipp auf {schnellwahl} das Formular nur vor.</li><li>Arbeit füllt es mit deinem Tagessoll.</li><li>„Mehr“ klappt die Liste aller Arten auf. Ein ganzer Tag wie Urlaub leert dabei Stunden und Uhrzeiten.</li><li>„–“ darin nimmt eine Art weg. Gespeichert wird erst mit „Speichern“.</li><li>Der Abschnitt <b>Zeiten</b> hat die Tageserfassung (Stunden) und die Einzelerfassung (Kommen, Gehen, Pause[[zwei_orte]], der gemischte Tag[[/]]).</li><li>Dazu kommt das Feld <b>Notiz</b>.</li><li>Der Haken „Über … Stunden freigegeben“ erscheint erst an der Tagesgrenze und heißt wie sie. Ab Werk heißt er „Über 10 Stunden freigegeben“.</li></ul><p>Am Rechner steht der Tag rechts daneben.</p><ul><li>Enter springt zum nächsten Feld und speichert im letzten. Strg+Enter speichert immer.</li><li>Sind Eingaben noch nicht gespeichert, fragen <b>Schließen</b>, Esc, Tipp daneben und Zurück erst nach.</li><li>Am Rechner heißt der Knopf dafür <b>Änderungen verwerfen</b>.</li><li>In der Herbstnacht der Zeitumstellung zählt die doppelte Stunde mit.</li></ul>`},
   notiz: {titel: "Wozu dient die Notiz?", weg: "{weg_start}", text: `<p>Die Notiz ist ein freier Text zu einem Tag, höchstens 300 Zeichen. Damit hältst du fest, was den Tag besonders macht. Beispiele sind „Schulung in München“, „Feuerwehreinsatz 10–12 Uhr“, „Dienstreise“ oder „Besprechung beim Kunden“.</p><p>Hier schreibst du sie:</p><ul><li><b>Für heute:</b> auf dem <b>Live-Stand</b> in der Hauptkachel mit dem Knopf <b>Notiz</b>. Steht schon eine Notiz da, zeigt der Knopf ihre erste Zeile. <b>Speichern</b> oder Enter speichert, <b>Abbrechen</b> oder Escape verwirft die Eingabe. Bei Homeoffice und Büro in einem Kommen–Gehen öffnet der Knopf das Tag-Blatt. Während der Einrichtung fehlt er.</li><li><b>Für jeden Tag:</b> im Tag-Blatt im Feld <b>Notiz</b>.</li></ul><p>Hier steht sie:</p><ul><li>in den Tageszeilen der Seiten <b>Tag</b>, <b>Woche</b> und <b>Monat</b>, hinter Feiertag und Kommen–Gehen</li><li>in der <b>Suche</b>: Notizen sind durchsuchbar</li>[[krank]]<li>auf der Seite Krank in der Zeile der Krankheitsphase</li>[[/]][[ex_pdf]]<li>in der <b>Monatsübersicht als PDF</b> in der Spalte „Hinweis“</li>[[/]][[ex_office]]<li>in der Monatsübersicht als Excel-Datei, ebenfalls in der Spalte „Hinweis“</li>[[/]][[monatsnachweis]]<li>im <b>Monatsnachweis</b> in der Spalte „Anmerkung“. Den gibst du vielleicht beim Arbeitgeber ab. An Kranktagen, bei Kind krank und bei Krank im Dienst steht die Notiz dort nie (Schutz deiner Gesundheitsdaten).</li>[[/]][[ex_daten]]<li>in der CSV-Datei in der Spalte „notiz“</li>[[/]][[ex_kalender]]<li>nicht in der Kalender-Datei (.ics)</li>[[/]]</ul><p>Außerdem gilt:</p><ul>[[sync]]<li>Die Notiz wird mit deinen anderen Geräten synchronisiert.</li>[[/]]<li>Rückgängig nimmt das Speichern wieder zurück.</li><li>Die Zeiten des Tages ändert sie nie.</li><li>An einem Tag mit Abwesenheit speichert die App keine Notiz, die nur Art, Monat oder Datum wiederholt.</li><li>Ein Beispiel dafür ist „Urlaub Oktober“.</li></ul>`},
   kein_werktag: {titel: "Ein Tag zeigt „Zählt nicht: kein Werktag“", weg: "{weg_tag}", text: `<p>Erholungsurlaub[[angespart]], Angesparter Urlaub[[/]], Gleittag und Familientag zählen nur an Werktagen. Am Wochenende, an Feiertagen oder freien Tagen lässt sich so ein Tag nicht neu eintragen.</p><ul><li>Ein älterer Eintrag dort bleibt stehen, zählt aber nirgends. Das gilt auch für einen Tag, der später frei wurde.</li><li>Er zeigt <b>Zählt nicht: kein Werktag. Bitte ändern oder leeren.</b></li><li>Öffne ihn mit <b>Ändern oder leeren</b>.</li><li>Wähle eine andere Art (zum Beispiel Krank) oder <b>Tag leeren</b>.</li></ul>`},
   monat_raster: {titel: "Wie lese ich den Monat?", weg: "{weg_monat}", text: `<p>Der Monat öffnet als Kalender. Jeder Tag hat eine zarte Farbfläche und einen Buchstaben.</p><ul><li>Heute ist unterstrichen. Kommende Tage ohne Eintrag sind ohne Farbe.</li><li>Die Legende darunter nennt alles als kleine Chips.</li><li>Rot umrandet mit „!“ ist ein älterer Eintrag, der nicht zählt. Die Legende nennt den Grund.</li><li>Gründe sind kein Werktag oder ein Abschnitt mit 0 Std.</li><li>Rot gestrichelt sind Feiertage und eigene freie Tage[[planung]], beides auch im Blatt „Urlaub planen“[[/]].</li><li>Mit <b>Raster | Liste</b> wechselst du zur Liste. Die App merkt sich die Wahl auf diesem Gerät.</li><li>In der Liste zeigt ein späterer Tag ohne Eintrag blass sein Soll.</li><li>Ein Tipp auf einen Tag öffnet ihn auf der Seite Tag. Im breiten Fenster steht er dort gleich zum Eintragen rechts daneben.</li><li>Am Handy blätterst du in Tag, Woche und Monat auch durch Wischen nach links oder rechts.</li></ul><p>Zur Seite gehören diese Kacheln:</p><ul><li><b>Monatsübersicht</b></li>[[grenze]]<li><b>Prognose</b></li>[[/]]<li><b>Im Monat</b> mit den Zählern als Reihen. Abgeschaltete Module fehlen dort.</li>[[ex_pdf]]<li>Im Kopf der Kachel <b>Im Monat</b> speichert der Textknopf <b>Monatsübersicht als PDF</b> den Monat als PDF.</li>[[/]][[monatsnachweis]]<li>Darunter öffnet der Knopf <b>Monatsnachweis</b> den Nachweis des Monats.</li>[[/]]</ul>[[ex_pdf]]<p><b>Monatsübersicht als PDF</b> arbeitet wie die übrigen PDF-Knöpfe:</p><ul><li>Am Handy öffnet der Knopf das Teilen-Menü, auch als App vom Home-Bildschirm.</li><li>Die Android-App öffnet ihr Fenster zum Speichern.</li><li>Am Rechner fragt der Knopf mit „Speichern unter“ nach dem Ordner, wo der Browser das kann.</li><li>Sonst lädt er die Datei herunter.</li></ul>[[/]]`},
@@ -7275,7 +7548,7 @@ const HILFE_TEXTE = {
   gleitzeit_verlauf: {titel: "Was zeigt der Gleitzeit-Verlauf?", weg: "{weg_woche}", text: `<p>Die Kachel <b>Gleitzeit-Verlauf</b> zeigt den Stand deines Gleitzeit-Kontos:</p><ul><li>auf der Seite Tag die letzten 10 Tage</li><li>in der Woche die letzten 3 Wochen</li><li>im Monat die letzten 3 Monate</li><li>auf der Seite Jahr das ganze Jahr</li></ul><ul>[[gleitzeit_grenzen]]<li>Grenzlinien stehen bei {gleitzeit_linien}. Sie sind dünn und gedämpft.</li>[[/]]<li>Links stehen die Stunden, die Nulllinie ist kräftiger.</li><li>Deine Werte sind die kräftige Linie mit leichter Fläche.</li>[[gleitzeit_grenzen]]<li>Die Achse folgt deinen Werten. Eine Grenze weit davon steht als Pfeil mit ihrem Wert am Rand.</li>[[/]]<li>Unten stehen Tage, Kalenderwochen oder Monate.</li><li>Die laufende Uhr zählt hier nicht mit.</li>[[zutun]][[gleitzeit_grenzen]]<li>Liegt das Konto darüber, steht ein Hinweis in „Zu tun“.</li>[[/]]<li>Die Grenzen stellst du bei den Regeln ein. 0 heißt kein Hinweis.</li>[[sonst]]<li>Die Kachel „Zu tun“ ist bei dir aus, darum gibt es keinen Hinweis.</li>[[/]]</ul>`},
   kappung: {titel: "Was ist die Kappung der Gleitzeit?", weg: "{weg_einstellungen_arbeitszeit}", text: `<p>Ist die <b>Kappung der Gleitzeit</b> an, verfällt mit Ablauf des Stichtags ({kappung_stichtag}) das Plus über der Grenze ({kappung_grenze} Std.). </p><ul><li>Ein Minus bleibt, das Freizeitkonto auch.</li><li>Eine <b>genehmigte Übernahme</b> trägst du je Jahr in der Kachel „Übernahme der Gleitzeit“ ein, sie bleibt zusätzlich.</li><li>Ab Werk ist die Kappung nur bei „Beamte Bayern“ an, zum ersten Mal 2027.</li>[[zutun]]<li>Vier Wochen vorher warnt „Zu tun“.</li>[[/]]</ul>`},
   zutun: {titel: "Was zeigt die Kachel „Zu tun“?", weg: "{weg_start}", text: `<p>Die Kachel auf dem Live-Stand sammelt, worum du dich kümmern solltest: <b>rot</b> ist dringend, <b>gelb</b> bald.</p><ul><li>Rote und gelbe Einträge stehen direkt unter der Hauptkachel.</li><li>Reine Hinweise stehen als Kachel „Hinweise“ an ihrem Platz.</li><li>Je Eintrag führt ein Knopf zum Ziel.</li><li>Unter „Ausblenden“ blendet „Später“ einen Eintrag 7 Tage aus.</li><li>„Nicht mehr zeigen“ blendet ihn für immer aus, nicht für rote Einträge.</li><li>Beides gilt auch auf deinen anderen Geräten, sobald sie synchronisieren.</li>[[monatsnachweis]]<li>Beim Monatsnachweis hakt es nur den einen Monat ab.</li><li>Ganz aus ist diese Erinnerung ohne Namen und Arbeitgeber im Nachweis.</li>[[/]]</ul><p>Das meldet die Kachel:</p><ul>[[monat]]<li>Fehlen mehrere Arbeitstage, öffnet je Tag ein Knopf den Tag zum Nachtragen.</li><li>Bei mehr als 8 stehen erst die letzten 8 da.</li><li>„Alle Tage (N)“ zeigt alle (N ist ihre Zahl, etwa „Alle Tage (12)“).</li>[[/]][[sicherung]]<li>Nach {sicherung_tage} Tagen ohne Sicherung erinnert sie dich.</li><li>Mit eingerichtetem Synchronisieren meldet sie stattdessen, wenn es lange nicht lief.</li>[[!im_browser]]<li>Ist die Nachtsicherung oder ihre Probe fehlgeschlagen, steht das sofort rot da, auch mit Synchronisieren („Zur Sicherung“).</li>[[/]][[/]]<li>War die Gerätedatei beschädigt, meldet die Kachel 30 Tage lang rot, dass die App sie neu angelegt hat.</li><li>Passwort, Synchronisieren und Anmeldungen richtest du dann neu ein („Zum Synchronisieren“).</li>[[sync]]<li>Hinkt ein anderes Gerät seit mehr als 7 Tagen hinterher, steht das gelb da.</li><li>Welches Gerät es ist, zeigt {weg_sync} → Stand der Geräte.</li>[[/]][[sync+freigabe]]<li>Fragt die App „Ist das dein Heimnetz?“, bleibt die Freigabe für andere Geräte bis zu deiner Antwort zu.</li><li>„Bestätigen“ führt zur Frage.</li>[[/]][[gleitzeit+gleitzeit_grenzen]]<li>Liegt dein Gleitzeit-Konto über {gleitzeit_grenzen}, meldet sie das.</li>[[/]][[gleitzeit]]<li>Ist die Kappung der Gleitzeit an und verfällt am Stichtag ein Plus, warnt die Kachel vier Wochen vorher.</li><li>Ab 7 Tagen vorher ist die Warnung rot („Übernahme eintragen“).</li>[[/]][[monatsnachweis]]<li>Ab dem ersten Arbeitstag erinnert sie an den Monatsnachweis für den Vormonat.</li><li>Das gilt, wenn der Vormonat Einträge hat und Name oder Arbeitgeber in den Einstellungen stehen.</li>[[/]]<li>Hast du bei der Einrichtung „Ab heute“ gewählt, erinnert sie dich im selben Jahr einmal an die Startwerte.</li>[[in_android]]<li>Steht eine neue Version an, fehlt vielleicht die Erlaubnis „Unbekannte Apps installieren“.</li><li>„Updates automatisch installieren“ braucht sie. Eine eigene Zeile mit „Einstellung öffnen“ führt dorthin.</li>[[/]]</ul>[[grenze]]<p>Warnt die Quote-Ampel auf dem Live-Stand schon, fehlt derselbe Hinweis hier.</p>[[/]]`},
-  urlaub: {titel: "Wie funktioniert der Urlaub?", weg: "{weg_urlaub} → Erweitert", text: `<p>Dein Anspruch an Erholungsurlaub: <b>{urlaub_tage} Tage</b> im Jahr, wenn du für ein Jahr keinen eigenen Wert einträgst.</p><ul><li>Der Resturlaub geht von selbst ins nächste Jahr, mit Frist (siehe unten).</li><li>Den Übertrag kannst du von Hand korrigieren.</li><li>Urlaub trägst du nur als ganzen Tag ein.</li><li>Das geht auch über das Verfügbare hinaus, zum Beispiel als Vorgriff. Dann steht „Im Minus“.</li>[[angespart]]<li>Erholungsurlaub und Angesparter Urlaub sind getrennte Konten.</li>[[/]]</ul>`},
+  urlaub: {titel: "Wie funktioniert der Urlaub?", weg: "{weg_urlaub} → Erweitert", text: `<p>Dein Anspruch an Erholungsurlaub: <b>{urlaub_tage} Tage</b> im Jahr. Er folgt deiner Regel „Urlaubstage pro Jahr“, solange du für ein Jahr keinen eigenen Wert einträgst.</p><ul><li>Neben dem Jahresanspruch steht „nach Regel“ oder „von Hand“.</li><li>Mit <b>Wieder nach Regel</b> fällt der eigene Wert weg. Hat eine ältere Version der App für ein Jahr schon einen Anspruch gespeichert, steht es auf „von Hand“.</li><li>Der Resturlaub geht von selbst ins nächste Jahr, mit Frist (siehe unten).</li><li>Den Übertrag kannst du von Hand korrigieren.</li><li>Urlaub trägst du nur als ganzen Tag ein.</li><li>Das geht auch über das Verfügbare hinaus, zum Beispiel als Vorgriff. Dann steht „Im Minus“.</li>[[angespart]]<li>Erholungsurlaub und Angesparter Urlaub sind getrennte Konten.</li>[[/]]</ul>`},
   zusatzurlaub: {titel: "Zusatzurlaub (z. B. bei Schwerbehinderung)", weg: "{weg_einstellungen_arbeitszeit}", text: `<p>Zusatzurlaub erhöht den Jahresanspruch. Die Seite Urlaub zeigt ihn als „davon Zusatzurlaub“. Ab Werk gibt es keinen. Bei <b>Schwerbehinderung</b> sind es 5 Tage bei 5 Arbeitstagen pro Woche, sonst anteilig.</p><ul><li>Das regelt § 208 SGB IX, für Beamte Bayern genauso.</li><li>Beginnt oder endet die Schwerbehinderung im Jahr, gibt es 1/12 je vollem Monat.</li><li>Jeder Bruchteil wird zu deinen Gunsten aufgerundet (4,17 auf 5).</li><li>Wechseln deine Arbeitstage, zählt die Woche mit mehr Tagen.</li><li>Der <b>eigene Wert</b> (0 bis 30 Tage) gilt für das ganze Jahr.</li><li>Genommen wird erst ein Rest aus dem Vorjahr, dann der Zusatzurlaub, dann der normale Urlaub.</li><li>Ein Rest an Zusatzurlaub wird nicht angespart. Bei <b>Beamten Bayern</b> verfällt er am 30.06.</li><li>Gleichgestellte (GdB 30/40 mit Gleichstellung) haben keinen Zusatzurlaub.</li></ul>`},
   elternzeit_kuerzen: {titel: "Urlaub in der Elternzeit", weg: "{weg_einstellungen_arbeitszeit}", text: `<p>In der Elternzeit brauchst du keinen Urlaub. Das gilt für jeden Abschnitt mit 0 Std.:</p><ul><li>etwa Altersteilzeit (frei), Unbezahlter Urlaub, Mutterschutz, auch Teilzeit mit 0 Std.</li><li>Erholungsurlaub, Angesparter Urlaub, Gleittag und Familientag lassen sich dort nicht eintragen.</li><li>Ältere Einträge bleiben stehen, zählen aber nicht.</li><li>Sie zeigen „Zählt nicht: Elternzeit (0 Std.). Bitte ändern oder leeren.“</li><li>Bei anderen Abschnitten steht dort ihre Art wie in der Auswahl, etwa „Teilzeit (0 Std.)“.</li></ul><p>Urlaub kürzen:</p><ul><li>Dafür gibt es <b>Urlaub bei Elternzeit kürzen (§ 17 BEEG)</b> in den Regeln, ab Werk aus.</li><li>Dann sinkt der Erholungsurlaub je vollem Kalendermonat Elternzeit um 1/12.</li><li>Die App rundet zu deinen Gunsten auf ganze Tage auf (30 Tage, 3 Monate: 23).</li><li>Elternteilzeit und Zusatzurlaub kürzt die App nicht.</li>[[angespart]]<li>Die Grenze fürs Ansparen rechnet mit dem gekürzten Erholungsurlaub.</li>[[/]]</ul>`},
   resturlaub: {titel: "Bis wann gilt mein Resturlaub?", weg: "{weg_urlaub} → Erweitert", text: `<p>Resturlaub aus 2025 und späteren Jahren gilt nur bis zu einer Frist (erste Frist 2026). Sie hängt vom <b>Dienstverhältnis</b> ab.</p><ul><li>Das Dienstverhältnis wählst du unter {weg_einstellungen_arbeitszeit}. Es gilt ab 01.01. des Jahres.</li><li>Urlaub vor der Frist nimmt zuerst den Resturlaub.</li><li>„Zu tun“ erinnert sechs Wochen vorher.</li></ul><p>Die Fristen:</p><ul><li><b>Beamte Bayern:</b> Er gilt bis 30.06. Danach spart die App ihn selbst an, nutzbar ab 01.07.</li><li>Angespart wird höchstens die Hälfte des Jahresurlaubs ohne Zusatzurlaub in ganzen Tagen, höchstens 15 Tage.</li><li>Was darüber liegt oder ohne das Modul „Angesparter Urlaub“ übrig ist, verfällt.</li><li><b>Eigene Frist</b> (andere Beamte, etwa im Bund oder in anderen Ländern): Er gilt bis zu dem Tag, den du einträgst.</li><li>Der 29.02. geht dabei nicht.</li><li>Danach wird er wie bei Beamten in Bayern angespart, wenn du das wählst. Sonst verfällt er.</li><li>Ansparen geht nur mit dem Modul „Angesparter Urlaub“.</li><li>Bei „Eigene Frist“ ist die Kappung der Gleitzeit ab Werk aus.</li><li><b>Angestellte und andere:</b> Er gilt bis 31.03. und verfällt danach voraussichtlich.</li><li>Das gilt nur, wenn dein Arbeitgeber vorher darauf hingewiesen hat. Sonst setzt du „Resturlaub behalten“.</li></ul>`},
@@ -7299,7 +7572,7 @@ const HILFE_TEXTE = {
   unterschrift: {titel: "Unterschrift im Monatsnachweis", weg: "{weg_monatsnachweis}", text: `Ab Werk stehen am Ende des Nachweises zwei Spalten: links „Ort, Datum“, rechts „Unterschrift“ mit deinem Namen in Großbuchstaben. Mit dem Schalter „Zweite Unterschrift“ kommt eine dritte Spalte für „Vorgesetzter/Vorgesetzte“ dazu. Der Ort ist ab Werk leer, das Datum steht ab Werk auf „leer (von Hand)“.`},
   export: {titel: "Export und Teilen", weg: "{weg_export}", text: `<p>Hier erstellst du Dateien und gibst sie weiter. „Teilen statt Herunterladen“ öffnet das Teilen-Menü deines Geräts für Mail, Nachrichten oder andere Apps. Am Handy als App vom Home-Bildschirm öffnet es immer.</p><ul><li>Freie Tage und Abwesenheiten stehen in den Dateien nur, wenn es sie im Zeitraum gibt.</li><li>Ein älterer Eintrag, der nicht zählt, steht mit „Zählt nicht“ darin. In der CSV steht das in der Spalte „hinweis“.</li><li>Im Kalender steht so ein Eintrag gar nicht.</li><li>Eine ungültige Zahl steht in der Excel-Datei als leere Zelle.</li><li>Die CSV des Monats hat feste Spalten. Kappzeit und Hinweis stehen hinten, leer, wenn nichts. So passen mehrere Monate untereinander.</li>[[dienstbefreiung]]<li>Hat ein Tag stundenweise Dienstbefreiung, kommen dahinter zwei Spalten dazu.</li>[[/]]</ul>[[sicherung]]<p>Die ganze Datenbank lädst du unter <b>{weg_sicherung}</b> mit „Sicherung herunterladen“.</p>[[/]]`},
   exporte: {titel: "Welche Formate gibt es?", weg: "{weg_export}", text: `Es gibt {export_formate}. [[ex_pdf]]PDF eignet sich zum Lesen und Drucken. [[/]][[ex_office]]{office_formate} öffnest du im Office-Programm. [[/]][[ex_daten]]CSV ist für andere Programme.[[/]]`},
-  sicherung: {titel: "Wie sichere ich meine Daten?", weg: "{weg_sicherung}", text: `<p>Sobald Tage eingetragen sind, [[am_server]]sichert der Server jede Nacht um 03:10 Uhr in seinen Datenordner. Fällt eine Sicherung aus, holt er sie beim Start nach. Er[[sonst]][[im_browser]]sichert die Web-App beim ersten Start eines Tages in den Speicher des Browsers[[sonst]]sichert die App beim ersten Start eines Tages in den Datenordner[[/]]. Sie[[/]] behält die letzten sieben Sicherungen.</p><ul>[[zutun]]<li>[[sync]]Ohne Synchronisieren erinnert[[sonst]]Bei dir erinnert[[/]] „Zu tun“ nach {sicherung_tage} Tagen ohne Sicherung.</li>[[sonst]]<li>Die Kachel „Zu tun“ ist bei dir aus, die App erinnert dich nicht.</li>[[/]]</ul>[[im_browser]][[sonst]]<p>Nach jeder automatischen Sicherung (beim Start[[am_server]] und nachts[[/]]) prüft die App sie:</p><ul><li>Sie spielt die Sicherung zur Probe in eine Wegwerf-Datenbank ein, ohne deine Daten anzufassen.</li><li>Die Seite nennt die letzte Probe.</li><li>Scheitert eine Sicherung oder ihre Probe, zeigt die Seite das in Rot[[zutun]], und „Zu tun“ meldet es sofort[[/]].</li></ul>[[/]]<p>Die Seite hat drei Abschnitte in der Reihenfolge der Tätigkeit:</p><ul><li><b>Sichern</b> ([[am_rechner]]Sicherung herunterladen[[sonst]][[am_server]]Sicherung herunterladen[[sonst]]verschlüsselte Sicherung mit Ziel und Passwort, dazu die Datenbank als Datei[[/]][[/]])</li><li><b>Wiederherstellen</b> (eine Kachel, eine Dateiwahl): Hier spielst du eine Sicherung wieder ein. Vorher sichert die App den alten Stand.</li><li><b>Prüfen</b> (Daten prüfen, Gelöschte Tage)</li></ul>`},
+  sicherung: {titel: "Wie sichere ich meine Daten?", weg: "{weg_sicherung}", text: `<p>Sobald Tage eingetragen sind, [[am_server]]sichert der Server jede Nacht um 03:10 Uhr in seinen Datenordner. Fällt eine Sicherung aus, holt er sie beim Start nach. Er[[sonst]][[im_browser]]sichert die Web-App beim ersten Start eines Tages in den Speicher des Browsers[[sonst]]sichert die App beim ersten Start eines Tages in den Datenordner. Bleibt sie über Mitternacht offen, sichert sie am neuen Tag[[/]]. Sie[[/]] behält die letzten sieben Sicherungen.</p><ul>[[zutun]]<li>[[sync]]Ohne Synchronisieren erinnert[[sonst]]Bei dir erinnert[[/]] „Zu tun“ nach {sicherung_tage} Tagen ohne Sicherung.</li>[[sonst]]<li>Die Kachel „Zu tun“ ist bei dir aus, die App erinnert dich nicht.</li>[[/]]</ul>[[im_browser]][[sonst]]<p>Nach jeder automatischen Sicherung (beim Start[[am_server]] und nachts[[/]]) prüft die App sie:</p><ul><li>Sie spielt die Sicherung zur Probe in eine Wegwerf-Datenbank ein, ohne deine Daten anzufassen.</li><li>Die Seite nennt die letzte Probe.</li><li>Scheitert eine Sicherung oder ihre Probe, zeigt die Seite das in Rot[[zutun]], und „Zu tun“ meldet es sofort[[/]].</li></ul>[[/]]<p>Die Seite hat drei Abschnitte in der Reihenfolge der Tätigkeit:</p><ul><li><b>Sichern</b> ([[am_rechner]]Sicherung herunterladen[[sonst]][[am_server]]Sicherung herunterladen[[sonst]]verschlüsselte Sicherung mit Ziel und Passwort, dazu die Datenbank als Datei[[/]][[/]])</li><li><b>Wiederherstellen</b> (eine Kachel, eine Dateiwahl): Hier spielst du eine Sicherung wieder ein. Vorher sichert die App den alten Stand.</li><li><b>Prüfen</b> (Daten prüfen, Gelöschte Tage)</li></ul>`},
   handy_sicherung: {titel: "Verschlüsselte Sicherung", weg: "{weg_sicherung}", text: `<p>[[im_browser]]In der Kachel <b>Sichern</b> erstellt die Web-App mit „Sicherung erstellen“ eine <b>verschlüsselte</b> Kopie deiner Daten (AES-256). Das Passwort legst du dort fest.[[sonst]]In der Kachel <b>Sichern</b> legt die Android-App eine <b>verschlüsselte</b> Kopie deiner Daten (AES-256) in deinen Cloud-Speicher. Das Passwort legst du fest.[[/]] <b>Ohne das Passwort ist die Sicherung nicht lesbar</b>, niemand kann es zurücksetzen.</p><ul>[[im_browser]]<li>Mit „Neueste Sicherung als Datei speichern“ legst du sie außerhalb der App ab, etwa in iCloud Drive.</li>[[sonst]]<li>Du wählst, wie oft gesichert wird und wie viele Sicherungen bleiben.</li>[[sync]]<li>Derselbe Cloud-Ordner dient auch zum Synchronisieren mit deinen anderen Geräten.</li>[[/]][[/]]</ul>`},
   wiederherstellen: {titel: "Wiederherstellen Schritt für Schritt", weg: "{weg_sicherung} → Wiederherstellen", text: `<ol><li>Lade mit <b>Sicherung herunterladen</b> den jetzigen Stand als Datei (.db) herunter. So hast du einen Weg zurück, den du selbst in der Hand hast.</li><li>Tippe in der Kachel <b>Wiederherstellen</b> auf <b>Datei auswählen</b>. Wähle die Sicherung, die du einspielen willst[[am_rechner]][[sonst]][[am_server]][[sonst]] (.db oder verschlüsselt .zsich, die App erkennt die Art selbst)[[/]][[/]].</li><li>Tippe auf <b>Wiederherstellen …</b> und bestätige mit <b>Alles ersetzen</b>. Alle Einträge und Einstellungen kommen dann aus der Sicherung.</li><li>Die App prüft die Datei vorher. Ist sie beschädigt, abgeschnitten oder keine Sicherung dieser App, lehnt sie ab. Deine Daten bleiben dann, wie sie sind. Dateien über 5&nbsp;MB nimmt sie nicht an („Die Datei ist zu groß (höchstens 5&nbsp;MB).“).</li><li>Danach meldet die App, wie viele Tage sie eingespielt hat. Sieh dir einen bekannten Tag und die Seite Jahr an[[sicherung]] und starte <b>Daten prüfen</b>[[/]].</li>[[sync]]<li>Mit Synchronisieren gilt dieser Stand danach auf allen Geräten. Beim nächsten Synchronisieren übernehmen die anderen Geräte ihn. Tage, die es in der Sicherung nicht gibt, verschwinden auch dort. Hat ein anderes Gerät inzwischen etwas geändert, das dieses Gerät nicht kannte, erscheint ein Konflikt. Du entscheidest selbst.</li>[[/]]<li>Lief gerade eine Stempeluhr, beendet das Wiederherstellen sie. Die App meldet dann: „Die laufende Stempeluhr (seit hh:mm Uhr) ist beendet. Bitte die Zeit seit dem Kommen nachtragen.“</li><li>Falsche Sicherung erwischt? Unter <b>Stand vor dem letzten Wiederherstellen</b> lädst du den Stand davor herunter. Den spielst du genauso wieder ein.</li></ol><p>Zum <b>Üben</b> spielst du die Sicherung aus Schritt 1 gleich wieder ein. Es ändert sich nichts, und du kennst den Weg, wenn es darauf ankommt.</p><ul><li>Eine verschlüsselte Sicherung (.zsich) spielst du in der Android- und der Web-App in derselben Kachel ein, mit ihrem Passwort.</li><li>Die Kachel nimmt auch eine Sicherung aus dem Ziel.</li><li>In der Demo und über die freigegebene Oberfläche gibt es das Wiederherstellen nicht.</li></ul>`},
   daten_pruefen: {titel: "Was macht „Daten prüfen“?", weg: "{weg_sicherung}", text: `<p>Im Abschnitt „Prüfen“ sucht <b>Daten prüfen</b> Fehler in deinen Einträgen und ändert nichts. Je Fund steht ein Link zum Tag da. Das findet die Prüfung:</p><ul><li>Gehen vor Kommen</li><li>doppelt belegte Tage</li>[[stempel]]<li>Einträge, die die laufende Stempeluhr schneiden (nach dem Synchronisieren)</li><li>eine Stempeluhr, die beim Synchronisieren beendet wurde</li>[[/]]<li>Arbeit an Feiertagen</li><li>Urlaub an Feiertagen oder in Zeiten ohne Stunden (etwa Elternzeit)</li><li>mehr Urlaub als Anspruch, auch mehr Angesparter Urlaub als vorhanden</li>[[dienstbefreiung]]<li>Dienstbefreiung an freien Tagen oder über das Tagessoll</li>[[/]][[sync]]<li>Tage, die nach dem Synchronisieren in zwei Fassungen vorliegen</li>[[/]]</ul><ul><li>Ist ein Fund in Ordnung, blendet <b>Nicht mehr anzeigen</b> ihn aus, auf allen Geräten und auch in der Sicherung.</li><li>Unter <b>… ignoriert – anzeigen</b> holst du ihn mit <b>Wieder anzeigen</b> zurück.</li><li>Ändert sich seine Zahl, zum Beispiel die Urlaubstage, erscheint er von selbst wieder.</li></ul>`},
@@ -7310,14 +7583,14 @@ const HILFE_TEXTE = {
   web_ohne_server: {titel: "Web-App ohne Server (iPhone, iPad, Browser)", weg: "{weg_sicherung}", text: `<p>Die Web-App läuft ganz im Browser deines Geräts (Safari ab 17.2, Chrome ab 125). Kein Server sieht deine Daten.</p><ul><li>Öffne ihre Adresse in Safari und wähle <b>Teilen → Zum Home-Bildschirm</b>.</li><li>Starte sie danach nur noch über dieses Symbol.</li><li><b>Deine Daten liegen nur im Speicher des Browsers.</b></li><li>Darum erinnert die App nach {sicherung_tage} Tagen an eine Sicherung.</li><li>Das Band oben wird rot ab der dreifachen Zeit, frühestens nach 180 Tagen.</li><li>Ist Synchronisieren eingerichtet, erinnert sie nicht. Dann synchronisiert sie von selbst.</li><li>Hängt der Start, erscheint nach kurzer Zeit „Neu laden“.</li><li>Synchronisieren und die Suche nach einer neuen Version beginnen erst, wenn der Live-Stand steht. Ohne Netz beginnen sie gar nicht.</li></ul>`},
   vorschau_start: {titel: "Was heißt „Wird aktualisiert …“?", weg: "", text: `<p>Beim Start zeigt die Web-App sofort die geöffnete Seite so, wie du sie heute zuletzt gesehen hast. Darüber steht das Band <b>Wird aktualisiert …</b> mit der Uhrzeit dieses Stands.</p><ul><li>Hast du die Seite heute noch nicht gesehen, erscheint sie erst, wenn der Rechenkern bereit ist.</li><li>Bis das Band verschwindet, siehst du die Werte von damals. Meist dauert das wenige Sekunden.</li><li>Eingaben gehen erst, wenn der Rechenkern bereit ist.</li></ul>`},
   umzug: {titel: "Auf ein anderes Gerät umziehen", weg: "{weg_einstellungen_geraete}", text: `<p>Neues Handy, neuer Rechner oder die Web-App: Deine Daten liegen nur auf deinen Geräten. Also bringst du sie selbst hinüber.</p><ul><li><b>Synchronisieren</b> passt, wenn beide Geräte weiterlaufen sollen.</li><li>Am neuen Gerät wählst du denselben Speicherort mit demselben Sync-Passwort oder koppelst per Code.</li><li>Für einen einmaligen Umzug erstellst du am alten Gerät eine <b>Sicherung</b>.</li><li>Am neuen Gerät spielst du sie unter Sicherung mit „Wiederherstellen“ ein.</li><li>Beim ersten Start öffnet „Ja, Daten holen“ dieselbe Anleitung.</li></ul><div class="knoepfe"><button type="button" data-klick="umzugBlatt">Umzug starten</button></div>`},
-  sync: {titel: "Wie synchronisiere ich mehrere Geräte?", weg: "{weg_sync}", text: `<p>Synchronisieren heißt: Alle deine Geräte haben denselben Stand.</p>[[freigabe]]<ul><li>Ist noch nichts eingerichtet, führt dich die Kachel in vier Schritten durch die Einrichtung.</li><li>Die Schritte unter <b>Einrichten</b> sind Speicherort, Angaben, Sync-Passwort und erster Lauf.</li><li><b>Alle Einstellungen zeigen</b> zeigt stattdessen alle Wege auf einmal.</li></ul>[[/]]<p>Du wählst einen Speicherort und ein Sync-Passwort.</p><ul><li>Zur Wahl stehen ein Ordner, ein eigener Server, GitHub, dieses Gerät als Speicherort oder ein anderes Gerät per Code.</li><li>Das Sync-Passwort ist auf allen Geräten gleich. Damit sind die Dateien verschlüsselt.</li><li>Beim eigenen Server legst du es zuerst dort fest.</li><li>Die Adresse des eigenen Servers darf einen Port von 1 bis 65535 haben, zum Beispiel :8000.</li><li>Ein neues Passwort braucht mindestens {sync_passwort_min} Zeichen.</li><li>Ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt.</li></ul><p>Ist es eingerichtet:</p><ul><li>Oben steht eine Statuszeile mit Ampel, Stand, „zuletzt vor …“ und der Zahl der Geräte.</li><li>Gelb mit „Wartet auf den nächsten Sync“ heißt: Die Automatik ist an und der letzte Sync ist länger als {sync_wartet_min} Minuten her.</li><li>Daneben steht der Knopf <b>Jetzt synchronisieren</b>.</li><li>Den aktiven Speicherort zeigt die Seite zuerst. Die anderen Wege stehen unter <b>Anderen Speicherort einrichten</b>.</li><li>Danach läuft es von selbst. Verschieden geänderte Tage entscheidest du unter „Konflikte“.</li><li>Kommt ein neuer Stand, während du etwas eingibst, bleibt die Seite stehen. Oben steht dann <b>Neuer Stand</b>.</li><li>Speichere dann erst und tippe danach auf <b>Neu laden</b>.</li></ul>[[stempel]]<p>Die laufende Stempeluhr:</p><ul><li>Sie wandert mit, auch Pause, Weiter, Gehen, Verwerfen und „Beginn korrigieren“.</li><li>Mit „Automatisch synchronisieren“ wandert sie sofort beim Öffnen oder Zurückkehren, sonst spätestens nach {sync_takt_min} Minuten.</li><li>Windows und Android holen Änderungen vom eigenen Server binnen etwa einer Minute.</li><li>Ohne die Automatik wandert sie erst nach „Jetzt synchronisieren“.</li><li>Liefen auf zwei Geräten Uhren, gilt das frühere Kommen.</li><li>Die andere Uhr nennen „Daten prüfen“ und „Zu tun“ mit Uhrzeit, bis du ihre Zeit nachgetragen hast.</li><li>Gehen oder Verwerfen beendet nur die Uhr, die du dort beendest.</li><li>Eine Uhr, die inzwischen auf einem anderen Gerät läuft, beendet es nie.</li><li>Übernimmt der Sync eine Uhr von einem anderen Gerät, sagt die App das einmal je Uhr.</li><li>Das gilt auch, wenn ein anderes Gerät die Uhr zuletzt geändert hat.</li><li>Die Meldung lautet etwa „Uhr läuft seit 07:45 (von Laptop)“, mit dem Namen aus der Liste der Geräte.</li>[[in_android]]<li>Auf dem Handy kommt sie dazu als leise Benachrichtigung, wenn die Benachrichtigung zur laufenden Uhr an ist.</li>[[/]]<li>Ein Gerät mit älterer Version sagt „bitte aktualisieren“.</li></ul>[[/]]<p>Wenn etwas nicht klappt:</p><ul><li>Ist das Netz oder der Speicherort gerade weg (auch Google Drive), versucht es die App erneut.</li><li>Sie versucht es nach 1, 5 und 15 Minuten, auch nach „Jetzt synchronisieren“.</li><li>Ist das Netz zurück, versucht sie es sofort.</li><li>Ist deine Datei im Speicherort beschädigt, legt die App sie neu ab.</li><li>Ging die Uhr eines Geräts vor und wurde dann zurückgestellt, hält das die Sicherung und das Synchronisieren nicht an.</li><li>Bei falschem Passwort, abgelehntem Token, nötiger Anmeldung oder einem Konflikt wartet sie auf dich.</li><li>Die Warnung unter „Zu tun“ nennt den Speicherort.</li><li>Sie bleibt wie das rote Sync-Symbol oben und der Hinweis auf der Seite Synchronisieren.</li><li>Das gilt, bis es dort wieder klappt, auch wenn ein anderer Speicherort gerade geklappt hat.</li>[[vom_server]]<li>Die Web-App vom eigenen Server synchronisiert nur mit dem Server. GitHub erreicht sie über den Server.</li>[[/]]</ul>`},
+  sync: {titel: "Wie synchronisiere ich mehrere Geräte?", weg: "{weg_sync}", text: `<p>Synchronisieren heißt: Alle deine Geräte haben denselben Stand.</p>[[freigabe]]<ul><li>Ist noch nichts eingerichtet, führt dich die Kachel in vier Schritten durch die Einrichtung.</li><li>Die Schritte unter <b>Einrichten</b> sind Speicherort, Angaben, Sync-Passwort und erster Lauf.</li><li><b>Alle Einstellungen zeigen</b> zeigt stattdessen alle Wege auf einmal.</li></ul>[[/]]<p>Du wählst einen Speicherort und ein Sync-Passwort.</p><ul><li>Zur Wahl stehen ein Ordner, ein eigener Server, GitHub, dieses Gerät als Speicherort oder ein anderes Gerät per Code.</li><li>Das Sync-Passwort ist auf allen Geräten gleich. Damit sind die Dateien verschlüsselt.</li><li>Beim eigenen Server legst du es zuerst dort fest.</li><li>Die Adresse des eigenen Servers darf einen Port von 1 bis 65535 haben, zum Beispiel :8000.</li><li>Ein neues Passwort braucht mindestens {sync_passwort_min} Zeichen.</li><li>Ein älteres, kürzeres nimmt die App an, wenn es zu den vorhandenen Sync-Dateien passt.</li></ul><p>Ist es eingerichtet:</p><ul><li>Oben steht eine Statuszeile mit Ampel, Stand, „zuletzt vor …“ und der Zahl der Geräte.</li><li>Gelb mit „Wartet auf den nächsten Sync“ heißt: Die Automatik ist an und der letzte Sync ist länger als {sync_wartet_min} Minuten her.</li><li>Daneben steht der Knopf <b>Jetzt synchronisieren</b>.</li><li>Den aktiven Speicherort zeigt die Seite zuerst. Die anderen Wege stehen unter <b>Anderen Speicherort einrichten</b>.</li><li>Danach läuft es von selbst. Verschieden geänderte Tage entscheidest du unter „Konflikte“.</li><li>Kommt ein neuer Stand, während du etwas eingibst, bleibt die Seite stehen. Oben steht dann <b>Neuer Stand</b>. Bei einem offenen Blatt steht er im Blatt.</li><li>Speichere, schließe gegebenenfalls das Blatt und tippe danach auf <b>Neu laden</b>.</li></ul>[[stempel]]<p>Die laufende Stempeluhr:</p><ul><li>Sie wandert mit, auch Pause, Weiter, Gehen, Verwerfen und „Beginn korrigieren“.</li><li>Mit „Automatisch synchronisieren“ wandert sie sofort beim Öffnen oder Zurückkehren, sonst spätestens nach {sync_takt_min} Minuten.</li><li>Windows und Android holen Änderungen vom eigenen Server binnen etwa einer Minute.</li><li>Ohne die Automatik wandert sie erst nach „Jetzt synchronisieren“.</li><li>Liefen auf zwei Geräten Uhren, gilt das frühere Kommen.</li><li>Die andere Uhr nennen „Daten prüfen“ und „Zu tun“ mit Uhrzeit, bis du ihre Zeit nachgetragen hast.</li><li>Gehen oder Verwerfen beendet nur die Uhr, die du dort beendest.</li><li>Eine Uhr, die inzwischen auf einem anderen Gerät läuft, beendet es nie.</li><li>Übernimmt der Sync eine Uhr von einem anderen Gerät, sagt die App das einmal je Uhr.</li><li>Das gilt auch, wenn ein anderes Gerät die Uhr zuletzt geändert hat.</li><li>Die Meldung lautet etwa „Uhr läuft seit 07:45 (von Laptop)“, mit dem Namen aus der Liste der Geräte.</li>[[in_android]]<li>Auf dem Handy kommt sie dazu als leise Benachrichtigung, wenn die Benachrichtigung zur laufenden Uhr an ist.</li>[[/]]<li>Ein Gerät mit älterer Version sagt „bitte aktualisieren“.</li></ul>[[/]]<p>Wenn etwas nicht klappt:</p><ul><li>Meldet ein Gerät „bitte aktualisieren“, aktualisiere die App auf diesem Gerät. Ein anderes hat schon eine neuere Version. Daten gehen dabei nicht verloren.</li><li>Ist das Netz oder der Speicherort gerade weg (auch Google Drive), versucht es die App erneut.</li><li>Sie versucht es nach 1, 5 und 15 Minuten, auch nach „Jetzt synchronisieren“.</li><li>Ist das Netz zurück, versucht sie es sofort.</li><li>Ist deine Datei im Speicherort beschädigt, legt die App sie neu ab.</li><li>Ging die Uhr eines Geräts vor und wurde dann zurückgestellt, hält das die Sicherung und das Synchronisieren nicht an.</li><li>Bei falschem Passwort, abgelehntem Token, nötiger Anmeldung oder einem Konflikt wartet sie auf dich.</li><li>Die Warnung unter „Zu tun“ nennt den Speicherort.</li><li>Sie bleibt wie das rote Sync-Symbol oben und der Hinweis auf der Seite Synchronisieren.</li><li>Das gilt, bis es dort wieder klappt, auch wenn ein anderer Speicherort gerade geklappt hat.</li>[[vom_server]]<li>Die Web-App vom eigenen Server synchronisiert nur mit dem Server. GitHub erreicht sie über den Server.</li>[[/]]</ul>`},
   sync_symbol: {titel: "Was zeigt das Sync-Symbol oben?", weg: "{weg_sync}", text: `<p>Das Sync-Symbol ist grün, gelb, rot oder grau. Der Zeitpunkt des letzten Syncs steht im Namen des Knopfs. Antippen öffnet die Seite Synchronisieren. Dort nennt <b>Jetzt synchronisieren</b> die übernommenen Änderungen oder „Nichts Neues“.</p><ul><li>Gelb heißt: „Automatisch synchronisieren“ ist an, der letzte Sync ist länger als {sync_wartet_min} Minuten her, der nächste läuft bald. Rot geht vor.</li><li>Die App synchronisiert alle {sync_takt_min} Minuten und sofort, wenn du sie öffnest oder zu ihr zurückkehrst.</li><li>Server und Web-App vom eigenen Server zeigen Neues anderer Geräte nach wenigen Sekunden, solange sie offen sind.</li><li>Nach Kommen, Pause oder Gehen kommt es erst, wenn Rückgängig vorbei ist, höchstens nach 1 Minute.</li><li>Ohne Verbindung zum Server kommt es spätestens nach 90 Sekunden.</li><li>Die Web-App schickt deine Änderung sofort, wenn du das Handy sperrst oder die App wechselst.</li><li>Ist die Anmeldung beim Server abgelaufen, wird das Symbol rot. Die Seite bietet dann <b>Anmelden</b>.</li></ul>`},
   github: {titel: "Synchronisieren über GitHub", weg: "{weg_sync}", text: `<p>Alle Geräte legen ihre Einträge verschlüsselt in <b>ein privates Repo in deinem GitHub-Konto</b>. GitHub sieht nur verschlüsselte Dateien.</p><ul><li>Ein öffentliches Repo lehnt die App ab.</li><li>Du brauchst ein fein abgestuftes Token (<b>github_pat_…</b>) mit „Contents: Read and write“ nur für dieses Repo.</li><li>Ein klassisches Token (<b>ghp_…</b>) lehnt die App ab.</li><li>In der App trägst du Repo und Token ein und wählst <b>Mit GitHub verbinden</b>.</li><li>Die Web-App vom eigenen Server (…/mobil/) synchronisiert nur mit diesem Server. GitHub erreicht sie über den Server.</li></ul>`},
   anmeldedienst: {titel: "Synchronisieren mit einem Server mit Anmeldung", weg: "{weg_sync}", text: `<p>Verlangt dein eigener Server (Docker) eine Anmeldung, melden sich die Windows- und die Android-App dort einmal als Gerät an. Dazu brauchen sie Benutzername oder E-Mail-Adresse und Passwort.</p><ul><li>Das Passwort speichert die App nicht. Sie behält nur einen Schlüssel für dieses Gerät.</li><li>Die E-Mail-Adresse legst du im Browser am Server unter <b>{weg_einstellungen_geraete}</b> in der Kachel „Person“ fest.</li><li>Sie gilt auch auf der Anmeldeseite.</li><li>Hat der Admin den E-Mail-Versand eingerichtet, gilt sie erst nach dem Link in einer Mail.</li><li>Dein Benutzername enthält dann kein @. Auf der Anmeldeseite hilft dann <b>Passwort vergessen</b>.</li><li>Der Server nimmt Sync-Dateien erst an, wenn dort ein Sync-Passwort steht.</li><li>Das legst du auf der Seite Synchronisieren mit <b>Passwort festlegen</b> fest: erst am Server, dann am Gerät dasselbe.</li><li>Sonst meldet das Gerät „Der Server nimmt Sync-Dateien erst an …“. Ältere Versionen fragen nach dem Passwort.</li><li><b>iPhone und iPad</b> öffnen in Safari die Adresse des Servers mit <b>/mobil/</b> am Ende.</li></ul>`},
   sync_aus: {titel: "Synchronisieren abschalten und Geräte zählen", weg: "{weg_sync}", text: `<p>Die Seite Synchronisieren zeigt, wie viele Geräte gerade mitmachen (eingerichtet oben in der Statuszeile).</p><ul><li>In der Liste „Geräte“ steht oben dieses Gerät mit seiner Kennung.</li><li>Ein Tipp auf die Geräte-ID unter <b>{weg_einstellungen_geraete}</b> führt hierher.</li><li>Unter <b>{weg_einstellungen_module}</b> schaltest du „Synchronisieren“ nur für dieses Gerät ab.</li><li>Es meldet sich dann mit einem letzten Synchronisieren ab.</li><li>Das gilt erst, wenn es jeden eingerichteten Speicherort erreicht hat. Bis dahin versucht es die App weiter.</li><li>Einen Speicherort, den du nicht mehr nutzt, trägst du unter Synchronisieren aus.</li><li>Ist ein Gerät allein übrig, schaltet es das Synchronisieren selbst ab.</li></ul>`},
   angemeldete_geraete: {titel: "Wo bin ich am Server angemeldet?", weg: "{weg_einstellungen_geraete}", text: `<p>Am Server mit Anmeldung (Browser) siehst du alle Geräte, an denen du angemeldet bist.</p><ul><li>Je Gerät stehen die grobe Art (Browser, Android-App, Windows-App), „angemeldet seit“ und „zuletzt aktiv“.</li><li>Dein aktuelles Gerät ist markiert.</li><li>Jedes andere Gerät meldest du einzeln mit <b>Abmelden</b> ab, alle mit <b>Alle anderen Geräte abmelden</b>.</li><li>Beides geht nach einer Rückfrage.</li><li>Dieses Gerät meldest du mit „Abmelden“ im Menü oder in der Seitenleiste ab.</li><li>Ein abgemeldetes Gerät meldet sich neu mit dem Passwort an.</li><li>Ein neues Passwort meldet ohnehin alle ab.</li></ul>`},
   geraet_entfernen: {titel: "Altes Gerät entfernen", weg: "{weg_sync} → Geräte", text: `<p>Die Liste zeigt je Gerät Name, Fassung, Gerät, wann es zuletzt synchronisiert hat und seine Kennung. Den Namen dieses Geräts legst du dort selbst fest.</p><ul><li>Eine neu installierte App oder ein geleerter Browser-Speicher ist ein neues Gerät.</li><li>Die Sync-Datei des alten bleibt dann liegen.</li><li>Mit <b>Gerät entfernen</b> löschst du sie. Deine Einträge bleiben auf allen Geräten.</li><li>Hat ein Gerät seit über 30 Tagen nichts geschrieben, schlägt die App das selbst vor.</li></ul>`},
-  stand_geraete: {titel: "Stand der Geräte", weg: "{weg_sync} → Stand der Geräte", text: `<p>Über der Liste steht, ob alle Geräte denselben Stand haben. Dort steht auch, welches Gerät eine ältere Version der App benutzt. Nach einem Update muss das Gerät einmal synchronisieren, dann verschwindet dieser Hinweis.</p><ul><li>Haken: „Alle Geräte auf demselben Stand“.</li><li>„Noch nicht alle Geräte auf demselben Stand“ gleicht sich beim nächsten Synchronisieren an.</li><li>„Der Stand eines Geräts ist unbekannt“: Seine Sync-Datei ist hier noch nicht gelesen.</li></ul><p>In der Liste steht je Gerät:</p><ul><li>„gleicher Stand wie dieses Gerät“</li><li>„Stand weicht noch ab“</li><li><b>hinkt seit …</b>: Eine Änderung dieses Geräts ist seit mindestens einem Tag noch nicht bei ihm angekommen.</li><li>Genannt wird der Tag der Änderung.</li></ul><ul><li>Hinkt ein Gerät oder hat es eine ältere Version, steht oben auf der Kachel gelb eine Warnung.</li><li>Sie lautet „Synchronisiert, aber nicht alle Geräte auf dem Stand“.</li><li>Hinkt es seit mehr als 7 Tagen, meldet „Zu tun“ das gelb, ohne Namen.</li><li>Die Meldung blendest du mit „Nicht mehr zeigen“ aus. Welches Gerät es ist, zeigt Stand der Geräte.</li><li>Grundlage sind nur Zeiten, Versionen und Namen aus den Sync-Dateien.</li><li>Inhalte liest die App dafür nicht, und sie baut keine zusätzliche Verbindung auf.</li></ul>`},
+  stand_geraete: {titel: "Stand der Geräte", weg: "{weg_sync} → Stand der Geräte", text: `<p>Über der Liste steht, ob alle Geräte denselben Stand haben. Dort steht auch, welches Gerät eine ältere Version der App benutzt. Nach einem Update muss das Gerät einmal synchronisieren, dann verschwindet dieser Hinweis.</p><ul><li>„Bitte die App auf diesem Gerät aktualisieren“: Bis zu seinem Update synchronisiert das Gerät nicht, seine Einträge bleiben erhalten.</li><li>Haken: „Alle Geräte auf demselben Stand“.</li><li>„Noch nicht alle Geräte auf demselben Stand“ gleicht sich beim nächsten Synchronisieren an.</li><li>„Der Stand eines Geräts ist unbekannt“: Seine Sync-Datei ist hier noch nicht gelesen.</li></ul><p>In der Liste steht je Gerät:</p><ul><li>„gleicher Stand wie dieses Gerät“</li><li>„Stand weicht noch ab“</li><li><b>hinkt seit …</b>: Eine Änderung dieses Geräts ist seit mindestens einem Tag noch nicht bei ihm angekommen.</li><li>Genannt wird der Tag der Änderung.</li></ul><ul><li>Hinkt ein Gerät oder hat es eine ältere Version, steht oben auf der Kachel gelb eine Warnung.</li><li>Sie lautet „Synchronisiert, aber nicht alle Geräte auf dem Stand“.</li><li>Hinkt es seit mehr als 7 Tagen, meldet „Zu tun“ das gelb, ohne Namen.</li><li>Die Meldung blendest du mit „Nicht mehr zeigen“ aus. Welches Gerät es ist, zeigt Stand der Geräte.</li><li>Grundlage sind nur Zeiten, Versionen und Namen aus den Sync-Dateien.</li><li>Inhalte liest die App dafür nicht, und sie baut keine zusätzliche Verbindung auf.</li></ul>`},
   aussehen: {titel: "Aussehen und Handy", weg: "{weg_einstellungen_aussehen}", text: `<p>Die Darstellung folgt der Fensterbreite: schmal mit Tableiste unten, breit mit Seitenleiste. Du wählst:</p><ul><li>Farbe (Hell, Dunkel, Automatisch)</li><li>Glaseffekt (An, Aus)</li><li>Hintergrund (Verlauf, Aurora, Uni)</li><li>Akzentfarbe (Blau, Grün, Orange, Rot, Violett, Graphit)</li><li>Zeitformat</li></ul><ul><li>Die Farbe folgt ab Werk dem System (Automatisch). Die Akzentfarbe ist Blau, der Hintergrund Aurora.</li><li>Eine gespeicherte Wahl bleibt.</li><li>Glaseffekt Aus macht die Flächen deckend und spart Leistung.</li><li>Farbe, Glaseffekt, Hintergrund und Akzentfarbe gelten nur auf diesem Gerät, das Zeitformat auf allen.</li><li>Gedruckt wird immer schlicht und hell, ohne Menü, Leisten und Knöpfe, vom Monatsnachweis nur die Vorschau.</li><li>Im Browser legst du die Seite über „Zum Home-Bildschirm“ als App ab.</li>[[am_rechner]]<li>Am Windows-Rechner öffnet die App ihr eigenes Fenster.</li><li>Nur wenn das nicht geht, öffnet sie einen Browser. Den wählst du hier unter „Browser für das Fenster der App“.</li>[[/]]</ul>`},
   zeitformat: {titel: "Stunden als 07:30 oder 7,50?", weg: "{weg_einstellungen_aussehen}", text: `Stunden erscheinen als „07:30“ (Stunden und Minuten) oder „7,50“ (mit Komma), eingestellt ist {zeitformat}. Das gilt für alle Anzeigen und Exporte und auf allen deinen Geräten. Gerechnet wird immer in Minuten. Beim Eintippen nimmt die App beides an.`},
   abschnitte: {titel: "Teilzeit, Elternzeit und andere Arbeitszeiten", weg: "{weg_einstellungen_arbeitszeit}", text: `<p>Ohne Abschnitt gilt deine Standard-Arbeitszeit ({wochenstunden} Stunden, {arbeitstage}). Mit „Neuer Abschnitt ab …“ legst du einen Zeitraum mit eigenen Wochenstunden an, etwa Teilzeit, Elternzeit oder Altersteilzeit.</p><ul><li>Arten mit „0 Std.“ haben kein Soll, etwa Elternzeit, „Altersteilzeit (frei, 0 Std.)“ oder „Unbezahlter Urlaub (0 Std.)“.</li><li>Urlaub, Gleittag und Familientag lassen sich dort nicht eintragen. Das gilt für jeden Abschnitt mit 0 Std.</li><li>Bei Teilzeit verteilst du die Stunden gleichmäßig oder trägst Stunden je Tag ein, höchstens 10 je Tag.</li><li>Trägst du Stunden je Tag ein, zählt ihre Summe für die Woche, nicht das Feld Wochenstunden.</li></ul>`},
@@ -7340,7 +7613,7 @@ const HILFE_TEXTE = {
   faq_sicherung_zurueck: {titel: "Wie spiele ich eine Sicherung zurück?", weg: "{weg_sicherung}", text: `Unter „Wiederherstellen“ wählst du die Sicherungsdatei. Ist sie verschlüsselt, gibst du ihr Passwort ein. Vorher sichert die App den alten Stand, du kannst also zurück.`},
   faq_update: {titel: "Wie bekomme ich eine neue Version?", weg: "", text: `<ul><li>Die Windows- und die Android-App laden eine neuere Version selbst. Sie installieren sie beim nächsten Start.</li><li>Das ist ab Werk an und abschaltbar unter {weg_einstellungen_ueber}. Dort steht auch „Jetzt auf Update prüfen“.</li><li>Dafür fragen sie täglich bei GitHub, ohne Selbst-Installation alle 30 Tage. Nach einer Fehlantwort fragen sie am nächsten Tag erneut.</li><li>Der Server (Docker, nur für Admins) meldet sie[[zutun]] in „Zu tun“ mit „Jetzt aktualisieren“[[/]]. Dort installierst du sie selbst.</li><li>Die Web-App holt neue Versionen von ihrer eigenen Adresse. Oben steht dann „Neue Version bereit“. „Neu laden“ holt sie, vorher geht nichts verloren.</li></ul>`},
   faq_daten_loeschen: {titel: "Wie lösche ich alle meine Daten?", weg: "{weg_einstellungen_module} → Werkseinstellungen", text: `„Alles zurücksetzen“ löscht auf diesem Gerät alle Einträge und Einstellungen, auch die zum Synchronisieren. Den Stand davor sichert die App, du findest ihn unter <b>{weg_sicherung}</b> bei „Wiederherstellen“. Die anderen Geräte behalten ihre Einträge[[sync]], dort setzt du sie genauso zurück[[/]].`},
-  datenschutz: {titel: "Wann spricht die App mit anderen Geräten oder dem Internet?", weg: "", text: `<p>Die App sendet keine Daten an Dritte und misst nichts. Sie lädt nichts von fremden Adressen, außer beim Update unten. Es gibt genau diese Ausnahmen:</p><ul><li><b>Synchronisieren über GitHub</b>, nur wenn du es einrichtest: Die App spricht nur mit <b>api.github.com</b> und deinem eigenen Repo. Dorthin gehen nur verschlüsselte Sync-Dateien. GitHub sieht deine Zeiten nicht, wohl aber, wann ein Gerät synchronisiert. Das Token bleibt auf deinen Geräten. Beim Koppeln geht es nur verschlüsselt im Koppel-Paket an dein anderes Gerät.</li><li><b>Synchronisieren mit deinem eigenen Server</b> (Windows- und Android-App), nur mit der Adresse, die du einträgst. Bei einem Server mit Anmeldung holt die App mit Benutzername oder E-Mail-Adresse und Passwort einmal einen Schlüssel für dieses Gerät. Das Passwort speichert sie nicht.</li><li><b>Mails vom Server mit Anmeldung</b>, nur wenn der Admin deines Servers einen eigenen Mail-Server (SMTP) einträgt: Dein Server schickt dir dann eine Mail, um deine Adresse zu bestätigen oder dein Passwort zurückzusetzen. Dazu kommt die Test-Mail, die ein Admin an sich selbst schickt. Das geht nur verschlüsselt und nur über den Mail-Server, den der Admin eingetragen hat. Die Adresse wird nur dafür und zum Anmelden gespeichert. Das Passwort des Mail-Kontos liegt nur auf deinem eigenen Server, dort verschlüsselt. Die Apps selbst verschicken nie Mails.</li><li><b>Ein Gerät als Speicherort</b>, nur wenn du es einschaltest: Andere Geräte im selben Netz erreichen dann auf Port 8793 nur die verschlüsselten Sync-Dateien, nicht die App. Auch zum Lesen braucht ein Gerät den Nachweis, dass es das Sync-Passwort kennt. Ohne ihn bekommt es keine Datei, nur die Liste mit Namen und Prüfsummen. Die Freigabe öffnet sich von selbst nur in einem Netz, das du einmal bestätigt hast („Ist das dein Heimnetz?“). Für die Rückfrage merkt sich die App die Adresse und unter Windows die Kennung des Routers, nur auf diesem Gerät. Eine Windows- oder Android-App mit einer älteren Version als dieser kann hier nichts mehr lesen. Sie bittet dann immer wieder, hier einmal das Passwort einzugeben, auch wenn es stimmt. Darum alle Geräte zuerst aktualisieren.</li><li><b>Windows-App am iPhone oder iPad bedienen</b>, nur wenn du es einschaltest: Die Oberfläche ist dann im eigenen Netz auf Port 8794 erreichbar, nur mit dem Zugang aus dem QR-Code. Er gilt nur einmal und höchstens {handy_code_minuten} Minuten. Beim Scannen bekommt das Handy einen eigenen Schlüssel. Er läuft {handy_tage} Tage nach der letzten Nutzung ab, spätestens {handy_hoechst_tage} Tage nach dem Scannen. Dann scannst du den QR-Code neu. Die Verbindung im eigenen Netz läuft unverschlüsselt (http): Wer im selben WLAN mitlesen kann, sieht auch den Schlüssel. Schalte die Freigabe darum nur in einem Netz ein, dem du vertraust. Unter „Verbundene Handys“ siehst du alle und entfernst jedes einzeln. Wie beim Speicherort im selben Netz öffnet auch diese Freigabe von selbst nur in einem bestätigten Netz. „App beenden“ und das Einrichten des Synchronisierens gehen dort nicht.</li><li><b>Update</b> (Windows- und Android-App, Server (Docker) nur für Admins): Alle 30 Tage (nach einer Fehlantwort am nächsten Tag erneut) fragt die App bei GitHub die neueste Versionsnummer ab. Sie fragt nur <b>api.github.com</b>, ohne Anmeldung, ohne Token. Dabei sieht GitHub die IP-Adresse deines Geräts, beim Server die des Servers. Die App sendet keine Daten von dir. Die Windows- und die Android-App laden eine neuere Version zusätzlich selbst, solange „Updates automatisch installieren“ an ist. Das ist ab Werk so, dann fragen sie täglich. Sie laden nur die Datei ihrer Fassung aus dem neuesten Release. Die kommt nur von <b>github.com</b> und den Datei-Servern von GitHub: <b>release-assets.<wbr>githubusercontent.<wbr>com</b>, <b>objects.<wbr>githubusercontent.<wbr>com</b>. Die Datei hat höchstens 64&nbsp;MB. Vor dem Installieren prüft die App Größe, Prüfsumme und die Signatur des Entwicklers und nimmt nur eine neuere Version. Der Server (Docker) und die Web-App laden nichts herunter und installieren nichts. Wo die App nicht selbst installiert, gilt: <b>Jetzt aktualisieren</b> öffnet die Datei der neuesten Version im Browser. Das Laden und Installieren machen dann Browser und Gerät, erst wenn du tippst. Auf „Jetzt auf Update prüfen“ stellt die App dieselbe Abfrage sofort, höchstens einmal je Minute. Das geht auch, wenn die Prüfung ausgeschaltet ist. {update_stand} {update_aus}</li><li><b>Web-App ohne Server:</b> Sie spricht nur mit dem Server, der sie ausliefert, und, wenn du es einrichtest, mit GitHub (siehe oben). Ihre Programmdateien kommen beim ersten Start und bei einer neuen Version von dieser Adresse. Der Betreiber dieser Adresse sieht dabei deine IP-Adresse, aber keine Eingaben.</li></ul><p>In jeder Sync-Datei stehen auch der Name dieses Geräts, die Fassung und grob das Gerät (Modell oder Browser und System). Sie sind verschlüsselt wie deine Einträge. So zeigen deine anderen Geräte es in ihrer Liste. Eine Seriennummer oder IP-Adresse steht nicht darin.</p><p><b>Eingebaute Bibliotheken</b></p><ul><li><b>ZXing</b> (Android-App) liest den QR-Code beim Koppeln. Die Bibliothek baut keine Verbindung auf.</li><li><b>pycryptodome</b> (Web-App ohne Server) verschlüsselt Sicherung und Sync-Dateien, weil ihr Python im Browser keine eigene mitbringt. Die Bibliothek rechnet nur und baut keine Verbindung auf. Die Windows-App, die Android-App und der Server (Docker) nutzen dafür OpenSSL.</li><li><b>Python-Kern</b> (Web-App ohne Server) ist ein eigener Bau von Pyodide mit einer neueren Datenbank (SQLite 3.55.0). Er baut keine Verbindung auf und lädt nichts nach.</li></ul><p><b>Android</b></p><ul><li>Die Kamera nutzt die App nur zum Scannen des QR-Codes beim Koppeln. Android fragt erst beim ersten Scannen. Ohne Kamera geht alles andere weiter.</li><li>Die Android-App legt ihre verschlüsselte Sicherung in den Cloud-Ordner deines eigenen Kontos. Die Verbindung dorthin macht dein Gerät, nicht die App.</li><li>Außerdem nimmt die Gerätesicherung von Google die Datenbank mit. Die App verschlüsselt sie dafür nicht eigens. Ab Android 9 geschieht das nur, wenn das Gerät die Sicherung verschlüsselt (mit gesetzter Bildschirmsperre). Passwort-Schlüssel und GitHub-Token sind davon ausgenommen. Wer das nicht möchte, schaltet in den Android-Einstellungen die Google-Sicherung für Apps aus. Android 7 und 8 sichern die App gar nicht, auch nicht beim Umzug per Kabel. Nutze dort eine Sicherungsdatei.</li><li>Ab Android 17 fragt die App nach dem Recht „Geräte in der Nähe“. Sie fragt erst, wenn du einen dieser Wege nutzt: Eigener Server im eigenen Netz, Koppeln per Code oder „Dieses Gerät als Speicherort“. Android verlangt es für jede Verbindung im eigenen Netz. Die App sucht damit keine Geräte und verbindet sich nur wie oben beschrieben. Ohne das Recht gehen diese Wege nicht. Zeigt der Name deines Servers zu Hause auf eine Adresse im eigenen Netz, braucht auch er das Recht. Scheitert das Synchronisieren mit deinem Server und fehlt das Recht, bittet die App deshalb auch dann darum. GitHub, der Cloud-Ordner und ein Server mit öffentlicher Adresse brauchen es nicht.</li>{gehen_android_datenschutz}</ul><p><b>Eigener Server</b></p><ul><li>Die App hat ohne Anmeldedienst keine Anmeldung. Betreibe einen Server nur in einem privaten Netz oder hinter einem geschützten Zugang.</li><li>Für die Liste deiner Anmeldungen merkt sich der Anmeldedienst je Anmeldung nur grob die Art. Beispiele sind „Browser · Chrome · Windows“ oder „Android-App“. Bei Apps merkt er sich dazu den Gerätenamen. Er merkt sich auch, seit wann sie besteht und wann sie zuletzt aktiv war. Nie merkt er sich die IP-Adresse oder den ganzen Browser-Kennsatz. Das bleibt nur so lange, wie die Anmeldung gilt. Eine Sicherung des Servers enthält es, solange sie aufbewahrt wird. Unter {weg_einstellungen_geraete}, Kachel „Angemeldete Geräte“, siehst du alle und meldest einzeln oder überall sonst ab.</li><li>Gegen Raten und Missbrauch zählt der Anmeldedienst je Adresse falsche Passwörter und Links, Anfragen bei „Passwort vergessen“ und neue Konten. Bei IPv6 zählt er nur den Netzanteil, den eingegebenen Namen nur als Prüfsumme. Nach einer Anmeldung merkt er sich 30 Tage lang, von welcher Adresse du dich angemeldet hast. Das liegt nur im Arbeitsspeicher. Ein Neustart des Servers löscht es. Nur eine laufende Sperre (höchstens eine Stunde) steht auch in einer Datei auf dem Server, damit sie einen Neustart übersteht.</li></ul><p><b>Fehlerprotokoll</b></p><ul><li>Die App merkt sich die letzten 50 unerwarteten Fehler nur auf diesem Gerät ({weg_einstellungen_ueber}). Sie sendet sie nie, weitergeben kannst nur du sie mit „Kopieren“. Das Protokoll des Servers (Docker) nennt bei einem Fehler nur Art, Bereich der App (ohne Datum) und Stelle im Programm. Deine Eingaben nennt es nie.</li></ul><p><b>Gelöschte Tage (Papierkorb)</b></p><ul><li>Geleerte Tage und gelöschte Einträge bleiben 30 Tage im Papierkorb, nur auf diesem Gerät. Bei jedem Eintrag steht, an welchem Tag er entfernt wird („wird am … entfernt“). So lange stehen sie auch in Sicherungsdateien aus dieser Zeit. Mit <b>Endgültig löschen</b> entfernst du einen Eintrag früher, nach einer Rückfrage. Das lässt sich nicht rückgängig machen. In Sicherungsdateien, die du vorher gemacht hast, steht er weiter. Beim Einspielen einer Sicherung kommt der Papierkorb nicht mit.</li><li>Wenn Endgültig löschen nicht klappt, nennt die Meldung das Datum des Eintrags.</li></ul>{datenschutz_seite}${HILFE_URHEBER}`}
+  datenschutz: {titel: "Wann spricht die App mit anderen Geräten oder dem Internet?", weg: "", text: `<p>Die App sendet keine Daten an Dritte und misst nichts. Sie lädt nichts von fremden Adressen, außer beim Update unten. Es gibt genau diese Ausnahmen:</p><ul><li><b>Synchronisieren über GitHub</b>, nur wenn du es einrichtest: Die App spricht nur mit <b>api.github.com</b> und deinem eigenen Repo. Dorthin gehen nur verschlüsselte Sync-Dateien. GitHub sieht deine Zeiten nicht, wohl aber, wann ein Gerät synchronisiert. Das Token bleibt auf deinen Geräten. Beim Koppeln geht es nur verschlüsselt im Koppel-Paket an dein anderes Gerät.</li><li><b>Synchronisieren mit deinem eigenen Server</b> (Windows- und Android-App), nur mit der Adresse, die du einträgst. Bei einem Server mit Anmeldung holt die App mit Benutzername oder E-Mail-Adresse und Passwort einmal einen Schlüssel für dieses Gerät. Das Passwort speichert sie nicht.</li><li><b>Mails vom Server mit Anmeldung</b>, nur wenn der Admin deines Servers einen eigenen Mail-Server (SMTP) einträgt: Dein Server schickt dir dann eine Mail, um deine Adresse zu bestätigen oder dein Passwort zurückzusetzen. Dazu kommt die Test-Mail, die ein Admin an sich selbst schickt. Das geht nur verschlüsselt und nur über den Mail-Server, den der Admin eingetragen hat. Die Adresse wird nur dafür und zum Anmelden gespeichert. Das Passwort des Mail-Kontos liegt nur auf deinem eigenen Server, dort verschlüsselt. Die Apps selbst verschicken nie Mails.</li><li><b>Ein Gerät als Speicherort</b>, nur wenn du es einschaltest: Andere Geräte im selben Netz erreichen dann auf Port 8793 nur die verschlüsselten Sync-Dateien, nicht die App. Auch zum Lesen braucht ein Gerät den Nachweis, dass es das Sync-Passwort kennt. Ohne ihn bekommt es keine Datei, nur die Liste mit Namen und Prüfsummen. Die Freigabe öffnet sich von selbst nur in einem Netz, das du einmal bestätigt hast („Ist das dein Heimnetz?“). Für die Rückfrage merkt sich die App die Adresse und unter Windows die Kennung des Routers, nur auf diesem Gerät. Eine Windows- oder Android-App mit einer älteren Version als dieser kann hier nichts mehr lesen. Sie bittet dann immer wieder, hier einmal das Passwort einzugeben, auch wenn es stimmt. Darum alle Geräte zuerst aktualisieren.</li><li><b>Windows-App am iPhone oder iPad bedienen</b>, nur wenn du es einschaltest: Die Oberfläche ist dann im eigenen Netz auf Port 8794 erreichbar, nur mit dem Zugang aus dem QR-Code. Er gilt nur einmal und höchstens {handy_code_minuten} Minuten. Beim Scannen bekommt das Handy einen eigenen Schlüssel. Er läuft {handy_tage} Tage nach der letzten Nutzung ab, spätestens {handy_hoechst_tage} Tage nach dem Scannen. Dann scannst du den QR-Code neu. Die Verbindung im eigenen Netz läuft unverschlüsselt (http): Wer im selben WLAN mitlesen kann, sieht auch den Schlüssel. Schalte die Freigabe darum nur in einem Netz ein, dem du vertraust. Unter „Verbundene Handys“ siehst du alle und entfernst jedes einzeln. Wie beim Speicherort im selben Netz öffnet auch diese Freigabe von selbst nur in einem bestätigten Netz. „App beenden“ und das Einrichten des Synchronisierens gehen dort nicht.</li><li><b>Update</b> (Windows- und Android-App, Server (Docker) nur für Admins): Alle 30 Tage (nach einer Fehlantwort am nächsten Tag erneut) fragt die App bei GitHub die neueste Versionsnummer ab. Sie fragt nur <b>api.github.com</b>, ohne Anmeldung, ohne Token. Dabei sieht GitHub die IP-Adresse deines Geräts, beim Server die des Servers. Die App sendet keine Daten von dir. Die Windows- und die Android-App laden eine neuere Version zusätzlich selbst, solange „Updates automatisch installieren“ an ist. Das ist ab Werk so, dann fragen sie täglich. Sie laden nur die Datei ihrer Fassung aus dem neuesten Release. Die kommt nur von <b>github.com</b> und den Datei-Servern von GitHub: <b>release-assets.<wbr>githubusercontent.<wbr>com</b>, <b>objects.<wbr>githubusercontent.<wbr>com</b>. Die Datei hat höchstens 64&nbsp;MB. Vor dem Installieren prüft die App Größe, Prüfsumme und die Signatur des Entwicklers und nimmt nur eine neuere Version. Der Server (Docker) und die Web-App laden nichts herunter und installieren nichts. Wo die App nicht selbst installiert, gilt: <b>Jetzt aktualisieren</b> öffnet die Datei der neuesten Version im Browser. Das Laden und Installieren machen dann Browser und Gerät, erst wenn du tippst. Auf „Jetzt auf Update prüfen“ stellt die App dieselbe Abfrage sofort, höchstens einmal je Minute. Das geht auch, wenn die Prüfung ausgeschaltet ist. {update_stand} {update_aus}</li><li><b>Web-App ohne Server:</b> Sie spricht nur mit dem Server, der sie ausliefert, und, wenn du es einrichtest, mit GitHub (siehe oben). Vor dem Synchronisieren fragt sie bei <b>api.github.com</b> ohne Token und ohne Daten nach, ob GitHub antwortet. Ihre Programmdateien kommen beim ersten Start und bei einer neuen Version von dieser Adresse. Der Betreiber dieser Adresse sieht dabei deine IP-Adresse, aber keine Eingaben.</li></ul><p>In jeder Sync-Datei stehen auch der Name dieses Geräts, die Fassung und grob das Gerät (Modell oder Browser und System). Sie sind verschlüsselt wie deine Einträge. So zeigen deine anderen Geräte es in ihrer Liste. Eine Seriennummer oder IP-Adresse steht nicht darin.</p><p><b>Eingebaute Bibliotheken</b></p><ul><li><b>ZXing</b> (Android-App) liest den QR-Code beim Koppeln. Die Bibliothek baut keine Verbindung auf.</li><li><b>pycryptodome</b> (Web-App ohne Server) verschlüsselt Sicherung und Sync-Dateien, weil ihr Python im Browser keine eigene mitbringt. Die Bibliothek rechnet nur und baut keine Verbindung auf. Die Windows-App, die Android-App und der Server (Docker) nutzen dafür OpenSSL.</li><li><b>Python-Kern</b> (Web-App ohne Server) ist ein eigener Bau von Pyodide mit einer neueren Datenbank (SQLite 3.55.0). Er baut keine Verbindung auf und lädt nichts nach.</li></ul><p><b>Android</b></p><ul><li>Die Kamera nutzt die App nur zum Scannen des QR-Codes beim Koppeln. Android fragt erst beim ersten Scannen. Ohne Kamera geht alles andere weiter.</li><li>Die Android-App legt ihre verschlüsselte Sicherung in den Cloud-Ordner deines eigenen Kontos. Die Verbindung dorthin macht dein Gerät, nicht die App.</li><li>Außerdem nimmt die Gerätesicherung von Google die Datenbank mit. Die App verschlüsselt sie dafür nicht eigens. Ab Android 9 geschieht das nur, wenn das Gerät die Sicherung verschlüsselt (mit gesetzter Bildschirmsperre). Passwort-Schlüssel und GitHub-Token sind davon ausgenommen. Wer das nicht möchte, schaltet in den Android-Einstellungen die Google-Sicherung für Apps aus. Android 7 und 8 sichern die App gar nicht, auch nicht beim Umzug per Kabel. Nutze dort eine Sicherungsdatei.</li><li>Ab Android 17 fragt die App nach dem Recht „Geräte in der Nähe“. Sie fragt erst, wenn du einen dieser Wege nutzt: Eigener Server im eigenen Netz, Koppeln per Code oder „Dieses Gerät als Speicherort“. Android verlangt es für jede Verbindung im eigenen Netz. Die App sucht damit keine Geräte und verbindet sich nur wie oben beschrieben. Ohne das Recht gehen diese Wege nicht. Zeigt der Name deines Servers zu Hause auf eine Adresse im eigenen Netz, braucht auch er das Recht. Scheitert das Synchronisieren mit deinem Server und fehlt das Recht, bittet die App deshalb auch dann darum. GitHub, der Cloud-Ordner und ein Server mit öffentlicher Adresse brauchen es nicht.</li>{gehen_android_datenschutz}</ul><p><b>Eigener Server</b></p><ul><li>Die App hat ohne Anmeldedienst keine Anmeldung. Betreibe einen Server nur in einem privaten Netz oder hinter einem geschützten Zugang.</li><li>Für die Liste deiner Anmeldungen merkt sich der Anmeldedienst je Anmeldung nur grob die Art. Beispiele sind „Browser · Chrome · Windows“ oder „Android-App“. Bei Apps merkt er sich dazu den Gerätenamen. Er merkt sich auch, seit wann sie besteht und wann sie zuletzt aktiv war. Nie merkt er sich die IP-Adresse oder den ganzen Browser-Kennsatz. Das bleibt nur so lange, wie die Anmeldung gilt. Eine Sicherung des Servers enthält es, solange sie aufbewahrt wird. Unter {weg_einstellungen_geraete}, Kachel „Angemeldete Geräte“, siehst du alle und meldest einzeln oder überall sonst ab.</li><li>Gegen Raten und Missbrauch zählt der Anmeldedienst je Adresse falsche Passwörter und Links, Anfragen bei „Passwort vergessen“ und neue Konten. Bei IPv6 zählt er nur den Netzanteil, den eingegebenen Namen nur als Prüfsumme. Nach einer Anmeldung merkt er sich 30 Tage lang, von welcher Adresse du dich angemeldet hast. Das liegt nur im Arbeitsspeicher. Ein Neustart des Servers löscht es. Nur eine laufende Sperre (höchstens eine Stunde) steht auch in einer Datei auf dem Server, damit sie einen Neustart übersteht.</li></ul><p><b>Fehlerprotokoll</b></p><ul><li>Die App merkt sich die letzten 50 unerwarteten Fehler nur auf diesem Gerät ({weg_einstellungen_ueber}). Sie sendet sie nie, weitergeben kannst nur du sie mit „Kopieren“. Das Protokoll des Servers (Docker) nennt bei einem Fehler nur Art, Bereich der App (ohne Datum) und Stelle im Programm. Deine Eingaben nennt es nie.</li></ul><p><b>Gelöschte Tage (Papierkorb)</b></p><ul><li>Geleerte Tage und gelöschte Einträge bleiben 30 Tage im Papierkorb, nur auf diesem Gerät. Bei jedem Eintrag steht, an welchem Tag er entfernt wird („wird am … entfernt“). So lange stehen sie auch in Sicherungsdateien aus dieser Zeit. Mit <b>Endgültig löschen</b> entfernst du einen Eintrag früher, nach einer Rückfrage. Das lässt sich nicht rückgängig machen. In Sicherungsdateien, die du vorher gemacht hast, steht er weiter. Beim Einspielen einer Sicherung kommt der Papierkorb nicht mit.</li><li>Wenn Endgültig löschen nicht klappt, nennt die Meldung das Datum des Eintrags.</li></ul>{datenschutz_seite}${HILFE_URHEBER}`}
 };
 const HILFE_GILT = {
   faq_quote: () => HILFE_GILT.quote(),
@@ -7472,7 +7745,7 @@ async function hilfeWerte(k) {
     version_minuten: Math.round(VERSION_TAKT / 60000), sync_wartet_min: Math.round(SYNC_WARTET_MS / 60000), sync_takt_min: Math.round(SYNC_TAKT / 60000), grenze_name: grenzeName(datumZuIso(heute)), ...hilfeUpdateAus()};
 }
 const HILFE_HTML = {bereiche: () => hilfeBereiche().join(""), uebersicht_tage: () => hilfeUebersichtTage().map(n => `<li>${esc(n)}</li>`).join(""),
-  gehen_android_datenschutz: () => PLATTFORM === "android" ? "<li>Die Benachrichtigung „Gehen vergessen?“ entsteht nur im Gerät. Dafür fragt die App einmal nach dem Recht für Benachrichtigungen. Abgelehnt bleibt sie aus. Damit sie auch nach einem Neustart kommt, startet Android die App dafür kurz im Hintergrund. Verbindungen gehen dabei nur zu deinem eigenen Sync-Ziel, wenn du eines eingerichtet hast (vor der Erinnerung einmal synchronisieren).</li><li>Auch die Benachrichtigung, solange die Uhr läuft, und das Widget entstehen nur im Gerät, ohne Verbindung.</li>" : "",
+  gehen_android_datenschutz: () => PLATTFORM === "android" ? "<li>Die Benachrichtigung „Gehen vergessen?“ entsteht nur im Gerät. Dafür fragt die App einmal nach dem Recht für Benachrichtigungen. Abgelehnt bleibt sie aus. Für eine pünktliche Erinnerung kannst du zusätzlich „Alarme und Erinnerungen“ erlauben. Das ist freiwillig. Die App fragt nie von selbst. Damit sie auch nach einem Neustart kommt, startet Android die App dafür kurz im Hintergrund. Verbindungen gehen dabei nur zu deinem eigenen Sync-Ziel, wenn du eines eingerichtet hast (vor der Erinnerung einmal synchronisieren).</li><li>Auch die Benachrichtigung, solange die Uhr läuft, und das Widget entstehen nur im Gerät, ohne Verbindung.</li>" : "",
   datenschutz_seite: () => aufPages() ? '<p>Diese Web-App läuft bei GitHub Pages. Dafür gibt es eine eigene <a href="datenschutz.html">Datenschutzerklärung dieser Seite</a>. Dort steht auch, an wen du dich wendest, wenn du den Protokollen bei GitHub widersprechen willst (Art. 21 DSGVO). Kontakt: <a href="mailto:zeiterfassung.app@icloud.com">zeiterfassung.app@icloud.com</a>.</p>' : ""};   // nur dort liegt die Seite (grundlage.js)
 const HILFE_BEDINGUNG = {
   grenze: () => mitGrenze(), ohne: () => hoModus() === "ohne", kein: () => hoModus() === "kein", nur: () => hoModus() === "nur",
@@ -7697,7 +7970,7 @@ const navHaelfte = bs => `<div class="nav-haelfte">${bs.map(navLink).join("")}</
 $("#nav").innerHTML = navHaelfte(HANDY_NAV.slice(0, NAV_MITTE)) + FAB + navHaelfte(HANDY_NAV.slice(NAV_MITTE + 1));
 $("#reiter").onclick = reiterKlick;
 $("#reiter").onkeydown = reiterTaste;
-$("#fab").onclick = plusTaste;
+$("#fab").onclick = gesperrt(plusTaste);
 $("#menue").onclick = menueBlatt;
 const KOPF = "#huelle > header";
 function kopfEndeMerken() { const k = $(KOPF); if (k) document.body.style.setProperty("--kopf-unten", Math.ceil(k.getBoundingClientRect().bottom + scrollY) + "px"); }
@@ -7755,7 +8028,7 @@ neuErsterStart(speicher.l("ho_appv", ""));                  // vor dem Merken de
   if (v && speicher.l("ho_appv", "") !== v) { seitenCacheLeeren(); speicher.s("ho_appv", v); } }
 if (kernLaedt()) zeigen(true).catch(() => {});
 nachErsterSeite(glasVorwaermen);   // nach der ersten echten Seite wie Sync und Update-Prüfung: der Start (sichtbar, bedienbar) bleibt frei
-fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "") !== d.version) { seitenCacheLeeren(); speicher.s("ho_appv", d.version); } APP_VERSION = d.version; versionZeigen(); if (d.plattform === "desktop" && !d.fern) beendenKnopf();
+fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "") !== d.version) { seitenCacheLeeren(); speicher.s("ho_appv", d.version); } APP_VERSION = d.version; APP_NAME = d.name || ""; speicher.s("ho_appn", APP_NAME); versionZeigen(); if (d.plattform === "desktop" && !d.fern) beendenKnopf();
   PLATTFORM = d.plattform || "server"; FERN = !!d.fern; if (MIT_SYNC.includes(PLATTFORM)) syncStart(); voreinstellungUebernehmen();
   nachErsterSeite(() => { netzAutomatik().finally(githubAutomatik); versionBeobachten(); });
   nachErsterSeite(neuAnbieten);                         // „Neu in dieser Version“ erst, wenn die Version bekannt und die Seite gezeichnet ist
@@ -7763,7 +8036,7 @@ fetch("api/version").then(r => r.json()).then(d => { if (speicher.l("ho_appv", "
   if (PLATTFORM === "server" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   if (PLATTFORM === "browser" && seitenName() === "start" && sichernFaellig()) zeigen();
   datenschutzLink();                                     // nur auf GitHub Pages (aufPages)
-}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); versionZeigen(); }).finally(() => plattformGemeldet());
+}).catch(() => { APP_VERSION = speicher.l("ho_appv", ""); APP_NAME = speicher.l("ho_appn", ""); versionZeigen(); }).finally(() => plattformGemeldet());
 async function voreinstellungUebernehmen() {
   if (speicher.l("ho_akzent", "") || speicher.l("ho_farbe", "")) return;
   try {
@@ -7776,7 +8049,7 @@ async function voreinstellungUebernehmen() {
 }
 window.addEventListener("online", () => { OHNE_NETZ = false; if (!eingabeOffen()) zeigen(); else if ($("#inhalt .ohne-netz")) neuerStandHinweis(); netzZurueck(); });   // Netz wieder da: gleich synchronisieren (grundlage.js); einen neuen Stand meldet dann neuZeichnen
 window.addEventListener("offline", () => { if (PLATTFORM !== "browser" && !eingabeOffen()) zeigen(); });      // die eigenständige Web-App rechnet im Gerät und braucht kein Netz
-const OHNE_MERKER = "[type=search], [type=file], [data-nur-geraet]";
+const OHNE_MERKER = "[type=search], [type=file], [data-nur-geraet], [data-navigation]";   // data-navigation: Datumsfeld im Kopf, das nur zur Seite springt
 function eingabeMerken(ev) {
   if (seitenName() !== "suche" && !ev.target.matches(OHNE_MERKER)) $("#inhalt").dataset.geaendert = 1;
 }
@@ -7796,7 +8069,7 @@ $("#suche-knopf").onclick = () => { location.hash = "#/suche"; };   // Lupe: Tag
 $("#farb-knopf").onclick = farbeUmschalten; darstellung();
 $("#sync-symbol").onclick = syncSymbolTippen;
 $("#zu-heute").onclick = zumHeutigenTag;
-window.addEventListener("hashchange", () => { if (blattZuRueck) { const r = blattZuRueck; blattZuRueck = null; r(); } blattZuOhneFrage(); seiteImVerlauf(); zeigen(); });
+window.addEventListener("hashchange", seiteGewechselt);
 window.addEventListener("popstate", blattVerlauf);
 document.addEventListener("click", blattKlickMerken, true);     // Auslöser eines Blatts auch ohne Fokus (Safari, bausteine/blatt.js)
 document.addEventListener("focusin", blattFokusGewechselt);
@@ -7804,10 +8077,14 @@ if (!history.state) history.replaceState({tiefe: 0}, "");          // erster Ein
 verlaufMerken();
 const OHNE_SPERRE = ["syncScannen"];                                // derselbe Knopf beendet das Lesen des QR-Codes
 function tagWechselPruefen() {
-  if (document.hidden || !heuteNachziehen()) return;
+  if (document.hidden) return;
+  const gestern = zeitHeuteIso();
+  if (!heuteNachziehen()) return;
+  zeitNachziehen(gestern);
   seitenCacheLeeren();
   stempelAnzeige();
-  if (!eingabeOffen()) zeigen();
+  planBlattNachziehen();
+  regelnHolen().then(() => eingabeOffen() ? navAnpassen() : zeigen());   // erst danach prüfen: Inzwischen kann eine Eingabe begonnen haben
 }
 function sekundenTakt() {
   tagWechselPruefen();
@@ -7826,12 +8103,14 @@ setInterval(syncWolkeLaufend, SYNC_STATUS_TAKT);                   // Wolke gelb
 if (seitenName() !== "start") stempelLaden().then(gehenVergessenPruefen);     // der Live-Stand fragt den Stand selbst ab
 beimSichtwechsel(() => { if (!document.hidden) { tagWechselPruefen(); quoteAmpelLaufend(); if (modulAn("stempel")) stempelZurueck(); } });   // die Ampel ruht, solange die App verborgen ist
 beimSichtwechsel(lokalesNetzPruefen);          // zurück aus den Einstellungen: Hinweis zum Recht fürs eigene Netz weg (darstellung.js)
+beimSichtwechsel(alarmRechtPruefen);            // zurück aus der Systemseite „Alarme und Erinnerungen“: Hinweis zur Erinnerung weg (darstellung.js)
 beimSichtwechsel(updateErlaubnisPruefen);      // zurück aus der Systemeinstellung: Hinweis zum Selbst-Update weg (darstellung.js)
 beimSichtwechsel(vorDemVerbergen);             // Web-App: wartende Änderung vor dem Verbergen hinaus (grundlage.js)
 addEventListener("pagehide", vorDemVerbergen);
 
 document.addEventListener("toggle", ev => { const d = ev.target, k = d.dataset?.merken, f = d.open && AKTIONEN[d.dataset?.auf]; if (d.classList?.contains("jp-auf")) { jpOffen = d.open; monatKlebt(); } if (k) speicher.s(k, d.open ? "1" : ""); if (f) f(); }, true);
 addEventListener("resize", monatKlebt);
+addEventListener("resize", navPasst);
 $("#blatt-inh").addEventListener("focusin", e => {                     // nur das Blatt scrollen, nie die Seite dahinter
   const inh = e.currentTarget; if (e.target === inh) return;
   const f = e.target.getBoundingClientRect(), r = inh.getBoundingClientRect(), unten = Math.min(r.bottom, innerHeight) - 12;
@@ -7869,10 +8148,10 @@ document.addEventListener("keydown", e => {
 });
 
 
-api("GET", "/konfig").then(k => { KONFIG = k.werte; }).catch(() => {}).finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; der Live-Stand fragt selbst
+regelnHolen().finally(async () => { try { await zeigen(); } finally { ersteSeiteGezeichnet(); } if (seitenName() !== "start") zutunZahlLaden(); });   // Zahl am Symbol; der Live-Stand fragt selbst
 
-const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, ueberallAbmelden, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminSitzungenBeenden, adminPasswort, adminSperren, adminSperreAufheben, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminEinladung, adminPasswortRegeln, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, plusTaste, pauseMachen, beginnKorrigieren, uebertragAuto, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, updateJetzt};
-const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, uhrMeldungSchalten, mitternachtKappHinweis, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
+const AKTIONEN = {profilWaehlen, einrichtungVorlage, regelnVorlage, umzugBlatt, uebersichtHoch, uebersichtRunter, uebersichtStandard, zutunSpaeter, zutunAus, zutunAlleTage, nachtragMerken, syncGithub, syncGithubTrennen, syncServerAbmelden, geraetEntfernen, ueberallAbmelden, monatOeffnen, exportHeute, neuLaden, appBeenden, kuerzelUebersicht, browserWaehlen, syncAlle, syncDateiWaehlen, syncJetzt, profilAnwenden, profilSpeichern, profilLoeschen, profilDateiWaehlen, modulVorlage, personAbmelden, personUmbenennen, benutzerAendern, mailAendern, selbstLoeschen, adminLoeschen, adminSitzungenBeenden, adminPasswort, adminSperren, adminSperreAufheben, adminRolle, adminMail, adminTestMail, smtpSpeichern, smtpPasswortEntfernen, smtpAus, adminNeuAnlegen, adminEinladung, adminPasswortRegeln, adminPapierkorbLeeren, adminPapierkorbZurueck, syncKoppeln, syncKoppelnAnnehmen, lokalesNetzErlauben, syncScannen, syncOrdner, syncPasswort, syncServer, syncWahl, abschnittBearbeiten, akzentStandard, anspruchSpeichern, bueroSetzen, dateiWaehlen, demoEnde, demoStart, familientageSchalten, freizeitSetzen, gleitzeitSetzen, handyJetzt, handyPasswort, handyWieder, heuteEintragen, kontoLoeschen, kontoSpeichern, monatAnsicht, monatBlaettern, rueckgaengig, planAlle, planArtWaehlen, planEintragen, planLoeschen, planZuruecksetzen, regelnSpeichern, regelnStandard, regelnVersionWeg, schritt, stempelBlatt, plusTaste, pauseMachen, beginnKorrigieren, uebertragAuto, anspruchNachRegel, uebertragSpeichern, urlaubAnsicht, werkseinstellungen, wiederherstellen, zeitBlaettern, zeitHeute, zeitKalender, tagBearbeiten, eintragNeu, zeitBearbeitenOeffnen, zuHeute, zeigen, nachweisHeute, nachweisMonatWaehlen, datenPruefen, appPruefen, jahreswechselErledigt, einrichtungWeiter, einrichtungZurueck, einrichtungFertig, einrichtungUeberspringen, rundgang, rundgangStart, neuNichtMehr, blattZu, syncEinrichten, syncWegWaehlen, syncWeiter, syncZurueck, syncAbbrechen, syncFertig, syncAlleWege, lizenzListe, lizenzText, syncGeraetEntfernen, syncHandyEntfernen, syncNetzBestaetigen, syncGeraetName, brueckeEintragen, krankEintragen, attestBlatt, krankPhaseZeigen, hilfeZuSeite, farbeUmschalten, zumHeutigenTag, hilfeZurueck, sucheStarten, fehlerKopieren, fehlerLeeren, updateInstallieren, updateErlaubnisOeffnen, alarmRechtOeffnen, updateJetzt};
+const WECHSEL = {abmeldeFrageSchalten, smtpVorlageWahl, kuerzelSchalten, uhrMeldungSchalten, mitternachtKappHinweis, alarmRechtZeigen, neuSchalten, uebersichtZeigen, modulSchalten, profilSchalten, profilImport, familientageSchalten, hoModusWahl, dienstEigenWahl, syncAuto, syncEinlesen, syncFreigabe, syncOberflaeche, dateiNameZeigen, handyAuto, handyBehalten, handyRhythmus, exportMonatWaehlen, exportJahrWaehlen, planKalenderLink, teilenSchalten, nachweisMonatWaehlen, nachweisZeitenSchalten, nachweisUnterschrift, zeitKalenderDatum, monatDatum};
 document.addEventListener("click", ev => {
   const e = ev.target.closest && ev.target.closest("[data-klick]");
   if (!e || e.disabled || beschaeftigt(e)) return;

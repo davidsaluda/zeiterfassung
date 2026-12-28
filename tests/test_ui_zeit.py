@@ -23,7 +23,7 @@ STUBS = "const saldoKlasse = m => m < 0 ? 'minus' : (m > 0 ? 'plus' : ''); const
 # Grenzen der Tagesrechnung aus der Grundlage (für freigabeNoetig), aus dem Quelltext übernommen, nicht nachgebaut
 STUBS += "\n" + "\n".join(z for z in lesen("darstellung.js").splitlines() if z.startswith(("const KAPPZEIT_AB =", "const REGELZEIT_VORGABE =", "const TAGESGRENZE_VORGABE =", "const kappRegeln =")))
 MIT_TAGBLATT = STUBS + "\n" + lesen(TAGBLATT)
-TAG_BEARBEITEN_ZEILEN = 175                  # F13: höchstens so viele Zeilen in tagBearbeiten nach dem Aufteilen (vorher 249, danach 172)
+TAG_BEARBEITEN_ZEILEN = 176                  # F13: höchstens so viele Zeilen in tagBearbeiten nach dem Aufteilen (vorher 249, danach 172; 176 seit der Prüfung auf Seitenwechsel beim Speichern)
 
 
 def node(seite: str, aufruf: str, konfig: dict = None, vorher: str = "") -> object:

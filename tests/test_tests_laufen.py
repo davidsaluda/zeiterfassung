@@ -576,6 +576,19 @@ class Beispieldatei(unittest.TestCase):
             f.write("from tests.speicherziel import TestZiel\nclass Attrappe(TestZiel):\n    pass\n")
         self.assertNotIn("Attrappe", tests_laufen.testklassen("test_beispiel"))
 
+    def test_klasse_auf_hilfsklasse_einer_testdatei_ist_kein_test(self):
+        """Eine Hilfsklasse einer anderen Testdatei (z. B. eine verstellbare Uhr) macht ihre Erben nicht zu Tests, eine Testklasse dort schon;
+        eine nur weitergereichte Klasse gilt als Test, damit nie einer fehlt."""
+        ordner = os.path.join(tests_laufen.REPO, tests_laufen.TESTORDNER)
+        with open(os.path.join(ordner, "test_andere.py"), "w", encoding="utf-8") as f:
+            f.write("import unittest\nfrom datetime import datetime\nfrom test_dritte import Weiter\n"
+                    "class Uhr(datetime):\n    pass\nclass Basis(unittest.TestCase):\n    pass\n")
+        with open(os.path.join(ordner, "test_beispiel.py"), "w", encoding="utf-8") as f:
+            f.write("from tests import test_andere as a\nfrom test_andere import Basis, Uhr as U, Weiter\n"
+                    "class Stelluhr(a.Uhr):\n    pass\nclass Zweite(U):\n    pass\nclass Dritte(Stelluhr):\n    pass\n"
+                    "class Eins(a.Basis):\n    pass\nclass Zwei(Basis):\n    pass\nclass Drei(Weiter):\n    pass\nclass Vier(Zwei):\n    pass\n")
+        self.assertEqual({"Eins", "Zwei", "Drei", "Vier"}, set(tests_laufen.testklassen("test_beispiel")))
+
 
 class Aufteilen(unittest.TestCase):
     """Aufteilen der echten Testdateien, Dauern und Ergebnisse."""

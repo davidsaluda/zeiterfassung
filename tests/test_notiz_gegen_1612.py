@@ -157,7 +157,7 @@ doc.createTextNode = t => new Txt(t); doc.hasFocus = () => true; doc.readyState 
 const FEST = new Date(2030, 2, 6, 10, 15, 20).getTime();          // Mittwoch 06.03.2030, 10:15
 class FestDatum extends Date { constructor(...a) { a.length ? super(...a) : super(FEST); } static now() { return FEST; } }
 const ctx = vm.createContext({console, Date: FestDatum, setTimeout: (f, ms) => { if (ms <= 50) setImmediate(f); return 0; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-  requestAnimationFrame: f => { setImmediate(() => f(0)); return 0; }, addEventListener() {}, removeEventListener() {}, getComputedStyle: leer(), CSS: leer(), performance: {now: () => 0},
+  requestAnimationFrame: f => { setImmediate(() => f(0)); return 0; }, addEventListener() {}, removeEventListener() {}, getComputedStyle: leer(), ResizeObserver: leer(), CSS: leer(), performance: {now: () => 0},
   document: doc, window: leer(), navigator: leer(), localStorage: leer(), sessionStorage: leer(), location: leer(), history: leer(), matchMedia: leer(), fetch: leer()});
 for (const d of JSON.parse(dateienJson)) vm.runInContext(fs.readFileSync(path.join(web, d), "utf8"), ctx, {filename: d});
 const log = [];

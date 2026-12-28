@@ -8,7 +8,7 @@ von Dateien ab, gehört ihr Pfad in server.NICHT_MERKEN."""
 import re
 from datetime import date
 
-from daten import konfig
+from daten import konfig, rueckgaengig
 from kern import bericht
 from kern import regeln
 from kern import urlaub as ur
@@ -17,6 +17,7 @@ from daten.db import Db, RESTURLAUB_BEHALTEN
 from routen.eingabe import Fehler, NICHT_ZUSTAENDIG, _datum, _jahr, _zahl
 
 JAHRESWECHSEL_ERLEDIGT = "/api/jahreswechsel/erledigt"
+WIEDER_NACH_REGEL = "Jahresanspruch {jahr} folgt wieder der Regel."
 EIGENE_FREI_MAX = 366                                        # Einträge in eigene_frei (ein Jahr)
 EIGENE_FREI_FORM = "eigene_frei: Liste mit höchstens 366 Tagen, je Tag ein Datum oder {datum, name}"
 EIGENE_FREI_JAHR = "eigene_frei: Jeder freie Tag muss im gewählten Jahr liegen"
@@ -40,7 +41,7 @@ def _frei_eintrag(x) -> tuple:
 def _eigene_frei(db: Db, jahr: int, p: dict) -> tuple:
     """Einmalige eigene freie Tage der Anfrage (R4b): Liste aus Datumstexten oder {"datum", "name"} (Name bis konfig.FEIERTAG_NAME_MAX Zeichen,
     ohne Steuerzeichen, "" = ohne Namen), jeder Tag im Jahr „jahr“ (ein schon gespeicherter fremder Tag fällt still weg). Rückgabe (Daten, {Datum: Name}); ein Text behält den gespeicherten Namen. Fehlt „eigene_frei“,
-    bleiben die gespeicherten Tage samt Namen (U18: PUT /api/urlaub schreibt das ganze Jahr). Fehler 400 bei jeder anderen Form."""
+    bleiben die gespeicherten Tage samt Namen (U18: PUT /api/urlaub ändert nur die Felder der Anfrage). Fehler 400 bei jeder anderen Form."""
     namen = {x["datum"]: x["name"] for x in db.eigene_feiertage(jahr)}
     if "eigene_frei" not in p:
         return list(namen), namen
@@ -61,17 +62,17 @@ def _eigene_frei(db: Db, jahr: int, p: dict) -> tuple:
 
 
 def urlaub_speichern(db: Db, p: dict) -> dict:
-    # erst alles prüfen, dann schreiben (kein halb gespeicherter Stand bei einem Fehler)
-    """Speichert die Urlaubsangaben eines Jahres (Anspruch, eigene freie Tage, Übertrag …). Prüft zuerst alles; Fehler 400 bei ungültigen Werten."""
+    """Speichert die Urlaubsangaben eines Jahres (Anspruch, eigene freie Tage, Übertrag …), nur die Felder der Anfrage. anspruch null: Das Jahr folgt
+    wieder der Regel „Urlaubstage pro Jahr“; stand ein eigener Wert da, trägt die Antwort {"rueckgaengig": {id, text}}. Prüft alles und schreibt in
+    einer Transaktion (kein halb gespeicherter Stand); Fehler 400 bei ungültigen Werten."""
     jahr = _jahr(p.get("jahr"))
-    anspruch = _zahl(p.get("anspruch", db.jahr_einstellung(jahr)["anspruch"]), "Anspruch")   # ohne Angabe: eigener Wert des Jahres, sonst Regel „Urlaubstage pro Jahr“
-    if not 0 <= anspruch <= regeln.ANSPRUCH_MAX:
+    anspruch = None if p.get("anspruch") is None else _zahl(p["anspruch"], "Anspruch")
+    if anspruch is not None and not 0 <= anspruch <= regeln.ANSPRUCH_MAX:
         raise Fehler(f"Anspruch: 0 bis {regeln.ANSPRUCH_MAX} Tage")
-    frei, namen = _eigene_frei(db, jahr, p)
     if "resturlaub_behalten" in p and not isinstance(p["resturlaub_behalten"], bool):
         raise Fehler("Resturlaub behalten: an oder aus")
     uebertrag = None
-    if p.get("uebertrag") not in (None, ""):
+    if p.get("uebertrag") is not None:                   # "" (leeres Feld) ist ein Fehler, nur null heißt automatisch
         uebertrag = _zahl(p["uebertrag"], "Übertrag")
         if not 0 <= uebertrag <= regeln.UEBERTRAG_MAX:
             raise Fehler(f"Übertrag: 0 bis {regeln.UEBERTRAG_MAX} Tage")
@@ -88,13 +89,20 @@ def urlaub_speichern(db: Db, p: dict) -> dict:
             except konfig.Meldung as e:
                 raise Fehler(str(e))
             konten.append((herkunft, tage))
-    db.jahr_setzen(jahr, anspruch, frei, namen)
-    if "resturlaub_behalten" in p:
-        db.meta_setzen(RESTURLAUB_BEHALTEN.format(jahr), "1" if p["resturlaub_behalten"] else "0")
-    if "uebertrag" in p:
-        db.uebertrag_setzen(jahr, uebertrag)
-    for herkunft, tage in konten:
-        db.konto_setzen(herkunft, tage)
+    with db.aufnahme():
+        frei, namen = _eigene_frei(db, jahr, p)              # hier gelesen: Was ein Sync eben brachte, darf das Speichern nicht überschreiben
+        eigener = db.eigener_anspruch(jahr)
+        nach_regel = "anspruch" in p and anspruch is None and eigener is not None
+        if "eigene_frei" in p or anspruch is not None or nach_regel:
+            db.jahr_setzen(jahr, anspruch if "anspruch" in p else eigener, frei, namen)
+        if "resturlaub_behalten" in p:
+            db.meta_setzen(RESTURLAUB_BEHALTEN.format(jahr), "1" if p["resturlaub_behalten"] else "0")
+        if "uebertrag" in p:
+            db.uebertrag_setzen(jahr, uebertrag)
+        for herkunft, tage in konten:
+            db.konto_setzen(herkunft, tage)
+    if nach_regel:
+        return {"ok": True, "rueckgaengig": rueckgaengig.merken(db, WIEDER_NACH_REGEL.format(jahr=jahr), {}, anspruch=(jahr, eigener))}
     return {"ok": True}
 
 

@@ -177,6 +177,12 @@ class OberflaecheTest(unittest.TestCase):
         self.assertIn("${passwortRegeln(d.passwort_regeln)}", g)
         self.assertIn("adminPasswortRegeln,", self.lesen("anlauf.js"))
 
+    def test_leeres_laengenfeld_wird_nicht_zu_null(self):
+        """Ein geleertes Feld „Mindestlänge“ geht als "" an den Dienst (der es ablehnt), nicht als 0 wie bei Number()."""
+        g = self.lesen(os.path.join("seiten", "einstellungen_geraete.js"))
+        self.assertIn('min: zahlFeld("#ad-pw-min")', g)
+        self.assertNotIn('Number($("#ad-pw-min")', g)
+
     def test_beschriftungen_richtiges_deutsch(self):
         """Je Zeichenart ein vollständiger Satz, damit Artikel und Nomen passen („Mindestens eine Zahl“, nicht „ein Zahl“)."""
         g = self.lesen(os.path.join("seiten", "einstellungen_geraete.js"))

@@ -31,6 +31,6 @@ function einstBinden(tabelle) {
   const vorher = window.nachher;
   window.nachher = () => {
     if (vorher) vorher();
-    Object.entries(tabelle).forEach(([id, [ereignis, f]]) => { const e = document.getElementById(id); if (e) e["on" + ereignis] = ev => f(ev.currentTarget, ev); });
+    Object.entries(tabelle).forEach(([id, [ereignis, f]]) => { const e = document.getElementById(id), g = ev => f(ev.currentTarget, ev); if (e) e["on" + ereignis] = ereignis === "click" ? gesperrt(g) : g; });   // ein zweiter Tipp während des Speicherns zählt nicht
   };
 }

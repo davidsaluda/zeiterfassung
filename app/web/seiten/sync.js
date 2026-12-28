@@ -111,6 +111,8 @@ async function syncSenden(methode, pfad, werte, hinweis, feld, eingabe) {
   }
   catch (e) {                                                         // Karte nicht neu zeichnen: getippte Eingaben (Token, Adresse, Code) blieben sonst nicht stehen
     if (PLATTFORM === "browser" && e.kennung === WIEDERHOLEN_KENNUNG) githubNochmal(true, STAFFEL);   // „Jetzt synchronisieren“ gescheitert, vergeht von selbst: Staffel
+    const karte = $("#sync-karte");
+    if (e.uebernommen && karte && !karteInArbeit(karte)) await syncKarte();   // übernommen, nur das Hochladen scheiterte: der neue Stand steht in der Karte, getippte Eingaben bleiben
     const box = syncBox(feld);
     if (!box) { await syncKarte(); return false; }
     formFehler(box, e.message, {feld: eingabe && $(eingabe)}); return false;
@@ -118,8 +120,9 @@ async function syncSenden(methode, pfad, werte, hinweis, feld, eingabe) {
 }
 // Meldungsfeld der Karte eines Themas (feld), sonst das der Hauptkarte bzw. der Führung.
 const syncBox = feld => (feld && $(feld)) || $("#sync-meldung");
-// Öffnet die Dateiwahl für die Sync-Datei eines anderen Geräts.
-function syncDateiWaehlen() { $("#sync-datei").click(); }
+// Öffnet die Dateiwahl für die Sync-Datei eines anderen Geräts. Die alte Auswahl wird vorher geleert: Dieselbe Datei löste sonst nach einem Fehler
+// (falsches Passwort) kein neues Einlesen mehr aus.
+function syncDateiWaehlen() { const feld = $("#sync-datei"); feld.value = ""; feld.click(); }
 // Eigenständige Web-App: Liest die Sync-Datei eines anderen Geräts ein und synchronisiert damit.
 async function syncEinlesen() {
   const datei = $("#sync-datei").files[0]; if (!datei) return;
@@ -141,9 +144,10 @@ async function syncFreigabe(an) {
   return syncSenden("PUT", "/abgleich", {freigabe: an}, an ? "Dieses Gerät ist jetzt der Speicherort." : "Freigabe beendet.", "#sync-netz-meldung");
 }
 // Speichert die Adresse des eigenen Servers als Speicherort; mit Benutzername oder E-Mail und Passwort meldet sich das Gerät dort an (das Passwort behält die App nicht).
-// Liegt die Adresse im eigenen Netz, vorher das Recht dafür (Android 17); abgelehnt bleibt alles stehen. Eine öffentliche Adresse braucht es nicht.
+// Liegt die Adresse im eigenen Netz, vorher das Recht dafür (Android 17); abgelehnt bleibt alles stehen. Eine öffentliche oder leere Adresse (Server entfernen) braucht es nicht.
 async function syncServer() {
-  if (adresseImEigenenNetz($("#sync-server").value) && !(await lokalesNetzOderHinweis("#sync-srv-meldung"))) return false;
+  const adresse = $("#sync-server").value.trim();
+  if (adresse && adresseImEigenenNetz(adresse) && !(await lokalesNetzOderHinweis("#sync-srv-meldung"))) return false;
   const benutzer = $("#sync-s-benutzer")?.value.trim() || "", passwort = $("#sync-s-passwort")?.value || "";
   return syncSenden("PUT", "/abgleich", {server: $("#sync-server").value.trim(), ...(benutzer || passwort ? {benutzer, passwort} : {})}, benutzer ? "Angemeldet und Adresse gespeichert." : "Adresse gespeichert.", "#sync-srv-meldung", "#sync-server");
 }
@@ -214,9 +218,12 @@ async function syncJetzt() {
 }
 // QR-Code des anderen Geräts mit der Kamera lesen (Android-App). Das Bild bleibt im Gerät; gelesen wird nur der Code.
 let scanStrom = null;
+const SCAN_FALSCH = "Das ist kein Code dieser App. Bitte den Code am anderen Gerät neu anzeigen oder eintippen.";   // gelesen, aber keine 16 Zeichen
+const SCAN_ZEIT = "Es wurde kein Code erkannt. Bitte den Code eintippen.";                                         // 60 Sekunden ohne Treffer
 // Beendet das Lesen des QR-Codes: Kamera aus, Videofeld verborgen.
 function scanStop() { if (scanStrom) { scanStrom.getTracks().forEach(t => t.stop()); scanStrom = null; } const v = $("#sync-video"); if (v) v.hidden = true; }
-// Liest den QR-Code des anderen Geräts mit der Kamera (höchstens 60 Sekunden); bei einem Code mit 16 Zeichen wird sofort gekoppelt. Das Kamerabild bleibt im Gerät.
+// Liest den QR-Code des anderen Geräts mit der Kamera (höchstens 60 Sekunden); bei einem Code mit 16 Zeichen wird sofort gekoppelt, ein anderer Text
+// oder der Ablauf der Zeit beenden das Lesen mit einer Meldung. Das Kamerabild bleibt im Gerät.
 async function syncScannen() {
   const box = syncBox("#sync-kp-meldung");
   if (scanStrom) { scanStop(); return; }
@@ -239,9 +246,12 @@ async function syncScannen() {
       try { code = window.ZeiterfassungHuelle.qrLesen(b, h, btoa(text)) || ""; } catch (e) {}
     }
     if (code.replace(/[^A-Za-z0-9]/g, "").length === 16) { scanStop(); $("#sync-code").value = code; syncKoppelnAnnehmen(); return; }
+    if (code) { scanStop(); box.innerHTML = meldung(SCAN_FALSCH); return; }
     await new Promise(r => setTimeout(r, 250));
   }
+  const abgelaufen = !!scanStrom && $("#sync-video") === v;               // nicht, wenn die Person das Lesen selbst beendet oder die Seite gewechselt hat
   scanStop();
+  if (abgelaufen) box.innerHTML = meldung(SCAN_ZEIT);
 }
 // Zeigt einen Kopplungs-Code an, den das andere Gerät eingibt.
 // Das andere Gerät synchronisiert danach im eigenen Netz mit diesem: vorher das Recht dafür (Android 17).

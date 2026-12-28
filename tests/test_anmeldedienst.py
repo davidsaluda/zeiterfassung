@@ -2111,22 +2111,22 @@ class GeraeteTest(KleinBasis):
         self.assertFalse(self.eintrag_von("anna").get("gesperrt"))
 
     def test_grosser_put_mit_schluessel(self):
-        """PUT über 64 KB geht mit gültigem Schlüssel ganz zum Dienst; ohne oder mit falschem Schlüssel gilt die Grenze ohne Sitzung (413)."""
+        """PUT über 64 KB geht mit gültigem Schlüssel ganz zum Dienst; ohne oder mit falschem Schlüssel 401, ohne den Körper zu lesen."""
         self.starten("anna")
         s = self.schluessel("anna")
         koerper = json.dumps({"daten": "x" * (anmeldedienst.OHNE_SITZUNG_MAX + 40_000)}).encode()
         kopf = {"Content-Type": "application/json"}
         status, _, text = self.mit(s, "PUT", koerper=koerper, kopf=kopf)
         self.assertEqual((status, json.loads(text)["laenge"]), (200, len(koerper)))
-        self.assertEqual(self.anfrage("PUT", ABLAGE_DATEI, koerper, kopf)[0], 413)
-        self.assertEqual(self.mit("y" * 43, "PUT", koerper=koerper, kopf=kopf)[0], 413)
-        v = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)        # 1 MB angekündigt, falscher Schlüssel: 413 vor dem Lesen
+        self.assertEqual(self.anfrage("PUT", ABLAGE_DATEI, koerper, kopf)[0], 401)
+        self.assertEqual(self.mit("y" * 43, "PUT", koerper=koerper, kopf=kopf)[0], 401)
+        v = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)        # 1 MB angekündigt, falscher Schlüssel: 401 vor dem Lesen
         try:
             v.putrequest("PUT", ABLAGE_DATEI)
             for n, w in {"Authorization": "Bearer " + "y" * 43, "Content-Type": "application/json", "Content-Length": str(1024 * 1024)}.items():
                 v.putheader(n, w)
             v.endheaders()
-            self.assertEqual(v.getresponse().status, 413)
+            self.assertEqual(v.getresponse().status, 401)
         finally:
             v.close()
 

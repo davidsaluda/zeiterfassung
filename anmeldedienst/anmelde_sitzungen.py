@@ -54,7 +54,7 @@ GERAET_ZULETZT_TAKT = 3600                                 # „zuletzt aktiv“
 SITZUNG_ANGABEN = ("id", "art", "zuletzt")                 # Zusatzfelder je Sitzung in sitzungen.json; ältere Dateien haben sie nicht
 # Art grob aus dem User-Agent, genau wie sync.UA_BROWSER und UA_SYSTEM der App (der Dienst läuft eigenständig, ein Test prüft die Gleichheit).
 # Gespeichert wird nur der Name aus diesen Listen, nie der User-Agent und nie die Adresse (Datenschutz, kein Fingerprinting).
-UA_BROWSER = (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
+UA_BROWSER = (("Edg/", "Edge"), ("EdgA/", "Edge"), ("EdgiOS/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"), ("FxiOS", "Firefox"), ("CriOS", "Chrome"), ("Chrome/", "Chrome"), ("Safari/", "Safari"))
 UA_SYSTEM = (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("CrOS", "ChromeOS"), ("Macintosh", "Mac"), ("Linux", "Linux"))
 ART_BROWSER = "Browser"
 ART_APP = {"android": "Android-App", "desktop": "Windows-App"}   # Feld „fassung“ der Geräte-Anmeldung (konfig.plattform der App)

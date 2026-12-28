@@ -74,6 +74,12 @@ class Tastenkuerzel(unittest.TestCase):
         self.assertIn("kuerzelUebersicht", lesen("anlauf.js").split("const AKTIONEN = {")[1].split("};")[0])
         self.assertIn("body[data-design=handy] .fuss-kuerzel{display:none}", lesen("grundlage.css"))
 
+    def test_fusszeile_ohne_hilfe_ohne_verwaisten_strich(self):
+        """Ist das Modul Hilfe aus, bleiben die Links davor weg; der Strich vor „Tastenkürzel“ darf dann nicht allein stehen."""
+        self.assertIn('body[data-ohne~="hilfe"] .fuss-kuerzel .fuss-strich{display:none}', lesen("grundlage.css"))
+        zustaende = open(os.path.join(os.path.dirname(__file__), "..", "werkzeuge", "pruefen", "zustaende", "hilfe.mjs"), encoding="utf-8").read()
+        self.assertIn('"hilfe/fusszeile-ohne-hilfe"', zustaende)
+
 
 def _argumente(text: str, ab: int) -> list:
     """Argumente eines Aufrufs ab der öffnenden Klammer (Index ab), auf oberster Ebene an Kommas geteilt; Zeichenketten und Vorlagen mit ${…} zählen nicht."""

@@ -19,10 +19,12 @@ Es gibt keinen Server, der Daten sieht. Die Datenbank liegt im Speicher des Brow
 - `start.js` und `start.css` zeigen Startbild und Meldungen und melden das Dienst-Skript an.
 - `sw.js` hält die Programmdateien im Gerät, sodass der Start ohne Internet geht. Es leitet `api/…` an den Rechenkern.
   - Beim Einlagern holt es höchstens 4 Dateien zugleich (seit 29.11.2026).
+  - Fehlt dem Gerät ein Teil der App und gibt es kein Netz, zeigt es statt der Fehlerseite des Browsers eine feste Hinweisseite („Die App ist unvollständig im Gerät gespeichert und es gibt keine Verbindung. Bitte mit Internet verbinden und die Seite neu laden.“).
   - Netz-Abrufe haben ein Zeitlimit bis zur Antwort von 15 s. Der Download selbst darf länger dauern.
   - Lesen beim Rechenkern dauert höchstens 20 s.
   - Schreiben, Downloads (zum Beispiel das Jahres-PDF) und Anfragen haben 120 s. Das gilt auch, solange der Rechenkern noch lädt oder eine andere Anfrage (zum Beispiel einen Sync) abarbeitet.
 - Der Start-Wächter in `start.js` meldet sich, wenn der Start nach 25 s nicht fertig ist (beim ersten Start nach dem Laden aus dem Netz erst nach 120 s, weil Rechenkern und App dann zum ersten Mal eingerichtet werden). Beim ersten Start, solange die App aus dem Netz lädt, erscheint nur „Neu laden“ mit dem Hinweis „Das Laden dauert länger als üblich“. Sonst lädt die Seite einmal je Sitzung selbst neu; hängt sie wieder, erscheint „Der Start dauert zu lange. Bitte neu laden.“ mit „Neu laden“.
+- Stürzt der Rechenkern nach dem Start ab, lädt die Seite höchstens einmal je 30 s selbst neu (sonst blieben wartende Anfragen ohne Antwort). Passiert es gleich wieder, erscheint „Die App ist abgestürzt. Bitte neu laden.“ mit „Neu laden“, statt in einer Schleife neu zu laden. Nicht gespeicherte Eingaben gehen beim Neuladen verloren.
 - Sync und Update-Prüfung beginnen erst nach dem ersten Zeichnen der Seite. Ohne Netz unterbleiben sie (`grundlage.js`).
 
 ## Bauen
@@ -108,6 +110,7 @@ Von dort geladen synchronisiert die App selbst mit der Ablage dieses Servers (`.
 
 So läuft es im Einzelnen:
 - Eigene Änderungen gehen 5 Sekunden danach hinaus. Wird die App verborgen, gehen sie sofort hinaus.
+- Wartet nach einem Fehlschlag gerade ein Wiederholversuch (nach 1, 5 und 15 Minuten), stößt eine Änderung keinen eigenen Sync an: Sie geht mit dem nächsten Versuch hinaus. „Jetzt synchronisieren“, die Rückkehr in die App, „online“ und das Verbergen der Seite synchronisieren immer sofort. Antwortet GitHub nicht, hält das die App nicht mehr an: Vor jeder Anfrage, die mit GitHub spricht, fragt `kern.js` im Hintergrund bei `api.github.com` nach (ohne Token und Daten, höchstens 8 Sekunden, jede HTTP-Antwort gilt als erreichbar, eine gelungene Prüfung 60 Sekunden). Bleibt die Antwort aus, scheitert der Sync sofort mit derselben Meldung wie ohne Verbindung. Bricht GitHub erst mitten im Sync weg, gilt die Frist von 15 Sekunden weiter.
 - Sichtbar wartet die App auf neue Dateien in der Ablage (`../api/ablage/warten`, Sofort-Sync) und gleicht sofort ab.
 - Klappt das nicht, sieht sie alle 90 Sekunden in die Liste der Ablage.
 - Ohne Verbindung läuft sie weiter und holt das Synchronisieren nach.
@@ -141,6 +144,7 @@ Geprüft: Unit-Test mit zwei Geräten (`tests/test_browser.py`) und `werkzeuge/p
   - Das Gerät darf den Speicher leeren: bei Platzmangel, über „Website-Daten löschen“, im Safari-Tab nach einigen Wochen ohne Besuch.
   - Die App erinnert nach 60 Tagen ohne Sicherung (einstellbar). Mit eingerichtetem Synchronisieren erinnert sie nicht.
   - Ohne Sicherungsdatei sind die Daten dann weg.
+  - Reißt die Verbindung zum Speicher ab (Browser räumt auf, am iPhone nach dem Hintergrund), öffnet der Rechenkern sie beim nächsten Speichern einmal neu. Ist der Speicher voll, startet die App trotzdem; erst das Speichern meldet es (Antwort 507, die Eingabe geht nicht verloren).
 - **Passwort weg = Sicherung nicht lesbar.**
 - Synchronisieren mit anderen Geräten geht auf zwei Wegen.
   - Von Hand über Dateien (seit 20261116.2300, siehe „Synchronisieren“ oben).

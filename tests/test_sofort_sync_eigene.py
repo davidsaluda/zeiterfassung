@@ -21,8 +21,8 @@ class EigeneAenderung(unittest.TestCase):
         return lauf(*(zeile(self.g, k) for k in konstanten),
                     "const SERVERFEHLER_AB = 500, NICHT_BEREIT_STATUS = 503, VORSCHAU_SPERRE = 'v', KEINE_VERBINDUNG = 'k', KEINE_VERBINDUNG_LADEN = 'k';",
                     "let SCHREIBEN_OFFEN = 0, GELADEN = '', NEUE_VERSION = false, gezeichnet = 0, stand = 5, jetzt = 1000; Date.now = () => jetzt;",
-                    "const document = {hidden: false}; globalThis.document = document; const modulAn = () => true, syncSymbol = () => {}, syncBald = () => {},"
-                    " eingabeGespeichert = () => {}, fehlerMerken = () => {}, uebernommenZeigen = () => { gezeichnet++; return true; };",
+                    "const document = {hidden: false}; globalThis.document = document; const modulAn = () => true, syncSymbol = () => {}, syncKarteAuffrischen = () => {}, syncBald = () => {},"
+                    " eingabeGespeichert = () => {}, versatzMerken = () => {}, fehlerMerken = () => {}, uebernommenZeigen = () => { gezeichnet++; return true; };",
                     "const fetch = async (url, o) => { const ok = !url.includes('falsch'); if (o.method !== 'GET' && ok && !url.includes('unveraendert')) stand++;"
                     " return {ok, status: ok ? 200 : 400, headers: {get: () => null}, json: async () => (url.endsWith('/abgleich') ? {stand} : {})}; };",
                     funktion(self.g, "api"), funktion(self.g, "seiteAktuellHalten"),

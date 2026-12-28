@@ -320,7 +320,7 @@ async function adminNeuAnlegen(offen, einladung) {
 async function adminEinladung() { adminSenden("anmeldedienst/admin/einladung", {}, "Einladungs-Code erzeugt", undefined, "", "", true); }
 // Speichert die Passwort-Regeln; Grenzen und Werte prüft der Anmeldedienst (eine falsche Länge kommt als Meldung am Feld zurück).
 async function adminPasswortRegeln() {
-  const regeln = {min: Number($("#ad-pw-min").value)};
+  const regeln = {min: zahlFeld("#ad-pw-min")};
   for (const [k] of PW_ARTEN) regeln[k] = $(`#ad-pw-${k}`).checked;
   adminSenden("anmeldedienst/admin/passwort-regeln", regeln, "Passwort-Regeln gespeichert", undefined, "", "#ad-pw-min");
 }

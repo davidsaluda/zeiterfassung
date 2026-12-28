@@ -1,6 +1,6 @@
 # Zeiterfassung als Android-App (iPhone und iPad: Web-App)
 
-Version 20261224.1434 (Android mit Python 3.15).
+Version 20261228.0540 (Android mit Python 3.15).
 
 | Plattform | Stand | Beleg |
 |-----------|-------|-------|
@@ -25,8 +25,8 @@ Die Web-App auf einem Server hat keine Cloud-Funktion. Alles hier gilt nur, wenn
    - Die Regeln dazu stehen in `backup_rules.xml` und `data_extraction_rules.xml`.
    - Am Gerät nicht geprüft.
 
-Dazu legt die App nachts eine Kopie in den Datenordner (`sicherung/`). Sie legt sie auch beim Start an, wenn die von heute fehlt.
-Beim Start und nach jeder Nachtsicherung spielt die App die jüngste Sicherung zur Probe in eine Wegwerf-Datenbank ein.
+Dazu legt die App einmal am Tag eine Kopie in den Datenordner (`sicherung/`): beim Start, wenn die von heute fehlt, und bei einer App, die über Mitternacht offen bleibt, am neuen Tag (seit 27.12.2026; die Nachtsicherung um 03:10 gibt es nur im Server). Scheitert sie, versucht es der nächste Durchgang noch einmal.
+Beim Start und nach jeder Sicherung spielt die App die jüngste Sicherung zur Probe in eine Wegwerf-Datenbank ein.
 Das Ergebnis steht unter *Sicherung* als „Letzte Probe der Sicherung“. Eine gescheiterte Probe steht auch in „Zu tun“.
 
 ## Wie die App in die Cloud kommt, ohne selbst ins Netz zu gehen
@@ -155,6 +155,7 @@ Voraussetzungen:
   - Kein Recht brauchen die eigene Seite der App (127.0.0.1), GitHub, der Cloud-Ordner und ein Server mit öffentlicher Adresse.
   - Am Emulator mit API 37 geprüft (`ablauf_pruefen.py android --avd zeiterfassung_api37`). Das Gate prüft API 34. Nicht geprüft: ein echtes Gerät mit Android 17.
   - **Zurück mit Vorschau:** Ab Android 13 nimmt `OnBackInvokedCallback` die Geste nur, solange vor der aktuellen Ansicht eine eigene Seite der App liegt (`kannZurueck`). Bis Android 12 gilt `onBackPressed` mit derselben Prüfung.
+  - Der Schritt zurück läuft als `history.back()` der Seite (`seiteZurueck`), nicht als `WebView.goBack()` (seit 28.12.2026): `goBack` überspringt Einträge, die die Seite ohne Tipp anlegt (der Eintrag des Blatts nach der Rückfrage „Änderungen verwerfen?“), und die Taste blieb sonst tot.
   - Seit 17.12.2026 fällt die Ladeseite beim ersten Eintrag der eigenen Seite aus dem Verlauf (`doUpdateVisitedHistory`). Zurück führt nie auf „Zeiterfassung startet …“, sondern verlässt die App. Bei offenem Menü schließt Zurück nicht mehr die App.
 - Python 3.15 auf dem Baurechner, zum Vorübersetzen des Codes. Chaquopy findet es über `py -3.15`. Sonst nennt `ZEITERFASSUNG_BAU_PYTHON=<Pfad zu python.exe>` den Ort.
 - In `android/local.properties` steht der Ort des SDK (`sdk.dir=…`). Die Datei gehört nicht ins Git.
@@ -190,7 +191,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - Die Berechtigung `INTERNET` ist nötig, damit der WebView den Dienst im eigenen Gerät erreicht. Die App öffnet keine Verbindung nach außen.
 - **Cloud-Ordner:** In der Kachel „Sichern“ öffnet „Cloud-Ordner wählen“ die Ordnerauswahl des Geräts.
   - Die Person wählt einen Ordner, zum Beispiel in Google Drive. Die App darf dann nur diesen einen Ordner lesen und schreiben.
-  - `Wolke.java` überträgt vor jedem Lesen und nach jedem Schreiben zwischen diesem Ordner und dem Übergabe-Ordner `files/wolke`: eigene Dateien hinauf, Dateien anderer Geräte herunter. Was lokal aufgeräumt wird, entfernt sie auch im Ordner.
+  - `Wolke.java` überträgt vor jedem Lesen und nach jedem Schreiben zwischen diesem Ordner und dem Übergabe-Ordner `files/wolke`: eigene Dateien hinauf, Dateien anderer Geräte herunter. Was lokal aufgeräumt wird, entfernt sie auch im Ordner. Hat ein anderes Gerät seine Sync-Datei aus dem Ordner entfernt (und wir haben sie einmal geholt), verschwindet auch die lokale Kopie. Nennt der Anbieter keine Änderungszeit, lädt die App die Datei bei jedem Lauf neu (Kompromiss, seit 25.12.2026); antwortet er gar nicht, gilt der Ordner nicht als leer. Eine Datei über 65 MiB (`MAX_DATEI`) mit dem Namen einer Sicherung oder Sync-Datei überspringt die App, statt abzubrechen (Protokoll „Zu große Datei im Ordner übersprungen“); meldet der Anbieter keine Größe, gilt das alte Verhalten.
   - Andere Dateien im Ordner fasst die App nicht an.
   - Erteilt der Anbieter keine bleibende Freigabe (`SecurityException`), meldet die Hülle „Dieser Ordner kann nicht dauerhaft verbunden werden“ und übernimmt ihn nicht (seit 20.12.2026).
   - Seit 16.12.2026 schaltet die Wahl eines Cloud-Ordners „Automatisch synchronisieren“ ein, wenn vorher keiner gewählt war (wie in der Windows-App; `handy_start.ziel_setzen`). Hat die Person den Schalter schon selbst bedient, bleibt ihre Wahl.
@@ -217,7 +218,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - Die Hülle stellt ihren Prozess vor dem ersten WebView auf Deutsch (`deutschEinstellen`). Datumsfelder zeigen TT.MM.JJJJ so auch auf Geräten mit anderer Sprache.
 - **Speichern und Wiederherstellen:**
   - Exporte (auch PDF) und die Sicherungsdatei speichert die Hülle über den „Speichern“-Dialog des Geräts (`ACTION_CREATE_DOCUMENT` mit Dateiname und Typ).
-  - „Wiederherstellen“ benutzt die Dateiauswahl des Geräts.
+  - „Wiederherstellen“ benutzt die Dateiauswahl des Geräts. Gibt es keine (Dateien-App abgeschaltet), meldet die Hülle „Keine Dateiauswahl gefunden. Bitte die Dateien-App des Geräts einschalten.“ (seit 25.12.2026).
   - Seit 16.12.2026 nimmt die Oberfläche für PDF in der Hülle den Download statt `showSaveFilePicker`.
   - Fragt eine Seite trotzdem im Speichermodus (`FileChooserParams.MODE_SAVE`), bekommt sie den Speichern-Dialog, nie den Öffnen-Dialog. Der WebView überschrieb sonst die dort gewählte Datei. Andere Modi (Ordner) bekommen nichts.
   - Die Ablauf-Prüfung prüft im Rauchtest, dass „PDF“ im Monatsnachweis den Speichern-Dialog startet.
@@ -235,7 +236,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
   - Nach dem Laden der eigenen Seite ruft sie `kurzbefehl("<id>")` der Oberfläche auf, mit der Konstanten aus ihrer Liste, nie mit Text aus dem Intent.
   - Keine Adresse stempelt.
   - Jeder Kurzbefehl zählt einmal. Drehen, Neuaufbau und Start aus den Letzten Apps stempeln nicht erneut.
-- Am Gerät sind die Kurzbefehle noch nicht geprüft (Stand 20.11.2026).
+- Im Emulator (Android 17, API 37) sind die Kurzbefehle geprüft (kalt und warm; 25. bis 27.12.2026), auf einem echten Gerät nicht. Steht ein Blatt mit ungespeicherten Eingaben offen, fragt die Oberfläche vor dem Buchen „Änderungen verwerfen?“ (seit 28.12.2026); bei nein wird nichts gebucht. Der Tipp trägt seine Zeit: Bucht die Oberfläche erst nach mehr als 2 Minuten (`KURZBEFEHL_FRIST_MS` in `MainActivity.java`, etwa nach einem beendeten Prozess), bucht sie nicht, und ein Hinweis sagt „Nichts gebucht“.
 - Fremde Apps können keinen Kurzbefehl auslösen: Der Alias ist nicht exportiert, die exportierte Activity übergeht das Extra (seit 08.12.2026).
 - Gerätetest: Drücke das Symbol lange und sieh die fünf Einträge (manche Startbildschirme zeigen nur vier). Tippe je einmal bei geschlossener und bei offener App. Prüfe Buchung und Rückgängig.
 - Nach „Kommen Homeoffice“ und „Kommen Büro“ zeigt die App wie bei „Kommen“ in der App kurz die Leiste „Rückgängig“ (15 Sekunden). Sie hält die gestartete Uhr wieder an. Die Tage bleiben unberührt.
@@ -245,7 +246,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - „Stempeluhr“ steht in der Widget-Liste des Startbildschirms. Es zeigt:
   - „HO seit 07:30“ (bzw. „Büro seit …“; von einem früheren Tag mit Datum),
   - die Dauer als hh:mm,
-  - darunter „Soll um 16:30“ (seit 16.12.2026; `soll_erreicht_um` von GET /api/stempel),
+  - oben eine kleine, gedämpfte Kopfzeile „Zeiterfassung“ mit dem Zustand („läuft“, „Pause“ oder nichts), unten eine Fußzeile wie die Kachel „Heute“ (seit 27.12.2026): mit Uhr „Soll 08:00 · erreicht um 16:30“ (`soll_erreicht_um` von GET /api/stempel), ohne Uhr „Heute 04:12 von 08:00“, an einem freien Tag „Kein Arbeitstag“,
   - in einer Pause von heute „Pause seit 12:00“,
   - sonst „Keine Zeit läuft“.
 - Knöpfe: „Homeoffice“ und „Büro“ ohne laufende Uhr, „Pause“ und „Gehen“ mit laufender Uhr, „Weiter“ in einer Pause. Ein Tipp auf die Fläche öffnet die App.
@@ -254,11 +255,16 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - Den Stand meldet die eigene Seite bei jeder Anzeige der Stempeluhr über `ZeiterfassungHuelle.uhrMelden(beginn, art, pause, soll, meldung)` (`widgetMelden` in `stempeluhr.js`).
   - Zeitpunkte sind ms seit 1970, 0 = keiner. Gerechnet wird nur von der Seite und dem Dienst.
   - `Widget.uhrSetzen` nimmt nur „ho“/„dst“ und einen Beginn bis eine Minute in der Zukunft.
-  - Eine Pause nimmt es nur ohne laufende Uhr und nicht in der Zukunft. „Soll um“ nimmt es nur mit laufender Uhr und höchstens zwei Tage von jetzt.
+  - Eine Pause nimmt es nur ohne laufende Uhr, nicht in der Zukunft und nur von heute (eine Pause von gestern zeigt es nicht mehr). „erreicht um“ nimmt es nur mit laufender Uhr und höchstens zwei Tage von jetzt.
   - Es rundet den Beginn auf die Minute. Es schreibt nur bei Änderung in die Einstellungen der Hülle (nicht in die Sicherung).
   - Text aus der Seite gelangt nie ins Widget.
-- Sparsam: Der Minutentakt läuft nur bei laufender Uhr über `AlarmManager.RTC`. Das weckt das Gerät nicht und braucht kein Recht für genaue Wecker. Ohne laufende Uhr gibt es keinen Takt.
-- Nach einem Neustart soll das System beim nächsten `onUpdate` den Takt neu stellen (nicht geprüft).
+  - Die Fußzeile braucht zwei Zahlen, die die Seite beim Zeichnen der Kachel „Heute“ meldet (`ZeiterfassungHuelle.tagMelden(soll, ist)`, `widgetTagMelden` in `stempeluhr.js`): Tagessoll in Minuten (0 freier Tag, -1 Abwesenheit) und das Ist ohne laufende Uhr (-1 mit Uhr). Die Hülle formatiert nur. Eine Meldung von gestern gilt nicht (`Widget.fuss`); ändert sich der Stand der Uhr (Kommen, Pause, Gehen), vergisst die Hülle das Ist, bis die Seite neu meldet, damit es nie veraltet zeigt. Ohne Meldung (App noch nie geöffnet) fehlt die Fußzeile. Bearbeitest du den heutigen Tag ohne die Startseite zu öffnen, bleibt das Ist bis dahin alt; die Grenze steht in „Neu in 1.1“.
+  - Kopf- und Fußzeile richten sich nach der Höhe (`getAppWidgetOptions`, `onAppWidgetOptionsChanged`, Schrift 100 %): ab 148 dp beide, ab 130 dp nur die Fußzeile, darunter keine; bei Systemschrift über 130 % keine von beiden (sonst schnitte die Breite die Zeilen ab). Schon abgelegte Widgets behalten ihre Größe, `minHeight` bleibt 130 dp.
+- Die Dauer zählt der Startbildschirm selbst weiter (seit Durchgang 11, 27.12.2026): ein `TextClock` mit fester Zeitzone `GMT±hh:mm` (höchstens 12 Stunden, siehe unten), die „jetzt minus Beginn“ als `HH:mm` zeigt (`Widget.dauerZone`, auch bei 12-Stunden-Anzeige des Geräts, ohne Sommerzeit). Es gibt keinen Alarm je Minute mehr, das Widget steht darum auch im Akku-Sparmodus nicht still.
+  - Ab 24 Stunden Dauer (Uhr vergessen) zeigt ein `Chronometer` des Systems `h:mm:ss`; den Wechsel löst ein einziger einmaliger, ungenauer Alarm (`AlarmManager.RTC`, ohne Wecken, kein Recht) aus. Im Sparmodus kommt er später; bis dahin zeigt die Uhr `00:00` und zählt neu.
+  - Fehler vom 27.12.2026: Der Versatz stand zuerst als `GMT-hh:mm` bis 23:59. Android 17 wertet die Zone über java.time aus, das nur Versätze bis 18 Stunden kennt, und nahm sonst die Zone des Geräts: Das Widget zeigte die Uhrzeit statt der Dauer, sobald der Beginn (in UTC) nach 18:00 lag. Jetzt steht ein Versatz über 12 Stunden als `GMT+(24 h minus Versatz)` (zeigt modulo 24 Stunden dasselbe).
+  - Der Vorlesetext der Dauer ist fest „Dauer“ (`widget_dauer_beschriftung`), nie die Zahl (sie wäre im Sparmodus sofort veraltet); TalkBack liest Beschriftung und Anzeige.
+- Nach einem Neustart des Geräts zeigt das Widget Beginn und Dauer wieder richtig (Emulator, API 37, 26.12.2026). Im Akku-Sparmodus zählt es mit (Emulator, API 37, 27.12.2026, siehe OPTIMIERUNG Durchgang 11).
 - Grenze: Der Stand ist der zuletzt in der App gesehene.
   - Die laufende Stempeluhr wird synchronisiert (seit 16.12.2026, Sync-Format 13).
   - Bucht ein anderes Gerät oder der Server, zeigt das Widget den neuen Stand, sobald die geöffnete App den Stand synchronisiert hat. Sonst zeigt es ihn erst nach dem nächsten Öffnen der App.
@@ -278,7 +284,8 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - Grenzen:
   - Ab Android 14 lässt sie sich trotzdem wegwischen. Sie kommt mit der nächsten Meldung der Seite wieder.
   - Bucht ein anderes Gerät, stimmt sie wie das Widget erst nach dem Öffnen der App.
-  - Am Gerät nicht geprüft (Stand 16.12.2026).
+  - Zeitzone (Entscheidung des Entwicklers 27.12.2026): Die Uhr zeigt überall die Uhrzeit ihrer Buchung. Die Seite meldet der Hülle vor jedem Stand die Wanduhr, in der sie zeigt (`uhrZone`); weicht sie von der Zone des Geräts ab, formatieren Meldung, Widget und Erinnerung in dieser Zone (`Widget.zone`, `Widget.seit(c, …)`). Grenze: Der Versatz ist fest, eine Sommerzeit-Umstellung der fremden Zone mitten in der Uhr zählt nicht mit.
+  - Im Emulator (API 37) geprüft, auch Neustart, „Beenden erzwingen“, Mitternacht und Zeitumstellung (26. und 27.12.2026); auf einem echten Gerät nicht.
 - **Uhr von einem anderen Gerät** (Entscheidung des Entwicklers 16.12.2026):
   - Übernimmt der Sync eine laufende Uhr mit fremder Kennung (`sync._fremde_uhr`, gemerkt in `geraet.json` unter `sync_fremde_uhr`), nennt `GET /api/stempel` sie als `fremd` {kennung, name}.
   - Die Seite meldet sie einmal je Kennung (`fremdeUhrMelden` in `stempeluhr.js`, Toast in jeder Fassung) und ruft die Brücke `uhrFremdMelden(seit, name)`.
@@ -300,12 +307,17 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
   - Die Seite rechnet den Zeitpunkt (`erinnerungMelden` in `stempeluhr.js`, dieselbe Grenze `regelzeitEnde` wie die Rückfrage, Ortszeit).
   - Sie meldet bei jeder Anzeige der Uhr nur die Zahl über `ZeiterfassungHuelle.erinnerungMelden(zeitpunkt)`.
   - 0 heißt keine Erinnerung. Das gilt bei: gegangen, Schalter aus, Regelzeit aus, Beginn am Ende der Regelarbeitszeit oder danach, früherer Tag, Demo, Stempeluhr aus.
-- `Erinnerung.java` ist ein BroadcastReceiver, nicht exportiert, ohne Filter. Er plant nur bei Änderung zwei Alarme (`RTC_WAKEUP`), ohne `SCHEDULE_EXACT_ALARM` (seit 30.11.2026).
+- `Erinnerung.java` ist ein BroadcastReceiver, nicht exportiert, Filter nur für Neustart, neue Version und erteiltes Recht für genaue Alarme. Er plant nur bei Änderung zwei Alarme (`RTC_WAKEUP`: GENAU und RUHE). Seit 27.12.2026 (Entscheidung des Entwicklers) hat die App das Recht `SCHEDULE_EXACT_ALARM` (nie `USE_EXACT_ALARM`):
+  - Mit Recht (oder vor Android 12) ist GENAU ein `setExactAndAllowWhileIdle`; wird das Recht zwischen Abfrage und Stellen entzogen, fängt `wecken` die `SecurityException` und plant das Fenster. Ohne Recht bleibt es beim Fenster (10 Minuten) plus RUHE, wie vorher.
+  - Wird das Recht erteilt (Broadcast `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`, Filter im Manifest), stellt `Erinnerung.neuPlanen` sofort neu. Beim Entziehen beendet Android die App und löscht alle Alarme; der nächste Start meldet den Zeitpunkt wieder und plant ungenau.
+  - Oberfläche: Brücke `alarmRechtFehlt()` und `alarmRechtOeffnen()` (nur von der eigenen Seite). In den Einstellungen unter „Gehen vergessen nach“ steht, nur in der Android-App, nur bei eingeschalteter Erinnerung und fehlendem Recht, ein Satz mit dem Knopf „Pünktlich erinnern erlauben“. Er öffnet `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` der App, sonst die App-Einstellungen. Die App fragt nie von selbst.
   - Vorher gab es nur `setAndAllowWhileIdle`. Android legt das bei einem Zeitpunkt Stunden voraus in ein Fenster von bis zu einer Stunde (am Emulator gemessen: +47 min).
   - Der genaue Alarm nutzt `setExactAndAllowWhileIdle` bis Android 11 oder wenn `canScheduleExactAlarms()` schon wahr ist. Sonst nutzt er `setWindow` mit 10 Minuten, dem kürzesten Fenster ohne das Recht.
   - Dazu kommt weiter der ungenaue `setAndAllowWhileIdle`, weil `setWindow` im Tiefschlaf (Doze) bis zum nächsten Wartungsfenster wartet.
+  - Im Tiefschlaf kommt die Erinnerung bis zu 1 Stunde nach dem Soll (am Emulator mit erzwungenem Doze gemessen: 61 Minuten bei Beginn um 08:00 und Soll 20:01), weil Android das Fenster eines ungenauen Alarms aus der Vorlaufzeit bis zu einer Stunde rechnet. Genauer ginge nur mit dem Recht für genaue Alarme.
+  - Im Akku-Sparmodus schiebt Android `setWindow` auf; die Erinnerung kommt über den ungenauen Alarm, also bis zu 1 Stunde nach dem Soll. Das Widget zählt dort mit, weil es keinen Alarm braucht (`TextClock`). `setAndAllowWhileIdle` für einen Minutentakt war keine Lösung: Android begrenzt solche Alarme im Sparmodus (rund 7 je Stunde), dann bliebe auch die Erinnerung liegen (am Emulator gemessen; ein Test hält das Widget frei davon: `test_gegen_dbg9_2712_android`).
   - Wer zuerst kommt, zeigt. Der zweite findet den Merker „gezeigt“ und zeigt nichts. Die Prüfung und das Setzen des Merkers laufen gesperrt in `Erinnerung.zeigen` (seit 20.12.2026), auch wenn im kalten Prozess zwei Fäden zugleich fertig werden.
-  - Ein Recht für genaue Alarme fragt die App nicht an.
+  - Das Recht für genaue Alarme trägt die App ein, fragt aber nie von selbst; die Person erlaubt es per Knopf in den Einstellungen.
   - Bei 0 löscht sie Alarm, Benachrichtigung und den Merker „gezeigt“ (je Zeitpunkt einmal).
   - Nach `BOOT_COMPLETED` und `MY_PACKAGE_REPLACED` plant sie einen noch nicht gezeigten Zeitpunkt von heute neu (Recht `RECEIVE_BOOT_COMPLETED`).
   - Wird das Recht für Benachrichtigungen erteilt, während die Erinnerung fällig ist, zeigt sie sie sofort.
@@ -315,7 +327,7 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
     - Danach gilt der Stand der Uhr aus der Datenbank. Bei Fehler oder überschrittener Frist zeigt sie wie bisher.
   - Öffnet die Person die App währenddessen, wartet ihr Start auf die Sperre. Nie laufen zwei Dienste an einer Datei.
   - Nach einem Sync mit neuem Stand holt die Seite die Uhr neu (`stempelAuffrischen`) und meldet 0.
-  - Neue Rechte gibt es nur `POST_NOTIFICATIONS` und `RECEIVE_BOOT_COMPLETED`. Die App fragt ab Android 13 erst, wenn eine Erinnerung ansteht, höchstens einmal je Prozess. Bei Ablehnung zeigt sie nichts.
+  - Neue Rechte gibt es nur `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED` und seit 27.12.2026 `SCHEDULE_EXACT_ALARM` (die Person erlaubt es selbst). Die App fragt ab Android 13 erst, wenn eine Erinnerung ansteht, höchstens einmal je Prozess. Bei Ablehnung zeigt sie nichts.
   - Es gibt keine neue Bibliothek. Netz gibt es nur zu den eigenen Sync-Zielen.
 - Grenzen:
   - Nach „Beenden erzwingen“ löscht Android die Alarme, bis die App wieder geöffnet wird. Android schickt danach auch kein `BOOT_COMPLETED`.
@@ -349,9 +361,17 @@ Das Extra `selbsttest` wirkt nur in Debug- und Prüfbauten (Emulator-Bau oder un
 - Verteilen: `python ../../fertige_apps.py` legt die APK nach `fertige-apps/android/`, mit Anleitung als README (Verweis aufs Wiki). Ohne Store kopierst du die signierte APK direkt auf das Handy und installierst sie.
 - Play Store (blockiert, braucht den Besitzer der App): Google-Play-Entwicklerkonto (einmalig 25 USD), App-Bundle (`./gradlew bundleRelease`), Datenschutzerklärung, Angaben zur Datensicherheit.
 - Werkzeuge: Gradle 9.9.4, Android-Plugin 9.5.3, Chaquopy 17.2.0.
-  - In der APK stecken Python 3.15.0, OpenSSL 3.5.9, SQLite 3.53.4; aus den Bibliotheken der APK gelesen.
+  - In der APK stecken Python 3.15.0 und SQLite 3.53.4 (aus den Bibliotheken der APK gelesen). OpenSSL 3.5.10 mit den zwei Korrekturen steckt in der APK (eigener Bau, unten); die laufende App meldet 3.5.10 (Emulator-Prüfung `pruef_emulator.py openssl` und `openssl-voll` am 27.12.2026 bestanden).
   - Chaquopy 17.2.0 bringt für die Reihe 3.15 die Fassung 3.15.0 mit. python.org ist bei 3.15.3.
-  - OpenSSL 3.5.10 kommt erst mit einem neuen Chaquopy-Target (geprüft 16.12.2026: keins veröffentlicht).
+  - OpenSSL 3.5.10 mit den Korrekturen für CVE-2026-120664 und CVE-2026-95690 (seit 26.12.2026): Chaquopy 17.2.0 bringt 3.5.9 mit. Beim Bau ersetzt `werkzeuge/bauen/android_openssl.py` die Bibliotheken `libssl_python.so` und `libcrypto_python.so` (`arm64-v8a` und `x86_64`) durch die eigenen. OpenSSL 3.5.11, das beide Lücken behebt, war am 26.12.2026 nicht veröffentlicht (auch nicht in github.com/beeware/cpython-android-source-deps, neuester Tag `openssl-3.5.10-0`); darum baut `werkzeuge/bauen/openssl_eigen_bauen.py android` (WSL, NDK r27c) das Rezept von beeware (Tag `openssl-3.5.10-0`) mit dem Quelltext 3.5.10 und genau den zwei Korrektur-Commits. Die Bibliothek meldet sich weiter als „OpenSSL 3.5.10“; den Beleg liefern die festen Summen im Bau.
+    - `build.gradle` ruft das Skript nach Chaquopys Aufgabe `generate<Bauart>PythonJniLibs` auf. Die Archive und die Bibliotheken darin werden gegen ihre SHA-256 geprüft, die Fehlersuch-Teile mit `llvm-strip --strip-all` aus dem NDK entfernt (wie Chaquopy).
+    - Der Bau lädt nichts. Die zwei Archive des eigenen Baus liegen in `build/openssl-android-3.5.10-korr` (Arbeitskopie oder Hauptarbeitskopie; die amtlichen in `build/openssl-android-3.5.10` bleiben als Rückweg) oder in dem Ordner, auf den `OPENSSL_ANDROID_ORT` zeigt. Fehlt die Ablage, stimmt eine Summe nicht, fehlt das NDK oder eine Bibliothek, bricht der Bau ab, nie ein stiller Rückfall auf 3.5.9.
+    - Bringt ein neues Chaquopy-Target dieselbe oder eine neuere Fassung mit, bricht der Bau ebenfalls ab: dann den Ersatz streichen (Skript, Aufruf in `build.gradle`, Baustein `openssl-android`).
+    - `libssl_chaquopy.so` und `libcrypto_chaquopy.so` sind nur Stümpfe (3,5 KB), die von den `_python`-Bibliotheken abhängen (NEEDED), und bleiben unverändert.
+    - Am Gerät prüfen (Emulator mit `adb root`): `py -3.15 werkzeuge/pruefen/pruef_emulator.py openssl [<APK>]` vergleicht die Bibliotheken, die die laufende App geladen hat (`/proc/<pid>/maps`), mit denen der APK und nennt Fassung und SHA-256.
+    - Nach jedem OpenSSL-Austausch zusätzlich (Emulator-APK mit `-Pemulator` installiert, kein `adb root` nötig): `py -3.15 werkzeuge/pruefen/pruef_emulator.py openssl-voll [<APK>]` prüft im Prozess der App PBKDF2, AES-GCM, Ed25519, Sicherung, TLS (gültig, abgelaufen, falscher Name, unbekannte CA) und Synchronisieren gegen Attrappen am Rechner (Rückgabe 0 gut, 1 Befund, 2 nicht durchführbar); der Einstieg (`src/emulator`) steckt nur in der Emulator-APK.
+    - CVE-2026-120664 und CVE-2026-95690 (beide Low) sind mit dem eigenen Bau behoben (Korrektur-Commits `7b8b7696…` und `efa1372d…` von OpenSSL, Zweig 3.5). Sobald amtliche Archive ab 3.5.11 in der Ablage liegen, ersetzen sie den eigenen Bau (ENTWICKLER, „OpenSSL der Android-App“).
+    - Gegenprobe des Baus (26.12.2026): ohne die Korrekturen gebaut ist `libssl_python.so` Byte für Byte die amtliche (SHA-256 gleich), `libcrypto_python.so` unterscheidet sich nur in Bauzeit und NDK-Pfad (zwei Zeichenketten); die exportierten Symbole des eigenen Baus sind je Bibliothek und Architektur gleich denen der amtlichen 3.5.10 (5 873 in libcrypto, 603 in libssl), alle LOAD-Abschnitte auf 16 KiB (0x4000) ausgerichtet.
   - Die 13 CVEs gegen 3.5.9 sind „Low“ und treffen keinen Weg der App (OPTIMIERUNG).
 
 ### Geprüft im Emulator (16.11.2026, Android 14, Bild `../doku/android-emulator-start.png`)
@@ -453,11 +473,12 @@ Die Handy-Fassungen zeigen dieselbe Oberfläche wie die Web-Fassung. Die Nachtr�
   - Ältere solche Einträge und alte Urlaubstage an Nicht-Werktagen zählen nicht mehr. Sie bleiben stehen und zeigen einen Hinweis („Zählt nicht: …. Bitte ändern oder leeren.“).
 - Der Schalter „Urlaub bei Elternzeit kürzen (§ 17 BEEG)“ (Einstellungen → Arbeitszeit und Regeln, ab Werk aus) kürzt nur den Erholungsurlaub. Er kürzt je vollem Monat um 1/12, auf ganze Tage aufgerundet.
 - Das Fehlerprotokoll (Einstellungen → Über die App) zeigt die letzten 50 Fehler nur dieses Geräts, ohne Zeiten, Daten, Pfade und Adressen. Die App sendet nichts.
-- Der Papierkorb nennt je Eintrag „wird am … entfernt“. Nach der Nachtsicherung verdichtet die App die Datenbank.
+- Der Papierkorb nennt je Eintrag „wird am … entfernt“. Nach jeder Sicherung im Datenordner verdichtet die App die Datenbank, wenn viel Platz frei geworden ist.
 - Die Hilfe beginnt mit „Häufige Fragen“ und hat ein Suchfeld.
 - Auf Android gibt es dazu das Widget „Stempeluhr“ und die Benachrichtigung „Gehen vergessen?“ (siehe oben).
 
 **Format der Sync-Dateien:** Ein Gerät mit älterer Version meldet „bitte aktualisieren“.
+- Seit 26.12.2026 gilt Format 14 (Jahresanspruch „nach Regel“). Nur eine Datei mit so einem Jahr trägt es, sonst bleibt es bei Format 13. Ein älteres Gerät behält seine Einträge und synchronisiert nach seinem Update wieder.
 - Seit 16.12.2026 gilt Format 13: Die laufende Stempeluhr und „Weiter“ nach einer Pause wandern mit. Bei zwei Uhren gilt das frühere Kommen.
 - Seit 09.12.2026 gilt Format 12 (wegen der Dienstbefreiung, ganzer Tag und Stunden).
 - Seit 02.12.2026 gilt Format 11 (wegen „Pause von Hand ausdrücklich 0“ je Eintrag).

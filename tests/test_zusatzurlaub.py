@@ -183,11 +183,11 @@ class Oberflaeche(Basis):
     """Oberfläche und Demo."""
 
     def test_oberflaeche_schickt_den_erholungsurlaub(self):
-        """PUT /api/urlaub bekommt den Erholungsurlaub (Feld erholung), nie den Anspruch inkl. Zusatz (sonst wächst er bei jedem Speichern)."""
+        """Das Feld Jahresanspruch zeigt den Erholungsurlaub (erholung), nie den Anspruch inkl. Zusatz (sonst wächst er bei jedem Speichern)."""
         for name in ("seiten/urlaub.js", "seiten/einstellungen_arbeitszeit.js"):
             with self.subTest(name):
                 self.assertNotIn("anspruch: u.anspruch", lesen(name))
-        self.assertIn("anspruch: u.erholung", lesen("seiten/urlaub.js"))
+        self.assertIn('stepper("u-anspruch", u.erholung,', lesen("seiten/urlaub.js"))
 
     def test_namen_wie_im_server(self):
         """Die Namen der Arten in grundlage.js sind dieselben wie konfig.ZUSATZURLAUB_ARTEN."""

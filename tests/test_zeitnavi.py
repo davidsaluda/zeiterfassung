@@ -123,15 +123,24 @@ class ZeitRegelnRechnen(unittest.TestCase):
         ]), ["2026-02-28", "2028-02-29", "2027-01-01", "2027-01-04", "2028-02-29", "2026-12-15", "2026-12-28", "2026-02-28",
              "2026-03-30", "2026-10-26"])
 
+    def test_blaettern_stoppt_an_der_jahresgrenze(self):
+        """Über 2200 und unter 1970 hinaus blättert nichts weiter (die Adresse wäre ungültig und zeigte heute)."""
+        self.assertEqual(node([
+            'zeitBlaetternDatum("tag", "2200-12-28", 1)', 'zeitBlaetternDatum("woche", "2200-12-22", 1)',
+            'zeitBlaetternDatum("monat", "2200-12-15", 1)', 'zeitBlaetternDatum("monat", "2200-11-30", 1)',
+            'zeitBlaetternDatum("tag", "1970-01-01", -1)', 'zeitBlaetternDatum("monat", "1970-01-15", -1)',
+        ]), ["2200-12-28", "2200-12-22", "2200-12-15", "2200-12-30", "1970-01-01", "1970-01-15"])
+
     def test_parameter_pruefen(self):
         h = json.dumps(HEUTE)
         faelle = [["tag", "1969-12-31"], ["tag", "99999-05-01"], ["tag", "2026-02-30"], ["monat", "2026", "13"], ["woche", "2026", "54"],
                   ["woche", "2025", "53"], ["monat", "1969", "12"], ["monat", "2201", "1"], ["woche", "2026", "0"], ["monat", "2026", "x"],
                   ["tag", "2026-11-19", "loeschen"], ["monat", "2026"], ["tag", "2027-02-29"],
-                  ["woche", "2026", "53"], ["tag", "2200-12-31"], ["tag", "1970-01-01"], ["tag", "2028-02-29"], ["monat", "2026", "12"],
+                  ["tag", "2200-12-29"], ["tag", "2200-12-31"],
+                  ["woche", "2026", "53"], ["tag", "2200-12-28"], ["tag", "1970-01-01"], ["tag", "2028-02-29"], ["monat", "2026", "12"],
                   ["woche", "2020", "53"], ["tag", "2026-11-19", "bearbeiten"]]
         aus = node([f"zeitParameter({json.dumps(t)}, {h}).gueltig" for t in faelle])
-        self.assertEqual(aus, [False] * 13 + [True] * 7)
+        self.assertEqual(aus, [False] * 15 + [True] * 7)   # 29. bis 31.12.2200 liegen in KW 1 von 2201: die Wochenabfrage des Tages kennt dieses Jahr nicht
         self.assertEqual(node([f'zeitParameter(["tag","2026-11-19","bearbeiten"], {h}).bearbeiten', f'zeitParameter(["tag","2026-11-19"], {h}).bearbeiten',
                                f'zeitParameter(["woche","2026","53"], {h})', f'zeitParameter(["monat","2026","13"], {h})']),
                          [True, False, {"gueltig": True, "bearbeiten": False, "von": "2026-12-28", "bis": "2027-01-03"},
@@ -305,7 +314,7 @@ class TagDaneben(unittest.TestCase):
         self.assertNotIn("document.querySelector(\"#e-", tagformular())
         self.assertNotIn("document.querySelectorAll(\".e-kg-feld\")", tagformular())
         self.assertIn("if (!ziel) blattZuOhneFrage();", block(tb, "  const senden = async"))   # gespeichert: das Blatt fragt nicht mehr
-        self.assertIn("if (ziel) await tagBearbeiten(datum);", block(tb, "  const senden = async"))
+        self.assertIn("if (ziel && location.hash === seite) await tagBearbeiten(datum);", block(tb, "  const senden = async"))
         self.assertIn("ziel.oninput = () => { ziel.dataset.geaendert = 1; };", tb)
         self.assertIn("zeitDatum = datum; zeitMarkieren();", block(tb, "  function zeigenIn("))       # auch „Heute eintragen“: Spalte und gemeinsames Datum gleich, sonst kippt sie beim Neuzeichnen zurück
         self.assertIn('$("#e-zu").onclick = async () => { if (!ziel) blattZu(); else if (await zeitVerwerfenOk()) await tagBearbeiten(datum); };', tb)   # Spalte: nach Rückfrage gespeicherter Stand (Auftrag 05.12.2026)

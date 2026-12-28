@@ -5,6 +5,7 @@ Python läuft dort als WebAssembly (Pyodide) auf dem Gerät. Ports und Netz gibt
 weiter, und der unveränderte Dienst der App (server.Handler) beantwortet sie aus dem Arbeitsspeicher. Es ist derselbe Weg wie in allen anderen
 Fassungen, nur ohne Anschluss dazwischen. Diese Datei läuft auch unter normalem Python (tests/test_browser.py)."""
 import io
+import json
 import os
 import re
 
@@ -12,6 +13,8 @@ METHODEN = ("GET", "PUT", "POST", "DELETE")
 SICHER = re.compile(r"[\x21-\x7e]*")                       # sichtbare ASCII-Zeichen ohne Leerzeichen: nichts, was eine Kopfzeile beenden könnte
 SICHER_MIT_LEER = re.compile(r"[\x20-\x7e\xa0-\u2027\u202a-\uffff]*")   # Cookie und Inhaltsart dürfen Leerzeichen und Umlaute enthalten, aber keine Steuerzeichen (auch keine C1-Zeichen und Zeilentrenner U+2028/2029)
 ZIEL_ORDNER = "verschluesselt"                             # hier liegen die verschlüsselten Sicherungen, bis die Person sie als Datei speichert
+# Diese Adressen sprechen mit den Speicherorten, also mit GitHub, sobald es eingetragen ist; Konflikt entscheiden, Name oder Schalter bleiben sofort.
+GITHUB_ROUTEN = ("/api/abgleich/jetzt", "/api/abgleich/passwort", "/api/abgleich/koppeln", "/api/abgleich/koppeln/annehmen", "/api/abgleich/entfernen", "/api/werkseinstellungen")
 _zustand = {}
 
 
@@ -57,7 +60,7 @@ def starten(daten: str, plattform: str = "browser") -> None:
     os.environ["HO_GERAET"] = geraet_im_browser()            # Gerät grob für die Liste der Geräte beim Synchronisieren (sync.eigenes_modell)
     handler, db = server.handler_erstellen(daten)
     server.tagessicherung(db, daten)
-    _zustand.update(handler=handler, db=db)
+    _zustand.update(handler=handler, db=db, daten=daten)
 
 
 def geraet_im_browser() -> str:
@@ -74,6 +77,29 @@ def geraet_im_browser() -> str:
 def beenden() -> None:
     """Vergisst Dienst und Datenbank (für Tests)."""
     _zustand.clear()
+
+
+def github_noetig(methode: str, pfad: str, koerper: bytes = b"") -> bool:
+    """Spricht diese Anfrage mit GitHub? Dann prüft kern.js vorab (asynchron), ob GitHub antwortet. Ja nur für die Adressen in
+    GITHUB_ROUTEN mit eingetragenem GitHub-Ziel, oder wenn die Anfrage eins einträgt (PUT mit „github“-Angabe);
+    sonst nie, damit ohne GitHub keine Verbindung entsteht. Liest nur geraet.json, nichts im Netz."""
+    if "daten" not in _zustand:
+        return False
+    if methode == "PUT" and pfad == "/api/abgleich":
+        return _verbindet_github(koerper)
+    if methode != "POST" or pfad not in GITHUB_ROUTEN:
+        return False
+    from daten import sicherung
+    g = sicherung.geraet_lesen(_zustand["daten"])
+    return bool(g["github_repo"] and g["github_token"])
+
+
+def _verbindet_github(koerper: bytes) -> bool:
+    """Trägt der Körper (JSON) ein neues GitHub-Ziel ein? Unlesbares gilt als nein, die Route selbst lehnt es ab."""
+    try:
+        return isinstance(json.loads(koerper).get("github"), dict)
+    except (ValueError, AttributeError):
+        return False
 
 
 def anfrage(methode: str, pfad: str, typ: str = "", cookie: str = "", koerper: bytes = b""):

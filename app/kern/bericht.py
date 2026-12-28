@@ -255,7 +255,7 @@ def buero_rate(db, zeitraum="jahr"):
 
 @dataclass
 class RestWoche:
-    """Eine Kalenderwoche mit noch geplanten Soll-Tagen. rest: Tagessoll (Minuten) je Rest-Tag; n_rest: Arbeitstage je Woche je Rest-Tag;
+    """Eine Kalenderwoche mit noch geplanten Soll-Tagen. rest: geplante Minuten je Rest-Tag (_rest_min); n_rest: Arbeitstage je Woche je Rest-Tag;
     n: Arbeitstage je Woche für jeden Soll-Tag der Woche im Zeitraum ohne Abwesenheit (auch vergangene und schon gearbeitete);
     schon: Büro-Tage dieser Woche im Zeitraum, die schon eingetragen sind."""
     rest: list
@@ -274,14 +274,25 @@ class RestWoche:
         return self.dst_tage(r) * sum(self.rest) / len(self.rest)
 
 
+def _rest_min(d: date, t, abschnitte) -> int:
+    """Noch geplante Minuten eines Rest-Tags: Tagessoll minus stundenweise Dienstbefreiung, wie geplant_min in summe (t: Eintrag oder None)."""
+    return max(0, regeln.tagessoll_min(d, abschnitte) - (t.befreit if t else 0))
+
+
+def _ganz_weg(d: date, t, abschnitte) -> bool:
+    """Ist der Soll-Tag d ohne Arbeit eingetragen: ganztägige Abwesenheit oder ohne Zeit und ganz mit stundenweiser Dienstbefreiung gefüllt?"""
+    return bool(t) and (t.art in regeln.ABWESEND or not (t.ho or t.dst or _rest_min(d, t, abschnitte)))
+
+
 def _rest_wochen(tage, eigene, abschnitte, von, bis, heute) -> list:
     """Kalenderwochen (RestWoche) mit noch nicht gearbeiteten Soll-Tagen ab heute bis „bis“ (Teilzeit, Feiertage, Fasching beachtet);
-    Urlaub, Krank und andere Abwesenheiten, „Krank im Dienst“ sowie Tage mit Zeiteintrag sind keine Rest-Tage (dieselben Tage wie geplant_min in summe)."""
+    Urlaub, Krank und andere Abwesenheiten, „Krank im Dienst“ sowie Tage mit Zeiteintrag oder ganz mit stundenweiser
+    Dienstbefreiung gefüllte sind keine Rest-Tage (dieselben Tage wie geplant_min in summe)."""
     im = {t.datum: t for t in tage}
     je_woche = {}
     for d in regeln.tage_im_zeitraum(max(heute, von), bis):
         t = im.get(d)
-        if regeln.ist_soll_tag(d, eigene, abschnitte) and not (t and (t.art in regeln.ABWESEND or t.art == regeln.KRANK_IM_DIENST or t.ho or t.dst)):
+        if regeln.ist_soll_tag(d, eigene, abschnitte) and not (t and (_ganz_weg(d, t, abschnitte) or t.art == regeln.KRANK_IM_DIENST or t.ho or t.dst)):
             je_woche.setdefault(d.isocalendar()[:2], []).append(d)
     return [_rest_woche(kw, rest, im, eigene, abschnitte, von, bis) for kw, rest in je_woche.items()]
 
@@ -290,9 +301,9 @@ def _rest_woche(kw, rest, im, eigene, abschnitte, von, bis) -> RestWoche:
     """Eine Woche der Restzeit: ihre Soll-Tage im Zeitraum ohne Abwesenheit (für das Wochenziel) und die schon eingetragenen Büro-Tage.
     Tage der Woche außerhalb von von bis (Nachbarmonat, Nachbarjahr) zählen nicht."""
     woche = [d for d in (date.fromisocalendar(*kw, n) for n in range(1, 8)) if von <= d <= bis and regeln.ist_soll_tag(d, eigene, abschnitte)]
-    da = [d for d in woche if not (im.get(d) and im[d].art in regeln.ABWESEND)]
+    da = [d for d in woche if not _ganz_weg(d, im.get(d), abschnitte)]
     schon = sum(1 for d in woche if im.get(d) and im[d].dst > 0)
-    return RestWoche([regeln.tagessoll_min(d, abschnitte) for d in rest], [regeln.arbeitstage_je_woche(d, abschnitte) for d in rest],
+    return RestWoche([_rest_min(d, im.get(d), abschnitte) for d in rest], [regeln.arbeitstage_je_woche(d, abschnitte) for d in rest],
                      [regeln.arbeitstage_je_woche(d, abschnitte) for d in da], schon)
 
 
@@ -532,24 +543,24 @@ def _uebertrag(db, j: int):
     """Resturlaub aus dem Vorjahr: (Wert, automatisch berechneter Wert, von Hand festgelegt?).
     Automatisch = Rest des Vorjahres (Anspruch + dessen Übertrag - nach der Frist weggefallener Übertrag (_frist) - genommen), nie unter 0; ab dem ersten Jahr mit Einträgen gerechnet,
     mit Startwerten ab dem Jahr von „ab“ (R6: davor zählt nichts, dort zählt der Start-Urlaub als genommen).
-    Die Reste der Vorjahre sind je Datenstand gemerkt: sonst rechnet jede Abfrage alle Jahre ab dem ersten neu durch."""
+    Die Reste der Vorjahre sind je Datenstand, Regelstand und Tag gemerkt (im laufenden Jahr gilt die Regel von heute, konfig.fuer_jahr): sonst rechnet jede Abfrage alle Jahre ab dem ersten neu durch."""
     alle = db.tage_alle()
     sw = db.startwerte_lesen()
     erstes = sw.ab.year if sw else (alle[0].datum.year if alle else j)
-    hand = db.jahr_einstellung(j)["uebertrag"]
+    hand, regelstand = db.jahr_einstellung(j)["uebertrag"], (konfig.regelstand_nr(), date.today())
     if j <= erstes:
         return (0.0 if hand is None else hand), 0.0, hand is not None
     with db.lock, _UEBERTRAG_SCHLOSS:                     # Reihenfolge wie woche._summe: erst die Datenbank, dann der Merker (keine Verklemmung)
         m = db.__dict__.get("_reste")
-        if m is None or m["gen"] != db.gen or m["rev"] != konfig.regelstand_nr():
+        if m is None or m["gen"] != db.gen or m["regelstand"] != regelstand:
             # Startwerte kommen über den Sync auch ohne „geändert ab“: ändern sie sich, gilt kein gemerkter Rest mehr
             # „Resturlaub behalten“ ist eine Einstellung ohne Tagesbezug (geaendert_seit meldet sie nicht): ändert sie sich, alles neu
             behalten = db.meta_mit(RESTURLAUB_BEHALTEN.format(""))
-            weiter = m and m["rev"] == konfig.regelstand_nr() and m["erstes"] == erstes and m["startwerte"] == sw and m["behalten"] == behalten
+            weiter = m and m["regelstand"] == regelstand and m["erstes"] == erstes and m["startwerte"] == sw and m["behalten"] == behalten
             seit = db.geaendert_seit(m["gen"]) if weiter else ALLES
             gueltig = {y: r for y, r in m["rest"].items() if y < seit.year} if seit.year > erstes else {}     # Reste der Jahre vor der Änderung bleiben
             naechstes = erstes + len(gueltig)
-            m = db.__dict__["_reste"] = {"gen": db.gen, "rev": konfig.regelstand_nr(), "erstes": erstes, "startwerte": sw, "behalten": behalten,
+            m = db.__dict__["_reste"] = {"gen": db.gen, "regelstand": regelstand, "erstes": erstes, "startwerte": sw, "behalten": behalten,
                                          "rest": gueltig, "eingang": gueltig[naechstes - 1] if gueltig else 0.0, "naechstes": naechstes}
         while m["naechstes"] < j:                        # Rest am Ende jedes Jahres bis zum Vorjahr von j
             y = m["naechstes"]
@@ -568,7 +579,7 @@ def zusatzurlaub(db, j: int) -> int:
 
 
 def erholung(db, j: int) -> float:
-    """Erholungsurlaub des Jahres j zum Rechnen: der gespeicherte Anspruch (db.jahr_einstellung), mit der Regel elternzeit_kuerzen um 1/12 je
+    """Erholungsurlaub des Jahres j zum Rechnen: der Anspruch (db.jahr_einstellung), mit der Regel elternzeit_kuerzen um 1/12 je
     vollem Monat Elternzeit gekürzt (ur.erholung_gekuerzt). Gespeichert wird nie der gekürzte Wert, sonst kürzte jedes Speichern noch einmal."""
     return ur.erholung_im_jahr(db.jahr_einstellung(j)["anspruch"], j, db.abschnitte())
 
@@ -659,7 +670,7 @@ def familientage_aktiv(db, j: int) -> bool:
 
 
 def urlaub_stand(db, j: int) -> dict:
-    """Stand des Urlaubs eines Jahres: Anspruch (inkl. Zusatzurlaub; erholung = gespeicherter Erholungsurlaub, zusatzurlaub = davon Zusatz, elternzeit_kuerzung = Kürzung wegen Elternzeit, schon abgezogen), Übertrag, genommen, Rest (nach der Frist ohne den weggefallenen Übertrag; heute = date.today()), Frist des Übertrags
+    """Stand des Urlaubs eines Jahres: Anspruch (inkl. Zusatzurlaub; erholung = Erholungsurlaub ungekürzt, anspruch_hand = von der Person eingetragen statt nach Regel, anspruch_regel = Wert der Regel, zusatzurlaub = davon Zusatz, elternzeit_kuerzung = Kürzung wegen Elternzeit, schon abgezogen), Übertrag, genommen, Rest (nach der Frist ohne den weggefallenen Übertrag; heute = date.today()), Frist des Übertrags
     (frist ISO oder "", frist_vorbei, frist_offen, frist_angespart, frist_verfallen, frist_sicher, frist_ansparen, resturlaub_behalten, behalten_moeglich; Regeln dienstverhaeltnis, resturlaub_frist, resturlaub_ansparen am 01.01.), Gleittage, Familientage, angesparte Konten und Monatsverlauf,
     dazu die Zähler Sonderurlaub, Dienstbefreiung (ganze Tage, stundenweise Minuten und Tage; ohne Limit) und Kind krank mit Jahreslimit, Rest und Dienstverhältnis des Jahres (R5, N5; beide ziehen nichts vom Urlaub ab). Mit Startwerten (R6) zählen
     Start-Urlaub, -Gleittage und -Kind krank im Jahr von ab mit (Felder *_start); im Verlauf zieht der Monat von ab den Start-Urlaub ab.
@@ -689,7 +700,7 @@ def urlaub_stand(db, j: int) -> dict:
         rest -= sm["urlaub"] + start + (weg if vorbei and fr["frist"].month == m else 0)
         verlauf.append({"monat": MONATE[m - 1], "genommen": sm["urlaub"], "angespart": sm["angespart"], "gleittage": sm["gleittage"], "rest_nach": rest,
                         "start": start, "vor_beginn": _vor_beginn(date(j, m, calendar.monthrange(j, m)[1]), ab)})
-    return {"jahr": j, "anspruch": anspruch, "erholung": ein["anspruch"], "zusatzurlaub": zusatz, "elternzeit_kuerzung": ein["anspruch"] - gekuerzt,
+    return {"jahr": j, "anspruch": anspruch, "erholung": ein["anspruch"], "anspruch_hand": db.eigener_anspruch(j) is not None, "anspruch_regel": db.anspruch_regel(j), "zusatzurlaub": zusatz, "elternzeit_kuerzung": ein["anspruch"] - gekuerzt,
             "genommen": s["urlaub"], "uebertrag": uebertrag, "uebertrag_auto": uebertrag_auto, "uebertrag_hand": uebertrag_hand,
             "rest": ur.erholung_rest(anspruch + uebertrag - weg, s["urlaub"]),
             "frist": fr["frist"].isoformat() if fr["frist"] else "", "frist_vorbei": vorbei, "frist_offen": fr["offen"], "frist_angespart": fr["angespart"],
@@ -972,7 +983,7 @@ ATTEST_TEILWEISE = "teilweise mit Attest ({mit} von {alle} Tagen)"
 def _attest(im, tage) -> dict:
     """Attest-Angaben eines Krank-Zeitraums: mit, ohne oder teilweise (n von m Tagen) und die Abgabe-Daten.
     Eingaben: Einträge nach Datum, gezählte Kranktage des Zeitraums (alle in im). Rückgabe: attest_tage, attest_text, attest_datum (TT.MM.JJJJ, mit Komma). Keine Fehler."""
-    mit = [d for d in tage if im[d].art == regeln.KRANK_ATTEST or im[d].attest]
+    mit = [d for d in tage if regeln.mit_attest(im[d])]
     daten = sorted({im[d].attest for d in tage if im[d].attest})
     text = ATTEST_MIT if mit and len(mit) == len(tage) else (ATTEST_TEILWEISE.format(mit=len(mit), alle=len(tage)) if mit else ATTEST_OHNE)
     return {"attest_tage": len(mit), "attest_text": text, "attest_datum": ", ".join(de(date.fromisoformat(x)) for x in daten)}

@@ -1,6 +1,6 @@
 # Zeiterfassung als Windows-App (portabel) mit Synchronisieren zum Handy
 
-Version 20261224.1434 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
+Version 20261228.0540 (seit 22.11.2026 ein Ordner mit `Zeiterfassung.exe`, weitergegeben als Zip). Entwurf mit Empfehlung, Alternativen und Begründung. Das Synchronisieren ist im Code fertig und getestet
 (`app/daten/sync.py`, `tests/test_sync.py`). Die portable Fassung für Windows ist gebaut und geprüft, siehe „Bauen und Stand“ unten.
 
 ## Ziel
@@ -92,7 +92,7 @@ Zeiterfassung\Zeiterfassung.exe   Starter; im selben Ordner liegt _internal\ (Py
   - Notweg: **Rechtsklick auf die Zip > Eigenschaften > Zulassen** vor dem Entpacken.
   - Das App-Fenster braucht diese Entfernung. Ohne sie öffnet sich der Browser.
 - `fenster` ist das Browser-Profil des App-Fensters (rund 30 MB, merkt sich Design und Farbe). Es darf jederzeit gelöscht werden.
-- Sicherung im Datenordner (`sicherung/`): Beim Start und nach jeder Nachtsicherung spielt die App die jüngste Sicherung zur Probe in eine Wegwerf-Datenbank ein; das Ergebnis steht unter *Sicherung* als „Letzte Probe der Sicherung“, eine gescheiterte Probe auch in „Zu tun“.
+- Sicherung im Datenordner (`sicherung/`): Die Windows-App legt sie beim Start an, wenn die von heute fehlt, und am neuen Tag, wenn sie über Mitternacht offen bleibt (seit 27.12.2026; ein Schloss verhindert zwei Kopien zugleich). Beim Start und nach jeder Sicherung spielt die App die jüngste Sicherung zur Probe in eine Wegwerf-Datenbank ein; das Ergebnis steht unter *Sicherung* als „Letzte Probe der Sicherung“, eine gescheiterte Probe auch in „Zu tun“.
 - Umzug auf einen anderen Rechner: in der App „Sicherung herunterladen“ und auf dem neuen Rechner „Wiederherstellen“ (oder den Datenordner kopieren).
 - `geraet.json` enthält die Kennung des Geräts und, wenn ein Passwort gesetzt ist, den daraus abgeleiteten Schlüssel für das Synchronisieren. Wer den Ordner weitergibt, gibt damit auch den Zugang zu den Sync-Dateien weiter.
 
@@ -171,24 +171,25 @@ Mit synchronisiert werden auch die eigenen Profile und weitere Einstellungen. Da
 - seit 01.12.2026 Sync-Format 10: die ignorierten Befunde von „Daten prüfen“,
 - seit 02.12.2026 Sync-Format 11: „Pause von Hand ausdrücklich 0“ je Eintrag,
 - seit 09.12.2026 Sync-Format 12: die Dienstbefreiung als ganzer Tag und in Stunden (Dateien bis Format 11 ohne das Feld gelten weiter, befreit 0),
-- seit 16.12.2026 Sync-Format 13: die laufende Stempeluhr samt „Weiter“ nach einer Pause. Liefen auf zwei Geräten Uhren, gilt das frühere Kommen. Die andere nennen „Daten prüfen“ und „Zu tun“. Im selben Format wandern auch „Später“ und „Nicht mehr zeigen“ der Kachel „Zu tun“ mit (vorher nur je Gerät).
+- seit 16.12.2026 Sync-Format 13: die laufende Stempeluhr samt „Weiter“ nach einer Pause. Liefen auf zwei Geräten Uhren, gilt das frühere Kommen. Die andere nennen „Daten prüfen“ und „Zu tun“. Im selben Format wandern auch „Später“ und „Nicht mehr zeigen“ der Kachel „Zu tun“ mit (vorher nur je Gerät),
+- seit 26.12.2026 Sync-Format 14: der Jahresanspruch „nach Regel“. Nur eine Datei mit so einem Jahr trägt die 14. Dann synchronisieren ältere Versionen erst nach ihrem Update wieder, ihre Einträge bleiben erhalten.
 
 Ein Gerät mit älterer Version meldet „bitte aktualisieren“. Nicht synchronisiert werden die Anordnung des Live-Stands, das Aussehen (Design, Farbe) und das Ausblenden von Profilen. Sie gelten je Gerät.
 
 1. Jeder Eintrag trägt die Zeit der letzten Änderung (Weltzeit), das Gerät und eine **Fassung**: je Gerät ein Zähler, der bei jeder Änderung auf diesem Gerät um eins steigt (Tabelle `stand` in der Datenbank).
 2. Kennt ein Eintrag alle Änderungen des anderen (seine Zähler sind überall mindestens so hoch), ist er die spätere Änderung und **gewinnt**. Das gilt auch, wenn die Uhr eines Geräts falsch geht.
-3. Haben zwei Geräte denselben Eintrag geändert, ohne die Änderung des anderen zu kennen, ist das ein **Konflikt**. Der eigene Eintrag bleibt, der fremde steht in der Liste „Konflikte“. Die Person wählt „Dieses Gerät“ oder „Anderes Gerät“. Die Uhrzeit dient nur als Vorschlag („neuer“). Die App überschreibt nichts still.
+3. Haben zwei Geräte denselben Eintrag geändert, ohne die Änderung des anderen zu kennen, ist das ein **Konflikt**. Der eigene Eintrag bleibt, der fremde steht in der Liste „Konflikte“. Die Person wählt „Dieses Gerät“ oder „Anderes Gerät“. Die Uhrzeit dient nur als Vorschlag („neuer“). Die App überschreibt nichts still. Ein Tag und seine einzelnen Einträge (Kommen und Gehen) gehören zusammen: Steht der Tag im Konflikt und sind die Einträge verschieden, warten auch sie, und eine Wahl gilt für beides.
 4. Gleicher Inhalt auf beiden Seiten ist nie ein Konflikt.
 5. **Löschen** ist eine Änderung: Der Eintrag verschwindet, sein Vermerk bleibt als Markierung. So kommt ein gelöschter Tag nicht vom anderen Gerät zurück.
 6. Eine Entscheidung ist selbst eine neue Änderung, die beide alten Fassungen kennt. Sie setzt sich beim nächsten Synchronisieren auf allen Geräten durch.
 7. Einträge aus der Zeit vor dem Synchronisieren haben keinen Vermerk. Sind sie auf zwei Geräten gleich, passiert nichts. Sind sie verschieden, fragt die App.
 8. Übertragen werden nur Eingaben. Quote, Urlaubskonten und Gleitzeit rechnet jedes Gerät nach dem Synchronisieren neu.
 9. Alles aus der Datei eines anderen Geräts prüft die App wie eine Eingabe über die Oberfläche (Datum 1970 bis 2200, bekannte Arten, Grenzen, keine Steuerzeichen). Eine ungültige Datei verwirft sie ganz.
+10. Wer eine ältere Sicherung einspielt, macht ihren Stand zum neuesten: Er gilt nach dem nächsten Synchronisieren auf allen Geräten. Hat ein anderes Gerät inzwischen etwas geändert, das dieses Gerät noch nicht kannte, ist das ein Konflikt (Regel 3).
 
 **Warum Zähler je Gerät und nicht nur die Uhrzeit:** „Die neuere Uhrzeit gewinnt“ überschreibt still, sobald zwei Geräte denselben Tag ändern oder eine Uhr falsch geht. Mit den Zählern erkennt die App sicher, ob eine Änderung die andere kannte. Das funktioniert auch mit drei und mehr Geräten.
 
 ### Bekannte Grenzen
-- Wer nach einem Synchronisieren eine ältere Sicherung einspielt, bekommt beim nächsten Synchronisieren die späteren Änderungen der anderen Geräte wieder. Wer zurück will, spielt die Sicherung ein und entscheidet danach auf den anderen Geräten.
 - Abschnitte (Teilzeit, Elternzeit) gelten als ein Eintrag. Ändern zwei Geräte verschiedene Abschnitte gleichzeitig, ist das ein Konflikt über die ganze Liste.
 - Je Eintrag merkt sich die App einen offenen Konflikt (den zuletzt gesehenen). Ein weiterer mit einem dritten Gerät erscheint nach der Entscheidung beim nächsten Synchronisieren.
 - Die Sync-Datei enthält immer den ganzen Stand. Bei den Datenmengen dieser App (einige tausend Tage) sind das wenige hundert Kilobyte.
@@ -218,7 +219,7 @@ Seit 29.11.2026 (Debugging):
 - In einem Elternzeit-Abschnitt (0 Std.) lässt sich kein Urlaub mehr eintragen. Ältere solche Einträge und alte Urlaubstage an Nicht-Werktagen zählen nicht mehr. Sie bleiben stehen und zeigen einen Hinweis („Zählt nicht: …. Bitte ändern oder leeren.“).
 - Der Schalter „Urlaub bei Elternzeit kürzen (§ 17 BEEG)“ (*Einstellungen → Arbeitszeit und Regeln*, ab Werk aus) kürzt nur den Erholungsurlaub, je vollem Monat um 1/12, auf ganze Tage aufgerundet.
 - Das Fehlerprotokoll (*Einstellungen → Über die App*) zeigt die letzten 50 Fehler nur dieses Geräts, ohne Zeiten, Daten, Pfade und Adressen. Die App sendet nichts.
-- Der Papierkorb nennt je Eintrag „wird am … entfernt“. Nach der Nachtsicherung verdichtet die App die Datenbank.
+- Der Papierkorb nennt je Eintrag „wird am … entfernt“. Nach jeder Sicherung im Datenordner verdichtet die App die Datenbank, wenn viel Platz frei geworden ist.
 - Die Hilfe beginnt mit „Häufige Fragen“ und hat ein Suchfeld.
 - Am Rechner öffnen K, G und P die Stempeluhr für Kommen, Gehen und Pause. Nach einer Pause heißt es Weiter, gebucht wird mit Enter. ? zeigt die Kürzel (abschaltbar unter *Einstellungen → Aussehen*). Die Stempel-Taste macht in einer Pause von heute „Weiter“.
 
@@ -251,7 +252,7 @@ py -3.15 werkzeuge/bauen/desktop_bauen.py    # Ergebnis: dist/Zeiterfassung/ mit
 ```
 SQLite (seit 23.11.2026): Statt der `sqlite3.dll` von Python kommt die DLL von sqlite.org in fester Fassung ins Paket (`SQLITE`, `SQLITE_ARCHIV`, `SQLITE_SHA3` in `desktop_bauen.py`).
 
-OpenSSL (seit 06.12.2026): Statt `libssl-3.dll` und `libcrypto-3.dll` von Python (3.5.9 in Python 3.15.2) kommen sie in fester Fassung 3.5.10 aus github.com/python/cpython-bin-deps ins Paket (`OPENSSL`, `OPENSSL_QUELLE`, `OPENSSL_DLLS` in `desktop_bauen.py`). Der Bau lädt sie nicht, sondern nimmt sie aus der Ablage `build/openssl-<Fassung>` (diese Arbeitskopie, sonst die Hauptarbeitskopie; `OPENSSL_ORT` übersteuert) und prüft ihre SHA-256 vor und nach dem Bau. Wie man anhebt: ENTWICKLER „Abhängigkeiten aktualisieren“.
+OpenSSL (seit 06.12.2026, eigener Bau seit 26.12.2026): Statt `libssl-3.dll` und `libcrypto-3.dll` von Python (3.5.9 in Python 3.15.2) kommen sie in fester Fassung ins Paket (`OPENSSL`, `OPENSSL_QUELLE`, `OPENSSL_DLLS` in `desktop_bauen.py`): OpenSSL 3.5.10 mit den zwei Korrekturen für CVE-2026-120664 und CVE-2026-95690, die erst 3.5.11 enthält (am 26.12.2026 nicht veröffentlicht, auch nicht in github.com/python/cpython-bin-deps), selbst gebaut mit `werkzeuge/bauen/openssl_eigen_bauen.py windows` (gleiche Einstellungen wie die DLLs dort). Der Bau lädt sie nicht, sondern nimmt sie aus der Ablage `build/openssl-<Fassung>-korr` (diese Arbeitskopie, sonst die Hauptarbeitskopie; `OPENSSL_ORT` übersteuert) und prüft ihre SHA-256 vor und nach dem Bau. Die DLLs tragen keine Authenticode-Signatur mehr (vorher die der Python Software Foundation). Wie man anhebt: ENTWICKLER „Abhängigkeiten aktualisieren“.
 Der erste Bau lädt das Archiv nach `build/sqlite-<Fassung>/`, danach baut er ohne Netz. Jeder Bau prüft die SHA3-256-Summe von sqlite.org und bricht bei Abweichung ab; nach dem Bau zeigt er die Fassung der DLL im Paket und bricht ab, wenn sie nicht stimmt.
 Geprüft am 16.11.2026 unter Windows 11 mit der gebauten Fassung aus einem kopierten Ordner:
 

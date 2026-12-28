@@ -108,6 +108,30 @@ export const DEMO_ZEIT = [
     if (k.scrollHeight > k.clientHeight + 1 || k.scrollWidth > k.clientWidth + 1) throw new Error("Text des Knopfs abgeschnitten");
     const r = document.createRange(); r.selectNodeContents(k); const zeilen = new Set([...r.getClientRects()].map(x => Math.round(x.top))).size;
     if (zeilen > 1) throw new Error("Knopf zum nächsten fehlenden Tag bricht um: " + zeilen + " Zeilen");`],
+  // Durchgang 9 (26.12.2026): Mit der dritten Fußzeile „Speichern und weiter“ ist der feste Fuß höher als die Schätzung im CSS; ein fokussiertes Feld muss ganz über dem Fuß
+  // und unter dem Kopf liegen (Rollrand folgt der gemessenen Höhe, blatt.js blattRandMerken)
+  ["tag/nachtrag-notiz-fokus", "tag", `const h = zeitHeuteIso(), t = n => datumZuIso(new Date(Date.parse(h) - n * 864e5)), liste = [t(9), t(8), t(7)];
+    nachtragTage = liste; location.hash = "#/tag/" + liste[0] + "/bearbeiten"; await __ruhig();
+    const n = document.querySelector("#blatt.auf #e-notiz"); if (!n || !document.querySelector("#blatt.auf #e-weiter")) throw new Error("Blatt mit „Speichern und weiter“ fehlt");
+    n.focus(); await __ruhig(); await new Promise(r => setTimeout(r, 600));
+    const f = document.querySelector("#blatt .blatt-fuss").getBoundingClientRect(), k = document.querySelector("#blatt .blatt-kopf").getBoundingClientRect(), b = n.getBoundingClientRect();
+    if (b.bottom > f.top + 0.5 || b.top < k.bottom - 0.5) throw new Error("Notiz liegt hinter Kopf oder Fuß: " + [k.bottom, b.top, b.bottom, f.top].map(Math.round));`, {nur: "handy"}],
+  // Durchgang 9, Nacharbeit: Meldet der Sync bei offenem Tag-Blatt einen neuen Stand, steht der Satz im Statusbereich (role=status) unter dem Kopf, im Blatt und nicht hinter Kopf oder Fuß
+  ["tag/blatt-neuer-stand", "tag", `location.hash = "#/tag/" + zeitHeuteIso() + "/bearbeiten"; await __ruhig();
+    const bereich = document.querySelector("#blatt.auf .blatt-stand"); if (!bereich || bereich.textContent) throw new Error("leerer Statusbereich fehlt im Blatt");
+    neuerStandHinweis(); await __ruhig();
+    if (!/Neuer Stand/.test(bereich.textContent)) throw new Error("Hinweis fehlt: " + bereich.textContent);
+    const r = bereich.getBoundingClientRect(), k = document.querySelector("#blatt .blatt-kopf").getBoundingClientRect(), f = document.querySelector("#blatt .blatt-fuss").getBoundingClientRect();
+    if (r.top < k.bottom - 0.5 || r.bottom > f.top + 0.5 || bereich.scrollWidth > bereich.clientWidth + 1) throw new Error("Hinweis liegt hinter Kopf oder Fuß oder ist abgeschnitten: " + [k.bottom, r.top, r.bottom, f.top].map(Math.round));`, {nur: "handy"}],
+  // Durchgang 10: Hat sich der Tag seit dem Öffnen des Blatts geändert (Sync, anderes Fenster), fragt Speichern erst nach (PUT /tag mit „stand“, 409): Rückfrage mit zwei Knöpfen, ganz im Bild
+  ["tag/blatt-aenderung-rueckfrage", "tag", `location.hash = "#/tag/" + zeitHeuteIso() + "/bearbeiten"; await __ruhig();
+    const ho = document.querySelector("#blatt.auf #e-ho"); if (!ho) throw new Error("Tag-Blatt fehlt");
+    ho.value = "2:00"; ho.dispatchEvent(new Event("input", {bubbles: true}));
+    await api("PUT", "/tag", {datum: zeitHeuteIso(), ho: "6:00", dst: ""});
+    document.querySelector("#e-ok").click(); await __ruhig(); await new Promise(r => setTimeout(r, 400)); await __ruhig();
+    if (!document.querySelector("#blatt.auf #frage-ja")) throw new Error("Rückfrage fehlt");
+    const ja = document.querySelector("#frage-ja").getBoundingClientRect(), nein = document.querySelector("#frage-nein").getBoundingClientRect();
+    if (ja.height < 44 || nein.height < 44 || ja.bottom > innerHeight || nein.bottom > innerHeight) throw new Error("Knöpfe der Rückfrage zu klein oder außerhalb: " + [ja.height, nein.height, ja.bottom, nein.bottom, innerHeight].map(Math.round));`, {nur: "handy"}],
   // Fund 6 (16.12.2026): ‹ › im Kopf des Blatts (44 px, Name mit Zieldatum) öffnen ohne Änderung sofort den Folgetag; die fehlenden Tage holt das Blatt
   // selbst vom Dienst (GET /zutun/fehlend, hier vorgetäuscht), auch ohne Weg über „Zu tun“; mit Eingabe fragt ‹ erst, „Weiter bearbeiten“ behält die Eingabe
   ["tag/blatt-blaettern", "tag", `const h = zeitHeuteIso(), t = n => datumZuIso(new Date(Date.parse(h) - n * 864e5)), morgen = t(-1);
@@ -355,10 +379,10 @@ export const DEMO_BLATT = [
   ["tag/blatt-vorlage-gerollt", "tag", `${FORMULAR} const inh = document.querySelector("#blatt.auf #blatt-inh");
     if (!inh?.querySelector(".blatt-kopf>h3") || !inh.querySelector(".blatt-kopf .blatt-x[aria-label]")) throw new Error("Kopf mit Titel und X fehlt");
     const fuss = inh.querySelector(".blatt-fuss"); if (!fuss?.querySelector("#e-ok")) throw new Error("fester Fuß mit Speichern fehlt");
-    const r = inh.getBoundingClientRect();
+    const r = inh.getBoundingClientRect();      // bis 400 px Fensterhöhe rollen Kopf und Fuß gewollt mit (grundlage.css)
     for (const stand of [0, inh.scrollHeight / 2, inh.scrollHeight]) {      // oben, mitten im Bildlauf und am Ende: Kopf und Fuß ganz im sichtbaren Blatt
       inh.scrollTop = stand; await __ruhig();
-      for (const e of [inh.querySelector(".blatt-kopf"), fuss]) { const b = e.getBoundingClientRect(); if (b.top < r.top - 1 || b.bottom > r.bottom + 1) throw new Error(e.className + " nicht im Blatt bei " + stand); }
+      if (innerHeight > 400) for (const e of [inh.querySelector(".blatt-kopf"), fuss]) { const b = e.getBoundingClientRect(); if (b.top < r.top - 1 || b.bottom > r.bottom + 1) throw new Error(e.className + " nicht im Blatt bei " + stand); }
     }`, {nur: "handy"}],
   // Das X schließt wie Esc: ohne Eingaben sofort, mit Eingaben erst nach der Rückfrage (blattWache)
   ["tag/blatt-x-fragt", "tag", `${FORMULAR} __f("#blatt-inh #e-notiz", "Noch nicht gespeichert"); document.querySelector("#blatt.auf .blatt-x").click(); await __ruhig();

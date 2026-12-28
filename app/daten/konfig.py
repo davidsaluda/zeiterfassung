@@ -178,15 +178,20 @@ _REVS = itertools.count(1)                                   # über alle Regels
 
 
 class _Stand:
-    """Ein Regelstand: Versionen, heutige Werte und Zwischenspeicher. Der Prozess hat einen; „App prüfen“ rechnet mit einem eigenen (eigener_stand)."""
+    """Ein Regelstand: Versionen und Zwischenspeicher. Der Prozess hat einen; „App prüfen“ rechnet mit einem eigenen (eigener_stand)."""
 
     def __init__(self):
         """Stand mit den eingebauten Regeln (STANDARD)."""
         self.versionen = [{"ab": BEGINN, "werte": dict(STANDARD)}]   # nach "ab" sortiert
-        self.cfg = dict(STANDARD)                                     # Werte, die heute gelten (für die Oberfläche)
         self.unbekannt = {}                                           # je Gültig-ab: gespeicherte Werte, die diese Version nicht kennt; speichern reicht sie unverändert weiter
         self.rev = next(_REVS)                                        # zählt Änderungen (Cache-Schlüssel)
         self.gemerkt = {}                                             # Regeln je Tag; bei jeder Änderung der Versionen durch ein neues, leeres Verzeichnis ersetzt
+
+    @property
+    def cfg(self) -> dict:
+        """Die Regeln, die heute gelten (für die Oberfläche; nur lesen). Bei jedem Zugriff nach Datum: Läuft der Dienst über Mitternacht weiter, gilt
+        eine Version ab dem neuen Tag sofort. Sonst zeigte das Formular die alten Werte und speicherte sie „ab heute“ über die neue Version."""
+        return fuer(date.today())
 
 
 class _Eigener(threading.local):
@@ -226,7 +231,8 @@ def __getattr__(name):
 @contextlib.contextmanager
 def eigener_stand(kopie: bool = False):
     """Im Block gelten in diesem Thread eigene Regeln; der Prozess und andere Threads behalten ihre. Ohne kopie die Voreinstellungen („App prüfen“),
-    mit kopie eine tiefe Kopie des geltenden Stands (Vorschau einer Regeländerung: rechnet mit den geänderten Regeln, ohne sie zu übernehmen)."""
+    mit kopie eine tiefe Kopie des geltenden Stands (Vorschau einer Regeländerung: rechnet mit den geänderten Regeln, ohne sie zu übernehmen).
+    Liefert den eigenen Stand (für stand_uebernehmen)."""
     neu = _Stand()
     if kopie:
         quelle = _stand()
@@ -235,9 +241,17 @@ def eigener_stand(kopie: bool = False):
     try:
         if kopie:
             _neu_berechnen()
-        yield
+        yield neu
     finally:
         _EIGENER.stand = vorher
+
+
+def stand_uebernehmen(neu: _Stand) -> None:
+    """Macht den geprüften und gespeicherten Stand „neu“ (aus eigener_stand) zum geltenden. Die Änderung ein zweites Mal auszuführen
+    träfe über Mitternacht ein anderes „ab heute“ als das gespeicherte.
+    GET-Anfragen lesen ohne db.lock mit: Alle Teile wechseln mit einem einzigen dict.update (unteilbar), einzeln zugewiesen sähe
+    eine Anfrage kurz neue Versionen neben den gemerkten alten Tagesregeln."""
+    vars(_stand()).update(versionen=list(neu.versionen), unbekannt=dict(neu.unbekannt), gemerkt={}, rev=next(_REVS))
 
 
 URLAUB_SEITE = "Abwesenheit → Urlaub"                         # Weg zur Urlaub-Seite in Meldungen (aufbau.md 7), gleich mit und ohne Modul „Gleittage“
@@ -279,19 +293,23 @@ def _iso(d) -> str:
     return d if isinstance(d, str) else d.isoformat()
 
 
+def _werte_am(versionen: list, tag: str) -> dict:
+    """Die Regeln aus versionen (nach „ab“ sortiert), die am Tag (JJJJ-MM-TT) gelten."""
+    werte = versionen[0]["werte"]
+    for v in versionen:
+        if v["ab"] > tag:
+            break
+        werte = v["werte"]
+    return werte
+
+
 def fuer(d) -> dict:
     """Die Regeln, die am Tag d gelten."""
     stand = _EIGENER.stand or _PROZESS                       # wie _stand(), ohne Funktionsaufruf: heißester Pfad des Rechenkerns
     merker = stand.gemerkt                                   # das Verzeichnis dieses Stands: ein Ergebnis von vor einer Änderung landet nie im neuen
     w = merker.get(d)
     if w is None:
-        s = _iso(d)
-        w = stand.versionen[0]["werte"]
-        for v in stand.versionen:
-            if v["ab"] <= s:
-                w = v["werte"]
-            else:
-                break
+        w = _werte_am(stand.versionen, _iso(d))
         if len(merker) > 20000:
             merker.clear()
         merker[d] = w
@@ -306,11 +324,9 @@ def fuer_jahr(jahr: int) -> dict:
 
 
 def _neu_berechnen():
-    """Nach jeder Änderung der Versionen: Zwischenspeicher leeren, heutige Werte neu setzen, Zähler `rev` erhöhen."""
+    """Nach jeder Änderung der Versionen: Zwischenspeicher leeren, Zähler `rev` erhöhen."""
     stand = _stand()
     stand.gemerkt = {}
-    stand.cfg.clear()
-    stand.cfg.update(fuer(date.today()))
     stand.rev = next(_REVS)
 
 
@@ -417,9 +433,11 @@ def _kommazahl(k: str, v):
 
 def _fasching_std(k: str, v, gespeichert: bool):
     """Stunden am Faschingsdienstag: leer oder 0 heißt None (kein verkürzter Tag), sonst über 0 bis FASCHING_MAX_STD."""
-    if v in (None, "", 0):
+    if v in (None, ""):
         return None
     v = _kommazahl(k, v)
+    if v == 0:
+        return None
     if not 0 < v <= FASCHING_MAX_STD:
         raise KonfigFehler(f"{EINSTELLUNG_NAMEN[k]}: zwischen 0 und {FASCHING_MAX_STD} Stunden")
     return v
@@ -447,8 +465,14 @@ def _ganze_zahl(k: str, v, gespeichert: bool) -> int:
     return v
 
 
+def _sicherung_tage(k: str, v, gespeichert: bool) -> int:
+    """Erinnerung an die Sicherung: die wirksame Zahl SICHERUNG_TAGE bleibt als Vorgabe 0 gespeichert (sonst eine neue Fassung im Sync)."""
+    v = _ganze_zahl(k, v, gespeichert)
+    return 0 if v == SICHERUNG_TAGE else v
+
+
 # Prüfung je Feld (k, v, gespeichert) -> bereinigter Wert oder UEBERSPRINGEN; Felder ohne Eintrag sind ganze Zahlen (_ganze_zahl)
-FELD_PRUEFUNGEN = {**dict.fromkeys(AUSWAHL_FELDER, _auswahl), **dict.fromkeys(JA_NEIN_FELDER, _ja_nein),
+FELD_PRUEFUNGEN = {**dict.fromkeys(AUSWAHL_FELDER, _auswahl), "zutun_sicherung_tage": _sicherung_tage, **dict.fromkeys(JA_NEIN_FELDER, _ja_nein),
                    "module_aus": _module_aus, SALDO_NULL_AUS: _saldo_null_aus, MONATSNACHWEIS_UMGESTELLT: _monatsnachweis_umgestellt, "resturlaub_frist": _resturlaub_frist, "kappung_stichtag": _kappung_stichtag,
                    "arbeitstage": _arbeitstage, "pausen": lambda k, v, gespeichert: _pausen(v), "regelzeit": _regelzeit_feld,
                    "feiertage_eigen": lambda k, v, gespeichert: _feiertage_eigen(v, gespeichert), "feiertage_aus": lambda k, v, gespeichert: _feiertage_aus(v, gespeichert),
@@ -858,7 +882,8 @@ def _tagessoll_der_aenderung(neu: dict, modus: str, ab) -> None:
 
 
 def aendern(werte: dict, modus: str = "ab_heute", ab=None, abschnitte=()) -> None:
-    """modus: ab_heute (Standard, nur künftig) | ab_datum (mit ab) | ab_datum_folgend (mit ab; die Werte gelten zusätzlich in jeder späteren Version,
+    """Ändert Regeln; ab_heute und ab_datum_folgend legen ohne geänderten Wert keine Version an.
+    modus: ab_heute (Standard, nur künftig) | ab_datum (mit ab) | ab_datum_folgend (mit ab; die Werte gelten zusätzlich in jeder späteren Version,
     z. B. eigene Feiertage „ab 2027“, die eine spätere Version für Wochenstunden sonst wieder aufhöbe) | rueckwirkend (ersetzt alle Versionen) | ueberall.
     abschnitte: die gespeicherten Abschnitte; brächte die Änderung einen davon über TAGESSOLL_MAX (_abschnitte_bleiben_gueltig), gilt der alte Stand
     wieder und KonfigFehler kommt. Ein mitgeschicktes ab (nicht None, nicht "") muss in jedem Modus gültig sein (ab_datum), sonst KonfigFehler(AB_FEHLER)."""
@@ -878,9 +903,8 @@ def _mit_abschnitten(abschnitte, aenderung) -> None:
     try:
         _abschnitte_bleiben_gueltig(vorher, abschnitte)
     except KonfigFehler:
-        stand.versionen[:] = versionen
-        stand.unbekannt.clear()
-        stand.unbekannt.update(unbekannt)
+        stand.versionen = versionen
+        stand.unbekannt = unbekannt
         _neu_berechnen()
         raise
 
@@ -895,17 +919,19 @@ def _aendern(neu: dict, modus: str, ab) -> None:
             v["werte"].update(neu)
     elif modus == "rueckwirkend":
         u = _ohne(_unbekannt_am(date.today().isoformat()), neu, fuer(date.today()))
-        stand.versionen[:] = [{"ab": BEGINN, "werte": {**fuer(date.today()), **neu}}]
-        stand.unbekannt.clear()
-        stand.unbekannt[BEGINN] = u
+        stand.versionen = [{"ab": BEGINN, "werte": {**fuer(date.today()), **neu}}]
+        stand.unbekannt = {BEGINN: u}
     elif modus in ("ab_heute", "ab_datum", "ab_datum_folgend"):
         tag = date.today().isoformat() if modus == "ab_heute" else ab_datum(ab)
         if tag <= BEGINN:
             raise KonfigFehler("Datum zu früh")
         basis = {**fuer(tag), **neu}
-        stand.unbekannt[tag] = _ohne(_unbekannt_am(tag), neu, fuer(tag))
-        stand.versionen[:] = [v for v in stand.versionen if v["ab"] != tag] + [{"ab": tag, "werte": basis}]
-        stand.versionen.sort(key=lambda v: v["ab"])
+        if modus == "ab_datum" or basis != fuer(tag):         # ohne geänderten Wert keine neue Zeile in „Gültigkeit der Regeln“; ein gewähltes Datum hält den Wert ab dort fest
+            stand.unbekannt[tag] = _ohne(_unbekannt_am(tag), neu, fuer(tag))
+            stand.versionen = [v for v in stand.versionen if v["ab"] != tag] + [{"ab": tag, "werte": basis}]
+            stand.versionen.sort(key=lambda v: v["ab"])
+            if modus != "ab_datum":
+                _gleiche_weglassen(tag)
         if modus == "ab_datum_folgend":
             for v in stand.versionen:
                 if v["ab"] > tag:
@@ -914,6 +940,16 @@ def _aendern(neu: dict, modus: str, ab) -> None:
     else:
         raise KonfigFehler("Modus: ab_heute, ab_datum, ab_datum_folgend, rueckwirkend oder ueberall")
     _neu_berechnen()
+
+
+def _gleiche_weglassen(tag: str) -> None:
+    """Entfernt die Version ab tag, wenn sie samt weitergereichten Werten der davor gleicht (eine Änderung ab diesem Tag ist wieder zurückgenommen)."""
+    stand = _stand()
+    nr = next(i for i, v in enumerate(stand.versionen) if v["ab"] == tag)
+    davor = stand.versionen[nr - 1]                          # gibt es immer: tag liegt nach BEGINN
+    if stand.versionen[nr]["werte"] == davor["werte"] and stand.unbekannt.get(tag, {}) == stand.unbekannt.get(davor["ab"], {}):
+        stand.versionen = stand.versionen[:nr] + stand.versionen[nr + 1:]
+        stand.unbekannt.pop(tag, None)
 
 
 def _unbekannt_am(tag: str) -> dict:
@@ -940,7 +976,7 @@ def loeschen(ab, abschnitte=()) -> None:
 
     def weg():
         """Entfernt die Version und ihre weitergereichten Werte."""
-        stand.versionen[:] = [v for v in stand.versionen if v["ab"] != tag]
+        stand.versionen = [v for v in stand.versionen if v["ab"] != tag]
         stand.unbekannt.pop(tag, None)
         _neu_berechnen()
     _mit_abschnitten(abschnitte, weg)
@@ -955,8 +991,8 @@ def setzen(werte: dict) -> dict:
 def zuruecksetzen():
     """Setzt alle Regeln auf die eingebauten (STANDARD) zurück (nur im Speicher)."""
     stand = _stand()
-    stand.versionen[:] = [{"ab": BEGINN, "werte": dict(STANDARD)}]
-    stand.unbekannt.clear()
+    stand.versionen = [{"ab": BEGINN, "werte": dict(STANDARD)}]
+    stand.unbekannt = {}
     _neu_berechnen()
 
 
@@ -964,7 +1000,7 @@ def _neu_anlegen(db) -> None:
     """Erster Start mit einer wirklich neuen Datenbank: Regeln des Voreinstellungs-Profils. Weichen sie von den eingebauten ab, werden sie gespeichert,
     damit sie gelten, auch wenn das Profil später fehlt, und mit dem Synchronisieren wandern. Gleiche Regeln bleiben ungespeichert: so übernimmt ein neues Gerät
     die Regeln der anderen beim ersten Synchronisieren ohne Konflikt."""
-    _stand().versionen[:] = [{"ab": BEGINN, "werte": grundwerte(db)}]
+    _stand().versionen = [{"ab": BEGINN, "werte": grundwerte(db)}]
     _neu_berechnen()
     if _stand().cfg != STANDARD:
         speichern(db)
@@ -994,8 +1030,15 @@ def _unbekannte(werte: dict) -> dict:
 def laden(db):
     """Beim Start: gespeicherte Versionen übernehmen (fehlerhafte Einträge ignorieren, dann gelten die eingebauten Regeln).
     Altes Format (nur ein Werte-Objekt) gilt als Grundversion. Die Regeln des Voreinstellungs-Profils gelten nur für eine neue Datenbank (_neu_anlegen):
-    Eine bestehende ohne gespeicherte Regeln hat immer mit den eingebauten gerechnet und darf nicht rückwirkend andere bekommen."""
-    zuruecksetzen()
+    Eine bestehende ohne gespeicherte Regeln hat immer mit den eingebauten gerechnet und darf nicht rückwirkend andere bekommen.
+    Gelesen wird in einen eigenen Stand: Andere Threads rechnen bis zum Übernehmen mit den bisherigen Regeln, nie mit den eingebauten dazwischen."""
+    with eigener_stand() as neu:
+        _versionen_lesen(db)
+    stand_uebernehmen(neu)
+
+
+def _versionen_lesen(db) -> None:
+    """Liest die gespeicherten Versionen in den geltenden, noch unveränderten Regelstand (nur für laden, im eigenen Stand)."""
     _schalter_aufraeumen(db)
     nur_buero = bool(NUR_BUERO) and gewaehlt(db) == NUR_BUERO
 
@@ -1016,31 +1059,47 @@ def laden(db):
                 vs.insert(0, {"ab": BEGINN, "werte": dict(STANDARD)})
             vs.sort(key=lambda v: v["ab"])
             stand = _stand()
-            stand.versionen[:] = vs
+            stand.versionen = vs
             stand.unbekannt.update({_datum(v["ab"]): _unbekannte(v["werte"]) for v in d["versionen"]})
         elif isinstance(d, dict):
             stand = _stand()
-            stand.versionen[:] = [{"ab": BEGINN, "werte": gelesen(d)}]
+            stand.versionen = [{"ab": BEGINN, "werte": gelesen(d)}]
             stand.unbekannt[BEGINN] = _unbekannte(d)
-    except (ValueError, KeyError, TypeError, AttributeError):  # AttributeError: Werte einer Version kein Wörterbuch
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):  # AttributeError: Werte einer Version kein Wörterbuch; RecursionError: zu tief verschachtelt
         zuruecksetzen()
-        return
-    _neu_berechnen()
 
 
 KONFIG_TEXT_MAX = 200_000                                     # Zeichen der gespeicherten Regeln; längere lehnt jeder Empfänger ab (sync._wert_meta)
 REGELN_ZU_LANG = "Die Regeln sind zu umfangreich zum Speichern. Bitte ältere Regel-Versionen löschen."
 
 
-def speichern(db):
-    """Schreibt alle Versionen als JSON in die Datenbank (Tabelle meta, Schlüssel „konfig“), mit den weitergereichten Werten (UNBEKANNT).
-    KonfigFehler(REGELN_ZU_LANG) über KONFIG_TEXT_MAX Zeichen: Dann ist nichts gespeichert und der Stand im Speicher wieder der der Datenbank."""
+def _zum_speichern() -> dict:
+    """Der geltende Regelstand in der gespeicherten Form: alle Versionen mit den weitergereichten Werten (UNBEKANNT)."""
     stand = _stand()
-    text = json.dumps({"versionen": [{**v, "werte": {**v["werte"], **stand.unbekannt.get(v["ab"], {})}} for v in stand.versionen]}, ensure_ascii=False)
+    return {"versionen": [{**v, "werte": {**v["werte"], **stand.unbekannt.get(v["ab"], {})}} for v in stand.versionen]}
+
+
+def aendern_und_speichern(db, aenderung) -> None:
+    """Führt aenderung() (ändert den geltenden Regelstand) in einer Kopie aus, speichert sie und übernimmt sie erst danach: Scheitert das Schreiben
+    (sqlite3.Error, OSError, KonfigFehler), gelten im Speicher weiter die gespeicherten Regeln. Ändert sich nichts, wird nichts geschrieben, auch
+    wenn noch keine Regeln gespeichert sind oder dem gespeicherten Text ein neueres Feld fehlt: Das wäre im Sync eine neue Fassung."""
+    with eigener_stand(kopie=True) as neu:
+        vorher = _zum_speichern()
+        aenderung()
+        if _zum_speichern() != vorher:
+            speichern(db)
+    stand_uebernehmen(neu)
+
+
+def speichern(db):
+    """Schreibt alle Versionen als JSON in die Datenbank (Tabelle meta, Schlüssel „konfig“), mit den weitergereichten Werten (UNBEKANNT); gleicher Text bleibt stehen.
+    KonfigFehler(REGELN_ZU_LANG) über KONFIG_TEXT_MAX Zeichen: Dann ist nichts gespeichert und der Stand im Speicher wieder der der Datenbank."""
+    text = json.dumps(_zum_speichern(), ensure_ascii=False)
     if len(text) > KONFIG_TEXT_MAX:
         laden(db)
         raise KonfigFehler(REGELN_ZU_LANG)
-    db.meta_setzen("konfig", text)
+    if text != db.meta_lesen("konfig"):                      # unverändert gespeichert wäre im Sync eine neue Fassung und ein Konflikt mit einer echten Änderung
+        db.meta_setzen("konfig", text)
 
 
 # ---- Profile: Vorbelegungen für „Einstellungen“ (ein Satz Regeln, dazu wahlweise eine Akzentfarbe). Mitgelieferte Profile je in einer eigenen
@@ -1160,10 +1219,7 @@ def profil_waehlen(db, name) -> None:
     if not isinstance(name, str) or name not in PROFILE_FEST:
         raise KonfigFehler(WAHL_FEHLER)
     leer = not db.tage_alle()
-    aendern(PROFILE_FEST[name]["werte"], "rueckwirkend" if leer else "ab_heute")
-    # wie _neu_anlegen: eingebaute Regeln einer leeren Datenbank bleiben ungespeichert, so tritt ein neues Gerät dem Sync ohne Konflikt bei
-    if not leer or db.meta_lesen("konfig") or _stand().cfg != STANDARD:
-        speichern(db)
+    aendern_und_speichern(db, lambda: aendern(PROFILE_FEST[name]["werte"], "rueckwirkend" if leer else "ab_heute"))
     db.meta_setzen(PROFIL_WAHL, name)
 
 
@@ -1296,7 +1352,10 @@ def profil_loeschen(db, name) -> None:
 
 def uebersicht(db=None) -> dict:
     """Alles, was die Oberfläche für „Einstellungen“ braucht: heutige Werte, alle Versionen, Voreinstellung (mit db die gewählte), Bundesländer, Module."""
-    werte = dict(_stand().cfg)
+    versionen = _stand().versionen                           # einmal gelesen: Ändert ein anderer Thread die Regeln, passen Werte und Versionen trotzdem zusammen
+    werte = dict(_werte_am(versionen, _iso(date.today())))
     werte["zutun_sicherung_tage"] = sicherung_tage(werte)     # die Oberfläche zeigt die wirksame Zahl, nicht die 0 der Vorgabe
     werte[SICHERUNG_ROT_FELD] = sicherung_rot_tage(werte)    # Rot-Grenze fürs Band der Web-App, keine Regel (nur in der Antwort)
-    return {"werte": werte, "versionen": [dict(v) for v in _stand().versionen], "standard": grundwerte(db), "bundeslaender": BUNDESLAENDER, "module": MODULE}
+    standard = grundwerte(db)
+    standard["zutun_sicherung_tage"] = sicherung_tage(standard)   # „Voreinstellung laden“ trägt die wirksame Zahl ein, nie 0 (unter dem min des Feldes)
+    return {"werte": werte, "versionen": [dict(v) for v in versionen], "standard": standard, "bundeslaender": BUNDESLAENDER, "module": MODULE}
